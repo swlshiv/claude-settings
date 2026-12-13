@@ -1,0 +1,1 @@
+- temp-leftover-merge-trees: 2026-11-28 20:15 CST, system temp folder on the Mac: about 21 `merge-wt-` folders from the merge tool, and one `merge-fresh` worktree that `merge/launch.py` unlocks before it removes, so the sweep skips it. Seen: 2026-11-28 x1

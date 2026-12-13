@@ -1,0 +1,1 @@
+- owner-model-word-app-case: Prose-judge candidate, not a finding. The brief names an app-block case in tests/guard/s43720-owner-model-word.py. The file has no case with the words app block. Its nearest cases are the pasted-block cases at lines 142 to 147 and 235 to 245. Name the case the candidate means, or drop it. Seen: 2026-12-05 x1

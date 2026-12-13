@@ -1,0 +1,1 @@
+- build-keep-reread-no-mutant: No mutant row targets the re-read keep at janitor/agent_end_reap.py:622, on any platform. janitor/test_sweep.py covers the behaviour, so the gap is in mutation coverage only. On main; no PR head. Seen: 2026-12-03 x1

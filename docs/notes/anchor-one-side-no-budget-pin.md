@@ -1,0 +1,1 @@
+- anchor-one-side-no-budget-pin: a mutant that drops budget=None on one side of the anchor_report reads stays green, because a cut side differs from an uncut side anyway. The pinned case does not catch it, and that mutant would report an unchanged long anchor as changed. From the fix verifier on PR 4329 (brief pointer resolver), nit F4. Seen: 2026-12-05 x1

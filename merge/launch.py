@@ -11,6 +11,7 @@ the checkout's own tree and nothing else. README: "The `merge` command".
 import os, shutil, stat, subprocess, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+from shared_names import MERGE_DEV_FLAG  # noqa: E402  the one home of the flag's name: the report guard reads a merge call as the launcher does
 
 def git(co, *a):
     r = _nowindow.run(["git", "-C", co, *a], capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -26,8 +27,15 @@ def rmtree_retry(path):  # own copy: bin/merge is a standalone shim and can't im
     else: shutil.rmtree(path, onerror=lambda f, p, ei: handler(f, p, ei[1]))
 
 def run(tree, args):
+    # In the launcher's own group, so a KILL to that group reaches merge.py, which no handler could catch. A TERM, HUP or INT to the
+    # launcher alone is forwarded to merge.py and the processes below it, which would otherwise keep running and hold the merge lock.
+    # The child imports the tree's own merge.py, with that folder replacing the caller's cwd entry ('') at sys.path[0], so it is that tree's copy and never a script path
+    # that a lookup could resolve elsewhere. The folder is in the code, so argv[3:] is exactly args; prog stays "merge" (argparse in merge.py).
+    code = "import sys; sys.path[0] = %r; import merge; sys.exit(merge.main(sys.argv[1:]))" % os.path.join(tree, "merge")
     # nowindow: merge.py prints its report on the caller's terminal; the wrapper's no-window flag could hide that output
-    return subprocess.run([sys.executable, os.path.join(tree, "merge", "merge.py"), *args]).returncode
+    proc = subprocess.Popen([sys.executable, "-c", code, *args])
+    with _nowindow.forward_signals(proc, ("SIGTERM", "SIGHUP", "SIGINT")):
+        return proc.wait()
 
 def warn(sha, behind, why):
     b = f"{behind} commit(s) behind origin/main as of the last fetch" if behind is not None else "distance behind origin/main unknown"
@@ -35,9 +43,9 @@ def warn(sha, behind, why):
 
 def main(co, args):
     sha = git(co, "rev-parse", "--short=12", "HEAD")[1]
-    if "--dev" in args:
-        print(f"merge: --dev, running the checkout's own tree at {sha}", file=sys.stderr)
-        return run(co, [a for a in args if a != "--dev"])
+    if MERGE_DEV_FLAG in args:
+        print(f"merge: {MERGE_DEV_FLAG}, running the checkout's own tree at {sha}", file=sys.stderr)
+        return run(co, [a for a in args if a != MERGE_DEV_FLAG])
     code, out = git(co, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
     behind = None
     if git(co, "rev-parse", "-q", "--verify", "origin/main")[0] == 0:
@@ -59,7 +67,8 @@ def main(co, args):
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="merge-fresh-"))  # /var is a symlink on macOS
     wt = os.path.join(tmp, "tree")
     try:
-        c, o = git(co, "worktree", "add", "-q", "--detach", wt, want)
+        # Locked, with the launcher's pid, so merge.py's sweep (sweep_dead_trees) can remove the tree after a launcher that died
+        c, o = git(co, "worktree", "add", "-q", "--detach", "--lock", "--reason", f"merge tool, pid {os.getpid()}", wt, want)
         got = git(wt, "rev-parse", "HEAD")[1] if c == 0 else ""
         if got != want:
             warn(sha, behind, f"temporary worktree at origin/{ref} failed or did not match: " + (o or got))
@@ -77,6 +86,7 @@ def main(co, args):
         print(f"merge: running claude-settings {want[:12]} (origin/{ref})", file=sys.stderr)
         return run(wt, args)
     finally:
+        git(co, "worktree", "unlock", wt)
         git(co, "worktree", "remove", "--force", wt)
         rmtree_retry(tmp)  # belt-and-suspenders: Windows can leave read-only pack files behind git's own remove
         git(co, "worktree", "prune")  # drop the registration once the directory is actually gone

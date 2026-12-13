@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """code-check: one type check and one bug lint per language, read from lint/code_check_standard.json (the one home of the table).
-    python3 code_check.py [--root DIR] [--base REF] [--main REF]
+    python3 code_check.py [--root DIR] [--base REF] [--main REF] [--list-lines]
 Fails when a tracked file has a language with no row, when a row is malformed, when a tool finds a bug, or when the
 repo's mypy list (.code-check.json, "mypy_modules") lost a module since --base or since --main, the current default
 branch (the exclude list likewise only shrinks). A module renamed since that ref must be listed at its new path.
@@ -14,8 +14,13 @@ a relative specifier, extensionless relative imports, TypeScript-only syntax and
 import diagnostics only, and type errors are dropped. Formatter layers are skipped until o2 (one layout) lands; their rows say so.
 It also runs lint/check_comment_narration.py (rule building-comments-say-why) on the Python, JS/TS, Astro, Swift and shell lines the change adds
 since --base, minus the exclude folders. It reads the lint/ and hooks/ folders of the repo the action is pinned to,
-which GitHub fetches whole at the pinned sha."""
-import argparse, json, os, re, subprocess, sys
+which GitHub fetches whole at the pinned sha.
+--list-lines (off by default; decision source-prose-lint-ships-dark) also runs lint/check_list_lines.py on the Python and shell
+lists the change adds an item to, against --base, minus the exclude folders. The action.yml has no input for it yet.
+The .code-check.json key "scope_before_subject": true (off by default) runs the P7 check (decision test-practices P7) on the
+JS/TS test lines the change adds: an `if` or `for` that probes whether the subject is there (count, isVisible, querySelector) and
+holds the only assert is a row `<path>:<line>: scope-before-subject: ...`. `// scope-ok: <reason>` on the line keeps it."""
+import argparse, json, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = ".code-check.json"
@@ -23,7 +28,11 @@ ZERO = "0" * 40
 
 
 def sh(cmd, cwd, text=True):
-    # nowindow: runs on a Linux CI runner only; the action may be used without hooks/_nowindow.py
+    # shell=False never finds a launcher held only as a .cmd shim (npx.cmd on Windows), so resolve a bare name through PATH.
+    found = shutil.which(cmd[0]) if cmd and os.path.basename(cmd[0]) == cmd[0] else None
+    if found:
+        cmd = [found] + list(cmd[1:])
+    # nowindow: runs on a Linux CI runner and in the local ready checks; the action may be used without hooks/_nowindow.py
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=text)
 
 
@@ -57,6 +66,240 @@ def comment_check(root, base, exclude):
     return hits + ["comment check could not run: %s" % err.replace("COULD NOT RUN: ", "", 1)]
 
 
+LIST_LINES_CHECK = os.path.join(HERE, "..", "..", "lint", "check_list_lines.py")
+
+
+def list_lines_check(root, base, exclude):
+    """Failures from the list-lines check on the lists the change adds an item to, behind the dark switch --list-lines
+    (decision source-prose-lint-ships-dark). No base is a skip. The check is the one in lint/, run as a child; its
+    `unknown:` line fails only when it exits 1 (env CI set), and its `not read:` lines never fail."""
+    if not base or base == ZERO:
+        print("list-lines check: skipped, no base to diff against")
+        return []
+    if not os.path.isfile(LIST_LINES_CHECK):
+        print("list-lines check: unknown, %s is not in this copy of the action" % os.path.normpath(LIST_LINES_CHECK))
+        return []
+    cmd = [sys.executable, LIST_LINES_CHECK, "--root", root, "--base", base] + ["--exclude=" + e for e in exclude if e.strip().strip("/")]
+    p = sh(cmd, root)
+    rows = [r for r in p.stdout.splitlines() if r.strip()]
+    info = [r for r in rows if r.startswith("not read:") or (p.returncode == 0 and r.startswith("unknown:"))]
+    for r in info:
+        print("list-lines check: %s" % r)
+    if p.returncode == 0:
+        if not info:
+            print("list-lines check: pass")
+        return []
+    hits = [r for r in rows if r not in info]
+    if p.returncode == 1 and hits:
+        return hits
+    err = (p.stderr.strip().splitlines() or ["exit %d" % p.returncode])[-1]
+    return hits + ["list-lines check could not run: %s" % err]
+
+
+SCOPE_KEY = "scope_before_subject"
+SCOPE_MARK = re.compile(r"//\s*scope-ok:\s*\S")
+SCOPE_PROBE = re.compile(r"\.(?:count|all)\s*\(\s*\)|\.(?:isVisible|isHidden)\s*\(|(?<![\w$])querySelector\s*\(")
+SCOPE_ABSENT_COUNT = re.compile(r"\.count\s*\(\s*\)\s*\)?\s*(?:(?:===?|<=)\s*0(?![\w.])|<\s*1(?![\w.]))")
+SCOPE_CONTROL = {"if", "for", "while", "switch", "catch", "with"}
+SCOPE_RETURN = re.compile(r"\{?\s*return\b[^;{}]*;?\s*\}?\Z")
+SCOPE_WORD = re.compile(r"[A-Za-z_$][\w$]*")
+SCOPE_EXIT = re.compile(r"(?<![\w$.])(?:return|throw)\b[^;{}]*;?\s*\}?\Z")
+SCOPE_RECEIVER = re.compile(r"([A-Za-z_$][\w$]*)\s*\.\s*(?:count|all|isVisible|isHidden)\s*\(|"
+                            r"(?<![\w$])querySelector\s*\(\s*([A-Za-z_$][\w$]*)")
+SCOPE_LITERAL = re.compile(r"""\(\s*(['"`])(.+?)\1""")
+
+
+def lint_homes():
+    """(find_time_pinned, check_comment_narration) from the lint/ of the repo this action is pinned to, or None when
+    that copy lacks them. They hold the JS masker and test-path rule, and the added-line reader, so this check has no scanner copy."""
+    lint = os.path.join(HERE, "..", "..", "lint")
+    for p in (os.path.join(lint, "..", "hooks"), lint):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    try:
+        import find_time_pinned, check_comment_narration
+    except ImportError:
+        return None
+    return find_time_pinned, check_comment_narration
+
+
+def match_close(text, i):
+    """Index of the bracket that closes the one at text[i], or -1. text is masked, so no string or comment holds one."""
+    pairs, stack = {"(": ")", "[": "]", "{": "}"}, []
+    for k in range(i, len(text)):
+        c = text[k]
+        if c in pairs:
+            stack.append(pairs[c])
+        elif c in ")]}":
+            if not stack or stack.pop() != c:
+                return -1
+            if not stack:
+                return k
+    return -1
+
+
+def statement_end(text, i):
+    """Index after the statement that starts at or after text[i]: a block, an if with its else, a loop, or up to `;`."""
+    i = len(text) - len(text[i:].lstrip())
+    if text.startswith("{", i):
+        close = match_close(text, i)
+        return len(text) if close < 0 else close + 1
+    head = SCOPE_WORD.match(text, i)
+    if head and head.group() in ("if", "for", "while"):
+        paren = text.find("(", i)
+        close = match_close(text, paren) if paren >= 0 else -1
+        if close < 0:
+            return len(text)
+        end = statement_end(text, close + 1)
+        rest = text[end:].lstrip()
+        if head.group() == "if" and re.match(r"else(?![\w$])", rest):
+            return statement_end(text, len(text) - len(rest) + 4)
+        return end
+    depth = 0
+    for k in range(i, len(text)):
+        c = text[k]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth < 0:
+                return k
+        elif c == ";" and depth == 0:
+            return k + 1
+    return len(text)
+
+
+def enclosing_function(text, at):
+    """(start, end) of the body of the innermost function around text[at], or the whole text."""
+    stack = []
+    for k in range(at):
+        if text[k] == "{":
+            stack.append(k)
+        elif text[k] == "}" and stack:
+            stack.pop()
+    for b in reversed(stack):
+        before = text[:b].rstrip()
+        if before.endswith("=>"):
+            return b + 1, match_close(text, b)
+        if before.endswith(")"):
+            k, depth = len(before) - 1, 0
+            while k >= 0:
+                depth += (before[k] == ")") - (before[k] == "(")
+                if depth == 0:
+                    break
+                k -= 1
+            word = re.search(r"([A-Za-z_$][\w$]*)\s*\Z", before[:k])
+            if not (word and word.group(1) in SCOPE_CONTROL):
+                return b + 1, match_close(text, b)
+    return 0, len(text)
+
+
+def guard_subject(src, header_at, close, header):
+    """(label, pattern) for the subject a guard probes, or ("", None). The selector literal is the subject when the header has
+    one; else the receiver of the probe (`rows` in `rows.count()`), or the variable handed to querySelector. The pattern finds
+    that subject in an assert: the exact quoted selector, or the whole variable name, never a part of a longer name."""
+    arg = SCOPE_LITERAL.search(src, header_at, close)
+    if arg:
+        return arg.group(2), re.compile(r"""(['"`])%s\1""" % re.escape(arg.group(2)))
+    named = SCOPE_RECEIVER.search(src[header_at:close])
+    word = named.group(1) or named.group(2) if named else ""
+    return word, re.compile(r"(?<![\w$])%s(?![\w$])" % re.escape(word)) if word else None
+
+
+def scope_findings(src, added, masker, assert_call):
+    """[(line, why)] for each `if` (an `else if` too) or `for` on an added line that makes an assert depend on the subject
+    being present. The guard is a probe (count, isVisible, isHidden, querySelector, all) in the header. Flagged: the body
+    asserts and nothing on the probe-false path asserts, and no assert earlier in the same function names the guard's
+    subject. The probe-false path is the else branch; with no else it runs on to the code after, which counts only when the
+    body returns or throws (the either/or shape), since an assert after on another subject is no scope assert. An absent
+    form (`=== 0`, `!count`) has its body as the absent path: it is flagged when that body asserts nothing and the present
+    path does (the else branch, or the code after a bare `return`)."""
+    comments = []
+    text = masker(src, comments)
+    starts = [m.end() for m in re.finditer(r"\n", src)]
+    line_of = lambda k: sum(1 for s in starts if s <= k) + 1
+    marked = {line_of(a) for a, b in comments if SCOPE_MARK.match(src, a, b)}
+    out = []
+    for m in re.finditer(r"(?<![\w$.])(if|for)\s*\(", text):
+        line = line_of(m.start())
+        if line not in added or line in marked:
+            continue
+        close = match_close(text, m.end() - 1)
+        header = text[m.end():close] if close > 0 else ""
+        probe = SCOPE_PROBE.search(header)
+        if close < 0 or not probe:
+            continue
+        body_start = close + 1
+        end = statement_end(text, body_start)
+        body = text[body_start:end]
+        else_at = re.match(r"\s*else(?![\w$])", text[end:]) if m.group(1) == "if" else None
+        if else_at:
+            else_end = statement_end(text, end + else_at.end())
+            elsepart, end = text[end + else_at.end():else_end], else_end
+        else:
+            elsepart = None
+        lo, hi = enclosing_function(text, m.start())
+        lead = header.lstrip("( ")
+        parity = (lead.startswith("!") and not lead.startswith("!=")) + bool(SCOPE_ABSENT_COUNT.search(header)) \
+            + bool(re.search(r"\.isHidden\s*\(", header))
+        after = text[end:hi]
+        if m.group(1) == "if" and parity % 2 == 1:
+            if assert_call.search(body):
+                continue
+            if elsepart is None:
+                if not SCOPE_RETURN.match(body.strip()) or not assert_call.search(after):
+                    continue
+            elif not assert_call.search(elsepart):
+                continue
+        else:
+            either_or = m.group(1) == "if" and SCOPE_EXIT.search(body.strip()) and assert_call.search(after)
+            if not assert_call.search(body) or (elsepart and assert_call.search(elsepart)) or either_or:
+                continue
+        key, named = guard_subject(src, m.end(), close, header)
+        if named and any(named.search(src[a.start():match_close(text, a.end() - 1) + 1])
+                         for a in assert_call.finditer(text, lo, m.start()) if match_close(text, a.end() - 1) > 0):
+            continue
+        out.append((line, "the %s tests whether %s is there, so its assert is skipped when it is absent; assert it first "
+                          "(count > 0, mustHave), or mark the line `// scope-ok: <reason>`" % (m.group(1), key or "the subject")))
+    return out
+
+
+def scope_before_subject_check(root, base, exclude):
+    """Failures from the scope-before-subject check (decision test-practices P7: assert the scope before the subject), behind
+    the `scope_before_subject` key of .code-check.json (off by default). It reads the JS and TS test files for an added `if`
+    or `for` whose header probes the subject and whose assert the absent subject skips. An `if` line that ends
+    `// scope-ok: <reason>` is kept. Python and Swift are not read. No base is a skip; a base or file that cannot be read is
+    unknown and fails nothing."""
+    if not base or base == ZERO:
+        print("scope-before-subject check: skipped, no base to diff against")
+        return []
+    homes = lint_homes()
+    if homes is None:
+        print("scope-before-subject check: unknown, lint/ is not in this copy of the action")
+        return []
+    pinned, narration = homes
+    assert_call = re.compile(pinned.JS_ASSERT.pattern + r"|(?<![\w$.])mustHave\s*\(")
+    try:
+        added = narration.added_lines(base, None, tuple(e for e in exclude if e.strip().strip("/")), cwd=root,
+                                      classify=lambda rel: "js" if pinned.kind_of(rel) == "js" else None)
+    except narration.Unread as e:
+        print("scope-before-subject check: unknown, %s" % " ".join(str(e).split()))
+        return []
+    rows = []
+    for rel in sorted(added):
+        try:
+            with open(os.path.join(root, rel), encoding="utf-8") as f:
+                src = f.read()
+        except (OSError, UnicodeDecodeError) as e:
+            print("scope-before-subject check: unknown, %s: %s" % (rel, e))
+            continue
+        rows += ["%s:%d: scope-before-subject: %s" % (rel, n, why)
+                 for n, why in scope_findings(src, added[rel][1], pinned.mask_js, assert_call)]
+    if not rows:
+        print("scope-before-subject check: pass")
+    return rows
+
+
 def load_standard():
     with open(os.path.join(HERE, "..", "..", "lint", "code_check_standard.json"), encoding="utf-8") as f:
         return json.load(f)
@@ -80,9 +323,25 @@ def table_problems(std, runners):
 
 
 def tracked(root, exclude):
-    raw = sh(["git", "ls-files", "-z"], root, text=False).stdout.decode("utf-8", "replace")
-    names = [n for n in raw.split("\0") if n and os.path.isfile(os.path.join(root, n))]
-    return [n for n in names if not any(n.startswith(p) for p in exclude)]
+    """(files, problem): problem is a `could not start` line when git cannot list the files, since an empty list would PASS having checked nothing."""
+    try:
+        p = sh(["git", "ls-files", "-z"], root, text=False)
+    except OSError as e:
+        return [], "git could not start: ls-files: %s" % e
+    if p.returncode:
+        said = p.stderr.decode("utf-8", "replace").strip().splitlines()
+        return [], "git could not start: ls-files exited %d: %s" % (p.returncode, said[0][:300] if said else "no message")
+    names = [n for n in p.stdout.decode("utf-8", "replace").split("\0") if n and os.path.isfile(os.path.join(root, n))]
+    return [n for n in names if not any(n.startswith(x) for x in exclude)], None
+
+
+def report(failures):
+    for f in failures:
+        print(f)
+        if f and not f.startswith((" ", "\t")):
+            print("::error title=code-check::%s" % f.replace("\n", " ").replace("%", "%25"))
+    print("code-check: %s" % ("FAIL, %d problems" % len(failures) if failures else "PASS"))
+    return 1 if failures else 0
 
 
 def interpreter(root, name):
@@ -193,17 +452,32 @@ def list_problems(old, cfg, files, moved=None):
     return out
 
 
+class Command(list):
+    """A command line that remembers how much of it launches the tool. Adding arguments keeps that, so execute can ask the
+    launcher alone for its version."""
+
+    def __init__(self, items, launcher):
+        super().__init__(items)
+        self.launcher = launcher
+
+    def __add__(self, other):
+        return Command(list(self) + list(other), self.launcher)
+
+
 def tool(std, name):
     version = std["tools"][name]
     if os.environ.get("CODE_CHECK_TOOLS") == "path":
+        # A tool on PATH needs no fetch: it starts or raises FileNotFoundError, so a plain list, which execute never probes.
         return {"shellcheck-py": ["shellcheck"], "typescript": ["tsc"], "@astrojs/check": ["astro-check"]}.get(name, [name])
-    if name == "typescript":
-        return ["npx", "--yes", "-p", "typescript@" + version, "tsc"]
-    if name == "@astrojs/check":
-        return ["npx", "--yes", "-p", "@astrojs/check@" + version, "-p", "typescript@" + std["tools"]["typescript"], "astro-check"]
-    if name == "shellcheck-py":
-        return ["pipx", "run", "--spec", "shellcheck-py==" + version, "shellcheck"]
-    return ["pipx", "run", "%s==%s" % (name, version)]
+    elif name == "typescript":
+        launch = ["npx", "--yes", "-p", "typescript@" + version, "tsc"]
+    elif name == "@astrojs/check":
+        launch = ["npx", "--yes", "-p", "@astrojs/check@" + version, "-p", "typescript@" + std["tools"]["typescript"], "astro-check"]
+    elif name == "shellcheck-py":
+        launch = ["pipx", "run", "--spec", "shellcheck-py==" + version, "shellcheck"]
+    else:
+        launch = ["pipx", "run", "%s==%s" % (name, version)]
+    return Command(launch, len(launch))
 
 
 def run_ruff(ctx):
@@ -285,28 +559,79 @@ def mjs_import_problems(lines, stderr=""):
     return kept
 
 
+def mjs_tsconfig(files, root):
+    """The text of the tsconfig for the mjs check: the compiler options, and the tracked .mjs as `files`, so the list stays
+    off the command line (Windows cmd.exe shims cap it near 8191 characters, and tsc reads no response file). It sits in a
+    temp folder, so the files are absolute. The default type folders resolve from the tsconfig's own folder, so typeRoots
+    names every node_modules/@types from the root up, which is where tsc looks for a cwd at the root."""
+    roots, here = [], os.path.abspath(root)
+    while True:
+        types = os.path.join(here, "node_modules", "@types")
+        if os.path.isdir(types):
+            roots.append(types.replace(os.sep, "/"))
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    options = {"noEmit": True, "allowJs": True, "checkJs": True, "module": "nodenext", "moduleResolution": "nodenext",
+               "resolveJsonModule": True, "noUncheckedSideEffectImports": True, "skipLibCheck": True, "typeRoots": roots}
+    names = [os.path.join(os.path.abspath(root), n).replace(os.sep, "/") for n in files]
+    return json.dumps({"compilerOptions": options, "files": names}, indent=1)
+
+
 def run_mjs_imports(ctx):
-    # No tsconfig is written. nodenext reads .mjs as an ES module, as node does; the files are the tracked .mjs only.
+    # nodenext reads .mjs as an ES module, as node does; the files are the tracked .mjs only. The command ends at `-p`:
+    # execute writes the tsconfig from the 4th item into its own temp folder, runs there, and removes it. Not the repo
+    # root: a file there could be staged, picked up by another tool, or left behind by a killed run. tsc runs with the
+    # root as cwd, so the paths it prints are relative to the root.
     files = [n for n in ctx["files"] if n.endswith(".mjs")]
-    flags = ["--noEmit", "--allowJs", "--checkJs", "--module", "nodenext", "--moduleResolution", "nodenext",
-             "--resolveJsonModule", "--noUncheckedSideEffectImports", "--skipLibCheck", "--pretty", "false"]
-    return ("mjs-imports", tool(ctx["std"], "typescript") + flags + files, mjs_import_problems) if files else None
+    cmd = tool(ctx["std"], "typescript") + ["--pretty", "false", "-p"]
+    return ("mjs-imports", cmd, mjs_import_problems, lambda root: mjs_tsconfig(files, root)) if files else None
 
 
 RUNNERS = {"ruff": run_ruff, "mypy": run_mypy, "shellcheck": run_shellcheck, "tsc": run_tsc, "astro-check": run_astro_check,
            "mjs-imports": run_mjs_imports}
 
 
-def execute(name, cmd, root, keep=None):
+def execute(name, cmd, root, keep=None, project=None):
     """Runs each command; a nonzero exit is a problem. keep (lines -> the lines that are problems) narrows the
     stdout of a tool whose other findings are out of scope (it also gets stderr, for its no-output message); with
-    keep, an exit with no kept line passes."""
+    keep, an exit with no kept line passes. A tool that exits nonzero with nothing on stdout is asked `--version`: one
+    that cannot answer never started (pipx or npx with no route to the index), so it reads `could not start`, which
+    ci-job reads as unknown; one that answers started, and its failure, stderr alone included, is a problem. A tool
+    that printed diagnostics on stdout started, so it is not asked. project (root -> tsconfig text) is written to a fresh temp
+    folder for the run, and its path ends each command."""
     cmds = cmd if cmd and isinstance(cmd[0], list) else [cmd]
+    if not project:
+        return run_commands(name, cmds, root, keep)
+    with tempfile.TemporaryDirectory(prefix="code-check-") as folder:
+        config = os.path.join(folder, "tsconfig.json")
+        with open(config, "w", encoding="utf-8") as f:
+            f.write(project(root))
+        return run_commands(name, [c + [config] for c in cmds], root, keep)
+
+
+# How to get a launcher that is not on PATH: the line a lane reads when a ready check reads unknown for it.
+INSTALL_HINTS = {
+    "pipx": " (install pipx: `brew install pipx`, or `python3 -m pip install --user pipx`)",
+    "npx": " (install Node.js, which brings npx)",
+}
+
+
+def run_commands(name, cmds, root, keep):
     for c in cmds:
         try:
             p = sh(c, root)
+            if p.returncode and not p.stdout.strip() and isinstance(c, Command):
+                probe = sh(list(c[:c.launcher]) + ["--version"], root)
+                if probe.returncode:
+                    said = [x.strip() for x in (probe.stderr + probe.stdout).splitlines() if x.strip()]
+                    return ["%s could not start: %s" % (name, said[0][:300] if said else "--version exited %d" % probe.returncode)]
         except FileNotFoundError as e:
-            return ["%s could not start: %s" % (name, e)]
+            # Windows words it "[WinError 2] The system cannot find the file specified", with no program; POSIX already names it
+            program, text = str(e.filename or c[0]), str(e)
+            said = text if program in text else "%s: %s" % (text, program)
+            return ["%s could not start: %s%s" % (name, said, INSTALL_HINTS.get(os.path.basename(program), ""))]
         if p.returncode:
             # keep reads stdout only: stderr holds tool chatter such as npm's update notice, not diagnostics
             lines = (p.stdout if keep else p.stdout + p.stderr).strip().splitlines()
@@ -323,6 +648,8 @@ def main(argv):
     ap.add_argument("--root", default=".")
     ap.add_argument("--base", default="")
     ap.add_argument("--main", default="", help="the current default branch; the shrink check runs against it too")
+    ap.add_argument("--list-lines", action="store_true",
+                    help="also run lint/check_list_lines.py (decision lists-one-line-per-item) on the lists the change adds an item to; off by default")
     ap.add_argument("--pins", action="store_true", help="print the pip specs of the tools the tests install, then exit")
     args = ap.parse_args(argv)
     if args.pins:
@@ -338,7 +665,9 @@ def main(argv):
     for e in cfg.get("exclude", []):
         if not e.strip().strip("/"):
             failures.append("empty exclude entry %r in %s matches every file" % (e, CONFIG))
-    files = tracked(root, [e for e in cfg.get("exclude", []) if e.strip().strip("/")])
+    files, problem = tracked(root, [e for e in cfg.get("exclude", []) if e.strip().strip("/")])
+    if problem:
+        return report(failures + [problem])
     found, missing = classify(root, files, std)
     for n in missing:
         failures.append("%s: language has no row in lint/code_check_standard.json; add a row or list the path in %s exclude" % (n, CONFIG))
@@ -375,12 +704,11 @@ def main(argv):
             print("code-check: %s %s: %s %s" % (lang, layer, plan[0], "FAIL" if problems else "pass"))
             failures += problems
     failures += comment_check(root, args.base, cfg.get("exclude", []))
-    for f in failures:
-        print(f)
-        if f and not f.startswith((" ", "\t")):
-            print("::error title=code-check::%s" % f.replace("\n", " ").replace("%", "%25"))
-    print("code-check: %s" % ("FAIL, %d problems" % len(failures) if failures else "PASS"))
-    return 1 if failures else 0
+    if args.list_lines:
+        failures += list_lines_check(root, args.base, cfg.get("exclude", []))
+    if cfg.get(SCOPE_KEY):
+        failures += scope_before_subject_check(root, args.base, cfg.get("exclude", []))
+    return report(failures)
 
 
 if __name__ == "__main__":

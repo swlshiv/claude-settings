@@ -15,6 +15,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import merge  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "lint"))
+import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come from the run folder (lint/_test_temp.py)
+
+RUN_FOLDER = _test_temp.run_folder()  # one run folder for the module; every beat file of a case is made in it
 
 WATCH = os.path.join(ROOT, "hooks", "stall_watch.py")
 PY = sys.executable
@@ -40,7 +44,7 @@ def run_main():
 
 class PhaseBeat(unittest.TestCase):
     def setUp(self):
-        d = tempfile.mkdtemp()
+        d = tempfile.mkdtemp(dir=RUN_FOLDER)
         self.beat = os.path.join(d, "beat")
         open(self.beat, "w").close()
 

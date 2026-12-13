@@ -66,6 +66,8 @@ def make_repo(where, branch="main"):
 
 def run_installer(args, cfg_dir=None, env_extra=None):
     env = dict(os.environ)
+    # Every run gets the fake launchctl first on PATH, so no case reaches the real launchd.
+    env.update(launchctl_env(os.path.join(ROOT, "launchctl_calls.txt"), ""))
     if cfg_dir:
         env["CLAUDE_CONFIG_DIR"] = cfg_dir
     if env_extra:
@@ -174,6 +176,165 @@ class GeneratesPlistForAnOrdinaryCheckout(unittest.TestCase):
                           "generating the plist must leave the checkout's git status "
                           "untouched -- it must never land inside the tracked tree")
 
+    def test_plist_path_finds_gh_and_names_no_user_folder(self):
+        """launchd gives a job only PATH=/usr/bin:/bin:/usr/sbin:/sbin unless the plist sets
+        EnvironmentVariables.PATH. The daily sweep runs `gh`, which sits under Homebrew, so without
+        that key the sweep cannot find gh and exits 1 every day. The PATH names both Homebrew folders
+        (Apple silicon and Intel) and never a folder of this user. HOME is pinned to a fixture folder,
+        so a user folder in the PATH is a fixture path the check can name."""
+        lib_dir = os.path.join(ROOT, "lib_path")
+        fake_home = os.path.join(ROOT, "fake_home_path")
+        os.makedirs(fake_home, exist_ok=True)
+        result = run_installer(
+            ["--repo-root", self.repo, "--library-dir", lib_dir],
+            cfg_dir=os.path.join(ROOT, "cfg_path"),
+            env_extra={"HOME": fake_home},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plist_path = os.path.join(lib_dir, "LaunchAgents", install_launchd.LABEL + ".plist")
+        self.assertTrue(os.path.isfile(plist_path), result.stdout + result.stderr)
+        with open(plist_path, "rb") as handle:
+            data = plistlib.load(handle)
+        self.assertIn("EnvironmentVariables", data,
+                      "the plist has no EnvironmentVariables, so launchd gives the sweep "
+                      "PATH=/usr/bin:/bin:/usr/sbin:/sbin and the daily sweep cannot find gh: it exits 1")
+        self.assertIn("PATH", data["EnvironmentVariables"],
+                      "the plist's EnvironmentVariables has no PATH, so the daily sweep "
+                      "cannot find gh: it exits 1")
+        entries = data["EnvironmentVariables"]["PATH"].split(":")
+        for needed in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"):
+            self.assertIn(needed, entries,
+                          "the PATH lacks %s, so the daily sweep cannot find gh there and exits 1" % needed)
+        for entry in entries:
+            user_specific = (entry.startswith("~") or "/Users/" in entry or "/home/" in entry
+                             or fake_home in entry)
+            self.assertFalse(user_specific,
+                             "the PATH entry %r names a user folder, so the plist does not hold "
+                             "a PATH that is the same on every machine" % entry)
+
+
+# A fake `launchctl` for the stale-job cases and the cost pin. It logs each call's arguments to $FAKE_LAUNCHCTL_LOG.
+# `print` exits 0 only for the target named in $FAKE_LAUNCHCTL_LOADED, the one job that is loaded, and exits 113
+# for any other target, as launchctl does for a job that is not loaded. Its output is never read. Every other verb
+# exits 0 and changes nothing here.
+FAKE_LAUNCHCTL = """#!/bin/sh
+printf '%s\\n' "$*" >> "$FAKE_LAUNCHCTL_LOG"
+if [ "$1" = print ]; then
+  if [ -n "$FAKE_LAUNCHCTL_LOADED" ] && [ "$2" = "$FAKE_LAUNCHCTL_LOADED" ]; then exit 0; fi
+  exit 113
+fi
+exit 0
+"""
+# Each verb here changes launchd state. The installer may read whether its job is loaded and never run one of these.
+LAUNCHCTL_CHANGE_VERBS = {"bootout", "bootstrap", "load", "unload", "enable", "disable", "kickstart", "remove", "kill"}
+PREDATE_PREFIX = "loaded job may predate this plist; reload with:"
+
+
+def launchd_target():
+    """The one job the installer may ask launchd about: its own label in the user's GUI domain."""
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    return "gui/%d/%s" % (uid, install_launchd.LABEL)
+
+
+def launchctl_bin():
+    """The one folder that holds the fake launchctl. Every case that runs the installer puts it first on PATH."""
+    folder = os.path.join(ROOT, "fake_launchctl_bin")
+    shim = os.path.join(folder, "launchctl")
+    if not os.path.isfile(shim):
+        write(shim, FAKE_LAUNCHCTL)
+        os.chmod(shim, 0o755)
+    return folder
+
+
+def launchctl_env(log_path, loaded):
+    """The environment that puts the fake first on PATH. `loaded` is the target a `print` must name to exit 0,
+    or "" when no job is loaded. Nothing here reaches the real launchd."""
+    return {
+        "PATH": launchctl_bin() + os.pathsep + os.environ.get("PATH", ""),
+        "FAKE_LAUNCHCTL_LOG": log_path,
+        "FAKE_LAUNCHCTL_LOADED": loaded,
+    }
+
+
+def launchctl_calls(log_path):
+    """The argv of each launchctl call the fake logged, one list per call. [] when there was none."""
+    if not os.path.isfile(log_path):
+        return []
+    with open(log_path, encoding="utf-8") as handle:
+        return [line.split() for line in handle if line.strip()]
+
+
+@unittest.skipIf(
+    os.name == "nt",
+    "launchctl is macOS only, and the fake is a POSIX sh script on PATH.",
+)
+class ReportsAStaleLoadedJob(unittest.TestCase):
+    """The installer asks launchd one read-only question: is its own job loaded (`print`, read by exit code).
+    A loaded job gets one line naming the reload command, whatever the plist bytes: a rerun after an ignored
+    line must say it again. The installer changes no job: no change verb may appear in the fake's log. This suite
+    never touches the real launchd."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = os.path.join(ROOT, "stale_checkout")
+        make_repo(cls.repo)
+
+    def install(self, name, loaded, hour=None):
+        """One installer run in this case's folder `name`. `loaded` says whether launchd reports the job loaded.
+        `hour` is passed when given. Returns the run, the plist path, and the launchctl calls the fake logged."""
+        lib_dir = os.path.join(ROOT, "stale_lib_" + name)
+        home = os.path.join(ROOT, "stale_home_" + name)
+        log_path = os.path.join(ROOT, "stale_calls_" + name + ".txt")
+        os.makedirs(home, exist_ok=True)
+        if os.path.exists(log_path):
+            os.remove(log_path)
+        args = ["--repo-root", self.repo, "--library-dir", lib_dir]
+        if hour is not None:
+            args += ["--hour", str(hour)]
+        env = launchctl_env(log_path, launchd_target() if loaded else "")
+        env["HOME"] = home
+        result = run_installer(args, cfg_dir=os.path.join(ROOT, "stale_cfg_" + name), env_extra=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plist_path = os.path.join(lib_dir, "LaunchAgents", install_launchd.LABEL + ".plist")
+        self.assertTrue(os.path.isfile(plist_path), result.stdout + result.stderr)
+        return result, plist_path, launchctl_calls(log_path)
+
+    def assert_no_change(self, calls):
+        changed = [argv for argv in calls if argv[0] in LAUNCHCTL_CHANGE_VERBS]
+        self.assertEqual(changed, [],
+                         "the installer called launchctl to change a job; the fake logged %r" % changed)
+
+    def assert_reports_line(self, result, plist_path, calls):
+        self.assert_no_change(calls)
+        reload_line = "%s launchctl unload %s && launchctl load -w %s" % (PREDATE_PREFIX, plist_path, plist_path)
+        lines = [line for line in result.stdout.splitlines() if line.startswith(PREDATE_PREFIX)]
+        self.assertEqual(lines, [reload_line],
+                         "no reload line: a job is loaded, and the installer did not say it may predate the plist")
+
+    def assert_no_line(self, result, calls):
+        self.assert_no_change(calls)
+        lines = [line for line in result.stdout.splitlines() if line.startswith(PREDATE_PREFIX)]
+        self.assertEqual(lines, [], "a reload line printed although no job is loaded")
+
+    def test_loaded_job_with_changed_plist_prints_the_line(self):
+        self.install("changed", loaded=False)
+        result, plist_path, calls = self.install("changed", loaded=True, hour=5)
+        self.assert_reports_line(result, plist_path, calls)
+
+    def test_loaded_job_with_no_plist_before_prints_the_line(self):
+        result, plist_path, calls = self.install("fresh", loaded=True)
+        self.assert_reports_line(result, plist_path, calls)
+
+    def test_loaded_job_on_a_rerun_with_unchanged_plist_prints_the_line(self):
+        self.install("rerun", loaded=False)
+        result, plist_path, calls = self.install("rerun", loaded=True)
+        self.assert_reports_line(result, plist_path, calls)
+
+    def test_no_loaded_job_prints_no_line(self):
+        self.install("unloaded", loaded=False)
+        result, _, calls = self.install("unloaded", loaded=False, hour=5)
+        self.assert_no_line(result, calls)
+
 
 class RefusesALinkedWorktree(unittest.TestCase):
     """Runs the installer from a REAL linked worktree fixture, not a mock."""
@@ -222,7 +383,8 @@ class RefusesWhenWorktreeStatusIsUnreadable(unittest.TestCase):
         blind_bin = os.path.join(ROOT, "blind_bin_install")
         make_blind_git(blind_bin)
         env = dict(os.environ)
-        env["PATH"] = blind_bin + os.pathsep + env.get("PATH", "")
+        env.update(launchctl_env(os.path.join(ROOT, "launchctl_calls.txt"), ""))
+        env["PATH"] = blind_bin + os.pathsep + env["PATH"]
         lib_dir = os.path.join(ROOT, "lib_unreadable")
         result = subprocess.run(
             [sys.executable, INSTALLER, "--repo-root", repo, "--library-dir", lib_dir],
@@ -233,9 +395,10 @@ class RefusesWhenWorktreeStatusIsUnreadable(unittest.TestCase):
         self.assertFalse(os.path.isfile(plist_path))
 
 
-# The cost of one install. The installer writes one job file and starts no scheduler; its only child starts are the
-# two git reads of is_worktree. The job is a daily calendar time, with no repeat and no key that starts it at load or
-# on an event. This timer runs once a day: the cases pin its schedule, its trigger and its installer's starts.
+# The cost of one install. The installer writes one job file and starts no scheduler. Its child starts are the two
+# git reads of is_worktree and one read-only `launchctl print` of its own job. The job is a daily calendar time,
+# with no repeat and no key that starts it at load or on an event. This timer runs once a day: the cases pin its
+# schedule, its trigger and its installer's starts.
 # Each key below starts a launchd job by itself, apart from the calendar time.
 LAUNCHD_TRIGGER_KEYS = ("StartCalendarInterval", "StartInterval", "WatchPaths", "QueueDirectories", "StartOnMount",
                         "KeepAlive", "Sockets", "MachServices", "LaunchEvents")
@@ -258,9 +421,15 @@ class CostTests(unittest.TestCase):
         case = tempfile.mkdtemp(dir=self.base)
         checkout, library, config = (os.path.join(case, name) for name in ("checkout", "library", "config"))
         make_repo(checkout)
-        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}), cost_probe.children() as log:
+        if os.path.exists(self.calls_path()):
+            os.remove(self.calls_path())  # the fake's log holds this install's calls only
+        env = dict(launchctl_env(self.calls_path(), ""), CLAUDE_CONFIG_DIR=config)
+        with mock.patch.dict(os.environ, env), cost_probe.children() as log:
             code = install_launchd.main(["--repo-root", checkout, "--library-dir", library])
         return code, log, library, config
+
+    def calls_path(self):
+        return os.path.join(self.base, "launchctl_calls.txt")
 
     def test_one_job_file_is_written_and_no_scheduler_is_started(self):
         code, log, library, config = self.install()
@@ -269,9 +438,21 @@ class CostTests(unittest.TestCase):
                          "one job file is written")
         self.assertEqual(cost_probe.leftovers(config), ["janitor"], "the config folder gains its log folder only")
         names = cost_probe.names(log.argvs)
-        self.assertNotIn("launchctl", names, "the installer never starts launchctl")
-        self.assertEqual(names, ["git", "git"],
-                         "the only starts are the two git reads of is_worktree; got %r" % log.argvs)
+        self.assertEqual([name for name in names if name not in ("git", "launchctl")], [],
+                         "the only starts are the two git reads of is_worktree and one launchctl print; got %r"
+                         % log.argvs)
+
+    @unittest.skipIf(os.name == "nt", "launchctl is macOS only, so the Windows arm has no launchctl to start.")
+    def test_the_one_launchctl_start_is_a_read_only_print_of_its_own_job(self):
+        code, log, library, config = self.install()
+        names = cost_probe.names(log.argvs)
+        self.assertEqual(names, ["git", "git", "launchctl"],
+                         "the starts are the two git reads of is_worktree, then one read-only launchctl print; "
+                         "got %r" % log.argvs)
+        self.assertEqual(log.argvs[2][1:], ["print", launchd_target()],
+                         "the one launchctl start must be `print` of the installer's own job; got %r" % log.argvs[2])
+        self.assertEqual(launchctl_calls(self.calls_path()), [["print", launchd_target()]],
+                         "the fake on PATH saw that one print, so the call reached the fake, not the real launchd")
 
     def test_the_job_fires_once_a_day_and_never_repeats(self):
         code, log, library, config = self.install()

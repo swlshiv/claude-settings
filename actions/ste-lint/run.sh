@@ -9,6 +9,20 @@ STALE_CITES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lint/stale_cite
 
 cd "$(git rev-parse --show-toplevel)"  # git diff prints root-relative paths; match them from any subdirectory
 
+# Every temp file and folder goes in TMP_ROOT (make each with new_temp), so one trap removes them all on any exit.
+TMP_ROOT="$(mktemp -d)"
+FINISHED=""
+cleanup() {
+  local status=$?
+  rm -rf "$TMP_ROOT" || true  # a failed removal never changes the verdict
+  # bash 3.2 (macOS) reads status 0 here after a `set -u` abort, and would exit 0. Only finish ends the step on
+  # purpose, so any other 0 is a crash and stays red.
+  [ -n "$FINISHED" ] || [ "$status" -ne 0 ] || exit 1
+}
+trap cleanup EXIT
+finish() { FINISHED=1; exit "$1"; }
+new_temp() { mktemp "$@" "$TMP_ROOT/tmp.XXXXXXXX"; }  # -d makes a folder
+
 # Excludes: .ste-lint-exclude at the git top level of the repo being linted (one pathspec per line,
 # '#' starts a comment), plus the EXCLUDE input (newline- or comma-separated). Trim each line, skip
 # empty ones, turn each into ':(exclude,glob)<pattern>', so '**/' matches zero directories as in the include.
@@ -25,18 +39,38 @@ done < <([ -f .ste-lint-exclude ] && cat .ste-lint-exclude; echo; printf '%s\n' 
 RAW_FILES=()
 FILES=()
 NO_FROM=""  # why the start of the diff is missing, when it is
-UNKNOWN=""  # why no changed file was read; the step then exits 0 unless stale-cites fails
+UNKNOWN=""  # why no file was read; the step then exits non-zero, fail=false too (decision ci-unknown-is-red)
+DEEPENED=""
+
+# A shallow clone may hold the history after one full fetch; any other repo never fetches. Returns 0 only when it
+# fetched, so the caller reads again once. A failed fetch leaves the read unknown, which the caller reports.
+deepen_once() {
+  [ -z "$DEEPENED" ] || return 1
+  [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ] || return 1
+  DEEPENED=1
+  echo "ste-lint: this clone is shallow, so the step fetches the full history once (git fetch --unshallow origin)."
+  git fetch --unshallow origin || true
+}
+
 if [ "$SCOPE" = "all" ]; then
   # ':(glob)' turns on real double-star matching. Without it, git's default
   # pathspec needs a literal '/' for '**/', so a root file such as README.md
   # never matches '**/*.md' (measured).
   # -z on every list of names: git quotes a non-ASCII name ("caf\303\251.md") in a newline list.
-  while IFS= read -r -d '' f; do
-    RAW_FILES+=("$f")
-  done < <(git ls-files -z -- ":(glob)$PATHS_GLOB")
-  while IFS= read -r -d '' f; do
-    FILES+=("$f")
-  done < <(git ls-files -z -- ":(glob)$PATHS_GLOB" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"})
+  # Each list goes to a file first, so git's exit status is checked: inside `< <(...)` it is dropped, and a refused
+  # pathspec would look like "no markdown changed". A failed read is unknown.
+  READ_DIR="$(new_temp -d)"
+  if git ls-files -z -- ":(glob)$PATHS_GLOB" > "$READ_DIR/raw" &&
+     git ls-files -z -- ":(glob)$PATHS_GLOB" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/files"; then
+    while IFS= read -r -d '' f; do
+      RAW_FILES+=("$f")
+    done < "$READ_DIR/raw"
+    while IFS= read -r -d '' f; do
+      FILES+=("$f")
+    done < "$READ_DIR/files"
+  else
+    UNKNOWN="git could not list the files for the paths input and the exclude pathspecs, so no file was read. Nothing was checked. Check them, then run again."
+  fi
 else
   if [ -n "$BASE_REF" ]; then
     BASE="$BASE_REF"
@@ -51,19 +85,22 @@ else
     RANGE="HEAD~1..HEAD"
     FROM="HEAD~1"
     # A root commit, or a shallow clone, has no HEAD~1: the diff would read nothing. Unknown, not "no markdown changed".
-    if ! git rev-parse --verify -q "$FROM^{commit}" >/dev/null; then
+    if ! git rev-parse --verify -q "$FROM^{commit}" >/dev/null && { ! deepen_once || ! git rev-parse --verify -q "$FROM^{commit}" >/dev/null; }; then
       FROM=""
       NO_FROM="HEAD~1 does not exist (a root commit or a shallow clone), so no changed file was read. Nothing was checked. Check out with fetch-depth 0 (actions/checkout) so the history is there."
     fi
   else
     RANGE="origin/$BASE...HEAD"
     FROM="$(git merge-base "origin/$BASE" HEAD 2>/dev/null)" || FROM=""
+    if [ -z "$FROM" ] && deepen_once; then
+      FROM="$(git merge-base "origin/$BASE" HEAD 2>/dev/null)" || FROM=""
+    fi
   fi
   UNTRACKED=()
   STALE_RANGE="$RANGE"  # a clean tree, as in CI, passes RANGE to stale-cites unchanged, as main does
   if [ -z "$FROM" ]; then
-    # No merge base (an unrelated history, or a shallow clone): the base is unknown, not a finding (decision
-    # stale-cites-at-merge, rule verification-report-unknown-reads). stale-cites prints its own unknown line.
+    # No merge base (an unrelated history, or a shallow clone that one deepen did not fix): the base is unknown, and an
+    # unknown read is red (decisions stale-cites-at-merge and ci-unknown-is-red). stale-cites prints its own unknown line.
     UNKNOWN="${NO_FROM:-no merge base between origin/$BASE and HEAD, so no changed file was read. Nothing was checked. Check out with fetch-depth 0 (actions/checkout) so the history is there.}"
   # The one changed set, for both steps below: the diff from FROM to WORK, plus the files git does not track.
   # First git's content check says whether the tracked files differ from HEAD. It runs on a private copy of the
@@ -81,10 +118,9 @@ else
        WORK=""
        WHY=""
        DIFF_RC=0
-       TMP_INDEX="$(mktemp)"
+       TMP_INDEX="$(new_temp)"
        cp -p "$(git rev-parse --git-path index)" "$TMP_INDEX" || DIFF_RC=2
        [ "$DIFF_RC" -ne 0 ] || GIT_INDEX_FILE="$TMP_INDEX" git --no-optional-locks diff --quiet HEAD -- || DIFF_RC=$?
-       rm -f "$TMP_INDEX"
        if [ "$DIFF_RC" -eq 1 ]; then
          WORK_RC=0
          WORK="$(git -c user.name=ste-lint -c user.email=ste-lint@localhost stash create)" || WORK_RC=$?
@@ -103,7 +139,7 @@ else
     if [ -n "$WORK" ]; then STALE_RANGE="$FROM..$WORK"; else WORK="HEAD"; fi
     # Each git read goes to a file first, so its exit status is checked: inside `< <(...)` it is dropped, and a refused
     # read (a pathspec outside the repository, say) would look like "no markdown changed". Any failed read is unknown.
-    READ_DIR="$(mktemp -d)"
+    READ_DIR="$(new_temp -d)"
     READ_FAILED=""
     git ls-files -z --others --exclude-standard -- "$CHANGED_PATHS_GLOB" ${EXCLUDE_PATHSPECS[@]+"${EXCLUDE_PATHSPECS[@]}"} > "$READ_DIR/untracked" || READ_FAILED="the list of untracked files"
     git diff -z --name-only --diff-filter=AMR "$FROM" "$WORK" -- "$CHANGED_PATHS_GLOB" > "$READ_DIR/raw_diff" || READ_FAILED="the list of changed files"
@@ -124,10 +160,9 @@ else
         [ -n "$f" ] && FILES+=("$f")
       done < <(cat "$READ_DIR/diff"; printf '%s\0' ${UNTRACKED[@]+"${UNTRACKED[@]}"})
     fi
-    rm -rf "$READ_DIR"
   fi
-  [ -z "$UNKNOWN" ] || echo "ste-lint: unknown, $UNKNOWN"
 fi
+[ -z "$UNKNOWN" ] || echo "ste-lint: unknown, $UNKNOWN"
 
 # In-script fallback: a caller that passes a plain glob (no ':(exclude)' magic
 # understanding needed) still gets it dropped here.
@@ -152,7 +187,7 @@ EXCLUDED_COUNT=$((${#RAW_FILES[@]} - ${#FILES[@]}))
 
 # Log + annotate findings. One home for both scopes. GitHub workflow-command
 # escaping: data escapes % \r \n; a property also escapes : and ,.
-EMIT_DIR="$(mktemp -d)"
+EMIT_DIR="$(new_temp -d)"
 cat > "$EMIT_DIR/ste_emit.py" <<'PYEOF'
 def _esc(s, prop=False):
     s = str(s).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
@@ -173,7 +208,7 @@ PYEOF
 export PYTHONPATH="$EMIT_DIR${PYTHONPATH:+:$PYTHONPATH}"
 
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
-LOG_OUT="$(mktemp)"
+LOG_OUT="$(new_temp)"
 
 # Stale prose (lint/stale_cites.py, decision stale-cites-at-merge): a Markdown line that names a path, or
 # a Python name bound at module level, that this range removed. The check also fails an added cite to a
@@ -182,13 +217,23 @@ LOG_OUT="$(mktemp)"
 # script below: the split makes a finding on an untouched line report-only, and a removed name leaves its
 # stale line untouched by the range. STALE010 judges added lines and keeps its own exit too. FAIL=false
 # prints them and keeps the exit 0, as it does for the STE findings.
+# stale_run_exit CODE OUTFILE: one run's exit. fail=false mutes findings only: a run that exits non-zero is zeroed when its
+# last line starts `stale-cites: FAIL`. An unknown read (exit 2, or last line `stale-cites: UNKNOWN`) or a crash stays red.
+stale_run_exit() {
+  if [ "$1" -ne 0 ] && [ "${FAIL:-true}" != "true" ] && [[ "$(tail -n 1 "$2")" == "stale-cites: FAIL"* ]]; then
+    echo 0
+  else
+    echo "$1"
+  fi
+}
 STALE_EXIT=0
 if [ -n "${STALE_RANGE:-}" ]; then
-  STALE_OUT="$(mktemp)"
+  STALE_OUT="$(new_temp)"
   set +e
   python3 "$STALE_CITES" --range "$STALE_RANGE" > "$STALE_OUT"
   STALE_EXIT=$?
   set -e
+  STALE_EXIT="$(stale_run_exit "$STALE_EXIT" "$STALE_OUT")"
   # stale-cites reads committed trees, so it never reads an untracked Markdown file: no PASS while one exists.
   UNREAD=""
   for u in ${UNTRACKED[@]+"${UNTRACKED[@]}"}; do
@@ -215,13 +260,18 @@ if [ -n "${STALE_RANGE:-}" ]; then
 fi
 # --tree (the tree-cites input) names stale cites on lines the range never touched, so it runs in both scopes.
 if [ "${TREE_CITES:-false}" = "true" ]; then
+  TREE_OUT="$(new_temp)"
   set +e
-  python3 "$STALE_CITES" --tree
+  python3 "$STALE_CITES" --tree > "$TREE_OUT"
   TREE_EXIT=$?
   set -e
-  [ "$TREE_EXIT" -ne 0 ] && STALE_EXIT="$TREE_EXIT"
+  cat "$TREE_OUT"
+  TREE_EXIT="$(stale_run_exit "$TREE_EXIT" "$TREE_OUT")"
+  # Each run is judged alone, so one run's findings never hide the other's unknown read.
+  [ "$TREE_EXIT" -eq 0 ] || STALE_EXIT="$TREE_EXIT"
 fi
-[ "${FAIL:-true}" = "true" ] || STALE_EXIT=0
+# An unknown read is red whatever fail says (decision ci-unknown-is-red).
+[ -z "$UNKNOWN" ] || [ "$STALE_EXIT" -ne 0 ] || STALE_EXIT=1
 
 if [ ${#FILES[@]} -eq 0 ]; then
   # An unknown read already printed its own line, and "no markdown changed" would be false: none was read.
@@ -235,7 +285,7 @@ if [ ${#FILES[@]} -eq 0 ]; then
       echo "Excluded: $EXCLUDED_COUNT file(s)."
     fi
   } >> "$SUMMARY"
-  exit "$STALE_EXIT"
+  finish "$STALE_EXIT"
 fi
 
 echo "ste-lint: ${#FILES[@]} file(s) in scope, $EXCLUDED_COUNT excluded"
@@ -248,7 +298,7 @@ case "${DECISIONS_DIR:-}" in
   off) DECISIONS=(--decisions-dir "") ;;
   *) DECISIONS=(--decisions-dir "$DECISIONS_DIR") ;;
 esac
-JSON_OUT="$(mktemp)"
+JSON_OUT="$(new_temp)"
 python3 "$LINTER" --no-color --format json --fail-on never \
   ${DECISIONS[@]+"${DECISIONS[@]}"} ${FILES[@]+"${FILES[@]}"} > "$JSON_OUT"
 
@@ -260,7 +310,8 @@ if [ "$SCOPE" = "all" ]; then
   cat > "$AUDIT_PY" <<'PYEOF'
 import json, sys
 from ste_emit import emit
-d = json.load(open(sys.argv[1]))
+sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
+d = json.load(open(sys.argv[1], encoding="utf-8"))
 s = d["summary"]
 excluded = int(sys.argv[2])
 print("### STE lint")
@@ -271,13 +322,13 @@ print("| File | Line | Rule | Message |")
 print("| --- | --- | --- | --- |")
 for f in d["findings"][:50]:
     print("| %s | %d | %s | %s |" % (f["path"], f["line"], f["code"], f["message"].replace("|", "\\|").replace("\n", " ")))
-with open(sys.argv[3], "w") as o:
+with open(sys.argv[3], "w", encoding="utf-8", errors="surrogateescape", newline="\n") as o:
     emit(d["findings"], o)
     print("ste-lint: audit, %d error(s), %d warning(s), report only" % (s["error"], s["warning"]), file=o)
 PYEOF
   python3 "$AUDIT_PY" "$JSON_OUT" "$EXCLUDED_COUNT" "$LOG_OUT" >> "$SUMMARY"
   cat "$LOG_OUT"
-  exit "$STALE_EXIT"  # 0 unless tree-cites found a stale cite
+  finish "$STALE_EXIT"  # 0 unless tree-cites found a stale cite
 fi
 
 # Decision 4: changed lines only. Build a map of file -> added line numbers from a
@@ -285,15 +336,19 @@ fi
 # of 0 means the hunk added no lines). Written to a script file, not a `python3 -c`
 # multi-line string, so the YAML block scalar's own indentation never lands inside
 # the Python source (an indented top-level statement is a Python syntax error).
-HUNK_MAP_PY="$(mktemp)"
+HUNK_MAP_PY="$(new_temp)"
 cat > "$HUNK_MAP_PY" <<'PYEOF'
 import re, sys
+# git writes UTF-8 and the next step reads UTF-8, whatever the Windows code page is. A file name that is not UTF-8 must
+# round-trip byte for byte (surrogateescape): the linter's JSON carries the same name, and a changed name would never match it.
+sys.stdin.reconfigure(encoding="utf-8", errors="surrogateescape")
+sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
 cur = None
 out = []
 header = re.compile(r"^\+\+\+ b/(.*?)\t?$")  # git ends a name that holds a space with a tab
 hunk = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 for path in sys.argv[1:]:  # an untracked file: every line is new
-    with open(path, encoding="utf-8", errors="replace") as f:
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
         out.extend("%s\t%d" % (path, n) for n, _ in enumerate(f, 1))
 for line in sys.stdin:
     line = line.rstrip("\n")
@@ -310,19 +365,20 @@ for line in sys.stdin:
 print("\n".join(out))
 PYEOF
 
-HUNKS="$(mktemp)"
+HUNKS="$(new_temp)"
 git -c core.quotepath=off diff -U0 "$FROM" "$WORK" -- ${FILES[@]+"${FILES[@]}"} | python3 "$HUNK_MAP_PY" ${UNTRACKED[@]+"${UNTRACKED[@]}"} > "$HUNKS"
 
 # Split findings into in-hunk (can fail the job) and out-of-hunk (pre-existing, report only).
 # A finding without a line number counts as in-hunk.
-SPLIT_PY="$(mktemp)"
+SPLIT_PY="$(new_temp)"
 cat > "$SPLIT_PY" <<'PYEOF'
 import json, sys
 from ste_emit import emit
+sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
 json_path, hunks_path, excluded, fail, log_path, failed_path = sys.argv[1:7]
-d = json.load(open(json_path))
+d = json.load(open(json_path, encoding="utf-8"))
 added = set()
-with open(hunks_path, encoding="utf-8") as f:
+with open(hunks_path, encoding="utf-8", errors="surrogateescape") as f:
     for line in f:
         line = line.rstrip("\n")
         if not line:
@@ -364,18 +420,18 @@ if out_hunk:
     table(out_hunk)
 
 failing = fail == "true" and sev_count(in_hunk, "error") > 0
-with open(log_path, "w") as o:
+with open(log_path, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as o:
     emit(in_hunk, o)
     print("ste-lint: %s, %d error(s), %d warning(s) on changed lines"
           % ("FAIL" if failing else "PASS", sev_count(in_hunk, "error"),
              sev_count(in_hunk, "warning")), file=o)
 # The paths with an error on a changed line, NUL-separated, so the caller can tell which of them are untracked.
-with open(failed_path, "w", encoding="utf-8") as o:
+with open(failed_path, "w", encoding="utf-8", errors="surrogateescape") as o:
     o.write("".join(p + "\0" for p in sorted({f["path"] for f in in_hunk if f["severity"] == "error"})))
 sys.exit(1 if failing else 0)
 PYEOF
 
-FAILED_PATHS="$(mktemp)"
+FAILED_PATHS="$(new_temp)"
 set +e
 python3 "$SPLIT_PY" "$JSON_OUT" "$HUNKS" "$EXCLUDED_COUNT" "$FAIL" "$LOG_OUT" "$FAILED_PATHS" >> "$SUMMARY"
 CHECK_EXIT=$?
@@ -394,4 +450,4 @@ if [ "$CHECK_EXIT" -ne 0 ] && [ ${#UNTRACKED[@]} -gt 0 ]; then
 fi
 
 [ "$STALE_EXIT" -ne 0 ] && CHECK_EXIT="$STALE_EXIT"
-exit "$CHECK_EXIT"
+finish "$CHECK_EXIT"

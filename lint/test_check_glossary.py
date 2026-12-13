@@ -17,7 +17,6 @@ module path.
 """
 import importlib.util
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +29,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 MODULE = os.environ.get("GLOSSARY_UNDER_TEST") or os.path.join(HERE, "check_glossary.py")
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+from hook_catalog import CONCEPT_BEGIN, CONCEPT_END, CONCEPTS_DIR, concept_block_span, is_concept_page  # noqa: E402  the one home of a concept page's markers, folder and block
 
 CLAUDE_MD = "# Rules\n\nOne rule.<!-- rule:one-rule -->\n"
 HEAD = "# Glossary\n\n## Terms\n\n| Term | Meaning | Home | Not |\n|---|---|---|---|\n"
@@ -48,6 +48,7 @@ class Fixture(unittest.TestCase):
         self.put("CLAUDE.md", CLAUDE_MD)
         self.put("docs/handoff.md", "# Handoff\n")
         self.put("GLOSSARY.md", HEAD + ROWS)
+        self.symlinks_made = False
 
     def put(self, rel, text="x\n"):
         path = os.path.join(self.tree, *rel.split("/"))
@@ -66,9 +67,21 @@ class Fixture(unittest.TestCase):
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.tree, check=True, capture_output=True, encoding="utf-8").stdout
 
+    def make_symlink(self, target, rel):
+        """A symlink at rel. git on Windows defaults core.symlinks to false, which stores it as a plain file, so the repo turns it on."""
+        try:
+            os.symlink(target, os.path.join(self.tree, *rel.split("/")))
+        except (OSError, NotImplementedError):
+            self.skipTest("the file system refuses symlinks")
+        self.symlinks_made = True
+        if os.path.isdir(os.path.join(self.tree, ".git")):
+            self.git("config", "core.symlinks", "true")
+
     def base_repo(self):
         """Commit the tree as origin/main, then return; later puts are the change."""
         self.git("init", "-q")
+        if self.symlinks_made:
+            self.git("config", "core.symlinks", "true")
         self.git("-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
         self.git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "base")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
@@ -233,8 +246,9 @@ class GlossaryTests(Fixture):
 
 class CodeNameTests(Fixture):
     """The widened check: identifiers, rule anchors, record slugs and hook messages on added lines."""
+    # "sub" "agent" is split: the whole-tree retired-names scan reads this file, and must not read the name here.
     EXTRA = ("| refuse | What a guard does. | `rule:one-rule` | `deny (this sense)`, `block (this sense)` |\n"
-             "| agent | Anything the Agent tool starts. | `rule:one-rule` | `subagent` |\n"
+             "| agent | Anything the Agent tool starts. | `rule:one-rule` | `sub" "agent` |\n"
              "| safety hole | A guard that lets an act through. | `rule:one-rule` | `hole` |\n"
              "| helper | A worker that runs one task. | `rule:one-rule` | `worker (this sense)` |\n"
              "| record | One entry in a records folder. | `rule:one-rule` | `entry (this sense)` |\n")
@@ -283,7 +297,17 @@ class CodeNameTests(Fixture):
     def test_platform_names_pass_and_compounds_fail(self):
         self.green("hooks/x.py", 'subagent_type = "subagent_type"\nSubagentStop = 1\n')
         self.green("hooks/y.py", 'import os\nos.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "x"\n')
-        self.red("hooks/z.py", "subagent_count = 1\n", "hooks/z.py:1")
+        self.red("hooks/z.py", "sub" "agent_count = 1\n", "hooks/z.py:1")
+
+    def test_a_name_that_is_an_existing_file_path_passes(self):
+        # Tracked before the change, so the change adds only the line that names it.
+        self.put("docs/handover/notes.md", "# Notes\n")
+        self.green("hooks/x.py", 'NOTES = "docs/handover/notes.md"\n')
+        self.green("lint/x.json", '{"docs/handover/notes.md": {"kind": "check"}}\n')
+
+    def test_a_name_with_no_such_file_is_still_a_finding(self):
+        self.red("hooks/x.py", 'NOTES = "docs/handover/none.md"\n', "hooks/x.py:1")
+        self.red("lint/x.json", '{"docs/handover/none.md": {"kind": "check"}}\n', "lint/x.json:1")
 
     def test_this_sense_word_is_left_out_of_code_names(self):
         self.green("hooks/x.py", 'deny = 1\nblock_it = 2\nMSG = "The guard will deny it."\n')
@@ -591,6 +615,86 @@ class CodeNameTests(Fixture):
     def test_the_transcript_folder_name_passes(self):
         self.green("hooks/x.py", 'D = "subagents"\n')
 
+    # Concept pages: the generated block between the markers is not read; the hand-written parts are
+
+    CONCEPT = CONCEPTS_DIR + "/guards.md"
+    README = CONCEPTS_DIR + "/README.md"
+    SLUG = "handover-notes-record"  # a record slug that holds the "not" name `handover`
+
+    def concept_page(self, head, block, tail="", title="# Concept: guards"):
+        """A concept page as the generator writes it: a hand-written head, `## Members`, one marker pair around the
+        generated block, then a hand-written tail."""
+        return (title + "\n\n" + head + "\n\n## Members\n\n- ruling: one-rule\n\n## Rulings\n\n"
+                + CONCEPT_BEGIN + "\nBuilt from store commit " + "0" * 40 + "\n\n" + block + CONCEPT_END + "\n" + tail)
+
+    def assert_side(self, page, text, inside):
+        """Scope before subject: `text` sits inside the generated block of `page`, or outside it, as the case says."""
+        begin, end = concept_block_span(page)
+        self.assertEqual(begin < page.index(text) < end, inside,
+                         "scope: %r is not %s the generated block" % (text, "inside" if inside else "outside"))
+
+    def test_record_slug_in_the_generated_block_is_not_a_finding(self):
+        line = "- `%s`: the record's first ruling." % self.SLUG
+        page = self.concept_page("Purpose text.", line + "\n")
+        self.assertTrue(is_concept_page(self.CONCEPT), "scope: %s is not a concept page" % self.CONCEPT)
+        self.assert_side(page, line, inside=True)
+        code, out = self.change(self.CONCEPT, page)
+        self.assertEqual(code, 0, out)
+
+    def test_rule_anchor_in_the_generated_block_is_not_a_finding(self):
+        line = "- Ruling text that cites `rule:handover-rule`."
+        page = self.concept_page("Purpose text.", line + "\n")
+        self.assertTrue(is_concept_page(self.CONCEPT), "scope: %s is not a concept page" % self.CONCEPT)
+        self.assert_side(page, line, inside=True)
+        code, out = self.change(self.CONCEPT, page)
+        self.assertEqual(code, 0, out)
+
+    def test_ruling_text_in_the_generated_block_is_not_a_finding(self):
+        # Control: prose is never read.
+        line = "- The owner ruled that a handover and a bundle stay out of this concept."
+        page = self.concept_page("Purpose text.", line + "\n")
+        self.assert_side(page, line, inside=True)
+        code, out = self.change(self.CONCEPT, page)
+        self.assertEqual(code, 0, out)
+
+    def test_not_word_in_the_hand_written_head_is_still_a_finding(self):
+        # Control: a slug outside the block is read. The block's copy of the slug must not hide it.
+        head = "Purpose: read `%s` before a change." % self.SLUG
+        page = self.concept_page(head, "- `%s`: the record's first ruling.\n" % self.SLUG)
+        self.assert_side(page, head, inside=False)
+        code, out = self.change(self.CONCEPT, page)
+        self.assertEqual(code, 1, out)
+        self.assertIn("%s:%d:" % (self.CONCEPT, page.split("\n").index(head) + 1), out)
+
+    def test_not_word_after_the_block_is_still_a_finding(self):
+        # Control: a slug after the end marker is read.
+        tail = "Trailing note: `%s`." % self.SLUG
+        page = self.concept_page("Purpose text.", "- Ruling text.\n", tail + "\n")
+        self.assert_side(page, tail, inside=False)
+        code, out = self.change(self.CONCEPT, page)
+        self.assertEqual(code, 1, out)
+        self.assertIn("%s:%d:" % (self.CONCEPT, page.split("\n").index(tail) + 1), out)
+
+    def test_concepts_readme_block_is_checked_as_prose(self):
+        # Control: the README is not a concept page, so its block is read like any other prose.
+        self.assertFalse(is_concept_page(self.README), "scope: %s is a concept page" % self.README)
+        line = "- `%s`: generated into the folder README." % self.SLUG
+        page = self.concept_page("Folder purpose.", line + "\n", title="# Concepts")
+        self.assert_side(page, line, inside=True)
+        code, out = self.change(self.README, page)
+        self.assertEqual(code, 1, out)
+        self.assertIn("%s:%d:" % (self.README, page.split("\n").index(line) + 1), out)
+
+    def test_markers_outside_the_concept_folder_exempt_nothing(self):
+        # Control: only the pages of the concept folder have the exemption.
+        path = "docs/notes.md"
+        line = "- `%s`: generated." % self.SLUG
+        page = self.concept_page("Purpose text.", line + "\n")
+        self.assertFalse(is_concept_page(path), "scope: %s is a concept page" % path)
+        code, out = self.change(path, page)
+        self.assertEqual(code, 1, out)
+        self.assertIn("%s:%d:" % (path, page.split("\n").index(line) + 1), out)
+
 
 class KeptNameTests(Fixture):
     """A kept name passes, and only the names a row keeps. A row keeps the exact spellings its meaning marks, as
@@ -630,6 +734,7 @@ class KeptNameTests(Fixture):
         rows_ = {term: list(names) for term, _homes, names in load_check().rows(text)}
         self.assertIn("review record", rows_.get("review log", []), "scope: the review log row lacks 'review record'")
         self.put("GLOSSARY.md", text)
+        return text
 
     def problems_of(self, out, rel):
         """The problems the check gives for one changed file, without the prefix. The temp tree holds no homes of
@@ -663,6 +768,18 @@ class KeptNameTests(Fixture):
             "a = P.parse_args()\nif a.review_record:\n    pass\n")
         self.assertEqual(self.problems_of(out, "merge/merge_probe.py"), [],
                          "the kept flag's attribute a.review_record was flagged")
+
+    def test_a_stamp_call_in_an_mjs_file_passes_by_the_real_glossary(self):
+        """The Verified line row keeps `stamp` as the name of the tool in actions/stamp, so a stamp call in an .mjs
+        file passes. A kept name unflags nothing else: `gate` in the same file still refuses."""
+        kept = "`stamp` stays as the name of the tool in actions/stamp"
+        text = self.real_glossary()
+        row = next(line for line in text.splitlines() if line.startswith("| Verified line |"))
+        self.assertIn(kept, row, "scope: the Verified line row does not keep `stamp` as the tool's name")
+        _code, out = self.change("actions/probe_call.mjs", "stamp(root, config);\nconst g = 'gate';\n")
+        found = self.problems_of(out, "actions/probe_call.mjs")
+        self.assertTrue(found, out)
+        self.assertTrue(all(p.startswith("actions/probe_call.mjs:2:") for p in found), found)
 
     def test_a_kept_flag_read_as_an_attribute_of_any_object_passes(self):
         code, out = self.change(
@@ -951,10 +1068,7 @@ class UncommittedTests(Fixture):
         self.assertNotIn("UNKNOWN", out)
 
     def test_tracked_symlink_replaced_by_a_file_with_an_avoided_slug_fails(self):
-        try:
-            os.symlink("handoff.md", os.path.join(self.tree, "docs", "link.md"))
-        except (OSError, NotImplementedError):
-            self.skipTest("the file system refuses symlinks")
+        self.make_symlink("handoff.md", "docs/link.md")
         self.base_repo()
         os.remove(os.path.join(self.tree, "docs", "link.md"))
         self.put("docs/link.md", "Fix in `block-the-act-early`.\n")
@@ -1030,10 +1144,7 @@ class UncommittedTests(Fixture):
         self.assertLessEqual(starts, 4, "the check started %d git processes with no arguments; the budget is 4" % starts)
 
     def test_clean_symlink_to_file_type_change_is_read_without_unknown_in_ci(self):
-        try:
-            os.symlink("handoff.md", os.path.join(self.tree, "docs", "link.md"))
-        except (OSError, NotImplementedError):
-            self.skipTest("the file system refuses symlinks")
+        self.make_symlink("handoff.md", "docs/link.md")
         self.base_repo()
         os.remove(os.path.join(self.tree, "docs", "link.md"))
         self.put("docs/link.md", "Fine.\n")
@@ -1046,10 +1157,7 @@ class UncommittedTests(Fixture):
         self.put("docs/plain.md", "Fine.\n")
         self.base_repo()
         os.remove(os.path.join(self.tree, "docs", "plain.md"))
-        try:
-            os.symlink("handoff.md", os.path.join(self.tree, "docs", "plain.md"))
-        except (OSError, NotImplementedError):
-            self.skipTest("the file system refuses symlinks")
+        self.make_symlink("handoff.md", "docs/plain.md")
         self.assertState(" T docs/plain.md")
         code, out = self.run_check(ci=True)
         self.assertNotIn("UNKNOWN", out, "a clean file-to-symlink type change printed UNKNOWN\n" + out)
@@ -1102,94 +1210,6 @@ def load_check():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def plural_forms(word):
-    """The word with a plural `s`, `es` or `ies` taken off, so gaps, tries and claims reach gap, try and claim."""
-    out = {word, word[:-1] if word.endswith("s") else word}
-    if word.endswith("es"):
-        out.add(word[:-2])
-    if word.endswith("ies"):
-        out.add(word[:-3] + "y")
-    return out
-
-
-class RepoGlossaryTests(unittest.TestCase):
-    def test_repo_glossary_homes_resolve(self):
-        """The real GLOSSARY.md: every home resolves. A path list keeps git out of it."""
-        r = subprocess.run([sys.executable, MODULE, "README.md"], cwd=os.path.dirname(HERE),
-                           capture_output=True, encoding="utf-8")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-
-    def test_real_not_names_use_this_sense_only_and_keep_gap_try_claim_plain(self):
-        """The real GLOSSARY.md, read through the check's own rows(): each tag is (this sense), and gap,
-        try and claim are everyday words, so no "not" name may be one of them."""
-        check = load_check()
-        with open(os.path.join(os.path.dirname(HERE), "GLOSSARY.md"), encoding="utf-8") as f:
-            table = check.rows(f.read())
-        self.assertTrue(table, "GLOSSARY.md has no rows under ## Terms")
-        problems = []
-        for term, _homes, names in table:
-            for name in names:
-                if "(" in name and not re.fullmatch(r"[^()]+ \(this sense\)", name):
-                    problems.append("row '%s': not name '%s' has a tag other than (this sense)" % (term, name))
-                for word in check.words(name.split(" (")[0]):
-                    if plural_forms(word) & {"gap", "try", "claim"}:
-                        problems.append("row '%s': not name '%s' holds '%s'; gap, try and claim are plain words"
-                                        % (term, name, word))
-        self.assertEqual(problems, [], "\n".join(problems))
-
-
-# o13 lane B retired these names (GLOSSARY.md rows agent, mutation test, red run, command). Claude
-# Code's own names stay: the hook events, `subagent_type`, the CLAUDE_CODE_* settings keys and the
-# `subagents/` transcript folder. Two old names stay readable until their end day, each in one file:
-# the `--subagent` flag of local_time.py and the `_subagentCapUntil` field of config_watch.py.
-RETIRED = (r"(?i)sub-?agent|harness[-_ ]scope|HARNESS_SCOPE|mutation harness|AUTHOR_HARNESS"
-           r"|ask-steps-run-alone|\b(?:ask|count|harmless|background)_steps?\b|\b(?:ask|harmless|chained) steps?\b"
-           r"|roles-one-role-per-worker|output-never-echo-worker-report|worker_transcript"
-           r"|WORKER_FOLDED_KEYS|(?i:red[- ]proof)")
-PLATFORM = (r"SubagentStop|SubagentStart|subagent_type|(?:\\u0043|C)LAUDE_CODE_\w+"
-            r"|[\"'/`]subagents(?=[\"'/`])|subagents/|SUBAGENT_MODEL")
-STAYS = {  # path: the one old name it may still hold, and why
-    "hooks/local_time.py": "--subagent",            # read until OLD_FLAG_ENDS
-    "hooks/config_watch.py": "_subagentCapUntil",   # read until OLD_NAME_ENDS
-    "hooks/test_local_time.py": "--subagent",       # pins the old flag until then
-    "hooks/test_config_watch.py": "_subagentCapUntil",
-    "testing/skip-locally-fail-in-ci.test.mjs": "Red proof",  # header shared with copies in other repos
-    "lint/test_find_copies.py": "Red proof",        # the fixture copy of that header
-    "mods/plain-diff/docs/mockup.html": "red proof",  # sample diff text
-}
-SKIP = ("skills/impeccable/", "lint/test_check_glossary.py", "GLOSSARY.md")  # GLOSSARY names them as "Not"
-
-
-class RepoRetiredNamesTests(unittest.TestCase):
-    def test_no_retired_name_in_tracked_files(self):
-        """Every tracked path and text file: no name o13 lane B retired, outside the platform's own."""
-        import re
-        root = os.path.dirname(HERE)
-        listed = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True,
-                                encoding="utf-8")
-        self.assertEqual(listed.returncode, 0, listed.stderr)
-        retired, platform = re.compile(RETIRED), re.compile(PLATFORM)
-        found = []
-        for rel in listed.stdout.splitlines():
-            if rel.startswith(SKIP):
-                continue
-            if retired.search(rel):
-                found.append("%s: the path" % rel)
-            try:
-                with open(os.path.join(root, rel), encoding="utf-8") as f:
-                    text = f.read()
-            except (OSError, UnicodeDecodeError):
-                continue
-            text = platform.sub("", text)
-            if rel in STAYS:
-                text = text.replace(STAYS[rel], "")
-            for number, line in enumerate(text.splitlines(), 1):
-                hit = retired.search(line)
-                if hit:
-                    found.append("%s:%d: %s" % (rel, number, hit.group(0)))
-        self.assertEqual(found, [], "\n".join(found[:40]))
 
 
 if __name__ == "__main__":

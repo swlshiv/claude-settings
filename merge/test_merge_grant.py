@@ -8,7 +8,8 @@ parser, the printed body, review_state's reading of round four, and the flag's u
 The review-record fixtures (record_text, parse_text, review_fn and the REVIEW_* constants) and the flag base (ReviewEnv) come
 from merge/test_merge.py: a case extends that fixture, it does not copy it. Importing it runs none of its cases.
 """
-import inspect, os, sys, unittest
+import inspect, json, os, sys, unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -35,6 +36,10 @@ def body_with_grant(test, rounds, net, grant):
     if "grant" not in inspect.signature(fn).parameters:
         test.fail("merge.review_body takes no grant argument")
     return fn(7, tm.REVIEW_HEAD, "normal", "no", rounds, net, grant=grant)
+
+def ruled_entry(rid, **fields):
+    """The entry of ruling `rid` as the ruled store reads it: the file tm.ruling_files writes for it, parsed back. `fields` replace its keys."""
+    return json.loads(next(iter(tm.ruling_files(rid, **fields).values())))
 
 class ReviewGrantForm(unittest.TestCase):
     """A record with a Grant line may hold a fourth round, the one round past the usual limit, and no more. The Grant
@@ -236,12 +241,51 @@ class ReviewGrantFlag(tm.ReviewEnv):
         out, _err = self.assert_usage_error(*self.granted("--grant", grant_text(1979), pr="2005"))
         self.assertNotIn(tm.REVIEW_MARKER, out)
 
+    def expected_body(self, grant):
+        """The record the granted run prints for FOUR, with guard no and net value not owed, with `grant` as its Grant text, line by line."""
+        return [tm.REVIEW_MARKER, "PR: #7", f"Head: {self.head()}", "Kind: normal", "Guard or check: no", f"Grant: {grant}",
+                "Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL", "Round 3: reviewer, sonnet, FAIL",
+                "Round 4: reviewer, sonnet, PASS", "Net value: not owed", tm.REVIEW_CI_LINE]
+
     def test_round_four_with_a_grant_passes_and_prints_the_grant_line_after_guard(self):
         rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))
         self.assertEqual(rc, 0, "merge refused --round 4 with --grant:\n" + out + err)
         body = tm.posted_body(self, out)
         self.assertEqual(body.splitlines()[4:6], ["Guard or check: no", f"Grant: {REVIEW_GRANT}"], "the Grant line is not after Guard or check:\n" + body)
+        self.assertEqual(body.splitlines(), self.expected_body(REVIEW_GRANT), "the record of the item-form grant is not the record main prints:\n" + body)
         self.assertEqual(tm.parse_text(self, body).get("grant"), REVIEW_GRANT)
+
+    # A grant may cite a ruling instead of an item: `#<pr>, own-<pr>-<letters>`, which must name an open, checked ruling of this pull
+    # request in the ruled store (the store reader ruled_store, read as the Owner accepted line reads it; ruling_unproven). The store is faked
+    # with tm.ruled_store.read_store, as the other ruling cases fake it, so no real store is read.
+    OWN_RULING = "own-7-a"
+
+    def ruled(self, *entries):
+        """Run with the ruled store reading as `entries`, all of them held as read (state ok)."""
+        return unittest.mock.patch.object(tm.ruled_store, "read_store", return_value=(list(entries), "ok"))
+
+    def test_a_grant_citing_an_open_ruling_of_its_pull_request_is_accepted_and_printed(self):
+        # The cite is printed in the Grant line as the owner wrote it, and the record it prints reads back with it.
+        grant = grant_text(cite=self.OWN_RULING)
+        with self.ruled(ruled_entry(self.OWN_RULING)):
+            rc, out, err = self.run_args(*self.granted("--grant", grant))
+        self.assertEqual(rc, 0, "merge refused a grant that cites an open ruling of its own pull request:\n" + out + err)
+        body = tm.posted_body(self, out)
+        self.assertEqual(body.splitlines(), self.expected_body(grant), "the record of the ruling grant is not the printed form:\n" + body)
+        self.assertEqual(tm.parse_text(self, body).get("grant"), grant)
+
+    def test_a_grant_citing_an_unknown_closed_or_another_pulls_ruling_is_a_usage_error(self):
+        # Control: the open ruling of this pull request is accepted (the case above). Each refusal is the usage error a malformed grant gets:
+        # an id the store does not hold, a closed ruling, and a ruling of pull request 3 cited by pull request 7 (the cite's number must be the record's own).
+        store = (ruled_entry(self.OWN_RULING), ruled_entry("own-7-b", status="closed"), ruled_entry("own-3-a"))
+        with self.ruled(*store):
+            rc, out, err = self.run_args(*self.granted("--grant", grant_text(cite=self.OWN_RULING)))
+            self.assertEqual(rc, 0, "the control (an open ruling of this pull request) was refused:\n" + out + err)
+            for cite in ("own-7-zz", "own-7-b", "own-3-a"):
+                with self.subTest(cite=cite):
+                    out, err = self.assert_usage_error(*self.granted("--grant", grant_text(cite=cite)))
+                    self.assertIn("--grant", err, f"the refusal of {cite} does not name --grant:\n" + err)
+                    self.assertNotIn(tm.REVIEW_MARKER, out, f"a refused grant citing {cite} still printed a record")
 
     def test_round_four_without_a_grant_refuses_with_the_message_it_has_today(self):
         rc, out, err = self.run_args(*self.granted("--grant", REVIEW_GRANT))  # the sibling: the same rounds with the grant pass

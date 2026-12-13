@@ -4,8 +4,8 @@
     python3 ~/.claude/skills/waiting-page/stale_pages.py <fetched-dir> [<repo root> ...]
 
 A script cannot call the Artifact tool, so the session fetches first. For each page in the list
-(lint/layout.py `live_pages`, from the `waiting-page` key of each repo's extras file; with no root
-given, the claude-settings checkout and every sibling folder of it that has one), the session reads
+(lint/layout.py `live_pages`: every link of the waiting-page entry in each repo's extras file, else its old
+`waiting-page` key; with no root given, the claude-settings checkout and every sibling folder of it that has one), the session reads
 the page with Artifact `read` and saves the text to <fetched-dir>/<artifact id>.html. A page it
 could not read gets an empty file <artifact id>.unreadable instead. A page that Artifact read
 reports as not found, and that this account's Artifact list (scope all) holds no id for, gets an empty
@@ -15,15 +15,21 @@ Verdict, one line per page, then a total line:
   current  the fetched page holds page.html (white space, the designData mockups, the roadmap block and the document <title> text ignored)
   behind   the fetched page differs: republish it (skill waiting-page, "Update a repo's pages")
   unknown  the page was not read: another account, a missing file, an empty file, an .unreadable marker
+  other-account  a link with no fetched .html (a marker or no file), while another link of the same repo has one (an empty
+           file counts as fetched, so it stays unknown): the repo is judged by its read link, so this link is listed with its URL, gets no re-file line and does not count against the exit code
   not-found  the page has a .notfound marker: not found from this account (deleted, or another account's).
            The line says to re-file the repo's items on the claude-settings waiting page: the URL recorded in the
            extras file of the claude-settings checkout that holds this script, not fetched. That target reads
            "the claude-settings waiting page is unknown" when the checkout has no page, its extras file cannot be
            read, or its page has a .notfound or .unreadable marker in <fetched-dir> (so a not-found page that is
-           the claude-settings page names no target). The check never repoints a page.
-The total line reads `waiting pages: N current, N behind, N unknown, N not-found`.
-Exit 0 only when every page is current. A behind, unknown or not-found page exits 1: an unread page is never
-counted current. A host wrapper is tolerated, in both modes: the template must appear inside the
+           the claude-settings page names no target). The check never repoints a page. The line and the target
+           appear only for a repo none of whose links was read.
+The total line reads `waiting pages: N current, N behind, N unknown, N not-found`, with `, N other-account` added when N is above 0.
+A read page whose roadmap block holds only white space (no build baked it) gets one more line,
+`roadmap block: empty on <owner> page (bake it: skill waiting-page, "Update the roadmap block")`, in both modes
+(page mode says `this page`), and the run exits 1; the verdict word and the total line stay. A block baked with null data is not empty.
+Exit 0 only when every page this run could read is current and holds no empty roadmap block. A behind, unknown or not-found page exits 1: an unread page is never
+counted current. An other-account link is not one of them. A host wrapper is tolerated, in both modes: the template must appear inside the
 page. The text before it may hold only a document skeleton (doctype, html, head, meta, title and
 body tags, white space) and style elements inside the leading head, before body opens. The text
 after it may hold only closing body and html tags and white space. Any other text or code around
@@ -55,20 +61,35 @@ An item with `waits` keeps its one line. The word is
 `waiting` (the run or PR is still going), or `unknown` (gh missing, non-zero, timed out, not JSON, or a
 malformed `waits`; also an item past the WAIT_CAP-th call, which is not asked). The exit code stays the page verdict's.
 --answers, with --items, names the answers the session saved with `ArtifactData list answers`, in the same two shapes, read by the same
-loader (a list entry names its item in `item`, or is {"id", "data"}; a folder doc by its file name). After the wait and lane lines, one line per closed item,
+loader (a list entry names its item in `item`, or is {"id", "data"}; a folder doc by its file name). After the wait and lane lines, one line per open or closed item,
 in item order, whose answer is still kept: `kept-answer: item <n> (<id>) is closed and answers/<id> is kept`, then the remedy (delete
 the answer; a routed item stays closed). A closed item with `waits` prints `kept-answer: item <n> (<id>) is closed with waits and
-answers/<id> is kept`, then the remedy: when its wait has ended, drop `waits` and delete the answer; no gh call. Never named: an open item or one with no status,
+answers/<id> is kept`, then the remedy: when its wait has ended, drop `waits` and delete the answer; no gh call. An open item whose kept answer is older than its `added` (reopened or reworded, record left) prints `kept-answer: item <n> (<id>) is open and answers/<id> is older than its added`, then the remedy: re-read the answer, route it if new, then delete it. An open item with no `waits` key, not routed, whose saved answer asks something back (a `none` pick with a note, or a task note with `done` not true) and whose reply text is newer than the answer's `at` (or has no `replied`) prints `kept-answer: item <n> (<id>) is open and its reply is newer than answers/<id>`, then the remedy: delete it in the same batch as the reply. These lines come before the closed items' lines. Never named: an open item whose answer is not older than its `added` and whose reply is not newer (awaiting filing), an item with no status,
 a closed item with a `lane` and a `lastAnswer` (routed: its answer stays until the done report), an item with `arbiter` true, a park answer (`park.<id>`, `parked: true` or `act: "park"`), an answer with no item. An unreadable file, a folder without the marker,
 unreadable items, an items folder without the marker, or --answers without --items print one `kept-answer: unknown (...)` line, with no other kept-answer line.
 The folder loader is export_page.docs_in, the one home of reading that folder.
+With --items and the env ROADMAP_STEPS_FOLDER naming the record's roadmap/data/steps folder (no CLI flag), an open item whose `home` reads `step <id>` (the keyword in any case) or is a bare <id>
+names a step whose status is done, dropped or done-obsolete prints `found-false: item <n> (<id>): ...` after the other lines. A folded step waits on purpose, so it is never flagged.
+A bare id may also be a decision or debt id, so its line adds "if <id> is a decision or debt id, leave it open". The line names the home, its
+status and the close (status closed, closed, replied, reply); the item is moot, so the owner is never asked. Unset, the check does nothing; an unreadable folder prints
+one `found-false: unknown (...)` line. The exit code stays the verdict's.
+The same env gates `home-not-step item <n> (<id>): ...`, one line per open decision or task (an arbiter ruling and a closed item never) whose `home` names no step of the
+folder: an empty or missing home, prose, a missing step, or a decision, debt or todo id; an item added before HOME_CUTOFF (hooks/question_form.py) is legacy and never flagged. A home names a step as `step <id>` (the keyword in any case) or a bare <id>, alone or as one
+part of a home split on `;` or `,` (home_names_step). The line says to file the step first. An item whose `repo` is not the repo of the checkout that holds the folder (its origin, question_form._page_repo) names a step of that repo's roadmap and is judged by neither the found-false nor the home-not-step line; a checkout with no origin judges every item. Unset, no home is flagged: a repo with no roadmap homes an item on a record.
 Session-start mode, run by hooks/session_start.sh in a repo whose extras name a waiting page:
 
     python3 ~/.claude/skills/waiting-page/stale_pages.py --session-line <repo toplevel> [--main-checkout <dir>]
 
-It prints one line when the stamp an allowed publish wrote (<git common dir>/waiting-page-built, main's
-page.html blob sha) differs from main's blob sha, and nothing else: no stamp, or an unreadable main, prints
-nothing. It always exits 0. One python process and one read-only git process.
+Two stamps hold main's page.html blob sha at the last publish: the page-built stamp roadmap/data/meta/page-built.json on
+origin/roadmap of the repo (JSON {"blob", "at"}; triage writes it at each republish; the format is at RECORD_PATH below), and
+the local stamp an allowed publish wrote (<git common dir>/waiting-page-built). It prints nothing when either stamp equals
+main's blob sha, and the behind line when at least one stamp exists and none equals it. A missing or unreadable page-built
+stamp (no branch, no file, no parse, no 40-hex blob) leaves the local stamp alone: behind when it differs from main's blob,
+silent when equal. With no stamp at all and the page's url known, it prints the freshness-unknown line
+(FRESHNESS_UNKNOWN_LINE: `waiting page <url>: freshness unknown, no page-built stamp`). With a stamp and main unreadable, or a repo
+with no page in its extras, it prints nothing. It always exits 0. One python process and at most two read-only git
+processes: `git show` of the record in the repo, and the read of main's page.html in the claude-settings clone (two repos, so
+one process cannot read both).
 
 Parked mode, run by the writer at each wake when meta/page.parked is not empty (SKILL.md, "Route and close"):
 
@@ -81,11 +102,19 @@ and `park-answer-old <key>` for a park answer (answers/park.<id>, or answers/<it
 more than 10 minutes before --now (default: the clock). With none, `parked: clean` and exit 0. A missing or unreadable
 file, a file of the wrong shape (meta not an object, items or answers not a list), or a park answer with no readable
 `at` prints an `unknown:` line and exits 2.
-Cost: one python process, reads 3 files, writes none, starts no git, no timer.
+A park closes its item, so a parked entry whose item is closed or missing gets at most one signal line,
+`parked-<signal> <id>` (decision lucidity-design); an entry whose item is open gets only `parked-open`:
+`parked-swallowed`, its `step` is done, dropped, done-obsolete or has no file; else `parked-undated`, it has no `at`;
+else `parked-pressing`, its step's `updatedAt` is later than `at`. Age alone gives no signal. The steps are read from
+the env ROADMAP_STEPS_FOLDER. When it is unset, or the folder holds no step file, an entry that names a step prints
+`parked-undated` with no `at`, else an `unknown:` line. A steps folder, step file or time that cannot be read prints an
+`unknown:` line.
+Cost: one python process, reads 3 files (plus the step files with ROADMAP_STEPS_FOLDER), writes none, starts no git, no timer.
 
 Unread mode, run by the writer at a comment wake, never at turn start (SKILL.md, "Read the answers").
-At the end of that wake the writer writes `woke`: `ArtifactData update meta/page` with only `woke`, ISO UTC with a
-trailing Z, and never on exit 2.
+The writer writes `woke` at the end of each turn start and each comment wake, as one `ArtifactData update meta/page`
+per wake that carries only `woke` (ISO UTC with a trailing Z). It writes none while the stale-pages check prints
+`unknown:`, and none until a `--unread` run has passed in its session.
 
     python3 ~/.claude/skills/waiting-page/stale_pages.py --unread <dir>
 
@@ -103,10 +132,93 @@ not a list), an unreadable `woke`, an answer with no readable `at`
 or a compared receipt with no readable `read` prints an `unknown:` line and exits 2.
 The mode reads no clock and has no time bound: what it lists depends on the saved files alone. `woke` is the writer's
 own optional field in meta/page. The incident: an answer that sat unread 10.5 h (owner's report).
+A listed answer on an item with a non-empty `lane` ends its parentheses with `, lane <slug>`, so the wake can message that lane.
+An answer already routed is not listed: its item has a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at` (the busy-lane path), and a receipt with a `read` at or after the answer's `at` exists (the routing session writes it at routing time). A routed answer with no such receipt is listed as usual.
+Two more lines, after the answer lines and before the delivery lines:
+`answer-needs-reply <id> (item <n>, owner <owner>, answered <at>)` for an item answer that asks something back (asks_back: a decision's
+`choice` `none`, or a task note whose `done` is not true, each with a `note` that is not blank), when
+the item has no `reply` with text and a `replied` later than the answer's `at` (read or unread, whatever the wake). A `replied` that is
+not an ISO time, with a `reply` text, is unknown. On an item with `waits`, `replied` is not trusted, since a wait moves it too: the line clears once a receipt for the answer has a `read` at or after the answer's `at`.
+`lane-missing <id> (item <n>, owner <owner>)` for an open item with `holdsLane` true and no `lane` text, whatever its `waits` and with or without `holds` text.
+An item with `holds` alone (a merge or PR wait) never gets it, and neither does a closed item.
 Write `read` and `filed` as ISO UTC with a trailing Z: a time with no zone is read in the host's zone.
-Cost: one python process, reads 4 files, writes none, starts no git, no timer.
+Delivery by step, only with the env ROADMAP_STEPS_FOLDER naming the record's roadmap/data/steps folder (no CLI flag). The receiver of
+an answer is each step its item's `home` names (home_step_names), and the address is that step file's `lane`, never the item's `lane`.
+An item whose `repo` is not the repo of the checkout that holds the folder gets neither line, and so does a step with no file or no `lane`.
+`notify-step-lane <addr> (item <n>, <id>, step <step>)`: an item answer with no receipt `read` at or after its `at` and no recorded send
+to <addr>, whatever the wake.
+`answer-undelivered <id> (item <n>, step <step>, lane <addr>)`: a closed item whose `lastAnswer` (not a park) is after DELIVERY_CUTOFF,
+compared as instants (an unreadable `at` is judged), is not routed (routed_answer) and has no recorded send to <addr>.
+A recorded send is a receipt `delivered` entry {addr, msg, at} with that `addr` and an `at` at or after the answer's.
+Neither line prints answer text. Both come after the other lines and before any unknown line, and each makes the exit 1. A step file that
+cannot be read, or a folder that cannot be listed, prints an `unknown:` line and exits 2.
+With the folder unset, an answer either line would judge, whose home has a step form (`step <id>`, or a bare id), adds one last line
+`note: ROADMAP_STEPS_FOLDER is unset, so no step lane was checked`, once per run. It leaves the exit code as it is.
+Cost: one python process, reads 4 files, and with the folder set lists it once, reads the named step files and the checkout's git config;
+writes none, starts no git, no timer.
 
-Cost: one python process, at most one read-only git process (no fetch, no network, 30 s cap), no
+Close-batch mode, run by the item's owner at step 1 and 2 of "Route and close" (SKILL.md):
+
+    python3 ~/.claude/skills/waiting-page/stale_pages.py --close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--delivered-to <addr> --msg <id>] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]
+
+Each file is a doc `ArtifactData get` saved ({id, data, version}) or bare data. It prints one `ArtifactData batch` payload, {"writes": [...]}:
+a `set` of receipts/<id> with `read` and `filed` at --now (default: the clock, ISO UTC with a Z), an `update` of items/<id> that closes it
+(`status`, `closed`, `lastAnswer` from the answer's `choice`, `done`, `note`, `at`, `commentOnly`, `messages`; with --reply text also `reply` and `replied`), and a `delete` of
+answers/<id>, with `"pinned"` true or false beside `writes`. A write carries `if_version` from --item-version, --answer-version or --receipt-version, else from
+the fetched wrapper's `version`, else none (--receipt names the receipt already stored). With the item or answer (or a named receipt) unpinned, the first line
+on stderr is `unpinned: <docs>` and `pinned` is false; the payload still prints. Exit 0.
+Exit 2 with one `unknown:` line and no payload when the item is open and routed, awaiting a done report, and --done is not passed (`item waits for a done report`): it has `waits`, or a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at`. An open item with `lane` and a plain pick (no matching `lastAnswer`) closes without --done, and the helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: the closer messages that lane. Also when a file cannot be read, the ids differ, the answer has no readable `at`, or the answer is a
+`none` that asks a question and --reply has no text. Also when the answer's `at` is before the item's `lastAnswer.at`: a later answer holds the item.
+--delivered-to names the lane address a message went to, and --msg that message's id: the receipt gets a `delivered` entry
+{addr, msg, at: --now} after the entries of the --receipt file, which are always kept (the write is a set, so without --receipt they are lost).
+Exit 2 too when one of the two flags has no partner or no text, or the receipt's `delivered` is not a list. Cost: one python process, reads up to 3 files, writes none, starts no git, no timer.
+When the item holds a `lastAnswer` of another answer (a different `at`), the update overwrites that exchange, so it appends it to `earlier` as {answer, reply, replied}, oldest
+first. The old `reply` and `replied` are filed there only when not newer than the new answer (with no `lastAnswer`, as {reply, replied} alone), with or without --reply.
+With --reply the item then holds the new reply, which also replaces a newer old one. A close with no --reply removes a filed `reply` and `replied` from the item
+({"__delete__": true}), so the old reply never reads as the answer to the new message, and keeps a newer one.
+
+Reply-batch mode, `--reply-batch` with the same flags, run for a written reply that leaves the item open (SKILL.md, "Route and close", step 4). --reply is needed. The same
+files, versions and refusals apply. The receipt holds `read` and no `filed`, the update writes `lastAnswer`, `reply`, `replied` and `earlier` with no `status` or `closed`,
+and the delete of answers/<id> is as above. It prints no `notify-lane`.
+
+Awaiting mode, run by the writer at a comment wake (SKILL.md, "Read the answers"), after it saves its report.
+
+    python3 ~/.claude/skills/waiting-page/stale_pages.py --awaiting <dir>
+
+<dir> holds threads.txt, the output of `ArtifactComments read` (every page, in order, the first page first), and
+report.md (the writer's report), read only when it is there.
+- First page: a line reads `<N> comment thread(s)` or `No comment threads`, above the first `Thread` line. The tool's notice
+  lines above it are skipped. Else the file is a later page alone: `unknown`, exit 2. A later page needs no header.
+- A thread starts at a `Thread <uuid>` line; its next line begins `open` or `resolved`. A comment row is a line at
+  exactly two spaces, `  [<who> - <ISO time>]` (with the tool's em dash). A text line carries a six-space `<token>| `
+  prefix and never counts. A `  [location] <label>` row is the label. `[anchored at]`, `[region of]` and `[on text]`
+  rows are known tool rows and are skipped.
+- Awaiting: the thread is open and its last comment row is not exactly `Claude (via the user)`. A viewer named
+  `Claude Reyes` is a viewer. The tool prints no "awaiting reply" marker.
+- Cut line: a `[N more thread(s) not listed` line is read through when a `Thread` line follows it later in the file
+  (the next page was appended). With no `Thread` line after it, the read is cut.
+- Elided row: a `  [N comment(s) elided` row in an open thread is unknown, wherever it sits, since it may hide the
+  last comment. In a resolved thread it is skipped: a resolved thread is never awaiting.
+- Unknown row: any other two-space bracket row in an open thread is unknown.
+- Duplicate: the same thread id on two `Thread` lines (a page appended twice) prints
+  `unknown: thread <id8> appears twice`. The thread is listed once, from its first block.
+- A cut read, an unknown row, a duplicate, a missing or empty threads.txt, an open thread with no comment rows, or a
+  thread with no open or resolved status prints `unknown: <what>` and exits 2, with no report check.
+Without report.md, one line per awaiting thread in file order, then exit 1:
+`thread-awaiting <first 8 chars of id> (last comment <time>, <location or "no location">)`. With none,
+`awaiting: clean` and exit 0 (a first page with no thread is clean).
+With report.md the mode prints report lines only, never the thread-awaiting lines. The text between the bold
+`Input Needed` label and the next bold Done, Deviations or Next label must hold each awaiting id8. An id that sits
+only on the count line, as in `Awaiting reply: 1 (<id8>)`, counts as named, since that line is in the section.
+A count line must give the count (also when N is 0): `Awaiting reply: N` at the line start, after an optional `> `,
+`- ` and `**`, with an optional `**` after the colon and any text after N. So `> - Awaiting reply: 1`,
+`**Awaiting reply:** 1` and `**Awaiting reply: 1**` all count; `Awaiting reply: none` is no count.
+`report-missing <id8>` names each omitted thread; `report-count <found or none> expected <N>` names a wrong or absent
+count; exit 1. All right: `awaiting-report: ok (N listed)`, exit 0. The incident: an owner thread waited 37 h for a
+reply.
+Cost: one python process, reads 2 files, writes none, starts no git, no timer.
+
+Cost: one python process, at most one read-only git process (no fetch, no network, 30 s cap; --session-line at most two, see its mode), no
 extra process for --answers (it reads one more file, a folder one per answer), no
 file written without --write, no timer, thread or child left running. Single-page mode never imports `layout`; batch and session-line modes do.
 Without --items: 0 gh processes. With it: one gh process per open item with a `waits` field, at most WAIT_CAP, each
@@ -133,6 +245,10 @@ DESIGN_BODY = re.compile(r'(<script type="application/json" id="designData">)(.*
 TEMPLATE_IN_GIT = "skills/waiting-page/page.html"
 GIT_TIMEOUT = 30
 WAIT_CAP = 50  # most gh calls one --items run makes
+FOUND_ENV = "ROADMAP_STEPS_FOLDER"  # the folder of step files: --items reads it for found-false and home-not-step, --unread for notify-step-lane and answer-undelivered; unset, none of these runs
+DELIVERY_CUTOFF = "2026-12-07T09:43:00Z"  # 03:43 CST Dec 7: an answer given at or before it had no way to record a send, so it never reads answer-undelivered
+FOUND_BULLET = "- An item found false"  # the start of the SKILL.md bullet that holds the found-false rule; the printed cite names the section holding it
+FOUND_DONE = ("done", "dropped", "done-obsolete")  # the step statuses that make an item's premise moot; a folded step waits on purpose, so it is not one
 REPO_NAME = re.compile(r"[\w.-]+/[\w.-]+")
 WAIT_NUMBER = re.compile(r"[1-9][0-9]*")  # a run id or PR number: a whole number above zero, with no leading zero (page.html waitsOf reads the same form)
 # One piece of the text before the template: white space or a document skeleton tag (no event-handler
@@ -145,12 +261,27 @@ PIECE = re.compile(r'\s+|<!doctype[^<>]*>|<(?P<close>/?)(?P<tag>html|head|body)%
 TAIL = re.compile(r'(?:\s|</(?:body|html)\s*>)*', re.I)
 
 
-def empty_roadmap_block(text):
-    """`text` with the body of its roadmap block cut out, markers kept; unchanged when it has no one block."""
+def block_body(text):
+    """(start, end) of the body of the one roadmap block in `text`, markers excluded; None when it has no one block."""
     found = splice.markers(text)
     if [m[0] for m in found] != [splice.OPEN, splice.CLOSE]:
-        return text
-    return text[:found[0][2]] + text[found[1][1]:]
+        return None
+    return found[0][2], found[1][1]
+
+
+def empty_roadmap_block(text):
+    """`text` with the body of its roadmap block cut out, markers kept; unchanged when it has no one block."""
+    span = block_body(text)
+    return text if span is None else text[:span[0]] + text[span[1]:]
+
+
+def unbaked_line(text, owner):
+    """The line for a page whose roadmap block holds only white space (no build baked it), else None. A block
+    build.py baked with no record branch holds null data, so it is not empty."""
+    span = block_body(text)
+    if span is None or text[span[0]:span[1]].strip():
+        return None
+    return 'roadmap block: empty on %s page (bake it: skill waiting-page, "Update the roadmap block")' % owner
 
 
 def empty_title(text):
@@ -242,9 +373,18 @@ def refile_target(fetched):
     return "unknown" if url == "unknown" or marker(url, fetched) else url
 
 
+def fetched_text(url, fetched):
+    """The text saved for `url` in <fetched>/<artifact id>.html, or None when there is no such file."""
+    import layout  # batch mode only
+    name = os.path.join(fetched, layout.artifact_id(url)) + ".html"
+    if not os.path.isfile(name):
+        return None
+    with open(name, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
 def verdict(url, fetched, template):
     """(word, why) for one page: current, behind, unknown or not-found."""
-    import layout  # batch mode only
     found = marker(url, fetched)
     if found == "notfound":
         target = refile_target(fetched)
@@ -253,11 +393,9 @@ def verdict(url, fetched, template):
         return "not-found", "not found from this account (deleted, or another account's); %s" % where
     if found == "unreadable":
         return "unknown", "the read failed"
-    name = os.path.join(fetched, layout.artifact_id(url))
-    if not os.path.isfile(name + ".html"):
+    live = fetched_text(url, fetched)
+    if live is None:
         return "unknown", "no fetched file"
-    with open(name + ".html", encoding="utf-8", errors="replace") as f:
-        live = f.read()
     if not normal(live):
         return "unknown", "the fetched file is empty"
     return ("current", "") if matches(template, live) else ("behind", "differs from page.html")
@@ -417,18 +555,48 @@ def read_published(root):
         return None
 
 
+# The page-built stamp: triage writes it on the record branch at each republish of the live page, after the publish
+# succeeds, so a fresh cloud container (no local stamp) can read it. JSON {"blob": ..., "at": ...}.
+#   blob: the 40-hex git blob sha of skills/waiting-page/page.html at origin/main at the republish (what read_origin_main
+#         returns as its sha; `git rev-parse origin/main:skills/waiting-page/page.html`). Written only from a real
+#         republish: a stamp for a build that did not happen would hide a stale page.
+#   at:   the republish time, ISO 8601 with the US Central offset, e.g. 2026-11-15T01:23:00-06:00. Informational: no reader reads it.
+RECORD_REF = "origin/roadmap"
+RECORD_PATH = "roadmap/data/meta/page-built.json"
+# The one home of the session line for a page with neither stamp (decision page-stale-publish: an unread state is named, never silent).
+# `%s` is the page's url. The tests read this constant.
+FRESHNESS_UNKNOWN_LINE = "waiting page %s: freshness unknown, no page-built stamp"
+
+
+def read_record_stamp(root):
+    """The blob sha in the page-built stamp on origin/roadmap of `root`, or None: no branch, no file, unparseable text and a
+    missing or non-hex `blob` all read as missing. One git process, read only."""
+    try:
+        import _nowindow  # the one home of a no-window child start, as read_origin_main
+        done = _nowindow.run(["git", "-C", root, "show", "%s:%s" % (RECORD_REF, RECORD_PATH)],
+                             capture_output=True, timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
+        if done.returncode != 0:
+            return None
+        blob = json.loads(done.stdout.decode("utf-8", errors="replace")).get("blob")
+    except (ImportError, OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return None
+    return blob.strip() if isinstance(blob, str) and re.fullmatch(r"[0-9a-f]{40}", blob.strip()) else None
+
+
 def session_line(root, main_checkout=None):
-    """One line naming the repo's waiting page as behind when the stamp differs from main's blob, else "".
-    No stamp, or an unreadable main, gives "": an unread state is never reported as behind."""
-    stamp = read_stamp(root)
-    if not stamp:
-        return ""
-    blob = main_blob(main_checkout)
-    if not blob or blob == stamp:
-        return ""
-    import layout  # only for a repo that has a stamp
+    """One line about the repo's page, or "". A repo with no page in its extras gives "". No stamp at all gives the freshness-unknown
+    line (FRESHNESS_UNKNOWN_LINE): an unread state is named, never reported as behind and never silent. Either stamp (the page-built stamp on origin/roadmap, the local stamp) equal to main's blob gives
+    "". Otherwise the behind line. A missing or unreadable page-built stamp leaves the local stamp alone (decision
+    page-stale-publish). With stamps but main unreadable, "" too."""
+    import layout
     url = layout.waiting_page(root)
     if url == "unknown":
+        return ""
+    stamps = [x for x in (read_record_stamp(root), read_stamp(root)) if x]
+    if not stamps:
+        return FRESHNESS_UNKNOWN_LINE % url
+    blob = main_blob(main_checkout)
+    if not blob or blob in stamps:
         return ""
     return ("waiting page %s is behind main's page.html: it was last published from another version. "
             "The writer runs stale_pages.py --page <file> --write <out> and publishes <out> "
@@ -482,7 +650,7 @@ def ask_gh(argv):
     gh = os.environ.get("WAITING_PAGE_GH") or "gh"
     try:
         import _nowindow  # the one home of a no-window child start, as read_origin_main
-        done = _nowindow.run([gh] + argv, capture_output=True, text=True, timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
+        done = _nowindow.run([_nowindow.resolve_program(gh)] + argv, capture_output=True, text=True, timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
     except (ImportError, OSError, subprocess.SubprocessError) as err:
         raise ValueError("gh did not run (%s)" % type(err).__name__)
     if done.returncode != 0:
@@ -549,10 +717,13 @@ def wait_lines(items, complete=True):
 
 
 def kept_answer_lines(items, answers, complete=True, answers_complete=True):
-    """One line per closed item, in item order, whose answer is still kept: the writer re-reads answers/<id>, then deletes it
+    """One line per open or closed item, in item order within each group, whose answer is still kept: the writer re-reads answers/<id>, routes it if new, then deletes it
     (SKILL.md, "Route and close"). `items` and `answers` are (doc id, data) pairs from load_docs. A closed item with `waits` and a kept answer (a chat
-    answer can close an item during a wait) gets its own line, "is closed with waits", whose remedy waits for the wait to end; no gh call. Never an open
-    item, an arbiter ruling (its overturn answer is read by its own route), a park answer, an answer with no item, or a routed closed item (a
+    answer can close an item during a wait) gets its own line, "is closed with waits", whose remedy waits for the wait to end; no gh call. An open
+    item gets a line, "is open", only when its kept answer is older than its `added` (a reopened item the writer left a stale record on); an open item
+    with a newer record is awaiting filing and is never named, unless the record asks back (a `none` pick with a note, or a task note with `done` not true), the item's reply is newer than it (or has text and no `replied`) and no `waits`
+    or routing holds it: the line then says "its reply is newer", since the page would sink the card. The "is open" lines come first, then the closed lines; each group is in item order.
+    Never an arbiter ruling (its overturn answer is read by its own route), a park answer, an answer with no item, or a routed closed item (a
     non-empty string `lane` and a `lastAnswer` object: its answer stays until the done report).
     With `complete` or `answers_complete` False (that folder may be cut short), one unknown line naming it."""
     if not (complete and answers_complete):
@@ -566,12 +737,25 @@ def kept_answer_lines(items, answers, complete=True, answers_complete=True):
         if (isinstance(doc_id, str) and not doc_id.startswith("park.") and data.get("parked") is not True
                 and data.get("act") != "park"):
             kept[doc_id] = data
-    lines = []
+    lines, reopened = [], []
     for doc_id, item in items:
         if not isinstance(item, dict):
             continue
         item_id = doc_id if doc_id is not None else item.get("id")  # the file name is the doc id, as for the answers
-        if item.get("status") != "closed" or item.get("arbiter") is True or item_id not in kept:
+        if item.get("arbiter") is True or item_id not in kept:
+            continue
+        if item.get("status") != "closed":
+            # An open item is named only when its kept answer is older than its `added`: the writer reopened or reworded it and left the record.
+            # A newer record is the owner's answer awaiting filing. An unreadable time names nothing.
+            answered, added = parse_utc(kept[item_id].get("at")), parse_utc(item.get("added"))
+            if item.get("status") == "open" and answered is not None and added is not None and answered < added:
+                reopened.append('kept-answer: item %s (%s) is open and answers/%s is older than its added; re-read answers/%s, route it if new, then delete it '
+                             '(SKILL.md, "Route and close")' % (item.get("n", item_id), item_id, item_id, item_id))
+            elif (item.get("status") == "open" and answered is not None and asks_back(item, kept[item_id]) and reply_newer_than(item, answered)
+                  and "waits" not in item and not routed_answer(item, answered)):
+                # The writer's reply came after the kept answer and nothing holds the item, so the page reads the answer as the owner's and sinks the card.
+                reopened.append('kept-answer: item %s (%s) is open and its reply is newer than answers/%s; delete answers/%s in the same batch as the reply '
+                                '(SKILL.md, "Route and close")' % (item.get("n", item_id), item_id, item_id, item_id))
             continue
         if isinstance(item.get("lane"), str) and item["lane"] and isinstance(item.get("lastAnswer"), dict):
             continue  # routed: closed at routing, answer kept until the receiver's done report
@@ -581,13 +765,151 @@ def kept_answer_lines(items, answers, complete=True, answers_complete=True):
         else:
             lines.append('kept-answer: item %s (%s) is closed and answers/%s is kept; re-read answers/%s, then delete it '
                          '(SKILL.md, "Route and close")' % (item.get("n", item_id), item_id, item_id, item_id))
+    return reopened + lines  # the stale open items lead, as they hold the page's wrong state
+
+
+def read_steps(folder, updated=False):
+    """{step id: status}, or with `updated` {step id: (status, updatedAt)}, from the `<step id>.json` files in `folder` (the record's roadmap/data/steps). A step's id is its file name; an `id` field,
+    when present, names it too. Raises ValueError with the cause. A file that is not a JSON object with a string status reads as no status."""
+    steps = {}
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError as err:
+        raise ValueError("%s cannot be read (%s)" % (FOUND_ENV, err.strerror or err))
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        status = data.get("status") if isinstance(data, dict) else None
+        if not isinstance(status, str):
+            continue
+        value = (status, data.get("updatedAt")) if updated else status
+        steps[name[:-len(".json")]] = value
+        if isinstance(data.get("id"), str):
+            steps.setdefault(data["id"], value)
+    return steps
+
+
+def found_false_cite():
+    """`SKILL.md, "<section>"`, where <section> is the SKILL.md `## ` section that holds the found-false bullet, so a cite follows the bullet when it moves."""
+    try:
+        with open(os.path.join(HERE, "SKILL.md"), encoding="utf-8") as f:
+            sections = re.split(r"(?m)^## ", f.read())
+    except OSError:
+        return "SKILL.md"
+    for section in sections:
+        if FOUND_BULLET in section:
+            return 'SKILL.md, "%s"' % section.split("\n", 1)[0]
+    return "SKILL.md"
+
+
+def home_names_step(home, step_ids):
+    """True when `home` names a step in `step_ids`. A home is one or more parts split on `;` or `,`; a part names a step as `step <id>` (the keyword in any
+    case) or as a bare <id>, and the whole id must match (`step live` names no step `live-step`). One part that names a step is enough, so a mixed home
+    (`decision X; step Y`) passes. The one reader of a home's step form: hooks/question_form.py rule item-home-step calls it too."""
+    return any(name in step_ids for name in home_step_names(home))
+
+
+def home_step_names(home):
+    """The name each part of `home` gives, in order: the text after `step`, else the whole part. A home that is no string gives none."""
+    names = []
+    for part in re.split(r"[;,]", home) if isinstance(home, str) else []:
+        part = part.strip()
+        keyword = re.match(r"step\s+(\S.*)$", part, re.IGNORECASE)
+        names.append(keyword.group(1).strip() if keyword else part)
+    return names
+
+
+def home_lanes(home, folder, files, unknown):
+    """[(step id, lane address)] for each step of `home` whose file in `folder` has a `lane`. `files` is the folder's listing, so a name
+    with no step file there is silent and a home's text is never joined to a path unchecked. A step file that cannot be read adds one
+    `unknown:` line to `unknown`: its lane is not known to be absent."""
+    found = []
+    for step in dict.fromkeys(home_step_names(home)):
+        if step + ".json" not in files:
+            continue
+        try:
+            with open(os.path.join(folder, step + ".json"), encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError("not a JSON object")
+        except (OSError, ValueError) as err:
+            line = "unknown: the step file of %s cannot be read (%s)" % (step, err)
+            if line not in unknown:
+                unknown.append(line)
+            continue
+        if has_text(data.get("lane")):
+            found.append((step, data["lane"].strip()))
+    return found
+
+
+def delivered_to(receipts, lane, answered):
+    """True when a `delivered` entry of `receipts` records a send to `lane` at or after the answer (`answered`, epoch seconds). A receipt
+    keeps its earlier entries, so an older send to the same lane is no send of a newer answer. With `answered` None (unreadable), any
+    send to the lane counts."""
+    for receipt in receipts:
+        sends = receipt.get("delivered")
+        for send in sends if isinstance(sends, list) else []:
+            if isinstance(send, dict) and send.get("addr") == lane:
+                sent = parse_utc(send.get("at"))
+                if answered is None or (sent is not None and sent >= answered):
+                    return True
+    return False
+
+
+def home_not_step_line(item, cite):
+    """The `home-not-step` line of one open decision or task whose home names no step."""
+    return ("home-not-step item %s (%s): its home %r names no roadmap step; file the step first, then set home to `step <id>` and the item stays open "
+            "(%s)" % (item.get("n", item.get("id", "?")), item.get("id", "?"), item.get("home") if isinstance(item.get("home"), str) else "", cite))
+
+
+def found_false_lines(items, steps, page_repo=None):
+    """The lines the --items run prints for the roadmap step folder, one per open item, in `n` order. `steps` is {step id: status} from read_steps.
+    `found-false:` for an item whose `home` names a step that is done, dropped or done-obsolete: its premise is moot, so the
+    writer closes it the same turn (SKILL.md, "Chat first", an item found false). `home` reads as `step <id>` (the keyword in any case) or as a bare <id>, the form
+    SKILL.md "The database" tells writers to use. A bare id may also be a decision or debt id, so its line says to leave the item open then. Any other home (a record path,
+    a pointer to a live or folded step) is never flagged as found false.
+    `home-not-step` for an open decision or task (a missing kind is a decision, an arbiter ruling is not judged) whose home names no step in `steps` (home_names_step):
+    an empty or missing home, prose, or a decision, debt or todo id. An item `added` before question_form.HOME_CUTOFF is legacy and not flagged; one with no readable `added` is
+    (question_form.home_judged). The caller runs this only with the step folder set, so a repo with no roadmap is never flagged.
+    An item whose `repo` is not `page_repo` (the origin of the checkout that holds the steps) names a step of that repo's roadmap, so neither line judges it;
+    with `page_repo` None (no origin) every item is judged."""
+    lines = []
+    cite = found_false_cite()
+    # The folder lists docs by file name ("10" before "2"), so order by `n`, which is the order the page shows; an item with no whole `n` goes last.
+    ordered = sorted((i for i in items if isinstance(i, dict)), key=lambda i: (not isinstance(i.get("n"), int), i.get("n") if isinstance(i.get("n"), int) else 0))
+    from question_form import home_judged, off_page_repo  # the one home of the cutoff test and of the repo compare; hooks/ is on sys.path above
+    for item in ordered:
+        if off_page_repo(item.get("repo"), page_repo):
+            continue
+        if item.get("status") != "closed" and item.get("arbiter") is not True and item.get("kind", "decision") in ("decision", "task") \
+                and home_judged(item.get("added")) and not home_names_step(item.get("home"), steps):
+            lines.append(home_not_step_line(item, cite))
+        if item.get("status") == "closed" or not isinstance(item.get("home"), str):
+            continue
+        home = item["home"].strip()
+        keyword = re.match(r"step\s+(\S.*)$", home, re.IGNORECASE)
+        if keyword:
+            home = keyword.group(1).strip()
+        status = steps.get(home)
+        if status in FOUND_DONE:
+            caveat = "" if keyword else "; if %s is a decision or debt id, leave it open" % home
+            lines.append("found-false: item %s (%s): its home step %s is %s, so the item is moot%s; close it this turn: write status closed, closed, replied, reply "
+                         "(the reply names the record that shows it false) (%s)"
+                         % (item.get("n", item.get("id", "?")), item.get("id", "?"), home, status, caveat, cite))
     return lines
 
 
 def single_page(argv):
     """Exit 0 current, 1 behind, 2 unknown for one fetched page. Writes a file only with --write, never on unknown.
     With --items, prints after the verdict line one wait line per open item with a `waits` field, and one lane line per open
-    item with a `lane` and a `lastAnswer` and no `waits`. With --answers too, one kept-answer line per closed item whose answer is kept.
+    item with a `lane` and a `lastAnswer` and no `waits`. With --answers too, one kept-answer line per closed item whose answer is kept, and per open item whose answer is older than its `added`.
+    With --items and the env ROADMAP_STEPS_FOLDER (the record's roadmap/data/steps), one found-false line per open item whose home (`step <id>` or a bare id) is done, dropped
+    or done-obsolete, and one home-not-step line per open decision or task whose home names no step of that folder; unset, none of either.
     The exit code stays the verdict's."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--page", required=True)
@@ -600,9 +922,10 @@ def single_page(argv):
     if args.items is not None:
         try:
             items, complete = load_docs(args.items, keyed=True)
-            lines = wait_lines([dict(d, id=k) if k and isinstance(d, dict) else d for k, d in items], complete)
+            named = [dict(d, id=k) if k and isinstance(d, dict) else d for k, d in items]
+            lines = wait_lines(named, complete)
         except ValueError as err:
-            items, lines = None, ["wait: the items cannot be read: unknown (%s)" % err]
+            items, named, lines = None, [], ["wait: the items cannot be read: unknown (%s)" % err]
         if args.answers is not None:
             try:
                 if items is None:
@@ -611,6 +934,12 @@ def single_page(argv):
                 lines += kept_answer_lines(items, answers, complete, answers_complete)
             except ValueError as err:
                 lines.append("kept-answer: unknown (%s)" % err)
+        if os.environ.get(FOUND_ENV):
+            try:
+                from question_form import _page_repo  # the one reader of a checkout's origin: the page's repo is the checkout that holds the steps
+                lines += found_false_lines(named, read_steps(os.environ[FOUND_ENV]), _page_repo(os.environ[FOUND_ENV]))
+            except ValueError as err:
+                lines.append("found-false: unknown (%s)" % err)
         for line in lines:
             print(line)
     elif args.answers is not None:
@@ -647,6 +976,7 @@ def page_verdict(args):
         print("unknown: the template has no single designData block (%s)" % source)
         return 2
     current = matches(template, live)
+    unbaked = unbaked_line(live, "this")
     if args.write:
         try:
             text = splice.carry(template, live)  # the one carry home: live designData and roadmap blocks, byte for byte
@@ -660,11 +990,10 @@ def page_verdict(args):
             print("unknown: the --write file cannot be written (%s)" % (err.strerror or err))
             return 2
         print("stale_pages: wrote %s" % args.write, file=sys.stderr)
-    if current:
-        print("current: matches the template (%s)" % source)
-        return 0
-    print("behind: differs from the template (%s)" % source)
-    return 1
+    print(("current: matches the template (%s)" if current else "behind: differs from the template (%s)") % source)
+    if unbaked:
+        print(unbaked)
+    return 0 if current and not unbaked else 1
 
 
 def session_mode(argv):
@@ -693,8 +1022,31 @@ def parse_utc(text):
         return None
 
 
+def parked_signal(entry, steps, folder):
+    """(line, unknown) for one parked entry: its `parked-<signal> <id>` line, or an `unknown:` line, or ("", "").
+    `steps` is read_steps(folder, updated=True), or None when no step file could be listed. A line goes stale only when
+    other work swallows it, never by age."""
+    step = entry.get("step")
+    step = step if isinstance(step, str) and step else None
+    found = steps.get(step) if step and steps is not None else None
+    if step and steps is not None and (found[0] in FOUND_DONE if found else not os.path.exists(os.path.join(folder, step + ".json"))):
+        return "parked-swallowed %s" % entry["id"], ""
+    if step and steps is not None and not found:  # the file is there but gave no status
+        return "", "unknown: the step %s of parked line %s cannot be read" % (step, entry["id"])
+    if not entry.get("at"):
+        return "parked-undated %s" % entry["id"], ""
+    if not step:
+        return "", ""
+    if steps is None:  # nothing says whether the step is done, gone or changed
+        return "", "unknown: the step %s of parked line %s cannot be read" % (step, entry["id"])
+    parked_at, changed = parse_utc(entry["at"]), parse_utc(found[1])
+    if parked_at is None or changed is None:
+        return "", "unknown: parked line %s or its step %s has no readable time" % (entry["id"], step)
+    return ("parked-pressing %s" % entry["id"] if changed > parked_at else ""), ""
+
+
 def parked_mode(argv):
-    """`--parked <dir> [--now <iso>]`: name each parked entry whose item is open and each park answer older than 10 minutes."""
+    """`--parked <dir> [--now <iso>]`: name each parked entry whose item is open, each other entry's signal, and each park answer older than 10 minutes."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--parked", required=True)
     ap.add_argument("--now")
@@ -722,6 +1074,19 @@ def parked_mode(argv):
     parked = meta.get("parked") if isinstance(meta.get("parked"), list) else []
     lines = ["parked-open %s" % p["id"] for p in parked if isinstance(p, dict) and p.get("id") in open_ids]
     unknown = []
+    waiting = [p for p in parked if isinstance(p, dict) and isinstance(p.get("id"), str) and p["id"] not in open_ids]
+    folder, steps = os.environ.get(FOUND_ENV), None
+    if folder and waiting:
+        try:
+            steps = read_steps(folder, updated=True)
+            if not any(name.endswith(".json") for name in os.listdir(folder)):
+                steps = None  # an empty folder says nothing about any step, so none reads as gone
+        except ValueError as err:
+            unknown.append("unknown: %s" % err)
+    for p in waiting:
+        line, why = parked_signal(p, steps, folder)
+        lines += [line] if line else []
+        unknown += [why] if why else []
     for r in entries(answers):
         key = str(r.get("id", ""))
         # A parked line's answer is keyed park.<id>. An item's answer is a park answer only with act park; any other act is never read.
@@ -738,7 +1103,8 @@ def parked_mode(argv):
 
 
 def unread_mode(argv):
-    """`--unread <dir>`: name each item answer the writer has not read back, from four saved files and no clock."""
+    """`--unread <dir>`: name each item answer the writer has not read back, and with the step folder set, each lane to tell of an answer
+    and each answered item whose step's lane has no recorded send. Four saved files, the step files and no clock."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--unread", required=True)
     args = ap.parse_args(argv)
@@ -766,10 +1132,33 @@ def unread_mode(argv):
     item_data = {}
     for r in entries(items):
         item_data.setdefault(r.get("id"), data(r))
-    reads = {}
+    reads, receipt_docs = {}, {}
     for r in entries(receipts):
         reads.setdefault(r.get("id"), []).append(data(r).get("read"))
-    lines, unknown = [], []
+        receipt_docs.setdefault(r.get("id"), []).append(data(r))
+    lines, notify, undelivered, unknown = [], [], [], []
+    folder, files, page_repo = os.environ.get(FOUND_ENV), set(), None
+    if folder:
+        from question_form import _page_repo, off_page_repo  # the one reader of a checkout's origin and the one repo compare, as --items uses them
+        try:
+            files = set(os.listdir(folder))
+        except OSError as err:
+            unknown.append("unknown: %s cannot be read (%s)" % (FOUND_ENV, err.strerror or err))
+        page_repo = _page_repo(folder)
+
+    unchecked = []  # the homes a run with no step folder could not check, so its silence is not read as delivered
+
+    def lanes_of(item):
+        """The (step, lane) pairs of the item's home. None with the folder unset, or for another repo's item, whose step is on that roadmap."""
+        if not folder:
+            # With no folder a step cannot be looked up, so any one-word name counts as one; `decision <slug>` and prose do not.
+            if any(name and not any(c.isspace() for c in name) for name in home_step_names(item.get("home"))):
+                unchecked.append(item.get("home"))
+            return []
+        if off_page_repo(item.get("repo"), page_repo):
+            return []
+        return home_lanes(item.get("home"), folder, files, unknown)
+
     for r in entries(answers):
         key = r.get("id")
         # A park answer is read by the --parked mode, never here: keyed park.<id>, parked: true, or act park.
@@ -781,26 +1170,387 @@ def unread_mode(argv):
         if at is None:  # an unreadable time is never counted read or unread
             unknown.append("unknown: the answer %s has no readable at" % key)
             continue
-        if woke is not None and at >= woke:
-            continue
-        times = [parse_utc(read) for read in reads.get(key, []) if read is not None]
-        if any(t is not None and t >= at for t in times):
-            continue
-        if any(t is None for t in times):
-            unknown.append("unknown: the receipt of answer %s has no readable read" % key)
-            continue
         item = item_data[key]
-        lines.append("answer-unread %s (item %s, owner %s, answered %s, %s)" % (
-            key, item.get("n", "?"), item.get("owner", "?"), data(r)["at"],
-            "before wake %s" % woke_text if woke is not None else "before wake: none recorded"))
+        read_back = any(t is not None and t >= at for t in map(parse_utc, reads.get(key, [])))
+        # Whatever the wake: the answer that caused this wake is newer than `woke`, and its lane is told now.
+        if not read_back:
+            notify += ["notify-step-lane %s (item %s, %s, step %s)" % (lane, item.get("n", "?"), key, step)
+                       for step, lane in lanes_of(item) if not delivered_to(receipt_docs.get(key, []), lane, at)]
+        if routed_answer(item, at) and read_back:
+            pass  # sent to the lane already, and the routing receipt says so: listing it again would re-message the lane
+        elif woke is None or at < woke:
+            times = [parse_utc(read) for read in reads.get(key, []) if read is not None]
+            if any(t is not None and t >= at for t in times):
+                pass
+            elif any(t is None for t in times):
+                unknown.append("unknown: the receipt of answer %s has no readable read" % key)
+            else:
+                lane = item.get("lane")
+                lines.append("answer-unread %s (item %s, owner %s, answered %s, %s%s)" % (
+                    key, item.get("n", "?"), item.get("owner", "?"), data(r)["at"],
+                    "before wake %s" % woke_text if woke is not None else "before wake: none recorded",
+                    ", lane %s" % lane if isinstance(lane, str) and lane else ""))
+        if asks_back(item, data(r)):
+            reply_at = parse_utc(item.get("replied")) if item.get("replied") is not None else None
+            if item.get("replied") is not None and reply_at is None and has_text(item.get("reply")):
+                unknown.append("unknown: the reply on item %s has no readable replied" % key)
+            # With `waits` set, `replied` may be only the wait's own change, so a receipt with `read` at or after the answer clears the line instead:
+            # the writer's reply and that receipt come in one wake, and the answer is kept during the wait.
+            elif ("waits" in item and not any(parse_utc(read) is not None and parse_utc(read) >= at for read in reads.get(key, []) if read is not None)) or (
+                    "waits" not in item and not (has_text(item.get("reply")) and reply_at is not None and reply_at > at)):
+                lines.append("answer-needs-reply %s (item %s, owner %s, answered %s)" % (
+                    key, item.get("n", "?"), item.get("owner", "?"), data(r)["at"]))
+    # An open item whose lane wait is flagged (`holdsLane` true) names its lane, whatever its `waits`. `holds` alone is a merge or PR wait: no lane to name.
+    for r in entries(items):
+        item = data(r)
+        if item.get("status") != "closed" and item.get("holdsLane") is True and not has_text(item.get("lane")):
+            lines.append("lane-missing %s (item %s, owner %s)" % (r.get("id"), item.get("n", "?"), item.get("owner", "?")))
+    # A closed item's answer has left answers/, so it is read from `lastAnswer`. An unreadable `at` is judged as new, as home_judged does.
+    cutoff = parse_utc(DELIVERY_CUTOFF)
+    for r in entries(items):
+        item = data(r)
+        last = item.get("lastAnswer")
+        if item.get("status") != "closed" or not isinstance(last, dict) or last.get("act") == "park":
+            continue
+        at = parse_utc(last.get("at"))
+        if (at is not None and at <= cutoff) or routed_answer(item, at):
+            continue
+        undelivered += ["answer-undelivered %s (item %s, step %s, lane %s)" % (r.get("id"), item.get("n", "?"), step, lane)
+                        for step, lane in lanes_of(item) if not delivered_to(receipt_docs.get(r.get("id"), []), lane, at)]
+    lines += notify + undelivered
     out = lines + unknown
     print("\n".join(out) if out else "unread: clean")
+    if unchecked:
+        print("note: %s is unset, so no step lane was checked" % FOUND_ENV)
     return 2 if unknown else 1 if lines else 0
 
 
+def routed_answer(item, at):
+    """True when the item has a `lane` and a `lastAnswer` whose `at` is the answer's `at` (parsed time `at`): the busy-lane path routed it (SKILL.md, "Already routed")."""
+    last = item.get("lastAnswer")
+    return has_text(item.get("lane")) and isinstance(last, dict) and at is not None and parse_utc(last.get("at")) == at
+
+
+def reply_newer_than(item, answered):
+    """True when the item has reply text and its `replied` time is after `answered` (a parsed time), or it has reply text and no `replied` key.
+    A `replied` that cannot be read is no reply to the answer."""
+    if not has_text(item.get("reply")):
+        return False
+    if "replied" not in item or item["replied"] is None:
+        return True
+    replied = parse_utc(item["replied"])
+    return replied is not None and replied > answered
+
+
+def has_text(value):
+    """True for a string with a non-blank character."""
+    return isinstance(value, str) and bool(value.strip())
+
+
+LEGACY_NOTE = "accepted pick"  # page.html LEGACY_NOTE: the note an old pick carried; it says nothing
+
+
+def asks_back(item, answer):
+    """True when the saved answer asked something back, as page.html asksBack reads it: a note with text (not the legacy one), and either a decision's
+    `none` pick or a task whose `done` is not true. A plain pick, and a task note marked done, ask nothing. Of these, only the `none` pick needs
+    a written reply before a close (SKILL.md, "Route and close")."""
+    note = answer.get("note")
+    if not has_text(note) or note == LEGACY_NOTE or answer.get("act") == "park":
+        return False
+    return answer.get("done") is not True if item.get("kind") == "task" else answer.get("choice") == "none"
+
+
+def read_doc(path):
+    """(id, data, version) of one fetched document: {id, data, version} as ArtifactData get saves it, or bare data. The id and
+    version are None when the file does not say. ValueError with the cause when the file cannot be read as an object."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError) as err:
+        raise ValueError("cannot read %s (%s)" % (path, getattr(err, "strerror", None) or err))
+    if not isinstance(doc, dict):
+        raise ValueError("%s is not a JSON object" % path)
+    if isinstance(doc.get("data"), dict) and ("id" in doc or "version" in doc):
+        doc_id, version, doc = doc.get("id"), doc.get("version"), doc["data"]
+    else:
+        doc_id, version = doc.get("id"), None
+    if version is not None and not (isinstance(version, int) and not isinstance(version, bool) and version >= 1):
+        raise ValueError("%s has a version that is not a whole number above zero" % path)
+    return (doc_id if isinstance(doc_id, str) and doc_id else None), doc, version
+
+
+def overwritten_round(item, answered, replying):
+    """The item fields an update adds when its `lastAnswer` overwrites that of another answer (`answered` is the new answer's `at`, parsed): `earlier`
+    with the old exchange after the ones there. The old `reply` and `replied` join that exchange when they are not newer than the new answer, with or
+    without a new reply (`replying`); with no new reply they are also removed from the item. A newer reply answers the new answer, so it is not filed: it
+    stays on the item, or the new reply replaces it. With no `lastAnswer`, a filed `reply` is an exchange of its own. {} when there is nothing to file,
+    or `lastAnswer` is this answer."""
+    old = item.get("lastAnswer")
+    if isinstance(old, dict) and parse_utc(old.get("at")) == answered:
+        return {}
+    newer = reply_newer_than(item, answered)
+    kept = {"answer": old} if isinstance(old, dict) else {}
+    if not newer and has_text(item.get("reply")):
+        kept["reply"] = item["reply"]
+        if "replied" in item:
+            kept["replied"] = item["replied"]
+    if not kept:
+        return {}
+    past = item.get("earlier")
+    fields = {"earlier": (past if isinstance(past, list) else []) + [kept]}
+    if not newer and not replying:  # a new reply is already set on the update, so a delete would remove it
+        fields.update({k: {"__delete__": True} for k in ("reply", "replied") if k in item})
+    return fields
+
+
+def close_batch_mode(argv):
+    """`--close-batch|--reply-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--delivered-to <addr> --msg <id>]
+    [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]`: print the one ArtifactData batch payload, {"writes": [...], "pinned": bool}: the receipt set, the item
+    update and the answer delete. --close-batch closes the item (receipt read and filed; status, closed, lastAnswer, and reply with replied).
+    --reply-batch leaves it open (receipt read; lastAnswer, reply, replied) and needs --reply. Either keeps an overwritten exchange in `earlier`.
+    A version flag, else the fetched wrapper's version, pins its write. With a doc unpinned, stderr
+    starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done. An answer older than the item's `lastAnswer.at` is refused."""
+    ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--close-batch", action="store_true")
+    mode.add_argument("--reply-batch", action="store_true")
+    ap.add_argument("--item", required=True)
+    ap.add_argument("--answer", required=True)
+    ap.add_argument("--receipt")
+    ap.add_argument("--reply")
+    ap.add_argument("--now")
+    ap.add_argument("--done", action="store_true")
+    ap.add_argument("--delivered-to")
+    ap.add_argument("--msg")
+    for name in ("item", "answer", "receipt"):
+        ap.add_argument("--%s-version" % name, type=int)
+    args = ap.parse_args(argv)
+    docs, ids, errors = {}, set(), []
+    for name in ("item", "answer", "receipt"):
+        path = getattr(args, name)
+        if path is None:
+            continue
+        try:
+            doc_id, body, version = read_doc(path)
+        except ValueError as err:
+            errors.append("the %s: %s" % (name, err))
+            continue
+        docs[name] = (body, version)
+        ids.add(doc_id or (body.get("item") if name == "answer" else None))
+    ids = {i for i in ids if isinstance(i, str) and i}
+    if errors:  # name the id when any readable doc gives it, so the refusal says which close failed
+        print("unknown: close of %s refused: %s" % (", ".join(sorted(ids)) or "the item", "; ".join(errors)))
+        return 2
+    if len(ids) != 1:
+        print("unknown: the item, answer and receipt do not name one id (%s)" % (", ".join(sorted(ids)) or "none named"))
+        return 2
+    doc_id = next(iter(ids))
+    answer, answer_version = docs["answer"]
+    item, item_version = docs["item"]
+    for name in ("item", "answer", "receipt"):
+        given = getattr(args, name + "_version")
+        if given is not None and given < 1:
+            print("unknown: --%s-version of %s is not a whole number above zero" % (name, doc_id))
+            return 2
+    # A flag version wins over the wrapper's.
+    versions = {"item": args.item_version or item_version, "answer": args.answer_version or answer_version,
+                "receipt": args.receipt_version or (docs["receipt"][1] if "receipt" in docs else None)}
+    # An item with a wait, or one routed to its lane, stays open until the receiver reports the act done (SKILL.md, "Route and close").
+    # A lane with a plain pick (no matching lastAnswer) is not routed, so it closes.
+    if ("waits" in item or routed_answer(item, parse_utc(answer.get("at")))) and item.get("status") != "closed" and not args.done:
+        print("unknown: item waits for a done report (%s has waits or is routed to its lane; pass --done once the act is done)" % doc_id)
+        return 2
+    if parse_utc(answer.get("at")) is None:
+        print("unknown: the answer of %s has no readable at" % doc_id)
+        return 2
+    last_at = parse_utc(item["lastAnswer"].get("at")) if isinstance(item.get("lastAnswer"), dict) else None
+    if last_at is not None and parse_utc(answer.get("at")) < last_at:
+        print("unknown: the answer of %s is older than the item's lastAnswer: a later answer holds the item" % doc_id)
+        return 2
+    now = args.now if args.now else datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if parse_utc(now) is None:
+        print("unknown: --now is not an ISO time (%s)" % now)
+        return 2
+    reply = args.reply
+    if args.reply_batch and not has_text(reply):
+        print("unknown: the reply batch of %s needs a written reply (--reply <text>)" % doc_id)
+        return 2
+    if answer.get("choice") == "none" and asks_back(item, answer) and not has_text(reply):
+        print("unknown: the answer of %s asks something back: it needs a written reply (--reply <text>)" % doc_id)
+        return 2
+    sending = args.delivered_to is not None or args.msg is not None
+    if sending and not (has_text(args.delivered_to) and has_text(args.msg)):
+        print("unknown: close of %s refused: --delivered-to and --msg go together, each with text" % doc_id)
+        return 2
+    sends = docs["receipt"][0].get("delivered", []) if "receipt" in docs else []
+    if not isinstance(sends, list):  # the receipt write is a set, so a record it cannot carry would be lost
+        print("unknown: close of %s refused: the receipt's delivered is not a list" % doc_id)
+        return 2
+    if sending:
+        sends = sends + [{"addr": args.delivered_to.strip(), "msg": args.msg.strip(), "at": now}]
+    last = {k: answer[k] for k in ("choice", "done", "note", "at", "commentOnly", "messages") if k in answer}
+    fields = {} if args.reply_batch else {"status": "closed", "closed": now}
+    fields["lastAnswer"] = last
+    if has_text(reply):
+        fields.update(reply=reply, replied=now)
+    fields.update(overwritten_round(item, parse_utc(answer.get("at")), has_text(reply)))
+    receipt = {"op": "set", "collection": "receipts", "doc_id": doc_id, "data": {"read": now} if args.reply_batch else {"read": now, "filed": now}}
+    if sends:
+        receipt["data"]["delivered"] = sends
+    update = {"op": "update", "collection": "items", "doc_id": doc_id, "data": fields}
+    delete = {"op": "delete", "collection": "answers", "doc_id": doc_id}
+    unpinned = [name for name in ("item", "answer", "receipt") if versions[name] is None and (name != "receipt" or "receipt" in docs)]
+    for name, write in (("receipt", receipt), ("item", update), ("answer", delete)):
+        if versions[name] is not None:
+            write["if_version"] = versions[name]
+    if unpinned:  # the live get shape is unverified, so an unpinned close is printed, never refused
+        print("unpinned: %s" % ", ".join(unpinned), file=sys.stderr)
+    payload = {"writes": [receipt, update, delete], "pinned": not unpinned}
+    # A plain pick on an item with a lane was never relayed: the closer tells that lane (SKILL.md, step 1 of "Route and close").
+    if not args.reply_batch and has_text(item.get("lane")) and item.get("status") != "closed" and not routed_answer(item, parse_utc(answer.get("at"))):
+        payload["notify"] = item["lane"].strip()
+        print("notify-lane %s" % payload["notify"], file=sys.stderr)
+    print(json.dumps(payload, indent=1))
+    return 0
+
+
+AWAITING_ROW = re.compile(r"  \[(?P<who>.+) — (?P<at>\d{4}-\d\d-\d\dT\S+)\]")  # exactly two spaces: a text line has six
+AWAITING_ELIDED = re.compile(r"  \[\d+ comments? elided")
+AWAITING_BRACKET = re.compile(r"  \[")  # any two-space bracket row; a shape that is not a comment row or a known header row is unknown
+AWAITING_HEADER_ROW = re.compile(r"  \[(?:location|anchored at|region of|on text)\]")
+AWAITING_CUT = re.compile(r"\[\d+ more threads? not listed")
+AWAITING_FIRST_PAGE = re.compile(r"(?:\d+|No) comment threads?\b")
+AWAITING_CLAUDE = "Claude (via the user)"  # the tool's one label for Claude's comment; a viewer named Claude Reyes is not it
+AWAITING_END_LABELS = ("Done", "Deviations", "Next")  # the bold labels that end the Input Needed section
+AWAITING_LABEL = re.compile(r"\*\*(?P<name>Input Needed|%s):?\*\*:?" % "|".join(AWAITING_END_LABELS))
+AWAITING_COUNT = re.compile(r"(?:> )?(?:- )?(?:\*\*)?Awaiting reply:(?:\*\*)? (\d+)\b")
+
+
+def awaiting_threads(text):
+    """Parses threads.txt. Returns (threads, unknown): each thread is a dict of id, status, rows (who, at) and location."""
+    threads, unknown, cur, cuts, last_head, seen = [], [], None, [], -1, set()
+    lines = [line.rstrip() for line in text.splitlines()]  # a trailing space must not hide a header or a row
+    for i, line in enumerate(lines):
+        head = re.fullmatch(r"Thread (\S+)", line)
+        if head:
+            last_head = i
+            status = lines[i + 1].strip() if i + 1 < len(lines) else ""
+            cur = {"id": head.group(1), "rows": [], "location": None,
+                   "status": "open" if status.startswith("open") else "resolved" if status.startswith("resolved") else None}
+            if cur["id"] in seen:
+                # A page appended twice: its rows go to a copy that is never listed, so no thread is named twice.
+                unknown.append("unknown: thread %s appears twice" % cur["id"][:8])
+                continue
+            seen.add(cur["id"])
+            threads.append(cur)
+            if cur["status"] is None:
+                unknown.append("unknown: thread %s has no open or resolved status line" % cur["id"][:8])
+        elif AWAITING_CUT.match(line):
+            cuts.append((i, line))
+            cur = None
+        elif cur is not None:
+            row = AWAITING_ROW.fullmatch(line)
+            if line.startswith("  [location] "):
+                cur["location"] = line[len("  [location] "):].strip()
+            elif row:
+                cur["rows"].append((row.group("who"), row.group("at")))
+            elif AWAITING_BRACKET.match(line) and not AWAITING_HEADER_ROW.match(line) and cur["status"] != "resolved":
+                # A resolved thread cannot be awaiting, so a row it hides is no cut. An open thread's elided row may hide the last comment.
+                what = "has elided comments" if AWAITING_ELIDED.match(line) else "has a row of an unknown shape (%s)" % line[:40]
+                unknown.append("unknown: thread %s %s" % (cur["id"][:8], what))
+    # A cut line is read through when a later page's thread block follows it; with none after it, the list is cut.
+    unknown += ["unknown: the read is cut (%s)" % line[:60] for i, line in cuts if i > last_head]
+    for t in threads:
+        if t["status"] == "open" and not t["rows"] and not any(t["id"][:8] in u for u in unknown):
+            unknown.append("unknown: open thread %s has no comment rows" % t["id"][:8])
+    return threads, unknown
+
+
+def awaiting_input_needed(lines):
+    """The text after the first bold Input Needed label, up to the next bold Done, Deviations or Next label, else ''.
+    This is a second parser of the report form beside lint/report_guard.py report_section. It stays because that one reads
+    only a blockquoted block (report.md may carry unquoted lines) and its module loads the whole hook layer. It must accept
+    the same label forms: a colon inside or after the bold, a blockquote, and text on the label line."""
+    body, inside = [], False
+    for line in lines:
+        label = AWAITING_LABEL.match(line)
+        if label and label.group("name") in AWAITING_END_LABELS:
+            if inside:
+                break
+        elif label and not inside:
+            inside = True
+            body.append(line[label.end():])
+            continue
+        if inside:
+            body.append(line)
+    return "\n".join(body)
+
+
+def awaiting_report(report, waiting):
+    """The report-missing and report-count lines for the awaiting id8s `waiting`: none when the report is right."""
+    lines = [re.sub(r"^\s*>[ \t]?", "", line).rstrip() for line in report.splitlines()]  # a blockquote marker and trailing space are no part of a line
+    body = awaiting_input_needed(lines)
+    out = ["report-missing " + t for t in waiting if not re.search(r"(?<![0-9a-f])%s(?![0-9a-f])" % t, body)]
+    counts = [m.group(1) for m in map(AWAITING_COUNT.match, lines) if m]
+    wrong = [c for c in counts if int(c) != len(waiting)]
+    if not counts or wrong:
+        out.append("report-count %s expected %d" % (wrong[0] if wrong else "none", len(waiting)))
+    return out
+
+
+def awaiting_mode(argv):
+    """`--awaiting <dir>`: name each open thread whose last comment is not Claude's, from threads.txt, and check report.md lists them."""
+    ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
+    ap.add_argument("--awaiting", required=True)
+    args = ap.parse_args(argv)
+    try:
+        with open(os.path.join(args.awaiting, "threads.txt"), encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, ValueError) as err:
+        print("unknown: cannot read threads.txt in %s (%s)" % (args.awaiting, err))
+        return 2
+    if not text.strip():
+        print("unknown: threads.txt in %s is empty" % args.awaiting)
+        return 2
+    # The header is the first line before any Thread line; the tool's notice lines above it are skipped.
+    # A file that reaches a Thread line first is a continuation page, which lists only some of the threads.
+    above = []
+    for line in text.splitlines():
+        if re.fullmatch(r"Thread \S+\s*", line):
+            break
+        above.append(line.strip())
+    if not any(AWAITING_FIRST_PAGE.match(line) for line in above):
+        print("unknown: threads.txt does not start with the first page")
+        return 2
+    threads, unknown = awaiting_threads(text)
+    waiting = [t for t in threads if t["status"] == "open" and t["rows"] and t["rows"][-1][0] != AWAITING_CLAUDE]
+    lines = ["thread-awaiting %s (last comment %s, %s)" % (t["id"][:8], t["rows"][-1][1], t["location"] or "no location") for t in waiting]
+    if unknown:
+        print("\n".join(lines + unknown))
+        return 2
+    try:
+        with open(os.path.join(args.awaiting, "report.md"), encoding="utf-8") as f:
+            report = f.read()
+    except FileNotFoundError:
+        report = None
+    except (OSError, ValueError) as err:  # a report that is there and cannot be read is never read as absent
+        print("unknown: cannot read report.md in %s (%s)" % (args.awaiting, err))
+        return 2
+    if report is not None:
+        bad = awaiting_report(report, [t["id"][:8] for t in waiting])
+        print("\n".join(bad) if bad else "awaiting-report: ok (%d listed)" % len(waiting))
+        return 1 if bad else 0
+    print("\n".join(lines) if lines else "awaiting: clean")
+    return 1 if lines else 0
+
+
 def main(argv):
+    if "--close-batch" in argv or "--reply-batch" in argv:
+        return close_batch_mode(argv)
     if "--unread" in argv:
         return unread_mode(argv)
+    if "--awaiting" in argv:
+        return awaiting_mode(argv)
     if "--parked" in argv:
         return parked_mode(argv)
     if "--session-line" in argv:
@@ -811,23 +1561,38 @@ def main(argv):
         sys.exit("usage: stale_pages.py <fetched-dir> [<repo root> ...]\n"
                  "       stale_pages.py --page <fetched.html> [--write <out.html>] [--main <page.html>]\n"
                  "       stale_pages.py --parked <dir> [--now <iso>]\n"
-                 "       stale_pages.py --unread <dir>")
+                 "       stale_pages.py --unread <dir>\n"
+                 "       stale_pages.py --close-batch|--reply-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done]\n"
+                 "                      [--delivered-to <addr> --msg <id>] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]\n"
+                 "       stale_pages.py --awaiting <dir>")
     import layout  # batch mode only
     fetched, roots = argv[0], argv[1:] or default_roots()
     with open(TEMPLATE, encoding="utf-8") as f:
         template = f.read()
     try:
-        pages = layout.live_pages(roots)
+        repos = [layout.live_pages([root]) for root in roots]  # one list per root: two roots with one folder name stay two repos
     except layout.LayoutError as err:
         sys.exit("stale_pages: %s" % err)
-    counts = {"current": 0, "behind": 0, "unknown": 0, "not-found": 0}
-    for owner, url in pages:
-        word, why = verdict(url, fetched, template)
-        counts[word] += 1
-        print("%s: %s%s (%s)" % (word, owner, " - " + why if why else "", url))
-    print("waiting pages: %d current, %d behind, %d unknown, %d not-found"
-          % (counts["current"], counts["behind"], counts["unknown"], counts["not-found"]))
-    return 0 if counts["current"] == len(pages) else 1
+    counts = {"current": 0, "behind": 0, "unknown": 0, "not-found": 0, "other-account": 0}
+    unbaked = 0
+    for pages in repos:
+        judged = [(owner, url) + verdict(url, fetched, template) for owner, url in pages]
+        # A fetched .html file, even an empty one, is a read. A link with none, beside a read link, is another account's.
+        read = any(fetched_text(url, fetched) is not None for _, url, _, _ in judged)
+        for owner, url, word, why in judged:
+            if read and fetched_text(url, fetched) is None:
+                word, why = "other-account", "not read from this account; another link of the repo was"
+            counts[word] += 1
+            print("%s: %s%s (%s)" % (word, owner, " - " + why if why else "", url))
+            if word in ("current", "behind"):  # the page was read, so the fetched file exists
+                line = unbaked_line(fetched_text(url, fetched), owner)
+                if line:
+                    unbaked += 1
+                    print(line)
+    print("waiting pages: %d current, %d behind, %d unknown, %d not-found%s"
+          % (counts["current"], counts["behind"], counts["unknown"], counts["not-found"],
+             ", %d other-account" % counts["other-account"] if counts["other-account"] else ""))
+    return 0 if counts["current"] == sum(map(len, repos)) - counts["other-account"] and not unbaked else 1
 
 
 if __name__ == "__main__":

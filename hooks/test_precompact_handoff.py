@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cases for hooks/precompact_handoff.py. Standard library only, and no test runner.
+"""Cases for hooks/swlshiv_precompaction.py. Standard library only, and no test runner.
 
 Run it from the repository root:
 
@@ -20,6 +20,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -29,9 +30,10 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 MODULE = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
-    HERE, "precompact_handoff.py")
+    HERE, "swlshiv_precompaction.py")
 sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
-import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
+import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
 
@@ -79,7 +81,7 @@ FAKE_CLAUDE = (
 
 
 def _git(cwd, *args):
-    subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, check=True)
+    return subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, check=True)
 
 
 def make_repo(root):
@@ -217,9 +219,157 @@ class Case(object):
 
 
 # --------------------------------------------------------------------------- PreCompact
+# An agent's compaction fires PreCompact with the PARENT's session_id and transcript_path, plus
+# agent_id and agent_type. Such a run must leave the parent's digest and state alone.
+
+PARENT_STATE_TIME = "2000-01-01T00:00:00+00:00"  # fixed: any rewrite of the state shows, no clock read
+
+
+def read_text(path):
+    if not os.path.isfile(path):
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def short(text, n=200):
+    return repr((text or "")[:n])
+
+
+def run_precompact_as(c, tpath, agent_id):
+    # copy-of: hooks/test_checks_never_raise.py: the hook payload's keys come from Claude Code, outside this repo
+    payload = {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo,
+               "hook_event_name": "PreCompact", "agent_id": agent_id, "agent_type": "probe:agent"}
+    return c.run([], payload)
+
+
+def run_after_parent_compaction(c, tpath, grown_text, agent_id):
+    """Pin the parent's state time, grow the parent's transcript, then run PreCompact as `agent_id`.
+    Returns (proc, (digest, state) text before, (digest, state) text after)."""
+    state = c.read_state() or {}
+    state["time"] = PARENT_STATE_TIME
+    put(c.state_path(), json.dumps(state))
+    before = (c.read_digest(), read_text(c.state_path()))
+    with open(tpath, "a", encoding="utf-8") as f:
+        f.write(transcript_line("user", [{"type": "text", "text": grown_text}]) + "\n")
+    proc = run_precompact_as(c, tpath, agent_id)
+    after = (c.read_digest(), read_text(c.state_path()))
+    return proc, before, after
+
+
+def agent_rows(c, tpath):
+    """Rows of the agent skip on the parent's files. An agent's PreCompact writes neither the digest nor
+    the state. An empty agent_id is no agent, so it still writes."""
+    proc, before, after = run_after_parent_compaction(c, tpath, "AGENTROWMARK", "a7c133e7ebe87e487")
+    check("agent: PreCompact with an agent_id exits 0", proc.returncode == 0,
+          "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
+    check("agent: an agent's PreCompact leaves the parent's digest file as it was",
+          after[0] == before[0], "digest now: %s" % short(after[0]))
+    check("agent: an agent's PreCompact leaves the parent's state file as it was",
+          after[1] == before[1], "state now: %s" % short(after[1]))
+
+    proc, before, after = run_after_parent_compaction(c, tpath, "EMPTYAGENTROWMARK", "")
+    check("no agent: an empty agent_id still writes the digest",
+          after[0] is not None and "EMPTYAGENTROWMARK" in after[0],
+          "digest now: %s" % short(after[0]))
+    check("no agent: an empty agent_id still writes the state",
+          after[1] is not None and after[1] != before[1], "state now: %s" % short(after[1]))
+
+
+# --------------------------------------------------------------------------- dropped lines
+# From the second compaction on, PreCompact stores the handoff's text and the lines the rewrite dropped since the
+# compaction before, in the state file: state["dropped"] holds one item per dropped line, and an item's strings
+# name the line and its section. The shape is read loosely (strings, or objects holding strings), and whitespace
+# is folded, so a case reads what an item says, not how it is keyed.
+
+ASK_PHRASE = "options as rows, recency fold"
+ASK_LINE = "- `lane:card-wording-shrink` (approved 14:00 CST, not started): " + ASK_PHRASE
+KEEP_PHRASE = "`lane:keep-me` stays in the handoff"
+KEEP_LINE = "- " + KEEP_PHRASE
+SECTION = "Work in flight"
+
+
+def folded(text):
+    return " ".join((text or "").split())
+
+
+def section_text(lines):
+    """A handoff whose one section holds `lines`, each on a line of its own."""
+    return "# Handoff\n\n## %s\n" % SECTION + "".join(line + "\n" for line in lines)
+
+
+def dropped_of(state):
+    """The state's dropped list as one folded string per item, or None when the state holds no list."""
+    if not isinstance(state, dict) or not isinstance(state.get("dropped"), list):
+        return None
+    return [folded(" ".join(flat_values(item))) for item in state["dropped"]]
+
+
+def drops(state, phrase, section=SECTION):
+    """True when one dropped item holds `phrase` and names `section`, whitespace folded."""
+    return any(folded(phrase) in item and section in item for item in (dropped_of(state) or []))
+
+
+def tree_bytes(root):
+    """Every file under `root`: {absolute path: bytes}."""
+    out = {}
+    for dp, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(dp, name)
+            with open(path, "rb") as f:
+                out[path] = f.read()
+    return out
+
+
+def changed_paths(before, after):
+    """The paths that the run made or changed: `before` maps a path to its bytes, a missing path to None."""
+    return sorted(p for p in after if before.get(p) != after[p])
+
+
+def dropped_transcript(c):
+    tpath = os.path.join(c.root, "transcript.jsonl")
+    write_transcript(tpath, [transcript_line("user", [{"type": "text", "text": "hello"}])])
+    return tpath
+
+
+def compact_twice(c, tpath, first, second):
+    """PreCompact with the handoff at `first`, then with the handoff rewritten to `second` and PreCompact again.
+    Returns the two runs, the state after the second run, and the config dir's bytes before and after the second run.
+    The snapshot is taken after the rewrite, so the rewrite itself is not in the changes."""
+    put(c.handoff_path(), first)
+    p1 = c.run_precompact(tpath)
+    put(c.handoff_path(), second)
+    before = tree_bytes(c.cfg)
+    p2 = c.run_precompact(tpath)
+    return p1, p2, c.read_state(), before, tree_bytes(c.cfg)
+
+
+def check_cut_between_compactions():
+    """A line the rewrite cuts is stored under its section. The second compaction writes only the digest and the state
+    file: the cost of the drop list is one state field, and no new file."""
+    c = Case("cut")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, before, after = compact_twice(
+            c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+        check("cut: the second PreCompact exits 0", p2.returncode == 0,
+              "returncode=%r stderr=%r" % (p2.returncode, p2.stderr[-300:]))
+        check("cut: the second PreCompact stores the cut line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        added = [p for p in after if p not in before]
+        check("cut: the second PreCompact makes no new file under the config dir", not added,
+              "new files: %r" % [os.path.relpath(p, c.cfg) for p in added])
+        written = changed_paths(before, after)
+        check("cut: the second PreCompact changes only the digest and the state file",
+              set(written) <= {c.digest_path(), c.state_path()},
+              "changed files: %r" % [os.path.relpath(p, c.cfg) for p in written])
+    finally:
+        c.cleanup()
 
 
 def case_precompact_writes_digest_and_state():
+    """The digest and the state file, and the dropped list: a line cut between two compactions is stored under its
+    section, and the second compaction writes no file but those two."""
     c = Case("basic")
     try:
         old_block = "OLDBLOCK" + ("A" * 40000)
@@ -275,6 +425,183 @@ def case_precompact_writes_digest_and_state():
                   state_names_path(state, c.digest_path()), "state: %r" % state)
             check("basic: state names the repo top level",
                   state_names_path(state, c.repo), "state: %r" % state)
+        agent_rows(c, tpath)
+        check_cut_between_compactions()
+    finally:
+        c.cleanup()
+
+
+def case_repeated_precompact_keeps_dropped():
+    """A repeated compaction on the same text keeps the dropped list: the line a rewrite cut stays reported while the
+    handoff reads the same. Without a stored list, no line is reported."""
+    c = Case("repeat")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+        check("repeat: the second PreCompact stores the cut line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        c.run_precompact(tpath)
+        state3 = c.read_state()
+        check("repeat: a repeated PreCompact on the same text still stores the cut line", drops(state3, ASK_PHRASE),
+              "dropped after the repeat: %r" % dropped_of(state3))
+    finally:
+        c.cleanup()
+
+
+def case_first_compaction_writes_no_dropped():
+    """A first compaction has no stored text to compare with, so the text comparison writes no dropped list. With no cut
+    recorded (no handoff write removed a line), it writes none. This is the control. A removal before the first
+    compaction is reported: case_cut_before_first_compaction_is_dropped in test_handoff_wave2.py drives the guard for it.
+    A pin of main's behaviour: its mutant (a dropped list on the first state) turns this check red."""
+    c = Case("first")
+    try:
+        tpath = dropped_transcript(c)
+        put(c.handoff_path(), section_text([ASK_LINE, KEEP_LINE]))
+        proc = c.run_precompact(tpath)
+        state = c.read_state()
+        check("first: the first PreCompact exits 0", proc.returncode == 0,
+              "returncode=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
+        check("first: the first PreCompact writes a state file that is ok", state is not None and state.get("ok") is True,
+              "state: %r" % state)
+        check("first: a first PreCompact with no recorded cut writes no dropped list",
+              state is not None and "dropped" not in state, "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_whitespace_only_change_is_not_dropped():
+    """A line that changes only in its spacing is the same line: it is not reported dropped, while a line the rewrite
+    cut is. Without a stored list, no line is reported."""
+    c = Case("space")
+    try:
+        tpath = dropped_transcript(c)
+        spaced = "- `lane:spacing`  has   extra    spaces"
+        p1, p2, state, _, _ = compact_twice(
+            c, tpath, section_text([spaced, ASK_LINE]), section_text(["- `lane:spacing` has extra spaces"]))
+        check("space: the second PreCompact stores the cut line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        check("space: a line that changes only in its spacing is not stored as dropped",
+              not drops(state, "`lane:spacing` has extra spaces"), "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+# The incident, trimmed: the 21:25 CST Dec 11 handoff held the ask under its section, and the 22:03 rewrite reworded
+# that lane's line and dropped the ask. The reworded line is new text, so the old line is reported dropped.
+INCIDENT_FIRST = section_text([ASK_LINE])
+INCIDENT_SECOND = section_text(["- `lane:card-wording-shrink` (approved 14:00 CST, not started; the reply clamp "
+                                "\"Show more\" needs a designer first): refuter said revise."])
+
+
+def case_incident_trimmed_ask_is_dropped():
+    """The incident, trimmed to the ask line and the lane line that replaced it. Without a stored list, no line is reported."""
+    c = Case("incident")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, INCIDENT_FIRST, INCIDENT_SECOND)
+        check("incident: the reworded rewrite stores the dropped ask line under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_rewrite_to_empty_section_drops_every_line():
+    """Empty state: a rewrite that leaves its section empty drops every line the section held."""
+    c = Case("empty")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([]))
+        check("empty: the dropped ask line is stored under its section", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        check("empty: the dropped keep line is stored under its section", drops(state, KEEP_PHRASE),
+              "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_full_size_rewrite_drops_only_the_cut_line():
+    """Full size: a handoff near the 10,000-token cap (about 34 KB) with one line cut. The cut line is stored, and no
+    other line is."""
+    filler = ["- `lane:filler-%03d` %s" % (i, "x" * 100) for i in range(280)]
+    c = Case("full")
+    try:
+        tpath = dropped_transcript(c)
+        first = section_text(filler + [ASK_LINE])
+        check("full: the first handoff is about 34 KB", 30000 <= len(first.encode("utf-8")) <= 40000,
+              "bytes: %d" % len(first.encode("utf-8")))
+        p1, p2, state, _, _ = compact_twice(c, tpath, first, section_text(filler))
+        check("full: the cut line at full size is stored under its section", drops(state, ASK_PHRASE),
+              "dropped items: %d" % len(dropped_of(state) or []))
+        check("full: no other line is stored as dropped",
+              not any("lane:filler-" in item for item in (dropped_of(state) or [])),
+              "dropped items: %d" % len(dropped_of(state) or []))
+    finally:
+        c.cleanup()
+
+
+def restamp_premises(text):
+    """HANDOFF_WITH_PREMISES with P1's Checked stamp re-dated and P2 removed."""
+    out = []
+    for line in text.splitlines(True):
+        if line.startswith("- P2 "):
+            continue
+        if line.startswith("- P1 "):
+            line = line.replace("Checked 2026-10-21.", "Re-checked 2026-12-12.")
+        out.append(line)
+    return "".join(out)
+
+
+def case_restamped_premise_is_not_dropped():
+    """A premise whose only change is its Checked stamp is not dropped, and a premise the rewrite removes is. The stamp
+    is cut before the diff (strip_premise_checks). Without a stored list, no line is reported."""
+    c = Case("restamp")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, HANDOFF_WITH_PREMISES, restamp_premises(HANDOFF_WITH_PREMISES))
+        check("restamp: the removed premise P2 is stored under its section",
+              drops(state, "The guard denies only a Haiku model below the floor.", "Working premises"),
+              "dropped: %r" % dropped_of(state))
+        check("restamp: the re-dated premise P1 is not stored as dropped",
+              not drops(state, "An audit Explore may run Opus.", "Working premises"), "dropped: %r" % dropped_of(state))
+    finally:
+        c.cleanup()
+
+
+def case_unreadable_handoff_carries_dropped_forward():
+    """A compaction that cannot read the handoff, or finds none, carries the stored text and the dropped list forward,
+    so the next readable compaction still compares with the last readable text. The unreadable handoff is a directory
+    at its path: the read fails, and the path's mtime still reads. A missing handoff is the same, and it reports no
+    line of the kept text as dropped."""
+    c = Case("unreadable")
+    try:
+        tpath = dropped_transcript(c)
+        p1, p2, state, _, _ = compact_twice(c, tpath, section_text([ASK_LINE, KEEP_LINE]), section_text([KEEP_LINE]))
+        check("unreadable: the readable second compaction stores the cut line", drops(state, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state))
+        os.remove(c.handoff_path())
+        os.makedirs(c.handoff_path())
+        p3 = c.run_precompact(tpath)
+        state3 = c.read_state()
+        check("unreadable: the compaction that cannot read the handoff exits 0", p3.returncode == 0,
+              "returncode=%r stderr=%r" % (p3.returncode, p3.stderr[-300:]))
+        check("unreadable: that compaction keeps the dropped ask line", drops(state3, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state3))
+        os.rmdir(c.handoff_path())
+        p4 = c.run_precompact(tpath)
+        state4 = c.read_state()
+        check("missing: the compaction that finds no handoff exits 0", p4.returncode == 0,
+              "returncode=%r stderr=%r" % (p4.returncode, p4.stderr[-300:]))
+        check("missing: that compaction keeps the dropped ask line", drops(state4, ASK_PHRASE),
+              "dropped: %r" % dropped_of(state4))
+        check("missing: that compaction reports no line of the kept text as dropped", not drops(state4, KEEP_PHRASE),
+              "dropped: %r" % dropped_of(state4))
+        check("missing: that compaction keeps the stored text", state4 is not None and state4.get("text") == section_text([KEEP_LINE]),
+              "text: %r" % (state4 or {}).get("text"))
+        put(c.handoff_path(), section_text([]))
+        c.run_precompact(tpath)
+        state5 = c.read_state()
+        check("unreadable: the next readable compaction still compares with the last readable text",
+              drops(state5, KEEP_PHRASE), "dropped: %r" % dropped_of(state5))
     finally:
         c.cleanup()
 
@@ -366,8 +693,8 @@ def case_settings_json():
     path = os.path.join(REPO_ROOT, "settings.json")
     with open(path, "r", encoding="utf-8") as f:
         settings = json.load(f)
-    check("settings: autoCompactWindow is 500000",
-          settings.get("autoCompactWindow") == 500000, "settings: %r" % settings)
+    check("settings: autoCompactWindow is 550000",
+          settings.get("autoCompactWindow") == 550000, "settings: %r" % settings)
     env = settings.get("env", {})
     # R40, the owner's compaction ruling (13:21 CST, Nov 11, "compaction: A"), sets the
     # compaction trigger to 92 in the settings env.
@@ -387,21 +714,29 @@ def case_settings_json():
     precompact = entries("PreCompact")
     # Not pinning a timeout value here: the design does its work inline, with no model call to
     # budget for, so any timeout number is fine.
-    found = [h for (_, h) in precompact if "precompact_handoff.py" in h.get("command", "")]
-    check("settings: a PreCompact hook runs precompact_handoff.py",
+    found = [h for (_, h) in precompact if "swlshiv_precompaction.py" in h.get("command", "")]
+    check("settings: a PreCompact hook runs swlshiv_precompaction.py",
           bool(found), "PreCompact hooks: %r" % precompact)
 
     session_start = entries("SessionStart")
     found2 = [(m, h) for (m, h) in session_start
-              if m == "compact" and "precompact_handoff.py" in h.get("command", "")
+              if m == "compact" and "swlshiv_precompaction.py" in h.get("command", "")
               and "--reorient" in h.get("command", "")]
     check("settings: a SessionStart hook, matcher 'compact', runs it with --reorient",
           bool(found2), "SessionStart hooks: %r" % session_start)
 
 
+def case_settings_window_reader_reads_550k():
+    """The hook's own window reader, run on the repo's real settings.json, returns 550,000. The pin
+    above only reads the value; this case fails when the reader would ignore it."""
+    with Env(CLAUDE_CONFIG_DIR=REPO_ROOT, CLAUDE_CODE_AUTO_COMPACT_WINDOW=None):
+        got, err = call_under_test("window_limit")
+    expect_value("settings: window_limit reads 550,000 from the repo's settings.json",
+                 got, err, 550000)
+
+
 # --------------------------------------------------------------------------- Stop --nudge
 # On Stop, `--nudge` blocks once per checkpoint: 200k, then the top, compact_threshold - 50k.
-
 
 def usage_line(inp, cc=0, cr=0, model=None):
     msg = {"content": [{"type": "text", "text": "hi"}],
@@ -455,6 +790,8 @@ def is_block(c, proc):
 
 
 def case_nudge():
+    """The nudge's bucket walk: a new checkpoint blocks once, a Stop between two checkpoints is silent, and a compaction
+    resets the stored bucket."""
     Case.nudge_path = lambda self: os.path.join(
         self.cfg, "state", "handoff", "%s.nudge.json" % self.session_id)
     c = Case("nudge")
@@ -731,8 +1068,8 @@ def case_nudge_settings():
     with open(os.path.join(REPO_ROOT, "settings.json"), "r", encoding="utf-8") as f:
         stop = json.load(f).get("hooks", {}).get("Stop", [])
     cmds = [h.get("command", "") for g in stop for h in g.get("hooks", [])]
-    check("settings: a Stop hook runs precompact_handoff.py with --nudge",
-          any("precompact_handoff.py" in x and "--nudge" in x for x in cmds), "Stop: %r" % cmds)
+    check("settings: a Stop hook runs swlshiv_precompaction.py with --nudge",
+          any("swlshiv_precompaction.py" in x and "--nudge" in x for x in cmds), "Stop: %r" % cmds)
 
 
 # --------------------------------------------------------------------------- compact threshold
@@ -1105,6 +1442,22 @@ HANDOFF_WITH_PREMISES = (
     "note. Checked never.\n"
     "- P5 [assumed] Agent hooks accept a full model id. Source: none. Checked never.\n\n"
     "## Next steps\n- Go on.\n")
+# HANDOFF_WITH_PREMISES with each premise line's `Checked` stamp cut, as a handoff copy holds it
+# (strip_premise_checks, decision precompact-handoff, item 19). Literal, so the expectation does not
+# rest on the function under test.
+HANDOFF_PREMISES_CUT = (
+    "# Handoff\n\n## Goal\nFix the handoff. Source: owner 2026-10-21.\n\n"
+    "## Working premises\n"
+    "- P1 [ruling] An audit Explore may run Opus. Source: owner 2026-10-21, "
+    "decisions/agent-model-cap.md.\n"
+    "- P2 [read] The guard denies only a Haiku model below the floor. Source: "
+    "hooks/guard.py:1577 at 73ed71a7.\n"
+    "- P3 [measured] test_handoff_wave2 passes on this branch. Source: verdict run "
+    "2026-10-21 14:02 CDT, at 9f1c2ab.\n"
+    "- P4 [notes] Lane A of c13 merged the config_watch fast exit. Source: roadmap c13 "
+    "note.\n"
+    "- P5 [assumed] Agent hooks accept a full model id. Source: none.\n\n"
+    "## Next steps\n- Go on.\n")
 NO_SECTION_MESSAGE = "no working premises section"
 NOTES_SENTENCE = "facts in the compaction summary are notes until checked"
 
@@ -1278,6 +1631,200 @@ def case_reorient_flags_missing_premises():
                 c.cleanup()
 
 
+# --------------------------------------------------------------------------- reorient: plan pointers
+# A `plan:<slug>` pointer names plans/<slug>.md on the repo's record branch (lint/layout.py record_branch: the extras
+# key, else roadmap), read from the clone's own ref origin/<record branch>, with no checkout. The pointer's description
+# is the handoff line's words beside it; the plan's title is its first heading line. The wave-2 plan cases import these
+# names and helpers, so the pointer's form has one home.
+PLAN_FOLDER = "plans"
+PLAN_SLUG = "restart-reread"
+PLAN_PATH = "%s/%s.md" % (PLAN_FOLDER, PLAN_SLUG)
+PLAN_POINTER = "plan:" + PLAN_SLUG
+PLAN_DESC = "Restart the reread slice after a compaction"
+PLAN_TITLE = "Restart reread plan"
+PLAN_LINE = "- `%s` %s." % (PLAN_POINTER, PLAN_DESC)
+THREE_PLANS = (("alpha-plan", "Alpha plan description words", "Alpha plan title"),
+               ("beta-plan", "Beta plan description words", "Beta plan title"),
+               ("gamma-plan", "Gamma plan description words", "Gamma plan title"))
+
+
+def plan_text(title=PLAN_TITLE):
+    """The text of a plan whose first line is the heading `title`."""
+    return "# %s\n\nSteps the plan holds.\n" % title
+
+
+def record_name(root):
+    """The record branch's name for the repo at `root`: lint/layout.py record_branch, the one home that reads it."""
+    return layout.record_branch(root)
+
+
+def record_ref(root):
+    """The clone's own ref for its record branch. A fixture writes it; no remote is named or fetched."""
+    return "refs/remotes/origin/" + record_name(root)
+
+
+def commit_record(root, changes, ref):
+    """A commit on `ref` made from the ref's tree with `changes` applied: {path: text} sets a file, {path: None} removes
+    it. Built in a temporary index under the run folder, so no checkout moves. Returns the new commit."""
+    index = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "index")
+    env = _test_git.apply(dict(os.environ, GIT_INDEX_FILE=index, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
+                               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com"))
+
+    def git(*args, text_in=None):
+        return subprocess.run(["git", "-C", root] + list(args), input=text_in, capture_output=True, text=True,
+                              env=env, check=True).stdout.strip()
+
+    parent = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "-q", ref], capture_output=True, text=True,
+                            env=env).stdout.strip()
+    if parent:
+        git("read-tree", ref)
+    for path, text in changes.items():
+        if text is None:
+            git("update-index", "--force-remove", "--", path)
+        else:
+            blob = git("hash-object", "-w", "--stdin", text_in=text)
+            git("update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, path))
+    tree = git("write-tree")
+    commit = git("commit-tree", tree, *(["-p", parent] if parent else []), "-m", "record")
+    git("update-ref", ref, commit)
+    return commit
+
+
+def put_record_plan(root, slug=PLAN_SLUG, title=PLAN_TITLE, folder=PLAN_FOLDER):
+    """The plan on the record branch of the repo at `root`, at <folder>/<slug>.md. A root with no .git gets one.
+    Returns the plan's text."""
+    if not os.path.isdir(os.path.join(root, ".git")):
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, env=_test_git.apply(dict(os.environ)))
+    text = plan_text(title)
+    commit_record(root, {"%s/%s.md" % (folder, slug): text}, record_ref(root))
+    return text
+
+
+def check_out_plan(root):
+    """A checked-out copy of PLAN_PATH under `root`, with the record's text. A Read of the copy stamps the plan as read."""
+    put(os.path.join(root, PLAN_PATH), plan_text())
+
+
+def plan_handoff(*lines):
+    """HANDOFF_WITH_PREMISES, with each of `lines` under a Work in flight section."""
+    return HANDOFF_WITH_PREMISES + "\n## Work in flight\n" + "".join(line + "\n" for line in lines)
+
+
+def run_plan_reorient(c, handoff_text, broken_git=False):
+    """A PreCompact run, the handoff text on disk, then --reorient. Returns the reorient process. broken_git points GIT_DIR
+    at a folder that is no repo, so each git call the reorient makes fails; PreCompact runs before it, with git intact."""
+    write_compaction(c)
+    put(c.handoff_path(), handoff_text)
+    if broken_git:
+        c.extra_env["GIT_DIR"] = os.path.join(c.root, "no-git-dir")
+    return c.run_reorient()
+
+
+def case_reorient_prints_plan_description_and_title():
+    """A plan pointer whose plan is on disk: reorient prints the pointer's description and the plan's title line, exits 0,
+    and refuses nothing."""
+    c = Case("plan_print")
+    try:
+        put_record_plan(c.repo)
+        proc = run_plan_reorient(c, plan_handoff(PLAN_LINE))
+        out = proc.stdout or ""
+        check("plan print: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        check("plan print: prints the pointer's description", PLAN_DESC in out, "stdout: %r" % out[-300:])
+        check("plan print: prints the plan's title line", PLAN_TITLE in out, "stdout: %r" % out[-300:])
+        check("plan print: prints no not-found line", "not found" not in out, "stdout: %r" % out[-300:])
+        check("plan print: refuses nothing", '"decision"' not in out, "stdout: %r" % out[-300:])
+    finally:
+        c.cleanup()
+
+
+def case_reorient_missing_plan_prints_not_found():
+    """A plan pointer whose plan is not on disk: reorient prints `not found: <pointer>` and exits 0."""
+    c = Case("plan_missing")
+    try:
+        proc = run_plan_reorient(c, plan_handoff(PLAN_LINE))
+        out = proc.stdout or ""
+        check("missing plan: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        check("missing plan: prints not found: <pointer>", ("not found: " + PLAN_POINTER) in out,
+              "stdout: %r" % out[-300:])
+        check("missing plan: refuses nothing", '"decision"' not in out, "stdout: %r" % out[-300:])
+    finally:
+        c.cleanup()
+
+
+def case_reorient_moved_plan_prints_not_found():
+    """The plan moved out of plans/ into plans/restart/ on the record branch: the pointer names a plan that is not there, so reorient
+    prints not found and not the moved plan's title."""
+    c = Case("plan_moved")
+    try:
+        put_record_plan(c.repo, folder=PLAN_FOLDER + "/restart")
+        proc = run_plan_reorient(c, plan_handoff(PLAN_LINE))
+        out = proc.stdout or ""
+        check("moved plan: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        check("moved plan: prints not found: <pointer>", ("not found: " + PLAN_POINTER) in out,
+              "stdout: %r" % out[-300:])
+        check("moved plan: prints no title line", PLAN_TITLE not in out, "stdout: %r" % out[-300:])
+    finally:
+        c.cleanup()
+
+
+def case_reorient_failed_git_read_prints_unknown():
+    """A plan pointer whose plan is on the record branch, but git cannot read the branch: reorient prints `unknown` on the
+    pointer's line and no `not found`, since the plan may well be there. The healthy-git twin is
+    case_reorient_prints_plan_description_and_title."""
+    c = Case("plan_git_fails")
+    try:
+        put_record_plan(c.repo)
+        proc = run_plan_reorient(c, plan_handoff(PLAN_LINE), broken_git=True)
+        out = proc.stdout or ""
+        check("failed git read: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        pointer_lines = [line for line in out.splitlines() if PLAN_POINTER in line]
+        check("failed git read: the pointer's line says unknown",
+              any("unknown" in line for line in pointer_lines), "stdout: %r" % out[-300:])
+        check("failed git read: no line says not found", "not found" not in out, "stdout: %r" % out[-300:])
+    finally:
+        c.cleanup()
+
+
+def case_reorient_prints_each_plan_pointer():
+    """Three pointers, two plans on disk and one not: each plan on disk prints its own description and title, and the
+    missing one prints not found once. Each pointer's words are distinct, so a printed line matches its pointer."""
+    c = Case("plan_three")
+    try:
+        for slug, _desc, title in THREE_PLANS[:2]:
+            put_record_plan(c.repo, slug=slug, title=title)
+        lines = ["- `plan:%s` %s." % (slug, desc) for slug, desc, _title in THREE_PLANS]
+        proc = run_plan_reorient(c, plan_handoff(*lines))
+        out = proc.stdout or ""
+        check("three plan pointers: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        for slug, desc, title in THREE_PLANS[:2]:
+            check("three plan pointers: %s prints its description and its title" % slug,
+                  desc in out and title in out, "stdout: %r" % out[-400:])
+        check("three plan pointers: gamma-plan is named not found", "not found: plan:gamma-plan" in out,
+              "stdout: %r" % out[-400:])
+        check("three plan pointers: one not-found line only", out.count("not found:") == 1,
+              "count=%d" % out.count("not found:"))
+    finally:
+        c.cleanup()
+
+
+def case_reorient_without_plan_pointer_prints_no_plan_line():
+    """GREEN control: a handoff with no plan pointer prints no not-found line, and exits 0."""
+    c = Case("plan_none")
+    try:
+        proc = run_plan_reorient(c, plan_handoff())
+        out = proc.stdout or ""
+        check("no plan pointer: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        check("no plan pointer: prints no not-found line", "not found" not in out, "stdout: %r" % out[-300:])
+    finally:
+        c.cleanup()
+
+
 def _not_utf8(data):
     try:
         data.decode("utf-8")
@@ -1295,16 +1842,22 @@ def case_reorient_survives_undecodable_handoff():
     must not silence the reorient message: it is the only thing that sends the session back to
     its handoff. The premises read as none or unreadable (or are read past the bad byte); the
     rest of the message stays whole. Three paths: compaction with and without a digest, and a
-    fork (which lists every premise)."""
+    fork (which lists every premise, and copies the named handoff to the session's own path: its
+    premise stamps cut, then one Inherited line, decision precompact-handoff, item 19)."""
     base = HANDOFF_WITH_PREMISES.encode("utf-8")
+    cut = HANDOFF_PREMISES_CUT.encode("utf-8")
     variants = (
-        ("stray 0xff in the Goal", base.replace(b"Fix the handoff.", b"Fix the \xff handoff.")),
+        ("stray 0xff in the Goal", base.replace(b"Fix the handoff.", b"Fix the \xff handoff."),
+         cut.replace(b"Fix the handoff.", b"Fix the \xff handoff.")),
         ("cut multi-byte char in a premise line",
-         base.replace(b"passes on this branch.", b"passes on this branch \xe2\x82.")),
+         base.replace(b"passes on this branch.", b"passes on this branch \xe2\x82."),
+         cut.replace(b"passes on this branch.", b"passes on this branch \xe2\x82.")),
     )
-    for vi, (vtag, data) in enumerate(variants):
+    for vi, (vtag, data, want) in enumerate(variants):
         check("undecodable (%s): the test bytes are not UTF-8" % vtag,
               data != base and _not_utf8(data))
+        check("undecodable (%s): the cut expectation keeps the bad byte and no Checked stamp"
+              % vtag, _not_utf8(want) and b"Checked" not in want)
         for mi, mode in enumerate(("compaction, digest ok", "compaction, digest missing", "fork")):
             label = "%s, %s" % (vtag, mode)
             c = Case("badbyte%d%d" % (vi, mi))
@@ -1335,6 +1888,15 @@ def case_reorient_survives_undecodable_handoff():
                       "file and the session's own handoff path" % label,
                       c.prompt_path() in out and c.handoff_path() in out, why)
                 if mode == "fork":
+                    copy = read_bytes(c.handoff_path())
+                    tail = "copy tail=%r" % ((copy or b"")[-200:],)
+                    check("undecodable (%s): the session's own handoff is a copy of the named one "
+                          "with its premise stamps cut" % label,
+                          copy is not None and copy.startswith(want), tail)
+                    after = (copy or b"")[len(want):].lstrip(b"\n")
+                    check("undecodable (%s): the copy then holds one Inherited line" % label,
+                          after.startswith(b"Inherited ")
+                          and (copy or b"").count(b"Inherited ") == 1, tail)
                     check("undecodable (%s): names the handoff to read" % label, old in out, why)
                 else:
                     check("undecodable (%s): says summary facts are notes until checked" % label,
@@ -1348,6 +1910,288 @@ def case_reorient_survives_undecodable_handoff():
                       or {"P2", "P3", "P4", "P5"} <= ids_in(out), why)
             finally:
                 c.cleanup()
+
+
+# --------------------------------------------------------------------------- handoff-inherit
+# A session that continues an earlier session's work starts from a copy of that session's
+# handoff (decision precompact-handoff, item 19). The bin command and the SessionStart reorient
+# after /clear or a fork share one helper, so these cases pin the copy from both ends.
+
+INHERIT_BIN = os.path.join(REPO_ROOT, "bin", "handoff-inherit")
+INHERIT_NOW = "2026-12-06T10:00:00-06:00"  # a synthetic hook clock (LOCAL_TIME_NOW)
+INHERIT_CHECKED_AT = b"2026-12-06 10:00 CST"  # the time that clock gives, in Central time
+OLD_BYTES = "Goal\n- ship the € report\nLast step: wrote the plan.\n".encode("utf-8")
+OLD_MTIME_NS = 1700000000 * 1000000000  # a fixed past mtime for the old handoff, in ns: never the real clock
+
+
+def read_bytes(path):
+    """The file's bytes, or None when it is missing (a dangling link reads as missing)."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def handoff_file(c, session_id):
+    return os.path.join(c.cfg, "handoffs", "%s.md" % session_id)
+
+
+def inherit_cli(c, args, env_update=None):
+    """Run bin/handoff-inherit in this case's config dir, on the synthetic clock."""
+    env = c.env()
+    env["LOCAL_TIME_NOW"] = INHERIT_NOW
+    env.update(env_update or {})
+    return subprocess.run([sys.executable, INHERIT_BIN] + list(args), capture_output=True,
+                          text=True, env=env, cwd=c.repo)
+
+
+def is_old_plus_line(copy, old_bytes, old_id, new_id):
+    """True when `copy` is `old_bytes` whole, then exactly one Inherited line: it names the
+    synthetic clock and both ids, and ends with a newline."""
+    if copy is None or not copy.startswith(old_bytes):
+        return False
+    line = copy[len(old_bytes):].lstrip(b"\n")
+    return (line.startswith(b"Inherited " + INHERIT_CHECKED_AT + b": ") and line.endswith(b"\n")
+            and line.count(b"\n") == 1
+            and ("session %s." % old_id).encode("utf-8") in line
+            and ("Session %s owns" % new_id).encode("utf-8") in line)
+
+
+def case_reorient_copies_the_named_handoff():
+    """After /clear or a fork the reorient copies the named handoff to this session's own path, bytes
+    whole, then one Inherited line. clear: the SessionEnd pointer names the old session. fork: no
+    pointer; the newest handoff for the dir (the parent's, from its .dir record) is named. The fork
+    row is a pin: its red is a mutant of the named-handoff lookup (review F5, a fork copy is made)."""
+    for mode in ("clear", "fork"):
+        c = Case("copy" + mode, extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+        try:
+            old_id = "sess-%s-old" % mode
+            put_bytes(handoff_file(c, old_id), OLD_BYTES)
+            if mode == "clear":
+                put(os.path.join(c.cfg, "state", "handoff", "pointers", old_id + ".json"),
+                    json.dumps({"session_id": old_id, "cwd": c.repo}))
+            else:
+                put(os.path.join(c.cfg, "state", "handoff", old_id + ".dir"), c.repo)
+            proc = c.run(["--reorient"], {"session_id": c.session_id, "source": mode,
+                                          "hook_event_name": "SessionStart", "cwd": c.repo})
+            why = "rc=%r stdout=%r stderr=%r" % (proc.returncode, (proc.stdout or "")[-200:],
+                                                 (proc.stderr or "")[-200:])
+            check("%s: the reorient exits 0" % mode, proc.returncode == 0, why)
+            check("%s: the session's own handoff is a copy of the named one, bytes whole, then one "
+                  "Inherited line naming both ids" % mode,
+                  is_old_plus_line(read_bytes(handoff_file(c, c.session_id)), OLD_BYTES, old_id,
+                                   c.session_id), why)
+        finally:
+            c.cleanup()
+
+
+def case_reorient_prints_the_copy_command_when_it_cannot_copy():
+    """When the reorient cannot copy the named handoff it still exits 0, and prints the command that
+    copies it by hand, naming the old id (review F5). Two rows: with no session id, the command reads
+    the id from the env, and writes nothing at the empty id's path; with this session's own handoff
+    already at its path, the copy is refused and that file keeps its bytes."""
+    for label, session_id, own in (("no session id", "", None),
+                                   ("own handoff already exists", None, b"the session's own handoff\n")):
+        c = Case("cannot" + ("noid" if session_id == "" else "own"))
+        try:
+            sid = c.session_id if session_id is None else session_id
+            old_id = "sess-cannot-old"
+            put_bytes(handoff_file(c, old_id), OLD_BYTES)
+            put(os.path.join(c.cfg, "state", "handoff", old_id + ".dir"), c.repo)
+            if own is not None:
+                put_bytes(handoff_file(c, sid), own)
+            proc = c.run(["--reorient"], {"session_id": sid, "source": "fork",
+                                          "hook_event_name": "SessionStart", "cwd": c.repo})
+            out = proc.stdout or ""
+            why = "rc=%r stdout=%r stderr=%r" % (proc.returncode, out[-200:],
+                                                 (proc.stderr or "")[-200:])
+            command = "%s %s" % (os.path.join(c.cfg, "bin", "handoff-inherit"), old_id)
+            check("%s: the reorient exits 0" % label, proc.returncode == 0, why)
+            check("%s: the reorient prints the copy command for the old id" % label,
+                  command in out, why)
+            if own is None:
+                check("%s: no handoff is written at the empty id's path" % label,
+                      not os.path.lexists(handoff_file(c, "")), why)
+            else:
+                check("%s: the own handoff keeps its bytes" % label,
+                      read_bytes(handoff_file(c, sid)) == own, why)
+        finally:
+            c.cleanup()
+
+
+def case_handoff_inherit_copies_bytes_and_adds_the_line():
+    """The command copies the old handoff whole, a full-size one and an empty one, and adds one
+    Inherited line; with one argument the new id is env CLAUDE_CODE_SESSION_ID. The old file keeps
+    its bytes and its mtime. The copy takes the old mtime, so its digest span starts where the old
+    one's does (review F3)."""
+    c = Case("inhcopy", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        full = OLD_BYTES * 2000  # a full-size handoff, about 100 KB
+        old_id, new_id = "sess-inh-old", "sess-inh-new"
+        put_bytes(handoff_file(c, old_id), full)
+        os.utime(handoff_file(c, old_id), ns=(OLD_MTIME_NS, OLD_MTIME_NS))
+        proc = inherit_cli(c, [old_id, new_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: a full-size handoff copies with exit 0", proc.returncode == 0, why)
+        check("handoff-inherit: the copy is the full-size bytes whole, then one Inherited line "
+              "naming both ids", is_old_plus_line(read_bytes(handoff_file(c, new_id)), full,
+                                                  old_id, new_id), why)
+        check("handoff-inherit: the old handoff keeps its bytes",
+              read_bytes(handoff_file(c, old_id)) == full, why)
+        check("handoff-inherit: the old handoff keeps its mtime",
+              os.stat(handoff_file(c, old_id)).st_mtime_ns == OLD_MTIME_NS, why)
+        copy_ns = os.stat(handoff_file(c, new_id)).st_mtime_ns if os.path.isfile(handoff_file(c, new_id)) else None
+        check("handoff-inherit: the copy takes the old handoff's mtime, so its digest span starts "
+              "where the old one's does", copy_ns == OLD_MTIME_NS,
+              "copy mtime_ns=%r, old mtime_ns=%r" % (copy_ns, OLD_MTIME_NS))
+        empty_old, empty_new = "sess-inh-empty", "sess-inh-empty-new"
+        put_bytes(handoff_file(c, empty_old), b"")
+        proc = inherit_cli(c, [empty_old, empty_new])
+        check("handoff-inherit: an empty handoff copies with exit 0", proc.returncode == 0,
+              "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        check("handoff-inherit: an empty handoff's copy is the Inherited line alone",
+              is_old_plus_line(read_bytes(handoff_file(c, empty_new)), b"", empty_old, empty_new),
+              "copy=%r" % read_bytes(handoff_file(c, empty_new)))
+        proc = inherit_cli(c, [old_id], {"CLAUDE_CODE_SESSION_ID": "sess-inh-env"})
+        check("handoff-inherit: with one id, the new id is env CLAUDE_CODE_SESSION_ID",
+              proc.returncode == 0 and is_old_plus_line(read_bytes(handoff_file(c, "sess-inh-env")),
+                                                       full, old_id, "sess-inh-env"),
+              "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_refuses_an_existing_file():
+    """An entry already at the new path is refused, exit 1, with the reason on stderr. Neither
+    file changes."""
+    c = Case("inhexists", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id, new_id = "sess-ex-old", "sess-ex-new"
+        mine = b"MINE: this session's own handoff, written before the copy\n"
+        put_bytes(handoff_file(c, old_id), OLD_BYTES)
+        put_bytes(handoff_file(c, new_id), mine)
+        proc = inherit_cli(c, [old_id, new_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: an existing file at the new path is refused with exit 1",
+              proc.returncode == 1, why)
+        check("handoff-inherit: the refusal names the existing file on stderr",
+              "already exists" in (proc.stderr or ""), why)
+        check("handoff-inherit: the existing file at the new path keeps its bytes",
+              read_bytes(handoff_file(c, new_id)) == mine, why)
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_refuses_a_dangling_link():
+    """A dangling link at the new path is refused, exit 1: the link stays, and the copy never
+    lands at the link's target (a write through the link would create it)."""
+    c = Case("inhdangle", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id, new_id = "sess-dl-old", "sess-dl-new"
+        target = os.path.join(c.root, "not-yet.md")
+        put_bytes(handoff_file(c, old_id), OLD_BYTES)
+        os.makedirs(os.path.dirname(handoff_file(c, new_id)), exist_ok=True)
+        try:
+            os.symlink(target, handoff_file(c, new_id))
+        except (OSError, NotImplementedError) as e:
+            print("SKIP: handoff-inherit dangling link: this platform cannot make a symlink (%s)" % e)
+            return
+        proc = inherit_cli(c, [old_id, new_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: a dangling link at the new path is refused with exit 1",
+              proc.returncode == 1, why)
+        check("handoff-inherit: the dangling link is left as it is",
+              os.path.islink(handoff_file(c, new_id)), why)
+        check("handoff-inherit: nothing is written at the link's target",
+              not os.path.lexists(target), why)
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_refuses_a_missing_old_handoff():
+    """A missing old handoff is refused, exit 1, naming the session; nothing is written."""
+    c = Case("inhmissing", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id, new_id = "sess-miss-old", "sess-miss-new"
+        proc = inherit_cli(c, [old_id, new_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: a missing old handoff is refused with exit 1",
+              proc.returncode == 1, why)
+        check("handoff-inherit: the refusal names the missing handoff's session on stderr",
+              ("no handoff for session %s" % old_id) in (proc.stderr or ""), why)
+        check("handoff-inherit: no file is written at the new path",
+              not os.path.lexists(handoff_file(c, new_id)), why)
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_refuses_a_bad_id():
+    """A session id with a path part is refused, exit 1, and nothing lands outside handoffs/."""
+    c = Case("inhbadid", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id, bad_id = "sess-bad-old", "../escape"
+        put_bytes(handoff_file(c, old_id), OLD_BYTES)
+        proc = inherit_cli(c, [old_id, bad_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: a bad session id is refused with exit 1", proc.returncode == 1, why)
+        check("handoff-inherit: the refusal names the id rule on stderr",
+              "letters, digits" in (proc.stderr or ""), why)
+        check("handoff-inherit: nothing is written outside the handoffs folder",
+              not os.path.lexists(os.path.join(c.cfg, "escape.md")), why)
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_refuses_equal_ids():
+    """The same id for the old and the new session is refused, exit 1: the file is the session's own."""
+    c = Case("inhsame", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        same = "sess-same"
+        put_bytes(handoff_file(c, same), OLD_BYTES)
+        proc = inherit_cli(c, [same, same])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: equal ids are refused with exit 1", proc.returncode == 1, why)
+        check("handoff-inherit: the refusal says the ids are the same", "the same" in (proc.stderr or ""), why)
+        check("handoff-inherit: the handoff keeps its bytes", read_bytes(handoff_file(c, same)) == OLD_BYTES, why)
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_copy_drops_checked_dates():
+    """The copy carries no old `Checked` stamp (decision precompact-handoff, item 19; review F1). The
+    guard judges a Write against the file on disk as its `before` (hooks/guard_handoff.py). A copy that
+    keeps the old stamps lets a rewrite that keeps the same dates pass with no read, where an empty
+    before-file needs P2 and P3. Seam: precompact_handoff.stamp_changes, with the premises name read
+    from the repo's own prompt file."""
+    mod = under_test()
+    names = mod._marker_names(os.path.join(REPO_ROOT, "hooks", "precompact_handoff_prompt.md"))
+    name = mod.premises_section(names)
+    baseline = [pid for pid, _tokens in mod.stamp_changes("", HANDOFF_WITH_PREMISES, name)]  # glossary-ok: calls the existing stamp_changes
+    check("copy stamps: the scope is the stamped premises: the prompt's premises name is read, and an "
+          "empty before-file needs exactly P2 and P3",
+          bool(name) and baseline == ["P2", "P3"], "name=%r baseline=%r" % (name, baseline))
+    if not (name and baseline == ["P2", "P3"]):
+        return
+    c = Case("inhstamp", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id, new_id = "sess-stamp-old", "sess-stamp-new"
+        put_bytes(handoff_file(c, old_id), HANDOFF_WITH_PREMISES.encode("utf-8"))
+        proc = inherit_cli(c, [old_id, new_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("copy stamps: handoff-inherit copies the stamped handoff with exit 0",
+              proc.returncode == 0, why)
+        copy = read_bytes(handoff_file(c, new_id)) or b""
+        # The guard's `before` is the copy as it stands on disk. The rewrite keeps the old dates.
+        got = [pid for pid, _tokens in mod.stamp_changes(copy.decode("utf-8", "replace"),  # glossary-ok: calls the existing stamp_changes
+                                                         HANDOFF_WITH_PREMISES, name)]
+        check("copy stamps: a rewrite of the copy that keeps its Checked dates needs the reads an "
+              "empty before-file needs (P2, P3): the copy holds no old stamp",
+              got == baseline,
+              "rewrite needs %r, empty before-file needs %r: the copy carries the old stamps"
+              % (got, baseline))
+    finally:
+        c.cleanup()
 
 
 def case_nudge_points_at_step4():
@@ -1411,6 +2255,108 @@ def case_premise_kinds_one_home():
              if re.search(r"\[[^\]\n]*\b%s\b[^\]\n]*\]" % k, prompt)}
     check("kinds home: the prompt shows each kind in brackets, so a session writes a kind the "
           "parser accepts", shown == PREMISE_KIND_NAMES, "shown: %r" % sorted(shown))
+
+
+# The record's cheap check for a stale premise: the git commands backticked on its `Cheap check:` line, and the clause
+# that says when the check is unknown.
+CHEAP_CHECK_LINE = re.compile(r"^[^\n]*Cheap check:[^\n]*$", re.M)
+BACKTICKED = re.compile(r"`([^`\n]+)`")
+UNKNOWN_CLAUSE = re.compile(r"exits non-zero, or origin/main is missing, the check is unknown, never fresh\.")
+
+
+def case_premise_cheap_check_reads_origin_main():
+    """decision premise-format: a `read` or `measured` premise goes stale when its files change on origin/main or in this
+    checkout. The record's cheap check is two git log commands, one ending at origin/main and one at HEAD, and the check
+    is unknown when either exits non-zero or origin/main is missing. Outcome: each command, run as the record writes it
+    with the cited commit and a path, prints the change it watches for: origin/main's change in the first, this
+    checkout's own commit in the second. Control: a command prints nothing for a path it does not watch, and the
+    origin/main command prints nothing for a change only this checkout made. With origin/main missing, the origin/main
+    command exits non-zero."""
+    with open(os.path.join(REPO_ROOT, "docs", "decisions", "premise-format.md"), "r", encoding="utf-8") as f:
+        found = CHEAP_CHECK_LINE.search(f.read())
+    line = " ".join(found.group(0).split()) if found else ""
+    check("premise cheap check unknown: the record says a non-zero exit or a missing origin/main makes the check "
+          "unknown, never fresh", UNKNOWN_CLAUSE.search(line) is not None, "record line: %r" % line)
+    tail = line[line.index("Cheap check:"):] if found else ""
+    commands = [shlex.split(c) for c in BACKTICKED.findall(tail)]
+    by_end = {}
+    for argv in commands:
+        for part in argv:
+            if ".." in part:
+                by_end[part.split("..", 1)[1]] = argv
+    wired = (len(commands) == 2 and all(argv[:2] == ["git", "log"] for argv in commands)
+             and set(by_end) == {"origin/main", "HEAD"})
+    check("premise cheap check: the record writes two git log commands, one ending at origin/main and one at HEAD",
+          wired, "the record's cheap check commands: %r" % [" ".join(argv) for argv in commands])
+    if not wired:
+        return
+    origin_cmd, head_cmd = by_end["origin/main"], by_end["HEAD"]
+    root = tempfile.mkdtemp(prefix="premise-stale-", dir=RUN_FOLDER)
+    origin = os.path.join(root, "origin.git")
+    work = os.path.join(root, "work")
+    other = os.path.join(root, "other")
+    _git(root, "init", "-q", "--bare", "-b", "main", "origin.git")
+    make_repo(work)
+    _git(work, "branch", "-M", "main")
+    _git(work, "remote", "add", "origin", origin)
+    put(os.path.join(work, "f.txt"), "one\n")
+    put(os.path.join(work, "g.txt"), "never changes\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "two files")
+    _git(work, "push", "-q", "origin", "main")
+    cited = _git(work, "rev-parse", "HEAD").stdout.strip()
+    _git(root, "clone", "-q", origin, other)
+    _git(other, "config", "user.email", "t@example.com")
+    _git(other, "config", "user.name", "t")
+    put(os.path.join(other, "f.txt"), "two\n")
+    _git(other, "commit", "-q", "-am", "f changes at origin")
+    _git(other, "push", "-q", "origin", "HEAD:main")
+    _git(work, "fetch", "-q", "origin")
+    moved = _git(work, "rev-parse", "origin/main").stdout.strip()
+    head = _git(work, "rev-parse", "HEAD").stdout.strip()
+    check("premise cheap check scope: the checkout's HEAD is the cited commit and origin/main moved past it",
+          head == cited and moved != cited, "HEAD %s, cited %s, origin/main %s" % (head[:7], cited[:7], moved[:7]))
+
+    def run_cheap(argv_template, path):
+        """The record's command with its <commit> and <path> filled in, run in the checkout: the completed process."""
+        argv = [part.replace("<commit>", cited).replace("<path>", path) for part in argv_template]
+        return subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=60)
+
+    changed = run_cheap(origin_cmd, "f.txt")
+    check("premise cheap check: run as the record writes it, the origin/main command prints the change that "
+          "origin/main made after the cited commit", changed.returncode == 0 and changed.stdout.strip() != "",
+          "it printed %r for f.txt, which origin/main changed" % changed.stdout.strip())
+    unchanged = run_cheap(origin_cmd, "g.txt")
+    check("premise cheap check control: the origin/main command prints nothing for g.txt, which never changed",
+          unchanged.returncode == 0 and unchanged.stdout.strip() == "",
+          "it printed %r for g.txt" % unchanged.stdout.strip())
+
+    put(os.path.join(work, "h.txt"), "local\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "h changes in this checkout only")
+    local_head = _git(work, "rev-parse", "HEAD").stdout.strip()
+    still_moved = _git(work, "rev-parse", "origin/main").stdout.strip()
+    check("premise cheap check scope: this checkout's own commit moved HEAD past the cited commit, and origin/main "
+          "did not move", local_head != cited and still_moved == moved,
+          "HEAD %s, origin/main %s, moved %s" % (local_head[:7], still_moved[:7], moved[:7]))
+    at_origin = run_cheap(origin_cmd, "h.txt")
+    check("premise cheap check control: the origin/main command prints nothing for h.txt, which only this checkout "
+          "changed", at_origin.returncode == 0 and at_origin.stdout.strip() == "",
+          "it printed %r for h.txt" % at_origin.stdout.strip())
+    own = run_cheap(head_cmd, "h.txt")
+    check("premise cheap check: run as the record writes it, the HEAD command prints the change this checkout made "
+          "after the cited commit", own.returncode == 0 and own.stdout.strip() != "",
+          "it printed %r for h.txt, which this checkout changed" % own.stdout.strip())
+
+    _git(work, "update-ref", "-d", "refs/remotes/origin/main")
+    gone = subprocess.run(["git", "-C", work, "rev-parse", "--verify", "-q", "refs/remotes/origin/main"],
+                          capture_output=True, text=True, timeout=60)
+    check("premise cheap check unknown scope: origin/main is missing from the checkout", gone.returncode != 0,
+          "rev-parse still resolves it to %r" % gone.stdout.strip())
+    missing = run_cheap(origin_cmd, "f.txt")
+    check("premise cheap check unknown: with origin/main missing, the origin/main command exits non-zero, so the "
+          "check is unknown and never reads as clean", missing.returncode != 0,
+          "it exited %d and printed %r for f.txt" % (missing.returncode, missing.stdout.strip()))
 
 
 # Runs `--reorient` in a child where precompact_handoff.PREMISE_KINDS is replaced by argv[2]
@@ -2318,7 +3264,8 @@ def case_prompt_names_audit_agent():
     for name, needle in (
             ("the compaction trigger, not a Stop checkpoint",
              "After a compaction, also send one Explore agent"),
-            ("one Explore agent on Sonnet", "one Explore agent on Sonnet"),
+            ("the audit agent on the first model of its row",
+             "on the first model of the `Explore that audits or judges meaning` row"),
             ("no earlier marker reads from the start", "with no earlier marker, from the start"),
             ("the transcript's path", "<session_id>.jsonl"),
             ("a marker is a compact_boundary record, never quoted text",
@@ -3072,6 +4019,862 @@ def case_owner_waits_prose_line_names_no_act():
         c.cleanup()
 
 
+# --------------------------------------------------------------------------- goal order
+# Decision precompact-handoff, item 18. At a Stop the handoff's `## Goal` cites `#NNN` PRs in order. The
+# hook prints one `systemMessage` line naming the first cited PR that is open and has no `--lane-lint <N>`
+# process on this machine. It says nothing while a background command or agent runs, for an agent's own
+# call, and for any read that fails. An OPEN or UNKNOWN read is reused for 300 s, a MERGED or CLOSED one
+# for good. Each case runs the real hook as a subprocess, with a `gh` and a `ps` on PATH that answer from
+# one fixture file and log each call, with time.time() fixed by GOAL_TEST_NOW, and with ci_wake.gh logging the
+# timeout each read is given (GOAL_TEST_GH_LOG), so no case reads the real clock and none sleeps. The cases need a POSIX `ps`, so they do not run on Windows.
+GOAL_NOW = 1800000000.0
+GOAL_TTL = 300  # the TTL the decision names, not read from the code under test
+GOAL_BOUND = 5.0  # the seconds the decision bounds each gh read at
+GOAL_FOREVER = 10 * 365 * 24 * 3600  # an age no TTL reaches
+GOAL_DEFAULT = "Merge in order: #101, then #102, then #103 (owner, 2026-11-22).\n"
+GOAL_OPEN = {101: "open", 102: "open", 103: "open"}
+GOAL_LINT_101 = "python3 /home/u/.claude/bin/merge --lane-lint 101"
+GOAL_BUDGET = 10.0  # the seconds the decision gives every read of one Stop together
+# The head branch and sha each of the three default PRs has, with no two sharing a ref or a 7-digit sha prefix.
+GOAL_HEADS = {101: ("lane-101", "a1b2c3d" + "0" * 33), 102: ("lane-102", "b2c3d4e" + "0" * 33),
+              103: ("lane-103", "c3d4e5f" + "0" * 33)}
+# The hook runs under this wrapper, which fixes time.time() and gives time.monotonic() a synthetic clock: it
+# starts at 0 and moves only when a read costs time. A gh read costs fixture["read_costs"][i] seconds (the last
+# cost repeats) and the `ps` fixture["ps_cost"]. A read longer than the timeout it was given ends at the timeout
+# and fails as a timeout does. When the clock reaches fixture["kill_at"], the hook is dead, as the harness kills a
+# Stop hook at its timeout: no output, exit 137. Each read logs its kind, its start and its timeout; the first
+# read also logs the nudge state file as it stood then (GOAL_TEST_STATE).
+CLOCK_WRAPPER = "\n".join([
+    "import json, os, runpy, subprocess, sys, threading, time",
+    "NOW = float(os.environ['GOAL_TEST_NOW'])",
+    "time.time = lambda: NOW",
+    "sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))",
+    "import ci_wake",
+    "with open(os.environ['GOAL_FIXTURE'], encoding='utf-8') as f:",
+    "    fx = json.load(f)",
+    "clock = [0.0]",
+    "time.monotonic = lambda: clock[0]",
+    "log = os.environ['GOAL_TEST_GH_LOG']",
+    "seen = {'gh': 0, 'first': False}",
+    "def note(line):",
+    "    with open(log, 'a', encoding='utf-8') as f:",
+    "        f.write(line + '\\n')",
+    "def begin(kind, timeout):",
+    "    if not seen['first']:",
+    "        seen['first'] = True",
+    "        try:",
+    "            with open(os.environ['GOAL_TEST_STATE'], encoding='utf-8') as f:",
+    "                note('state ' + f.read().replace('\\n', ' '))",
+    "        except OSError:",
+    "            note('state -')",
+    "    note('%s %r %r' % (kind, clock[0], timeout))",
+    "def end(cost, timeout):",
+    "    clock[0] += min(cost, timeout)",
+    "    if clock[0] >= fx['kill_at']:",
+    "        os._exit(137)",
+    "    return cost > timeout",
+    "real_gh = ci_wake.gh",
+    "def gh(args, cwd, timeout=ci_wake.READ_TIMEOUT):",
+    "    begin('gh', timeout)",
+    "    out = real_gh(args, cwd, timeout)",
+    "    costs = fx.get('read_costs') or [0]",
+    "    cost = costs[min(seen['gh'], len(costs) - 1)]",
+    "    seen['gh'] += 1",
+    "    if end(cost, timeout):",
+    "        raise ci_wake.Unknown('gh %s timed out' % ' '.join(args[:2]))",
+    "    return out",
+    "ci_wake.gh = gh",
+    "real_run = subprocess.run",
+    "def run(cmd, *a, **kw):",
+    "    if not (isinstance(cmd, list) and cmd[:2] == ['ps', '-axo']):",
+    "        return real_run(cmd, *a, **kw)",
+    "    begin('ps', kw['timeout'])",
+    "    out = real_run(cmd, *a, **kw)",
+    "    if end(fx.get('ps_cost', 0), kw['timeout']):",
+    "        raise subprocess.TimeoutExpired(cmd, kw['timeout'])",
+    "    return out",
+    "subprocess.run = run",
+    "sys.argv = sys.argv[1:]",
+    "runpy.run_path(sys.argv[0], run_name='__main__')",
+]) + "\n"
+# One body, two launchers (`gh` and `ps`). It reads the fixture named by GOAL_FIXTURE, logs the call, and answers:
+# `ps` prints fixture["ps"] (exit 1 for ps_fail); `gh api .../pulls/N` prints a REST pull for fixture["prs"][N]
+# (open, closed, merged) with the head fixture["heads"][N] = [ref, sha], and exits 1 for "fail" or a number the
+# fixture does not hold. For "gone" it answers as gh does for a number no pull request has: HTTP 404.
+GOAL_SHIM = "\n".join([
+    "import json, os, sys",
+    "fx = json.load(open(os.environ['GOAL_FIXTURE'], encoding='utf-8'))",
+    "tool = os.path.basename(sys.argv[0])",
+    "with open(fx['log'], 'a', encoding='utf-8') as f:",
+    "    f.write(tool + ' ' + ' '.join(sys.argv[1:]) + '\\n')",
+    "if tool == 'ps':",
+    "    if fx.get('ps_fail'):",
+    "        sys.exit(1)",
+    "    print('\\n'.join(fx.get('ps', [])))",
+    "    sys.exit(0)",
+    "number = sys.argv[-1].rsplit('/', 1)[-1]",
+    "state = fx['prs'].get(number)",
+    "if state in (None, 'fail'):",
+    "    sys.stderr.write('gh: HTTP 500\\n')",
+    "    sys.exit(1)",
+    "if state == 'gone':",
+    "    print('{\"message\": \"Not Found\"}')",
+    "    sys.stderr.write('gh: Not Found (HTTP 404)\\n')",
+    "    sys.exit(1)",
+    "ref, sha = fx.get('heads', {}).get(number, ['lane', 'a' * 40])",
+    "json.dump({'number': int(number), 'state': 'open' if state == 'open' else 'closed', 'merged': state == 'merged',",
+    "           'draft': False, 'head': {'ref': ref, 'sha': sha},",
+    "           'html_url': 'https://github.com/o/r/pull/' + number}, sys.stdout)",
+]) + "\n"
+
+
+def goal_handoff(goal, omit=()):
+    """handoff_text with this body under `## Goal`."""
+    return handoff_text(omit=omit).replace(SECTION_BODIES["Goal"], goal.rstrip("\n") + "\n", 1)
+
+
+def goal_case(name):
+    """A Case whose PATH holds a `gh` and a `ps` that read one fixture and log each call."""
+    c = Case(name)
+    c.fixture = os.path.join(c.root, "goal_fixture.json")
+    c.calls = os.path.join(c.root, "goal_calls.log")
+    c.timeouts = os.path.join(c.root, "goal_timeouts.log")
+    c.extra_env["GOAL_FIXTURE"] = c.fixture
+    for tool in ("gh", "ps"):
+        put_shim(os.path.join(c.bin, tool), "#!%s\n%s" % (sys.executable, GOAL_SHIM))
+    return c
+
+
+def goal_calls(c, tool=None, needle=""):
+    """How many logged calls there are: of this tool (gh, ps) when named, and holding this text."""
+    if not os.path.isfile(c.calls):
+        return 0
+    with open(c.calls, "r", encoding="utf-8") as f:
+        return sum(1 for ln in f if (tool is None or ln.startswith(tool + " ")) and needle in ln)
+
+
+def nudge_hook_timeout():
+    """The seconds settings.json gives the Stop hook that runs `--nudge`: the harness kills the hook after them.
+    None when settings.json holds no such hook or it has no timeout."""
+    with open(os.path.join(REPO_ROOT, "settings.json"), "r", encoding="utf-8") as f:
+        stop = json.load(f).get("hooks", {}).get("Stop", [])
+    found = [h.get("timeout") for g in stop for h in g.get("hooks", [])
+             if "swlshiv_precompaction.py" in h.get("command", "") and "--nudge" in h.get("command", "")]
+    return found[0] if found else None
+
+
+def goal_stop(c, prs, ps=(), handoff=goal_handoff(GOAL_DEFAULT), lines=None, extra=None, now=GOAL_NOW,
+              ps_fail=False, active=False, lose_transcript=False, read_costs=(), ps_cost=0, size=None):
+    """One Stop at the fixed time `now`. prs: {number: open | closed | merged | gone | fail}. handoff: the text
+    (or bytes) to write, or None for no handoff file. lines: transcript lines after the first-turn entry. size:
+    the context size the transcript's last entry holds, for a Stop that checkpoints (no lines then). read_costs
+    and ps_cost: the synthetic seconds each gh read and the ps take (CLOCK_WRAPPER). The hook dies once the
+    synthetic clock reaches the Stop hook's timeout."""
+    put(c.fixture, json.dumps({"log": c.calls, "prs": {str(k): v for k, v in prs.items()}, "ps": list(ps),
+                               "ps_fail": ps_fail, "read_costs": list(read_costs), "ps_cost": ps_cost,
+                               "kill_at": nudge_hook_timeout() or 10 ** 9,
+                               "heads": {str(k): list(v) for k, v in GOAL_HEADS.items()}}))
+    if isinstance(handoff, bytes):
+        put_bytes(c.handoff_path(), handoff)
+    elif handoff is not None:
+        put(c.handoff_path(), handoff)
+
+    def via(args, payload):
+        if lose_transcript:
+            os.remove(payload["transcript_path"])
+        env = c.env()
+        env["GOAL_TEST_NOW"] = repr(float(now))
+        env["GOAL_TEST_GH_LOG"] = c.timeouts
+        env["GOAL_TEST_STATE"] = c.nudge_path()
+        return subprocess.run([sys.executable, "-c", CLOCK_WRAPPER, MODULE] + list(args),
+                              input=json.dumps(payload), capture_output=True, text=True, env=env, cwd=c.repo)
+
+    if lines is None and size is None:
+        lines = []
+    return nudge(c, size or 0, active=active, lines=lines, extra=dict({"cwd": c.repo}, **(extra or {})), via=via)
+
+
+def goal_message(proc):
+    """The systemMessage a Stop run printed, or None."""
+    try:
+        obj = json.loads(proc.stdout or "")
+    except ValueError:
+        return None
+    msg = obj.get("systemMessage") if isinstance(obj, dict) else None
+    return msg if isinstance(msg, str) else None
+
+
+def goal_named(proc):
+    """The PR numbers the reminder line names, in order; None when the run printed no reminder."""
+    msg = goal_message(proc)
+    return None if msg is None else [int(n) for n in re.findall(r"#(\d+)", msg)]
+
+
+def goal_spans(c):
+    """Each read the Stop started, in order, as (kind, start, timeout): kind gh or ps, start the synthetic clock
+    when it began, timeout the seconds it was given."""
+    if not os.path.isfile(c.timeouts):
+        return []
+    with open(c.timeouts, "r", encoding="utf-8") as f:
+        rows = [ln.split() for ln in f if ln.split()[:1] in (["gh"], ["ps"])]
+    return [(kind, float(start), float(timeout)) for kind, start, timeout in rows]
+
+
+def goal_timeouts(c):
+    """The timeouts the Stop's gh reads were given, in order."""
+    return [timeout for kind, _start, timeout in goal_spans(c) if kind == "gh"]
+
+
+def goal_state_at_first_read(c):
+    """The nudge state file as the Stop's first read found it, as a dict; None when the file was not there yet
+    (or the Stop made no read)."""
+    if not os.path.isfile(c.timeouts):
+        return None
+    with open(c.timeouts, "r", encoding="utf-8") as f:
+        for ln in f:
+            if ln.startswith("state "):
+                try:
+                    return json.loads(ln[len("state "):])
+                except ValueError:
+                    return None
+    return None
+
+
+def goal_seed(c, entries):
+    """Write the nudge state a earlier Stop would have left: {number: (state, age in seconds at GOAL_NOW)}."""
+    put(c.nudge_path(), json.dumps({"goal_prs": {str(n): {"state": s, "at": GOAL_NOW - age}
+                                                 for n, (s, age) in entries.items()}}))
+
+
+def goal_job_lines(closed=False):
+    """The transcript lines of one background shell job that still runs; with `closed`, its terminal notice
+    too. hooks/test_stall_watch_stop.py builds them: it is the one home of the record shapes scan_jobs reads."""
+    # Importing it only defines helpers (its cases run from its own main), but it makes its scratch folder at import.
+    # It gets this run's folder, so the run keeps one (test-temp-standard).
+    own_run_folder = _test_temp.run_folder
+    _test_temp.run_folder = lambda *a, **kw: RUN_FOLDER
+    try:
+        import test_stall_watch_stop as sw
+    finally:
+        _test_temp.run_folder = own_run_folder
+    records = sw.flagged("bgjob1") + ([sw.notice("bgjob1")] if closed else [])
+    return [json.dumps(r) for r in records]
+
+
+def goal_silent(label, proc):
+    """No reminder line, exit 0, and no traceback: a read that cannot run says nothing and never raises."""
+    msg = goal_message(proc)
+    check("goal order %s: prints no reminder line" % label, msg is None, "message: %r" % msg)
+    check("goal order %s: exits 0 and raises nothing" % label,
+          proc.returncode == 0 and "Traceback" not in proc.stderr,
+          "rc=%r stderr=%r" % (proc.returncode, proc.stderr[-300:]))
+
+
+def goal_scope():
+    """The scope, asserted before each subject: with this fixture and no lint, the Stop names #101. A subject
+    that reads silent after this is silent for its own reason."""
+    c = goal_case("goal_scope")
+    try:
+        proc = goal_stop(c, GOAL_OPEN)
+        check("goal order scope: three open goal PRs and no lint: the Stop names the earliest, #101",
+              goal_named(proc) == [101], "named: %r, stdout: %r, stderr: %r"
+              % (goal_named(proc), proc.stdout[:200], proc.stderr[-200:]))
+    finally:
+        c.cleanup()
+
+
+def case_goal_order_names_the_earliest_open_pr():
+    goal_scope()
+    rows = (
+        ("the first cite is open", GOAL_DEFAULT, GOAL_OPEN, [101]),
+        ("a merged first cite is passed over", GOAL_DEFAULT, {101: "merged", 102: "open", 103: "open"}, [102]),
+        ("a closed first cite is passed over", GOAL_DEFAULT, {101: "closed", 102: "open", 103: "open"}, [102]),
+        ("the order is the Goal's order, not the number's", "Merge #102 first, then #101.\n", GOAL_OPEN, [102]),
+        ("a cite that comes twice counts once", "#102 now, #101 later, #102 again.\n", GOAL_OPEN, [102]),
+        ("every cited PR is merged", GOAL_DEFAULT, {101: "merged", 102: "merged", 103: "merged"}, None),
+        ("a first cite no PR has (a 404, such as an issue) is passed over", GOAL_DEFAULT,
+         {101: "gone", 102: "open", 103: "open"}, [102]),
+        ("every cite is a 404", GOAL_DEFAULT, {101: "gone", 102: "gone", 103: "gone"}, None),
+        ("a 404 passes, but a failed read after it still stops the walk", GOAL_DEFAULT,
+         {101: "gone", 102: "fail", 103: "open"}, None),
+    )
+    for label, goal, prs, want in rows:
+        c = goal_case("goal_names")
+        try:
+            proc = goal_stop(c, prs, handoff=goal_handoff(goal), ps=["/usr/bin/vim notes.md", "gh pr view 101"])
+            got = goal_named(proc)
+            check("goal order names (%s): the line names %r" % (label, want), got == want,
+                  "named: %r, stdout: %r" % (got, proc.stdout[:200]))
+            msg = goal_message(proc)
+            check("goal order names (%s): one line, exit 0" % label,
+                  proc.returncode == 0 and (msg is None or "\n" not in msg.strip()),
+                  "rc=%r message: %r" % (proc.returncode, msg))
+            if want is None:
+                check("goal order names (%s): no open PR, so no ps start" % label,
+                      goal_calls(c, "ps") == 0, "ps calls: %d" % goal_calls(c, "ps"))
+        finally:
+            c.cleanup()
+    unread = (
+        ("a cite in another section is no Goal cite",
+         handoff_text().replace(SECTION_BODIES["Next steps"], "Merge #101 first.\n")),
+        ("a cite inside a fenced block is not read",
+         goal_handoff("Plan:\n```\n#101\n```\nNothing else.\n")),
+        ("a Goal with no cite", goal_handoff("Ship the check, with no PR yet.\n")),
+        ("no Goal section", handoff_text(omit=("Goal",)).replace(SECTION_BODIES["Next steps"], "Merge #101.\n")),
+    )
+    for label, text in unread:
+        c = goal_case("goal_unread")
+        try:
+            goal_silent("names (%s)" % label, goal_stop(c, GOAL_OPEN, handoff=text))
+        finally:
+            c.cleanup()
+
+
+def case_goal_order_skips_a_pr_with_a_lint_running():
+    goal_scope()
+    rows = (
+        ("a lint on #101", [GOAL_LINT_101], [102]),
+        ("a lint wrapped in verdict, with more flags", ["verdict merge --lane-lint 101 --touched-tests"], [102]),
+        ("lints on #101 and #102", [GOAL_LINT_101, "merge --lane-lint 102"], [103]),
+        ("lints on all three", [GOAL_LINT_101, "merge --lane-lint 102", "merge --lane-lint 103"], None),
+        ("a lint on a later PR only", ["merge --lane-lint 102"], [101]),
+        ("a lint on #1010, which only starts with 101", ["merge --lane-lint 1010"], [101]),
+        ("a lint on #10, which 101 only ends with", ["merge --lane-lint 10"], [101]),
+        ("a process that holds the number but no lint flag", ["gh pr view 101", "vim lane-lint 101"], [101]),
+        ("a lint by the head branch of #101", ["merge --lane-lint lane-101"], [102]),
+        ("a lint by origin/ and the head branch of #101", ["merge --lane-lint origin/lane-101"], [102]),
+        ("a lint by a 7-digit prefix of the head sha of #101", ["merge --lane-lint " + GOAL_HEADS[101][1][:7]], [102]),
+        ("a lint by the whole head sha of #101", ["merge --lane-lint " + GOAL_HEADS[101][1]], [102]),
+        ("a lint by the head branch of #102 only", ["merge --lane-lint lane-102"], [101]),
+        ("a lint by a 7-digit prefix of the head sha of #102 only", ["merge --lane-lint " + GOAL_HEADS[102][1][:7]],
+         [101]),
+        ("a lint by a 6-digit prefix of the head sha of #101, too short to name it",
+         ["merge --lane-lint " + GOAL_HEADS[101][1][:6]], [101]),
+        ("a lint by a branch no cited PR has", ["merge --lane-lint lane-999"], [101]),
+    )
+    for label, ps, want in rows:
+        c = goal_case("goal_lint")
+        try:
+            proc = goal_stop(c, GOAL_OPEN, ps=ps)
+            got = goal_named(proc)
+            check("goal order lint (%s): the line names %r" % (label, want), got == want,
+                  "named: %r, stdout: %r" % (got, proc.stdout[:200]))
+            check("goal order lint (%s): one ps start for the whole Stop" % label, goal_calls(c, "ps") == 1,
+                  "ps calls: %d" % goal_calls(c, "ps"))
+        finally:
+            c.cleanup()
+
+
+def case_goal_order_bounds_each_gh_read():
+    goal_scope()
+    c = goal_case("goal_bound")
+    try:
+        proc = goal_stop(c, {101: "merged", 102: "merged", 103: "open"})
+        got = goal_timeouts(c)
+        check("goal order bound: three gh reads, each given the decision's 5 s timeout",
+              goal_named(proc) == [103] and got == [GOAL_BOUND] * 3, "named: %r, timeouts: %r" % (goal_named(proc), got))
+    finally:
+        c.cleanup()
+
+
+def case_goal_order_is_silent_while_work_runs():
+    goal_scope()
+    rows = (
+        ("a background job still runs", dict(lines=goal_job_lines())),
+        ("the payload is an agent's (agent_id)", dict(extra={"agent_id": "a1b2c3"})),
+        ("the Stop is a stop_hook_active re-run", dict(active=True)),
+    )
+    for label, kw in rows:
+        c = goal_case("goal_busy")
+        try:
+            goal_silent(label, goal_stop(c, GOAL_OPEN, **kw))
+            check("goal order (%s): makes no gh read and starts no ps" % label,
+                  goal_calls(c) == 0, "calls: %d" % goal_calls(c))
+        finally:
+            c.cleanup()
+    c = goal_case("goal_busy_done")
+    try:
+        proc = goal_stop(c, GOAL_OPEN, lines=goal_job_lines(closed=True))
+        check("goal order (the same job, closed by its terminal notice): the line names #101 again",
+              goal_named(proc) == [101], "named: %r, stdout: %r" % (goal_named(proc), proc.stdout[:200]))
+    finally:
+        c.cleanup()
+
+
+def case_goal_order_is_silent_when_a_read_fails():
+    goal_scope()
+    rows = (
+        ("no handoff file", dict(handoff=None)),
+        ("an unreadable transcript", dict(lose_transcript=True)),
+        ("a handoff that is not UTF-8", dict(handoff=b"## Goal\n\xff\xfe #101 not UTF-8\n")),
+        ("the PR read fails", dict(prs={101: "fail", 102: "open", 103: "open"})),
+        ("the earliest PR read fails and a later one is open: the later one is not named",
+         dict(prs={101: "fail", 102: "open"})),
+        ("ps cannot run", dict(ps_fail=True)),
+    )
+    for label, kw in rows:
+        c = goal_case("goal_fail")
+        try:
+            args = dict(prs=GOAL_OPEN)
+            args.update(kw)
+            goal_silent(label, goal_stop(c, args.pop("prs"), **args))
+        finally:
+            c.cleanup()
+
+
+def case_goal_order_caches_each_read():
+    goal_scope()
+    merged_101 = {101: "merged", 102: "open", 103: "open"}
+    c = goal_case("goal_hit")
+    try:
+        first = goal_stop(c, GOAL_OPEN)
+        reads = goal_calls(c, "gh")
+        check("goal order cache (fresh hit): the first Stop names #101 after one gh read",
+              goal_named(first) == [101] and reads == 1, "named: %r, gh reads: %d" % (goal_named(first), reads))
+        second = goal_stop(c, merged_101, now=GOAL_NOW + 10)  # only the cache can still say #101 is open
+        check("goal order cache (fresh hit): a Stop 10 s later answers from the cache and makes no gh read",
+              goal_named(second) == [101] and goal_calls(c, "gh") == reads,
+              "named: %r, gh reads: %d" % (goal_named(second), goal_calls(c, "gh")))
+    finally:
+        c.cleanup()
+    for age, label, want_named, want_reads in (
+            (GOAL_TTL - 1, "an OPEN read 299 s old is fresh", [101], 0),
+            (GOAL_TTL, "an OPEN read 300 s old is stale", [102], 2)):
+        c = goal_case("goal_ttl")
+        try:
+            goal_seed(c, {101: ("OPEN", age)})
+            proc = goal_stop(c, merged_101)
+            check("goal order cache (TTL): %s: the line names %r" % (label, want_named),
+                  goal_named(proc) == want_named, "named: %r, stdout: %r" % (goal_named(proc), proc.stdout[:200]))
+            check("goal order cache (TTL): %s: %d gh read(s)" % (label, want_reads),
+                  goal_calls(c, "gh") == want_reads, "gh reads: %d" % goal_calls(c, "gh"))
+        finally:
+            c.cleanup()
+    for kept in ("MERGED", "CLOSED"):
+        c = goal_case("goal_kept")
+        try:
+            goal_seed(c, {101: (kept, GOAL_FOREVER)})
+            proc = goal_stop(c, GOAL_OPEN)  # the fixture says #101 is open: a kept read must not be re-read
+            check("goal order cache (%s kept): a %s read from years ago is never read again, so #102 is named"
+                  % (kept, kept), goal_named(proc) == [102] and goal_calls(c, "gh", "pulls/101") == 0,
+                  "named: %r, reads of #101: %d" % (goal_named(proc), goal_calls(c, "gh", "pulls/101")))
+        finally:
+            c.cleanup()
+    c = goal_case("goal_unknown")
+    try:
+        first = goal_stop(c, {101: "fail"})
+        second = goal_stop(c, GOAL_OPEN, now=GOAL_NOW + 10)  # the network is back, but the failed read is kept
+        check("goal order cache (failed read): a failed read says nothing, and the next Stop within the TTL "
+              "makes no new read", goal_named(first) is None and goal_named(second) is None
+              and goal_calls(c, "gh") == 1,
+              "named: %r, %r, gh reads: %d" % (goal_named(first), goal_named(second), goal_calls(c, "gh")))
+        third = goal_stop(c, GOAL_OPEN, now=GOAL_NOW + GOAL_TTL)
+        check("goal order cache (failed read): after the TTL it reads again and names #101",
+              goal_named(third) == [101] and goal_calls(c, "gh") == 2,
+              "named: %r, gh reads: %d" % (goal_named(third), goal_calls(c, "gh")))
+    finally:
+        c.cleanup()
+
+
+def case_goal_order_keeps_a_refreshed_read():
+    """A read made while the nudge state already holds a cache must reach the state file, or the next Stop
+    reads it again, and the TTL saves nothing."""
+    goal_scope()
+    merged_101 = {101: "merged", 102: "open", 103: "open"}
+    c = goal_case("goal_refresh")
+    try:
+        goal_stop(c, GOAL_OPEN)
+        goal_stop(c, GOAL_OPEN, now=GOAL_NOW + GOAL_TTL + 1)  # the OPEN read is stale: one new read
+        reads = goal_calls(c, "gh")
+        proc = goal_stop(c, merged_101, now=GOAL_NOW + GOAL_TTL + 2)  # fresh against the new read
+        check("goal order cache (refresh): the stale read, read again, is kept: the next Stop makes no gh read",
+              goal_named(proc) == [101] and goal_calls(c, "gh") == reads,
+              "named: %r, gh reads: %d, before: %d" % (goal_named(proc), goal_calls(c, "gh"), reads))
+    finally:
+        c.cleanup()
+    c = goal_case("goal_newcite")
+    try:
+        both = goal_handoff("Merge #101, then #102.\n")
+        goal_stop(c, {101: "merged", 102: "open"}, handoff=goal_handoff("Merge #101.\n"))
+        goal_stop(c, {101: "merged", 102: "open"}, handoff=both, now=GOAL_NOW + 1)  # #102 is new to the cache
+        reads = goal_calls(c, "gh")
+        proc = goal_stop(c, {101: "merged", 102: "merged"}, handoff=both, now=GOAL_NOW + 2)
+        check("goal order cache (new cite): a PR read for the first time beside a stored cache is kept too",
+              goal_named(proc) == [102] and goal_calls(c, "gh") == reads,
+              "named: %r, gh reads: %d, before: %d" % (goal_named(proc), goal_calls(c, "gh"), reads))
+    finally:
+        c.cleanup()
+
+
+def case_goal_order_reads_at_most_ten_prs():
+    goal_scope()
+    cites = list(range(201, 213))  # twelve cites: a full-size Goal
+    prs = {n: "merged" for n in cites}
+    prs[212] = "open"
+    c = goal_case("goal_cap")
+    try:
+        proc = goal_stop(c, prs, handoff=goal_handoff("Merge " + ", ".join("#%d" % n for n in cites) + ".\n"))
+        check("goal order cap: twelve cites make ten gh reads, and no more", goal_calls(c, "gh") == 10,
+              "gh reads: %d" % goal_calls(c, "gh"))
+        check("goal order cap: each of the ten reads has the 5 s timeout", goal_timeouts(c) == [GOAL_BOUND] * 10,
+              "timeouts: %r" % goal_timeouts(c))
+        goal_silent("cap (the first ten are merged)", proc)
+        check("goal order cap: no open PR is found, so no ps start", goal_calls(c, "ps") == 0,
+              "ps calls: %d" % goal_calls(c, "ps"))
+    finally:
+        c.cleanup()
+
+
+def case_goal_order_rides_a_block_and_never_blocks_alone():
+    goal_scope()
+    c = goal_case("goal_alone")
+    try:
+        proc = goal_stop(c, GOAL_OPEN)
+        obj = json.loads(proc.stdout or "{}")
+        check("goal order alone: the reminder is no block and sets no exit code",
+              proc.returncode == 0 and "decision" not in obj and goal_named(proc) == [101],
+              "rc=%r stdout: %r" % (proc.returncode, proc.stdout[:200]))
+    finally:
+        c.cleanup()
+    c = goal_case("goal_block")
+    try:
+        install_prompt(c, prompt_source())
+        proc = goal_stop(c, GOAL_OPEN, handoff=goal_handoff(GOAL_DEFAULT, omit=("Next steps",)))
+        check("goal order beside a block (control): the handoff with no Next steps blocks",
+              block_reason(proc) is not None, "stdout: %r" % proc.stdout[:200])
+        check("goal order beside a block: the same JSON object carries the line, and the exit code stays 0",
+              goal_named(proc) == [101] and proc.returncode == 0,
+              "named: %r, rc=%r, stdout: %r" % (goal_named(proc), proc.returncode, proc.stdout[:200]))
+    finally:
+        c.cleanup()
+
+
+def case_goal_order_caches_a_cite_no_pr_has():
+    goal_scope()
+    handoff = goal_handoff("Merge #101, then #102.\n")
+    c = goal_case("goal_notpr")
+    try:
+        first = goal_stop(c, {101: "gone", 102: "open"}, handoff=handoff)
+        check("goal order cache (404): #101 is no PR, so it is passed over: the line names #102 after two gh reads",
+              goal_named(first) == [102] and goal_calls(c, "gh") == 2,
+              "named: %r, gh reads: %d" % (goal_named(first), goal_calls(c, "gh")))
+        # The fixture now calls #101 open: only the cache can still say it is no PR.
+        second = goal_stop(c, {101: "open", 102: "open"}, handoff=handoff, now=GOAL_NOW + 10)
+        check("goal order cache (404 kept): a Stop 10 s later makes no new read of #101 and still names #102",
+              goal_named(second) == [102] and goal_calls(c, "gh", "pulls/101") == 1,
+              "named: %r, reads of #101: %d" % (goal_named(second), goal_calls(c, "gh", "pulls/101")))
+        third = goal_stop(c, {101: "open", 102: "open"}, handoff=handoff, now=GOAL_NOW + GOAL_TTL)
+        check("goal order cache (404 expires): at the TTL #101 is read again, and now it is named",
+              goal_named(third) == [101] and goal_calls(c, "gh", "pulls/101") == 2,
+              "named: %r, reads of #101: %d" % (goal_named(third), goal_calls(c, "gh", "pulls/101")))
+    finally:
+        c.cleanup()
+
+
+def goal_budget_check(label, c):
+    """No read of the Stop began with more time than the shared budget had left."""
+    spans = goal_spans(c)
+    over = [s for s in spans if s[1] + s[2] > GOAL_BUDGET]
+    check("goal order budget (%s): no read is given more time than the %d s budget has left" % (label, GOAL_BUDGET),
+          not over, "reads that could end past the budget (kind, start, timeout): %r of %r" % (over, spans))
+
+
+def case_goal_order_shares_one_budget():
+    goal_scope()
+    cites = list(range(301, 307))
+    goal = "Merge " + ", ".join("#%d" % n for n in cites) + ".\n"
+    prs = {n: "merged" for n in cites[:-1]}
+    prs[cites[-1]] = "open"
+    c = goal_case("goal_budget_fast")
+    try:
+        proc = goal_stop(c, prs, handoff=goal_handoff(goal))
+        check("goal order budget (control): five merged cites and #306 open, each read instant: the line names #306 "
+              "after six reads", goal_named(proc) == [306] and len(goal_timeouts(c)) == 6,
+              "named: %r, gh timeouts: %r" % (goal_named(proc), goal_timeouts(c)))
+    finally:
+        c.cleanup()
+    c = goal_case("goal_budget_spent")
+    try:
+        proc = goal_stop(c, prs, handoff=goal_handoff(goal), read_costs=[2.5])  # four reads use the 10 s
+        goal_budget_check("six cites at 2.5 s a read", c)
+        goal_silent("budget (the four reads that fit spend all 10 s, and #306 is open behind them)", proc)
+    finally:
+        c.cleanup()
+    full = list(range(321, 331))  # ten cites: the cap
+    c = goal_case("goal_budget_full")
+    try:
+        proc = goal_stop(c, {n: "merged" for n in full}, read_costs=[1.0],
+                         handoff=goal_handoff("Merge " + ", ".join("#%d" % n for n in full) + ".\n"))
+        goal_budget_check("ten cites at 1 s a read", c)
+        check("goal order budget (ten cites at 1 s a read): the budget just fits them, so all ten are read",
+              len(goal_timeouts(c)) == 10, "gh timeouts: %r" % goal_timeouts(c))
+        goal_silent("budget (every one of ten cites is merged)", proc)
+    finally:
+        c.cleanup()
+
+
+def case_goal_order_budget_covers_the_ps():
+    goal_scope()
+    handoff = goal_handoff("Merge #311, then #312.\n")
+    prs = {311: "merged", 312: "open"}
+    for label, costs, want, ps_starts in (
+            ("instant reads (control)", [0], [312], 1),
+            ("two 4 s reads leave the ps 2 s", [4, 4], [312], 1),
+            ("two 5 s reads leave the ps nothing", [5, 5], None, 0)):
+        c = goal_case("goal_budget_ps")
+        try:
+            proc = goal_stop(c, prs, handoff=handoff, read_costs=costs)
+            goal_budget_check(label, c)
+            check("goal order budget (%s): the line names %r" % (label, want), goal_named(proc) == want,
+                  "named: %r, stdout: %r" % (goal_named(proc), proc.stdout[:200]))
+            check("goal order budget (%s): the ps starts %d time(s)" % (label, ps_starts),
+                  goal_calls(c, "ps") == ps_starts, "ps calls: %d" % goal_calls(c, "ps"))
+        finally:
+            c.cleanup()
+
+
+def case_goal_order_slow_reads_never_cost_a_block():
+    goal_scope()
+    hook = nudge_hook_timeout()
+    cost = 4.0  # each read; ten of them outlast the hook, but the budget stops the walk after three
+    ok = isinstance(hook, (int, float)) and hook > GOAL_BUDGET and 10 * cost > hook
+    check("goal order blocks (scope): settings.json gives the nudge Stop hook a timeout that ten 4 s reads outlast "
+          "and the 10 s budget does not", ok, "timeout: %r" % (hook,))
+    if not ok:
+        return
+    cites = list(range(401, 413))  # twelve cites, all merged: the walk reads on until something stops it
+    handoff = goal_handoff("Merge " + ", ".join("#%d" % n for n in cites) + ".\n")
+    prs = {n: "merged" for n in cites}
+    rows = (
+        ("the checkpoint block", lambda c: dict(size=210000), "Rewrite your handoff at"),
+        ("the owner-wait block", lambda c: dict(lines=coord_refusal(c, PUSH_PLAIN)), "Bash `%s`" % PUSH_PLAIN),
+    )
+    for label, kw, text in rows:
+        c = goal_case("goal_block_fast")
+        try:
+            reason = stop_reason(goal_stop(c, prs, handoff=handoff, **kw(c)))
+            check("goal order blocks (%s, control): with instant reads the Stop blocks and names it" % label,
+                  reason is not None and text in reason, "reason: %r" % (reason,))
+        finally:
+            c.cleanup()
+        c = goal_case("goal_block_slow")
+        try:
+            proc = goal_stop(c, prs, handoff=handoff, read_costs=[cost], **kw(c))
+            reason = stop_reason(proc)
+            check("goal order blocks (%s): with 4 s reads the reminder's budget runs out, and the Stop still "
+                  "blocks and names it" % label, reason is not None and text in reason and proc.returncode == 0,
+                  "rc=%r, reason: %r, stderr: %r" % (proc.returncode, reason, proc.stderr[-200:]))
+            check("goal order blocks (%s): the spent budget leaves the reminder line out" % label,
+                  goal_message(proc) is None, "message: %r" % (goal_message(proc),))
+            if label == "the checkpoint block":
+                check("goal order blocks (%s): the checkpoint is recorded, so the next Stop does not repeat it" % label,
+                      stored_bucket(c) == 0, "stored bucket: %r" % (stored_bucket(c),))
+        finally:
+            c.cleanup()
+
+
+def case_goal_order_writes_state_before_its_reads():
+    goal_scope()
+    c = goal_case("goal_state_first")
+    try:
+        proc = goal_stop(c, GOAL_OPEN, size=210000)
+        reason = stop_reason(proc)
+        check("goal order state (control): a Stop at 210k blocks for a checkpoint and the reminder still names #101",
+              reason is not None and "Rewrite your handoff at" in reason and goal_named(proc) == [101],
+              "reason: %r, named: %r" % (reason, goal_named(proc)))
+        seen = goal_state_at_first_read(c)
+        check("goal order state: the checkpoint is in the nudge state file before the reminder makes its first read",
+              isinstance(seen, dict) and seen.get("bucket") == 0, "state file at the first read: %r" % (seen,))
+    finally:
+        c.cleanup()
+
+
+def run_goal_order_cases():
+    if os.name == "nt":
+        print("SKIP: goal order cases need a POSIX ps")
+        return
+    case_goal_order_names_the_earliest_open_pr()
+    case_goal_order_skips_a_pr_with_a_lint_running()
+    case_goal_order_bounds_each_gh_read()
+    case_goal_order_is_silent_while_work_runs()
+    case_goal_order_is_silent_when_a_read_fails()
+    case_goal_order_caches_each_read()
+    case_goal_order_keeps_a_refreshed_read()
+    case_goal_order_reads_at_most_ten_prs()
+    case_goal_order_rides_a_block_and_never_blocks_alone()
+    case_goal_order_caches_a_cite_no_pr_has()
+    case_goal_order_shares_one_budget()
+    case_goal_order_budget_covers_the_ps()
+    case_goal_order_slow_reads_never_cost_a_block()
+    case_goal_order_writes_state_before_its_reads()
+
+
+def case_f3_audit_brief_done_names_answered_items():
+    """F3, the brief wording: the audit brief's DONE line counts an item as done when its work landed on main, or when
+    its question or feedback id is answered, closed or withdrawn (the consultant's pick, undoable). Only questions and
+    feedback ids can be answered, so the line scopes that word to them. Red on the old brief, whose DONE line says
+    "the item" and so counts any kind of item as answered. --audit-brief prints the brief, with the payload's transcript
+    path."""
+    c = Case("f3-brief")
+    try:
+        p = c.run(["--audit-brief"], {"session_id": c.session_id, "hook_event_name": "PreCompact",
+                                      "transcript_path": os.path.join(c.repo, "transcript.jsonl"), "cwd": c.repo})
+        check("F3: --audit-brief exits 0", p.returncode == 0, "rc=%r err=%r" % (p.returncode, p.stderr[-160:]))
+        text = " ".join(p.stdout.split())
+        phrase = ("DONE: handoff lines whose work landed on main, or whose question or feedback id is answered, "
+                  "closed or withdrawn.")
+        check("F3: the audit brief's DONE line scopes answered, closed or withdrawn to questions and feedback ids",
+              phrase in text, "the DONE line says %r" % text[text.find("DONE:"):][:140])
+    finally:
+        c.cleanup()
+
+
+def case_old_path_forwards_run_and_import():
+    """The old path, hooks/precompact_handoff.py, is a forwarding shim kept for one release: installed settings still
+    run it by that path, and loaded hooks still import it by that name. Run half: a reorient run by the old path exits 0
+    and prints what the new script prints, which first names the prompt file (the marker, checked before the compare).
+    Import half: `import precompact_handoff` runs, and returns the new module itself."""
+    c = Case("old-path")
+    new_path = os.path.join(HERE, "swlshiv_precompaction.py")
+    old_path = os.path.join(HERE, "precompact_handoff.py")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [transcript_line("user", [{"type": "text", "text": "hello"}])])
+        c.run_precompact(tpath)  # a real PreCompact run first, so the reorient has a digest to name
+        payload = {"session_id": c.session_id, "hook_event_name": "SessionStart", "source": "compact",
+                   "cwd": c.repo}
+        runs = {}
+        for label, path in (("new", new_path), ("old", old_path)):
+            runs[label] = subprocess.run([sys.executable, path, "--reorient"], input=json.dumps(payload),
+                                         capture_output=True, text=True, env=c.env(), cwd=c.repo)
+        new_out = runs["new"].stdout or ""
+        check("old-path: the new script names the prompt file on reorient, so the compare has a marker",
+              c.prompt_path() in new_out, "stdout: %r" % new_out)
+        check("old-path: a reorient run by the old path exits 0, as the new script does",
+              runs["old"].returncode == 0,
+              "rc=%r stderr=%r" % (runs["old"].returncode, runs["old"].stderr[-300:]))
+        check("old-path: a reorient run by the old path prints what the new script prints",
+              (runs["old"].stdout or "") == new_out,
+              "old: %r new: %r" % (runs["old"].stdout, new_out))
+        code = ("import sys\n"
+                "sys.path.insert(0, sys.argv[1])\n"
+                "import precompact_handoff as old\n"
+                "import swlshiv_precompaction as new\n"
+                "print('imported')\n"
+                "print('same module' if old is new else 'different modules')\n")
+        imp = subprocess.run([sys.executable, "-c", code, HERE], capture_output=True, text=True,
+                             env=c.env(), cwd=c.repo)
+        check("old-path: `import precompact_handoff` runs and returns",
+              imp.returncode == 0 and "imported" in (imp.stdout or ""),
+              "rc=%r stdout=%r stderr=%r" % (imp.returncode, imp.stdout, imp.stderr[-300:]))
+        check("old-path: `import precompact_handoff` returns the new module itself",
+              "same module" in (imp.stdout or ""), "stdout: %r" % imp.stdout)
+    finally:
+        c.cleanup()
+
+
+def call_line(name, given, uid="tu1", side=False):
+    """A transcript line holding one tool_use call, as the main session (or a sidechain agent) makes it."""
+    rec = json.loads(transcript_line("assistant", [{"type": "tool_use", "id": uid, "name": name, "input": given}]))
+    rec["isSidechain"] = side
+    return json.dumps(rec)
+
+
+def case_source_tokens_take_a_six_digit_run_id():
+    """A run or job id of six digits or more is a Source token, so the stamp it backs needs a read that holds the id
+    (decision precompact-handoff; the question's Based on line reads the same tokens). A five-digit number is no token."""
+    mod = under_test()
+    tokens = mod.source_tokens("run 123456 is green")
+    check("run id: a six-digit run id is a source token", "123456" in tokens, "tokens: %r" % (tokens,))
+    check("run id: a five-digit number after run is no token", not mod.source_tokens("run 12345 is green"),
+          "tokens: %r" % (mod.source_tokens("run 12345 is green"),))
+    stamp = ("## Working premises\n- P1 [measured] The lint job passed. Source: run 123456. "
+             "Checked 2026-12-01.\n")
+    c = Case("runid")
+    try:
+        handoff = os.path.join(c.repo, "handoff.md")
+        need = mod.stamp_changes("", stamp)  # glossary-ok: calls the existing stamp_changes
+        other = os.path.join(c.root, "other.jsonl")
+        write_transcript(other, [call_line("Read", {"file_path": "docs/todo.md"}, uid="tu8")])
+        held = os.path.join(c.root, "held.jsonl")
+        write_transcript(held, [call_line("Bash", {"command": "gh run view 123456"}, uid="tu9")])
+        check("run id: a read of another file does not back the stamp that names run 123456",
+              mod.backed_premises(other, need, handoff) == set(), "need %r, backed %r"
+              % (need, mod.backed_premises(other, need, handoff)))
+        check("run id: a read that holds the id backs the stamp",
+              mod.backed_premises(held, need, handoff) == {"P1"}, "need %r" % (need,))
+    finally:
+        c.cleanup()
+
+
+def boundary_line():
+    """A compact_boundary record, the transcript's compaction marker."""
+    return json.dumps({"type": "system", "subtype": "compact_boundary"})
+
+
+def case_backed_premises_forgets_reads_before_a_compact_boundary():
+    """backed_premises: a read before a compact boundary does not back a premise after it, and a read after it does.
+    The pin fails when the boundary stops clearing the set."""
+    mod = under_test()
+    stamp = "## Working premises\n- P1 [read] The lint job passed. Source: docs/todo.md. Checked 2026-12-01.\n"
+    need = mod.stamp_changes("", stamp)  # glossary-ok: calls the existing stamp_changes
+    read = call_line("Read", {"file_path": "docs/todo.md"}, uid="tb1")
+    c = Case("boundary")
+    try:
+        handoff = os.path.join(c.repo, "handoff.md")
+        before = os.path.join(c.root, "before.jsonl")
+        write_transcript(before, [read, boundary_line()])
+        after = os.path.join(c.root, "after.jsonl")
+        write_transcript(after, [boundary_line(), read])
+        got = mod.backed_premises(before, need, handoff)
+        check("compact boundary: a read before the boundary does not back the premise", got == set(),
+              "backed %r" % (got,))
+        got = mod.backed_premises(after, need, handoff)
+        check("compact boundary: a read after the boundary backs the premise", got == {"P1"}, "backed %r" % (got,))
+    finally:
+        c.cleanup()
+
+
+def case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary():
+    """read_call_texts, the one reader of what the session read (backed_premises and the question's Based on line):
+    a read before a compact boundary is cleared, and an agent's read, a failed read and a shell call that writes are
+    not evidence; a number field of a read's input is part of its text. Head-only: the function is the PR's, so main
+    has no name to call."""
+    mod = under_test()
+    lines = [call_line("Read", {"file_path": "docs/old.md"}, uid="ra1"), boundary_line(),
+             call_line("Read", {"file_path": "docs/new.md"}, uid="ra2"),
+             call_line("Read", {"file_path": "docs/agent.md"}, uid="ra3", side=True),
+             call_line("Read", {"file_path": "docs/failed.md"}, uid="ra4"),
+             tool_result("boom", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="ra4"),
+             call_line("Bash", {"command": "sed -i 's/a/b/' docs/write.md"}, uid="ra5"),
+             call_line("Bash", {"command": "cat docs/shell.md"}, uid="ra6"),
+             call_line("mcp__github__pull_request_read", {"owner": "swlshiv", "repo": "claude-settings", "pullNumber": 4744},
+                       uid="ra7")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines])
+    joined = "\n".join(texts)
+    check("read texts: a read before the compact boundary is cleared", "docs/old.md" not in joined,
+          "texts %r" % (texts,))
+    check("read texts: a number field of a read's input is text, so it can back a PR number", "4744" in joined,
+          "texts %r" % (texts,))
+    check("read texts: a read after the compact boundary is evidence", "docs/new.md" in joined, "texts %r" % (texts,))
+    check("read texts: an agent's read is not evidence", "docs/agent.md" not in joined, "texts %r" % (texts,))
+    check("read texts: a failed read is not evidence", "docs/failed.md" not in joined, "texts %r" % (texts,))
+    check("read texts: a shell call that writes is not evidence", "sed -i" not in joined, "texts %r" % (texts,))
+    check("read texts: a shell call that only reads is evidence", "docs/shell.md" in joined, "texts %r" % (texts,))
+
+
+def case_read_call_texts_skips_a_read_of_the_named_path():
+    """read_call_texts with skip: a Read of the skipped path (the handoff itself) is not evidence, and a Read of
+    another path is. Head-only, as the case above."""
+    mod = under_test()
+    lines = [call_line("Read", {"file_path": "/repo/handoff.md"}, uid="rs1"),
+             call_line("Read", {"file_path": "docs/todo.md"}, uid="rs2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], skip="/repo/handoff.md")
+    joined = "\n".join(texts)
+    check("skip path: a read of the skipped path is not evidence", "handoff.md" not in joined, "texts %r" % (texts,))
+    check("skip path: a read of another path is evidence", "docs/todo.md" in joined, "texts %r" % (texts,))
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -3080,6 +4883,8 @@ def main() -> int:
     case_reorient_no_state_says_digest_missing()
     case_reorient_failed_state_says_digest_missing()
     case_settings_json()
+    case_old_path_forwards_run_and_import()
+    case_settings_window_reader_reads_550k()
     case_nudge()
     case_nudge_exact_boundary()
     case_nudge_uses_last_assistant_entry_and_sums_cache()
@@ -3108,9 +4913,25 @@ def main() -> int:
     case_reorient_lists_weak_premises()
     case_reorient_premise_lines_survive_odd_text()
     case_reorient_flags_missing_premises()
+    case_reorient_prints_plan_description_and_title()
+    case_reorient_missing_plan_prints_not_found()
+    case_reorient_moved_plan_prints_not_found()
+    case_reorient_failed_git_read_prints_unknown()
+    case_reorient_prints_each_plan_pointer()
+    case_reorient_without_plan_pointer_prints_no_plan_line()
     case_reorient_survives_undecodable_handoff()
+    case_reorient_copies_the_named_handoff()
+    case_reorient_prints_the_copy_command_when_it_cannot_copy()
+    case_handoff_inherit_copies_bytes_and_adds_the_line()
+    case_handoff_inherit_refuses_an_existing_file()
+    case_handoff_inherit_refuses_a_dangling_link()
+    case_handoff_inherit_refuses_a_missing_old_handoff()
+    case_handoff_inherit_refuses_a_bad_id()
+    case_handoff_inherit_refuses_equal_ids()
+    case_handoff_inherit_copy_drops_checked_dates()
     case_nudge_points_at_step4()
     case_premise_kinds_one_home()
+    case_premise_cheap_check_reads_origin_main()
     case_premise_strength_comes_from_kinds()
     case_summary_fraction_table()
     case_summary_fraction_exact_key_beats_default()
@@ -3137,6 +4958,10 @@ def main() -> int:
     case_nudge_sections_flags_an_empty_handoff()
     case_nudge_sections_count_numbered_headings()
     case_one_reader_for_the_premises_section()
+    case_source_tokens_take_a_six_digit_run_id()
+    case_backed_premises_forgets_reads_before_a_compact_boundary()
+    case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary()
+    case_read_call_texts_skips_a_read_of_the_named_path()
     case_owner_waits_heading_missing_blocks()
     case_owner_waits_refused_act_blocks()
     case_owner_waits_none_with_refusal_blocks()
@@ -3165,6 +4990,16 @@ def main() -> int:
     case_owner_waits_substring_act_blocks()
     case_owner_waits_alone_on_line_names_act()
     case_owner_waits_prose_line_names_no_act()
+    case_f3_audit_brief_done_names_answered_items()
+    case_repeated_precompact_keeps_dropped()
+    case_first_compaction_writes_no_dropped()
+    case_whitespace_only_change_is_not_dropped()
+    case_incident_trimmed_ask_is_dropped()
+    case_rewrite_to_empty_section_drops_every_line()
+    case_full_size_rewrite_drops_only_the_cut_line()
+    case_restamped_premise_is_not_dropped()
+    case_unreadable_handoff_carries_dropped_forward()
+    run_goal_order_cases()
 
     if FAILED:
         print()
@@ -3175,8 +5010,26 @@ def main() -> int:
     return 0
 
 
+def run_named(names):
+    """`python hooks/test_precompact_handoff.py <case> ...`: run only the named cases, so one
+    case can be shown red or green without the minutes of the full run."""
+    for name in names:
+        fn = globals().get(name)
+        if not (name.startswith("case_") and callable(fn)):
+            check("named case %s exists" % name, False, "this file has no case of that name")
+            continue
+        fn()
+    if FAILED:
+        print()
+        print("test_precompact_handoff FAIL: %d failing check(s)" % len(FAILED))
+        return 1
+    print()
+    print("test_precompact_handoff PASS: named cases right")
+    return 0
+
+
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(run_named(sys.argv[1:]) if sys.argv[1:] else main())
     finally:
         shutil.rmtree(RUN_FOLDER, ignore_errors=True)

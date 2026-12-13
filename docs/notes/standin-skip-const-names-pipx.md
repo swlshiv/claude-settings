@@ -1,0 +1,1 @@
+- standin-skip-const-names-pipx: the text of `EXTENSIONLESS_STAND_IN_SKIP` in `lint/test_ci_job.py` still says "git.exe or pipx.exe", but only the two git-stand-in skips use it since PR 4462; the pipx half is stale. Seen: 2026-12-06 x1

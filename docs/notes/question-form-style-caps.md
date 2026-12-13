@@ -1,0 +1,1 @@
+- question-form-style-caps: Decision `question-form` (~:34) names the 80,000-character cap and the 30 step-note units, but not the ruled-store cap `RULED_TOP` (8) in `hooks/question_form.py`. Seen: 2026-12-03 x1

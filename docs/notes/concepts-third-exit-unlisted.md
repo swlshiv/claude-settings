@@ -1,0 +1,1 @@
+- concepts-third-exit-unlisted: PR 4075 (concept records stable), finding F8 (nit): a docstring wrap is off, and a third unknown exit is not listed in the docstring. Seen: 2026-11-29 x1

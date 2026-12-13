@@ -27,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
     from shared_names import config_dir  # the one home of the config dir
 except ImportError:  # a copy by need: this hook exits 0 in every case, and lands before its sibling in an install
@@ -125,8 +125,12 @@ def sim_ok(udid):
                 fd, shot = tempfile.mkstemp(suffix=".png")
                 os.close(fd)
                 argv[-1] = shot
-            ok = not _nowindow.run(["xcrun", "simctl"] + argv, capture_output=True,
-                                    timeout=wait).returncode and ok
+            done = _nowindow.run(["xcrun", "simctl"] + argv, capture_output=True, text=True, timeout=wait)
+            if done.returncode == 22 and "Cannot choose between" in (done.stderr or ""):
+                # A two-display device (iPhone Duo) refuses a plain screenshot; display 1 is the main screen.
+                done = _nowindow.run(["xcrun", "simctl", "io", udid, "screenshot", "--display=1", shot],
+                                     capture_output=True, text=True, timeout=wait)
+            ok = not done.returncode and ok
         return ok
     except Exception:
         return False

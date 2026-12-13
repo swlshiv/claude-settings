@@ -7,11 +7,11 @@ Pinned contract:
 - by_rule counts deny/ask/noted only. A rule seen only in other decisions has no by_rule row.
 - other keeps raw lines verbatim, trailing newline stripped, in log order, window applied.
 - unreadable counts lines with fewer than 4 tab fields or a bad timestamp, window-independent.
-  Field 5 is everything after the 4th tab, so extra tabs stay in the matched text.
+  Field 5 is the matched text. A seventh field is an agent id: its own value, never in the matched text.
 - main() returns 0 and prints render(...). A missing log prints "unreadable: log not found".
 - Session column: a line with six tab fields
-  carries the hook's session_id as field 6, last. A line with five fields, or a "-" in field 6,
-  reads as "unknown session". --session <id> keeps the lines of one session, exact match.
+  carries the hook's session_id as field 6. A seventh field, written only for a call an agent made, is
+  that agent's id. A line with five fields, or a "-" in field 6, reads as "unknown session". --session <id> keeps the lines of one session, exact match.
   --by-session prints counts per session, by rule and decision. The session value is a label
   only: it never changes a decision, a rule, or the other list.
 - One reader: no file outside this one may parse guard.log lines. OneReaderTests checks it.
@@ -23,6 +23,11 @@ Pinned contract:
   (`STE007,STE008`) credits each code, and so does one the guard's logger cut at its field limit
   (`STE001,STE003 [cut]`). AllRulesTests checks the ids against the source.
 - --days all reads the whole log. Any other word is refused. AllRulesTests checks it.
+- --outcomes prints one row per rule: refusals (deny and ask lines), claimed false alarms, claimed
+  right, and the false-alarm share of refusals (whole percent). Rules sort by claimed false alarms,
+  most first, under a line that says the claims are unchecked. An outcome line (decision `outcome`)
+  is a claim, never a refusal: the pace read (--between --rule load-brake) and the deny, ask and
+  noted counts ignore it. OutcomeReaderTests checks it.
 
 Run with:
 
@@ -107,8 +112,8 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(self.s["unreadable"], 3)  # no tabs, bad timestamp, 3 fields
         self.assertEqual(glr.summarize([], 7, NOW)["unreadable"], 0)
 
-    def test_extra_tabs_stay_in_matched_text_line_is_readable(self):
-        # The "multi" line holds a, b, c after the rule: counted as a deny, not unreadable.
+    def test_extra_tabs_keep_the_line_readable(self):
+        # The "multi" line holds a, b, c after the rule: a deny, not unreadable. Its session is b and c is an agent id.
         self.assertEqual(self.s["by_rule"]["multi"]["deny"], 1)
 
 
@@ -179,14 +184,17 @@ class MainTests(unittest.TestCase):
 
 # ----------------------------------------------------------- the session column
 #
-# Six fields: time, tool, decision, rule, matched, session. Session is LAST, so every old reader
-# keeps its index 0..4. The writer folds whitespace in matched, so matched never holds a tab.
+# Six fields: time, tool, decision, rule, matched, session. Session follows matched, so every old reader
+# keeps its index 0..4. A call an agent made adds its agent id as a seventh field. The writer folds whitespace
+# in matched, so matched never holds a tab.
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 READER = "lint/guard_log_report.py"
 HOOKS_DIR = os.path.join(REPO_ROOT, "hooks")
 SID = "9f2c4e1a-7b3d-4c8e-9a10-5d6e7f8a9b0c"
 OTHER_SID = "4d1e2f3a-0b9c-4d8e-8f7a-6b5c4d3e2f1a"
+AGENT_ID = "a19ea05ec23f7886a"  # an agent id: 17 hex digits, the shape a launch result gives
+AGENT_ID_2 = "a7c3e9d1b40f2a5e6"
 UNKNOWN = "unknown session"
 BY_SESSION_HEADER = "| session | rule | deny | ask | noted |"
 OLD_ONLY = [
@@ -577,8 +585,8 @@ class OneReaderTests(unittest.TestCase):
 # - "-" is reserved for the placeholder. A hook id of "-" is written as "-", so it reads as
 #   unknown session. --session - selects the unknown lines. A real "-" session cannot be told apart
 #   in one column without an escape, and none is added.
-# - The session cell is field 6 (index 5) only. A tab beyond field 6 stays in matched text, and the
-#   cell never holds a raw tab.
+# - The session cell is field 6 (index 5) only. A seventh field is an agent id, held apart from the matched
+#   text, and the cell never holds a raw tab.
 # - --by-session prints at most BY_SESSION_ROWS rows, most denies first, then "... and K more".
 
 class SessionReaderNitTests(unittest.TestCase):
@@ -596,17 +604,24 @@ class SessionReaderNitTests(unittest.TestCase):
         self.assertIn("| merge-main | 2 | 0 | 0 |", out)  # the "-" line and the five-field line
         self.assertNotIn("| shared-tree |", out)  # SID's line is not unknown
 
-    def test_seven_field_line_puts_no_raw_tab_in_the_session_cell(self):
+    def test_seven_field_line_splits_session_and_agent_from_matched_text(self):
         now = datetime.now()
         lines = ["\t".join([hours_ago(now, 1), "Bash", "deny", "multi", "a", "b", "c"])]
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as folder:
             path = write_log(os.path.join(folder, "guard.log"), lines)
             rc, out = run_main(["--log", path, "--by-session", "--days", "7"])
         self.assertEqual(rc, 0)
-        self.assertIn("| b | multi | 1 | 0 | 0 |", out)  # field 6 only; "c" stays in matched
+        self.assertIn("| b | multi | 1 | 0 | 0 |", out)  # field 6 is the session; "c" is the agent id
         for line in out.splitlines():
             if line.startswith("|"):
                 self.assertNotIn("\t", line)
+        # A realistic refusal by an agent: the session is field 6, the agent id field 7, and neither is matched text.
+        subject_line = "\t".join([hours_ago(now, 1), "Bash", "noted", "subject-unread", "git reset --hard HEAD",
+                                  SID, AGENT_ID])
+        row = glr.parse_line(subject_line)
+        self.assertEqual(row.session, SID, "scope: the session cell is field 6")
+        self.assertEqual(row.matched, "git reset --hard HEAD", "the matched text took the agent id too")
+        self.assertIn(AGENT_ID, tuple(row), "the agent id is not held as its own value")
 
     def test_by_session_output_is_bounded_and_sorted_by_denies(self):
         limit = getattr(glr, "BY_SESSION_ROWS", None)  # the reader's named constant
@@ -624,7 +639,12 @@ class SessionReaderNitTests(unittest.TestCase):
         rows = by_session_rows(out)
         self.assertEqual(len(rows), limit)
         self.assertEqual(sum(1 for row in rows if row[2] == 50), 60)  # all 60 top sessions shown
-        self.assertIn("... and %d more" % (3000 - limit), out)
+        # The by-session table ends with its total: the line under the last row says how many rows show, of how many.
+        lines = out.splitlines()
+        total = "showing %d of 3000" % limit
+        self.assertTrue(total in lines, "the by-session table does not end with its total")
+        above = lines[lines.index(total) - 1] if total in lines else ""
+        self.assertTrue(above.startswith("|"), "the line above the total is not a table row: %r" % above)
 
 
 class PlaceholderHomeTests(unittest.TestCase):
@@ -686,15 +706,19 @@ def _unread_turn(folder, guard_lines):
 
 
 def _report_with_config(dw, hook, config):
-    saved = os.environ.get("CLAUDE_CONFIG_DIR")
+    """The config report with CLAUDE_CONFIG_DIR set to `config` and DW_REAL_CONFIG_DIR unset: collect_unread reads
+    the real name first, so an inherited value would send the read to another guard.log."""
+    saved = {key: os.environ.get(key) for key in ("CLAUDE_CONFIG_DIR", "DW_REAL_CONFIG_DIR")}
     os.environ["CLAUDE_CONFIG_DIR"] = config
+    os.environ.pop("DW_REAL_CONFIG_DIR", None)
     try:
         return dw.config_report(hook)
     finally:
-        if saved is None:
-            os.environ.pop("CLAUDE_CONFIG_DIR", None)
-        else:
-            os.environ["CLAUDE_CONFIG_DIR"] = saved
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def _report_with_reader_blocked(dw, hook, config):
@@ -715,6 +739,13 @@ def _report_with_reader_blocked(dw, hook, config):
 OFFSET_UNREAD_LINES = [
     "2026-10-12T10:02:00-05:00\tBash\tnoted\tsubject-unread\tgit clean -fd\t" + SID,
     "2026-10-12T10:03:00+05:00\tBash\tnoted\tsubject-unread\tgit rebase origin/main\t-",
+]
+
+# Two agents of one session were refused the same command. Each refusal line ends in the agent id as a seventh
+# field. The notice must name the command once, and no agent id may reach it.
+AGENT_UNREAD_LINES = [
+    "2026-10-12T10:04:00\tBash\tnoted\tsubject-unread\tgit reset --hard HEAD\t" + SID + "\t" + AGENT_ID,
+    "2026-10-12T10:05:00\tBash\tnoted\tsubject-unread\tgit reset --hard HEAD\t" + SID + "\t" + AGENT_ID_2,
 ]
 
 
@@ -783,6 +814,23 @@ class UnreadNotesFailOpenTests(unittest.TestCase):
                 else:
                     sys.modules.pop("guard_log_report", None)
         self.assertNotesNamed(blocked)
+
+    def test_two_agents_refusing_one_command_name_it_once_and_no_agent_id(self):
+        # The split fallback (reader blocked) cuts at five fields, so it dedupes the command: the control.
+        # The reader must dedupe it too, so the agent ids stay out of the matched text.
+        subject = "git reset --hard HEAD"
+        dw = _load_decision_watch()
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as folder:
+            hook, config = _unread_turn(folder, AGENT_UNREAD_LINES)
+            healthy = _report_with_config(dw, hook, config)
+            blocked = _report_with_reader_blocked(dw, hook, config)
+        self.assertIn("The guard could not read the subject", healthy, "scope: the healthy notice is live")
+        self.assertIn("The guard could not read the subject", blocked, "scope: the blocked notice is live")
+        self.assertEqual(blocked.count(subject), 1, "control: the split fallback names the command once")
+        self.assertEqual(healthy.count(subject), 1,
+                         "the reader names the command once per turn; agent ids in matched text stop the dedupe")
+        self.assertNotIn(AGENT_ID, healthy, "agent id %s reached the notice" % AGENT_ID)
+        self.assertNotIn(AGENT_ID_2, healthy, "agent id %s reached the notice" % AGENT_ID_2)
 
 
 # ------------------------------------ a guard.log line that carries its UTC offset
@@ -1328,6 +1376,143 @@ class AllRulesTests(unittest.TestCase):
         out = self.report([stamped(1, "deny", "shared-tree")], "--days", "7")
         self.assertIn("| shared-tree | 1 | 0 | 0 |", out)
         self.assertNotIn("git-env-set", out)
+
+
+# ----------------------------------------------------------- outcome lines (bin/guard-outcome)
+#
+# An outcome line is a claim by the refused session, never a refusal. Its decision is `outcome`, its
+# matched text starts with the claim (`false-alarm` or `right`), and it is neither a deny, an ask nor
+# a note. The pace read (--between --rule load-brake) counts refusals only.
+
+OUTCOME_START = "2026-11-20T00:00:00-06:00"
+OUTCOME_END = "2026-11-24T00:00:00-06:00"
+
+
+def when_on(day, minute):
+    return "2026-11-%02dT10:%02d:00-06:00" % (day, minute)
+
+
+def outcome_line(when, rule, claim, why="", session=SID):
+    matched = claim + (" " + why if why else "")
+    return "\t".join([when, "", "outcome", rule, matched, session])
+
+
+def refusal_line(when, decision, rule, session=SID):
+    return "\t".join([when, "Bash", decision, rule, "git stash", session])
+
+
+def outcome_fixture():
+    """Lines inside the window, one line outside it, and two unreadable lines."""
+    return [
+        refusal_line(when_on(21, 0), "deny", "load-brake"),
+        refusal_line(when_on(21, 1), "deny", "load-brake"),
+        refusal_line(when_on(21, 2), "deny", "load-brake"),
+        refusal_line(when_on(21, 3), "deny", "load-brake"),
+        refusal_line(when_on(21, 4), "noted", "load-brake"),
+        outcome_line(when_on(21, 5), "load-brake", "false-alarm", "disk check"),
+        outcome_line(when_on(21, 6), "load-brake", "false-alarm"),
+        outcome_line(when_on(21, 7), "load-brake", "false-alarm", "pace read"),
+        outcome_line(when_on(21, 8), "load-brake", "right"),
+        refusal_line(when_on(21, 10), "deny", "shared-tree"),
+        outcome_line(when_on(21, 11), "shared-tree", "right", "stash"),
+        outcome_line(when_on(22, 0), "shared-tree", "right"),
+        refusal_line(when_on(21, 12), "ask", "merge-main"),
+        refusal_line(when_on(21, 13), "ask", "merge-main"),
+        refusal_line(when_on(21, 14), "deny", "merge-main"),
+        refusal_line(when_on(21, 15), "deny", "merge-main"),
+        outcome_line(when_on(22, 1), "merge-main", "false-alarm", "gh merge"),
+        outcome_line(when_on(22, 2), "quiet-rule", "false-alarm", "never refused"),
+        outcome_line(when_on(22, 3), "quiet-rule", "false-alarm"),
+        refusal_line("2026-11-10T10:00:00-06:00", "deny", "merge-main"),
+        outcome_line("2026-11-10T10:01:00-06:00", "merge-main", "false-alarm", "old"),
+        "garbage line with no tabs",
+        "not-a-date\tBash\tdeny\tbad-ts\tm",
+    ]
+
+
+def outcome_rows(out):
+    """The --outcomes table as [(rule, refusals, false alarms, right, share)], in report order. [] when no table."""
+    lines = out.splitlines()
+    head = next((i for i, line in enumerate(lines) if line.startswith("| rule |")), None)
+    if head is None:
+        return []
+    rows = []
+    for line in lines[head + 2:]:
+        if not line.startswith("|"):
+            break
+        cells = _cells(line)
+        rows.append((cells[0], int(cells[1]), int(cells[2]), int(cells[3]), cells[4]))
+    return rows
+
+
+class OutcomeReaderTests(unittest.TestCase):
+    def report(self, lines):
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as folder:
+            path = write_log(os.path.join(folder, "guard.log"), lines)
+            rc, out, err = run_cli(["--log", path, "--outcomes", "--between", OUTCOME_START, OUTCOME_END])
+        self.assertEqual(rc, 0, "--outcomes refused its flags: %s" % err)
+        return out
+
+    def pace(self, lines):
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as folder:
+            path = write_log(os.path.join(folder, "guard.log"), lines)
+            rc, out, err = run_cli(["--log", path, "--between", OUTCOME_START, OUTCOME_END, "--rule", "load-brake"])
+        self.assertEqual(rc, 0, "the pace read refused its flags: %s" % err)
+        return out
+
+    def default_counts(self, lines):
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as folder:
+            path = write_log(os.path.join(folder, "guard.log"), lines)
+            rc, out, err = run_cli(["--log", path, "--days", "all"])
+        self.assertEqual(rc, 0, "the report refused --days all: %s" % err)
+        return rule_table(out)
+
+    def test_each_row_holds_refusals_claims_and_share(self):
+        rows = {row[0]: row[1:] for row in outcome_rows(self.report(outcome_fixture()))}
+        self.assertIn("load-brake", rows, "no row for load-brake")
+        self.assertEqual(rows["load-brake"], (4, 3, 1, "75%"),
+                         "refusals are deny and ask lines, so the noted line is not one")
+        self.assertIn("merge-main", rows, "no row for merge-main")
+        self.assertEqual(rows["merge-main"], (4, 1, 0, "25%"), "two asks and two denies are four refusals")
+        self.assertIn("shared-tree", rows, "no row for shared-tree")
+        self.assertEqual(rows["shared-tree"], (1, 0, 2, "0%"), "two right claims show as right, 0% false alarms")
+        self.assertIn("quiet-rule", rows, "a rule with claims and no refusal still gets a row")
+        self.assertEqual(rows["quiet-rule"][:3], (0, 2, 0), "no refusals, two false alarms, no right")
+
+    def test_rows_are_sorted_by_claimed_false_alarms_most_first(self):
+        names = [row[0] for row in outcome_rows(self.report(outcome_fixture()))]
+        self.assertEqual(names, ["load-brake", "quiet-rule", "merge-main", "shared-tree"],
+                         "rows must sort by claimed false alarms, most first")
+
+    def test_a_line_above_the_table_says_the_claims_are_unchecked(self):
+        out = self.report(outcome_fixture())
+        self.assertIn("| rule |", out, "no table in the report")
+        self.assertIn("unchecked", out.split("| rule |", 1)[0].lower(),
+                      "the report must say the claims are not checked, above the table")
+
+    def test_a_line_outside_the_window_counts_nowhere(self):
+        out = self.report([refusal_line("2026-11-10T10:00:00-06:00", "deny", "merge-main"),
+                           outcome_line("2026-11-10T10:01:00-06:00", "merge-main", "false-alarm")])
+        self.assertNotIn("merge-main", [row[0] for row in outcome_rows(out)],
+                         "a refusal and a claim outside the window must make no row")
+
+    def test_an_empty_log_has_no_rule_rows(self):
+        self.assertEqual(outcome_rows(self.report([])), [], "an empty log must list no rule")
+
+    def test_outcome_lines_leave_the_refuse_ask_noted_counts_unchanged(self):
+        with_claims = outcome_fixture()
+        refusals_only = [line for line in with_claims if "\toutcome\t" not in line]
+        self.assertEqual(self.default_counts(with_claims), self.default_counts(refusals_only),
+                         "an outcome line must not change the deny, ask or noted counts")
+
+    def test_the_pace_read_prints_the_same_rows_with_or_without_a_claim(self):
+        refusal = refusal_line("2026-11-21T10:00:00-06:00", "deny", "load-brake")
+        claim = outcome_line("2026-11-21T10:05:00-06:00", "load-brake", "false-alarm", "disk check")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": ""}):  # a cloud session reads n/a, not rows
+            plain = self.pace([refusal])
+            with_claim = self.pace([refusal, claim])
+        self.assertIn(refusal, plain, "the pace read must print the refusal")
+        self.assertEqual(with_claim, plain, "an outcome line must not add a row to the pace read")
 
 
 def tearDownModule():

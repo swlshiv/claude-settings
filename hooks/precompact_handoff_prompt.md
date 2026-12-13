@@ -18,6 +18,13 @@ Use that path. It is per session and
 outside git, so sessions on other branches never collide on it. Never keep the handoff
 in a scratchpad or a temp folder.
 
+A session that continues an earlier session's work, such as one that shares its config dir, starts from a
+copy of that session's handoff: run `~/.claude/bin/handoff-inherit <old_session_id>`. The command reads only
+its own `CLAUDE_CONFIG_DIR`, so it finds only a handoff in that dir. The copy drops the old `Checked` stamps:
+read the evidence again before you stamp. The two files stay separate, so each session writes only its own
+and never the other's. Never link them: Write and Edit
+refuse a symlink, and Write breaks a hard link. Keep the `Inherited` line the copy ends with.
+
 A repo's own `HANDOFF.md` or `handoff.md` is a project document. Read it for context.
 Change it only in a PR, never as this update.
 
@@ -26,17 +33,36 @@ Change it only in a PR, never as this update.
 Use the compaction summary above. Read the digest file the reorient message named, when
 it named one. Together they cover the work since the handoff's last write.
 
-After a compaction, also send one Explore agent on Sonnet to audit the handoff. Its brief's
-first line is `Audit:`. It reads the session transcript from the previous
+After a compaction, also send one Explore agent to audit the handoff, on the first model of the `Explore that audits or judges meaning` row
+of decision `agent-model-cap`, with the `Audit:` marker. Print its
+brief with the command that the guard's refusal and the Stop block print, which ends in
+`--audit-brief --handoff <your handoff path>`. After you read the handoff, the guard refuses a
+Bash call until the audit runs, so a refusal gives you the command. Send that brief as it is.
+Its first line is `Audit:`, and it names this session's transcript path: a spawn whose brief
+lacks the path clears nothing. It reads the session transcript from the previous
 "This session is being continued" marker to the end (with no earlier marker, from the start),
-and compares it with the handoff. A marker is a `compact_boundary` system record and the
+and compares it with the handoff. The brief also points at the handoff lines dropped by earlier rewrites, and the audit lists each one that is still missing. A marker is a `compact_boundary` system record and the
 summary that follows it. A line that only quotes the text, such as this prompt in a tool
 result, is no marker. The transcript is
 `<config dir>/projects/<project>/<session_id>.jsonl`; the session id is in the handoff's
-path. It reports three lists in 40 lines or fewer: MISSING (rulings, facts and work in the transcript
-that the handoff lacks), STALE (handoff lines the transcript replaced) and DONE (handoff
-lines whose work landed). Then rewrite the handoff whole (step 4) from that report. One
-agent per compaction, never per Stop checkpoint.
+path. It reports three lists in 40 lines or fewer, one item per line, each with one backticked
+token: MISSING (rulings, facts and work in the transcript that the handoff lacks), STALE
+(handoff lines the transcript replaced) and DONE (handoff lines whose work landed on main,
+or whose question or feedback id is answered, closed or withdrawn). After the spawn, end your turn: the
+guard holds every other call (a Read, the printed helper command, a disk cleanup and a second `Audit:` spawn still
+pass) until the agent reports or ends, and its end wakes you. Then rewrite the handoff whole (step 4) from
+that report. The rewrite owes no re-read: you wrote the text yourself (owner, 16:34 CST Dec 6, 2026). One agent
+per compaction, never per Stop checkpoint.
+
+After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
+handoff held, each token the audit lists MISSING, and each job or agent that still runs. A token may
+go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
+closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
+id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
+around it. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
+4 or more words or a pointer (a file path, `#N` or `page:N`): the guard refuses a line that holds only
+the id. Each line needs words or a pointer of its own, or a lead-in line directly above it that ends with
+a colon and says what the line lists. For a long list, put the ids on one line with one shared description.
 
 ## 4. Rewrite the whole file
 
@@ -63,10 +89,12 @@ The handoff holds these sections, in this order:
   `## Working premises`. One line each, in this form:
   `- P1 [ruling|measured|read|notes|assumed] <statement>. Source: <where>. Checked <date or never>.`
   The kinds and what each means: docs/decisions/premise-format.md. A fact with no source is
-  `assumed`.
+  `assumed`. A premise about starting a lane names the helper `bin/lane-start` and holds no recipe: no
+  field list and no tag list, which the helper prints.
 - Where things stand: the branch, the head commit, and the GitHub query for its open PRs and their CI state.
-- Work in flight: agents, workflow runs, and servers. Give each server its pid
-  and its port.
+- Work in flight: agents, workflow runs, lanes, steps and servers. Give each server its pid
+  and its port. Name each step as `step:<slug>` and each lane as `lane:<slug>`, with a description
+  of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line.
 - Next steps.
 - Files and commands: the files and commands that matter.
 
@@ -76,7 +104,28 @@ drops one, and the Stop hook names one that is missing. Each sits under its own 
 
 <!-- handoff-sections: Goal | Working premises | Where things stand | Work in flight | Next steps | Files and commands -->
 
+Size. The whole handoff holds at most 10000 estimated tokens: ceil(UTF-8 bytes / 3.5). The
+guard refuses a write over that limit, from any writer. Summarize all of the session's
+context to fit. Never cut the text at the limit, and never leave out part of the session.
+Write each item in the fewest words.
+
+Always keep: the owner's open rulings, each with its home; the goal line above; the premises
+above, each with its source; open questions; each open PR or branch, with its head and its
+next act; the pid and port of each running server; each `## ` section the marker line above
+names, and the owner section above; and each open `[standing]` item's `fb-` id, as a whole
+token.
+
+Cut in this order: the history of past review rounds; mid-run CI reads; pace numbers that
+another file already holds; anything a tracked record on main already holds. A refused
+write is fixed by summarizing more, never by dropping a ruling or an open id. A write that
+leaves the file smaller than it is now passes, even while it is still over the limit, so
+trim in steps.
+
+Summary lines: a ruling is one line with its home. A PR is `#N`, its head, and its next
+act. A server is its pid and port.
+
 For a list that has a home (a page collection, a roadmap ref, a git ref or a GitHub query), name the home and never copy the list.
+A batch runner's merge queue, folds, gos, holds and archive pass have one: `plans/runner-state.json` on the record branch. Write one line, `Runner state: origin/roadmap:plans/runner-state.json, last sent version <N>.`, and no list; the successor reads the file first.
 
 ## 5. Check premises
 

@@ -11,9 +11,6 @@
 // Shapes covered:
 //   1. number in frontmatter only
 //   2. number in frontmatter AND filename
-//   3. number in a heading, and for a split corpus in the filename too. Its own module,
-//      formats/heading.mjs, picked by `"format": "heading"` in the config. This file dispatches
-//      to it, and asks the off-branch question for it.
 //
 // Modes:
 //   --claim   number every pending record and rewrite cites, before the merge, on a branch: the next number is above every number in the
@@ -31,31 +28,40 @@
 // All take --config <path> (required) and --root <path> (default: cwd). --check also takes
 // --base <ref> (default: origin/$GITHUB_BASE_REF, else origin/<defaultBranch>).
 
-import { realpathSync, readFileSync, writeFileSync, unlinkSync, readdirSync, statSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { realpathSync, readFileSync, writeFileSync, unlinkSync, readdirSync, statSync, lstatSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join, resolve, posix, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import * as headingFormat from "./formats/heading.mjs";
 
 // ---------------------------------------------------------------- config
 
 export function loadConfig(path) {
   const config = JSON.parse(readFileSync(path, "utf8"));
+  if (config.format === "heading") {
+    throw new Error(`config.format "heading" is retired (owner, Dec 3, 2026): number each kind in frontmatter, with location "frontmatter" or "frontmatter+filename".`);
+  }
+  if (config.format !== undefined) throw new Error(`config.format "${config.format}" is not a format this tool builds`);
   if (!Array.isArray(config.kinds)) {  // [] is allowed: a repo with no records
     throw new Error("config.kinds must be an array");
   }
   if (config.regenerate !== undefined && typeof config.regenerate !== "string") {
     throw new Error("config.regenerate must be a string: a shell command");
   }
-  if (config.format === "heading") return headingFormat.normalizeConfig(config);
-  if (config.format !== undefined) throw new Error(`config.format "${config.format}" is not a format this tool builds`);
+  checkUnclaimedConfig(config);
+  checkGlossFirstUseConfig(config);
+  if (config.cite) {
+    config.cite.glossFirstUse ??= [];
+    config.cite.stemLines ??= [];
+    checkStemLinesConfig(config);
+  }
   for (const kind of config.kinds) {
     for (const field of ["id", "folder", "prefix", "pendingRegex", "idTemplate"]) {
       if (!kind[field]) throw new Error(`kind ${kind.id ?? "(unnamed)"} is missing "${field}"`);
     }
     kind.filePattern ??= "*.md";
     kind.pad ??= 0;
+    kind.filenamePad ??= kind.pad;
     kind.location ??= "frontmatter";
     kind.order ??= "date";
     kind.numbering ??= "max_plus_one";
@@ -67,8 +73,67 @@ export function loadConfig(path) {
     if (kind.location === "frontmatter+filename" && !kind.filenameTemplate) {
       throw new Error(`kind ${kind.id} has location "frontmatter+filename" but no "filenameTemplate"`);
     }
+    if (kind.pathCite !== undefined) {
+      if (!config.cite) throw new Error(`kind ${kind.id} has "pathCite" but the config has no "cite", so no file is scanned`);
+      try {
+        new RegExp(String(kind.pathCite).replace("{token}", "x"), "gu");
+      } catch (e) {
+        throw new Error(`kind ${kind.id}: "pathCite" is not a valid regex: ${e.message}`);
+      }
+    }
   }
   return config;
+}
+
+// Names captured by every `(?<name>...)` GROUP in a regex source string, never a lookbehind
+// (`(?<=` or `(?<!`): the character class right after `<` excludes both already.
+function namedGroups(source) {
+  return [...source.matchAll(/\(\?<([A-Za-z_$][\w$]*)>/g)].map((m) => m[1]);
+}
+
+// config.unclaimed. A bad entry is a config error, caught before any tree is read,
+// never a TypeError mid-walk from a pattern with no "slug" group.
+function checkUnclaimedConfig(config) {
+  for (const spec of config.unclaimed ?? []) {
+    for (const field of ["folder", "pattern", "message"]) {
+      if (!spec[field]) throw new Error(`config.unclaimed entry is missing "${field}"`);
+    }
+    try {
+      new RegExp(spec.pattern, "gmu");
+    } catch (e) {
+      throw new Error(`config.unclaimed entry's "pattern" is not a valid regex: ${e.message}`);
+    }
+    if (!namedGroups(spec.pattern).includes("slug")) {
+      throw new Error(`config.unclaimed entry's "pattern" needs a named group "(?<slug>...)"`);
+    }
+  }
+}
+
+function checkGlossFirstUseConfig(config) {
+  const globs = config.cite?.glossFirstUse;
+  // null reads as unset: both shapes default it with ??= below
+  if (globs != null && (!Array.isArray(globs) || globs.some((g) => typeof g !== "string"))) {
+    throw new Error("config.cite.glossFirstUse must be an array of glob strings");
+  }
+}
+
+function checkStemLinesConfig(config) {
+  const { stemLines } = config.cite;
+  if (!Array.isArray(stemLines)) throw new Error("config.cite.stemLines must be an array");
+  const where = "config.cite.stemLines entry";
+  for (const spec of stemLines) {
+    if (!Array.isArray(spec.files) || spec.files.some((g) => typeof g !== "string")) throw new Error(`${where} needs "files", an array of glob strings`);
+    if (!Array.isArray(spec.kinds) || !spec.kinds.length) throw new Error(`${where} needs "kinds", an array of kind ids`);
+    for (const id of spec.kinds) {
+      if (!config.kinds.some((k) => k.id === id)) throw new Error(`${where} names kind "${id}", which is not in config.kinds`);
+    }
+    if (!spec.line) throw new Error(`${where} is missing "line"`);
+    try {
+      new RegExp(spec.line);
+    } catch (e) {
+      throw new Error(`${where}'s "line" is not a valid regex: ${e.message}`);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- small utilities
@@ -93,7 +158,9 @@ function renderId(kind, n) {
     .replace(/\{n\}/g, pad(n, kind.pad));
 }
 
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+// `-` stays bare: outside a class it is a literal, and an escaped `-` outside a class is a SyntaxError
+// under the `u` flag, which the cite, gloss and path-cite regexes carry.
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Read the number back out of an already-rendered id, or an already-renamed filename, by
 // turning the template itself into a pattern — never a second, hand-written guess at the
@@ -342,7 +409,7 @@ function finishStamp(root, kind, rec, n) {
     const base = rec.rel.split("/").pop().replace(/^_+/, "").replace(/\.md$/, "");
     const name = kind.filenameTemplate
       .replace(/\{prefix\}/g, kind.prefix)
-      .replace(/\{n\}/g, pad(n, kind.pad))
+      .replace(/\{n\}/g, pad(n, kind.filenamePad))
       .replace(/\{rest\}/g, base);
     newRel = `${kind.folder}/${name}`;
   }
@@ -425,7 +492,87 @@ function protectedRanges(text) {
 }
 const inSpans = (spans, i) => spans.some(([a, b]) => i >= a && i < b);
 
+// ---------------------------------------------------------------- unclaimed markers
+// A marker this engine does not number at all, because the repo has no rule for it yet.
+// config.unclaimed: [{ folder, pattern, message, label }]. `pattern` runs with the "gmu" flags over
+// each ".md" file directly in `folder`, and carries a named group `slug` (checkUnclaimedConfig
+// refuses one without). The problem names the matched line, trimmed, unless `label` is set: then it
+// names `<label> <slug>`. Nothing is numbered, renamed or rewritten, only refused, in `--check` and
+// `stamp()`, before either writes. Both shapes share this one reader.
+function unclaimedProblems(root, config) {
+  const problems = [];
+  for (const spec of config.unclaimed ?? []) {
+    const dir = join(root, spec.folder);
+    if (!existsSync(dir)) continue;
+    const re = new RegExp(spec.pattern, "gmu");
+    for (const name of readdirSync(dir).sort()) {
+      if (!name.endsWith(".md") || !lstatSync(join(dir, name)).isFile()) continue;
+      const text = readFileSync(join(dir, name), "utf8");
+      for (const m of text.matchAll(re)) {
+        const detail = spec.label ? `${spec.label} ${m.groups.slug}` : m[0].trim();
+        problems.push(`${spec.folder}/${name}: ${detail}. ${spec.message}`);
+      }
+    }
+  }
+  return problems;
+}
+
 // ---------------------------------------------------------------- cite rewrite
+// At a claimed cite's first use in a paragraph, add ` (gloss)`. A paragraph ends at a blank line and
+// starts at a bullet. A cite already followed by ` (` is left alone, so a gloss is never doubled. So is a
+// cite followed by `, title words`, where the author wrote the title. A comma then another claimed cite,
+// or then `and` or `or`, is a list, so the cite still gains its gloss. Only the first match of a cite on
+// a line is looked at. Heading lines are skipped. `claims`
+// is [{ id, gloss }]. The gloss is cut to its first six words, with ( ) and backticks dropped; a gloss
+// already cut that way comes out the same. Both shapes share this one.
+export function glossFirstUses(text, claims) {
+  let seen = new Set();
+  const ids = claims.map((c) => escapeRe(c.id)).join("|");
+  const end = "(?![-\\p{L}\\p{N}_])";
+  // What a list continues with after the comma: `and`, `or`, or another claimed cite. A backticked cite
+  // after the comma never reaches this test, since a backtick is not a word start and is never skipped.
+  const listNext = new RegExp(`^(?:and${end}|or${end}${ids ? `|(?:${ids})${end}` : ""})`, "u");
+  const lines = text.split("\n").map((line) => {
+    if (!line.trim() || /^\s*[-*] /.test(line)) seen = new Set();
+    if (line.startsWith("#")) return line;
+    for (const c of claims) {
+      const gloss = (c.gloss ?? "").replace(/[()`]/g, "").split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
+      if (!gloss) continue;
+      const re = new RegExp(`(?<![-\\p{L}\\p{N}_])${escapeRe(c.id)}(\`?)(?![-\\p{L}\\p{N}_])`, "u");
+      line = line.replace(re, (all, tick, offset, whole) => {
+        if (seen.has(c.id)) return all;
+        seen.add(c.id);
+        const after = whole.slice(offset + all.length);
+        if (after.startsWith(" (")) return all;
+        const comma = /^,\s+(?=[\p{L}\p{N}_])(.*)$/su.exec(after);
+        if (comma && !listNext.test(comma[1])) return all;
+        return `${c.id}${tick} (${gloss})`;
+      });
+    }
+    return line;
+  });
+  return lines.join("\n");
+}
+
+// A cite on a `cite.stemLines` line, of a kind the entry lists, becomes the stem of the record's new
+// file name, not the template. A repo's own checker may read that line by file name. This walker is
+// the frontmatter path's own.
+function stemLineRewrite(text, rel, config, byId, kindOf, pattern) {
+  const specs = (config.cite.stemLines ?? []).filter((s) => makeMatcher(s.files)(rel));
+  if (!specs.length) return text;
+  return text.split("\n").map((line) => {
+    for (const spec of specs) {
+      if (!new RegExp(spec.line).test(line)) continue;
+      line = line.replace(pattern, (whole, ...args) => {
+        const a = resolveCite(config, byId, args);
+        if (!a || !spec.kinds.includes(kindOf.get(a.slug).id)) return whole;
+        return a.rel.slice(a.rel.lastIndexOf("/") + 1).replace(/\.md$/, "");
+      });
+    }
+    return line;
+  }).join("\n");
+}
+
 function renderCite(template, a) {
   return template
     .replace(/\{id\}/g, a.id)
@@ -444,11 +591,16 @@ function resolveCite(config, byId, groups) {
   return a;
 }
 
-function rewriteCites(root, config, byId, files) {
+function rewriteCites(root, config, byId, files, kindOf) {
   if (!config.cite) return 0;
   const pattern = new RegExp(config.cite.pattern, "g");
   const scan = makeMatcher(config.cite.scanGlobs ?? ["**/*.md"]);
   const exclude = makeMatcher(config.cite.excludeGlobs ?? []);
+  const glossMatch = makeMatcher(config.cite.glossFirstUse);
+  // A path cite of a pending record becomes the bare id: the kind's own pattern, `{token}` the slug.
+  // LONGEST SLUG FIRST: when one slug is a prefix of another, a shorter slug's tail would swallow the
+  // longer one's path and write the wrong id.
+  const pathCites = [...byId.values()].filter((a) => kindOf.get(a.slug).pathCite).sort((a, b) => b.slug.length - a.slug.length);
   let touched = 0;
   for (const rel of files.filter((f) => scan(f) && !exclude(f))) {
     const abs = join(root, rel);
@@ -458,10 +610,16 @@ function rewriteCites(root, config, byId, files) {
     // example apart from a citation, because only it can otherwise refuse to write over nothing
     // wrong. The rewrite itself never invents a match: `resolveCite` already requires the slug
     // to be one this run actually assigned.
-    const next = text.replace(pattern, (whole, ...args) => {
+    let next = stemLineRewrite(text, rel, config, byId, kindOf, pattern);
+    for (const a of pathCites) {
+      const re = new RegExp(kindOf.get(a.slug).pathCite.replace("{token}", escapeRe(a.slug)), "gu");
+      next = next.replace(re, () => a.id);
+    }
+    next = next.replace(pattern, (whole, ...args) => {
       const a = resolveCite(config, byId, args);
       return a ? renderCite(config.cite.template, a) : whole;
     });
+    if (glossMatch(rel)) next = glossFirstUses(next, [...byId.values()]);
     if (next !== text) { writeFileSync(abs, withEol(next, eol)); touched += 1; }
   }
   return touched;
@@ -502,7 +660,7 @@ function nearMissCites(rel, text, config, pattern, prefixBySlug) {
 // below, to it). One implementation of "is this record file sound" for both, so they cannot
 // silently disagree about what counts as malformed.
 function validate(root, config) {
-  const problems = [];
+  const problems = unclaimedProblems(root, config);
   const bySlug = new Map();
   const prefixBySlug = new Map();
   const byKind = new Map();
@@ -565,22 +723,22 @@ function validate(root, config) {
 }
 
 // ---------------------------------------------------------------- stamp()
-// The helpers format 3 shares with the other two, so all three read EOL and git the same way.
-const HELPERS = { readFileEol, withEol, currentBranch, makeMatcher };
-
 // `extra`: Map kind.id -> numbers to treat as taken, besides the tree's own. --claim passes the
 // base tip's. Without it, the tree alone decides.
 export function stamp(root, config, extra) {
-  if (config.format === "heading") return headingFormat.stamp(root, config, HELPERS, extra);
   const { problems, byKind } = validate(root, config);
   if (problems.length) {
     return { problems, assigned: [], glossed: 0 };
   }
 
   const allAssigned = [];
+  const kindOf = new Map(); // slug -> its kind
   for (const kind of config.kinds) {
     const assigned = stampKind(root, kind, byKind.get(kind), extra);
-    for (const a of assigned) console.log(`stamped ${a.id}  ${a.slug}  ${a.title ?? ""}`.trimEnd());
+    for (const a of assigned) {
+      console.log(`stamped ${a.id}  ${a.slug}  ${a.title ?? ""}`.trimEnd());
+      kindOf.set(a.slug, kind);
+    }
     allAssigned.push(...assigned);
   }
   if (!allAssigned.length) {
@@ -589,7 +747,7 @@ export function stamp(root, config, extra) {
   }
   const byId = new Map(allAssigned.map((a) => [a.slug, a]));
   const files = walk(root);
-  const glossed = rewriteCites(root, config, byId, files);
+  const glossed = rewriteCites(root, config, byId, files, kindOf);
   console.log(`${allAssigned.length} entry(ies) stamped; ${glossed} document(s) had a cite rewritten.`);
   return { problems: [], assigned: allAssigned, glossed };
 }
@@ -645,9 +803,8 @@ function materializeTree(root, commit, paths) {
 
 // Every numbered record in one tree, keyed so the same record in two trees has the same key. A
 // frontmatter kind keys a record by its slug, since the slug is the record's own name before and
-// after its number. heading.mjs keys its own.
+// after its number.
 function numberedRecords(root, config) {
-  if (config.format === "heading") return headingFormat.numberedRecords(root, config, HELPERS);
   const out = [];
   for (const kind of config.kinds) {
     for (const rel of listRecordFiles(root, kind)) {
@@ -660,17 +817,13 @@ function numberedRecords(root, config) {
   return out;
 }
 
-const recordPaths = (config) =>
-  config.format === "heading" ? headingFormat.recordPaths(config) : config.kinds.map((k) => k.folder);
+const recordPaths = (config) => config.kinds.map((k) => k.folder);
 
-// Every number one tree holds, per kind id: its numbered records and each RETIRED list. The
-// heading shape reads no retired list.
+// Every number one tree holds, per kind id: its numbered records and each RETIRED list.
 function takenNumbers(root, config) {
   const out = new Map(config.kinds.map((k) => [k.id, new Set()]));
   for (const r of numberedRecords(root, config)) out.get(r.kind).add(r.n);
-  if (config.format !== "heading") {
-    for (const k of config.kinds) for (const n of retiredNumbers(root, k).nums) out.get(k.id).add(n);
-  }
+  for (const k of config.kinds) for (const n of retiredNumbers(root, k).nums) out.get(k.id).add(n);
   return out;
 }
 
@@ -686,7 +839,6 @@ function tipTaken(root, config, ref) {
 
 // The numbers one historical file holds, for kind `kind`: [] when it is not that kind's record file.
 function numbersOfFile(config, kind, rel, text) {
-  if (config.format === "heading") return headingFormat.numbersOfFile(kind, rel, text);
   if (!rel.startsWith(kind.folder + "/") || rel.slice(kind.folder.length + 1).includes("/")) return [];
   const name = rel.split("/").pop();
   if (!globToRegExp(kind.filePattern).test(name) || makeMatcher(kind.excludeFiles)(name)) return [];
@@ -787,7 +939,7 @@ function claimedByTrailer(root, config, base) {
 //     pending on the base and has a number now. A record whose number the base holds under
 //     another key was renamed, and gets its own message.
 //   - a record may be deleted. Its number stays taken: the claim reads the history of the base ref
-//     (everTaken) and never hands the number out again. A RETIRED list, where a format has one,
+//     (everTaken) and never hands the number out again. A RETIRED list, where a kind has one,
 //     is append-only: a number the base list names stays named.
 // The base tree is the merge base of HEAD and the base ref, never the ref's tip: the tip may have
 // taken the same number since, for another record, and that reads as "already there" and hides
@@ -862,8 +1014,7 @@ function branchNumbered(root, config, opts) {
             : ""));
       }
     }
-    // A retired-numbers list exists for the frontmatter shapes only. The heading shape reads none.
-    const listed = (dir_, kind) => (config.format === "heading" ? new Set() : retiredNumbers(dir_, kind).nums);
+    const listed = (dir_, kind) => retiredNumbers(dir_, kind).nums;
     const retiredNow = new Set();
     for (const kind of config.kinds) for (const n of listed(root, kind)) retiredNow.add(`${kind.id}\0${n}`);
     for (const kind of config.kinds) {
@@ -900,14 +1051,9 @@ function defaultPending(config, byKind, branch) {
 // and it is not a problem: a local run warns and exits 0, and never claims the tree is in order.
 export function check(root, config, opts = {}) {
   const onDefault = onDefaultBranch(root, config);
-  let problems;
-  if (config.format === "heading") {
-    problems = headingFormat.check(root, config, HELPERS, onDefault);
-  } else {
-    const v = validate(root, config);
-    problems = v.problems;
-    if (onDefault) problems.push(...defaultPending(config, v.byKind, config.defaultBranch));
-  }
+  const v = validate(root, config);
+  const problems = v.problems;
+  if (onDefault) problems.push(...defaultPending(config, v.byKind, config.defaultBranch));
   if (!onDefault) {
     const branch = branchNumbered(root, config, opts);
     problems.push(...branch.problems);
@@ -993,8 +1139,6 @@ if (isMain) {
       process.exit(1);
     }
     if (problems.unknown) process.exit(0);
-    console.log(config.format === "heading"
-      ? "every pending heading is well formed, every id is unique, nothing is numbered out of turn."
-      : "every pending record is in order, every id is unique, every cite resolves.");
+    console.log("every pending record is in order, every id is unique, every cite resolves.");
   }
 }

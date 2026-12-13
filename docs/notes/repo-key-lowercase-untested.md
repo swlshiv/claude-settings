@@ -1,0 +1,1 @@
+- repo-key-lowercase-untested: PR 4067 (CI wait part 2), finding F6 (nit): no case covers `repo_key` lower-casing. Seen: 2026-11-29 x1

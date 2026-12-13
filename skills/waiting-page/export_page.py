@@ -6,31 +6,58 @@ Four modes: export (--fetched, --out), rebuild (--rebuild, --batches), merge (--
 Export, the writer's step at each wake and before each republish:
 
     python3 ~/.claude/skills/waiting-page/export_page.py --fetched DIR --out WAITING_DIR [--page FETCHED.html]
-        [--allow-empty COLLECTION]
+        [--allow-empty COLLECTION] [--no-commit]
 
-DIR holds `<collection>/<doc_id>.json` for each of the five collections, as `ArtifactData list ... out_dir=DIR`
+DIR holds `<collection>/<doc_id>.json` for each of the six collections, as `ArtifactData list ... out_dir=DIR`
 saves them; an empty collection is an empty folder. A script cannot call that tool, so the session fetches first.
 The session touches `.complete` in each collection folder after the last list page, so a fetch that stopped early
 shows: a collection with no marker is unknown. A collection that is empty now while the copy holds docs of it is
 unknown too, unless the session names it with --allow-empty.
+Every account's page shares one copy. With --account LABEL, the export records in `sightings/<item id>.json` whether
+this account's page holds each item open; a fetch that lacks the item leaves the record as it was. Without --account the
+export runs none of the closed rules below. A closed item leaves the copy with its answer (keyed by its id, or naming it
+in `item`), that answer's receipt and its sightings file only when an export with --account fetches it closed, the copy
+item is already marked closed by an earlier export, and no account's latest export holds it open. An item waits while
+the page holds an answer tied to it. An arbiter ruling is never deleted, and a new one is copied; a fetched row with
+`arbiter: false` is no ruling. An export with no --account deletes nothing. The match is the doc key, never `n`.
+Another closed item the copy does not hold is copied only while the page holds its answer. A doc the fetch no longer lists stays (decision waiting-data-in-repo). Each delete prints
+`deleted <path>` before the verdict, the path relative to WAITING_DIR. A sightings file that cannot be read prints
+`sightings unknown: <path> ...`; its item is not deleted and the file is left as it was. These rules are the waiting
+page's: another role's `items` collection, and --rebuild or --merge with --collections, keep a closed doc.
 WAITING_DIR is the `waiting-data` folder of the record branch (`layout.py path <root> waiting-data`). With --page,
 the page's bytes land in `page/page.html`, and its designData block in `page/designData.json`. A file is written
-only when its bytes differ. The script never runs git: the session commits.
+only when its bytes differ.
+
+An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
+`unknown` and nothing is written or committed. One difference: a copy folder with no commit yet, a repo's first export,
+passes when HEAD holds the record branch tip. A run that exports then commits what is uncommitted in the copy folder, and
+no other path, so what else is staged stays staged. A clean copy folder gets no commit. A run that writes nothing but
+finds the copy uncommitted, as an earlier run left it, says `changed` and not `same`. It never pushes: the session
+pushes, under the roadmap-one-writer guard. A commit that deletes starts `DELETE:` and lists each deleted
+path of the checkout. --all makes at most one commit. --no-commit writes the copy and makes none. A folder in no checkout
+is written and not committed.
+It commits only on the record branch or on a detached HEAD that holds its tip, never on a lane branch, and never when
+a copy folder is the checkout root. It prints `committed <hash>`, or `not committed: <why>` and exits 3 with the copy
+written: before the verdict in a single export, after the last artifact line under --all. A run whose picture check did
+not run because node is missing commits nothing, under --all for no artifact, and exits 2.
 
 Verdict, one line, then exit:
-  changed N  N files written or deleted in WAITING_DIR; exit 0
+  changed N  N files written or deleted in WAITING_DIR, or left uncommitted there by an earlier run; exit 0. `changed N
+             deleted K` when K of them were deletes
   same       nothing differs; exit 0
   refused    a value or key has the shape of a secret or of personal data; one line per find (file, JSON path,
              kind, never the value); nothing is written; exit 1
-  unknown    a collection folder or its marker is missing, a file is not one JSON doc, a collection emptied, or the
-             page has no or two designData blocks; nothing is written; exit 2
+  unknown    a collection folder or its marker is missing, a file is not one JSON doc, a collection emptied, the
+             page has no or two designData blocks, or the checkout fails the record branch check; nothing is written; exit 2
   unknown    the run crashed (one line, nothing written); exit 3
+  not committed: <why>   with a `changed` verdict: the copy is written and not committed; exit 3, or 2 with node missing
 Picture check, with --page: after the copy is written, each fetched item that carries a picture and that the page draws as an
 open decision (not closed, not a ruling, not answered) is run through check_designs.mjs, the page's own `pictureProblem` in
 Chromium (page_check.py is the one home). A miss prints `held item <n>: <the page's sentence>` after the verdict line, one
 per item, and the run exits 4: fix the item, export again, and do not republish while one is held. A check that cannot run
 (no node, no Playwright or Chromium), or an open pictured item with no page file, prints one `checks unknown: <why>` line
-before the verdict; the copy is written and the exit code is as without checks. The checker gets the fetched answers
+before the verdict; the copy is written. With node missing the run exits 2 and makes no commit. For each other cause the
+exit code and the commit are as without checks. The checker gets the fetched answers
 (`--answers`) and skips an item the page's own `isAnswered` draws as answered. One time budget (page_check.CHECK_BUDGET)
 spans the items of a run: items left unchecked when it runs out print `checks unknown: time budget spent, <k> item(s) not
 checked`, with the exit code as without checks. Under --all, a waiting-page entry whose own `collections` lacks `items` or
@@ -47,7 +74,7 @@ not count),
 `PWD=<path>`, a no-reply address and an ssh remote of a public git host.
 A personal fact in plain words passes too. A postal address (street, PO box, "City, ST ZIP") is a shape.
 A doc is written with sorted keys, two-space indent and a final newline, so an unchanged doc is byte-identical. A doc no
-longer fetched is deleted from its collection folder; a truncated fetch deletes docs, and git history keeps them.
+longer fetched stays in a waiting collection folder, and a fetch cut short is unknown by its marker. A collection outside the six, from another role's registry entry, still mirror-deletes.
 
 Check, before a republish, writes nothing:
 
@@ -62,30 +89,33 @@ Rebuild, the recovery path. It reads only the repo copy, never the live page:
     python3 ~/.claude/skills/waiting-page/export_page.py --rebuild WAITING_DIR --batches OUT_DIR [--collections NAME ...]
 
 Writes OUT_DIR/batch-NNN.json, each a JSON list of at most 50 `{op: "set", collection, doc_id, data}` entries and
-under 900,000 bytes, one entry per doc in WAITING_DIR except `page/`, and prints `batches K docs N`. The session
+under 900,000 bytes, one entry per doc in WAITING_DIR except `page/` and `sightings/`, and prints `batches K docs N`.
+A closed item that is no arbiter ruling, its answer and its receipt get no entry, in --merge too: no session restores a
+deleted item to a page. With --collections, `sightings/` is a folder like any other and no closed item is special. The session
 sends each list as an `ArtifactData batch`. Unknown, exit 2: a missing or empty WAITING_DIR, a folder in it that is
-neither one of the five collections (or the `--collections` names) nor `page/`, or one doc over the byte cap.
+neither one of the six collections (or the `--collections` names) nor `page/`, or one doc over the byte cap.
 For an artifact other than the waiting page, `--collections NAME [NAME ...]` names its collections (the registry
-entry's `collections`). They replace the five as the allowed folders, and a batch entry's `collection` is the folder
-name. A named collection with no folder is empty and fine; a folder not named is unknown, even one of the five.
+entry's `collections`). They replace the six as the allowed folders, and a batch entry's `collection` is the folder
+name. A named collection with no folder is empty and fine; a folder not named is unknown, even one of the six.
 `--collections` without `--rebuild`, a name that is not a collection slug, or the name `page` is a usage error, exit 2.
 
 Every artifact, the step "Before you switch Claude accounts":
 
     python3 ~/.claude/skills/waiting-page/export_page.py --all REPO_ROOT --fetched DIR --worktree RECORD_WORKTREE
-        [--allow-empty COLLECTION] [--account LABEL]
+        [--allow-empty COLLECTION] [--account LABEL] [--no-commit]
 
 REPO_ROOT holds the extras file with the artifacts registry (lint/layout.py `artifacts()`). DIR holds one folder per
 artifact id, each laid out as in a single export, plus `page.html` and `files/<path>` (the page's supporting files).
 Each entry exports the collections it lists to its export path under RECORD_WORKTREE (the waiting page: the
-waiting-data folder; any other artifact: `artifacts/<id>/`), with the same scan and mirror as one export. Any role's
+waiting-data folder; any other artifact: `artifacts/<id>/`), with the same scan and copy as one export. Any role's
 `<id>/page.html` lands at `page/page.html` there, and `<id>/files/<path>` at `page/files/<path>`; a waiting-page entry
 also exports its designData block. A supporting file no longer fetched stays in the copy; history is the delete.
 An entry with `"export": false` prints `<id>: skipped - no export`, needs no folder in DIR, writes nothing and
 counts as exit 0. An entry with `"collections": []` is page-only: its page and files export, and no database does.
-With --account LABEL, an entry whose account differs prints `<id>: skipped - account <its account>` and is treated the
-same way, so a session that can read only one account's pages exports those and holds the rest. A LABEL that is empty or
-that no entry's account holds prints one line, `unknown - --account ... matches no registry entry's account ...`, writes
+With --account LABEL, an entry with no link for LABEL prints `<id>: skipped - no link for account LABEL; rebuild it from
+git and add the link` and is treated the same way, so a session that can read only one account's pages exports those and
+holds the rest. An entry with a link for LABEL exports, whatever its other links. A LABEL that is empty or that no link of
+any entry holds prints one line, `unknown - --account ... matches no link of any registry entry ...`, writes
 nothing and exits 2. Without the flag every entry exports. A page-only entry whose fetched folder has no `page.html`
 prints `<id>: unknown - ...` that names `page.html`, writes nothing and counts as exit 2. Each other artifact prints one line `<id>: <verdict>`, and a find's lines start with `<id>:` too. One artifact's refusal or
 unknown leaves its own folder as it was and holds back no other. Exit: 0 when every artifact is changed or same; else
@@ -109,7 +139,19 @@ a live collection with no marker, a folder that is no collection in either, a do
 --live-page or a live page with no designData block, or nothing left to write.
 `--merge` without `--live` or `--batches` is a usage error, exit 2. `--collections` works as with --rebuild.
 
-Cost: one python process, one read of each file, writes only for a changed doc. No git, no network, no timer.
+Record branch check, --rebuild, --merge and an export into a checkout. A copy folder in a git checkout: each run fetches the record branch
+from `origin` first, and prints `unknown` (exit 2, no batch file) when the fetch fails, when the copy's commit (the last
+commit that changed the copy folder) is not the branch tip or an ancestor of it, or when the tip changed the copy folder
+after that commit, or when git cannot read it. A copy is in a checkout when its folder or a parent holds a `.git` entry.
+A copy with none prints `unknown` the same way (decision waiting-data-in-repo): it names the fix, to check out the record
+branch in its own worktree, and needs no git. It also prints `unknown` when lint/layout.py cannot be found to name the
+record branch.
+
+Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
+calls, one of them a fetch from origin. An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
+find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
+verdict. --all runs the check and that find per artifact,
+with one fetch for the run, and commits once. No timer.
 """
 import argparse
 import json
@@ -122,9 +164,15 @@ sys.path.insert(0, HERE)
 import splice  # noqa: E402  the one home of the designData block's span
 import page_check  # noqa: E402  the one home that runs the page's picture check
 
-# The same five as lint/layout.py WAITING_COLLECTIONS. A copy, because a single export and the rebuild must run with no
+# The same six as lint/layout.py WAITING_COLLECTIONS. A copy, because a single export and the rebuild must run with no
 # lint/ beside them: the recovery path may not depend on the repo it recovers (verification-recovery-independent-of-state).
-COLLECTIONS = ("items", "answers", "groups", "asks", "meta")
+COLLECTIONS = ("items", "answers", "groups", "asks", "meta", "receipts")
+ITEMS, ANSWERS, RECEIPTS = "items", "answers", "receipts"
+SIGHTINGS = "sightings"  # sightings/<item id>.json: {"open": [account labels whose latest export held the item open]}
+# A doc the fetch no longer lists stays: another account's page may still hold it open. Only an item whose own data says
+# closed leaves the copy, matched by its key, never its `n`, with its answer and receipt (decision
+# waiting-data-in-repo).
+KEEP_UNFETCHED = COLLECTIONS
 COLLECTION_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # copy of lint/layout.py COLLECTION, for the same reason
 PAGE_FOLDER, DESIGN_FILE, PAGE_FILE, FILES_FOLDER = "page", "designData.json", "page.html", "files"
 MARKER = ".complete"  # the session touches it in a collection folder after the last list page
@@ -509,7 +557,7 @@ def load_json(path, label):
 
 def docs_in(folder, label):
     """{doc_id: parsed JSON} of the `<doc_id>.json` files in `folder`. Anything but the marker is unknown: a doc that
-    is skipped would be deleted from the copy as if it were gone."""
+    is skipped would go missing from the copy's update, and in a non-waiting collection it would be deleted."""
     found = {}
     for name in sorted(os.listdir(folder)):
         path = os.path.join(folder, name)
@@ -615,12 +663,122 @@ def picture_checks(page, docs):
     return ["held item %s: %s" % (n, sentence) for n, sentence in held], ("checks unknown: " + why) if why else None
 
 
+def is_closed(data):
+    return isinstance(data, dict) and data.get("status") == "closed"
+
+
+def tied_to(gone, answers):
+    """(answer ids, receipt ids) that go with the item ids in `gone`. An answer goes when its doc id or its `item` field
+    is a gone item; a receipt goes when its doc id is a gone item or a gone answer. A park doc names no item and stays."""
+    answer_ids = {doc_id for doc_id, data in answers.items()
+                  if doc_id in gone or (isinstance(data, dict) and isinstance(data.get("item"), str) and data["item"] in gone)}
+    return answer_ids, set(gone) | answer_ids
+
+
+def gone_labels(collections, gone, answers):
+    """The `<collection>/<id>.json` labels of the items in `gone` and of their answers and receipts."""
+    if ITEMS not in collections:
+        return set()
+    answer_ids, receipt_ids = tied_to(gone, answers)
+    labels = {"%s/%s.json" % (ITEMS, doc_id) for doc_id in gone}
+    labels |= {"%s/%s.json" % (ANSWERS, doc_id) for doc_id in answer_ids if ANSWERS in collections}
+    labels |= {"%s/%s.json" % (RECEIPTS, doc_id) for doc_id in receipt_ids if RECEIPTS in collections}
+    return labels
+
+
+def parsed(raw):
+    """The JSON of a copy file's bytes, or {} when it is not JSON: a doc that cannot be read is never read as closed."""
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return {}
+
+
+def read_sightings(out, doc_id):
+    """The account labels whose latest export held item `doc_id` open, from `sightings/<doc_id>.json`; [] when there is
+    no file. None when the file is not `{"open": [label, ...]}`: unknown, never "no account holds it open"."""
+    path = os.path.join(out, SIGHTINGS, doc_id + ".json")
+    if not os.path.isfile(path):
+        return []
+    with open(path, "rb") as handle:
+        found = parsed(handle.read())
+    labels = found.get("open") if isinstance(found, dict) else None
+    if not (isinstance(labels, list) and all(isinstance(label, str) for label in labels)):
+        return None
+    return labels
+
+
+def open_sightings(collections, docs, have, out, account):
+    """{item id: sorted labels whose latest export holds it open}, after this export, for each item of the copy or the
+    fetch, or None for an item whose sightings file is unreadable. None without --account, when no sighting is recorded.
+    A fetch that holds the item open adds this account's label, and one that holds it closed drops it. A fetch that lacks
+    the item keeps the label: absence is no closed sighting."""
+    if ITEMS not in collections or not account:
+        return None
+    held = {label[len(ITEMS) + 1:-len(".json")] for label in have if label.startswith(ITEMS + "/")}
+    found = {}
+    for doc_id in held | set(docs[ITEMS]):
+        data = docs[ITEMS].get(doc_id)
+        recorded = read_sightings(out, doc_id)
+        if recorded is None:
+            found[doc_id] = None
+            continue
+        labels = set(recorded)
+        if data is not None:
+            (labels.discard if is_closed(data) else labels.add)(account)
+        found[doc_id] = sorted(labels)
+    return found
+
+
+def closed_sightings(collections, docs, have, sightings):
+    """(item ids to delete, closed item ids the copy does not hold and will not copy, ruling ids whose copy row is kept
+    as it is because the fetched closed row lacks the copy's `arbiter: true`). Every account's page shares one
+    copy. An item is deleted only by an export with --account (`sightings` not None) that fetches it closed, when the
+    copy item is already marked closed by an earlier export and no account's latest export holds it open. An item waits
+    while the page holds an answer tied to it. An arbiter ruling is never deleted, and a new one is copied. Another
+    closed item the copy does not hold is copied only while the page holds its answer. An item the fetch does not hold is never deleted."""
+    if ITEMS not in collections:
+        return set(), set(), set()
+    gone, unseen, rulings = set(), set(), set()
+    page_answers = docs.get(ANSWERS, {})
+    for doc_id, data in docs[ITEMS].items():
+        label = "%s/%s.json" % (ITEMS, doc_id)
+        if not is_closed(data):
+            continue
+        answered = bool(tied_to({doc_id}, page_answers)[0])
+        if label not in have:
+            if not answered and data.get("arbiter") is not True:  # a new ruling is copied: rebuild restores it
+                unseen.add(doc_id)
+        else:
+            kept = parsed(have[label])
+            # An explicit `arbiter: false` (an overturn) ends the ruling; a row with no flag keeps the copy's ruling.
+            kept_ruling = "arbiter" not in data and isinstance(kept, dict) and kept.get("arbiter") is True
+            ruling = data.get("arbiter") is True or kept_ruling
+            if kept_ruling:
+                rulings.add(doc_id)  # a closed row with no flag never overwrites the copy's ruling
+            was_ruling = isinstance(kept, dict) and kept.get("arbiter") is True  # an overturn marks it plain closed first
+            if (sightings is not None and sightings.get(doc_id) == [] and not answered and not ruling and not was_ruling
+                    and is_closed(kept)):
+                gone.add(doc_id)
+    return gone, unseen, rulings
+
+
+def copy_answers(have):
+    """{doc id: data} of the answers the copy holds, read from `existing`'s bytes."""
+    return {label[len(ANSWERS) + 1:-len(".json")]: parsed(raw) for label, raw in have.items() if label.startswith(ANSWERS + "/")}
+
+
 def check_lacks(collections):
     """The collections of `collections` that the picture check needs and that are missing (items, answers), in that order."""
     return [name for name in CHECK_COLLECTIONS if name not in collections]
 
 
-def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", design=True, files=None):
+def node_missing(unknown):
+    """True when `export`'s `checks unknown` line says node is missing, so no picture was checked."""
+    return bool(unknown) and unknown.startswith("checks unknown: " + page_check.NODE_MISSING)
+
+
+def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", design=True, files=None, account=None):
     """(verdict, `checks unknown` line or None, held item lines). The picture check runs after the copy is written, on the
     waiting page's own export only (`design`), and never on a refused or unknown run."""
     docs = fetched_docs(fetched, collections)
@@ -632,15 +790,32 @@ def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", 
             raise Stop("unknown - %s is empty but the copy holds %d doc(s) of it; pass --allow-empty %s if it emptied"
                        % (name, len(kept), name), UNKNOWN)
 
+    # The closed rules are the waiting page's, never another role's `items`, and need --account: the writer passes it
+    # only for the waiting page's export. Without it the export copies a closed item as it always did.
+    rules = collections if design and account else ()
+    sightings = open_sightings(rules, docs, have, out, account)
+    gone, unseen, rulings = closed_sightings(rules, docs, have, sightings)
+    for doc_id, labels in sorted((sightings or {}).items()):
+        if labels is None:
+            print("%ssightings unknown: %s/%s.json is not readable; its item is not deleted" % (prefix, SIGHTINGS, doc_id))
+    drop = gone_labels(collections, gone, dict(copy_answers(have), **docs.get(ANSWERS, {})))
+    skip = gone_labels(collections, unseen, docs.get(ANSWERS, {}))  # closed and never copied: write none of it
+
     want = {}
     finds = []
     for name in collections:
         for doc_id, data in docs[name].items():
+            if "%s/%s.json" % (name, doc_id) in drop or "%s/%s.json" % (name, doc_id) in skip \
+                    or (name == ITEMS and doc_id in rulings):
+                continue
             hits = [("$id", kind) for kind in kinds_in(doc_id)]
             label = "%s/%s.json" % (name, "<redacted>" if hits else doc_id)
             scan(data, "$", hits)
             finds.extend((label, path, kind) for path, kind in hits)
             want["%s/%s.json" % (name, doc_id)] = canonical(data).encode("utf-8")
+    for doc_id, labels in sorted((sightings or {}).items()):
+        if labels is not None and doc_id not in gone and doc_id not in unseen:
+            want["%s/%s.json" % (SIGHTINGS, doc_id)] = canonical({"open": labels}).encode("utf-8")
     if page:
         raw, text = read_page(page)
         label = "%s/%s" % (PAGE_FOLDER, PAGE_FILE)
@@ -678,10 +853,15 @@ def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", 
             with open(target, "wb") as handle:
                 handle.write(raw)
             changed += 1
-    for label in have:
-        if label not in want:
-            os.remove(os.path.join(out, *label.split("/")))
-            changed += 1
+    deleted = 0
+    doomed = {label for label in have if label not in want and (label in drop or label.split("/")[0] not in KEEP_UNFETCHED)}
+    doomed |= {"%s/%s.json" % (SIGHTINGS, doc_id) for doc_id in gone
+               if os.path.isfile(os.path.join(out, SIGHTINGS, doc_id + ".json"))}
+    for label in sorted(doomed):
+        os.remove(os.path.join(out, *label.split("/")))
+        print("%sdeleted %s" % (prefix, label))  # the session lists each deleted key in its DELETE commit
+        deleted += 1
+    changed += deleted
     unknown, held = None, []
     lacking = check_lacks(collections) if design else []
     if lacking:  # the check needs both: with no answers it would hold an item the page draws as answered
@@ -691,10 +871,11 @@ def export(fetched, out, page, allow_empty, collections=COLLECTIONS, prefix="", 
             held, unknown = picture_checks(page, docs)
         elif page_check.pictured_items(docs["items"])[0]:  # a pictured item and no page: the check cannot run
             unknown = "checks unknown: no page file"
-    return ("changed %d" % changed if changed else "same"), unknown, held
+    verdict = changed_verdict(changed, deleted) if changed else "same"
+    return verdict, unknown, held
 
 
-def export_all(root, fetched, worktree, allow_empty, account=None):
+def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
     """Export each registry artifact of the repo at `root`; print one line per artifact; the exit code."""
     sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
     sys.path.insert(1, os.path.join(os.path.expanduser("~"), ".claude", "lint"))
@@ -705,17 +886,19 @@ def export_all(root, fetched, worktree, allow_empty, account=None):
         raise Stop("unknown - the artifacts registry cannot be read: %s" % err, UNKNOWN)
     if not entries:
         raise Stop("unknown - %s has no artifacts registry entry to export" % root, UNKNOWN)
-    if account is not None and account not in {entry["account"] for entry in entries}:
+    if account is not None and not any(link["account"] == account for entry in entries for link in entry["links"]):
         # a mistyped or empty label would otherwise skip every entry and still exit 0, which reads as a clean copy
-        raise Stop("unknown - --account %r matches no registry entry's account, so nothing was exported" % account, UNKNOWN)
-    worst, held_any = 0, False
+        raise Stop("unknown - --account %r matches no link of any registry entry, so nothing was exported" % account, UNKNOWN)
+    worst, held_any, unchecked = 0, False, False
+    exported, fetches = [], set()
     for entry in entries:
         name = entry["id"]
         if entry["export"] is False:  # held in the registry, never exported: no folder needed, nothing written
             print("%s: skipped - no export" % name)
             continue
-        if account is not None and entry["account"] != account:  # a page this session cannot read: no folder needed
-            print("%s: skipped - account %s" % (name, entry["account"]))
+        if account is not None and not any(link["account"] == account for link in entry["links"]):
+            # no link for this account, so this session cannot read the page: no folder needed
+            print("%s: skipped - no link for account %s; rebuild it from git and add the link" % (name, account))
             continue
         folder = os.path.join(fetched, name)
         page = os.path.join(folder, PAGE_FILE)
@@ -725,10 +908,19 @@ def export_all(root, fetched, worktree, allow_empty, account=None):
                 raise Stop("unknown - the fetched folder has no %s folder" % name, UNKNOWN)
             if not entry["collections"] and not os.path.isfile(page):  # a page-only entry has nothing else to export, so "same" would hide a failed fetch
                 raise Stop("unknown - the fetched folder has no %s, and this page-only entry exports nothing else" % PAGE_FILE, UNKNOWN)
-            verdict, unknown, held = export(folder, os.path.join(worktree, *entry["export"].split("/")),
+            out = os.path.join(worktree, *entry["export"].split("/"))
+            if in_checkout(out):
+                check_record_branch(out, first=True, fetches=fetches)  # before any write
+            verdict, unknown, held = export(folder, out,
                              page if os.path.isfile(page) else None, allow_empty, tuple(entry["collections"]), "%s: " % name,
-                             entry["role"] == layout.WAITING_ROLE, supporting_files(files) if os.path.isdir(files) else None)
+                             entry["role"] == layout.WAITING_ROLE, supporting_files(files) if os.path.isdir(files) else None,
+                             account if entry["role"] == layout.WAITING_ROLE else None)  # sightings are the waiting page's
             code = UNKNOWN if entry["role"] == layout.WAITING_ROLE and check_lacks(entry["collections"]) else 0
+            if node_missing(unknown):
+                code, unchecked = UNKNOWN, True
+            if commit:
+                verdict = leftover_verdict(verdict, out)
+            exported.append(out)  # a `same` one too: commit_copies skips a clean copy
         except Stop as stop:
             verdict, unknown, held, code = str(stop), None, [], stop.code
         except Exception as err:  # one artifact's crash must not hide the verdict of the others
@@ -740,6 +932,8 @@ def export_all(root, fetched, worktree, allow_empty, account=None):
             print("%s: %s" % (name, line))
         held_any = held_any or bool(held)
         worst = max(worst, code)
+    if commit and not commit_copies(exported, unchecked) and not unchecked:  # unchecked already exits 2
+        worst = max(worst, CRASH)
     return worst or (HELD if held_any else 0)  # a held item is 4 only when nothing worse (1, 2 or 3) happened
 
 
@@ -770,18 +964,26 @@ def batch_bytes(count, entries_total):
     return 3 + 2 * count + entries_total
 
 
-def read_copy(waiting, collections):
-    """The `set` entries of each doc in the copy `waiting`, in sorted folder then doc_id order. `page/` is no doc."""
+def read_copy(waiting, collections, page_rules=True):
+    """The `set` entries of each doc in the copy `waiting`, in sorted folder then doc_id order. `page/` is no doc. With
+    `page_rules` (the waiting page's copy, no --collections), `sightings/` is no doc either, and a closed item that is no
+    arbiter ruling is left out with its answer and receipt."""
     entries = []
     if os.path.isdir(waiting):
         for name in sorted(os.listdir(waiting)):
             folder = os.path.join(waiting, name)
-            if name == PAGE_FOLDER:
+            if name == PAGE_FOLDER or (name == SIGHTINGS and page_rules):
                 continue
             if name not in collections or not os.path.isdir(folder):
                 raise Stop("unknown - %s/%s is neither a collection folder nor %s/" % (waiting, name, PAGE_FOLDER), UNKNOWN)
             for doc_id, data in docs_in(folder, name).items():
                 entries.append({"op": "set", "collection": name, "doc_id": doc_id, "data": data})
+    if page_rules and ITEMS in collections:  # no session restores a deleted item to a page; a ruling is never deleted
+        gone = {e["doc_id"] for e in entries if e["collection"] == ITEMS and is_closed(e["data"])
+                and e["data"].get("arbiter") is not True}
+        answers = {e["doc_id"]: e["data"] for e in entries if e["collection"] == ANSWERS}
+        drop = gone_labels(collections, gone, answers)
+        entries = [e for e in entries if "%s/%s.json" % (e["collection"], e["doc_id"]) not in drop]
     if not entries:
         raise Stop("unknown - %s holds no docs" % waiting, UNKNOWN)
     return entries
@@ -809,8 +1011,204 @@ def write_batches(entries, batches):
     return len(pieces)
 
 
-def rebuild(waiting, batches, collections=COLLECTIONS):
-    entries = read_copy(waiting, collections)
+def in_checkout(folder):
+    """True when `folder` or a parent holds a `.git` entry, a folder or a file. The file system decides, never git's own
+    error text: a checkout whose git data is damaged is still a checkout."""
+    here = os.path.abspath(folder)
+    while True:
+        if os.path.lexists(os.path.join(here, ".git")):
+            return True
+        parent = os.path.dirname(here)
+        if parent == here:
+            return False
+        here = parent
+
+
+def git_run(top, *args):
+    """One finished git call in `top`. A git that cannot start is unknown. No time bound: a hang is the hang stop's to
+    end (decision hang-stop), and no limits row fits a git call."""
+    import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py); page_check put hooks/ on the path
+    try:
+        return _nowindow.run(["git", "-C", top] + list(args), capture_output=True, text=True)
+    except OSError as err:
+        raise Stop("unknown - git %s did not run (%s)" % (args[0], type(err).__name__), UNKNOWN)
+
+
+def git_out(top, *args):
+    """(code, stdout) of one git call in `top`."""
+    run = git_run(top, *args)
+    return run.returncode, run.stdout.strip()
+
+
+def place_in_checkout(copy):
+    """(checkout top, the folder's path in it) for a copy folder that may not exist yet, as before a first export."""
+    base = os.path.abspath(copy)
+    while not os.path.isdir(base):
+        base = os.path.dirname(base)
+    code, top = git_out(base, "rev-parse", "--show-toplevel")
+    if code != 0 or not top:
+        raise Stop("unknown - git could not place the copy folder %s in a checkout. Run the same rev-parse by hand and read "
+                   "its error" % copy, UNKNOWN)
+    code, prefix = git_out(base, "rev-parse", "--show-prefix")
+    if code != 0:
+        raise Stop("unknown - git could not place the copy folder in its checkout", UNKNOWN)
+    rest = os.path.relpath(os.path.abspath(copy), base).replace(os.sep, "/")
+    return top, os.path.normpath(prefix + rest).replace(os.sep, "/")
+
+
+def record_branch_of(top):
+    """The record branch name: the repo's extras key through lint/layout.py, found beside this script or in ~/.claude.
+    Unknown when layout.py cannot be loaded or the key is no branch name: no default is guessed."""
+    sys.path.append(os.path.join(HERE, "..", "..", "lint"))
+    sys.path.append(os.path.join(os.path.expanduser("~"), ".claude", "lint"))
+    try:
+        import layout
+    except ImportError:
+        raise Stop("unknown - lint/layout.py is not beside this script or in ~/.claude/lint, so the record branch name "
+                   "cannot be read. Run the script from a full checkout of claude-settings or an installed ~/.claude", UNKNOWN)
+    try:
+        return layout.record_branch(top)
+    except layout.LayoutError as err:
+        raise Stop("unknown - the record branch name cannot be read: %s" % err, UNKNOWN)
+
+
+def holds_commit(top, commit):
+    """True when HEAD of the checkout `top` holds `commit`. A failed read is False."""
+    return git_out(top, "merge-base", "--is-ancestor", commit, "HEAD")[0] == 0
+
+
+def check_record_branch(copy, first=False, fetches=None):
+    """For a copy folder: Stop (unknown) unless it is in a git checkout and the record branch fetches from origin, and the copy's
+    commit (the last one that changed the folder) is the branch tip or an ancestor of it with no newer change to the
+    folder on the tip. Every failed git read stops: a read that could not run is never clear. A copy with no `.git` entry
+    in its folder or a parent is in no checkout and stops (unknown) before any git runs: it has no commit to check, so a
+    rebuild or merge from it could set older answers over newer ones on the page (decision waiting-data-in-repo).
+    `first`, an export: a folder with no commit passes when HEAD holds the tip, so the tip has no copy to overwrite.
+    `fetches` names the (checkout, branch) pairs this run already fetched, so --all fetches once."""
+    if not in_checkout(copy):
+        raise Stop("unknown - the copy folder %s sits in no git checkout, so nothing shows it is the record branch's copy "
+                   "(decision waiting-data-in-repo). Check out the record branch in its own worktree and run on the copy "
+                   "folder there" % copy, UNKNOWN)
+    top, where = place_in_checkout(copy)
+    branch = record_branch_of(top)
+    ref = "refs/remotes/origin/" + branch
+    if fetches is None or (top, branch) not in fetches:
+        code, _ = git_out(top, "fetch", "--quiet", "origin", "+refs/heads/%s:%s" % (branch, ref))
+        if code != 0:
+            raise Stop("unknown - git could not fetch the record branch %s from origin. Run the same fetch by hand and read "
+                       "its error" % branch, UNKNOWN)
+        if fetches is not None:
+            fetches.add((top, branch))
+    code, tip = git_out(top, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
+    if code != 0 or not tip:
+        raise Stop("unknown - origin has no record branch %s. Push the record branch to origin, then run again" % branch, UNKNOWN)
+    code, mine = git_out(top, "log", "-1", "--format=%H", "HEAD", "--", where)
+    if code != 0:
+        raise Stop("unknown - git could not read the copy's commit", UNKNOWN)
+    if not mine and first:
+        if not holds_commit(top, tip):
+            raise Stop("unknown - the copy folder %s holds no commit, and HEAD does not hold the tip of the record branch %s. "
+                       "Move the worktree of that branch to its tip, then run again" % (copy, branch), UNKNOWN)
+        return
+    if not mine:
+        raise Stop("unknown - the copy folder %s holds no commit. Commit and push it to the record branch %s, then run again"
+                   % (copy, branch), UNKNOWN)
+    code, _ = git_out(top, "merge-base", "--is-ancestor", mine, tip)
+    if code == 1:
+        raise Stop("unknown - the copy's commit %s is not on the record branch %s. Push the commit to %s, or run on a "
+                   "worktree of that branch" % (mine[:10], branch, branch), UNKNOWN)
+    if code != 0:
+        raise Stop("unknown - git could not tell whether the copy's commit is on the record branch %s" % branch, UNKNOWN)
+    code, newer = git_out(top, "diff", "--name-only", mine, tip, "--", where)
+    if code != 0:
+        raise Stop("unknown - git could not read what the record branch changed after the copy's commit", UNKNOWN)
+    if newer:
+        raise Stop("unknown - the record branch %s changed the copy after commit %s (%d file(s), first %s). Move the "
+                   "worktree to the branch tip, then run again" % (branch, mine[:10], len(newer.splitlines()),
+                                                                   newer.splitlines()[0]), UNKNOWN)
+
+
+def uncommitted(top, where):
+    """The `git status` lines of the files under `where` that no commit holds. A failed read is unknown."""
+    code, found = git_out(top, "status", "--porcelain", "--untracked-files=all", "--no-renames", "--", where)
+    if code != 0:
+        raise Stop("unknown - git could not read the status of %s. Commit the copy by hand" % where, UNKNOWN)
+    return found.splitlines()
+
+
+def changed_verdict(changed, deleted):
+    return "changed %d" % changed + (" deleted %d" % deleted if deleted else "")
+
+
+def leftover_verdict(verdict, folder):
+    """`verdict`, but `changed` for a `same` copy that an earlier run left uncommitted: a `same` line reads as exported
+    (hooks/feedback_guard.py), and what this run commits is not pushed."""
+    if verdict != "same" or not in_checkout(folder):
+        return verdict
+    found = uncommitted(*place_in_checkout(folder))
+    if not found:
+        return verdict
+    return changed_verdict(len(found), sum("D" in line.split()[0] for line in found))
+
+
+def commit_copies(folders, unchecked=False):
+    """One commit of what is uncommitted under the copy `folders` of one checkout, and of no other path. It never
+    pushes: the push stays the session's own act, which the roadmap-one-writer guard reads. A folder in no checkout is
+    skipped, and clean folders are True with no commit and no line. False, after a `not committed` line with the reason,
+    when nothing may be committed (`unchecked`, a folder that is the checkout root, HEAD neither on the record branch nor
+    detached at its tip) or git refused: the copy is written either way."""
+    folders = [folder for folder in folders if in_checkout(folder)]
+    if not folders:
+        return True
+    try:
+        placed = [place_in_checkout(folder) for folder in folders]
+        top, wheres = placed[0][0], []
+        # this read comes before each refusal, so a clean copy is never refused; a clean folder also stays out of the add
+        for _top, where in placed:
+            if uncommitted(top, where):
+                wheres.append(where)
+        if not wheres:
+            return True
+        if unchecked:
+            raise Stop("no picture was checked (%s). Once node runs, export again: that run commits the copy"
+                       % page_check.NODE_MISSING, UNKNOWN)
+        # each refusal comes before the add, so nothing is staged
+        if "." in wheres:
+            raise Stop("a copy folder is the checkout root, so a commit would take every file. Export into the copy's own "
+                       "folder", UNKNOWN)
+        branch = record_branch_of(top)
+        code, head = git_out(top, "symbolic-ref", "--quiet", "HEAD")  # exit 1 is a detached HEAD
+        if head != "refs/heads/" + branch and not (code == 1 and holds_commit(top, "refs/remotes/origin/" + branch)):
+            raise Stop("HEAD is neither on the record branch %s nor detached at its tip. Export in a worktree of that "
+                       "branch" % branch, UNKNOWN)
+        run = git_run(top, "add", "-A", "--", *wheres)
+        if run.returncode == 0:
+            # --no-renames: a moved doc is a delete too, and the DELETE message lists every path that leaves
+            run = git_run(top, "diff", "--cached", "--name-status", "--no-renames", "-z", "--", *wheres)
+        if run.returncode == 0:
+            fields = run.stdout.split("\0")
+            staged = dict(zip(fields[1::2], fields[0::2]))  # {path: status letter}
+            if not staged:  # the writes put back what HEAD already holds
+                return True
+            deleted = sorted(path for path, status in staged.items() if status == "D")
+            message = ["-m", "Export the page copy: %d file(s)" % len(staged)]
+            if deleted:
+                message = ["-m", "DELETE: %d file(s) from the page copy, %d changed in all" % (len(deleted), len(staged)),
+                           "-m", "\n".join(deleted)]
+            held = [w for w in wheres if any(path.startswith(w + "/") for path in staged)]
+            run = git_run(top, "commit", "-q", *message, "--", *held)  # naming paths leaves other staged files staged
+        if run.returncode == 0:
+            print("committed %s" % git_out(top, "rev-parse", "--short", "HEAD")[1])
+            return True
+        why = "commit it by hand. %s" % (run.stderr + run.stdout).strip()
+    except Stop as stop:
+        why = str(stop)
+    print("not committed: the copy is written; %s" % why)
+    return False
+
+
+def rebuild(waiting, batches, collections=COLLECTIONS, page_rules=True):
+    entries = read_copy(waiting, collections, page_rules)
     return "batches %d docs %d" % (write_batches(entries, batches), len(entries))
 
 
@@ -884,10 +1282,10 @@ def merged_design(copy, live_page):
     return dict(ours, **added), len(added)
 
 
-def merge(copy, live, batches, collections=COLLECTIONS, live_page=None):
+def merge(copy, live, batches, collections=COLLECTIONS, live_page=None, page_rules=True):
     """Batches of `set` entries for each doc of the repo copy that the live page lacks, the map of renumbered `n` and the
     merged designData. The live page wins. A copy answer is kept when the live page holds its item."""
-    entries = read_copy(copy, collections)
+    entries = read_copy(copy, collections, page_rules)
     held = live_docs(live, collections)
     live_items = held.get("items", {})
     fresh = [e for e in entries if e["doc_id"] not in held[e["collection"]]
@@ -911,21 +1309,23 @@ def merge(copy, live, batches, collections=COLLECTIONS, live_page=None):
 def main(argv):
     ap = argparse.ArgumentParser(description="Copy the waiting page's database into the repo, or build batches back from it.")
     ap.add_argument("--fetched", help="the folder `ArtifactData list` saved, one folder per collection")
-    ap.add_argument("--out", help="the waiting-data folder to mirror into")
+    ap.add_argument("--out", help="the waiting-data folder to copy into")
     ap.add_argument("--page", help="the fetched page.html, for its designData block")
     ap.add_argument("--allow-empty", action="append", default=[], metavar="COLLECTION",
-                    help="a collection that really emptied, so its docs leave the copy")
+                    help="a collection that really emptied: lifts the unknown stop; deletes no waiting doc")
     ap.add_argument("--all", help="the repo root whose artifacts registry lists each artifact to export")
     ap.add_argument("--worktree", help="with --all: the record branch worktree each artifact's export path is under")
+    ap.add_argument("--no-commit", action="store_true", help="with --all or an export: write the copy and make no commit")
     ap.add_argument("--check", action="store_true", help="with --fetched and --page: run the picture checks only, write nothing")
-    ap.add_argument("--account", help="with --all: export only the entries of this account label; skip the rest")
+    ap.add_argument("--account", help="with --all: export only the entries of this account label; with --all or an export: "
+                                      "record this account's open sightings, which a delete needs")
     ap.add_argument("--rebuild", help="the waiting-data folder to read batches from")
     ap.add_argument("--batches", help="the folder to write batch-NNN.json into")
     ap.add_argument("--merge", help="the repo copy whose docs the live page lacks are batched")
     ap.add_argument("--live", help="with --merge: the folder `ArtifactData list` saved from the live page, markers included")
     ap.add_argument("--live-page", help="with --merge: the live page's fetched html, for its designData block")
     ap.add_argument("--collections", nargs="+", metavar="NAME",
-                    help="with --rebuild or --merge: the collection folders to allow, in place of the waiting page's five")
+                    help="with --rebuild or --merge: the collection folders to allow, in place of the waiting page's six")
     args = ap.parse_args(argv)
     if args.collections is not None and not (args.rebuild or args.merge):
         ap.error("--collections goes with --rebuild or --merge")
@@ -945,8 +1345,10 @@ def main(argv):
     if [all_mode, export_mode, rebuild_mode, merge_mode].count(True) != 1 or (all_mode and not (args.all and args.fetched and args.worktree)) \
             or (export_mode and not (args.fetched and args.out) and not args.check) or (rebuild_mode and not (args.rebuild and args.batches)):
         ap.error("use --fetched DIR --out DIR [--page FILE], or --all ROOT --fetched DIR --worktree DIR, or --rebuild DIR --batches DIR, or --merge DIR --live DIR --batches DIR")
-    if args.account is not None and not all_mode:
+    if args.account is not None and (args.check or not (all_mode or export_mode)):
         ap.error("--account goes with --all")
+    if args.no_commit and (args.check or not (all_mode or export_mode)):
+        ap.error("--no-commit goes with --all or an export")
     if args.check:  # after the --account usage error, so a misused --account fails as it does without --check
         if all_mode or rebuild_mode or args.out or not (args.fetched and args.page):
             ap.error("--check takes --fetched DIR --page FILE and nothing else")
@@ -962,14 +1364,25 @@ def main(argv):
         ap.error("--allow-empty names one of: %s" % ", ".join(COLLECTIONS))
     try:
         if all_mode:
-            return export_all(os.path.abspath(args.all), args.fetched, args.worktree, args.allow_empty, args.account)
-        unknown, held = None, []
+            return export_all(os.path.abspath(args.all), args.fetched, args.worktree, args.allow_empty, args.account,
+                              not args.no_commit)
+        unknown, held, committed = None, [], True
         if export_mode:
-            verdict, unknown, held = export(args.fetched, args.out, args.page, args.allow_empty)
+            if in_checkout(args.out):
+                check_record_branch(args.out, first=True)  # before any write
+            verdict, unknown, held = export(args.fetched, args.out, args.page, args.allow_empty, account=args.account)
+            if not args.no_commit:
+                verdict = leftover_verdict(verdict, args.out)
+                committed = commit_copies([args.out], node_missing(unknown))
         elif merge_mode:
-            verdict = merge(args.merge, args.live, args.batches, tuple(args.collections or COLLECTIONS), args.live_page)
+            if os.path.isdir(args.merge):
+                check_record_branch(args.merge)
+            verdict = merge(args.merge, args.live, args.batches, tuple(args.collections or COLLECTIONS), args.live_page,
+                            args.collections is None)
         else:
-            verdict = rebuild(args.rebuild, args.batches, tuple(args.collections or COLLECTIONS))
+            if os.path.isdir(args.rebuild):
+                check_record_branch(args.rebuild)
+            verdict = rebuild(args.rebuild, args.batches, tuple(args.collections or COLLECTIONS), args.collections is None)
     except Stop as stop:
         print(str(stop))
         return stop.code
@@ -981,6 +1394,10 @@ def main(argv):
     print(verdict)
     for line in held:
         print(line)
+    if node_missing(unknown):
+        return UNKNOWN
+    if not committed:
+        return CRASH
     return HELD if held else 0
 
 

@@ -3,7 +3,7 @@
 ## The ruling
 
 `lint/check_silent_undo.py` is the one home. CI runs it on each pull request with `--strict`.
-`merge/merge.py` calls it through `undo_check` before it pushes or merges. It reads three things.
+`merge/merge.py` calls it through `undo_check` before it pushes or merges. It reads four things.
 
 - **Reversal.** Landing the branch on upstream puts a file back as an earlier first-parent commit of
   upstream had it: the exact blob, a `-U0` hunk reversed on all but one line, or lines main only added
@@ -12,13 +12,33 @@
   later. The branch check has no time bound and no commit-count floor.
 - **Lost line.** A merge commit in the branch loses a line one parent added since the merge base. It
   catches a conflict taken "ours" and a hand edit of a merge. A line main only gained is main's. A line a
-  commit added on the branch alone is the branch's. A merge of three or more parents is not read, and the
-  check reports it as UNKNOWN only after the other reads finish. The merge tool refuses an UNKNOWN that
+  commit added on the branch alone is the branch's. A merge of three or more parents is read pairwise: each parent against its merge
+  bases with each other parent (`lost_lines`). The merge tool refuses an UNKNOWN that
   carries a finding, and the reason flag cannot lift it (step notes-union-batch-revival).
+- **Refs read.** The lost-line read uses upstream, then the first of `origin/HEAD`, `origin/main`, `main` whose commit differs from upstream's. A ref at upstream's commit holds no line upstream lacks, so an unpushed local `main` counts. A `default` argument to `check()` replaces that list. A failed read of upstream's commit is UNKNOWN. Why: with `origin/HEAD` present (every real clone) the check never read local `main`, so a merge that dropped a line held only there passed. The same gap failed 4 `OctopusCommonBase` subtests on a Mac (default branch `main`) and passed on Linux CI. This order is the check's alone. Decision `default-branch-read-order` ("the first ref that resolves wins") governs the branch-delete rule, the sweep and the push guard, not this check. This is a consultant's reading, undoable, not an owner ruling.
 - **Revived note.** A note the branch deleted is back at head, because a union merge of main put it back
   (decision `notes-merge-union`). The check replays the branch's own commits and counts copies per note.
   A note is its slug, or its whole line when it has no slug form. A rebase leaves no merge, so it is not read
   (debt `silent-undo-rebase-no-merge`).
+- **Lost quote.** The branch deletes a decision record whole, and an owner quote or a guard's mistake and harm
+  line of that record is in no place that stays. Owner quote: a span in straight or curly double quotes, outside
+  code spans and fences, in a unit (a paragraph, list item or table row) that the owner-date readers match
+  (`_OWNER_DATE` in `hooks/question_form.py`, `OWNER_CITE` in `hooks/answered_claims.py`, imported, never copied).
+  Mistake and harm unit (rule `building-guard-needs-incident`): a unit that holds a `Mistake` or `Harm` label (`Mistake:`,
+  `Mistake it stops:`, `**Mistake**:`, also after a sentence), or sits under a heading that names one. A fence that never
+  closes hides nothing after it, and a stray quote mark opens no span.
+  A unit survives when its text, whitespace collapsed and curly quotes made straight, is in a record that stays
+  (not the records index, a note or a test), in `CLAUDE.md`, in a concept page outside its generated block, or in
+  a file the record's `Home:` line names. A `Home: rule:<id>` line names no file, so only the other places count.
+  A quote of under three words must also sit in a unit that shares its date or clock time with the deleted one.
+  A plain `Drops-lines` reason excuses none of this. Only `Drops-lines: <path> -- superseded by <slug>` does, and
+  only when `<slug>` is a record on the merged tree whose latest owner date is later than the deleted record's.
+  The read judges no edit of a kept file. A record renamed and reworded counts as deleted, so a reworded quote
+  of it is lost. Owner rulings with no quote marks are not read. Cost: it runs only when the range deletes a
+  decision record, then at most one `git show` per deleted record, at most two `git ls-tree` reads of the record
+  folders and concept pages, at most one more `git ls-tree` for each Home name the tree lacks (up to eight per record),
+  and at most one `git cat-file --batch` process that reads the kept records. A record with no owner quote and no
+  Mistake or Harm unit adds no `ls-tree` read. No process stays running and no file is written.
 
 The escape is the line `Drops-lines: <path> -- <reason>`, one path per line. `bin/merge` reads it from the
 commit trailers of the branch and from the PR body. A bare path excuses nothing, and no reason excuses
@@ -92,13 +112,30 @@ changed lines are a new edit, so the reversal dial stays at one line until a mea
   differs from both the lost line and the base line, and its operators and negation match the lost line.
   Numbers may differ only when both sides changed the base line (a third value).
 
-**Unknown is red in CI.** No upstream, a shallow clone, a merge of three or more parents, an old git, or a
+**Unknown is red in CI.** No upstream, a shallow clone, an old git, or a
 failed git read prints UNKNOWN. Locally it exits 0 unless the UNKNOWN carries a finding. With env `CI` or `--strict` it exits 1
 (ci-unknown-is-red). `merge.py` refuses on unknown, because its merge cannot be taken back. The
 way out that does not depend on the check is the reason flag
 `merge <pr> --confirm --undo-check-unknown-ok "<reason>"`. Claude may type it, with a reason (owner
 ruling, Cockpit item 178 a, 2026-11-03 22:31 CST). Each lift is printed and written to the merge
 commit message as `Reason flag: --undo-check-unknown-ok: <reason>`. It never excuses a finding.
+
+The merge tool deepens a shallow clone itself before it runs the check. Of the cases the check cannot run (git older than 2.38, a shallow clone; an octopus merge is read pairwise), the flag lifts only git older than 2.38: a shallow clone the tool could not deepen refuses even with the flag. Other unreadable reads (a failed git read, no upstream) are unchanged (owner ruling M2 a, "approved", 17:31 CST Dec 3, 2026, typed in the Mac lane's chat).
+
+## Push guard
+
+Rule `drops-lines-trailer` in `hooks/guard.py` refuses a `git push` whose unsent commits, or a commit made earlier in the same call, hold a line that starts `Drops-lines:` that git does not read as a trailer. Its reader is `octopus_push_hit` in `hooks/guard_merge.py` (decision `octopus-push-refused`), which reads the push range once for both rules. The hint wording and the trailer reads come from `lint/check_silent_undo.py` (`hint_line`, `unread_paths`, `read_message`), so the guard restates none of them.
+
+- The mistake: a lane puts `Drops-lines: <path> -- <reason>` outside the last paragraph of a commit message, or in a last paragraph that holds prose too (PR 3988, merge commit 5a4dc23f81). Git reads no trailer, so the line excuses nothing, and the check above fails in CI.
+- The harm: the lane pays a fix round and a ready run. The hint already names the fault, but only after a pull request exists.
+- The exemption: a misplaced path that a parsed `Drops-lines` trailer elsewhere in the unsent range or the same call already names is not refused, so the fix is one empty commit whose message ends in a clean trailer block. Paths are matched, not line text, so a trailer folded onto a continuation line stays matched. A misplaced line with no `<path> -- <reason>` shape names no path and is never exempt.
+- The refusal embeds the hint line and names no rewrite of a pushed commit. A line with a path gets the empty-commit fix. A line with no `<path> -- <reason>` shape gets a different fix: reword the unpushed message so no line starts with `Drops-lines:`, since an empty commit cannot excuse it. A range with both kinds names both fixes.
+- Not judged: a dry run, a deletion, a push to `main` or `master` (rule `force-push` speaks), a commit whose message the guard cannot read (`-F`, `-C`, `--fixup`, an editor, a `$` substitution with no heredoc body, a PowerShell here-string), and a commit made before a step that may move HEAD. A same-call commit that the guard cannot read is left unjudged alone, and never refused. Of the steps before a push, only `git commit` is read: `git merge -m "<Drops-lines>" origin/main && git push` goes unjudged, and any step between a commit and the push other than `git add`, `git status`, `git diff`, `git log`, `git show`, `cd`, `mkdir`, `true`, `false` or a plain `VAR=value` (a `merge` or an `echo`, say) clears the commits before it. A dry run clears nothing: the commits of the call wait for the next real push. A failed read of the amended tip's sha leaves the push unjudged, never refused. An `--amend` with no `-m` keeps the commit's own message, and that message is read only while the amended tip is in the unsent range. When the tip already sits on a remote ref (pushed earlier, to another branch say) and the amend sets no `-m`, the push is unjudged. So a misplaced line that an unread `-F` commit put there stays through such an amend and a push to a second ref.
+- Known false alarm 1: prose that starts a line with `Drops-lines:` is refused, because the reader cannot tell prose from a lane's line (commit df5c219ac6).
+- Known false alarm 2: a trailer in the PR body that excuses a finding is invisible to a push, which sees commits only.
+- Known false alarm 3: the path exemption reads only the unsent range, while CI reads the whole PR range (`check_silent_undo.py`). A path that an already-pushed commit of the PR names is excused in CI and refused here.
+- The measure: 65 of 946 `Drops-lines` commits on main since Oct 1 are unread by git (a later `rev-list --count --grep` read gives 948). 47 of those 65 are later named by a parsed trailer elsewhere. How many refusals would be harmless: unmeasured.
+- Cost: `octopus_push_hit` reads one `git log -z` per pushed ref, in place of the `git rev-list` it read before, so a clean push adds no process. A message of the same call that holds a key line adds one `git interpret-trailers`, and an amend in the call adds one `git rev-parse` of the pushed tip only when a message or an unsent commit holds a `Drops-lines` word, since the function returns before that read otherwise. A hit from the range adds the one `git fetch` that rule `octopus-push` already adds, and a hit from a same-call message adds none. Its time is unmeasured.
 
 Kind: process
 Home: lint/check_silent_undo.py

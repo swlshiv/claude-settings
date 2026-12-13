@@ -1,0 +1,1 @@
+- persist-step-size-edge-untested: the exact size where the app's persist step starts is untested: 10,000 against 10,001, and UTF-16 units against bytes. No test pins either side. Seen: 2026-12-03 x1

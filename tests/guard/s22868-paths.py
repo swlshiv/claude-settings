@@ -42,28 +42,31 @@ AUTHOR_RED = [
 ]
 for _name, _change in AUTHOR_RED:
     if getattr(_change, "needs_link", False) and not LINKS_MADE:
+        skip_case("author-diff: commit with a %s change is allowed and logged" % _name, NO_LINK_HERE)
+        skip_case("author-diff: push with a %s change is allowed and logged" % _name, NO_LINK_HERE)
+        skip_case("author-diff: stop with a %s change is allowed and logged" % _name, NO_LINK_HERE)
         continue
-    _repo = diff_repo("a-" + _name, _change)
+    _paths_repo = diff_repo("a-" + _name, _change)
     sh("author-diff: commit with a %s change is allowed and logged" % _name, COMMIT, "allow",
-       cwd=_repo, agent_id="auth1", agent_type="test-author")
+       cwd=_paths_repo, agent_id="auth1", agent_type="test-author")
     sh("author-diff: push with a %s change is allowed and logged" % _name, PUSH, "allow",
-       cwd=_repo, agent_id="auth1", agent_type="test-author")
+       cwd=_paths_repo, agent_id="auth1", agent_type="test-author")
     add("author-diff: stop with a %s change is allowed and logged" % _name, "allow",
-        event="SubagentStop", cwd=_repo, agent_id="auth1", agent_type="test-author")
+        event="SubagentStop", cwd=_paths_repo, agent_id="auth1", agent_type="test-author")
 for _name, _change in AUTHOR_GREEN:
-    _repo = diff_repo("ag-" + _name, _change)
-    sh("author-diff: commit with %s is allowed" % _name, COMMIT, "allow", cwd=_repo,
+    _paths_repo = diff_repo("ag-" + _name, _change)
+    sh("author-diff: commit with %s is allowed" % _name, COMMIT, "allow", cwd=_paths_repo,
        agent_id="auth1", agent_type="test-author")
     add("author-diff: stop with %s is allowed" % _name, "allow", event="SubagentStop",
-        cwd=_repo, agent_id="auth1", agent_type="test-author")
+        cwd=_paths_repo, agent_id="auth1", agent_type="test-author")
 
 
 # ---- workflow files at commit time: the diff a test-author or a builder would commit (role_offences). A
 # test-author's lint change is logged and allowed. A builder's test change is refused at commit.
 WF_BASE = LINT + TEST_LINUX
 WF_FILES = {**BASE_FILES, WF: WF_BASE}
-_repo = diff_repo("wfa-lint-run", _put(WF, LINT_RUN_CHANGED + TEST_LINUX), files=WF_FILES)
-sh("author-diff: commit with a workflow lint change is allowed and logged", COMMIT, "allow", cwd=_repo,
+_paths_repo = diff_repo("wfa-lint-run", _put(WF, LINT_RUN_CHANGED + TEST_LINUX), files=WF_FILES)
+sh("author-diff: commit with a workflow lint change is allowed and logged", COMMIT, "allow", cwd=_paths_repo,
    agent_id="auth1", agent_type="test-author")
 for _slug, _label, _text, _expect in (
     ("wfb-deselect", "a --deselect pytest line", LINT + DESELECT, "deny"),
@@ -71,12 +74,12 @@ for _slug, _label, _text, _expect in (
     ("wfb-delete-test-step", "a deleted test step", LINT, "deny"),
     ("wfb-ruff-tests", "a ruff --ignore line on tests/", LINT + TEST_LINUX + RUFF_TESTS, "allow"),
 ):
-    _repo = diff_repo(_slug, _put(WF, _text), files=WF_FILES)
+    _paths_repo = diff_repo(_slug, _put(WF, _text), files=WF_FILES)
     if _expect == "deny":
         sh("builder-diff: commit with %s in checks.yml is denied" % _label, COMMIT, "deny", rule=BDIFF,
-           cwd=_repo, agent_id="bld1", agent_type="builder")
+           cwd=_paths_repo, agent_id="bld1", agent_type="builder")
     else:
-        sh("builder-diff: commit with %s in checks.yml is allowed" % _label, COMMIT, "allow", cwd=_repo,
+        sh("builder-diff: commit with %s in checks.yml is allowed" % _label, COMMIT, "allow", cwd=_paths_repo,
            agent_id="bld1", agent_type="builder")
 
 
@@ -157,6 +160,12 @@ OTHER_SCRATCH_OUT = os.path.join(ROOT, SCRATCH_OTHER, "scratchpad", "notes", "ou
 for _tool in ("Edit", "Write"):
     add("audit-high paths: test-author %s of another session's scratchpad outside a repo is refused"
         % _tool, "deny", rule=TA, tool=_tool, file_path=OTHER_SCRATCH_OUT, session=SCRATCH_SID, **A)
+# The scratchpad base (s00442 SCRATCH_BASE): another session's scratchpad under it is refused the same way, so the
+# base's folder shape is the one the role check reads.
+add("audit-high paths: test-author Write of another session's scratchpad under the scratchpad base is refused",
+    "deny", rule=TA, tool="Write",
+    file_path=os.path.join(SCRATCH_BASE, "paths-proj", OTHER_SESSION, "scratchpad", "notes", "out.txt"),
+    session=SCRATCH_SID, env=SCRATCH_BASE_ENV, **A)
 # Windows folder names are case-insensitive: `Scratchpad` and `SCRATCHPAD` are the same folder as
 # `scratchpad`, so another session's folder spelled either way is refused there. On Linux and macOS
 # they are different folders, judged as no scratchpad, so allowed.
@@ -256,21 +265,21 @@ RW_GREEN = (
                                  write(os.path.join(w, "decisions/y.md"), "# y\n"))),
 )
 for _name, _change in RW_RED:
-    _repo = diff_repo("rw-" + _name, _change)
+    _paths_repo = diff_repo("rw-" + _name, _change)
     sh("record-writer-diff: commit with a %s change is allowed" % _name, COMMIT, "allow",
-       cwd=_repo, agent_id="rw1", agent_type="record-writer")
+       cwd=_paths_repo, agent_id="rw1", agent_type="record-writer")
     sh("record-writer-diff: push with a %s change is allowed" % _name, PUSH, "allow",
-       cwd=_repo, agent_id="rw1", agent_type="record-writer")
+       cwd=_paths_repo, agent_id="rw1", agent_type="record-writer")
     add("record-writer-diff: stop with a %s change is allowed" % _name, "allow",
-        event="SubagentStop", cwd=_repo, agent_id="rw1", agent_type="record-writer")
+        event="SubagentStop", cwd=_paths_repo, agent_id="rw1", agent_type="record-writer")
 for _name, _change in RW_GREEN:
-    _repo = diff_repo("rw-" + _name, _change)
+    _paths_repo = diff_repo("rw-" + _name, _change)
     sh("record-writer-diff: commit with an all-.md change is allowed", COMMIT, "allow",
-       cwd=_repo, agent_id="rw1", agent_type="record-writer", silent=True)
+       cwd=_paths_repo, agent_id="rw1", agent_type="record-writer", silent=True)
     sh("record-writer-diff: push with an all-.md change is allowed", PUSH, "allow",
-       cwd=_repo, agent_id="rw1", agent_type="record-writer", silent=True)
+       cwd=_paths_repo, agent_id="rw1", agent_type="record-writer", silent=True)
     add("record-writer-diff: stop with an all-.md change is allowed", "allow",
-        event="SubagentStop", cwd=_repo, agent_id="rw1", agent_type="record-writer", silent=True)
+        event="SubagentStop", cwd=_paths_repo, agent_id="rw1", agent_type="record-writer", silent=True)
 
 
 def rw_diff_logs_case():
@@ -281,7 +290,7 @@ def rw_diff_logs_case():
     problems = []
     if out:
         problems.append("expected silent allows, got %r" % out[:60])
-    hits = [r for r in rows if len(r) == 6 and r[2] == "noted" and r[3] == "writer-diff"]  # six
+    hits = [r for r in rows if len(r) in (6, 7) and r[2] == "noted" and r[3] == "writer-diff"]  # session is field six; an agent id may follow
     if len(hits) != 3:
         problems.append("expected 3 noted/writer-diff lines, found %d" % len(hits))
     return (not problems), ("; ".join(problems) or "non-.md diff logged at commit, push and stop")
@@ -316,7 +325,7 @@ def dz_diff_case(name, want):
     def case():
         out, rows = _diff_log_run(os.path.join(ROOT, "difflog-dz-" + name),
                                   os.path.join(DIFFROOT, "dz-" + name), "designer", "dz1")
-        hits = [r for r in rows if len(r) == 6 and r[2] == "noted" and r[3] == "designer-diff"]
+        hits = [r for r in rows if len(r) in (6, 7) and r[2] == "noted" and r[3] == "designer-diff"]  # session is field six; an agent id may follow
         if out or len(hits) != want:
             return False, "expected %d noted/designer-diff lines and silent allows, got %d, %r" % (
                 want, len(hits), out[:60])
@@ -336,8 +345,10 @@ def dz_unread_layout_case():
     guard = _load_guard_module()
     empty = os.path.join(ROOT, "dz-no-layout")
     os.makedirs(empty, exist_ok=True)
-    guard.settings_roots = lambda: [empty]
-    del guard._DESIGN_FOLDER[:]
+    # design_folder reads settings_roots and _DESIGN_FOLDER from guard_paths, where the move put them.
+    paths = guard.design_folder.__globals__
+    paths["settings_roots"] = lambda: [empty]
+    del paths["_DESIGN_FOLDER"][:]
     if guard.designer_path_ok("/docs/design/robots.html"):
         return False, "an unread layout allowed a mockup path"
     guard = _load_guard_module()

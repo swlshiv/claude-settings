@@ -1,0 +1,659 @@
+#!/usr/bin/env python3
+"""lease: the one home of a named lease held in git. Take it, give it back, or lift it.
+
+Usage:
+  lease take NAME [--holder ID] [--roster TEXT] [--repo-dir D] [--remote R]
+  lease give back NAME [--holder ID] [--repo-dir D] [--remote R]   (`give NAME` does the same; `give back` alone is a usage error)
+  lease lift NAME [--repo-dir D] [--remote R]
+  lease show NAME [--repo-dir D] [--remote R]
+  lease run NAME [--holder ID] [--roster TEXT] [--repo-dir D] [--remote R] -- CMD...   (an act's lease: held while CMD runs)
+
+A lease is the ref refs/heads/lease/NAME on the remote. Its record is a commit with an empty tree whose message lines are
+`lease NAME`, `holder:`, `repo:`, `taken:` and `roster:`, and a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID, `local_<uuid>`; the roster prints it as the id a send names; `holder:` stays the bare uuid). A standing lease has no expiry: it ends when the holder gives it back or
+the owner lifts it. An act's lease (`run`, or `take` with a pid) also names `pid:`, `host:` and, once `run` has started its command, `child:`: it ends when its act ends, and reads free once
+both pids are dead on this host. A run killed outright keeps the lease while its command lives. A pid on another host reads UNKNOWN, never free. A released record carries the line `expires: 0`. A give back and a lift push such a record and never
+delete the ref: the cloud git proxy refuses a ref delete and every push outside refs/heads. A ref the owner deleted by hand
+reads as free.
+
+take    one force-with-lease push that names the sha it expects (empty when the ref is absent), so one of two takes at once
+        loses. The holder taking again is `own` and pushes nothing. Another holder's live lease is `held`.
+        A take of a hat (`coordinator`, `triage`, `consultant`, `batch-runner`) that ends `taken` or `own` also prints the paths of the hat's
+        role text (the operating model's bullet for it) and its brief template, so the session that took the hat reads them. It reads no file and starts no process.
+give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
+lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
+show    prints the state and the holder.
+run     takes the lease with this process's pid, records the `child:` pid, runs CMD, gives back only a record it took itself, and exits with CMD's code (1 when held, even by the same holder).
+        CMD starts behind a stand-in, after the record lands, on every platform: `child:` is CMD's pid on POSIX (the stand-in becomes CMD) and CMD's parent's pid on Windows
+        (the stand-in runs CMD and exits with its code). A SIGINT or SIGTERM to the run goes to CMD (on Windows as a CTRL_BREAK to its process group). One that lands before
+        CMD starts ends the stand-in: the run gives back, exits 128 plus the signal, and says CMD never ran.
+
+Holder: --holder, else holder_id() of the caller's environment (`session_X` for the cloud id `cse_X`, else
+CLAUDE_CODE_SESSION_ID). A caller with no id cannot take or give back.
+Exit codes: 0 done (take: taken or own; give: given or free; lift: lifted or free; show), 1 refused (held, not-holder),
+2 UNKNOWN (a read or push that failed or ran past its time) or a bad argument. A read that fails is UNKNOWN, never free.
+Cost: holds() and read() start git for `ls-remote`, one `fetch` of the ref (once more when that fetch fails) and one `log` on a sha not
+seen before in this process; a sha seen before costs the `ls-remote` alone. A commit never changes, so the sha-to-record cache is safe. The
+ref's own sha is never cached. The fetch is a dry run (`--dry-run --porcelain`): it brings the objects and prints the tip it got, and writes no ref,
+no remote-tracking ref and no FETCH_HEAD, so two reads never share a ref lock. The `log` reads the record at that sha, so a record
+is always the tip the fetch got, never an older sha the `ls-remote` saw. A git without `--porcelain` (older than 2.41) exits 129 on the dry-run fetch, so a clean read starts git 5 times
+(`ls-remote`, the dry-run fetch, a plain fetch into a ref of the read's own, refs/lease-read/NAME.PID.TOKEN, `log`, and `update-ref -d` on that ref). That
+`update-ref -d` runs under PUSH_TIMEOUT_S (30 s), outside READ_BUDGET_S. A push (take, give back or lift) starts git six times: `remote get-url`,
+`for-each-ref` (before), `mktree`, `commit-tree`, `push` and `for-each-ref` (after), plus one `update-ref -d` per new tracking ref; a take also starts `config` once. The push
+goes to the remote's URL, and a second remote of the same URL rides on the push command (`-c`, never written to config). A push by URL writes no
+remote-tracking ref. A push by remote name (the fallback, when the push URL cannot be read) makes git write one: the clean-up deletes a new ref
+(by its full name and its new value), and a ref that was there before is left as git moved it, to the pushed record. Newer git is reported,
+unverified, to pair a bare push URL with the one configured remote of that URL; the second remote makes that pairing not unique. A snapshot that
+fails skips the clean-up. No timer, no process left running, no other file written.
+"""
+import argparse
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+from collections import namedtuple
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import own_session  # noqa: E402  the one home of the local id shape (_LOCAL_ID)
+import override  # noqa: E402  the one home of the cloud session id (hooks/override.py, remote_session_id)
+
+READ_BUDGET_S = 10  # all the git calls of one read, together: a read past it is UNKNOWN, so a guard never hangs on a dead remote
+PUSH_TIMEOUT_S = 30
+REF_PREFIX = "refs/heads/lease/"
+BATCH_HAT = "batch-runner"  # the hat whose lease makes a session a batch runner (merge/merge.py and hooks/guard_merge.py read it)
+STANDING_HATS = ("coordinator", "triage", "consultant")  # the hats whose lease makes a session the standing merge role (ruling own-993-a-standing-leases)
+HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take of one prints that role's text and brief paths
+TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
+ROLE_TEXT_FILE = "operating-model.md"
+LOCAL_ENV = "CLAUDE_CODE_SESSION_ID"
+HOST_ID_ENV = "CLAUDE_CODE_HOST_SESSION_ID"  # the desktop host's name for the session: `local_<uuid>`, the id a send_message takes
+READ_REF_PREFIX = "refs/lease-read/"  # the dry-run fetch names a ref it never writes; the old-git fallback writes and deletes one
+GIT_USAGE_EXIT = 129  # git exits 129 for an option it does not know
+NO_TRACK_REMOTE = "remote.lease-no-track"  # the -c key prefix of the second remote a push carries (see _push_record)
+FETCH_TRIES = 2  # a read's fetch and its one retry
+HOLDER_MAX = 200
+GIT_ENV = {"GIT_TERMINAL_PROMPT": "0"}  # a credential prompt would hang until the time runs out
+GIT_IDENT = ["-c", "user.name=lease", "-c", "user.email=lease@localhost"]
+
+Record = namedtuple("Record", "sha fields released")
+Taken = namedtuple("Taken", "status holder output sha", defaults=("",))  # status: taken, own or held; sha: the record a `taken` pushed
+Given = namedtuple("Given", "status output")  # status: given, not-holder or free
+
+
+class Unknown(Exception):
+    """A read or push that failed, ran past its time, or returned what this module cannot read. It refuses; it never reads as free."""
+
+
+class Refused(Unknown):
+    """A push the remote refused with the ref unmoved, or a ref that kept changing under it. The read worked: only the write failed."""
+
+
+_records = {}  # (repo, sha) -> the record's message: a commit never changes
+
+
+def ref_of(name):
+    return REF_PREFIX + name
+
+
+def holder_id(env, payload_session_id=None):
+    """The caller's holder id: `session_X` for a cloud id `cse_X`, else the local session id, else the hook payload's. None when none is set.
+    A cloud value that is set but not of the form cse_X gives no id: it never falls through to the local or payload id."""
+    if env.get(override.LANE_ENV):
+        return override.session_id_in(env)
+    return env.get(LOCAL_ENV) or payload_session_id or None
+
+
+def _git(repo, args, timeout, input=None):
+    """One git child, through the no-window wrapper, with a time limit. -> (code, stdout, stderr). A start that fails or runs past `timeout` is Unknown."""
+    if timeout <= 0:
+        raise Unknown("the time for reading the lease ran out")
+    try:
+        done = _nowindow.run(["git", *args], cwd=repo, input=input, capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=timeout, env=dict(os.environ, **GIT_ENV))
+    except subprocess.TimeoutExpired:
+        raise Unknown("git %s ran past %.0fs" % (args[0], timeout)) from None
+    except OSError as err:
+        raise Unknown("git did not start: %s" % err) from None
+    return done.returncode, done.stdout.strip(), done.stderr.strip()
+
+
+def _tip(repo, remote, name, deadline):
+    """The ref's sha on the remote, or '' when the ref is absent. A failed read is Unknown."""
+    ref = ref_of(name)
+    code, out, err = _git(repo, ["ls-remote", remote, ref], deadline - time.monotonic())
+    if code:
+        raise Unknown("cannot read %s on %s: %s" % (ref, remote, err or out))
+    for line in out.splitlines():
+        sha, _, found = line.partition("\t")
+        if found == ref:  # ls-remote matches a pattern by its tail: only this exact ref counts
+            return sha
+    return ""
+
+
+def _parse(sha, message):
+    fields = {}
+    for line in message.splitlines()[1:]:
+        m = re.fullmatch(r"([a-z]+): (.*)", line)
+        if m:
+            fields.setdefault(m.group(1), m.group(2))
+    return Record(sha, fields, fields.get("expires") == "0")
+
+
+def _fetched_tip(repo, remote, name, deadline):
+    """The sha the ref held when the fetch got it, with that commit's objects in the repo. Writes no ref: a dry-run fetch
+    prints the tip it got, so two reads in one clone share no ref lock. An old git with no --porcelain fetches into a ref of
+    this read's own: it returns that ref's name, and `_record_at` reads the record there, then deletes the ref."""
+    ref = ref_of(name)
+    own = "%s%s.%d.%s" % (READ_REF_PREFIX, name, os.getpid(), os.urandom(4).hex())
+    for _ in range(FETCH_TRIES):  # one lost race must not read as Unknown: fetch once more, within the read's budget
+        code, out, err = _git(repo, ["fetch", "--dry-run", "--porcelain", "--no-write-fetch-head", "--refmap=", remote,
+                                     "+%s:%s" % (ref, own)], deadline - time.monotonic())
+        if code == GIT_USAGE_EXIT:
+            break
+        if not code:
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) == 4 and parts[3] == own:
+                    return parts[2], ""
+            raise Unknown("cannot read the tip of %s that the fetch from %s got: %s" % (ref, remote, out))
+    else:
+        raise Unknown("cannot fetch %s from %s: %s" % (ref, remote, err or out))
+    for _ in range(FETCH_TRIES):  # git older than 2.41: no --porcelain
+        code, out, err = _git(repo, ["fetch", "-q", "--no-write-fetch-head", "--refmap=", remote, "+%s:%s" % (ref, own)],
+                              deadline - time.monotonic())
+        if not code:
+            return "", own
+    raise Unknown("cannot fetch %s from %s: %s" % (ref, remote, err or out))
+
+
+def _record_at(repo, remote, name, sha, deadline):
+    """-> (sha, message) of the record the fetch of lease NAME got. `sha` is what the ls-remote saw; a ref that moved since reads
+    as the sha the fetch got. Cached by (repo, sha): a commit never changes."""
+    key = (os.path.realpath(repo), sha)
+    if key not in _records:
+        fetched, own = _fetched_tip(repo, remote, name, deadline)
+        try:
+            code, out, err = _git(repo, ["log", "-1", "--format=%H%n%B", own or fetched], deadline - time.monotonic())
+        finally:
+            if own:
+                try:
+                    _git(repo, ["update-ref", "-d", own], PUSH_TIMEOUT_S)
+                except Unknown:
+                    pass  # a leftover read ref is harmless; the read's own result stands
+        if code:
+            raise Unknown("cannot read the fetched lease %s: %s" % (ref_of(name), err or out))
+        fetched, _, message = out.partition("\n")
+        if fetched != sha:  # the ref moved between the ls-remote and the fetch: the record is the one the fetch got
+            sha = fetched
+            key = (key[0], sha)
+        _records[key] = message
+    return key[1], _records[key]
+
+
+def read(repo, remote, name, budget_s=READ_BUDGET_S):
+    """The lease's Record(sha, fields, released), or None when the ref is absent. Raises Unknown when the read fails or runs past budget_s."""
+    deadline = time.monotonic() + budget_s
+    sha = _tip(repo, remote, name, deadline)
+    if not sha:
+        return None
+    sha, message = _record_at(repo, remote, name, sha, deadline)
+    return _parse(sha, message)
+
+
+def tips(repo, remote, prefix, budget_s=READ_BUDGET_S):
+    """{lease name: sha} of every lease whose name starts with `prefix`, from one `ls-remote`. Raises Unknown when the read fails."""
+    deadline = time.monotonic() + budget_s
+    code, out, err = _git(repo, ["ls-remote", remote, REF_PREFIX + prefix + "*"], deadline - time.monotonic())
+    if code:
+        raise Unknown("cannot list %s on %s: %s" % (REF_PREFIX + prefix + "*", remote, err or out))
+    found = {}
+    for line in out.splitlines():
+        sha, _, ref = line.partition("\t")
+        if ref.startswith(REF_PREFIX + prefix):
+            found[ref[len(REF_PREFIX):]] = sha
+    return found
+
+
+def record_of(repo, remote, name, sha, budget_s=READ_BUDGET_S):
+    """The Record of lease NAME for a sha that `tips` listed: the same fetch and cache as `read`, with no second `ls-remote`."""
+    got, message = _record_at(repo, remote, name, sha, time.monotonic() + budget_s)
+    return _parse(got, message)
+
+
+def _pid_alive(pid):
+    """False only when no process on this host has this pid. A pid that cannot be told reads alive: the safe side. (hooks/mail.py,
+    merge/merge.py and lint/_test_temp.py each keep a private copy for their own caller. They differ from this one on an access-denied or other
+    OS error, so one shared home would change a caller's verdict.)"""
+    if os.name == "nt":  # os.kill(pid, 0) is CTRL_C_EVENT there
+        try:
+            import ctypes
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return ctypes.get_last_error() == 5  # access denied: it exists
+            code = ctypes.c_ulong()
+            ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+            kernel.CloseHandle(handle)
+            return not ok or code.value == 259  # STILL_ACTIVE
+        except Exception:
+            return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError, ValueError):
+        return True
+    return True
+
+
+def live(record, name="?"):
+    """True when the record is a lease that still holds. A released record does not. An act's record names its run's `pid:`, the command's
+    `child:` once the run has started it, and `host:`: it holds while either pid lives on this host, so a killed run whose command lives still
+    holds. A record whose pids are all dead reads free. A pid on another host cannot be read from here, so it raises Unknown (never free). A
+    record with no `pid:` and no `child:` line is a standing lease: it holds until given back or lifted. A pid with no `host:` line reads as
+    this host's."""
+    if record.released:
+        return False
+    pids = [record.fields[key] for key in ("pid", "child") if key in record.fields]
+    if not pids:
+        return True
+    host = record.fields.get("host")
+    if host is not None and host != _host():
+        raise Unknown("lease %s is held by an act on host %s (pid %s); its pid cannot be read from here" % (name, host, pids[0]))
+    return any(not pid.isdigit() or _pid_alive(int(pid)) for pid in pids)
+
+
+def _host():
+    return _line(socket.gethostname())
+
+
+def holds(repo, remote, name, holder, budget_s=READ_BUDGET_S):
+    """True only when the lease is live and its holder line is `holder`. Raises Unknown on a failed read."""
+    record = read(repo, remote, name, budget_s)
+    return bool(holder) and record is not None and live(record, name) and record.fields.get("holder") == holder
+
+
+def _line(text):
+    """One capped line: untrusted text cannot add a `holder:` or `expires:` line."""
+    return " ".join(str(text).split())[:HOLDER_MAX]
+
+
+def _push_record(repo, remote, name, expected, message):
+    """Make a record commit with `message` and push it, naming `expected` as the sha the ref must still hold (empty: the ref must be absent).
+    -> (code, push output, sha of the record commit). The output of the push is kept for the caller."""
+    ref = ref_of(name)
+    deadline = time.monotonic() + PUSH_TIMEOUT_S
+    code, url, _ = _git(repo, ["remote", "get-url", "--push", remote], PUSH_TIMEOUT_S)
+    target = url if code == 0 and url else remote
+    # Newer git is reported, unverified, to pair a bare push URL with the one configured remote of that URL and update its tracking ref. A second
+    # remote of the same URL, on this command's -c only, makes that pairing not unique; older git never pairs a URL, so it is inert there. The
+    # target is the URL, or the caller's own string when it is no remote name (`--remote <url>`, or a get-url that failed): the same second remote.
+    shadow = ["-c", "%s.url=%s" % (NO_TRACK_REMOTE, target)]
+    before = _tracking_refs(repo, name)
+    code, tree, err = _git(repo, ["mktree"], PUSH_TIMEOUT_S, input="")
+    if code:
+        raise Unknown("cannot make the lease tree: " + err)
+    code, sha, err = _git(repo, [*GIT_IDENT, "commit-tree", tree, "-m", message], deadline - time.monotonic())
+    if code:
+        raise Unknown("cannot make the lease commit: " + err)
+    code, out, err = _git(repo, [*shadow, "push", "-q", "--force-with-lease=%s:%s" % (ref, expected), target, "%s:%s" % (sha, ref)],
+                          deadline - time.monotonic())
+    _drop_new_tracking_refs(repo, name, before)
+    return code, (out + "\n" + err).strip(), sha
+
+
+def _tracking_refs(repo, name):
+    """{full ref name: sha} of every remote-tracking ref for the lease branch in `repo`, or None when the read failed (a failed read skips the clean-up)."""
+    try:
+        code, out, _ = _git(repo, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/*/lease/" + name], PUSH_TIMEOUT_S)
+    except Unknown:
+        return None
+    if code:
+        return None
+    found = {}
+    for line in out.splitlines():
+        ref, _, sha = line.partition(" ")
+        if ref.startswith("refs/remotes/") and ref.endswith("/lease/" + name):
+            found[ref] = sha
+    return found
+
+
+def _drop_new_tracking_refs(repo, name, before):
+    """The backstop: delete each remote-tracking ref for the lease that the push wrote and `before` (the snapshot taken ahead of it) did not hold.
+    A ref that was there before is left alone. Each delete names the ref in full and the sha it now holds, so nothing else can go. Never raises: the push's result stands."""
+    if before is None:
+        return
+    after = _tracking_refs(repo, name)
+    for ref, sha in (after or {}).items():
+        if ref not in before:
+            try:
+                _git(repo, ["update-ref", "-d", ref, sha], PUSH_TIMEOUT_S)
+            except Unknown:
+                pass
+
+
+def _released_message(name, how):
+    return "lease %s\nexpires: 0\nreleased: %s\nby: %s" % (name, int(time.time()), how)
+
+
+def _without_credential(url):
+    """The URL without the user and password in front of its host: a lease record is shared, so it never carries a credential."""
+    return re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@", r"\1", url)
+
+
+def _taken_message(repo, remote, name, holder, roster, pid=None, child=None):
+    code, url, _ = _git(repo, ["config", "--get", "remote.%s.url" % remote], PUSH_TIMEOUT_S)
+    lines = ["lease " + name, "holder: " + _line(holder), "repo: " + _line(_without_credential(url if code == 0 and url else remote)),
+             "taken: " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())]
+    if roster:
+        lines.append("roster: " + _line(roster))
+    host_id = os.environ.get(HOST_ID_ENV, "")
+    if re.fullmatch(own_session._LOCAL_ID, host_id):  # the holder line stays the bare uuid; this line is the id a send names
+        lines.append("local: " + host_id)
+    if pid is not None:  # an act's lease: it ends with the process that named it
+        lines += ["pid: %d" % pid, "host: " + _host()]
+        if child is not None:  # the command the run started: it keeps the lease when the run is killed
+            lines.append("child: %d" % child)
+    return "\n".join(lines)
+
+
+def take(repo, remote, name, holder, roster=None, pid=None):
+    """Take the lease. -> Taken(status, holder, output, sha): `taken`, `own` (the holder took it before; nothing pushed) or `held` (another holder's live lease).
+    `pid` makes it an act's lease: the record names the pid and this host, and it reads free once that pid is dead (see `live`). With no pid it never expires:
+    a plain take by the holder of a live act lease replaces that record with a standing one, so the lease outlives its act.
+    The push names the sha it read, so of two takes at once one loses and reads held. Raises Unknown."""
+    if not holder:
+        raise Unknown("no holder id: the caller has no session id")
+    message = _taken_message(repo, remote, name, holder, roster, pid)
+    for _ in range(3):
+        record = read(repo, remote, name)
+        if record is not None and live(record, name):
+            who = record.fields.get("holder", "unknown")
+            makes_standing = who == holder and pid is None and ("pid" in record.fields or "child" in record.fields)
+            if not makes_standing:
+                return Taken("own" if who == holder else "held", who, "")
+        code, out, sent = _push_record(repo, remote, name, record.sha if record else "", message)
+        if not code:
+            return Taken("taken", holder, out, sent)
+        now = read(repo, remote, name)  # a moved ref is another take; an unmoved ref is a push the remote refused
+        if (now.sha if now else "") == (record.sha if record else ""):
+            raise Unknown("the remote refused the push that takes lease %s: %s" % (name, out))
+    raise Unknown("lease %s kept changing while it was taken" % name)
+
+
+def put(repo, remote, name, expected, message):
+    """Push `message` as the record of lease NAME when the ref still holds `expected` (the sha a read saw; '' for an absent ref): one
+    force-with-lease push, as `take` makes it, for a caller that builds its own record. -> the sha of the record that landed (a push
+    whose reply was lost counts), or None when the ref moved first, so another writer won. Raises Refused when the push failed with the
+    ref unmoved, and Unknown when the read that tells the two apart fails."""
+    code, out, sent = _push_record(repo, remote, name, expected, message)
+    if not code:
+        return sent
+    now = read(repo, remote, name)
+    if now is not None and now.sha == sent:
+        return sent
+    if (now.sha if now else "") != expected:
+        return None
+    raise Refused("the remote refused the push that writes lease %s: %s" % (name, out))
+
+
+def release(repo, remote, name, expected, how="give"):
+    """Release lease NAME with the released record, when the ref still holds `expected` (the sha `put` returned): the give back of a
+    caller that knows its own record and so needs no read first. -> True when it landed, False when the ref had moved. Raises as `put` does."""
+    return put(repo, remote, name, expected, _released_message(name, how)) is not None
+
+
+def give_result(repo, remote, name, holder):
+    """The holder gives the lease back. -> Given(status, output): `given`, `not-holder` or `free` (no live lease); the output is the push's.
+    A push that reports failure after its release landed still reads `given`. A released or dead act lease reads `free`. Raises Unknown."""
+    record = read(repo, remote, name)
+    if record is None or not live(record, name):  # a dead act lease reads free, as `take` reads it: nothing to give back
+        return Given("free", "")
+    if not holder or record.fields.get("holder") != holder:
+        return Given("not-holder", "")
+    code, out, sent = _push_record(repo, remote, name, record.sha, _released_message(name, "give"))
+    if not code:
+        return Given("given", out)
+    now = read(repo, remote, name)
+    if now is not None and now.sha == sent:
+        return Given("given", out)  # the release landed and only its reply was lost
+    if now is None or now.sha != record.sha:
+        return Given("not-holder", out)  # the lease changed under this give back: it is no longer this holder's to give
+    raise Unknown("the remote refused the push that gives back lease %s: %s" % (name, out))
+
+
+def give(repo, remote, name, holder):
+    """give_result's status alone: `given`, `not-holder` or `free`. Raises Unknown."""
+    return give_result(repo, remote, name, holder).status
+
+
+def lift(repo, remote, name):
+    """The owner lifts the lease whoever holds it, even a record whose message is junk. -> `lifted` or `free` (no ref). Raises Unknown.
+    It reads only the ref's sha."""
+    for _ in range(3):
+        sha = _tip(repo, remote, name, time.monotonic() + READ_BUDGET_S)
+        if not sha:
+            return "free"
+        code, out, _ = _push_record(repo, remote, name, sha, _released_message(name, "lift"))
+        if not code:
+            return "lifted"
+        if _tip(repo, remote, name, time.monotonic() + READ_BUDGET_S) == sha:
+            raise Unknown("the remote refused the push that lifts lease %s: %s" % (name, out))
+    raise Unknown("lease %s kept changing while it was lifted" % name)
+
+
+# The held-back start: this Python waits for the byte on its wait pipe, then runs CMD. A wait that ends with no byte (the run died or stopped it)
+# exits 1 and CMD never runs. POSIX: it becomes CMD with the same pid (os.execvp keeps it), so its pid is CMD's. Windows has no same-pid exec: it
+# starts CMD as its child, waits, and exits with CMD's code, so its pid is CMD's parent's. It ignores the CTRL_BREAK that the run forwards, because
+# CMD, in the same process group, gets that event itself.
+STAND_IN_CODE = (
+    "import os, sys\n"
+    "wait_fd = int(sys.argv[1])\n"
+    "if os.name == 'nt':\n"
+    "    import msvcrt\n"
+    "    wait_fd = msvcrt.open_osfhandle(wait_fd, os.O_RDONLY)\n"
+    "if os.read(wait_fd, 1) != b'g':\n"
+    "    os._exit(1)\n"
+    "os.close(wait_fd)\n"
+    "try:\n"
+    "    if os.name == 'nt':\n"
+    "        import signal, subprocess\n"
+    "        signal.signal(signal.SIGBREAK, lambda *_: None)\n"
+    "        os._exit(subprocess.Popen(sys.argv[2:]).wait())\n"
+    "    os.execvp(sys.argv[2], sys.argv[2:])\n"
+    "except OSError as err:\n"
+    "    sys.stderr.write('lease: cannot run %s: %s\\n' % (sys.argv[2], err))\n"
+    "    os._exit(127)\n"
+)
+
+
+def _start_act(cmd):
+    """Start `cmd` held back behind a stand-in. -> (child, go, stop, forward). `child` is the stand-in: its pid is `cmd`'s pid on POSIX (the stand-in
+    becomes `cmd`) and `cmd`'s parent's pid on Windows (the stand-in runs `cmd` and exits with its code). The run writes that pid into the lease
+    record, then `go()` lets `cmd` start. `go()` raises OSError when the stand-in is already gone. `stop()` (or this process dying) ends the
+    stand-in without running `cmd`. `forward(number)` passes a SIGINT or SIGTERM on: a signal on POSIX; on Windows, where `send_signal` takes no
+    SIGINT, a CTRL_BREAK to the stand-in's own process group, which `cmd` is in."""
+    wait_read, wait_write = os.pipe()
+    argv = [sys.executable, "-I", "-S", "-c", STAND_IN_CODE]
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle = msvcrt.get_osfhandle(wait_read)  # a C fd does not cross a Windows start: the OS handle does, when the start names it
+            os.set_handle_inheritable(handle, True)
+            child = _nowindow.Popen([*argv, str(handle), *cmd], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP, share_console=True,
+                                    startupinfo=subprocess.STARTUPINFO(lpAttributeList={"handle_list": [handle]}))
+        else:
+            child = _nowindow.Popen([*argv, str(wait_read), *cmd], pass_fds=(wait_read,))
+    except BaseException:
+        os.close(wait_write)
+        raise
+    finally:
+        os.close(wait_read)
+
+    def go():
+        try:
+            os.write(wait_write, b"g")
+        finally:
+            os.close(wait_write)
+
+    def forward(number):
+        try:
+            child.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else number)
+        except OSError:
+            pass  # the stand-in ended in between: nothing is left to signal
+
+    return child, go, lambda: os.close(wait_write), forward
+
+
+def run_act(repo, remote, name, holder, cmd, roster=None):
+    """Hold lease NAME for the length of one act. Take it with this process's pid, run `cmd`, and give it back when `cmd` ends, whatever its code.
+    -> (exit code, message for stderr). A lease that is held refuses with 1 and never runs `cmd`, whoever holds it: a second run under the holder of a
+    live act or of a standing take refuses too. Before `cmd` execs, the record also names `cmd`'s pid (`child:`), so the lease stays held while `cmd`
+    lives even if this run is killed, and reads free once both are dead (see `live`). A record that cannot be updated stops `cmd` and exits 2.
+    The same on every platform: `cmd` is held back behind a stand-in, whose pid is the `child:` line, and `cmd` starts only after that record lands.
+    On POSIX the stand-in becomes `cmd` (same pid); on Windows it runs `cmd` as its child and exits with its code.
+    A SIGINT or SIGTERM to this run goes to the act (on Windows as a CTRL_BREAK to the stand-in's process group), so the run still gives back
+    and exits with the act's code. A signal that lands between the handler's install and `go()` ends the stand-in before `cmd` starts: the run
+    gives the lease back, exits 128 plus the signal, and says on stderr that the command never ran. Gives back only the record it wrote itself.
+    Raises Unknown."""
+    got = take(repo, remote, name, holder, roster, os.getpid())
+    if got.status != "taken":
+        return 1, "lease %s is held by %s; ask the owner to lift it (lease lift %s)" % (name, got.holder, name)
+    sha = got.sha
+    try:
+        child, go, stop, forward = _start_act(cmd)
+    except OSError as err:
+        code, note = 127, "lease: cannot run %s: %s" % (cmd[0], err)
+    else:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, lambda number, _frame: forward(number))
+        try:
+            sha = put(repo, remote, name, sha, _taken_message(repo, remote, name, holder, roster, os.getpid(), child.pid))
+            if sha is None:
+                raise Unknown("lease %s moved before the act started" % name)
+        except Unknown as err:
+            stop()
+            child.wait()
+            code, note = 2, "lease: UNKNOWN: the act's pid was not recorded, so its command was stopped: %s" % err
+            sha = got.sha
+        else:
+            try:
+                go()
+            except OSError:  # a signal ended the stand-in between the handler's install and `go`: the command never started
+                code, note = child.wait(), "lease: a signal stopped the run before its command started; the command never ran"
+            else:
+                code, note = child.wait(), ""
+            if code < 0:
+                code = 128 - code  # killed by a signal: the shell's reading of it
+    try:
+        if not release(repo, remote, name, sha, "run"):
+            note = (note + "\n" if note else "") + "lease %s moved while the act ran; not given back" % name
+    except Unknown as err:
+        note = (note + "\n" if note else "") + "lease: UNKNOWN: the lease %s was not given back: %s" % (name, err)
+    return code, note
+
+
+def role_paths(hat):
+    """-> (role text file, role text label, brief file) for a hat that names a session role, else None. The role text is the
+    `- **<Role>.**` bullet of the operating model; the brief is templates/brief-<hat>.md (hat names are the brief names)."""
+    if hat not in HATS:
+        return None
+    label = "- **%s.**" % hat.replace("-", " ").capitalize()
+    return (os.path.join(TEMPLATES, ROLE_TEXT_FILE), label, os.path.join(TEMPLATES, "brief-%s.md" % hat))
+
+
+def _role_lines(hat):
+    """The lines a take of `hat` prints after its result: where the role text and the brief are. [] for a name that is no hat."""
+    paths = role_paths(hat)
+    if paths is None:
+        return []
+    text, label, brief = paths
+    return ["role text: %s (the bullet that starts \"%s\")" % (text, label), "brief: %s" % brief]
+
+
+def _show(record, name):
+    if record is None:
+        return "lease %s is free" % name
+    if record.released:
+        return "lease %s is free (given back or lifted)" % name
+    if not live(record, name):
+        return "lease %s is free (its act ended)" % name
+    f = record.fields
+    return "lease %s is held by %s (taken %s, repo %s%s)" % (name, f.get("holder", "unknown"), f.get("taken", "?"), f.get("repo", "?"),
+                                                            ", roster " + f["roster"] if "roster" in f else "")
+
+
+class OneLineParser(argparse.ArgumentParser):
+    """A bad argument prints one usage line on stderr and exits 2."""
+
+    def error(self, message):
+        print("usage: lease take NAME [--holder ID] [--roster TEXT] | give back NAME [--holder ID] | lift NAME | show NAME | run NAME [--holder ID] [--roster TEXT] [--repo-dir D] [--remote R] -- CMD; "
+              + message.replace("\n", " "), file=sys.stderr)
+        sys.exit(2)
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    cmd = []
+    if "--" in argv:  # the act's command is everything after the first `--`: argparse never sees it
+        at = argv.index("--")
+        argv, cmd = argv[:at], argv[at + 1:]
+    p = OneLineParser(prog="lease", description="The one lease: take, give back or lift a named lease held in git.")
+    p.add_argument("words", nargs="+", metavar="VERB [back] NAME")
+    p.add_argument("--holder")
+    p.add_argument("--roster")
+    p.add_argument("--repo-dir", default=os.getcwd())
+    p.add_argument("--remote", default="origin")
+    args = p.parse_args(argv)
+    words = args.words
+    if words[:2] == ["give", "back"]:
+        words = ["give", *words[2:]]  # `give back NAME` is `give NAME`; `give back` alone has no NAME
+    if len(words) != 2 or words[0] not in ("take", "give", "lift", "show", "run"):
+        p.error("say take NAME, give back NAME, lift NAME, show NAME or run NAME -- CMD")
+    args.verb, args.name = words
+    if (args.verb == "run") != bool(cmd):
+        p.error("run NAME -- CMD takes a command after `--`, and no other verb does")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.name):
+        p.error("NAME is letters, digits, dot, dash and underscore only")
+    holder = args.holder or holder_id(os.environ)
+    try:
+        if args.verb == "show":
+            print(_show(read(args.repo_dir, args.remote, args.name), args.name))
+            return 0
+        if args.verb == "lift":
+            print("lease %s: %s" % (args.name, lift(args.repo_dir, args.remote, args.name)))
+            return 0
+        if not holder:
+            print("lease: UNKNOWN: no holder id; pass --holder, or run in a session that has CLAUDE_CODE_SESSION_ID", file=sys.stderr)
+            return 2
+        if args.verb == "run":
+            code, note = run_act(args.repo_dir, args.remote, args.name, holder, cmd, args.roster)
+            if note:
+                print(note, file=sys.stderr)
+            return code
+        if args.verb == "give":
+            got = give_result(args.repo_dir, args.remote, args.name, holder)
+            if got.output:
+                print(got.output, file=sys.stderr)
+            print("lease %s: %s" % (args.name, got.status))
+            return 1 if got.status == "not-holder" else 0
+        got = take(args.repo_dir, args.remote, args.name, holder, args.roster)
+        if got.output:
+            print(got.output, file=sys.stderr)
+        if got.status == "held":
+            print("lease %s is held by %s; ask the owner to lift it (lease lift %s)" % (args.name, got.holder, args.name), file=sys.stderr)
+            return 1
+        print("lease %s: %s by %s" % (args.name, got.status, got.holder))
+        for line in _role_lines(args.name):
+            print(line)
+        return 0
+    except Unknown as err:
+        print("lease: UNKNOWN: %s" % err, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

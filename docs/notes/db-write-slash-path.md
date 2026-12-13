@@ -1,0 +1,1 @@
+- db-write-slash-path: a db_write op path with a leading slash (/items/x) reads as an empty collection (lint/_transcript.py _split_path), so the page item checks skip that write. Seen: 2026-12-07 x1

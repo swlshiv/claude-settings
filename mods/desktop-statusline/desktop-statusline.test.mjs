@@ -92,7 +92,8 @@ const fire = (h, event, e = {}) => {
   if (!hook) throw new Error(`no handler for ${event}`)
   return hook.fn(h.$, e, async x => x)
 }
-const settle = () => new Promise(r => setTimeout(r, 5))
+// One macrotask turn. The fake host does its work in promises only, so every chain it starts has settled by then.
+const settle = () => new Promise(r => setImmediate(r))
 async function advance(h, ms) {
   const end = h.now + ms
   for (;;) {
@@ -230,6 +231,21 @@ await T('failed read: when git fails from the start, 10 idle minutes run at most
     await advance(h, 600_000)
     assert.ok(statusReads(h) <= 3, `git status reads over the start and 10 idle minutes (${mode}): ${statusReads(h)}, want 3 or fewer`)
   }
+})
+
+// The cadence constants. Read from the source, since the hook module does not export them. The desktop-statusline
+// Cost line names them (decision desktop-statusline-mod-limits, "The ruling").
+const constant = name => {
+  const m = new RegExp(`const ${name} = ([0-9_]+)`).exec(SRC)
+  if (!m) throw new Error(`register.tsx: const ${name} is not found`)
+  return Number(m[1].replace(/_/g, ''))
+}
+await T('pins: REFRESH_MS is 60 s, GIT_IDLE_MS is 5 min, and the live refresh timer runs at REFRESH_MS', async () => {
+  same(constant('REFRESH_MS'), 60_000, 'REFRESH_MS')
+  same(constant('GIT_IDLE_MS'), 300_000, 'GIT_IDLE_MS')
+  const h = await start()
+  await fire(h, 'session.start', {})
+  same(h.beats.filter(b => b.live).map(b => b.ms), [constant('REFRESH_MS')], 'live refresh timer periods')
 })
 
 const fails = results.filter(r => r.startsWith('FAIL')).length

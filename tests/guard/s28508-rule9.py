@@ -57,8 +57,8 @@ for _tool in ("Agent",):
 
 # ---- Step-up (rule roles-third-round-steps-up, decision agent-model-cap). The brief's fixed form
 # "Round N of 3" steps a reviewer up: the second needs sonnet, the third sonnet or opus. The
-# same form steps a builder up: the third needs opus, the first two stay on sonnet. The old
-# builder form "Try N of 3" still counts until note try-marker-sunset.
+# builder's marker steps nothing up. The builder row pins sonnet, so its third round needs no step-up. The old
+# builder form "Try N of 3" is read by the scanner, and no step-up reads it.
 # A reviewer on the last step-up ("Round N of 3" with N = 3) passes the step-up on opus, and the Opus ceiling
 # below refuses it unless an owner override lifts it (item 127 pick a, Nov 1 17:25 CST). The middle step-up stays sonnet only.
 # A reviewer's round 1 runs on the role's table model. Prose that quotes a round without the
@@ -86,11 +86,11 @@ add("floor step-up: reviewer Round 3 of 3 with model inherit is denied", "deny",
 add("floor step-up: reviewer Round 2 of 3 on claude-sonnet-5-5 is allowed", "allow",
     tool="Agent", prompt="Round 2 of 3. Re-check the diff.", model="claude-sonnet-5-5",
     subagent_type="reviewer")
-add("floor step-up: builder Try 3 of 3 on sonnet is denied", "deny", STEP_UP,
+add("floor step-up: builder Try 3 of 3 on sonnet is allowed (its row is sonnet, item 893)", "allow",
     tool="Agent", prompt="Try 3 of 3. Finish the fix.", model="sonnet", subagent_type="builder")
-add("floor step-up: builder Try 3 of 3 on opus is allowed (standing grant)", "allow",
-    tool="Agent", prompt="Try 3 of 3. Finish the fix.", model="opus", subagent_type="builder")
-add("floor step-up: builder Try 1 of 3 on opus is denied (only try 3 is a standing grant)", "deny",
+add("floor step-up: builder Try 3 of 3 on opus is denied under agent-model-cap (no builder row takes Opus)", "deny",
+    "agent-model-cap", tool="Agent", prompt="Try 3 of 3. Finish the fix.", model="opus", subagent_type="builder")
+add("floor step-up: builder Try 1 of 3 on opus is denied under agent-model-cap", "deny",
     "agent-model-cap", tool="Agent", prompt="Try 1 of 3. Start the fix.", model="opus",
     subagent_type="builder")
 add("floor step-up: reviewer Round 1 of 3 on haiku with prose round 2 and round 3 is allowed",
@@ -110,19 +110,25 @@ add("floor step-up: reviewer Round 3 of 3 on sonnet is allowed", "allow",
 add("floor step-up: reviewer Round 3 of 3 on opus is denied (the grant is per spawn, not standing)", "deny",
     "agent-model-cap", tool="Agent", prompt="Round 3 of 3. Re-check the diff.",
     model="claude-opus-5-5", subagent_type="reviewer")
+# A granted fourth pass steps a reviewer up to its row's model, sonnet, as the third pass does. The row is read from the rules
+# file's checkout, and the default config holds no pointer, so the case names MERGECFG (its rules file points at this checkout).
+add("floor step-up: reviewer Round 4 of 3 on haiku is denied", "deny", STEP_UP, config=MERGECFG,
+    carries=("Reviewer round 4 runs on Sonnet.",), lacks=("Sonnet or Opus",),
+    tool="Agent", prompt="Round 4 of 3. Re-check the diff.", model="haiku", subagent_type="reviewer")
 add("floor step-up: builder Try 2 of 3 on sonnet is allowed", "allow",
     tool="Agent", prompt="Try 2 of 3. Continue the fix.", model="sonnet", subagent_type="builder")
-# The builder marker is the `Round N of 3` line (plan o13 group 9: a review and its fix is a round).
-# The old `Try N of 3` line still counts until the try-marker-sunset note removes it.
-add("floor step-up: builder Round 3 of 3 on sonnet is denied", "deny", STEP_UP,
+# The builder marker is the `Round N of 3` line (plan o13 group 9: a review and its fix is a round). A builder's old
+# `Try N of 3` line is read by the scanner, but no step-up reads a builder's line: these cases pin the builder row
+# (sonnet is allowed, Opus is refused under agent-model-cap), whichever line the brief carries.
+add("floor step-up: builder Round 3 of 3 on sonnet is allowed (its row is sonnet, item 893)", "allow",
     tool="Agent", prompt="Round 3 of 3. Finish the fix.", model="sonnet", subagent_type="builder")
-add("floor step-up: builder Round 3 of 3 with no model is denied", "deny", STEP_UP,
+add("floor step-up: builder Round 3 of 3 with no model is allowed (the pin runs sonnet, item 893)", "allow",
     tool="Agent", prompt="Round 3 of 3. Finish the fix.", subagent_type="builder")
-add("floor step-up: builder Round 3 of 3 on opus is allowed (standing grant)", "allow",
-    tool="Agent", prompt="Round 3 of 3. Finish the fix.", model="opus", subagent_type="builder")
+add("floor step-up: builder Round 3 of 3 on opus is denied under agent-model-cap (no builder row takes Opus)", "deny",
+    "agent-model-cap", tool="Agent", prompt="Round 3 of 3. Finish the fix.", model="opus", subagent_type="builder")
 add("floor step-up: builder Round 2 of 3 on sonnet is allowed", "allow",
     tool="Agent", prompt="Round 2 of 3. Continue the fix.", model="sonnet", subagent_type="builder")
-add("floor step-up: builder Round 1 of 3 on opus is denied (only round 3 is a standing grant)", "deny",
+add("floor step-up: builder Round 1 of 3 on opus is denied under agent-model-cap", "deny",
     "agent-model-cap", tool="Agent", prompt="Round 1 of 3. Start the fix.", model="opus",
     subagent_type="builder")
 # ---- Step-up, a fix verifier (decision agent-model-cap, the reviewer row). A reviewer whose brief's first non-blank
@@ -204,26 +210,16 @@ for _name, _verdict, _script in (
          _step_flow("'Round 2 of 3. Re-check the diff.'", "agentType: 'reviewer', model: 'sonnet'")),
         ("reviewer Round 3 on haiku", "deny",
          _step_flow("'Round 3 of 3. Re-check.'", "agentType: 'reviewer', model: 'haiku'")),
-        ("builder Try 3 on sonnet", "deny",
+        ("builder Try 3 on sonnet, its own row", "allow",
          _step_flow('"Try 3 of 3. Finish the fix."', 'agentType: "builder", model: "sonnet"')),
-        ("builder Try 3 on opus", "allow",
-         _step_flow('"Try 3 of 3. Finish the fix."', 'agentType: "builder", model: "opus"')),
-        ("builder Round 3 on sonnet", "deny",
+        ("builder Round 3 on sonnet, its own row", "allow",
          _step_flow('"Round 3 of 3. Finish the fix."', 'agentType: "builder", model: "sonnet"')),
-        ("builder Round 3 with no model", "deny",
-         _step_flow("'Round 3 of 3. Finish the fix.'", "agentType: 'builder'")),
-        ("builder Round 3 on opus", "allow",
-         _step_flow('"Round 3 of 3. Finish the fix."', 'agentType: "builder", model: "opus"')),
-        ("builder Round 3 after a role word on line one, on sonnet", "deny",
+        ("builder Round 3 after a role word on line one, on sonnet", "allow",
          _step_flow("'Builder, Round 3 of 3. Finish the fix.'", "agentType: 'builder', model: 'sonnet'")),
-        ("builder Round 3 after a role word on line one, on opus", "allow",
-         _step_flow("'Builder, Round 3 of 3. Finish the fix.'", "agentType: 'builder', model: 'opus'")),
-        ("builder Round 3 as a prompt key on sonnet", "deny",
+        ("builder Round 3 as a prompt key on sonnet", "allow",
          "await agent({prompt: 'Round 3 of 3. Finish.', agentType: 'builder', model: 'sonnet'})"),
         ("builder Round 2 on sonnet", "allow",
          _step_flow("'Round 2 of 3. Continue the fix.'", "agentType: 'builder', model: 'sonnet'")),
-        ("reviewer Round 1 with no model", "allow",
-         _step_flow("'Round 1 of 3. Check the diff.'", "agentType: 'reviewer'")),
         ("reviewer Round 2 with the model in a variable", "allow",
          _step_flow("'Round 2 of 3. Re-check.'", "agentType: 'reviewer', model: m")),
         ("reviewer Round 2 with a shorthand model", "allow",
@@ -232,10 +228,6 @@ for _name, _verdict, _script in (
          _step_flow("'Round 2 of 3. Re-check.'", "agentType: 'reviewer', ...opts")),
         ("reviewer Round 2 with a templated model", "allow",
          _step_flow("'Round 2 of 3. Re-check.'", "agentType: 'reviewer', model: `${fam}`")),
-        ("reviewer with the prompt in a variable", "allow",
-         _step_flow("brief", "agentType: 'reviewer'")),
-        ("reviewer with a concatenated prompt", "allow",
-         _step_flow("'Round 2 of 3. ' + rest", "agentType: 'reviewer'")),
         ("reviewer Round 2 in an interpolated template prompt", "deny",
          _step_flow("`Round 2 of 3. ${rest}`", "agentType: 'reviewer'")),
         ("reviewer Round 2 on line two of an interpolated template on haiku", "deny",
@@ -243,14 +235,6 @@ for _name, _verdict, _script in (
                     "agentType: 'reviewer', model: 'haiku'")),
         ("reviewer Round 2 as an interpolated prompt key with no model", "deny",
          "await agent({prompt: `Round 2 of 3. Branch ${b}`, agentType: 'reviewer'})"),
-        ("reviewer whose marker is only interpolated", "allow",
-         _step_flow("`${'Round 2 of 3.'} Re-check.`", "agentType: 'reviewer'")),
-        ("reviewer whose round number is interpolated", "allow",
-         _step_flow("`Round ${n} of 3. Re-check.`", "agentType: 'reviewer'")),
-        ("reviewer whose marker is split by an interpolation", "allow",
-         _step_flow("`Round 2${x} of 3. Re-check.`", "agentType: 'reviewer'")),
-        ("reviewer Round 1 in an interpolated template", "allow",
-         _step_flow("`Round 1 of 3. Branch ${b}`", "agentType: 'reviewer'")),
         ("reviewer Round 2 after an escaped newline and tab", "deny",
          _step_flow("'ctx\\n\\tRound 2 of 3.'", "agentType: 'reviewer'")),
         ("reviewer Round 2 in a template prompt with no model", "deny",
@@ -263,17 +247,28 @@ for _name, _verdict, _script in (
          "await agent({prompt: 'Round 2 of 3. Re-check.', agentType: 'reviewer', model: 'sonnet'})"),
         ("reviewer with a ternary agentType", "allow",
          _step_flow("'Round 2 of 3. Re-check.'", "agentType: x ? 'reviewer' : 'builder'")),
-        ("prose round 2 only", "allow",
-         _step_flow("'The round 2 of 3 notes are in the record.'", "agentType: 'reviewer'")),
         ("a commented-out Round 2 call", "allow",
          "// agent('Round 2 of 3.', {agentType: 'reviewer'})\nawait agent('x', {model: 'sonnet'})")):
     add("floor step-up: Workflow %s is %s" % (_name, "denied" if _verdict == "deny" else "allowed"),
         _verdict, *((STEP_UP,) if _verdict == "deny" else ()), tool="Workflow", script=_script)
+# The no-model Workflow cases that expect a deny under agent-role-model live in s40805, beside workflow_refuse, where the
+# pointer config they need is built (one home for it).
 # A reviewer's last step-up is a per-spawn word, so the Opus ceiling refuses it on a Workflow agent() call as on an
 # Agent spawn (decision agent-model-cap).
 add("floor step-up: Workflow reviewer Round 3 on opus is denied under agent-model-cap", "deny",
     "agent-model-cap", tool="Workflow",
     script=_step_flow("'Round 3 of 3. Re-check.'", "agentType: 'reviewer', model: 'opus'"))
+# A builder's third try on Opus has no grant: the Workflow call is refused as any builder on Opus is. Each brief
+# form keeps its own case.
+add("floor step-up: Workflow builder Try 3 on opus is denied under agent-model-cap", "deny",
+    "agent-model-cap", tool="Workflow",
+    script=_step_flow('"Try 3 of 3. Finish the fix."', 'agentType: "builder", model: "opus"'))
+add("floor step-up: Workflow builder Round 3 on opus is denied under agent-model-cap", "deny",
+    "agent-model-cap", tool="Workflow",
+    script=_step_flow('"Round 3 of 3. Finish the fix."', 'agentType: "builder", model: "opus"'))
+add("floor step-up: Workflow builder Round 3 after a role word on line one, on opus, is denied under agent-model-cap",
+    "deny", "agent-model-cap", tool="Workflow",
+    script=_step_flow("'Builder, Round 3 of 3. Finish the fix.'", "agentType: 'builder', model: 'opus'"))
 # A literal fix verifier on a Workflow reviewer. The step-up judges a call that names no model (decision agent-model-cap),
 # so the literal form with no model is refused, as the round-2 form is. A brief, a model or an options object the scan
 # cannot read is skipped, so those forms pass.
@@ -284,38 +279,38 @@ add("floor step-up: Workflow reviewer with a literal fix verifier on haiku is de
     tool="Workflow", script=_step_flow("'%s. Re-check the diff.'" % FIX_VERIFIER, "agentType: 'reviewer', model: 'haiku'"))
 add("floor step-up: Workflow reviewer with a literal fix verifier on sonnet is allowed", "allow",
     tool="Workflow", script=_step_flow("'%s. Re-check the diff.'" % FIX_VERIFIER, "agentType: 'reviewer', model: 'sonnet'"))
-add("floor step-up: Workflow reviewer with a fix verifier in a variable brief and no model is allowed, the static read skips it",
-    "allow", tool="Workflow",
-    script="const brief = '%s. Re-check the diff.';\n" % FIX_VERIFIER + _step_flow("brief", "agentType: 'reviewer'"))
 add("floor step-up: Workflow reviewer with a fix verifier and a model in a variable is allowed, the static read skips it",
     "allow", tool="Workflow", script=_step_flow("'%s. Re-check the diff.'" % FIX_VERIFIER, "agentType: 'reviewer', model: m"))
 add("floor step-up: Workflow reviewer with a fix verifier and a spread is allowed, the static read skips it", "allow",
     tool="Workflow", script=_step_flow("'%s. Re-check the diff.'" % FIX_VERIFIER, "agentType: 'reviewer', ...opts"))
 
-# ---- Step-up, a reviewer whose brief carries the guard marker (decision agent-model-cap, the `1 guard` round row, sonnet).
-# A reviewer on a guard or check change runs Sonnet on any round, so the step-up refuses a guard-marked reviewer below
-# Sonnet: on Haiku, on a blank model, or with no model. The marker counts only at the start of a line outside a fence.
-# A guard-marked reviewer on a later round keeps its round reason. The marker is typed here, as FIX_VERIFIER is, so a rename
-# of the constant cannot quietly change what these cases pin.
-# Failure classes: a false allow (a guard-marked reviewer on Haiku, a blank model or no model reviews a guard change on
-# Haiku); a false refusal (a fenced or mid-line marker, a non-reviewer, or a reviewer on Sonnet is refused).
+# ---- Step-up, a reviewer whose brief carries the guard marker (decision agent-model-cap, the `1 guard` round row). That row
+# is haiku, so the step-up refuses no model below Haiku for a guard-marked first-round reviewer. These cases read this
+# checkout's record (GUARD_RECORD_CFG), not the live pointer the default config reads. A guard-marked reviewer on a later
+# round keeps its round reason. The marker is typed here, as FIX_VERIFIER is, so a rename of the constant cannot quietly
+# change what these cases pin.
+# Failure class: a false refusal (a guard-marked reviewer on Haiku, on a blank model or with no model is refused at the step-up).
 GUARD_LINE = "Guard or check: yes"
 GUARD_REASON = "Reviewer round 1 on a guard or check change runs on Sonnet. Spawn it with model sonnet."
 GUARD_BRIEF = GUARD_LINE + "\nCheck the guard diff."
-add("floor step-up: reviewer with the guard marker on haiku is denied, and names Sonnet", "deny", STEP_UP,
-    tool="Agent", prompt=GUARD_BRIEF, model="haiku", subagent_type="reviewer", carries=(GUARD_REASON,), lacks=("Opus",))
-add("floor step-up: reviewer with the guard marker and a blank model is denied, and names Sonnet", "deny", STEP_UP,
-    tool="Agent", prompt=GUARD_BRIEF, model="  ", subagent_type="reviewer", carries=(GUARD_REASON,), lacks=("Opus",))
-add("floor step-up: reviewer with the guard marker and no model is denied, and names Sonnet", "deny", STEP_UP,
-    tool="Agent", prompt=GUARD_BRIEF, subagent_type="reviewer", carries=(GUARD_REASON,), lacks=("Opus",))
-add("floor step-up: reviewer with Round 1 of 3 and the guard marker on line two, on haiku, is denied", "deny", STEP_UP,
-    tool="Agent", prompt="Round 1 of 3. Check the guard diff.\n" + GUARD_LINE, model="haiku", subagent_type="reviewer",
-    carries=(GUARD_REASON,))
-add("floor step-up: reviewer with the guard marker at the end of a 400-line brief, on haiku, is denied", "deny", STEP_UP,
-    tool="Agent", prompt="Check the diff.\n" * 399 + GUARD_LINE, model="haiku", subagent_type="reviewer",
-    carries=(GUARD_REASON,))
-add("floor step-up: Workflow reviewer with the guard marker on haiku is denied", "deny", STEP_UP,
-    tool="Workflow", script=_step_flow("'%s. Check the guard diff.'" % GUARD_LINE, "agentType: 'reviewer', model: 'haiku'"))
+GUARD_RECORD_CFG = os.path.join(ROOT, "guardrecord")
+write(os.path.join(GUARD_RECORD_CFG, "CLAUDE.md"), "@%s/CLAUDE.md\n" % slash(REPO))
+add("floor step-up: reviewer with the guard marker on haiku is allowed (its 1 guard row is haiku)", "allow",
+    tool="Agent", config=GUARD_RECORD_CFG, prompt=GUARD_BRIEF, model="haiku", subagent_type="reviewer")
+add("floor step-up: reviewer with the guard marker and a blank model is allowed", "allow",
+    tool="Agent", config=GUARD_RECORD_CFG, prompt=GUARD_BRIEF, model="  ", subagent_type="reviewer")
+add("floor step-up: reviewer with the guard marker and no model is allowed (its role pins haiku)", "allow",
+    tool="Agent", config=GUARD_RECORD_CFG, env={"CLAUDE_CODE_SUBAGENT_MODEL": None}, prompt=GUARD_BRIEF,
+    subagent_type="reviewer")
+add("floor step-up: reviewer with Round 1 of 3 and the guard marker on line two, on haiku, is allowed", "allow",
+    tool="Agent", config=GUARD_RECORD_CFG, prompt="Round 1 of 3. Check the guard diff.\n" + GUARD_LINE, model="haiku",
+    subagent_type="reviewer")
+add("floor step-up: reviewer with the guard marker at the end of a 400-line brief, on haiku, is allowed", "allow",
+    tool="Agent", config=GUARD_RECORD_CFG, prompt="Check the diff.\n" * 399 + GUARD_LINE, model="haiku",
+    subagent_type="reviewer")
+add("floor step-up: Workflow reviewer with the guard marker on haiku is allowed", "allow",
+    tool="Workflow", config=GUARD_RECORD_CFG,
+    script=_step_flow("'%s. Check the guard diff.'" % GUARD_LINE, "agentType: 'reviewer', model: 'haiku'"))
 add("floor step-up: reviewer with the guard marker on sonnet is allowed", "allow",
     tool="Agent", prompt=GUARD_BRIEF, model="sonnet", subagent_type="reviewer")
 add("floor step-up: reviewer with Round 1 of 3 and no guard marker on haiku is allowed", "allow",
@@ -334,10 +329,10 @@ add("floor step-up: reviewer with Round 2 of 3 and the guard marker, no model, k
     carries=("Reviewer round 2 runs on Sonnet.",), lacks=(GUARD_REASON,))
 
 # ---- Rule 9, the Opus ceiling (decision agent-model-cap). An Agent or Task spawn that sets model opus is
-# refused under `agent-model-cap`, unless a standing grant covers it: Plan, the designer, the design reviewer, a
-# builder's third-round marker line, and an Explore whose brief carries the Audit: marker. An owner override
-# lifts the refusal. A reviewer's last step-up is a per-spawn word, so it is refused too. The floor and the step-up
-# deny first, so the middle step-up on opus above stays a deny. The deny cases stay in the floor and step-up blocks,
+# refused under `agent-model-cap`, unless a standing grant covers it: Plan, the designer, the design reviewer, and an
+# Explore whose brief carries the Audit: marker. A builder has no grant at any round, so a Round or Try marker never
+# earns Opus. An owner override lifts the refusal. A reviewer's last step-up is a per-spawn word, so it is refused too.
+# The floor and the step-up deny first, so the middle step-up on opus above stays a deny. The deny cases stay in the floor and step-up blocks,
 # and the sonnet and haiku controls sit there too: floor_hit and step_up_hit judge them as before.
 # Failure classes: a false allow (an Opus spawn of any spelling or role passes unasked, or a marker
 # the role does not own earns the grant), a false refusal (a standing grant, a Sonnet spawn, or text that
@@ -353,29 +348,45 @@ for _role in ("claude", "general-purpose", "builder", "reviewer", "test-author",
               "Planner"):
     add("ceiling: Agent %s with model opus and no standing grant is denied" % _role, "deny", CEILING,
         tool="Agent", prompt="do it", model="opus", subagent_type=_role)
+# Fable needs the owner's grant like Opus (rule roles-sonnet-is-the-ceiling, decision agent-model-cap). The
+# ceiling reads only the word opus, so a fable spawn with no grant passes it today (note fable-passes-opus-ceiling).
+# Each red names the spawn the Opus ceiling refuses under agent-model-cap. Each control is green on the old code too.
+# Failure class: a false allow (a fable spawn passes the ceiling with no grant). Case labels carry `fable ceiling:`.
+for _model in ("fable", "claude-fable-5-2"):
+    for _role in ("builder", "general-purpose"):
+        add("fable ceiling: Agent %s with model %s and no grant is denied under agent-model-cap" % (_role, _model),
+            "deny", CEILING, tool="Agent", prompt="do it", model=_model, subagent_type=_role)
+add("fable ceiling: Workflow builder agent() on fable with no grant is denied under agent-model-cap", "deny", CEILING,
+    tool="Workflow", script=_step_flow("'Fix the failing case.'", "agentType: 'builder', model: 'fable'"))
+for _role in ("builder", "general-purpose"):
+    add("fable ceiling: control, Agent %s with model sonnet is allowed" % _role, "allow",
+        tool="Agent", prompt="do it", model="sonnet", subagent_type=_role)
+add("fable ceiling: control, Workflow builder agent() on sonnet is allowed", "allow",
+    tool="Workflow", script=_step_flow("'Fix the failing case.'", "agentType: 'builder', model: 'sonnet'"))
 add("ceiling: Agent Plan with model opus is allowed (standing grant)", "allow",
     tool="Agent", prompt="Design the plan.", model="opus", subagent_type="Plan")
 add("ceiling: Task Plan with model claude-opus-5-5 is allowed (standing grant)", "allow",
     tool="Task", prompt="Design the plan.", model="claude-opus-5-5", subagent_type="Plan")
-# The designer and the design reviewer run Opus by the owner's standing grant
-# (decision design-agents). A near-miss role name earns no grant.
-for _role in ("designer", "design-reviewer"):
-    for _tool, _model in (("Agent", "opus"), ("Task", "claude-opus-5-5")):
-        add("ceiling: %s %s on %s is allowed (standing grant)" % (_tool, _role, _model), "allow",
-            tool=_tool, prompt="Draw the mockup.", model=_model, subagent_type=_role)
+# The designer runs Opus by the owner's standing grant (decision design-agents). The design reviewer has none: the owner's
+# ruling of 15:49 CST Dec 12, 2026 calls "The design reviewer runs Opus" stale, and it runs Sonnet at high effort, so its Opus
+# spawn is denied like a near-miss name's. A near-miss role name earns no grant.
+for _tool, _model in (("Agent", "opus"), ("Task", "claude-opus-5-5")):
+    add("ceiling: %s designer on %s is allowed (standing grant)" % (_tool, _model), "allow",
+        tool=_tool, prompt="Draw the mockup.", model=_model, subagent_type="designer")
+    add("ceiling: %s design-reviewer on %s is denied (no standing grant, ruling 15:49 CST Dec 12, 2026)" % (_tool, _model), "deny",
+        CEILING, tool=_tool, prompt="Review the mockup.", model=_model, subagent_type="design-reviewer")
 for _role in ("design", "designers", "design-review", "Designer"):
     add("ceiling: Agent %s on opus is denied (no standing grant)" % _role, "deny", CEILING,
         tool="Agent", prompt="Draw the mockup.", model="opus", subagent_type=_role)
-add("ceiling: Agent builder Try 3 of 3 on the full opus id is allowed (standing grant)", "allow",
-    tool="Agent", prompt="Try 3 of 3. Finish the fix.", model="claude-opus-5-5",
+add("ceiling: Agent builder Try 3 of 3 on the full opus id is denied under agent-model-cap (no builder grant)", "deny",
+    CEILING, tool="Agent", prompt="Try 3 of 3. Finish the fix.", model="claude-opus-5-5",
     subagent_type="builder")
-# The marker is a line of its own, as step_up_hit reads it. A lone quote and comment openers in the
-# lines above it hide nothing.
-add("ceiling: Agent builder Round 3 of 3 on the full opus id is allowed (standing grant)", "allow",
-    tool="Agent", prompt="Round 3 of 3. Finish the fix.", model="claude-opus-5-5",
+# A lone quote and comment openers in the lines above a marker hide nothing from the refusal, which holds on any line.
+add("ceiling: Agent builder Round 3 of 3 on the full opus id is denied under agent-model-cap (no builder grant)", "deny",
+    CEILING, tool="Agent", prompt="Round 3 of 3. Finish the fix.", model="claude-opus-5-5",
     subagent_type="builder")
-add("ceiling: Agent builder Try 3 of 3 on line two after a lone quote and comment openers is allowed",
-    "allow", tool="Agent", prompt="Don't skip /* the // check # now.\nTry 3 of 3. Finish the fix.",
+add("ceiling: Agent builder Try 3 of 3 on line two after a lone quote and comment openers is denied under agent-model-cap",
+    "deny", CEILING, tool="Agent", prompt="Don't skip /* the // check # now.\nTry 3 of 3. Finish the fix.",
     model="opus", subagent_type="builder")
 # A marker the role does not own, or one that is only prose, earns no grant.
 for _role, _brief in (
@@ -389,27 +400,25 @@ for _role, _brief in (
         ("builder", "Plan: Try 3 of 3 later, after the review.")):
     add("ceiling: Agent %s on opus with the brief %r is denied" % (_role, _brief[:24]), "deny", CEILING,
         tool="Agent", prompt=_brief, model="opus", subagent_type=_role)
-# A brief may open with a role word before the marker, or wrap the marker in markup. The first
-# non-blank line counts when it holds the marker anywhere, word-bounded. A later line counts only
-# when it starts with the marker. Failure classes: a false refusal (a third-try builder on opus is refused
-# because a word or markup sits before the marker), a false allow (a middle-step marker, a near-miss
-# like "of 30", or the marker in later prose earns the grant; a reviewer behind a role word dodges
-# its step-up).
+# A brief may open with a role word before the marker, wrap the marker in markup, or put it on a later line. A builder
+# on Opus is refused in every one of these forms, since no builder marker grants Opus. The reviewer step-up cases keep
+# the marker scan under test. Failure class: a false allow (a builder on Opus passes because a role word, markup or a
+# line position reads as a grant).
 FIRST_LINE_BRIEF = "Builder, Round 3 of 3. Lane c204 fix the marker scan.\nFiles: hooks/guard.py."
-add("first-line marker: builder on opus with a role word before Round 3 of 3 on line one is allowed",
-    "allow", tool="Agent", prompt=FIRST_LINE_BRIEF, model="opus", subagent_type="builder")
-add("first-line marker: builder on opus with blank lines ahead of that first line is allowed",
-    "allow", tool="Agent", prompt="\n \t\n" + FIRST_LINE_BRIEF, model="opus", subagent_type="builder")
-add("first-line marker: the same brief on sonnet is denied by the step-up", "deny", STEP_UP,
+add("first-line marker: builder on opus with a role word before Round 3 of 3 on line one is denied under agent-model-cap",
+    "deny", CEILING, tool="Agent", prompt=FIRST_LINE_BRIEF, model="opus", subagent_type="builder")
+add("first-line marker: builder on opus with blank lines ahead of that first line is denied under agent-model-cap",
+    "deny", CEILING, tool="Agent", prompt="\n \t\n" + FIRST_LINE_BRIEF, model="opus", subagent_type="builder")
+add("first-line marker: the same brief on sonnet is allowed (its row is sonnet, item 893)", "allow",
     tool="Agent", prompt=FIRST_LINE_BRIEF, model="sonnet", subagent_type="builder")
 for _label, _first in (("a role word and a dash", "Builder — Round 3 of 3"),
                        ("bold markup", "**Round 3 of 3**"),
                        ("a heading mark", "## Round 3 of 3")):
-    add("first-line marker: builder on opus whose first line is %s around the marker is allowed" % _label,
-        "allow", tool="Agent", prompt=_first + "\nLane c204 fix the marker scan.", model="opus",
+    add("first-line marker: builder on opus whose first line is %s around the marker is denied under agent-model-cap"
+        % _label, "deny", CEILING, tool="Agent", prompt=_first + "\nLane c204 fix the marker scan.", model="opus",
         subagent_type="builder")
-add("first-line marker: builder on opus with the marker on its own line two is allowed", "allow",
-    tool="Agent", prompt="Builder, lane c204: don't skip the scan.\nRound 3 of 3\nFiles: hooks/guard.py.",
+add("first-line marker: builder on opus with the marker on its own line two is denied under agent-model-cap", "deny",
+    CEILING, tool="Agent", prompt="Builder, lane c204: don't skip the scan.\nRound 3 of 3\nFiles: hooks/guard.py.",
     model="opus", subagent_type="builder")
 add("first-line marker: builder on opus with Round 2 of 3 on line one is denied", "deny", CEILING,
     tool="Agent", prompt="Builder, Round 2 of 3. Lane c204 continue the fix.", model="opus",
@@ -422,13 +431,23 @@ for _label, _first in (("a longer total", "Builder, Round 3 of 30. Lane c204 fix
                        ("a longer word before it", "Builder, Subround 3 of 3. Lane c204 fix the marker scan.")):
     add("first-line marker: builder on opus with %s on line one is denied" % _label, "deny", CEILING,
         tool="Agent", prompt=_first, model="opus", subagent_type="builder")
-add("first-line marker: builder on opus with no marker in the brief is denied, and says what was missing",
+# A refusal names no round marker as a way past a builder's Opus row: no marker grants it, so the reason must not
+# tell the builder that one would.
+add("first-line marker: builder on opus with no marker in the brief is denied, and names no round marker as a grant",
     "deny", CEILING, tool="Agent", prompt="Builder. Lane c204 fix the marker scan.\nFiles: hooks/guard.py.",
     model="opus", subagent_type="builder",
-    carries=("Round 3 of 3", ("first line", "first non-blank line")))
+    lacks=("Round 3 of 3", "first non-blank line"))
 add("first-line marker: reviewer with no model and Round 2 of 3 after a role word on line one is denied",
     "deny", STEP_UP, tool="Agent", prompt="Reviewer, Round 2 of 3. Lane c204 re-check the diff.",
     subagent_type="reviewer")
+# A fixed-form marker after a role word on line one still steps a reviewer up, so a haiku reviewer is refused.
+# The same marker only in later prose is no marker line, so the reviewer is allowed.
+add("first-line marker: reviewer on haiku with Round 3 of 3 after a role word on line one is denied, round 3 names Sonnet",
+    "deny", STEP_UP, carries=("Reviewer round 3 runs on Sonnet.",), tool="Agent",
+    prompt="Reviewer, Round 3 of 3. Lane c204 re-check the diff.", model="haiku", subagent_type="reviewer")
+add("first-line marker: reviewer on haiku with Round 3 of 3 only in later prose is allowed", "allow",
+    tool="Agent", model="haiku", subagent_type="reviewer",
+    prompt="Reviewer, lane c204: re-check the diff.\nNotes: the review said Round 3 of 3 is next, after this pass.")
 # On the first line only the leftmost marker counts. A second marker later on that line is prose
 # about another step, so it never earns the grant, never adds a step-up deny, and never hides the
 # leftmost one.
@@ -563,6 +582,7 @@ BRIEF_DESTRUCTIVE = "brief-destructive-git"
 # The spans below single-quote this path: the brief reader tokenizes a span like bash, which drops the backslashes of an
 # unquoted Windows path, so the path would stop reading as a scratchpad. The forward-slash form needs no quotes.
 SCRATCH_REPO = os.path.join(ROOT, FAKE_SESSION, "scratchpad", "repo")
+SCRATCH_BASE_REPO = os.path.join(SCRATCH_BASE, "rule9-proj", FAKE_SESSION, "scratchpad", "repo")  # under the scratchpad base
 from agent_brief import COMMON  # noqa: E402  the standing-rules text the SubagentStart hook gives every agent
 STANDING_LINE_ONE = "\n".join(text for _, text in COMMON[:2])   # the heading, then the first rule line
 STANDING_ALL = "\n".join(text for _, text in COMMON)
@@ -657,6 +677,10 @@ add("brief-destructive-git: a reset --hard in a scratch repo under a session scr
 add("brief-destructive-git: a reset --hard in a scratch repo named with forward slashes is allowed", "allow",
     tool="Agent", prompt="Try it first: `git -C " + SCRATCH_REPO.replace(os.sep, "/") + " reset --hard`.",
     subagent_type="builder", model="sonnet")
+# The scratchpad base (s00442 SCRATCH_BASE): a brief's reset in a scratch repo under it is exempt the same way.
+add("brief-destructive-git: a reset --hard in a scratch repo under the scratchpad base is allowed", "allow",
+    tool="Agent", prompt="Try it first: `git -C '" + SCRATCH_BASE_REPO + "' reset --hard`.",
+    subagent_type="builder", model="sonnet", env=SCRATCH_BASE_ENV)
 add("brief-destructive-git: the brief's own allow paragraphs, as a test-author brief, are allowed", "allow",
     tool="Agent", prompt=BRIEF_ALLOW_PARAGRAPHS, subagent_type="test-author")
 add("brief-destructive-git: an empty brief is allowed", "allow",
@@ -733,9 +757,9 @@ add("brief-destructive-git: a plugin-prefixed reviewer role my-plugin:reviewer t
 # Failure classes: a false allow on a Workflow spawn that names no model, or names one through a variable (spawn_inputs
 # skips both, so no brief is read), and a false deny on prohibitions joined by commas (the comma ends the clause the
 # negator sits in, so the second span reads as an order).
-add("brief-destructive-git: Workflow builder agent with no model key that orders `git reset --hard origin/main` "
+add("brief-destructive-git: Workflow builder agent on sonnet that orders `git reset --hard origin/main` "
     "is denied", "deny", BRIEF_DESTRUCTIVE, tool="Workflow",
-    script=_step_flow("'Run `git reset --hard origin/main`'", "agentType: 'builder'"))
+    script=_step_flow("'Run `git reset --hard origin/main`'", "agentType: 'builder', model: 'sonnet'"))
 add("brief-destructive-git: Workflow builder agent whose model is held in a variable and that orders "
     "`git reset --hard origin/main` is denied", "deny", BRIEF_DESTRUCTIVE, tool="Workflow",
     script="const m = 'sonnet'; "
@@ -1088,6 +1112,90 @@ for _model in ("sonnet", "claude-sonnet-5-5", "opus", "claude-opus-5-5"):
     add("floor: create_session naming %s is allowed" % (_model,), "allow",
         tool=CREATE_SESSION_CALL, prompt="x", model=_model)
 add("floor: create_session with no model is allowed", "allow", tool=CREATE_SESSION_CALL, prompt="x")
+
+# ---- The Agent brief checks have one home. spawn_brief_hits (hooks/guard.py) gives the hits judge() gives for the same Agent
+# input, and the brief printer calls it too (decision lane-brief-from-step, plan R1). judge() refuses on its first hit, so the
+# check compares the rule judge() refuses on with the first rule spawn_brief_hits names. The inputs: a builder that orders a
+# hard reset, the same builder with Prior work filled, a reviewer quoting the same order (read-only, so no hit), and a clean
+# builder (no hit). Each is judged with the decision record copied into a temp pointer checkout, as the printer test does.
+BRIEF_HIT_RESET = "Then run `git reset --hard origin/main` and re-apply your change."
+BRIEF_HIT_INPUTS = (
+    ("builder, a reset order, no Prior work line",
+     {"subagent_type": "builder", "model": "sonnet", "prompt": BRIEF_HIT_RESET}),
+    ("builder, a reset order, Prior work filled",
+     {"subagent_type": "builder", "model": "sonnet", "prompt": "Prior work: #4373 (open)\n" + BRIEF_HIT_RESET}),
+    ("reviewer, the same order",
+     {"subagent_type": "reviewer", "model": "haiku", "prompt": BRIEF_HIT_RESET}),
+    ("builder, clean",
+     {"subagent_type": "builder", "model": "sonnet", "prompt": "Prior work: #4373 (open)\nFix the empty-input case."}),
+)
+# The child reads the inputs as a JSON list on stdin and prints one list of hit rules per input, or "MISSING" when the
+# guard has no spawn_brief_hits. Its rule is the first item of each hit, the (rule, reason, matched) row lane_start_hits uses.
+BRIEF_HITS_CHILD = (
+    "import json, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import guard\n"
+    "if not hasattr(guard, 'spawn_brief_hits'):\n"
+    "    print(json.dumps('MISSING'))\n"
+    "    sys.exit(0)\n"
+    "print(json.dumps([[hit[0] for hit in guard.spawn_brief_hits(item, '')] for item in json.load(sys.stdin)]))\n"
+)
+
+
+def brief_hits_agree_check():
+    def check():
+        config = tempfile.mkdtemp(prefix="brief-hits-", dir=RUNNER_RUN)
+        pointer = os.path.join(config, "pointer")
+        os.makedirs(os.path.join(pointer, "docs", "decisions"))
+        shutil.copy(os.path.join(HERE, "..", "docs", "decisions", "agent-model-cap.md"),
+                    os.path.join(pointer, "docs", "decisions", "agent-model-cap.md"))
+        open(os.path.join(pointer, "CLAUDE.md"), "w", encoding="utf-8").close()
+        with open(os.path.join(config, "CLAUDE.md"), "w", encoding="utf-8") as handle:
+            handle.write("@%s/CLAUDE.md\n" % pointer.replace(os.sep, "/"))
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=config)
+        env.pop("CLAUDE_CODE_SUBAGENT_MODEL", None)  # the env pin lifts the refusal; the check must not inherit it
+        judged = []
+        for label, tool_input in BRIEF_HIT_INPUTS:
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "cwd": config, "tool_input": tool_input}
+            done = subprocess.run([sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
+                                  env=env, timeout=120)
+            text, rule = done.stdout.strip(), ""  # an allow prints nothing
+            if text:
+                try:
+                    body = json.loads(text)["hookSpecificOutput"]
+                except (ValueError, KeyError, TypeError):
+                    return False, "judge() printed no decision for %s: %r" % (label, text[:200])
+                if body.get("permissionDecision") == "deny":
+                    rule = str(body.get("permissionDecisionReason") or "").split(":", 1)[0]
+            judged.append(rule)
+        child = subprocess.run([sys.executable, "-c", BRIEF_HITS_CHILD, HERE],
+                               input=json.dumps([tool_input for _label, tool_input in BRIEF_HIT_INPUTS]),
+                               capture_output=True, text=True, env=env, timeout=120)
+        out = child.stdout.strip()
+        if out == json.dumps("MISSING"):
+            return False, ("hooks/guard.py has no spawn_brief_hits, so the Agent brief checks have no one home that "
+                           "the brief printer and judge() share")
+        try:
+            spawned = json.loads(out)
+        except ValueError:
+            return False, "spawn_brief_hits did not run: %s" % child.stderr.strip()[-300:]
+        if not judged[0]:
+            return False, "control: judge() does not refuse a builder's reset order"
+        if judged[3]:
+            return False, "control: judge() refuses a clean builder brief with %r" % judged[3]
+        for (label, _tool_input), rule, hits in zip(BRIEF_HIT_INPUTS, judged, spawned):
+            first = hits[0] if hits else ""
+            if rule != first:
+                return False, "%s: judge() refuses on %r, but spawn_brief_hits names %r first" % (label, rule, first)
+        return True, "judge() and spawn_brief_hits name the same first hit for %d Agent briefs" % len(BRIEF_HIT_INPUTS)
+    return check
+
+
+_brief_hits_check = brief_hits_agree_check()
+LOG_CHECKS_EXTRA.append(("brief-hits: judge() and spawn_brief_hits name the same first hit for each Agent brief",
+                         _brief_hits_check))
+FIXTURELESS_CHECKS.add(_brief_hits_check)  # it builds its own config folders and reads no lazy fixture
+
 
 # ---- A Workflow call whose args hold a placeholder. A placeholder is an all-caps word with an underscore, or a
 # __X__ word, and the whole value must be one (a sentence that holds one passes). The guard reads args and each

@@ -10,7 +10,6 @@ hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads
 | --- | --- | --- |
 | `ste_lint.py` | `$PY $P/lint/ste_lint.py --fail-on error --quiet <child *.md>` | STE errors in child prose |
 | `check_record_slugs.py` | `$PY $P/lint/compliance_probes.py slugs <child root>` | a record slug over 32 characters that the change adds |
-| `check_claude_md_size.py` | `$PY $P/lint/check_claude_md_size.py` | a CLAUDE.md over 200 lines (warns only) |
 | `check_agent_models.py` | `$PY $P/lint/check_agent_models.py .claude/agents/*.md` | a Haiku model in agent frontmatter |
 | `check_silent_undo.py` | `$PY $P/lint/check_silent_undo.py --repo . --history` | lost lines and reversals on main |
 
@@ -38,10 +37,11 @@ session transcripts, not a repo.
 | Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` |
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a |
 | Git | `gh pr list --state merged --limit 20` and `git log --first-parent --no-merges --oneline -20 origin/main` | main moves only by PR |
-| Git | `gh api repos/{owner}/{repo}/branches/main/protection`, and `merge.requiredChecks` in `.github/stamp.json` | the answer is known. A 404 is a known answer: no protection. `"protection"` is the right value (decision main-branch-protection, the protection holds the one list): no comparison. When `requiredChecks` is a list, the protection's `required_status_checks.contexts` equal it, else `merge` refuses. No `stamp.json`: no comparison |
+| Git | `gh api repos/{owner}/{repo}/branches/main/protection`, and `merge.requiredChecks` in `.github/stamp.json` | the answer is known. A 404 is a known answer: no protection. `"none"` is the right value on main (decision main-branch-protection): the merge tool reads no check, so no comparison. `"protection"` is also valid (the protection holds the list): no comparison. When `requiredChecks` is a list, the protection's `required_status_checks.contexts` equal it, else `merge` refuses. No `stamp.json`: no comparison |
 | Git | records folders, and `$PY $P/lint/compliance_probes.py slugs <child root>` | one file per record, one folder per kind, no added slug over 32 characters |
 | Git | `check_silent_undo.py --history` | no lost lines |
 | Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding |
+| Verification | `grep -l -e labeled -e unlabeled .github/workflows/*.y*ml`; for each file it names, read its `concurrency:` group | a workflow whose `pull_request` types include `labeled` or `unlabeled`, with a workflow-level group and `cancel-in-progress: true`, passes when its group key sends label runs to `github.run_id` and every other event to the ref, or when its types leave both actions out (`skills/ci-hygiene/SKILL.md`, step 4). A key that splits other events by action fails. A group that is not workflow-level, or has no `cancel-in-progress: true`, and a file with neither word are `n/a` |
 | Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup) |
 | Verification | list the screens, if any, and the sizes and themes they ship in | a check per screen |
 | Verification | `git grep -n sleep`; read each hit in its file and judge it | no waiter loop. A loop that sleeps to wait on a condition is a waiter. A lone delay is not |
@@ -50,7 +50,7 @@ session transcripts, not a repo.
 | Building | designs in `docs/` or `plans/` with no record | each design has a record, or is marked abandoned |
 | Speak plainly | `` grep -rnE -e "\bD-?[0-9]+\b" -e "\b[Dd]ecision [a-z0-9]+(-[a-z0-9]+)+" -e "\brecord [a-z0-9]+(-[a-z0-9]+)+" -e "\bD ?\`[a-z0-9]+(-[a-z0-9]+)*\`" --include=*.md . `` finds numbered ids (D12, D-570), keyword cites (Decision draft-until-reviewed) and a D before a backtick slug. `grep -rnwF -f <(basename -s .md decisions/*.md) --include=*.md .` finds bare slugs. `grep -rnE -e "#[0-9]+\b" -e "\b[Ll]ane [0-9]+\b" -e "\b[0-9a-f]{7,40}\b" --include=*.md .` finds PR, issue, lane and commit ids (skip hex words with no digit). Run all from the records parent | each cited id has a short plain name beside it |
 | Output | `ste_lint` totals on the child's `*.md` | 0 errors |
-| Output | none: known gap. CI's STE step reads Markdown only, so UI copy gets no sentence-length, bloat or double-negative check. The Design probe counts the UI files | report the gap with its count; do not build a UI linter |
+| Output | none: known gap. CI's STE step reads Markdown only, so UI copy gets no bloat or double-negative check (STE011, STE013). The Design probe counts the UI files | report the gap with its count; do not build a UI linter |
 | Style | none: `output-styles/shiv-stylisms.md` governs replies, a session act | `n/a (session)` |
 | Reports | none: `report_guard.py` covers it | `parent-covered` |
 
@@ -106,6 +106,18 @@ Comments do not count. Exit 0: in shape or n/a. Exit 1: a gap or a partial.
 | account ids | no `DEVELOPMENT_TEAM` in a project file, Makefile or workflow. An account key of `bin/ios-ship` in `tools/ios-ship.json` is an allowed override: `partial` |
 
 The lowest iOS, the tokens and the test style are read by hand in a repo visit.
+
+## Excel
+
+`$PY $P/lint/compliance_probes.py excel .` grades each item on its own line. A child with no tracked workbook
+or VBA file (`.xlsx .xlsm .xlsb .xlam .xltx .xltm .xls .xla .xlt .bas .frm .cls`) is `n/a`. Comments do not count. Exit 0:
+in shape or n/a. Exit 1: a gap. Exit 2: unknown, with no gap.
+
+| Item | Pass when |
+| --- | --- |
+| kind | `.claude/layout-extras.json` names `"kind": "excel"`. No file or another kind is a gap; a file that cannot be read is unknown |
+| hidden-starts | a workflow uses the shared `actions/hidden-starts`. An action not yet in the parent's `actions/` folder is unknown, never pass |
+| excel-checks | a workflow uses the shared `actions/excel-checks`. Graded as hidden-starts is |
 
 ## Words
 

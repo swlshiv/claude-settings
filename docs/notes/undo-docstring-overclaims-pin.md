@@ -1,0 +1,1 @@
+- undo-docstring-overclaims-pin: PR 4070 (concept silent-undo), finding F6 (nit): one case docstring claims the upstream-render pin. Only the same-commit case holds that pin. Seen: 2026-11-29 x1

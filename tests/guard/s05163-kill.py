@@ -131,11 +131,10 @@ sh("kill: any other pid with the root unknown is unknown, so it passes", "kill %
 # `transcript_path` is `<dir>/<session>.jsonl`, and that folder is `<dir>/<session>/subagents/`.
 # A worktree of another session, or one not named `agent-<id>`, stays foreign.
 SUB_SESSION = "reapbatch-session-0001"   # SESSION_ID_RE: 8 to 200 of [A-Za-z0-9._-]
-OTHER_SESSION = "reapbatch-other-0002"
+REAP_OTHER_SESSION = "reapbatch-other-0002"
 SUBCFG = os.path.join(ROOT, "subcfg")    # a config dir that holds only transcripts
 SUBWT = os.path.join(ROOT, "subwt")
 OWN_ID, OTHER_ID, PLAIN_ID = "a0246dbf02b4a0327", "b1357ecf13c5b1438", "c2468fd024d6c2549"
-ORPHAN_PIDS = []
 
 
 def spawn_orphan(cwd):
@@ -146,7 +145,7 @@ def spawn_orphan(cwd):
         answer = subprocess.run(["sh", "-c", "sleep 300 </dev/null >/dev/null 2>&1 & echo $!"],
                                 cwd=cwd, capture_output=True, text=True, timeout=20)
         pid = int(answer.stdout.strip())
-        ORPHAN_PIDS.append(pid)
+        note_holder(pid)
         parent = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True,
                                 text=True, timeout=5).stdout.strip()
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -166,9 +165,10 @@ def spawn_live_parent(cwd):
             ["sh", "-c", "sh -c 'sleep 300 </dev/null >/dev/null 2>&1 & echo $!; echo $$; wait' "
                          "</dev/null 2>/dev/null &"],
             cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        outer.wait(timeout=20)   # the outer shell exits; its background child is reparented
         child, parent = int(outer.stdout.readline()), int(outer.stdout.readline())
-        ORPHAN_PIDS.extend([child, parent])
+        note_holder(child)   # recorded as soon as the inner shell names them, before the wait
+        note_holder(parent)
+        outer.wait(timeout=20)   # the outer shell exits; its background child is reparented
         ps_parent = subprocess.run(["ps", "-o", "ppid=", "-p", str(parent)], capture_output=True,
                                    text=True, timeout=5).stdout.strip()
         ps_child = subprocess.run(["ps", "-o", "ppid=", "-p", str(child)], capture_output=True,
@@ -183,7 +183,7 @@ PROJECT_DIR = os.path.join(SUBCFG, "projects", "-reapbatch-slug")
 SUB_TRANSCRIPT = os.path.join(PROJECT_DIR, SUB_SESSION + ".jsonl")   # the payload's transcript_path
 if ORPHAN_CASES:
     write(SUB_TRANSCRIPT, "{}\n")
-    for session, agent_id in ((SUB_SESSION, OWN_ID), (OTHER_SESSION, OTHER_ID),
+    for session, agent_id in ((SUB_SESSION, OWN_ID), (REAP_OTHER_SESSION, OTHER_ID),
                               (SUB_SESSION, PLAIN_ID)):
         write(os.path.join(PROJECT_DIR, session, "subagents", "agent-" + agent_id + ".jsonl"),
               "{}\n")
@@ -194,18 +194,34 @@ if ORPHAN_CASES:
     if None in (OWN_PID, OTHER_PID, PLAIN_PID, LIVE_PID):
         print("note: no PPID-1 orphan on this host, so the agent-worktree kill cases are not run")
         ORPHAN_CASES = False
+# THE REFUSAL'S TEXT FOLLOWS THE READ. macOS can hide the environment of an Apple platform binary, such as
+# /bin/sleep, from the guard's read (debt kill-tag-platform-binary-blind). A holder that reads hidden (None)
+# is refused with KILL_PID_UNKNOWN_REASON, which says the owner is unknown. A holder that reads (True or
+# False) and is not owned is refused with KILL_PID_REASON, which says the process was not started here.
+# hooks/test_guard_kill.py:5-10 stubs the read to True, False and None on every host: None is refused, so
+# the fail-closed deny holds wherever the environment is hidden.
+import proc_env  # the one home of the session-tag read (hooks/proc_env.py)
+HIDDEN_CARRY = "cannot tell whose process"   # KILL_PID_UNKNOWN_REASON in hooks/guard_kill.py
+NOT_STARTED_CARRY = "did not start"          # KILL_PID_REASON in hooks/guard_kill.py
+
+
+def refusal_carry(pid):
+    """The text a kill of `pid` by the main session is refused with, on this host's read of its tag."""
+    return HIDDEN_CARRY if proc_env.holds_session_tag(pid, SUB_SESSION) is None else NOT_STARTED_CARRY
+
+
 if ORPHAN_CASES:
     sh("kill: a PPID-1 pid whose cwd is in this session's agent worktree", "kill %d" % OWN_PID,
        "allow", cwd=NOGIT, session=SUB_SESSION, config=SUBCFG, transcript=SUB_TRANSCRIPT)
     sh("kill: a PPID-1 pid in another session's agent worktree", "kill %d" % OTHER_PID, "deny",
        "machine-wide-kill", cwd=NOGIT, session=SUB_SESSION, config=SUBCFG,
-       transcript=SUB_TRANSCRIPT, carries="did not start")
+       transcript=SUB_TRANSCRIPT, carries=refusal_carry(OTHER_PID))
     sh("kill: a PPID-1 pid in a worktree not named agent-<id>", "kill %d" % PLAIN_PID, "deny",
        "machine-wide-kill", cwd=NOGIT, session=SUB_SESSION, config=SUBCFG,
        transcript=SUB_TRANSCRIPT)
     sh("kill: a pid in this session's agent worktree whose parent is alive, not init",
        "kill %d" % LIVE_PID, "deny", "machine-wide-kill", cwd=NOGIT, session=SUB_SESSION,
-       config=SUBCFG, transcript=SUB_TRANSCRIPT, carries="did not start")
+       config=SUBCFG, transcript=SUB_TRANSCRIPT, carries=refusal_carry(LIVE_PID))
 else:
     skip_case("kill: a PPID-1 pid whose cwd is in this session's agent worktree", NO_ORPHAN)
     skip_case("kill: a PPID-1 pid in another session's agent worktree", NO_ORPHAN)
@@ -238,7 +254,7 @@ def tag_orphan(env_entries=(), argv_extra=(), holder=None):
                                 + list(argv_extra), cwd=TAG_CWD, env=env, capture_output=True,
                                 text=True, timeout=20)
         pid = int(answer.stdout.strip())
-        ORPHAN_PIDS.append(pid)
+        note_holder(pid)
         for _ in range(100):   # setsid runs a moment after the shell exits
             ppid, pgid = subprocess.run(["ps", "-o", "ppid=,pgid=", "-p", str(pid)],
                                         capture_output=True, text=True, timeout=5).stdout.split()
@@ -252,12 +268,19 @@ def tag_orphan(env_entries=(), argv_extra=(), holder=None):
     return None
 
 
-def stranded_job(job_env_words, wrappers=0):
-    """The `holder` of a stranded stub: a shell that runs one `sleep` as its child and waits. The
+# THE JOB. A python process, not `sleep`: macOS can hide the environment of an Apple platform binary from
+# the guard's read (debt kill-tag-platform-binary-blind), so a `sleep` job can read as foreign there.
+PY_JOB = [sys.executable, "-c", "import time; time.sleep(300)"]
+# The stub's shells, and `env`, which execs into the job. Until the job's exec its pid still shows one.
+LAUNCHERS = ("sh", "env")
+
+
+def stranded_job(job_env_words, wrappers=0, command=PY_JOB):
+    """The `holder` of a stranded stub: a shell that runs `command` as its child and waits. The
     child's environment is set by `job_env_words`: `env NAME=value` gives it a tag, `env -u NAME`
     takes the stub's away. `wrappers` adds that many shell wrappers between the stub and the job.
     The stub's own environment is `env_entries` of tag_orphan."""
-    return ["sh", "-c", '"$@" & wait', "sh"] * (1 + wrappers) + list(job_env_words) + ["sleep", "300"]
+    return ["sh", "-c", '"$@" & wait', "sh"] * (1 + wrappers) + list(job_env_words) + list(command)
 
 
 def child_of(parent):
@@ -271,15 +294,16 @@ def child_of(parent):
         for row in rows:
             fields = row.split()
             if len(fields) == 2 and fields[1] == str(parent) and fields[0].isdigit():
-                ORPHAN_PIDS.append(int(fields[0]))
+                note_holder(int(fields[0]))
                 return int(fields[0])
         time.sleep(0.05)
     return None
 
 
 def stub_job(stub, depth=1):
-    """The pid `depth` levels under `stub`, once that pid has exec'd `sleep`, or None. Until its
-    exec, a forked pid holds its parent's environment, so the tag is read only after it."""
+    """The pid `depth` levels under `stub`, once that pid has exec'd its job (its name is no
+    launcher), or None. Until its exec, a forked pid holds its parent's environment, so the tag is
+    read only after it."""
     pid = stub
     for _ in range(depth):
         pid = child_of(pid)
@@ -291,23 +315,44 @@ def stub_job(stub, depth=1):
                                   text=True, timeout=10).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             return None
-        if comm == "sleep":
+        if comm and comm not in LAUNCHERS:
             return pid
         time.sleep(0.05)
     return None
 
 
+# The `expected` of a tag_case whose verdict is this host's read of the holder's tag (read_verdict).
+READ = "read"
+
+
+def read_verdict(pid):
+    """(expected, carries, word) for a kill of the tagged holder `pid`, from this host's read of its tag.
+    Readable and tagged: owned, so allowed. Hidden (None): the owner is unknown, so refused with the
+    unknown-owner reason, which is fail closed. A False read means the environment was read and lacks the
+    tag this fixture set: the allow the row wants then fails, and its name says why."""
+    read = proc_env.holds_session_tag(pid, SUB_SESSION)
+    if read is None:
+        return "deny", HIDDEN_CARRY, "hidden, refused"
+    if read:
+        return "allow", (), "readable, allowed"
+    return "allow", (), "reads False, so the fixture lacks the tag"
+
+
 def tag_case(name, expected, env_entries=(), argv_extra=(), session=SUB_SESSION, carries=(),
              holder=None, job=False, depth=1, **who):
     """One kill of a PPID-1 holder, or with `job` of the pid `depth` levels under a stranded stub
-    (`holder` from stranded_job). Returns the killed pid, or None when it was skipped. `who` is
-    agent_id and agent_type, the payload fields that mark an agent call."""
+    (`holder` from stranded_job). `expected` READ takes the verdict and the refusal text from this host's
+    read (read_verdict). Returns the killed pid, or None when it was skipped. `who` is agent_id and
+    agent_type, the payload fields that mark an agent call."""
     pid = tag_orphan(env_entries, argv_extra, holder) if ORPHAN_CASES else None
     if pid is not None and job:
         pid = stub_job(pid, depth)
     if pid is None:
         skip_case(name, NO_ORPHAN)
     else:
+        if expected == READ:
+            expected, carries, word = read_verdict(pid)
+            name = "%s [this host: %s]" % (name, word)
         sh(name, "kill %d" % pid, expected, "machine-wide-kill" if expected == "deny" else None,
            cwd=NOGIT, session=session, config=SUBCFG, transcript=SUB_TRANSCRIPT, carries=carries,
            **who)
@@ -327,7 +372,7 @@ for _who, _kw in AGENT_CALLS:
     tag_case("kill: a PPID-1 pid with this session's id, called by an agent (%s)" % _who, "deny",
              env_entries=[TAG + "=" + SUB_SESSION], carries="did not start", **_kw)
 tag_case("kill: a PPID-1 pid whose environment holds another session's id", "deny",
-         env_entries=[TAG + "=" + OTHER_SESSION], carries="did not start")
+         env_entries=[TAG + "=" + REAP_OTHER_SESSION], carries="did not start")
 tag_case("kill: a PPID-1 pid with no session id in its environment", "deny",
          carries="did not start")
 tag_case("kill: a PPID-1 pid with this session's id only in its argv", "deny",
@@ -365,7 +410,7 @@ for _who, _kw in AGENT_CALLS:
              % _who, "deny", holder=stranded_job(["env", TAG + "=" + SUB_SESSION]), job=True,
              carries="did not start", **_kw)
 tag_case("kill: a job under an untagged PPID-1 stub, holding another session's id, stays refused",
-         "deny", holder=stranded_job(["env", TAG + "=" + OTHER_SESSION]), job=True,
+         "deny", holder=stranded_job(["env", TAG + "=" + REAP_OTHER_SESSION]), job=True,
          carries="did not start")
 tag_case("kill: a tagged job two levels under an untagged PPID-1 stub, from the main session, stays refused",
          "deny", holder=stranded_job(["env", TAG + "=" + SUB_SESSION], wrappers=1), job=True, depth=2,
@@ -375,6 +420,58 @@ tag_case("kill: a job under a PPID-1 stub that holds this session's id, the job 
          job=True, carries="did not start")
 tag_case("kill: a job under a PPID-1 stub, neither holding a session id, stays refused", "deny",
          holder=stranded_job(["env", "-u", TAG]), job=True, carries="did not start")
+# THE KNOWN LIMIT (debt kill-tag-platform-binary-blind). On macOS the environment of an Apple platform
+# binary can be hidden from the read, so a stranded `/bin/sleep` that holds this session's id reads None
+# and is refused, which fails closed. Where its environment reads, the same holder is owned and allowed:
+# the row takes the branch from this host's own read (read_verdict). The python-job cases above allow on
+# every host, so they show the read is live in this run.
+LIMIT_LABEL = ("kill: a stranded Apple platform binary holding this session's id is refused where its "
+               "environment is hidden, allowed where it reads (debt kill-tag-platform-binary-blind)")
+if sys.platform == "darwin":
+    tag_case(LIMIT_LABEL, READ, holder=stranded_job(["env", TAG + "=" + SUB_SESSION],
+                                                  command=["/bin/sleep", "300"]), job=True)
+else:
+    skip_case(LIMIT_LABEL, "the Apple platform binary's hidden environment is a macOS read, so this "
+                           "limit is not reached on this host")
+# THE APPLE SHAPE OF A `yes` JOB. A background Apple platform binary, re-parented to init, reads None where
+# macOS hides its environment, so its kill is refused there, and it is allowed where the environment reads.
+# This holder is direct, with no stub: the pid `&` and `echo $!` capture. The python job of the cases above
+# is allowed.
+APPLE_LABEL = ("kill: a background /bin/sleep this session started, re-parented to pid 1, is refused where "
+               "its environment is hidden, allowed where it reads (the shape of the refused yes jobs, "
+               "debt kill-tag-platform-binary-blind)")
+if sys.platform == "darwin":
+    tag_case(APPLE_LABEL, READ, env_entries=[TAG + "=" + SUB_SESSION], holder=["/bin/sleep", "300"])
+else:
+    skip_case(APPLE_LABEL, "the Apple platform binary's hidden environment is a macOS read, so this "
+                           "limit is not reached on this host")
+# THE JOB STILL PARENTED TO ITS SHELL, AND ITS CHILD (the walk, no environment read). A job the session
+# started under its own shell is owned while that shell lives, and so is a child of that job. The walk
+# owns both, so the Apple read gap does not reach them. FORK_SRC is a python job that forks one child.
+FORK_SRC = ("import subprocess, sys, time; "
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)']); time.sleep(300)")
+if os.name != "nt":   # Windows has no `ps`: ownership reads unknown, so these allow
+    SHELL_JOB = subprocess.Popen(["sh", "-c", '"$@" & wait', "sh", sys.executable, "-c", FORK_SRC],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    JOB_PID = child_of(SHELL_JOB.pid)   # the job, parented to the session's shell
+    CHILD_PID = child_of(JOB_PID) if JOB_PID else None   # the job's own child
+    if JOB_PID is None:
+        skip_case("kill: a job this session started, still parented to its own shell, passes", NO_ORPHAN)
+    else:
+        sh("kill: a job this session started, still parented to its own shell, passes",
+           "kill %d" % JOB_PID, "allow", cwd=NOGIT)
+    if CHILD_PID is None:
+        skip_case("kill: a child of a job this session started, alive, passes", NO_ORPHAN)
+    else:
+        sh("kill: a child of a job this session started, alive, passes", "kill %d" % CHILD_PID,
+           "allow", cwd=NOGIT)
+else:
+    skip_case("kill: a job this session started, still parented to its own shell, passes", NO_PS)
+    skip_case("kill: a child of a job this session started, alive, passes", NO_PS)
+# TWELVE `&` JOBS WITH ONE `$!`. A `$!` after `done` names only the last job, so eleven of the twelve
+# pids cannot be named. Refused: one `$!` per `&` job (decision detached-launch-refused).
+sh("detached: twelve background jobs in a loop, one echo $! after them, is refused under one $! per & job",
+   "for i in $(seq 12); do yes >/dev/null 2>&1 & done; echo $!", "deny", "detached-launch", cwd=NOGIT)
 
 sh("kill: a pid list made by pgrep", "kill $(pgrep -f node)", "deny", "machine-wide-kill",
    cwd=NOGIT)
@@ -432,6 +529,87 @@ sh("kill: taskkill by image name, no other flag", "taskkill /IM node.exe", "deny
    "machine-wide-kill", cwd=NOGIT)
 sh("kill: xargs unwraps to the real command it runs", "xargs pkill", "deny",
    "machine-wide-kill", cwd=NOGIT)
+
+# THE NESTED SHELL. The kill rule reads the shell command a wrapper runs, parsed as shell, and reads
+# no text that is only data to another program. A wrapper that runs a shell runs that shell's text as
+# a command, including a wrapper the guard does not name (the repo's red-run, after its `--`), and a
+# wrapper inside a wrapper. INCIDENT: an agent ran `pkill -f "sleep 30"` machine-wide, 18 processes
+# matched, wrapped as `red-run <sha> -- sh -c '...'`. The rule refused the bare form and never read the
+# nested one. The allow controls below hold the other side: a kill word that only carries data (an echo,
+# a grep, a Python string, a commit message) stays allowed, in a body too.
+NESTED_KILL_REFUSE = (
+    ("the incident form: red-run wraps sh -c around pkill -f",
+     """red-run abc1234 -- sh -c 'pkill -f "sleep 30"'"""),
+    ("sh -c runs pkill by pattern", "sh -c 'pkill -f node'"),
+    ("bash -c runs pkill by pattern", "bash -c 'pkill -f node'"),
+    ("sh -c runs killall", "sh -c 'killall node'"),
+    ("bash -c runs killall", "bash -c 'killall node'"),
+    ("sh -c kills a pgrep substitution", "sh -c 'kill -9 $(pgrep -f node)'"),
+    ("bash -c kills a pgrep substitution", "bash -c 'kill -9 $(pgrep -f node)'"),
+    ("env sets a variable, then sh -c runs pkill", "env FOO=1 sh -c 'pkill -f node'"),
+    ("timeout runs bash -c, which runs pkill", "timeout 30 bash -c 'pkill -f node'"),
+    ("xargs runs sh -c, which runs pkill", "xargs sh -c 'pkill -f node'"),
+    ("a wrapper inside a wrapper: red-run runs timeout, which runs sh -c",
+     "red-run abc1234 -- timeout 5 sh -c 'pkill -f node'"),
+    ("bash -lc runs pkill", "bash -lc 'pkill -f node'"),
+    ("the body in double quotes", 'sh -c "pkill -f \'sleep 30\'"'),
+    # Overreach guard for the body-as-data fix. An inner shell runs the heredoc body, so the body stays a
+    # command. The un-nested form is refused at main's merge base; this nested form is pinned to the same
+    # refusal. The merge base allows the nested form, so this row is red there and green on the branch.
+    ("a heredoc fed to an inner sh, which runs the pkill body", "sh -c 'sh <<EOF\npkill -f node\nEOF'"),
+)
+for _name, _command in NESTED_KILL_REFUSE:
+    sh("kill nested: " + _name, _command, "deny", "machine-wide-kill", cwd=NOGIT)
+# A nested kill of a pid this session did not start is judged as the bare kill is (KILL_PID_REASON).
+if os.name != "nt":   # Windows has no `ps`: ownership reads unknown, so this allows
+    sh("kill nested: sh -c kills a pid this session did not start", "sh -c 'kill %d'" % FOREIGN,
+       "deny", "machine-wide-kill", cwd=NOGIT, carries="did not start")
+else:
+    skip_case("kill nested: sh -c kills a pid this session did not start", NO_PS)
+# CONTROLS, allowed. Nesting must not turn an allowed kill into a refused one: a pid this session
+# started, and `$!`, stay allowed inside `sh -c`. A `#` opens a comment in a nested body, so the text
+# after it runs nothing. The data forms (an echo, a grep, a Python string, a commit message) carry the
+# kill word as text, never as a command.
+sh("kill nested: sh -c kills a pid this session started passes", "sh -c 'kill %d'" % OWNED.pid,
+   "allow", cwd=NOGIT)
+sh("kill nested: sh -c kills $! passes", "sh -c 'kill $!'", "allow", cwd=NOGIT)
+NESTED_KILL_ALLOW = (
+    ("python3 heredoc prints the kill text in a string", "python3 - <<'EOF'\nprint(\"pkill -f node\")\nEOF"),
+    ("python3 -c prints the kill text in a string", """python3 -c 'print("pkill -f node")'"""),
+    ("echo prints the kill text", 'echo "pkill -f node"'),
+    ("printf prints the kill text", "printf '%s\\n' 'pkill -f node'"),
+    ("grep looks for the kill text", 'grep -rn "pkill -f" hooks/'),
+    ("sh -c echoes the kill text", """sh -c 'echo "pkill -f node"'"""),
+    ("sh -c has a kill after a hash comment", "sh -c 'echo hi # pkill -f node'"),
+    ("a commit message holds the kill text", VCS + ' commit -m "docs: pkill -f node is refused"'),
+    ("a commit message holds a nested sh -c body",
+     VCS + ''' commit -m "docs: sh -c 'pkill -f node' is refused"'''),
+    # A heredoc body is data the nested shell writes or prints, so a body line that starts with pkill
+    # passes. Each row is a false alarm on the branch's pre-change tip, where the body line is read as a
+    # command, except the last row: a python3 heredoc is interpreter input, so it is green on both.
+    ("sh -c cats a heredoc whose body line is pkill, double-quoted body",
+     'sh -c "cat <<EOF\npkill -f node\nEOF"'),
+    ("bash -c writes a heredoc whose body line is pkill into a file",
+     "bash -c 'cat > notes.txt <<EOF\npkill -f node\nEOF'"),
+    ("sh -c cats a heredoc with a quoted delimiter, body line pkill",
+     "sh -c \"cat <<'EOF'\npkill -f node\nEOF\""),
+    ("bash -c writes a quoted-delimiter heredoc into a file, body line pkill",
+     "bash -c 'cat > notes.txt <<\"EOF\"\npkill -f node\nEOF'"),
+    ("sh -c cats a dash heredoc with a tab-indented body, double-quoted",
+     "sh -c \"cat <<-EOF\n\tpkill -f node\n\tEOF\""),
+    ("bash -c writes a dash heredoc with a tab-indented body into a file",
+     "bash -c 'cat > notes.txt <<-EOF\n\tpkill -f node\n\tEOF'"),
+    ("red-run wraps sh -c, which cats a heredoc whose body line is pkill",
+     "red-run abc1234 -- sh -c 'cat <<EOF\npkill -f node\nEOF'"),
+    ("bash -c commits with a -F heredoc message whose body line is pkill",
+     "bash -c '" + VCS + " commit -F - <<EOF\nKill rule: refuse the nested form\n\npkill -f node\nEOF'"),
+    ("bash -c commits with a cat heredoc message whose body line is pkill",
+     "bash -c '" + VCS + " commit -m \"$(cat <<EOF\nKill rule: refuse the nested form\n\npkill -f node\nEOF\n)\"'"),
+    ("sh -c runs python3 on a heredoc whose triple-quoted string holds a pkill line",
+     "sh -c 'python3 - <<EOF\nprint(\"\"\"\npkill -f node\n\"\"\")\nEOF'"),
+)
+for _name, _command in NESTED_KILL_ALLOW:
+    sh("kill nested: " + _name + " passes", _command, "allow", cwd=NOGIT)
 
 # THE PLAYWRIGHT BROWSER CACHE. Owner ruling: a command that sets PLAYWRIGHT_BROWSERS_PATH is
 # refused, mechanically. INCIDENT 2026-10-10: a feed-build session pointed the variable at a scratch
@@ -550,6 +728,7 @@ sh("rm-var: a quoted variable then a variable is refused",
 sh("rm-var: a variable then a trailing slash is refused",
    "rm -rf $S/", "deny", "rm-var-unguarded", cwd=NOGIT,
    carries=("literal path",), lacks=("${S:?}",))
+NO_GITBASH_DRIVE = "a Git Bash drive spelling (/c/...) is a Windows path form, so this case does not run here"
 # Windows only: a Git Bash drive spelling (/c/Users/<name>) names the real home, so the variable
 # is the home folder or the drive root and the remedy is the literal path, never ${S:?}.
 if os.name == "nt":
@@ -561,6 +740,9 @@ if os.name == "nt":
     sh("rm-var: a variable set to the drive root in Git Bash spelling names a literal path",
        "S=/%s; rm -rf $S/" % _home[0].lower(), "deny", "rm-var-unguarded", cwd=NOGIT,
        carries=("literal path",), lacks=("${S:?}",))
+else:
+    skip_case("rm-var: a variable set to the home folder in Git Bash spelling names a literal path", NO_GITBASH_DRIVE)
+    skip_case("rm-var: a variable set to the drive root in Git Bash spelling names a literal path", NO_GITBASH_DRIVE)
 # Not refused (ruling item 1): a literal follows the slash, so Claude Code does not prompt.
 sh("rm-var: a quoted $ROOT with a literal dist is not refused",
    'rm -rf "$ROOT/dist"', "allow", cwd=NOGIT)
@@ -836,6 +1018,7 @@ sh("rm-var: a prefix assignment before the rm names a literal path, not ${OLDPWD
 sh("rm-var: a binding after the rm names a literal path, not ${OLDPWD:?}",
    "rm -rf $OLDPWD/; OLDPWD=/tmp", "deny", "rm-var-unguarded", cwd=NOGIT,
    carries=("literal path",), lacks=("${OLDPWD:?}",))
+NO_MACOS_FOLD = "the home folder is case-folded only on macOS, so this spelling names it only there"
 # macOS only: the home folder's file system is case-folded, so an upper or lower spelling of it
 # is the home folder and must name a literal path. The case is not registered elsewhere.
 if sys.platform == "darwin":
@@ -845,6 +1028,9 @@ if sys.platform == "darwin":
     sh("rm-var: the home path lower-cased in a variable names a literal path on macOS",
        "D=%s; rm -rf $D/" % HOME.lower(), "deny", "rm-var-unguarded", cwd=NOGIT,
        carries=("literal path",), lacks=("${D:?}", HOME))
+else:
+    skip_case("rm-var: the home path upper-cased in a variable names a literal path on macOS", NO_MACOS_FOLD)
+    skip_case("rm-var: the home path lower-cased in a variable names a literal path on macOS", NO_MACOS_FOLD)
 # The cwd spelled through a symlink is the cwd, so it names a literal path. Registered only where
 # the fixture can build the link (no symlink privilege means no case, and the report says so).
 CWDLINK = os.path.join(ROOT, "nogit-link")
@@ -856,6 +1042,8 @@ if CWDLINK:
     sh("rm-var: the cwd spelled through a symlink names a literal path, not ${D:?}",
        "D=%s; rm -rf $D/" % CWDLINK, "deny", "rm-var-unguarded", cwd=NOGIT,
        carries=("literal path",), lacks=("${D:?}", CWDLINK))
+else:
+    skip_case("rm-var: the cwd spelled through a symlink names a literal path, not ${D:?}", NO_LINK_HERE)
 # Ruling item 1 (decision rm-on-a-variable-needs-a-guard): a binding written AFTER a wrapper
 # still comes before no rm in the wrapper's own text, so the name must get the literal-path reason,
 # never ${NAME:?}.
@@ -1197,6 +1385,9 @@ sh("detached: the incident's exact command orphans to pid 1",
    "detached-launch", cwd=NOGIT)
 sh("detached: the same shape, spaced",
    "( python3 -m http.server 8000 & )", "deny", "detached-launch", cwd=NOGIT)
+# `$!` turns off the bare-background backstop, so only the subshell clause still refuses this job.
+sh("detached: a subshell background job is refused though echo $! follows it",
+   "(python3 -m http.server 8000 & ); echo $!", "deny", "detached-launch", cwd=NOGIT)
 sh("detached: nohup survives a session close, with a background job",
    "nohup python3 -m http.server 8000 &", "deny", "detached-launch", cwd=NOGIT)
 # Re-pointed (rule detached-launch, refusal-vs-rule row detached-launch): nohup with no trailing `&`
@@ -1280,6 +1471,75 @@ sh("detached: nohup wrapping a real kill still hits rule 2, not this rule",
    "nohup pkill foo", "deny", "machine-wide-kill", cwd=NOGIT)
 sh("detached: the shape inside a heredoc body is data, not a command",
    "cat <<'EOF' > notes.txt\nnohup python3 server.py &\nEOF", "allow", cwd=NOGIT)
+
+# PID CAPTURE, PER JOB. A background job is exempt only with its own `$!`: one `$!` in the call covers
+# one job, not every job in it. A `$!` inside quotes is text, not a capture.
+sh("detached: twelve background jobs under one pid capture are refused",
+   " ".join(["yes > /dev/null &"] * 12) + " echo $!", "deny", "detached-launch", cwd=NOGIT)
+sh("detached: two different background jobs under one pid capture are refused",
+   "make test & make lint & echo $!", "deny", "detached-launch", cwd=NOGIT)
+sh("detached: a quoted $! is text, so the background job it follows is refused",
+   "make test & echo 'pid $!'", "deny", "detached-launch", cwd=NOGIT)
+# LOAD GENERATORS. A CPU load generator (`yes`, `stress`, a busy `while` loop with no sleep) starts in
+# the background only under a time limit and in its own session. The form read is `timeout N setsid
+# cmd &`: the time limit is the `timeout` word before the command, the session is the `setsid` word after it.
+sh("detached: yes in the background with no time limit is refused", "yes > /dev/null & echo $!",
+   "deny", "detached-launch", cwd=NOGIT)
+sh("detached: stress with a pid capture and no time limit is refused", "stress --cpu 4 & pid=$!",
+   "deny", "detached-launch", cwd=NOGIT)
+sh("detached: a busy while true loop with no sleep, in the background, is refused",
+   "while true; do :; done & pid=$!", "deny", "detached-launch", cwd=NOGIT)
+sh("detached: a busy while colon loop with no sleep, in the background, is refused",
+   "while :; do :; done & pid=$!", "deny", "detached-launch", cwd=NOGIT)
+sh("detached: yes under a time limit but not its own session is refused",
+   "timeout 600 yes > /dev/null & pid=$!", "deny", "detached-launch", cwd=NOGIT)
+# A brace group is a job too: its `&` starts the load generator inside it, and the group's `$!` is the one pid
+# the call holds. No `timeout N setsid` form wraps the yes, so the rule refuses it.
+sh("detached: yes inside a brace group run in the background, with its $! captured, is refused",
+   "{ yes > /dev/null; } & echo $!", "deny", "detached-launch", cwd=NOGIT)
+# CONTROLS. A test job or server with its own capture is no load generator; a time-limited yes in its
+# own session, a foreground pipe and a short sleep start nothing the rule refuses.
+sh("detached: one background test job with its own pid capture is allowed",
+   "python3 lint/test_guard_inputs.py & pid=$!", "allow", cwd=NOGIT)
+sh("detached: two background jobs, each with its own pid capture, are allowed",
+   "make test & p1=$!; make lint & p2=$!", "allow", cwd=NOGIT)
+sh("detached: yes under a time limit in its own session, pid printed, is allowed",
+   "timeout 600 setsid yes > /dev/null & echo $!", "allow", cwd=NOGIT)
+sh("detached: a foreground yes piped into head starts no job", "yes | head -n 5", "allow",
+   cwd=NOGIT)
+sh("detached: a short background sleep with its pid captured is allowed", "sleep 5 & pid=$!",
+   "allow", cwd=NOGIT)
+
+# EACH JOB'S OWN CAPTURE. A job is exempt only when a `$!` follows it, in its own segment or in the loop body
+# that holds it. One `$!` after a loop, or one written before a job, captures no job of the call.
+sh("detached: a job in a for loop body, one pid capture after the loop, is refused",
+   "for i in 1 2 3; do npm run worker & done; echo $!", "deny", "detached-launch", cwd=NOGIT)
+sh("detached: a pid captured before its job is refused", "echo $!; npm run worker &", "deny",
+   "detached-launch", cwd=NOGIT)
+# A load generator inside sh -c or bash -c is read from the body, as a bare yes is.
+sh("detached: yes inside sh -c started in the background, pid printed, is refused",
+   "sh -c 'yes > /dev/null' & echo $!", "deny", "detached-launch", cwd=NOGIT)
+sh("detached: yes inside nohup sh -c started in the background, pid printed, is refused",
+   "nohup sh -c 'yes' & echo $!", "deny", "detached-launch", cwd=NOGIT)
+sh("detached: yes inside bash -c started in the background, pid captured, is refused",
+   "bash -c 'yes' & pid=$!", "deny", "detached-launch", cwd=NOGIT)
+# `timeout 0` sets no time limit, so a yes under it runs until it is killed.
+sh("detached: yes under timeout 0, which sets no limit, is refused",
+   "timeout 0 setsid yes > /dev/null & echo $!", "deny", "detached-launch", cwd=NOGIT)
+# CONTROLS for the per-job capture and the scanner: a loop body that captures its own job, a hash inside
+# double quotes, and a lone quote in an echo, each beside a capture that follows a job.
+sh("detached: a job in a for loop body with its own pid capture in the body is allowed",
+   "for i in 1 2 3; do npm run worker & pids+=($!); done", "allow", cwd=NOGIT)
+sh("detached: a background job with the pid printed after it is allowed", "npm run worker & echo $!",
+   "allow", cwd=NOGIT)
+sh("detached: a time-limited yes in its own session under sh -c, pid printed, is allowed",
+   "timeout 600 setsid sh -c 'yes > /dev/null' & echo $!", "allow", cwd=NOGIT)
+sh("detached: sh -c of a test with the pid printed is allowed", "sh -c 'npm test' & echo $!",
+   "allow", cwd=NOGIT)
+sh("detached: a hash inside double quotes after a job with its capture is text, allowed",
+   'make test & pid=$!; echo "# $!"', "allow", cwd=NOGIT)
+sh("detached: a lone quote in an echo after a job, then its capture, is allowed",
+   'make test & echo "it\'s"; p=$!', "allow", cwd=NOGIT)
 
 # THE WINDOWS FORMS, the owner's scope change: the same protection PowerShell needs, since
 # guard.py judges Bash and PowerShell alike (SHELL_TOOLS). MEASURED 2026-09-24 against local

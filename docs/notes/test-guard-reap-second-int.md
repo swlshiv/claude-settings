@@ -1,0 +1,1 @@
+- test-guard-reap-second-int: The guard test runner's reap (stop_holders in hooks/test_guard.py, the stop step) ignores TERM. A second INT that lands while it ignores TERM skips the later ignores, so a second interrupt during the reap can still leave holders. It takes two interrupts. Found by the PR 4069 (reap hardening) read. Seen: 2026-11-29 x1

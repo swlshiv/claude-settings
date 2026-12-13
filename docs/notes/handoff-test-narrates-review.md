@@ -1,0 +1,1 @@
+- handoff-test-narrates-review: PR 4466 review, finding F8. Comments in hooks/test_precompact_handoff.py name review rounds ("review F5", "review F3", and "review F1"). That narrates review history, which the comment rule bars. Decision precompact-handoff (the precompact handoff decision). Seen: 2026-12-07 x1

@@ -6,6 +6,8 @@
 # Run it from the repository root:
 #
 #   sh hooks/test_install_src.sh [case ...]   # names given: run only those cases
+#   sh hooks/test_install_src.sh --list       # print the case names this run selects, run nothing, exit 0
+#   INSTALL_SRC_SHARD=1/2 sh hooks/test_install_src.sh   # run shard 1 of 2: every other case by run order
 #
 # Every case uses a temp HOME and a temp CLAUDE_CONFIG_DIR so the real /root/.claude is
 # never touched. SESSION_START_SH lets a case point at a different copy of
@@ -17,6 +19,52 @@
 # Windows has its own test, under the real Git Bash uname: hooks/test_install_windows.sh.
 
 set -u
+
+# Selection, read before any case runs. INSTALL_SRC_SHARD=i/k runs only the cases at run-list positions p with
+# (p - 1) % k == i - 1, round-robin in run order. Unset runs every case. A set value that is not i/k with
+# 1 <= i <= k exits 2 before any case runs; an empty value is bad too, so a CI matrix that passes none fails
+# loudly instead of running every case on each leg. --list prints the selected names and exits 0, running nothing.
+# Names left in "$@" filter the cases, as before.
+LIST_ONLY=0
+for arg in "$@"; do
+  shift
+  if [ "$arg" = "--list" ]; then LIST_ONLY=1; else set -- "$@" "$arg"; fi
+done
+ONLY=" $* "
+SHARD_I=1
+SHARD_K=1
+shard_bad() {
+  printf 'INSTALL_SRC_SHARD=%s is not i/k with 1 <= i <= k (for example 1/2); no case ran\n' "$INSTALL_SRC_SHARD" >&2
+  exit 2
+}
+if [ "${INSTALL_SRC_SHARD+set}" = set ]; then
+  case "$INSTALL_SRC_SHARD" in
+    */*/*|*/|/*|'') shard_bad ;;
+    */*) ;;
+    *) shard_bad ;;
+  esac
+  SHARD_I=${INSTALL_SRC_SHARD%%/*}
+  SHARD_K=${INSTALL_SRC_SHARD#*/}
+  for n in "$SHARD_I" "$SHARD_K"; do
+    case "$n" in ''|0*|*[!0-9]*) shard_bad ;; esac
+    [ "${#n}" -le 9 ] || shard_bad
+  done
+  [ "$SHARD_I" -le "$SHARD_K" ] || shard_bad
+fi
+# True when the case at run-list position $1 (1-based) belongs to this shard.
+shard_has() { [ $(( ($1 - 1) % SHARD_K )) -eq $(( SHARD_I - 1 )) ]; }
+# True when case $1 passes the name filter in ONLY.
+name_wanted() { [ "$ONLY" = "  " ] || case "$ONLY" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+# --list: print the names this run selects, then exit before any setup. The names come only from the final region
+# (the filter comment to the end of the file), so a `run` word above it is text, never a case.
+if [ "$LIST_ONLY" = 1 ]; then
+  list_pos=0
+  for name in $(sed -n '/^# Optional case filter/,$p' "$0" | sed -n 's/^run \([A-Za-z0-9_]*\)$/\1/p'); do
+    list_pos=$((list_pos + 1))
+    if shard_has "$list_pos" && name_wanted "$name"; then printf '%s\n' "$name"; fi
+  done
+  exit 0
+fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lint/_test_git.sh"  # test-run signing opt-out
@@ -67,13 +115,39 @@ normalize_path() {
 # (landed-dirs.txt at the repo root), not a hand-kept list here. Keeps case8 honest about
 # every landed directory, not just the two it happened to name by hand.
 landed_dirs() {
-  sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//' "$REPO_ROOT/landed-dirs.txt" | grep -v '^$'
+  manifest_lines "$REPO_ROOT/landed-dirs.txt"
 }
+
+# The folders whose direct files need not land: NESTED_NEEDS_NO_LANDING in lint/check_landed_dirs.py, the one home of
+# that list, read here so no folder name is copied into this file. CR is stripped, so a Windows python's line ends do
+# not break the match. A failed read returns non-zero, and the caller refuses its case; it never reads as "exempt nothing".
+nested_no_landing() {
+  _nnl=$(python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_landed_dirs import NESTED_NEEDS_NO_LANDING as n; print("\n".join(sorted(n)))' "$REPO_ROOT/lint") || return 1
+  printf '%s\n' "$_nnl" | tr -d '\r'
+}
+# True when $1 is one whole line of the list $2 (one entry per line). The match is newline-wrapped, so an entry never matches inside another.
+in_list() {
+  [ -n "$1" ] || return 1
+  _il_nl='
+'
+  case "$_il_nl$2$_il_nl" in *"$_il_nl$1$_il_nl"*) return 0 ;; esac
+  return 1
+}
+# True when repo path $1 is a file directly in a folder that the list $2 names. A deeper file is not, so it still lands.
+nested_exempt_file() { in_list "${1%/*}" "$2"; }
+
+# The entries of manifest file $1, one per line, read as the installers read one: CR, `#` comments, outer blanks and
+# empty lines dropped. landed-dirs.txt and hooks/guard-set.txt are the two manifests.
+manifest_lines() {
+  tr -d '\r' < "$1" | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$'
+}
+GUARD_SET_MANIFEST="$REPO_ROOT/hooks/guard-set.txt"  # the one list of the guard set's files: the installers and ci-scope.sh read it
 
 # One run folder per test run (test-temp-standard): lint/_test_temp.py makes it under the repo's one temp
 # root and sweeps sibling run folders older than a day. Every temp path in this file sits under it.
 work=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' "$REPO_ROOT/lint") || work=""
 [ -n "$work" ] || { echo "FAIL - run folder: lint/_test_temp.py made no run folder"; exit 1; }
+mkdir -p "$work" || { echo "FAIL - run folder: the folder could not be made"; exit 1; }  # the python step above may have removed it at its exit
 work=$(realpwd "$work")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
@@ -113,7 +187,9 @@ make_uname_stub() {
 # exactly what GitHub's archive/refs/heads/<ref>.tar.gz would serve: a top-level
 # "claude-settings-main" directory holding every tracked file.
 tarsrc="$work/tarsrc/claude-settings-main"; mkdir -p "$tarsrc"
-( cd "$REPO_ROOT" && git ls-files -z | tar -cf - --null -T - ) | tar -xf - -C "$tarsrc"
+# A copy with no .git (a source export, such as a red run's copy) has no ls-files list, so it walks the tree.
+( cd "$REPO_ROOT" && if [ -e .git ]; then git ls-files -z; else find . -path ./.git -prune -o -type f -print0; fi ) \
+  | tar -cf - --null -T - | tar -xf - -C "$tarsrc"
 tar -czf "$work/repo.tar.gz" -C "$work/tarsrc" claude-settings-main
 
 # Make a bare-bones fake checkout of the repo at $1, with CLAUDE.md/settings.json content
@@ -122,7 +198,7 @@ tar -czf "$work/repo.tar.gz" -C "$work/tarsrc" claude-settings-main
 make_checkout() {
   dir="$1"
   md_body="$2"
-  origin="${3:-https://github.com/shivinate7/claude-settings.git}"
+  origin="${3:-https://github.com/swlshiv/claude-settings.git}"
   mkdir -p "$dir"
   cp "$REPO_ROOT/landed-dirs.txt" "$dir/landed-dirs.txt"
   for sub in $(landed_dirs); do mkdir -p "$dir/$sub"; done
@@ -287,7 +363,7 @@ origin_case() {
     fi
   else
     if [ "$(normalize_path "$pointer")" = "$(normalize_path "$co")" ]; then
-      bad "$case_name" "adversarial origin [$origin_url] was wrongly accepted as shivinate7/claude-settings"
+      bad "$case_name" "adversarial origin [$origin_url] was wrongly accepted as swlshiv/claude-settings"
     elif [ "$(normalize_path "$pointer")" = "$(normalize_path "$h/claude-settings")" ] && [ -f "$h/claude-settings/CLAUDE.md" ]; then
       ok "$case_name"
     else
@@ -298,18 +374,26 @@ origin_case() {
 }
 
 case_origins() {
-  # REPO is shivinate7/claude-settings.
-  origin_case "origin: https with .git matches"        "https://github.com/shivinate7/claude-settings.git" yes
-  origin_case "origin: https without .git matches"      "https://github.com/shivinate7/claude-settings"     yes
-  origin_case "origin: ssh with .git matches"           "git@github.com:shivinate7/claude-settings.git"     yes
-  origin_case "origin: ssh without .git matches"        "git@github.com:shivinate7/claude-settings"         yes
+  # REPO is swlshiv/claude-settings.
+  origin_case "origin: old owner https with .git is refused"        "https://github.com/shivinate7/claude-settings.git" no
+  origin_case "origin: old owner https without .git is refused"     "https://github.com/shivinate7/claude-settings"     no
+  origin_case "origin: old owner ssh with .git is refused"          "git@github.com:shivinate7/claude-settings.git"     no
+  origin_case "origin: old owner ssh without .git is refused"       "git@github.com:shivinate7/claude-settings"         no
   origin_case "origin: name-suffix-evil does not match" "https://github.com/shivinate7/claude-settings-evil.git" no
   origin_case "origin: owner-prefix-evil does not match" "https://github.com/evil-shivinate7/claude-settings.git" no
   origin_case "origin: owner-notshivinate7 does not match" "https://github.com/notshivinate7/claude-settings.git" no
-  origin_case "origin: ssh with explicit port matches"      "ssh://git@github.com:22/shivinate7/claude-settings.git" yes
+  origin_case "origin: old owner ssh with explicit port is refused" "ssh://git@github.com:22/shivinate7/claude-settings.git" no
   origin_case "origin: wrong host (gitlab.com) does not match" "https://gitlab.com/shivinate7/claude-settings.git" no
   origin_case "origin: extra leading path segment does not match" "https://github.com/mirror/shivinate7/claude-settings.git" no
   origin_case "origin: bare path with no host does not match" "file:///local/shivinate7/claude-settings" no
+  # The repo moved to the swlshiv org: its origins match in the same forms as the old owner's.
+  origin_case "origin: swlshiv https with .git matches"        "https://github.com/swlshiv/claude-settings.git"   yes
+  origin_case "origin: swlshiv https without .git matches"     "https://github.com/swlshiv/claude-settings"       yes
+  origin_case "origin: swlshiv ssh with .git matches"          "git@github.com:swlshiv/claude-settings.git"       yes
+  origin_case "origin: swlshiv ssh without .git matches"       "git@github.com:swlshiv/claude-settings"           yes
+  origin_case "origin: swlshiv name-suffix-evil does not match" "https://github.com/swlshiv/claude-settings-evil.git" no
+  origin_case "origin: swlshiv owner-prefix-evil does not match" "https://github.com/evil-swlshiv/claude-settings.git" no
+  origin_case "origin: someoneelse owner does not match"      "https://github.com/someoneelse/claude-settings.git" no
 }
 
 # ---- Case 7: no $CLAUDE_PROJECT_DIR, cwd not the checkout -> bounded root search finds it --
@@ -351,7 +435,8 @@ case7() {
 # itself comes from landed-dirs.txt (see landed_dirs() above), not a hand-kept "hooks lint"
 # pair here, so this case cannot go blind to a directory the manifest adds.
 case8() {
-  name="case8: fallback mirror lands every tracked file under every landed directory"
+  name="case8: fallback mirror lands every tracked file under every landed directory, but not a direct file of a NESTED_NEEDS_NO_LANDING folder"
+  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
   h=$(new_home); cfg="$h/.claude-cfg"; scratch="$work/case8-scratch"
   mkdir -p "$scratch"
 
@@ -368,7 +453,7 @@ case8() {
   # shellcheck disable=SC2046
   for path in $(git -C "$REPO_ROOT" ls-files $(landed_dirs)); do
     [ -f "$h/claude-settings/$path" ] || missing="$missing mirror:$path"
-    [ -f "$cfg/$path" ] || missing="$missing landed:$path"
+    nested_exempt_file "$path" "$exempt" || [ -f "$cfg/$path" ] || missing="$missing landed:$path"
   done
 
   if [ $rc -ne 0 ]; then
@@ -379,6 +464,23 @@ case8() {
     ok "$name"
   fi
   rm -rf "$h"
+}
+
+# ---- nested_exempt1: the exemption covers only the direct files of a NESTED_NEEDS_NO_LANDING folder ----
+# case8 and putfile_nogap1 both read the exemption through nested_exempt_file, so this probe checks its shape on the
+# first listed folder: its direct file is exempt; a deeper file, a sibling whose name starts the same, and a file in the
+# folder's parent each still need landing. A copy of the repo (red-run) lists no git files, so case8 cannot run there.
+nested_exempt1() {
+  name="nested_exempt1: only a direct file of a NESTED_NEEDS_NO_LANDING folder is exempt from landing"
+  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
+  folder=$(printf '%s\n' "$exempt" | sed -n 1p)
+  if [ -z "$folder" ]; then bad "$name" "NESTED_NEEDS_NO_LANDING is empty, so there is no folder to probe"; return; fi
+  wrong=""
+  nested_exempt_file "$folder/row.py" "$exempt" || wrong="$wrong direct-file-not-exempt:$folder/row.py;"
+  nested_exempt_file "$folder/sub/row.py" "$exempt" && wrong="$wrong deeper-file-exempt:$folder/sub/row.py;"
+  nested_exempt_file "$folder-x/row.py" "$exempt" && wrong="$wrong sibling-exempt:$folder-x/row.py;"
+  nested_exempt_file "${folder%/*}/row.py" "$exempt" && wrong="$wrong parent-exempt:${folder%/*}/row.py;"
+  if [ -n "$wrong" ]; then bad "$name" "the exemption is not exact:$wrong"; else ok "$name"; fi
 }
 
 # ---- Pointer-as-candidate cases: an existing ~/.claude/CLAUDE.md pointer is tried first --
@@ -847,8 +949,8 @@ case10() {
 # SCRIPT_DIR/settings.json directly, the same detection case3 exercises, with no git
 # requirement on the files under hooks/.
 run_local_install() {
-  # $1 = checkout dir, $2 = HOME, $3 = CLAUDE_CONFIG_DIR
-  ( cd "$1" && env -i PATH="$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
+  # $1 = checkout dir, $2 = HOME, $3 = CLAUDE_CONFIG_DIR, $4 = optional dir of stubs put first on PATH
+  ( cd "$1" && env -i PATH="${4:+$4:}$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
 }
 
 prune_case1() {
@@ -1117,8 +1219,13 @@ retired_case3() {
   rm -rf "$h"
 }
 
+# A hand edit of a landed copy is not kept (decision copy-mode-overwrites-no-backup: an installer overwrites its own
+# old copy and keeps no backup). A cloud install lands each file as a link into its generation (decision
+# install-hooks-whole), so the edit goes into that generation. The next run, where main has retired the file, removes
+# the link, the edit goes with it, and nothing under the config dir keeps a copy outside the generation. The run names
+# the file it removed.
 retired_case4() {
-  name="retired4: a recorded copy the owner hand-edited is kept, and the next run names it"
+  name="retired4: a hand edit of a recorded hook that main retires is removed with no backup, and the next run names it"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/retired4-checkout"
   retired_checkout "$co" retired4
   printf 'print("v1")\n' > "$co/hooks/edited_hook.py"
@@ -1127,12 +1234,14 @@ retired_case4() {
   printf 'print("mine")\n' > "$cfg/hooks/edited_hook.py"
   git -C "$co" rm -q hooks/edited_hook.py && git -C "$co" commit -q -m "retire edited_hook"
   out2=$(retired_run "$co" "$h" "$cfg" cloud); rc2=$?
-  got=$(cat "$cfg/hooks/edited_hook.py" 2>/dev/null)
+  kept=$(grep -rl --exclude-dir=installs 'print("mine")' "$cfg" 2>/dev/null)
 
   if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
     bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
-  elif [ "$got" != 'print("mine")' ]; then
-    bad "$name" "edited_hook.py holds [$got] after the second run; the owner's edit was lost"
+  elif [ -e "$cfg/hooks/edited_hook.py" ] || [ -L "$cfg/hooks/edited_hook.py" ]; then
+    bad "$name" "edited_hook.py is still under hooks/ after the run that main retired it"
+  elif [ -n "$kept" ]; then
+    bad "$name" "the hand edit survives outside the generation, under: $kept"
   elif ! printf '%s\n' "$out2" | grep -q 'edited_hook.py'; then
     bad "$name" "the second run does not name edited_hook.py in its output"
   else
@@ -1228,25 +1337,32 @@ retired_case7() {
   rm -rf "$h"
 }
 
-# Cloud twin of retired7. Today cloud never removes, so this passes today: it guards the new removal.
+# Cloud twin of retired7. A cloud run removes a retired copy only after its switch, so a run whose copy fails removes none.
 retired_case7b() {
-  name="retired7b: a cloud run with a failed copy removes no retired copy"
+  name="retired7b: a cloud run whose staged copy fails removes no retired copy and exits non-zero"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/retired7b-checkout"
   retired_checkout "$co" retired7b
   printf '#!/bin/sh\necho gone\n' > "$co/hooks/gone_copy.sh"
   retired_commit "$co" "ship gone_copy"
   out1=$(retired_run "$co" "$h" "$cfg" cloud); rc1=$?
   git -C "$co" rm -q hooks/gone_copy.sh && git -C "$co" commit -q -m "retire gone_copy"
-  # The next copy of keep_hook.sh fails: a folder named <dest>.cs-new makes its rename fail.
-  mkdir -p "$cfg/hooks/keep_hook.sh.cs-new"
-  out2=$(retired_run "$co" "$h" "$cfg" cloud); rc2=$?
+  # The copy of keep_hook.sh fails where the run stages it: a cp shim refuses that one destination, the stage
+  # installs/<id>.tmp/hooks/ (decision install-hooks-whole). The older copy mode copied it to its temp name
+  # hooks/keep_hook.sh.cs-new, so the shim refuses that name too. Either way the copy is the injected failure.
+  fake="$work/retired7b-bin"; mkdir -p "$fake"
+  real_cp=$(command -v cp)
+  printf '#!/bin/sh\ncase "$*" in *.tmp/hooks/keep_hook.sh*|*/hooks/keep_hook.sh.cs-new*) echo "cp: injected failure" >&2; exit 1;; esac\nexec %s "$@"\n' "$real_cp" > "$fake/cp"
+  chmod +x "$fake/cp"
+  out2=$( PATH="$fake:$PATH"; export PATH; retired_run "$co" "$h" "$cfg" cloud ); rc2=$?
 
   if [ $rc1 -ne 0 ]; then
     bad "$name" "run 1 exited $rc1: $out1"
+  elif ! printf '%s\n' "$out2" | grep -q 'injected failure'; then
+    bad "$name" "the injected copy failure did not happen, so the case proves nothing: $out2"
   elif [ $rc2 -eq 0 ]; then
-    bad "$name" "run 2 exited 0, so the injected landing failure did not happen: $out2"
+    bad "$name" "run 2 exited 0 although its copy of keep_hook.sh failed: $out2"
   elif [ ! -e "$cfg/hooks/gone_copy.sh" ]; then
-    bad "$name" "gone_copy.sh was removed by a run that failed"
+    bad "$name" "gone_copy.sh was removed by a run whose copy failed"
   else
     ok "$name"
   fi
@@ -1971,8 +2087,12 @@ cloud_settings1() {
 
   # CLAUDE_CODE_REMOTE is set, as in a cloud container. The repo's startup pull hook exits on it. Without it,
   # the startup entries install.sh runs here would start a background fetch.
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
-        bash ./install.sh --cloud 2>&1); rc=$?
+  # The checkout sits under $work, a temp folder, so install.sh would skip it and fetch the tarball. This case
+  # reads this checkout's settings.json, so the temp root names a folder that holds nothing. The curl stub
+  # answers any fetch that still runs, so no case reaches the network.
+  stub_bin="$work/cloud_settings1-bin"; make_curl_stub "$stub_bin"
+  out=$(cd "$co" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
+        CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash ./install.sh --cloud 2>&1); rc=$?
   fires='def fires: (.matcher // "") as $m | if ($m == "" or $m == "*") then true else ("startup" | test("^(" + $m + ")$")) end;'
   want=$(jq -c "$fires"' [.hooks.SessionStart[] | select(fires | not)]' "$REPO_ROOT/settings.json")
   got=$(jq -c "$fires"' [.hooks.SessionStart[] | select(fires | not)]' "$cfg/settings.json" 2>/dev/null)
@@ -2296,14 +2416,16 @@ JSON
   rm -rf "$h"
 }
 
-# Green control: local mode is unchanged. It links settings.json and runs no startup entry, before and after the change.
+# Local mode writes settings.json in place as a regular copy, and runs no startup entry.
 cloud_startup_local1() {
-  name="cloud_startup_local1 (green control): a local install links settings.json and runs no startup entry"
+  name="cloud_startup_local1 (green control): a local install writes settings.json as a copy and runs no startup entry"
   h=$(new_home); co="$work/cloud_startup_local1-checkout"
   hookfix_checkout "$co"
   local_out=$(run_local_install "$co" "$h" "$h/.claude-cfg")
-  if [ ! -L "$h/.claude-cfg/settings.json" ] || [ "$(readlink "$h/.claude-cfg/settings.json")" != "$co/settings.json" ]; then
-    bad "$name" "$h/.claude-cfg/settings.json is not a link to the checkout's settings.json"
+  if [ -L "$h/.claude-cfg/settings.json" ]; then
+    bad "$name" "$h/.claude-cfg/settings.json is a symlink, not a regular file"
+  elif ! cmp -s "$h/.claude-cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "$h/.claude-cfg/settings.json is not a copy of the checkout's settings.json"
   elif contains "$local_out" FRESH_A || contains "$local_out" FRESH_B; then
     bad "$name" "a local install ran a startup entry"
   else
@@ -2321,8 +2443,9 @@ skills_bak_setup() {
   mkdir -p "$co/skills/fresh-prose"
   printf 'v1\n' > "$co/skills/fresh-prose/SKILL.md"
 }
+# SKILLS_BAK_PATH, when set, is the PATH of this run: a case puts a shim folder first on it.
 skills_bak_run() {
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
+  out=$(cd "$co" && env -i PATH="${SKILLS_BAK_PATH:-$PATH}" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         bash ./install.sh --cloud 2>&1); rc=$?
 }
 
@@ -2339,18 +2462,36 @@ skills_bak1() {
   rm -rf "$h"
 }
 
+# A hand edit of a linked skill is backed up, and never kept in skills/ (decision copy-mode-overwrites-no-backup, its skill
+# paragraph: a skill backup goes to backups/skills/<name>.<time>, and a copy that is neither the recorded tree nor the
+# source is backed up). A cloud run links each skill through its generation (decision install-hooks-whole), so the edit
+# lands in the live generation's skills/<name>. The refresh backs that folder up, the new generation's skill is the
+# shipped one, and an unedited skill gets no backup. The one-time move of an older real copy is skills2.
 skills_bak2() {
-  name="skills_bak2: a hand-edited skill copy is backed up under backups/, not in skills/"
+  name="skills_bak2: a hand edit of a linked skill is backed up under backups/skills/, never kept in skills/; an unedited skill is not"
   skills_bak_setup skills_bak2
+  mkdir -p "$co/skills/plain-skill"
+  printf 'plain v1\n' > "$co/skills/plain-skill/SKILL.md"
   skills_bak_run
+  if [ $rc -ne 0 ]; then
+    bad "$name" "the first install exited $rc: $out"; rm -rf "$h"; return
+  fi
+  if [ ! -L "$cfg/skills/fresh-prose" ] || [ "$(cat "$cfg/skills/plain-skill/SKILL.md" 2>/dev/null)" != "plain v1" ]; then
+    bad "$name" "scope: the skills did not land as links through the generation, so no edit reaches one"; rm -rf "$h"; return
+  fi
   printf 'hand edit\n' > "$cfg/skills/fresh-prose/SKILL.md"
   skills_bak_run
   bak=$(ls -d "$cfg/backups/skills/"fresh-prose.* 2>/dev/null | head -n1)
+  held=$(ls "$cfg/backups/skills" 2>/dev/null)
+  edited=$(cat "$bak/SKILL.md" 2>/dev/null)
+  misplaced=$(find -L "$cfg/skills" -type f -exec grep -l 'hand edit' {} + 2>/dev/null)
   if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $out"
-  elif [ -z "$bak" ]; then bad "$name" "no backup under $cfg/backups/skills; skills/ holds: $(ls "$cfg/skills")"
-  elif [ "$(cat "$bak/SKILL.md" 2>/dev/null)" != "hand edit" ]; then bad "$name" "backup lost the hand edit"
-  elif has_bak "$cfg/skills"; then bad "$name" "skills/ holds a .bak.* entry"
-  elif [ "$(cat "$cfg/skills/fresh-prose/SKILL.md")" != "v1" ]; then bad "$name" "skill was not refreshed"
+  elif [ -z "$bak" ]; then bad "$name" "no backup of the hand-edited skill under backups/skills/ after the refresh"
+  elif [ "$edited" != "hand edit" ]; then bad "$name" "the backup under $bak does not hold the hand edit"
+  elif [ "$held" != "${bak##*/}" ]; then bad "$name" "backups/skills holds more than the edited skill: $held"
+  elif has_bak "$cfg/skills"; then bad "$name" "skills/ holds a .bak.* entry: $(ls "$cfg/skills")"
+  elif [ -n "$misplaced" ]; then bad "$name" "the hand edit is under skills/, not only in backups/skills/: $misplaced"
+  elif [ "$(cat "$cfg/skills/fresh-prose/SKILL.md")" != "v1" ]; then bad "$name" "skills/fresh-prose is not the shipped content after the refresh"
   else ok "$name"; fi
   rm -rf "$h"
 }
@@ -2408,14 +2549,112 @@ skills_bak6() {
   rm -rf "$h"
 }
 
+# ---- skills backups, runtime files: a __pycache__ written into the live generation is not a hand edit ----
+# A skill's script run through the live link writes __pycache__/*.pyc into the generation. Those files are not
+# edits, so an unedited skill that holds one is not backed up.
+skills_bak7() {
+  name="skills_bak7: a __pycache__ file written into the live generation's skill is not a hand edit, so an unedited skill is not backed up"
+  skills_bak_setup skills_bak7
+  skills_bak_run
+  if [ $rc -ne 0 ]; then bad "$name" "the first install exited $rc: $out"; rm -rf "$h"; return; fi
+  live="$cfg/.cs-current/skills/fresh-prose"
+  if [ ! -f "$live/SKILL.md" ]; then bad "$name" "scope: no live generation skill at $live"; rm -rf "$h"; return; fi
+  mkdir -p "$live/__pycache__" && printf 'bytecode\n' > "$live/__pycache__/x.cpython-311.pyc"
+  skills_bak_run
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $out"
+  elif [ -n "$(ls "$cfg/backups/skills" 2>/dev/null)" ]; then bad "$name" "an unedited skill was backed up: $(ls "$cfg/backups/skills")"
+  elif has_bak "$cfg/skills"; then bad "$name" "skills/ holds a .bak.* entry: $(ls "$cfg/skills")"
+  elif [ "$(cat "$cfg/skills/fresh-prose/SKILL.md")" != "v1" ]; then bad "$name" "skill content wrong"
+  else ok "$name"; fi
+  rm -rf "$h"
+}
+
+# A hand edit of a skill file beside a __pycache__ file is still backed up: the runtime file does not hide the edit.
+skills_bak8() {
+  name="skills_bak8: a hand edit of a skill file beside a __pycache__ file is still backed up under backups/skills/"
+  skills_bak_setup skills_bak8
+  skills_bak_run
+  if [ $rc -ne 0 ]; then bad "$name" "the first install exited $rc: $out"; rm -rf "$h"; return; fi
+  live="$cfg/.cs-current/skills/fresh-prose"
+  if [ ! -f "$live/SKILL.md" ]; then bad "$name" "scope: no live generation skill at $live"; rm -rf "$h"; return; fi
+  mkdir -p "$live/__pycache__" && printf 'bytecode\n' > "$live/__pycache__/x.cpython-311.pyc"
+  printf 'hand edit\n' > "$cfg/skills/fresh-prose/SKILL.md"
+  skills_bak_run
+  bak=$(ls -d "$cfg/backups/skills/"fresh-prose.* 2>/dev/null | head -n1)
+  held=$(ls "$cfg/backups/skills" 2>/dev/null)
+  edited=$(cat "$bak/SKILL.md" 2>/dev/null)
+  if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $out"
+  elif [ -z "$bak" ]; then bad "$name" "no backup of the hand-edited skill under backups/skills/ after the refresh"
+  elif [ "$edited" != "hand edit" ]; then bad "$name" "the backup under $bak does not hold the hand edit"
+  elif [ "$held" != "${bak##*/}" ]; then bad "$name" "backups/skills holds more than the edited skill: $held"
+  elif has_bak "$cfg/skills"; then bad "$name" "skills/ holds a .bak.* entry: $(ls "$cfg/skills")"
+  elif [ "$(cat "$cfg/skills/fresh-prose/SKILL.md")" != "v1" ]; then bad "$name" "skills/fresh-prose is not the shipped content after the refresh"
+  else ok "$name"; fi
+  rm -rf "$h"
+}
+
+# A refresh whose switch fails after a hand-edited skill was backed up leaves that skill whole in the live generation:
+# the backup is a copy. A mv in its place would take the live folder out before the switch.
+skills_bak9() {
+  name="skills_bak9: a refresh that fails at the switch, after a hand-edited skill is backed up, leaves that skill whole in the live generation"
+  skills_bak_setup skills_bak9
+  printf 'helper\n' > "$co/skills/fresh-prose/helper.txt"
+  skills_bak_run
+  if [ $rc -ne 0 ]; then bad "$name" "the first install exited $rc: $out"; rm -rf "$h"; return; fi
+  live="$cfg/.cs-current/skills/fresh-prose"
+  if [ "$(cat "$live/SKILL.md" 2>/dev/null)" != "v1" ] || [ "$(cat "$live/helper.txt" 2>/dev/null)" != "helper" ]; then
+    bad "$name" "scope: the live generation's skill is not the shipped one"; rm -rf "$h"; return
+  fi
+  printf 'hand edit\n' > "$cfg/skills/fresh-prose/SKILL.md"
+  before_gen=$(readlink "$cfg/.cs-current")
+  fake="$work/skills_bak9-bin"; mkdir -p "$fake"
+  real_mv=$(command -v mv)
+  printf '#!/bin/sh\ncase "$*" in *.cs-current.cs-new*) echo "mv: injected failure" >&2; exit 1;; esac\nexec %s "$@"\n' "$real_mv" > "$fake/mv"
+  chmod +x "$fake/mv"
+  SKILLS_BAK_PATH="$fake:$PATH"; skills_bak_run; SKILLS_BAK_PATH=
+  bak=$(ls -d "$cfg/backups/skills/"fresh-prose.* 2>/dev/null | head -n1)
+  if ! printf '%s\n' "$out" | grep -q 'injected failure'; then bad "$name" "scope: the injected switch failure did not happen, so the case proves nothing: $out"
+  elif [ -z "$bak" ]; then bad "$name" "scope: no backup was made before the failure, so the failure was not after the backup"
+  elif [ $rc -eq 0 ]; then bad "$name" "install.sh exited 0 although the switch failed"
+  elif [ "$(readlink "$cfg/.cs-current")" != "$before_gen" ]; then bad "$name" "the live generation moved although the switch failed"
+  elif [ "$(cat "$live/SKILL.md" 2>/dev/null)" != "hand edit" ] || [ "$(cat "$live/helper.txt" 2>/dev/null)" != "helper" ]; then
+    bad "$name" "the hand-edited skill is not whole in the live generation after the failed refresh"
+  else ok "$name"; fi
+  rm -rf "$h"
+}
+
+# A failed backup fails the run: backups/skills is a file, so the hand-edited skill cannot be backed up. The run exits
+# non-zero, the live generation stays as it was, its new generation folder is removed, and the edit stays in the live skill.
+skills_bak10() {
+  name="skills_bak10: a refresh whose backup of a hand-edited skill fails exits non-zero, keeps the live generation, removes its new generation, and keeps the edit"
+  skills_bak_setup skills_bak10
+  skills_bak_run
+  if [ $rc -ne 0 ]; then bad "$name" "the first install exited $rc: $out"; rm -rf "$h"; return; fi
+  live="$cfg/.cs-current/skills/fresh-prose"
+  if [ ! -f "$live/SKILL.md" ]; then bad "$name" "scope: no live generation skill at $live"; rm -rf "$h"; return; fi
+  printf 'hand edit\n' > "$cfg/skills/fresh-prose/SKILL.md"
+  mkdir -p "$cfg/backups" && printf 'not a folder\n' > "$cfg/backups/skills"
+  before_gen=$(readlink "$cfg/.cs-current")
+  before_installs=$(ls -A "$cfg/installs")
+  skills_bak_run
+  if [ $rc -eq 0 ]; then bad "$name" "install.sh exited 0 although its backup failed: $out"
+  elif ! printf '%s\n' "$out" | grep -q 'could not back up'; then bad "$name" "the run did not fail at the backup: $(install_problems)"
+  elif [ "$(readlink "$cfg/.cs-current")" != "$before_gen" ]; then bad "$name" "the live generation moved although the backup failed"
+  elif [ "$(ls -A "$cfg/installs")" != "$before_installs" ]; then bad "$name" "a generation folder was left after the failed refresh: $(ls -A "$cfg/installs")"
+  elif [ "$(cat "$live/SKILL.md" 2>/dev/null)" != "hand edit" ] || [ "$(cat "$cfg/skills/fresh-prose/SKILL.md" 2>/dev/null)" != "hand edit" ]; then
+    bad "$name" "the hand edit is not in the live skill after the failed refresh"
+  else ok "$name"; fi
+  rm -rf "$h"
+}
+
 # ---- copy-mode case: a fake `ln` that copies instead of linking must not pile up .bak entries
 # across repeated runs. Git Bash's `ln -sfn` on a Windows account without symlink rights makes a
 # real copy, so the next run sees a real file/dir where land_dir()/land_skills_dir() expect a
 # symlink, and backs it up before copying again. A stub `ln` first on PATH that always copies
 # reproduces this without a no-symlink-rights host.
-# settings.json is the exception to D: copy-mode-overwrites-no-backup: a repeat run backs up a plain
-# settings.json, and only the newest settings.json.bak.* stays. Skill and agent copies still leave
-# no .bak entries.
+# settings.json is written in place: a repeat run backs it up only when its content differs from what
+# the last install wrote (a user or app edit), and keeps only the newest settings.json.bak.*. Skill
+# and agent copies still leave no .bak entries.
 make_fake_ln_bin() {
   stub_bin="$1"
   mkdir -p "$stub_bin"
@@ -2439,7 +2678,7 @@ EOF
 }
 
 copymode_case1() {
-  name="copymode1: two runs under a copying \`ln\` leave no skill/agent .bak, one settings.json.bak holding run 1, and land current content"
+  name="copymode1: two runs under a copying \`ln\` leave no skill/agent .bak, no settings.json.bak for an unedited settings.json, settings.json rewritten in place, and land current content"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/copymode1-checkout"
   make_checkout "$co" "# copymode1 content"
   cp "$INSTALL_SH" "$co/install.sh"
@@ -2451,9 +2690,10 @@ copymode_case1() {
   make_fake_ln_bin "$fake_bin"
   run1=$(cd "$co" && env -i PATH="$fake_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
          bash ./install.sh 2>&1); rc1=$?
+  ino1=$(ls -i "$cfg/settings.json" 2>/dev/null | awk '{print $1}')
 
   # Change a skill's source content, and the settings.json source, between runs, the way a
-  # real `git pull` would. The settings.json copy run 1 made (content '{}') is what run 2 backs up.
+  # real `git pull` would. Nobody edited the settings.json copy run 1 wrote, so run 2 backs up nothing.
   printf 'v2\n' > "$co/skills/sample-skill/SKILL.md"
   printf '{"v": 2}\n' > "$co/settings.json"
 
@@ -2462,8 +2702,7 @@ copymode_case1() {
 
   baks=$(find "$cfg" -name '*.bak.*' ! -name 'settings.json.bak.*' 2>/dev/null)
   sbak_count=$(ls "$cfg"/settings.json.bak.* 2>/dev/null | wc -l | tr -d ' ')
-  sbak=$(ls "$cfg"/settings.json.bak.* 2>/dev/null | head -n1)
-  sbak_got=$(cat "$sbak" 2>/dev/null)
+  ino2=$(ls -i "$cfg/settings.json" 2>/dev/null | awk '{print $1}')
   settings_got=$(cat "$cfg/settings.json" 2>/dev/null)
   skill_got=$(cat "$cfg/skills/sample-skill/SKILL.md" 2>/dev/null)
   agent_got=$(cat "$cfg/agents/sample.md" 2>/dev/null)
@@ -2475,10 +2714,12 @@ copymode_case1() {
     bad "$name" "run 2 exited $rc2: $run2"
   elif [ -n "$baks" ]; then
     bad "$name" "run 2 left skill/agent .bak entries under $cfg:$baks"
-  elif [ "$sbak_count" != 1 ]; then
-    bad "$name" "expected one settings.json.bak.* after run 2, found $sbak_count"
-  elif [ "$sbak_got" != '{}' ]; then
-    bad "$name" "settings.json.bak.* holds [$sbak_got], expected the run 1 content [{}]"
+  elif [ "$sbak_count" != 0 ]; then
+    bad "$name" "expected no settings.json.bak.* after run 2 (the copy was not edited), found $sbak_count"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is a symlink after run 2, not a regular file"
+  elif [ -z "$ino1" ] || [ "$ino1" != "$ino2" ]; then
+    bad "$name" "settings.json was replaced, not written in place (inode [$ino1] became [$ino2])"
   elif [ "$settings_got" != '{"v": 2}' ]; then
     bad "$name" "settings.json holds [$settings_got] after run 2, source changed to {\"v\": 2}"
   elif [ ! -f "$cfg/skills/sample-skill/SKILL.md" ]; then
@@ -2520,11 +2761,7 @@ backup_case1() {
 }
 
 backup_case2() {
-  name="backup2: a pre-existing real settings.json is moved to settings.json.orig on the first install"
-  if [ "$SYMLINK_CAPABLE" != 1 ]; then
-    skip "$name" "$NO_SYMLINK_REASON"
-    return
-  fi
+  name="backup2: a pre-existing real settings.json is moved to settings.json.orig on the first install, and settings.json is then a regular copy of the source"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/backup2-checkout"
   make_checkout "$co" "# backup2 content"
   cp "$INSTALL_SH" "$co/install.sh"
@@ -2541,8 +2778,10 @@ backup_case2() {
     bad "$name" "no settings.json.orig holding the person's own settings.json: [$orig]"
   elif [ "$bak_count" != 0 ]; then
     bad "$name" "the first install wrote a settings.json.bak.*; the first-ever settings.json belongs in settings.json.orig"
-  elif [ ! -L "$cfg/settings.json" ]; then
-    bad "$name" "settings.json is not a symlink after install"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is a symlink after install, not a regular file"
+  elif ! cmp -s "$cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "settings.json is not a copy of the checkout's settings.json"
   else
     ok "$name"
   fi
@@ -2550,15 +2789,12 @@ backup_case2() {
 }
 
 # ---- settings.json repeat-run cases -------------------------------------------------------------
-# On a repeat local install (the first-run marker exists), a plain settings.json is backed up
-# before the link replaces it, and only the newest settings.json.bak.* is kept. Backups of
-# other files are never touched. A settings.json that is already the link gets no backup.
+# On a repeat local install (the first-run marker exists), a settings.json whose content differs from
+# what the last install wrote is backed up before it is overwritten in place, and only the newest
+# settings.json.bak.* is kept. Backups of other files are never touched. A settings.json that already
+# holds the source gets no backup.
 settings_repeat_case1() {
-  name="settings_repeat1: repeat run backs up a plain settings.json, then links it"
-  if [ "$SYMLINK_CAPABLE" != 1 ]; then
-    skip "$name" "$NO_SYMLINK_REASON"
-    return
-  fi
+  name="settings_repeat1: repeat run backs up an edited settings.json, then writes the source copy"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/settings_repeat1-checkout"
   make_checkout "$co" "# settings_repeat1 content"
   cp "$INSTALL_SH" "$co/install.sh"
@@ -2578,10 +2814,10 @@ settings_repeat_case1() {
     bad "$name" "expected one settings.json.bak.* after the repeat run, found $bak_count"
   elif [ "$(cat "$bak")" != '{"old": 1}' ]; then
     bad "$name" "the backup holds [$(cat "$bak")], expected the old settings.json content"
-  elif [ ! -L "$cfg/settings.json" ]; then
-    bad "$name" "settings.json is not a symlink after the repeat run"
-  elif [ "$(cat "$cfg/settings.json")" != '{}' ]; then
-    bad "$name" "settings.json does not resolve to the checkout's settings.json"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is a symlink after the repeat run, not a regular file"
+  elif ! cmp -s "$cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "settings.json is not a copy of the checkout's settings.json"
   else
     ok "$name"
   fi
@@ -2659,8 +2895,15 @@ settings_repeat_case3() {
   rm -rf "$h"
 }
 
+# Two rows, one per link target. The unedited row: the target is the checkout's own settings.json, so nothing is backed
+# up. The edited row (settings_repeat4_edited below): the target holds an app edit, so the edit is backed up first.
 settings_repeat_case4() {
-  name="settings_repeat4: settings.json already linked gets no backup and old settings.json.bak.* stay"
+  settings_repeat4_unedited
+  settings_repeat4_edited
+}
+
+settings_repeat4_unedited() {
+  name="settings_repeat4: an old installer's link to the checkout is replaced by a regular copy, with no backup, the checkout's settings.json untouched, and old settings.json.bak.* stay"
   if [ "$SYMLINK_CAPABLE" != 1 ]; then
     skip "$name" "$NO_SYMLINK_REASON"
     return
@@ -2672,6 +2915,11 @@ settings_repeat_case4() {
   out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
   printf '{"older": "first"}\n' > "$cfg/settings.json.bak.20260101000000.1001"
   printf '{"older": "second"}\n' > "$cfg/settings.json.bak.20260301000000.1002"
+  # The link an older installer left: settings.json pointing at the checkout's own file.
+  rm -f "$cfg/settings.json"
+  ln -s "$co/settings.json" "$cfg/settings.json"
+  saved="$work/settings_repeat4-source.json"
+  cp "$co/settings.json" "$saved"
   before=$(ls "$cfg"/settings.json.bak.* 2>/dev/null | sort)
   out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
   after=$(ls "$cfg"/settings.json.bak.* 2>/dev/null | sort)
@@ -2679,12 +2927,58 @@ settings_repeat_case4() {
   if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
     bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
   elif [ -z "$before" ] || [ "$after" != "$before" ]; then
-    bad "$name" "settings.json.bak.* set changed on a run where settings.json was already linked: before [$before] after [$after]"
+    bad "$name" "settings.json.bak.* set changed on a run that replaces a link: before [$before] after [$after]"
   elif [ "$(cat "$cfg/settings.json.bak.20260101000000.1001")" != '{"older": "first"}' ] || \
        [ "$(cat "$cfg/settings.json.bak.20260301000000.1002")" != '{"older": "second"}' ]; then
     bad "$name" "an old settings.json.bak.* changed content"
-  elif [ ! -L "$cfg/settings.json" ]; then
-    bad "$name" "settings.json is not a symlink after the repeat run"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is still a symlink after the repeat run, not a regular file"
+  elif ! cmp -s "$cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "settings.json is not a copy of the checkout's settings.json"
+  elif ! cmp -s "$co/settings.json" "$saved"; then
+    bad "$name" "the checkout's settings.json changed: the install wrote through the old link"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# settings_repeat4_edited: an old installer's link whose target holds an app edit. The edit differs from the source and
+# from the hash of the last write, so the repeat run backs it up to a settings.json.bak.* before it writes settings.json
+# in place. The target is a file of its own, not the checkout's, and must be left as it was.
+settings_repeat4_edited() {
+  name="settings_repeat4 (edited target): an old installer's link whose target holds an app edit is replaced by a regular copy, the edit is saved to settings.json.bak.* first, and the link's target is left as it was"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/settings_repeat4e-checkout"
+  make_checkout "$co" "# settings_repeat4 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  tgt="$work/settings_repeat4e-app-target.json"
+  printf '{"app": "edit"}\n' > "$tgt"
+  rm -f "$cfg/settings.json"
+  ln -s "$tgt" "$cfg/settings.json"
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+  edit_bak=""
+  for f in "$cfg"/settings.json.bak.*; do
+    if [ -e "$f" ] && [ "$(cat "$f")" = '{"app": "edit"}' ]; then edit_bak="$f"; fi
+  done
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ ! -e "$cfg/.claude-settings-installed" ]; then
+    bad "$name" "setup error: the first-run marker is missing, so run 2 was not a repeat run"
+  elif [ -z "$edit_bak" ]; then
+    bad "$name" "no settings.json.bak.* holds the app's edit: the link's target was replaced with no backup"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is still a symlink after the repeat run, not a regular file"
+  elif ! cmp -s "$cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "settings.json is not a copy of the checkout's settings.json"
+  elif [ "$(cat "$tgt")" != '{"app": "edit"}' ]; then
+    bad "$name" "the link's target changed: the install wrote through the old link"
   else
     ok "$name"
   fi
@@ -2692,17 +2986,18 @@ settings_repeat_case4() {
 }
 
 # ---- settings.json first-ever, clock and move cases ---------------------------------------------
-# The first local install moves a plain settings.json to settings.json.orig. Repeat installs back
-# it up to settings.json.bak.<stamp> and keep only the newest. A later install never prunes or
+# The first local install moves a plain settings.json to settings.json.orig. A repeat install backs
+# up an edited settings.json to settings.json.bak.<stamp> and keeps only the newest. A later install never prunes or
 # overwrites settings.json.orig. The stub bin below fixes the clock, so two runs share a stamp,
 # logs each settings.json.bak.* move, and can make that move fail.
 REAL_MV=$(command -v mv)
+REAL_CP=$(command -v cp)
 REAL_DATE=$(command -v date)
 
 # $1 = stub bin dir, $2 = log file for settings.json.bak.* destinations, $3 = ok or fail.
 # ln copies (copy mode: a repeat run finds a plain settings.json). date returns a fixed stamp.
-# mv logs its last argument when the source is a settings.json.bak.* path, and exits 1 in fail
-# mode. Every other mv call goes to the real mv.
+# mv and cp log their last argument when it is a settings.json.bak.* path, and exit 1 in fail
+# mode. The backup may be made by either, so both are stubbed. Every other call goes to the real tool.
 make_settings_bin() {
   bin="$1"; log="$2"; mode="$3"
   make_fake_ln_bin "$bin"
@@ -2724,7 +3019,18 @@ case "\$*" in
 esac
 exec "$REAL_MV" "\$@"
 EOF
-  chmod +x "$bin/date" "$bin/mv"
+  cat > "$bin/cp" <<EOF
+#!/bin/sh
+case "\$*" in
+  *settings.json.bak.*)
+    for a in "\$@"; do d="\$a"; done
+    printf '%s\n' "\$d" >> "$log"
+    [ "$mode" = fail ] && exit 1
+    ;;
+esac
+exec "$REAL_CP" "\$@"
+EOF
+  chmod +x "$bin/date" "$bin/mv" "$bin/cp"
 }
 
 # $1 = checkout, $2 = HOME, $3 = CLAUDE_CONFIG_DIR, $4 = stub bin dir placed first on PATH.
@@ -2733,7 +3039,7 @@ run_with_bin() {
 }
 
 orig_case1() {
-  name="orig1: copy-mode runs 2 and 3 leave the user's first settings.json in .orig and one settings.json.bak.*"
+  name="orig1: copy-mode runs 2 and 3 leave the user's first settings.json in .orig and no settings.json.bak.* (the copy was never edited)"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/orig1-checkout"
   make_checkout "$co" "# orig1 content"
   cp "$INSTALL_SH" "$co/install.sh"
@@ -2752,8 +3058,8 @@ orig_case1() {
     bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2 rc3=$rc3: $out1 / $out2 / $out3"
   elif [ "$orig" != '{"mine": 1}' ]; then
     bad "$name" "settings.json.orig holds [$orig], expected the user's own settings.json"
-  elif [ "$bak_count" != 1 ]; then
-    bad "$name" "expected one settings.json.bak.* after runs 2 and 3, found $bak_count"
+  elif [ "$bak_count" != 0 ]; then
+    bad "$name" "expected no settings.json.bak.* after runs 2 and 3 (nobody edited the copy), found $bak_count"
   else
     ok "$name"
   fi
@@ -3004,7 +3310,11 @@ PATH_LINE='export PATH="$HOME/.claude/bin:$PATH"'
 run_path_install() {
   # $1 = checkout, $2 = HOME, $3 = CLAUDE_CONFIG_DIR, $4 = SHELL value,
   # $5 = install.sh argument (optional, e.g. --cloud), $6 = one extra VAR=value (optional, e.g. CLAUDE_CODE_REMOTE=true)
-  ( cd "$1" && env -i PATH="$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" SHELL="$4" ${6:+"$6"} bash ./install.sh ${5:+"$5"} 2>&1 )
+  # The checkouts sit under $work, a temp folder: the temp root names a folder that holds nothing, so install.sh
+  # takes the checkout. The curl stub on PATH answers any fetch that still runs, so no case reaches the network.
+  [ -e "$work/path-bin/curl" ] || make_curl_stub "$work/path-bin"
+  ( cd "$1" && env -i PATH="$work/path-bin:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" SHELL="$4" \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" ${6:+"$6"} bash ./install.sh ${5:+"$5"} 2>&1 )
 }
 
 path_case1() {
@@ -3610,45 +3920,71 @@ make_guard_clone() {
   done
 }
 
-# The mv shim, in folder $1. install.sh lands each file with `mv -f "$t" "$dest"`. For a guard file the
-# shim does three things. Before the second guard landing of an install whose SWAP_PAUSE is set, it
-# logs "paused" to $SWAP_EVENTS and sleeps $SWAP_PAUSE seconds, once: install.sh retries a failed mv,
-# and the retry must not pause again. It runs the real mv. After the landing it logs
-# "landed <epoch seconds> <build>". When SWAP_INSTALL_LOG is set, each stamped guard file (guard.py,
-# guard_*.py) also logs "install.sh: landed id=<id>" to it; shared_names.py and git_reads.py carry no stamp
-# and are not logged. Before put_file's rename (its source ends in .cs-new) it logs
-# "premv <dest> <present|absent> <bytes of the new file>" to $SWAP_EVENTS, whatever the dest. Every other
-# mv passes straight through.
+# The mv and cp shims, in folder $1. Both source swap_common.sh, which holds the one stall, guard_pause.
+# A decision-install-hooks-whole install writes the guard set in two places, and the shims see both:
+#   - a stage copy into installs/<id>.tmp/hooks/guard.d/ (cp), logged "staged <name>" once it lands;
+#   - the landing of a guard file over hooks/guard*.py (mv, the per-file install of the older copy mode),
+#     logged "landed <epoch seconds> <build>", with "install.sh: landed id=<id>" to SWAP_INSTALL_LOG when
+#     the file is stamped (guard.py, guard_*.py, launch_guard.py); and the switch of .cs-current (mv), logged the same way
+#     with the id of the generation it names.
+# Before the second such write of one install whose SWAP_PAUSE is set, guard_pause logs "paused", sleeps
+# SWAP_PAUSE seconds and logs "resumed". Before put_file's or the switch's rename (its source ends in
+# .cs-new) the mv shim logs "premv <dest> <present|absent> <bytes of the new file>" to $SWAP_EVENTS.
+# Every other call passes straight through to the real tool.
 make_swap_bin() {
   mkdir -p "$1"
-  real_mv=$(command -v mv)
+  real_mv=$(command -v mv); real_cp=$(command -v cp)
+  cat > "$1/swap_common.sh" <<'EOF'
+# guard_pause: the one stall of an install. Once per events file, before the second guard write of an install.
+guard_pause() {
+  if [ -n "${SWAP_PAUSE:-}" ] && [ "$(grep -cE '^(landed|staged) ' "$SWAP_EVENTS")" = 1 ] && ! grep -q '^paused' "$SWAP_EVENTS"; then
+    printf 'paused\n' >> "$SWAP_EVENTS"; sleep "$SWAP_PAUSE"; printf 'resumed\n' >> "$SWAP_EVENTS"
+  fi
+}
+EOF
   cat > "$1/mv" <<EOF
 #!/bin/sh
+. "\$(dirname "\$0")/swap_common.sh"
 dest=""; src=""
 for a in "\$@"; do src="\$dest"; dest="\$a"; done
 case "\$src" in
   *.cs-new)
-    printf 'premv %s %s %s\n' "\$dest" "\$([ -f "\$dest" ] && echo present || echo absent)" "\$(wc -c < "\$src" | tr -d ' ')" >> "\$SWAP_EVENTS" ;;
+    printf 'premv %s %s %s\n' "\$dest" "\$([ -e "\$dest" ] || [ -L "\$dest" ] && echo present || echo absent)" "\$(wc -c < "\$src" | tr -d ' ')" >> "\$SWAP_EVENTS" ;;
 esac
 case "\$dest" in
-  */hooks/guard*.py)
-    if [ -n "\${SWAP_PAUSE:-}" ] && [ "\$(grep -c '^landed' "\$SWAP_EVENTS")" = 1 ] && ! grep -q '^paused' "\$SWAP_EVENTS"; then
-      printf 'paused\n' >> "\$SWAP_EVENTS"; sleep "\$SWAP_PAUSE"
-    fi ;;
+  */hooks/guard*.py) guard_pause ;;
 esac
 "$real_mv" "\$@" || exit \$?
 case "\$dest" in
-  */hooks/guard*.py)
+  */hooks/guard*.py|*/hooks/launch_guard.py)
     printf 'landed %s %s\n' "\$(date +%s)" "\$(sed -n 's/^# build //p' "\$dest" | head -n1)" >> "\$SWAP_EVENTS"
     case "\$(basename "\$dest")" in
-      guard.py|guard_*.py)
+      guard.py|guard_*.py|launch_guard.py)
         if [ -n "\${SWAP_INSTALL_LOG:-}" ]; then
           printf '%s install.sh: landed id=%s\n' "\$(date +%Y-%m-%dT%H:%M:%S%z | sed 's/\(..\)\$/:\1/')" "\$(sed -n 's/^INSTALL_ID = "\([^"]*\)".*/\1/p' "\$dest" | head -n1)" >> "\$SWAP_INSTALL_LOG"
         fi ;;
     esac ;;
+  */.cs-current)
+    printf 'landed %s %s\n' "\$(date +%s)" "\$(sed -n 's/^# build //p' "\$dest/hooks/guard.py" | head -n1)" >> "\$SWAP_EVENTS"
+    if [ -n "\${SWAP_INSTALL_LOG:-}" ]; then
+      printf '%s install.sh: landed id=%s\n' "\$(date +%Y-%m-%dT%H:%M:%S%z | sed 's/\(..\)\$/:\1/')" "\$(basename "\$(readlink "\$dest")")" >> "\$SWAP_INSTALL_LOG"
+    fi ;;
 esac
 EOF
-  chmod +x "$1/mv"
+  cat > "$1/cp" <<EOF
+#!/bin/sh
+. "\$(dirname "\$0")/swap_common.sh"
+dest=""
+for a in "\$@"; do dest="\$a"; done
+case "\$dest" in
+  *.tmp/hooks/guard.d/*) guard_pause ;;
+esac
+"$real_cp" "\$@" || exit \$?
+case "\$dest" in
+  *.tmp/hooks/guard.d/*) printf 'staged %s\n' "\$(basename "\$dest")" >> "\$SWAP_EVENTS" ;;
+esac
+EOF
+  chmod +x "$1/mv" "$1/cp"
 }
 
 # One copy-mode install of clone $1 into config dir $2, logging guard landings to events file $3. $4,
@@ -3672,9 +4008,13 @@ guard_run() {
     python3 -B "$1/hooks/guard.py" < "$work/guard-payload.json" > "$2" 2>/dev/null
 }
 
-# ---- swap1sh: a copy-mode install stalled between two guard landings never makes the guard crash ----
+# ---- swap1sh: a cloud install stalled while it stages never shows a mixed live set, and the guard never crashes ----
+# Decision install-hooks-whole: a generation is staged whole, then one rename switches to it. So while install 2 is
+# stalled between two staged guard files, every live guard file still carries install 1's build, and a guard run
+# that loads the set in that window is an allow. The stall is the shim's guard_pause, the second guard write of
+# install 2: a staged copy (new layout) or a landing over hooks/guard*.py (the per-file layout of the older copy).
 swap1sh() {
-  name="swap1sh: a copy-mode install stalled between two guard landings never makes the guard crash, and after it the guard loads one new set"
+  name="swap1sh: a cloud install stalled while it stages its guard set never shows a mixed live set, and the guard never crashes"
   install_set_setup
   h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/swap1sh-bin"
   make_swap_bin "$swap_bin"
@@ -3687,14 +4027,27 @@ swap1sh() {
   id1=$(loaded_ids "$cfg")
   run_cloud "$work/swap1sh-two" "$cfg" "$ev2" "$pause" > "$work/swap1sh-run2" 2>&1 &
   p2=$!
-  # Bounded sampler: real guard runs while install 2 is alive, at most 300 of them.
-  loads=0; crashes=0; others=0; n=0; gout="$work/swap1sh-guard.out"
+  # Bounded sampler: real guard runs while install 2 is alive, at most 300 of them. While the stall is on
+  # (paused, not yet resumed), each pass also reads the build of every live guard file.
+  loads=0; crashes=0; others=0; n=0; window=0; mixed=0; mixed_seen=""; gout="$work/swap1sh-guard.out"
+  crash_where=""
   while kill -0 "$p2" 2>/dev/null && [ "$n" -lt 300 ]; do
     n=$((n + 1))
+    cur_before=$(readlink "$cfg/.cs-current" 2>/dev/null)
     guard_run "$cfg" "$gout"
+    cur_after=$(readlink "$cfg/.cs-current" 2>/dev/null)
     loads=$((loads + 1))
-    if grep -q 'guard-crash' "$gout"; then crashes=$((crashes + 1))
+    in_window=no
+    if grep -q '^paused' "$ev2" && ! grep -q '^resumed' "$ev2"; then in_window=yes; fi
+    if grep -q 'guard-crash' "$gout"; then
+      crashes=$((crashes + 1))
+      [ -n "$crash_where" ] || crash_where="first crash, stall window: $in_window, live generation changed during the run: $([ "$cur_before" = "$cur_after" ] && echo no || echo yes), guard.log: $(tail -n 1 "$cfg/guard.log" 2>/dev/null | cut -c1-240)"
     elif [ -s "$gout" ]; then others=$((others + 1)); fi
+    if [ "$in_window" = yes ]; then
+      window=$((window + 1))
+      live=$(sed -n 's/^# build //p' "$cfg"/hooks/guard*.py 2>/dev/null | sort -u | tr '\n' ' ')
+      if [ "$live" != "one " ]; then mixed=$((mixed + 1)); mixed_seen="$live"; fi
+    fi
   done
   wait "$p2"; rc2=$?
   stalled=$(grep -c '^paused' "$ev2")
@@ -3703,12 +4056,45 @@ swap1sh() {
   if [ "$rc1" -ne 0 ] || [ "$(printf '%s\n' "$id1" | grep -c .)" != 1 ]; then
     bad "$name" "setup: install 1 exit $rc1, loaded ids [$id1]"
   elif [ "$stalled" != 1 ]; then bad "$name" "precondition: the stall never fired, so the case proves nothing"
+  elif [ "$window" -lt 1 ]; then bad "$name" "precondition: no live-set sample was taken during the stall, so the case proves nothing"
+  elif [ "$mixed" -gt 0 ]; then bad "$name" "$mixed of $window live-set samples during the stall held mixed builds [$mixed_seen], want install 1's build only"
   elif [ "$rc2" -ne 0 ]; then bad "$name" "install 2 exit $rc2: $(cat "$work/swap1sh-run2")"
-  elif [ "$crashes" -gt 0 ]; then bad "$name" "$crashes of $loads guard runs during install 2 were guard-crash denies, while install 2 was stalled between guard landings"
+  elif [ "$crashes" -gt 0 ]; then bad "$name" "$crashes of $loads guard runs during install 2 were guard-crash denies; $crash_where"
   elif [ "$others" -gt 0 ]; then bad "$name" "$others of $loads guard runs during install 2 were a deny, not an allow"
   elif [ "$loads" -lt 3 ]; then bad "$name" "precondition: only $loads guard runs during install 2, so the window is not covered"
   elif [ "$(printf '%s\n' "$id2" | grep -c .)" != 1 ] || [ "$id2" = "$id1" ]; then
     bad "$name" "after install 2 the guard loads [$id2] (install 1: [$id1]), want one new id"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- guardsw1: a guard whose file was read before a cloud switch, and that runs after it, judges the call ----
+# Decision install-hooks-whole: a process keeps to one generation. A guard started before a switch read the bytes of the
+# old guard.py. Its folder is then worked out from its path after the switch (hooks/guard.py: _HERE is the realpath of
+# __file__), so its modules come from the new set while its INSTALL_ID stays the old one, and it fails closed. This case
+# makes that order certain: the old bytes run at the flat path after install 2 has switched, so no timing window is needed.
+guardsw1() {
+  name="guardsw1: a guard whose file was read before a cloud switch, and that runs after it, judges the call without a guard-crash"
+  install_set_setup
+  h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/guardsw1-bin"
+  make_swap_bin "$swap_bin"
+  make_guard_clone "$work/guardsw1-one" one
+  make_guard_clone "$work/guardsw1-two" two
+  ev1="$work/guardsw1-ev1"; ev2="$work/guardsw1-ev2"; : > "$ev1"; : > "$ev2"
+  run_cloud "$work/guardsw1-one" "$cfg" "$ev1" > "$work/guardsw1-run1" 2>&1; rc1=$?
+  cp "$cfg/hooks/guard.py" "$work/guardsw1-old-guard.py"
+  run_cloud "$work/guardsw1-two" "$cfg" "$ev2" > "$work/guardsw1-run2" 2>&1; rc2=$?
+  now=$(sed -n 's/^# build //p' "$cfg/hooks/guard.py" | head -n1)
+  ( cd "$work" && env -u CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR="$cfg" HOME="$h" CLAUDE_GUARD_ROOT_PID="$$" PYTHONPATH= \
+      python3 -B -c 'import sys; g = {"__file__": sys.argv[2], "__name__": "__main__"}; exec(compile(open(sys.argv[1], encoding="utf-8").read(), sys.argv[2], "exec"), g)' \
+      "$work/guardsw1-old-guard.py" "$cfg/hooks/guard.py" < "$work/guard-payload.json" > "$work/guardsw1-out" 2>/dev/null )
+  out=$(head -c 200 "$work/guardsw1-out")
+
+  if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ]; then bad "$name" "setup: install exit $rc1 / $rc2: $(tail -n 3 "$work/guardsw1-run2")"
+  elif [ "$now" != two ]; then bad "$name" "precondition: after install 2 the flat guard.py is build [$now], not the new set, so the case proves nothing"
+  elif grep -q 'guard-crash' "$work/guardsw1-out"; then bad "$name" "the guard read before the switch was denied after it, as a guard-crash: $out"
+  elif [ -s "$work/guardsw1-out" ]; then bad "$name" "the guard read before the switch did not allow the call after it: $out"
   else ok "$name"
   fi
   rm -rf "$h"
@@ -3749,8 +4135,12 @@ landing_span_report() {
 }
 
 # ---- lock1sh: a second install waits for the first, or refuses with one clear line ----------------
+# ---- lock1sh: a second cloud install started while the first is stalled takes the lock after it, or refuses with one line ----
+# Decision install-hooks-whole: one install at a time, one lock file. Install A stalls while it stages (swap1sh's
+# seam). Install B starts only once A has paused, so B runs while A holds the lock. The lock file is there while A
+# is stalled and gone once both have ended. B lands no guard switch before A's end line, or prints one lock line.
 lock1sh() {
-  name="lock1sh: a second copy-mode install started while the first is stalled lands no guard file before the first exits, or exits with one lock line"
+  name="lock1sh: a second cloud install started while the first is stalled waits for the lock, and the lock is held through the stall and released after both"
   install_set_setup
   h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/lock1sh-bin"
   make_swap_bin "$swap_bin"
@@ -3759,8 +4149,14 @@ lock1sh() {
   evA="$work/lock1sh-evA"; evB="$work/lock1sh-evB"; : > "$evA"; : > "$evB"
   run_cloud "$work/lock1sh-one" "$cfg" "$evA" 6 "$cfg/claude-settings-install.log" > "$work/lock1sh-runA" 2>&1 &
   pA=$!
-  sleep 0.3
+  # Bounded poll until A has stalled, so B starts during A's stall. The stall is the shim's event, not a clock.
+  n=0
+  while ! grep -q '^paused' "$evA" 2>/dev/null && kill -0 "$pA" 2>/dev/null && [ "$n" -lt 3000 ]; do
+    n=$((n + 1))
+    sleep 0.05
+  done
   alive=no; kill -0 "$pA" 2>/dev/null && alive=yes
+  held=no; [ -e "$cfg/.claude-settings-install.lock" ] && held=yes
   run_cloud "$work/lock1sh-two" "$cfg" "$evB" "" "$cfg/claude-settings-install.log" > "$work/lock1sh-runB" 2>&1 &
   pB=$!
   # Bounded wait: both installs end, at most 3000 polls. The order comes from the install log, never from a
@@ -3784,6 +4180,7 @@ lock1sh() {
   if [ "$alive" != yes ]; then bad "$name" "precondition: install A had already exited when install B started, so the case proves nothing"
   elif [ "$(grep -c '^paused' "$evA")" -lt 1 ]; then
     bad "$name" "precondition: install A never stalled, so the case proves nothing; A events [$(tr '\n' ' ' < "$evA")], A output [$(tail -n 3 "$work/lock1sh-runA" | tr '\n' ' ')]"
+  elif [ "$held" != yes ]; then bad "$name" "install A is stalled but its lock file is not there: the lock is not held through the stall"
   elif [ "$order" != "start end " ] && [ "$order" != "start end start end " ]; then
     bad "$name" "install B took the install lock before install A ended, while A was stalled: install log order [$order], want A's start and end before B's start"
   elif [ -n "$bFirst" ] && [ "$order" != "start end start end " ]; then
@@ -3796,6 +4193,8 @@ lock1sh() {
     bad "$name" "install B landed no guard file and printed $lockLines lock line(s), want one clear line"
   elif [ "$rcA" -ne 0 ]; then bad "$name" "install A exit $rcA: $(cat "$work/lock1sh-runA")"
   elif [ -n "$bFirst" ] && [ "$rcB" -ne 0 ]; then bad "$name" "install B landed its guard files but exit $rcB"
+  elif [ -e "$cfg/.claude-settings-install.lock" ]; then
+    bad "$name" "the lock file is still there after both installs ended: the lock is not released"
   else
     builds=$(sed -n 's/^# build //p' "$cfg"/hooks/guard*.py | sort -u | wc -l | tr -d ' ')
     if [ "$builds" = 1 ]; then ok "$name"
@@ -3805,15 +4204,15 @@ lock1sh() {
   rm -rf "$h"
 }
 
-# ---- putfile_nogap1: put_file replaces a landed file by one rename over it, never by a delete -----
-# A guard hook reads a hook file at any moment, and a missing one fails closed. Install 2 replaces every file
-# install 1 landed in hooks/. The mv shim logs "premv <dest> <present|absent> <bytes>" just before each
-# put_file rename. Each file needs a premv line that found the old file present. That fails a delete before the
-# rename, and a rewrite in place, which has no rename at all. The new file's size at that moment must be the
-# landed file's size, so the file is whole before it takes the name. The guard files, shared_names.py and a
-# plain hook go through put_file.
+# ---- putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames none over its old file ----
+# Decision install-hooks-whole: a refresh links each landed name through .cs-current and never writes a link for a name
+# that already has one, so the only rename over a live name is the switch of .cs-current. Install 2 is stalled while it
+# stages (the shim's seam, swap1sh). A landed hook name must exist through the stall, and install 2 must not rename a
+# file over any name under hooks/. The mv shim logs "premv <dest>" for every rename over a live name, and the old
+# per-file layout logged one per hook.
 putfile_nogap1() {
-  name="putfile_nogap1: a copy-mode install replaces each landed hook file by one rename over the old file, never by a delete or a rewrite in place"
+  name="putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames no hook over its old file: the switch of .cs-current is the one rename"
+  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
   h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/putfile_nogap1-bin"
   make_swap_bin "$swap_bin"
   one="$work/putfile_nogap1-one"; two="$work/putfile_nogap1-two"
@@ -3823,28 +4222,32 @@ putfile_nogap1() {
   printf '# plain hook two, longer\n' > "$two/hooks/notify.sh"
   ev1="$work/putfile_nogap1-ev1"; ev2="$work/putfile_nogap1-ev2"; : > "$ev1"; : > "$ev2"
   run_cloud "$one" "$cfg" "$ev1" > "$work/putfile_nogap1-run1" 2>&1; rc1=$?
-  names=$(ls "$two/hooks")
-  missing1=""; for f in $names; do [ -f "$cfg/hooks/$f" ] || missing1="$missing1 $f"; done
-  run_cloud "$two" "$cfg" "$ev2" > "$work/putfile_nogap1-run2" 2>&1; rc2=$?
-  why=""
-  for f in $names; do
-    d="$cfg/hooks/$f"
-    seen=$(awk -v d="$d" '$1 == "premv" && $2 == d { print $3 " " $4 }' "$ev2" | tail -n 1)
-    size=$(wc -c < "$d" 2>/dev/null | tr -d ' ')
-    case "$seen" in
-      "present $size") ;;
-      "") why="$why $f: no rename over it, so it was written in place;" ;;
-      absent*) why="$why $f: absent just before the rename;" ;;
-      *) why="$why $f: [$seen] before the rename, but the landed file is $size bytes;" ;;
-    esac
+  # A folder in NESTED_NEEDS_NO_LANDING is not a landed hook name, so it is left out of the names every check reads.
+  all_names=$(ls "$two/hooks"); names=""
+  for f in $all_names; do in_list "hooks/$f" "$exempt" || names="$names $f"; done
+  missing1=""; for f in $names; do [ -e "$cfg/hooks/$f" ] || missing1="$missing1 $f"; done
+  run_cloud "$two" "$cfg" "$ev2" 4 > "$work/putfile_nogap1-run2" 2>&1 &
+  p2=$!
+  # Bounded poll until install 2 is stalled, then read every landed name while it is held there.
+  n=0
+  while ! grep -q '^paused' "$ev2" 2>/dev/null && kill -0 "$p2" 2>/dev/null && [ "$n" -lt 3000 ]; do
+    n=$((n + 1))
+    sleep 0.05
   done
+  missing2=""; for f in $names; do [ -e "$cfg/hooks/$f" ] || missing2="$missing2 $f"; done
+  wait "$p2"; rc2=$?
+  over=$(awk -v p="$cfg/hooks/" '$1 == "premv" && index($2, p) == 1 { print $2 }' "$ev2" | sed "s|^$cfg/hooks/||" | tr '\n' ' ')
+  switches=$(awk -v d="$cfg/.cs-current" '$1 == "premv" && $2 == d && $3 == "present"' "$ev2" | wc -l | tr -d ' ')
   left=$(find "$cfg" -name '*.cs-new' | head -n 1)
   new_notify=$(cat "$cfg/hooks/notify.sh" 2>/dev/null)
 
   if [ "$rc1" -ne 0 ] || [ -n "$missing1" ] || [ -z "$names" ]; then
     bad "$name" "setup: install 1 exit $rc1, not landed:$missing1"
+  elif [ "$(grep -c '^paused' "$ev2")" -lt 1 ]; then bad "$name" "precondition: the stall never fired, so the case proves nothing"
   elif [ "$rc2" -ne 0 ]; then bad "$name" "install 2 exit $rc2: $(tail -n 3 "$work/putfile_nogap1-run2")"
-  elif [ -n "$why" ]; then bad "$name" "$why"
+  elif [ -n "$missing2" ]; then bad "$name" "landed hook name(s) missing while install 2 was stalled:$missing2"
+  elif [ -n "$over" ]; then bad "$name" "install 2 renamed over live hook file(s), one rename per file: $over"
+  elif [ "$switches" != 1 ]; then bad "$name" "install 2 renamed over .cs-current $switches time(s) while it was present, want the one switch"
   elif [ -n "$left" ]; then bad "$name" "a temp file is left behind: $left"
   elif [ "$new_notify" != "# plain hook two, longer" ]; then bad "$name" "install 2 did not land the new notify.sh, found [$new_notify]"
   else ok "$name"
@@ -4036,7 +4439,7 @@ live_pin_fixture() {
   git -C "$lp_co" worktree lock --reason "claude-settings live pin" "$lp_pin" >/dev/null 2>&1 \
     || { lp_msg="cannot lock the pin"; return 1; }
   ln -s "$lp_pin" "$lp_link" && [ -L "$lp_link" ] || { lp_msg="cannot make the link"; return 1; }
-  git -C "$lp_co" remote set-url origin https://github.com/shivinate7/claude-settings.git \
+  git -C "$lp_co" remote set-url origin https://github.com/swlshiv/claude-settings.git \
     || { lp_msg="cannot set origin to the GitHub URL"; return 1; }
   lp_head=$(git -C "$lp_pin" rev-parse HEAD 2>/dev/null)
   lp_main=$(git -C "$lp_co" rev-parse --verify -q refs/heads/main 2>/dev/null)
@@ -4336,7 +4739,7 @@ mergepin5() {
   if ! live_pin_fixture mergepin5; then bad "$name" "fixture: $lp_msg"; return; fi
   rm -f "$lp_co/settings.json" || { bad "$name" "fixture: cannot remove the clone's settings.json"; return; }
   cwd_co="$work/mergepin5-cwd"
-  git clone -q "$lp_bare" "$cwd_co" && git -C "$cwd_co" remote set-url origin https://github.com/shivinate7/claude-settings.git \
+  git clone -q "$lp_bare" "$cwd_co" && git -C "$cwd_co" remote set-url origin https://github.com/swlshiv/claude-settings.git \
     || { bad "$name" "fixture: cannot make the cwd checkout"; return; }
   cfg="$work/mergepin5-cfg"; seed_pointer "$cfg" "$lp_pin"
   h=$(new_home); write_redirect "$h" "$lp_bare"
@@ -4360,12 +4763,13 @@ mergepin5() {
 # copy is the other way in, and the config watch is a flat hook that must find the set's copy the way
 # guard.py finds the set. hooks/git_reads.py is the one home of the git and session reads the guard and
 # the janitor share. guard_core.py imports it the same way, so the set holds it too, equal to the flat copy.
-guardset_install() {
+guardset_install() {  # $1 the case name; $2, when given, a function run on the clone's hooks folder before the install (the manifest edits of guardset10 to guardset13)
   install_set_setup
   h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/$1-bin"
   make_swap_bin "$swap_bin"
   make_guard_clone "$work/$1-clone" one
   cp "$REPO_ROOT/hooks/config_watch.py" "$work/$1-clone/hooks/config_watch.py"
+  [ -z "${2:-}" ] || "$2" "$work/$1-clone/hooks"
   ev="$work/$1-ev"; : > "$ev"
   run_cloud "$work/$1-clone" "$cfg" "$ev" > "$work/$1-run" 2>&1; rc=$?
   set_id=$(sed -n 's/^INSTALL_ID = "\([^"]*\)".*/\1/p' "$cfg/hooks/guard.py" 2>/dev/null | head -n1)
@@ -4390,10 +4794,10 @@ guardset1() {
 }
 
 guardset3() {
-  name="guardset3: the guard set holds question_form.py and precompact_handoff.py, the modules guard.py imports for the question form, each equal to the flat copy"
+  name="guardset3: the guard set holds question_form.py, swlshiv_precompaction.py, precompact_handoff.py, proc_env.py and reread_check.py, each equal to the flat copy"
   guardset_install guardset3
   missing=""
-  for m in question_form.py precompact_handoff.py; do
+  for m in question_form.py swlshiv_precompaction.py precompact_handoff.py proc_env.py reread_check.py; do
     if [ ! -f "$cfg/hooks/guard.d/$set_id/$m" ]; then
       missing="$missing $m (not in the set)"
     elif ! cmp -s "$cfg/hooks/guard.d/$set_id/$m" "$cfg/hooks/$m"; then
@@ -4409,31 +4813,283 @@ guardset3() {
   rm -rf "$h"
 }
 
-# guardset4: the guard set's lists. guard_merge.py imports own_session.py at load, so each list that copies
-# the guard set must name it. A list without it ships a guard that cannot import.
-# The check reads the list line only (the loop or the case line), never the comments above it.
-listed_in() {  # $1 file, $2 sed address of the one list line, $3 label
-  lines=$(sed -n "$2" "$1")
-  if [ "$(printf '%s\n' "$lines" | grep -c .)" -ne 1 ]; then miss="$miss $3 (not one list line);"; return; fi
-  case "$lines" in
-    *own_session.py*) ;;
-    *) miss="$miss $3;" ;;
-  esac
+# guardset4: the guard set's list. A flat module that a guard file imports must be in the one list that
+# names the guard set, hooks/guard-set.txt, or the shipped guard cannot import. guard_merge.py imports own_session.py
+# at load, guard_stream.py imports merge_options.py. The modules come from the imports of guard.py and of each
+# guard_*.py outside a try block, at module level or in a def body (a def body runs on each call), read
+# with the Python parser, so a new import needs no edit here. The try-block imports are guardset5's.
+# The check reads the manifest's entries only, never its comments. install.sh, install.ps1 and ci-scope.sh read the
+# manifest and hold no list of their own (lint/check_guardset_lists.py checks that).
+guard_set_modules() {  # $1 "try" prints each flat module a guard file imports in a try block; "closure" prints each flat module the guard reaches through any import, at any depth, transitively; else outside one. One per line
+  python3 -I - "$REPO_ROOT" "${1:-outside}" <<'PY'
+import ast, glob, os, sys
+hooks = os.path.join(sys.argv[1], "hooks")
+mode = sys.argv[2]
+if mode not in ("outside", "try", "closure", "lintclosure"):
+    sys.exit("guard_set_modules: mode %r, want outside, try, closure or lintclosure" % mode)
+flat = set(os.listdir(hooks))
+found = set()
+if mode in ("closure", "lintclosure"):
+    # A flat module that a reached module imports lazily, in a def body, an except or an else, loads from the
+    # set's folder too, so it is walked as well. Only a flat hooks module counts: a lint/ module is no set member.
+    # lintclosure also walks each lint/ module a reached module imports, so a flat module that lint/ imports is
+    # reached too. closure leaves lint/ unwalked, as guardset7 reads it.
+    lint_dir = os.path.join(sys.argv[1], "lint")
+    lint = set(os.listdir(lint_dir)) if mode == "lintclosure" else set()
+    todo = [("hooks", "guard.py")] + [("hooks", f) for f in sorted(flat) if f.startswith("guard_") and f.endswith(".py")]
+    seen = set()
+    while todo:
+        where, name = todo.pop()
+        if (where, name) in seen:
+            continue
+        seen.add((where, name))
+        with open(os.path.join(hooks if where == "hooks" else lint_dir, name), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), name)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                dotted = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                dotted = [node.module]
+            else:
+                continue
+            for item in dotted:
+                mod = item.split(".")[0] + ".py"
+                if mod in flat:
+                    todo.append(("hooks", mod))
+                    if mod != "guard.py" and not mod.startswith("guard_"):
+                        found.add(mod)
+                elif mod in lint:
+                    todo.append(("lint", mod))
+    print("\n".join(sorted(found)))
+    sys.exit(0)
+def visit(stmts, out):
+    for node in stmts:
+        if isinstance(node, ast.Try):
+            continue
+        if isinstance(node, ast.Import):
+            out.extend(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            out.append(node.module)
+        for field in ("body", "orelse", "finalbody"):
+            sub = getattr(node, field, None)
+            if isinstance(sub, list):
+                visit(sub, out)
+for path in glob.glob(os.path.join(hooks, "guard_*.py")) + [os.path.join(hooks, "guard.py")]:
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), path)
+    names = []
+    if mode == "try":
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Try):
+                for stmt in node.body:
+                    for sub in ast.walk(stmt):
+                        if isinstance(sub, ast.Import):
+                            names.extend(a.name for a in sub.names)
+                        elif isinstance(sub, ast.ImportFrom) and sub.level == 0 and sub.module:
+                            names.append(sub.module)
+    else:
+        visit(tree.body, names)
+    for name in names:
+        mod = name.split(".")[0] + ".py"
+        if mod in flat and mod != "guard.py" and not mod.startswith("guard_"):
+            found.add(mod)
+print("\n".join(sorted(found)))
+PY
+}
+
+# A name counts only as a whole entry: grep -Fx matches whole lines, so shared_names.py does not list names.py.
+guard_set_lists_hold() {  # $1 the check's name, $2... the modules: each is a whole entry of the manifest. The scope is read first: no manifest, no verdict on a module
+  name=$1; shift
+  nmiss=0
+  if [ ! -r "$GUARD_SET_MANIFEST" ]; then
+    bad "$name" "hooks/guard-set.txt is not readable, so no module can be in the guard-set list"
+    return
+  fi
+  for m in "$@"; do
+    if ! manifest_lines "$GUARD_SET_MANIFEST" | grep -Fx -- "$m" >/dev/null; then
+      bad "$name" "$m is not in the manifest hooks/guard-set.txt"; nmiss=$((nmiss + 1))
+    fi
+  done
+  if [ "$nmiss" -eq 0 ]; then ok "$name"; fi
 }
 
 guardset4() {
-  name="guardset4: own_session.py is in each guard-set list: install.sh, the install.ps1 copy and set loops, and ci-scope.sh"
-  miss=""
-  listed_in "$REPO_ROOT/install.sh" '/^  for gf in .*question_form\.py/p' "install.sh copy loop"
-  listed_in "$REPO_ROOT/install.ps1" '/^  for gf in .*question_form\.py/p' "install.ps1 copy loop"
-  listed_in "$REPO_ROOT/install.ps1" '/^    foreach (\$shared in /p' "install.ps1 set loop"
-  # The guard-set case line is the one that sets `code guard sweep`; the shoot list also names question_form.py.
-  listed_in "$REPO_ROOT/.github/scripts/ci-scope.sh" '/hooks\/question_form\.py|.*code guard sweep /p' "ci-scope.sh case"
-  if [ -n "$miss" ]; then
-    bad "$name" "own_session.py is not in:$miss"
+  name="guardset4: each module a guard file imports at load is in the guard-set manifest, hooks/guard-set.txt"
+  mods=$(guard_set_modules); mrc=$?
+  if [ "$mrc" -ne 0 ] || [ -z "$mods" ]; then
+    bad "$name" "the guard files' load-time imports read to no module list (exit $mrc)"
+    return
+  fi
+  guard_set_lists_hold "$name" $mods
+}
+
+# guardset5: a flat module a guard file imports inside a try block is in the guard-set manifest too. The try
+# falls back when its import fails, and no guard-crash follows, so a module the set leaves out fails open,
+# silently (decision install-hooks-whole: the guard set lands whole). The modules come from the try bodies of
+# guard.py and of each guard_*.py, read with the Python parser, so a new try import needs no edit here.
+guardset5() {
+  name="guardset5: each module a guard file imports in a try block is in the guard-set manifest, hooks/guard-set.txt"
+  mods=$(guard_set_modules try); mrc=$?
+  if [ "$mrc" -ne 0 ] || [ -z "$mods" ]; then
+    bad "$name" "the guard files' try-block imports read to no module list (exit $mrc)"
+    return
+  fi
+  guard_set_lists_hold "$name" $mods
+}
+
+# guardset6: a module counts only as a whole manifest entry. names.py is a substring of the entry shared_names.py,
+# so it is missing from hooks/guard-set.txt. A substring match would find it there. shared_names.py, an entry, is the control.
+guardset6() {
+  name="guardset6: a module counts only as a whole manifest entry: names.py, inside the entry shared_names.py, is missing from hooks/guard-set.txt"
+  if [ ! -r "$GUARD_SET_MANIFEST" ]; then
+    bad "$name" "hooks/guard-set.txt is not readable, so no module can be in the guard-set list"
+    return
+  fi
+  probe=$(guard_set_lists_hold "guardset6 probe" names.py)
+  ctl=$(guard_set_lists_hold "guardset6 control" shared_names.py)
+  if [ "$(printf '%s\n' "$probe" | grep -c ' names.py is not in ')" -ne 1 ]; then
+    bad "$name" "names.py matched inside shared_names.py in the manifest: $(printf '%s' "$probe" | tr '\n' ' ')"
+  elif [ "$ctl" != "ok   - guardset6 control" ]; then
+    bad "$name" "shared_names.py is not an entry of the manifest: $(printf '%s' "$ctl" | tr '\n' ' ')"
   else
     ok "$name"
   fi
+}
+
+# guardset7: the closure. guardset4 and guardset5 read the guard files' own imports, so a module that a listed
+# module imports (override.py loads local_time.py in its override lift, swlshiv_precompaction.py loads feedback_guard.py
+# in its inbox note) is walked by neither. The walk runs from the guard files through every reached flat module,
+# at any depth, so a lazy import needs no edit here. A module outside the set loads from the flat copy, which
+# install.sh replaces file by file, so one guard run can judge with a mix of old and new modules.
+guardset7() {
+  name="guardset7: each flat module the guard reaches through its imports, transitively and at any depth, is in the guard-set manifest, hooks/guard-set.txt"
+  mods=$(guard_set_modules closure); mrc=$?
+  if [ "$mrc" -ne 0 ] || [ -z "$mods" ]; then
+    bad "$name" "the guard's import closure reads to no module list (exit $mrc)"
+    return
+  fi
+  guard_set_lists_hold "$name" $mods
+}
+
+# guardset8: the closure through lint/. guardset7 stops at lint/, so a flat module that a lint/ module imports is
+# in no list. lint/report_guard.py imports route_match and reply_judge inside functions, and question_form reaches
+# report_guard lazily (question_form._option_keys), so the guard's static graph reaches both. The walk here follows
+# lint/ modules too, and each module it reaches must be in the guard-set manifest.
+guardset8() {
+  name="guardset8: each flat module that a lint/ module the guard's static graph reaches imports is in the guard-set manifest, hooks/guard-set.txt"
+  mods=$(guard_set_modules lintclosure); mrc=$?
+  if [ "$mrc" -ne 0 ] || [ -z "$mods" ]; then
+    bad "$name" "the guard's import closure through lint/ reads to no module list (exit $mrc)"
+    return
+  fi
+  guard_set_lists_hold "$name" $mods
+}
+
+# guardset9: a guard-set module that reads a file beside itself needs that file in the set too. guard.py puts
+# guard.d/<id>/ first on sys.path, so the module loads the set's copy, and the file beside it is the set's copy.
+# A file the manifest leaves out is missing there, so the module's read fails (ruling own-896-897-glued-amp-b, the CI-wait
+# cap). The pairs are hand-kept: a new sidecar read needs its pair here. A read through `..` is not beside the
+# module and is not listed. A pair counts only when its module is in the manifest, so a module the
+# set does not ship is not asked of.
+GUARDSET_SIDECARS="ci_wait_cap.py:ci_wait_cap.json route_match.py:route_rows.json swlshiv_precompaction.py:precompact_handoff_prompt.md limits.py:limits.json"
+
+in_manifest() {  # $1 a file name: true when it is a whole entry of the manifest
+  [ -r "$GUARD_SET_MANIFEST" ] && manifest_lines "$GUARD_SET_MANIFEST" | grep -Fx -- "$1" >/dev/null
+}
+
+guardset9() {
+  name="guardset9: each guard-set module that reads a file beside itself has that file in the guard-set manifest, hooks/guard-set.txt"
+  sidecars=""; bad_scope=""
+  for pair in $GUARDSET_SIDECARS; do
+    sc_mod=${pair%%:*}; sc_file=${pair#*:}
+    in_manifest "$sc_mod" || continue
+    if [ ! -f "$REPO_ROOT/hooks/$sc_file" ] || ! grep -Fq -- "$sc_file" "$REPO_ROOT/hooks/$sc_mod"; then
+      bad_scope="$bad_scope $sc_mod does not read $sc_file beside itself, or the file is missing;"
+    fi
+    sidecars="$sidecars $sc_file"
+  done
+  if [ -n "$bad_scope" ]; then
+    bad "$name" "$bad_scope"
+    return
+  fi
+  guard_set_lists_hold "$name" $sidecars
+}
+
+# guardset10 to guardset13: the installer reads the guard set from hooks/guard-set.txt and holds no list of its own. Each case
+# edits the manifest of a clone whose hooks folder is this repo's, runs the cloud install, and reads the generation's
+# guard.d/<id>/ folder (guardset_install). On a clone with no manifest, a prep that edits one makes it from the edit alone,
+# so the install that ignores the manifest (and lands its own list) is what each subject case catches.
+guardset_probe_prep() {  # a module named only in the manifest: the file, and its entry, last in the sorted list
+  printf '# a flat module that only the manifest names\n' > "$1/zz_manifest_probe.py"
+  printf 'zz_manifest_probe.py\n' >> "$1/guard-set.txt"
+}
+guardset_drop_prep() {  # the entry mail.py out of the manifest
+  [ -f "$1/guard-set.txt" ] || return 0
+  grep -vx 'mail.py' "$1/guard-set.txt" > "$1/guard-set.tmp"; mv "$1/guard-set.tmp" "$1/guard-set.txt"
+}
+guardset_crlf_prep() {  # the probe prep, then every line end of the manifest a CRLF, as a Windows checkout with autocrlf has it
+  guardset_probe_prep "$1"
+  awk '{ printf "%s\r\n", $0 }' "$1/guard-set.txt" > "$1/guard-set.tmp"; mv "$1/guard-set.tmp" "$1/guard-set.txt"
+}
+guardset_empty_prep() {  # a manifest with no entry
+  : > "$1/guard-set.txt"
+}
+
+guardset_lands() {  # $1 the case id, $2 its name, $3 the prep, $4 a module that must be in the set, $5 what is wrong when it is not. The install is the scope: it lands a stamped set, with git_reads.py in it
+  name=$2
+  guardset_install "$1" "$3"
+  set_dir="$cfg/hooks/guard.d/$set_id"
+  if [ "$rc" -ne 0 ] || [ -z "$set_id" ]; then
+    bad "$name" "setup: install exit $rc, stamped id [$set_id]: $(tail -n 3 "$work/$1-run")"
+  elif [ ! -f "$set_dir/git_reads.py" ]; then
+    bad "$name" "guard.d/$set_id holds [$(ls "$set_dir" | tr '\n' ' ')], no git_reads.py"
+  elif [ ! -f "$set_dir/$4" ]; then
+    bad "$name" "guard.d/$set_id holds [$(ls "$set_dir" | tr '\n' ' ')], no $4: $5"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+guardset10() {
+  guardset_lands guardset10 "guardset10: a module named only in hooks/guard-set.txt lands in the guard set, with git_reads.py beside it" guardset_probe_prep zz_manifest_probe.py "the manifest does not decide what lands"
+}
+
+guardset11() {
+  name="guardset11: a module the manifest leaves out is not in the guard set, and the rest are"
+  guardset_install guardset11 guardset_drop_prep
+  set_dir="$cfg/hooks/guard.d/$set_id"
+  if [ "$rc" -ne 0 ] || [ -z "$set_id" ]; then
+    bad "$name" "setup: install exit $rc, stamped id [$set_id]: $(tail -n 3 "$work/guardset11-run")"
+  elif [ ! -f "$set_dir/git_reads.py" ]; then
+    bad "$name" "guard.d/$set_id holds [$(ls "$set_dir" | tr '\n' ' ')], no git_reads.py"
+  elif [ -f "$set_dir/mail.py" ]; then
+    bad "$name" "guard.d/$set_id holds mail.py, which the manifest does not name: the installer lands a list of its own"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+guardset12() {
+  guardset_lands guardset12 "guardset12: a manifest with CRLF line ends lands each entry in the guard set" guardset_crlf_prep zz_manifest_probe.py "a manifest with CRLF line ends is read with the CR in each name"
+}
+
+# A manifest with no entry leaves the guard set unwritten and the run failed (decision install-hooks-whole: the set lands whole).
+# The set's files are guard.py's imports, so a set built from no entry would land a guard that cannot import. A manifest that is
+# missing is not pinned here: fixtures that write a guard.py by hand (install-no-gap.test.ps1) carry none.
+guardset_refused() {  # $1 the case id, $2 its name, $3 the prep, $4 what the manifest is
+  name=$2
+  guardset_install "$1" "$3"
+  if [ "$rc" -eq 0 ]; then
+    bad "$name" "the install exited 0 with $4, want a failed run"
+  elif [ -n "$set_id" ]; then
+    bad "$name" "a guard.py stamped $set_id landed with $4"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+guardset13() {
+  guardset_refused guardset13 "guardset13: an empty hooks/guard-set.txt fails the install and lands no guard set" guardset_empty_prep "an empty guard-set manifest"
 }
 
 guardset2() {
@@ -4558,8 +5214,10 @@ fixture_sha() { git -C "$1/bare.git" rev-parse refs/heads/main; }
 write_redirect() {
   {
     printf '[url "file://%s"]\n' "$2"
-    printf '\tinsteadOf = https://github.com/shivinate7/claude-settings.git\n'
-    printf '\tinsteadOf = https://github.com/shivinate7/claude-settings\n'
+    printf '\tinsteadOf = https://github.com/swlshiv/claude-settings.git\n'
+    printf '\tinsteadOf = https://github.com/swlshiv/claude-settings\n'
+    printf '\tinsteadOf = https://github.com/swlshiv/claude-settings.git\n'
+    printf '\tinsteadOf = https://github.com/swlshiv/claude-settings\n'
     printf '[url "file://%s/no-network/"]\n' "$work"
     printf '\tinsteadOf = https://github.com/\n'
     printf '[protocol]\n\tallow = never\n[protocol "file"]\n\tallow = always\n'
@@ -4625,7 +5283,7 @@ caseK1() {
     bad "$name" "clone HEAD is $(git -C "$co" rev-parse HEAD), want the fixture main $want"
   elif [ "$(git -C "$co" symbolic-ref -q HEAD)" != refs/heads/main ]; then
     bad "$name" "clone is not on branch main: $(git -C "$co" symbolic-ref -q HEAD)"
-  elif [ "$(git -C "$co" config --get remote.origin.url)" != "https://github.com/shivinate7/claude-settings.git" ]; then
+  elif [ "$(git -C "$co" config --get remote.origin.url)" != "https://github.com/swlshiv/claude-settings.git" ]; then
     bad "$name" "clone origin is $(git -C "$co" config --get remote.origin.url)"
   elif [ "$(git -C "$co" config --get claude-settings.cloudMirror)" != true ]; then
     bad "$name" "clone has no claude-settings.cloudMirror marker"
@@ -4715,9 +5373,9 @@ caseK4() {
   make_github_fixture "$fx"; first=$(fixture_sha "$fx")
   write_redirect "$h" "$fx/bare.git"
   setup_err=$(env -i PATH="$PATH" HOME="$h" git clone -q --depth 1 --branch main \
-    https://github.com/shivinate7/claude-settings.git "$co" 2>&1)
+    https://github.com/swlshiv/claude-settings.git "$co" 2>&1)
   if [ "$(git -C "$co" rev-parse HEAD 2>/dev/null)" != "$first" ] \
-     || [ "$(git -C "$co" config --get remote.origin.url)" != "https://github.com/shivinate7/claude-settings.git" ]; then
+     || [ "$(git -C "$co" config --get remote.origin.url)" != "https://github.com/swlshiv/claude-settings.git" ]; then
     bad "$name" "setup: no unmarked clone at $first with the GitHub origin: $setup_err"
     return
   fi
@@ -4972,7 +5630,7 @@ advance_stable_fixture() {
 # It also writes $work/npm-stub/npm, an npm that does nothing: a local install in a case must not reach the registry.
 local_stable_clone() {
   git clone -q "$2/bare.git" "$1"
-  git -C "$1" remote set-url origin https://github.com/shivinate7/claude-settings.git
+  git -C "$1" remote set-url origin https://github.com/swlshiv/claude-settings.git
   mkdir -p "$work/npm-stub"; printf '#!/bin/sh\nexit 0\n' > "$work/npm-stub/npm"; chmod +x "$work/npm-stub/npm"
 }
 
@@ -5224,6 +5882,157 @@ caseK15() {
     bad "$name" "clone HEAD is $(git -C "$co" rev-parse HEAD), want origin's main $main_sha: no fallback to main"
   elif [ "$warns" -ne 1 ]; then
     bad "$name" "the fallback to main is silent or repeated: want one WARN line naming stable, got $warns (install exit $rc: $(install_problems))"
+  else
+    ok "$name"
+  fi
+}
+
+# roadmap_fixture DIR TAG: commits one change, named TAG, on a branch off the fixture's main and pushes it as the fixture's
+# roadmap branch. Main does not move. The install's roadmap fetch brings this branch into refs/remotes/origin/roadmap.
+roadmap_fixture() {
+  git -C "$1/src" checkout -q -b "rm-$2"
+  printf 'roadmap %s\n' "$2" > "$1/src/ROADMAP-$2.txt"
+  git -C "$1/src" add -A
+  git -C "$1/src" -c user.email=t@example.com -c user.name=t commit -q -m "roadmap $2"
+  git -C "$1/src" push -q "$1/bare.git" HEAD:refs/heads/roadmap
+  git -C "$1/src" checkout -q main
+}
+# make_git_log_stub BIN LOG: a git in BIN that appends its arguments to LOG, then runs the real git. Every git call the install
+# makes through PATH passes through it, so a case counts the fetches of a run by their arguments.
+make_git_log_stub() {
+  mkdir -p "$1"
+  mgl_git=$(command -v git)
+  cat > "$1/git" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$2"
+exec "$mgl_git" "\$@"
+EOF
+  chmod +x "$1/git"
+}
+# fetches_of LOG REF: the number of fetch calls in LOG whose arguments name REF (0 when LOG is absent).
+fetches_of() { fo_n=$(grep -c " fetch .*$2" "$1" 2>/dev/null); printf '%s\n' "${fo_n:-0}"; }
+
+# ---- caseK16: a cloud refresh fetches origin's roadmap branch once, beside the stable fetch, into refs/remotes/origin/roadmap ----
+caseK16() {
+  name="caseK16: a cloud refresh fetches origin's roadmap branch once, beside the stable fetch, into refs/remotes/origin/roadmap"
+  fx="$work/k16-fx"; h="$work/k16-home"; scratch="$work/k16-scratch"; bin="$work/k16-bin"; co="$h/claude-settings"; log="$work/k16-git.log"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k16
+  roadmap_fixture "$fx" k16
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin" fail-tarball
+  make_git_log_stub "$bin" "$log"
+  cloud_install "$h" "$scratch" "$bin" stable
+  if [ $rc -ne 0 ] || [ ! -d "$co/.git" ]; then
+    bad "$name" "setup: the fresh install failed (exit $rc): $(install_problems)"
+    return
+  fi
+  # The empty state: no roadmap ref before the refresh, whatever the fresh install made.
+  git -C "$co" update-ref -d refs/remotes/origin/roadmap 2>/dev/null || :
+  advance_stable_fixture "$fx" k16s2
+  rf_want=$(git -C "$fx/bare.git" rev-parse refs/heads/roadmap)
+  : > "$log"
+  cloud_install "$h" "$scratch" "$bin" stable
+  rf_stable=$(fetches_of "$log" stable); rf_road=$(fetches_of "$log" roadmap)
+  rf_now=$(git -C "$co" rev-parse -q --verify refs/remotes/origin/roadmap 2>/dev/null)
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc on the refresh: $(install_problems)"
+  elif [ "$rf_stable" -lt 1 ]; then
+    bad "$name" "scope: the refresh made no stable fetch, so the roadmap fetch cannot be judged beside it"
+  elif [ "$rf_road" -ne 1 ]; then
+    bad "$name" "the refresh made $rf_road roadmap fetch(es), want one"
+  elif [ "$rf_now" != "$rf_want" ]; then
+    bad "$name" "refs/remotes/origin/roadmap is ${rf_now:-absent}, want origin's roadmap $rf_want"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- caseK17: a refresh whose roadmap fetch fails exits 0, keeps the old roadmap ref, and logs one WARN line naming roadmap ----
+caseK17() {
+  name="caseK17: a refresh whose roadmap fetch fails exits 0, keeps the old roadmap ref, and logs one WARN line naming roadmap"
+  fx="$work/k17-fx"; h="$work/k17-home"; scratch="$work/k17-scratch"; bin="$work/k17-bin"; co="$h/claude-settings"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k17
+  roadmap_fixture "$fx" k17
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin" fail-tarball
+  cloud_install "$h" "$scratch" "$bin" stable
+  if [ $rc -ne 0 ] || [ ! -d "$co/.git" ]; then
+    bad "$name" "setup: the fresh install failed (exit $rc): $(install_problems)"
+    return
+  fi
+  # The old ref is a commit the checkout holds. Origin's roadmap branch is then removed, so the refresh's fetch is refused.
+  rf_old=$(git -C "$co" rev-parse HEAD)
+  git -C "$co" update-ref refs/remotes/origin/roadmap "$rf_old"
+  git -C "$fx/bare.git" update-ref -d refs/heads/roadmap
+  cloud_install "$h" "$scratch" "$bin" stable
+  rf_warns=$(printf '%s\n' "$out" | grep -c 'WARN.*roadmap')
+  rf_now=$(git -C "$co" rev-parse -q --verify refs/remotes/origin/roadmap 2>/dev/null)
+  if [ $rc -ne 0 ]; then
+    bad "$name" "a failed roadmap fetch failed the install: exit $rc: $(install_problems)"
+  elif [ "$rf_warns" -ne 1 ]; then
+    bad "$name" "want one WARN line naming roadmap, got $rf_warns: $(install_problems)"
+  elif [ "$rf_now" != "$rf_old" ]; then
+    bad "$name" "the failed fetch left refs/remotes/origin/roadmap at ${rf_now:-absent}, want the old $rf_old kept"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- caseK18: a cloud start in a session's own detached checkout fetches origin's roadmap once, beside the stable fetch ----
+caseK18() {
+  name="caseK18: a cloud start in a session's own detached checkout fetches origin's roadmap once, beside the stable fetch"
+  fx="$work/k18-fx"; h="$work/k18-home"; scratch="$work/k18-scratch"; bin="$work/k18-bin"; co="$work/k18-co"; log="$work/k18-git.log"
+  mkdir -p "$h" "$scratch"
+  stable_fixture "$fx" k18
+  roadmap_fixture "$fx" k18
+  write_redirect "$h" "$fx/bare.git"
+  make_curl_stub "$bin" fail-tarball
+  make_git_log_stub "$bin" "$log"
+  # A session's own checkout: a clone, origin the GitHub URL, detached at origin's stable, as a cloud session starts it.
+  git clone -q "$fx/bare.git" "$co"
+  git -C "$co" config remote.origin.url https://github.com/swlshiv/claude-settings.git
+  git -C "$co" checkout -q --detach "$(git -C "$fx/bare.git" rev-parse refs/heads/stable)"
+  git -C "$co" update-ref -d refs/remotes/origin/roadmap 2>/dev/null || :
+  rf_want=$(git -C "$fx/bare.git" rev-parse refs/heads/roadmap)
+  cloud_install "$h" "$co" "$bin" stable
+  rf_stable=$(fetches_of "$log" stable); rf_road=$(fetches_of "$log" roadmap)
+  rf_now=$(git -C "$co" rev-parse -q --verify refs/remotes/origin/roadmap 2>/dev/null)
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc in the checkout: $(install_problems)"
+  elif [ "$rf_stable" -lt 1 ]; then
+    bad "$name" "scope: the start made no stable fetch, so the roadmap fetch cannot be judged beside it"
+  elif [ "$rf_road" -ne 1 ]; then
+    bad "$name" "the start made $rf_road roadmap fetch(es) in the checkout, want one"
+  elif [ "$rf_now" != "$rf_want" ]; then
+    bad "$name" "refs/remotes/origin/roadmap in the checkout is ${rf_now:-absent}, want origin's roadmap $rf_want"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- caseK19: a local install never fetches origin's roadmap branch, and makes no refs/remotes/origin/roadmap ----
+caseK19() {
+  name="caseK19: a local install never fetches origin's roadmap branch, and makes no refs/remotes/origin/roadmap"
+  fx="$work/k19-fx"; h="$work/k19-home"; co="$work/k19-co"; cfg="$work/k19-cfg"; bin="$work/k19-bin"; log="$work/k19-git.log"
+  mkdir -p "$h" "$bin"
+  stable_fixture "$fx" k19
+  roadmap_fixture "$fx" k19
+  write_redirect "$h" "$fx/bare.git"
+  local_stable_clone "$co" "$fx"
+  # The clone of origin fetched every branch, roadmap included. Remove that ref, so only the install can make it.
+  git -C "$co" update-ref -d refs/remotes/origin/roadmap 2>/dev/null || :
+  make_git_log_stub "$bin" "$log"
+  out=$(cd "$co" && env -i PATH="$bin:$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  rf_road=$(fetches_of "$log" roadmap)
+  rf_now=$(git -C "$co" rev-parse -q --verify refs/remotes/origin/roadmap 2>/dev/null)
+  if [ ! -s "$log" ]; then
+    bad "$name" "scope: the local install ran no git call, so the roadmap check proves nothing (exit $rc: $(install_problems))"
+  elif [ "$rf_road" -ne 0 ]; then
+    bad "$name" "the local install made $rf_road roadmap fetch(es), want none"
+  elif [ -n "$rf_now" ]; then
+    bad "$name" "the local install made refs/remotes/origin/roadmap at $rf_now"
   else
     ok "$name"
   fi
@@ -5570,7 +6379,7 @@ move_fixture() {
   git -C "$fx/src" push -q "$fx/bare.git" HEAD:refs/heads/main
   want=$(fixture_sha "$fx")
   git clone -q "$fx/bare.git" "$co"
-  git -C "$co" config remote.origin.url https://github.com/shivinate7/claude-settings.git
+  git -C "$co" config remote.origin.url https://github.com/swlshiv/claude-settings.git
   git -C "$co" checkout -q --detach "$old"
   write_redirect "$h" "$fx/bare.git"
 }
@@ -5599,12 +6408,18 @@ move_install_shimmed() {
   move_install
   PATH=$shim_path_was; export PATH
 }
-merge_rule_count() { jq '[.permissions.allow[]? | select(startswith("Bash(~/.claude/bin/merge"))] | length' "$h/.claude-cfg/settings.json" 2>/dev/null; }
-# The count main's merge/cloud_allow.json holds, read from the fixture's main (move_fixture set fx): install must write that many.
-want_merge_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
+# The merge-tool allow rules, counted by their home shim. One filter, so the installed file and main's settings.json count alike.
+MERGE_RULE_COUNT_JQ='[.permissions.allow[]? | select(startswith("Bash(~/.claude/bin/merge"))] | length'
+merge_rule_count() { jq "$MERGE_RULE_COUNT_JQ" "$h/.claude-cfg/settings.json" 2>/dev/null; }
+# The count install must write, read from the fixture's main (move_fixture set fx): main's settings.json carries its read-only merge
+# rules, and install adds merge/cloud_allow.json's rules after them. The repo's rules are the ones test_merge.py's RepoMergeRules pins.
+want_repo_merge_count() { git -C "$fx/src" show HEAD:settings.json | jq "$MERGE_RULE_COUNT_JQ"; }
+want_cloud_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
+want_cloud_merge_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq "$MERGE_RULE_COUNT_JQ"; }
+want_merge_count() { wmc_r=$(want_repo_merge_count); wmc_c=$(want_cloud_merge_count); echo $(( ${wmc_r:-0} + ${wmc_c:-0} )); }
 
-# The count comes from the rules file, which holds the role rules as well as the confirm rules, so a tier added to the file needs no edit here.
-# A file with no rules fails: an empty file would otherwise pass as 0 = 0.
+# The count is main's merge-prefixed rules plus the rules file's merge-prefixed rules, so a tier added to the rules file needs no
+# edit here. The rules file itself must hold rules: an empty file would otherwise pass as 0 = 0.
 caseM1() {
   name="caseM1: a clean, detached checkout on an old main commit moves to main and gets the merge allow rules"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
@@ -5614,10 +6429,10 @@ caseM1() {
     bad "$name" "install.sh exited $rc: $(install_problems)"
   elif [ "$(git -C "$co" rev-parse HEAD)" != "$want" ] || git -C "$co" symbolic-ref -q HEAD >/dev/null; then
     bad "$name" "the checkout is not detached at main [$want]: $(git -C "$co" rev-parse HEAD) $(install_problems)"
-  elif ! [ "$(want_merge_count)" -gt 0 ]; then
+  elif ! [ "$(want_cloud_count)" -gt 0 ]; then
     bad "$name" "main's merge/cloud_allow.json in the fixture has no allow rules, so the count proves nothing"
   elif [ "$(merge_rule_count)" != "$(want_merge_count)" ]; then
-    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count) from main's merge/cloud_allow.json"
+    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count): main's $(want_repo_merge_count) read-only merge rules plus its $(want_cloud_merge_count) merge-prefixed rules from merge/cloud_allow.json"
   elif [ "$(git -C "$co" rev-parse --is-shallow-repository)" != false ]; then
     bad "$name" "the fetch made the checkout shallow"
   else
@@ -5951,7 +6766,7 @@ m10_run() {
     printf 'the checkout origin/main is [%s], want [%s]: the fetch did not land or moved it' "$(git -C "$co" rev-parse refs/remotes/origin/main)" "$tip_after"; return 1
   fi
   if [ "$1" = stalefetch ] || [ "$1" = stalekeep ]; then
-    n_fetch=$(printf '%s\n' "$out" | grep WARN | grep -c fetch)
+    n_fetch=$(printf '%s\n' "$out" | grep WARN | grep -v 'fetch roadmap' | grep -c fetch)
     if [ "$n_fetch" -ne 1 ]; then printf 'want one WARN line naming the fetch, got %s: %s' "$n_fetch" "$(install_problems)"; return 1; fi
     if printf '%s\n' "$out" | grep -q 'main tip'; then printf 'the install claims the checkout is at the main tip: %s' "$(printf '%s\n' "$out" | grep 'main tip' | head -n 1)"; return 1; fi
   fi
@@ -6066,7 +6881,7 @@ caseM11() {
   if ! mirror_ff_setup m11; then bad "$name" "FIXTURE $fix_why"; return; fi
   move_install
   if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
-  wl=$(printf '%s\n' "$out" | grep WARN | grep -F "$mirror")
+  wl=$(printf '%s\n' "$out" | grep WARN | grep -F "$mirror" | grep -v 'fetch roadmap')
   if [ -n "$wl" ]; then bad "$name" "a WARN names the mirror, though it holds no local commit: $wl"; return; fi
   if [ "$(git -C "$mirror" rev-parse HEAD)" != "$want" ]; then
     bad "$name" "the mirror is at $(git -C "$mirror" rev-parse HEAD), not origin's main [$want]"; return
@@ -6265,7 +7080,7 @@ caseM18() {
   if [ "$(git -C "$mirror" config --get claude-settings.mirrorSha)" != "$kept_sha" ]; then
     bad "$name" "mirrorSha moved though the full-history fetch failed"; return
   fi
-  wl=$(printf '%s\n' "$out" | grep WARN | grep -F "$mirror")
+  wl=$(printf '%s\n' "$out" | grep WARN | grep -F "$mirror" | grep -v 'fetch roadmap')
   n_wl=$(printf '%s\n' "$wl" | grep -c .)
   if [ "$n_wl" -ne 1 ]; then bad "$name" "want one WARN that names the mirror, got $n_wl: $wl"; return; fi
   case "$wl" in *"could not tell"*) ;; *) bad "$name" "the WARN does not say could not tell: $wl"; return ;; esac
@@ -6406,6 +7221,306 @@ SH
   ok "$name"
 }
 
+# ---- routecopy: a guard.d/<id>/ copy of route_match finds the install's route rows ----
+# The probe loads route_match from the copy's folder and reads the rows, with only a temp HOME in its
+# environment. The copy is judged on what read_rows() returns, so the fixture install's rows are the
+# expected answer, whatever the install lands beside the copy.
+ROUTE_PROBE="$work/route-rows-probe.py"
+ROUTE_PROBE_ROW="routecopy-probe-row"
+
+# routecopy_install CASE: a fixture install of this repo's hooks, run as install.sh --cloud into a temp config
+# dir. Its route_rows.json holds one probe row. Sets rc_h (temp HOME), rc_cfg (config dir) and rc_set (the
+# guard.d folder the install stamps). Returns 1, after a bad line, when the install does not land.
+routecopy_install() {
+  rc_h=$(new_home); rc_cfg="$rc_h/.claude-cfg"; rc_co="$work/$1-checkout"
+  mkdir -p "$rc_co/hooks"
+  cp "$INSTALL_SH" "$rc_co/install.sh"
+  cp "$REPO_ROOT/landed-dirs.txt" "$rc_co/landed-dirs.txt"
+  printf '# %s fixture CLAUDE.md\n' "$1" > "$rc_co/CLAUDE.md"
+  printf '{}\n' > "$rc_co/settings.json"
+  copy_folder hooks "$rc_co/hooks" || { bad "$1" "could not copy the hooks folder into the fixture"; return 1; }
+  printf '{"rows": [{"id": "%s", "act": "probe", "route": "probe", "surface": "local", "outcome": "works", "measured": "fixture", "cc_version": "fixture", "evidence": "fixture", "by": "test", "pattern": "^probe$"}]}\n' "$ROUTE_PROBE_ROW" > "$rc_co/hooks/route_rows.json"
+  cat > "$ROUTE_PROBE" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import route_match
+rows = route_match.read_rows()
+print("module " + route_match.__file__)
+print("rows " + ("none" if rows is None else json.dumps(sorted(str(row.get("id")) for row in rows))))
+PY
+  rc_out=$( cd "$rc_co" && env -i PATH="$PATH" HOME="$rc_h" CLAUDE_CONFIG_DIR="$rc_cfg" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash ./install.sh --cloud 2>&1 ); rc_rc=$?
+  if [ "$rc_rc" -ne 0 ]; then bad "$1" "install.sh --cloud exited $rc_rc: $(printf '%s' "$rc_out" | tail -n 3)"; return 1; fi
+  if ! grep -q "$ROUTE_PROBE_ROW" "$rc_cfg/hooks/route_rows.json" 2>/dev/null; then
+    bad "$1" "the install did not land hooks/route_rows.json with the probe row"; return 1
+  fi
+  rc_id=$(sed -n 's/^INSTALL_ID = "\([^"]*\)".*/\1/p' "$rc_cfg/hooks/guard.py" 2>/dev/null | head -n1)
+  rc_set="$rc_cfg/hooks/guard.d/$rc_id"
+  if [ -z "$rc_id" ] || [ ! -f "$rc_set/route_match.py" ]; then
+    bad "$1" "the install landed no route_match.py in guard.d/<id>/ (id=$rc_id)"; return 1
+  fi
+  return 0
+}
+
+# routecopy_verdict CASE OUTPUT: the probe's output, read in scope order. Scope first: route_match must load
+# from the copy's folder. Then the subject: read_rows() must hold the probe row.
+routecopy_verdict() {
+  rc_mod=$(printf '%s\n' "$2" | sed -n 's/^module //p' | head -n1)
+  rc_rows=$(printf '%s\n' "$2" | sed -n 's/^rows //p' | head -n1)
+  case $rc_mod in
+    "$rc_set/route_match.py") ;;
+    *) bad "$1" "route_match did not load from guard.d/<id>/: $(printf '%s' "$2" | tail -n 1)"; return ;;
+  esac
+  case $rc_rows in
+    none) bad "$1" "route_match, loaded from guard.d/<id>/, reads no route rows: read_rows() returns None" ;;
+    *"\"$ROUTE_PROBE_ROW\""*) ok "$1" ;;
+    *) bad "$1" "route_match, loaded from guard.d/<id>/, reads route rows that are not the install's: $rc_rows" ;;
+  esac
+}
+
+routecopy1() {
+  name="routecopy1: a guard.d/<id>/ copy of route_match finds the install's route rows"
+  routecopy_install routecopy1 || return
+  got=$(env -i PATH="$PATH" HOME="$rc_h" python3 -I -B "$ROUTE_PROBE" "$rc_set" 2>&1)
+  routecopy_verdict "$name" "$got"
+  rm -rf "$rc_h"
+}
+
+# The control: the same probe, with the seam that names the install's rows. It is green on the code as it is,
+# so a red row comes from the lookup and not from the probe or the rows file.
+routecopy1c() {
+  name="routecopy1c (control): with GUARD_ROUTE_ROWS naming the install's rows, the guard.d/<id>/ copy reads them"
+  routecopy_install routecopy1c || return
+  got=$(env -i PATH="$PATH" HOME="$rc_h" GUARD_ROUTE_ROWS="$rc_cfg/hooks/route_rows.json" python3 -I -B "$ROUTE_PROBE" "$rc_set" 2>&1)
+  routecopy_verdict "$name" "$got"
+  rm -rf "$rc_h"
+}
+
+# ---- xcdd: install.sh's Xcode DerivedData step, macOS local --------------------------------------------
+# Stubs only. Each run's PATH starts at its stub dir, and xcdd_stub_first refuses a run whose `defaults` does not
+# resolve to that stub, so the real defaults never runs and no real preference is read or written.
+
+# xcdd_stubs DIR OS ACCT_HOME: writes the stubs into DIR. uname answers OS, dscl the account home, id the account
+# name. defaults logs each call to defaults-calls. A read answers from `current` when that exists. With no `current`,
+# a read exits with `read-rc` (1 when absent) and prints `read-msg` when that exists (see xcdd_read_as); with neither,
+# it prints the missing-key text macOS prints for a key absent from an existing domain. `read-other-fail` makes a
+# read exit 2 with another text.
+xcdd_stubs() {
+  mkdir -p "$1"
+  make_uname_stub "$1" "$2"
+  printf '%s\n' "$3" > "$1/acct-home"
+  printf '%s\n' '#!/bin/sh' 'echo "NFSHomeDirectory: $(cat "$(dirname "$0")/acct-home")"' > "$1/dscl"
+  printf '%s\n' '#!/bin/sh' 'echo tester' > "$1/id"
+  cat > "$1/defaults" <<'STUB'
+#!/bin/sh
+d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/defaults-calls"
+case "$1" in
+  read)
+    if [ -e "$d/read-other-fail" ]; then echo "defaults: could not read $2" >&2; exit 2; fi
+    if [ -e "$d/current" ]; then cat "$d/current"; exit 0; fi
+    if [ -e "$d/read-msg" ]; then cat "$d/read-msg" >&2; exit "$(cat "$d/read-rc")"; fi
+    echo "Error: Could not find key '$3' in domain '$2'." >&2; exit 1 ;;
+  write) exit 0 ;;
+  *) exit 2 ;;
+esac
+STUB
+  chmod +x "$1/dscl" "$1/id" "$1/defaults"
+}
+
+# xcdd_stub_first DIR: true when `defaults` resolves to DIR's stub under the PATH a run gets.
+xcdd_stub_first() { [ "$(env -i PATH="$1:$PATH" sh -c 'command -v defaults')" = "$1/defaults" ]; }
+
+# xcdd_checkout DIR: a checkout holding the install.sh under test.
+xcdd_checkout() { make_checkout "$1" "# xcdd checkout"; cp "$INSTALL_SH" "$1/install.sh"; }
+
+# xcdd_run CO HOME BIN: one local install with BIN's stubs first on PATH. Sets xd_out and xd_rc.
+xcdd_run() { xd_out=$(run_local_install "$1" "$2" "$2/.claude-cfg" "$3"); xd_rc=$?; }
+
+# xcdd_writes BIN: how many `defaults write` calls BIN's stub logged.
+xcdd_writes() { n=$(grep -c '^write ' "$1/defaults-calls" 2>/dev/null); printf '%s' "${n:-0}"; }
+
+# xcdd_read_as BIN RC MSG: the next `defaults read` that finds no `current` file exits RC and prints MSG on stderr.
+xcdd_read_as() { printf '%s\n' "$2" > "$1/read-rc"; printf '%s\n' "$3" > "$1/read-msg"; }
+
+# xcdd_once_why CO HOME BIN: one install with BIN's stubs first on PATH. It must write the key once, as the step
+# names it. Prints why not, or nothing when it did. The caller sets the read state first.
+xcdd_once_why() {
+  if ! xcdd_stub_first "$3"; then echo "defaults does not resolve to the stub, so no run"; return; fi
+  xcdd_run "$1" "$2" "$3"
+  if [ "$xd_rc" -ne 0 ]; then echo "install exit $xd_rc, want 0"
+  elif [ "$(xcdd_writes "$3")" -ne 1 ]; then echo "defaults wrote $(xcdd_writes "$3") times, want 1"
+  elif ! grep -qxF 'write com.apple.dt.Xcode IDECustomDerivedDataLocation -string DerivedData' "$3/defaults-calls"; then
+    echo "the write is not the one the step names: $(grep '^write ' "$3/defaults-calls")"
+  fi
+}
+
+# xcdd_nowrite_why CO HOME BIN: one install with BIN's stubs first on PATH. It must read the key, finish, and not
+# write it. Prints why not, or nothing when it passed. The caller sets the read state first. The read check stops a
+# step that never reached defaults from passing as "no write".
+xcdd_nowrite_why() {
+  if ! xcdd_stub_first "$3"; then echo "defaults does not resolve to the stub, so no run"; return; fi
+  xcdd_run "$1" "$2" "$3"
+  if [ "$xd_rc" -ne 0 ]; then echo "install exit $xd_rc, want 0"
+  elif ! grep -qxF 'read com.apple.dt.Xcode IDECustomDerivedDataLocation' "$3/defaults-calls"; then
+    echo "the step did not read the key, so no write proves nothing"
+  elif [ "$(xcdd_writes "$3")" -ne 0 ]; then echo "defaults wrote $(xcdd_writes "$3") times after the read, want 0"
+  fi
+}
+
+# xcdd_control TAG: the control every no-write case runs first. Darwin, the account's own home, and the domain
+# missing: the step must write the key once, or a no-write result would prove nothing. The control reads the
+# missing-domain text, which install.sh matches, so it fails only when the run itself fails to reach the write.
+# (xcdd_absent covers the missing-key text.) Prints the failure, or nothing.
+xcdd_control() {
+  xc_h=$(new_home); xc_co="$work/$1-control"; xc_bin="$work/$1-control-bin"
+  xcdd_checkout "$xc_co"; xcdd_stubs "$xc_bin" Darwin "$xc_h"; xcdd_read_as "$xc_bin" 1 "Domain com.apple.dt.Xcode does not exist"
+  if ! xcdd_stub_first "$xc_bin"; then echo "control: defaults does not resolve to the stub, so no run"
+  else
+    xcdd_run "$xc_co" "$xc_h" "$xc_bin"
+    if [ "$(xcdd_writes "$xc_bin")" -ne 1 ]; then echo "control: a Darwin run with the key absent wrote $(xcdd_writes "$xc_bin") times, want 1"; fi
+  fi
+  rm -rf "$xc_h"
+}
+
+# xcdd_verdict NAME WHY: ok when WHY is empty, else one bad line naming WHY.
+xcdd_verdict() { if [ -n "$2" ]; then bad "$1" "$2"; else ok "$1"; fi; }
+
+# The first case: a Darwin run with the key absent writes it once, as the step names it.
+xcdd_absent() {
+  name="xcdd_absent: Darwin, key absent, own home: one write of IDECustomDerivedDataLocation to DerivedData"
+  h=$(new_home); co="$work/xcdd_absent-co"; bin="$work/xcdd_absent-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"
+  why=$(xcdd_once_why "$co" "$h" "$bin")
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# The domain is missing: macOS exits 1 with "Domain ... does not exist", and the step writes the key once.
+xcdd_nodomain() {
+  name="xcdd_nodomain: Darwin, domain missing, own home: one write of IDECustomDerivedDataLocation to DerivedData"
+  h=$(new_home); co="$work/xcdd_nodomain-co"; bin="$work/xcdd_nodomain-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; xcdd_read_as "$bin" 1 "Domain com.apple.dt.Xcode does not exist"
+  why=$(xcdd_once_why "$co" "$h" "$bin")
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# The key already holds DerivedData: no write, and the step says so.
+xcdd_same() {
+  name="xcdd_same: Darwin, key already DerivedData: no write, and the step logs that it is already set"
+  why=$(xcdd_control xcdd_same)
+  h=$(new_home); co="$work/xcdd_same-co"; bin="$work/xcdd_same-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; printf '%s\n' DerivedData > "$bin/current"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times over the value, want 0"
+    elif ! printf '%s\n' "$xd_out" | grep -qF 'Xcode IDECustomDerivedDataLocation is already DerivedData'; then
+      why="the step did not log that the key is already DerivedData"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# The key holds another path, a value a person set: no write, and the step logs that it is left as it is.
+xcdd_other() {
+  name="xcdd_other: Darwin, key set to another path: no write, and the step logs that it is left as it is"
+  why=$(xcdd_control xcdd_other)
+  h=$(new_home); co="$work/xcdd_other-co"; bin="$work/xcdd_other-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; printf '%s\n' /Volumes/Build/DerivedData > "$bin/current"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times over another value, want 0"
+    elif ! printf '%s\n' "$xd_out" | grep -qF 'is already set to /Volumes/Build/DerivedData, so it is left as it is'; then
+      why="the step did not log that the other value is left as it is"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# A Linux uname: the step does not run, so no write.
+xcdd_linux() {
+  name="xcdd_linux: Linux, key absent: no write"
+  why=$(xcdd_control xcdd_linux)
+  h=$(new_home); co="$work/xcdd_linux-co"; bin="$work/xcdd_linux-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Linux "$h"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times under Linux, want 0"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# A cloud session (--cloud), Darwin, key absent: the step does not run, so no write.
+xcdd_cloud() {
+  name="xcdd_cloud: Darwin cloud session, key absent: no write"
+  why=$(xcdd_control xcdd_cloud)
+  h=$(new_home); bin="$work/xcdd_cloud-bin"; cwd="$work/xcdd_cloud-cwd"; mkdir -p "$cwd" "$work/xcdd_cloud-tr"
+  xcdd_stubs "$bin" Darwin "$h"; make_curl_stub "$bin"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    cloud_install "$h" "$cwd" "$bin" "" CLAUDE_SETTINGS_TEMP_ROOTS="$work/xcdd_cloud-tr"
+    if [ "$rc" -ne 0 ]; then why="cloud install exit $rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times in a cloud session, want 0"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# HOME is not the account's home (dscl names another): no write, and the step says it left the key alone.
+xcdd_foreign() {
+  name="xcdd_foreign: Darwin, key absent, HOME not the account's home: no write, and the step logs it"
+  why=$(xcdd_control xcdd_foreign)
+  h=$(new_home); co="$work/xcdd_foreign-co"; bin="$work/xcdd_foreign-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h/elsewhere"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times with a foreign HOME, want 0"
+    elif ! printf '%s\n' "$xd_out" | grep -qF "HOME is not this account's home"; then
+      why="the step did not log that HOME is not the account's home"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# defaults read fails another way (exit 2, not the missing-key exit 1): no write, and the install still finishes.
+xcdd_readfail() {
+  name="xcdd_readfail: Darwin, defaults read fails another way: no write, and the install does not abort"
+  why=$(xcdd_control xcdd_readfail)
+  h=$(new_home); co="$work/xcdd_readfail-co"; bin="$work/xcdd_readfail-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; : > "$bin/read-other-fail"
+  [ -n "$why" ] || why=$(xcdd_nowrite_why "$co" "$h" "$bin")
+  if [ -z "$why" ] && [ ! -e "$h/.claude-cfg/.claude-settings-installed" ]; then why="the install stopped before its last step"; fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# defaults read exits 1 with a text that is neither the missing-key nor the missing-domain text: no write.
+xcdd_exit1_other() {
+  name="xcdd_exit1_other: Darwin, defaults read exits 1 with other text: no write"
+  why=$(xcdd_control xcdd_exit1_other)
+  h=$(new_home); co="$work/xcdd_exit1_other-co"; bin="$work/xcdd_exit1_other-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; xcdd_read_as "$bin" 1 "Error: the preferences file could not be parsed."
+  [ -n "$why" ] || why=$(xcdd_nowrite_why "$co" "$h" "$bin")
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# defaults read exits 2 with the missing-domain text. install.sh matches that text, so only the exit code keeps the
+# step from writing: a case with the missing-key text would pass on either half of the guard.
+xcdd_exit2_missing() {
+  name="xcdd_exit2_missing: Darwin, defaults read exits 2 with the missing-domain text: no write"
+  why=$(xcdd_control xcdd_exit2_missing)
+  h=$(new_home); co="$work/xcdd_exit2_missing-co"; bin="$work/xcdd_exit2_missing-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; xcdd_read_as "$bin" 2 "Domain com.apple.dt.Xcode does not exist"
+  [ -n "$why" ] || why=$(xcdd_nowrite_why "$co" "$h" "$bin")
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
 # The runner's own HOME is a default home too, so a case that runs git without its own HOME (the
 # session_start.sh cases) gets the same redirect as every other case.
 default_home "$work/runner-home"; HOME="$work/runner-home"; export HOME
@@ -6413,7 +7528,13 @@ default_home "$work/runner-home"; HOME="$work/runner-home"; export HOME
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
 # No arguments runs every case. lint/check_unknown_reads_contract.py uses it.
 ONLY=" $* "
-run() { [ "$ONLY" = "  " ] || case "$ONLY" in *" $1 "*) ;; *) return 0 ;; esac; "$1"; }
+# POS numbers each run call, so a shard holds the same cases whatever the name filter says.
+POS=0
+run() {
+  POS=$((POS + 1))
+  shard_has "$POS" && name_wanted "$1" || return 0
+  "$1"
+}
 
 run case1
 run case2
@@ -6483,6 +7604,10 @@ run skills_bak3
 run skills_bak4
 run skills_bak5
 run skills_bak6
+run skills_bak7
+run skills_bak8
+run skills_bak9
+run skills_bak10
 run copymode_case1
 run backup_case1
 run backup_case2
@@ -6531,6 +7656,7 @@ run pinoff3
 run swap1sh
 run lock1sh
 run putfile_nogap1
+run guardsw1
 run putfile_prose1
 run installlog1
 run logoffset1
@@ -6540,6 +7666,15 @@ run guardset1
 run guardset2
 run guardset3
 run guardset4
+run guardset5
+run guardset6
+run guardset7
+run guardset8
+run guardset9
+run guardset10
+run guardset11
+run guardset12
+run guardset13
 run win_sh1
 run win_sh2
 run win_sh3
@@ -6558,6 +7693,10 @@ run caseK12
 run caseK13
 run caseK14
 run caseK15
+run caseK16
+run caseK17
+run caseK18
+run caseK19
 run caseP1
 run caseP2
 run caseP3
@@ -6604,6 +7743,19 @@ run mergepin5
 run cloud_stale1
 run cloud_stale2
 run cloud_stale3
+run routecopy1
+run routecopy1c
+run xcdd_absent
+run xcdd_same
+run xcdd_other
+run xcdd_linux
+run xcdd_cloud
+run xcdd_foreign
+run xcdd_readfail
+run xcdd_nodomain
+run xcdd_exit1_other
+run xcdd_exit2_missing
+run nested_exempt1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]

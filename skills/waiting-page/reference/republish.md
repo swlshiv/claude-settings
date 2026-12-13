@@ -17,7 +17,8 @@ is main's `page.html` with the live `designData` and roadmap blocks kept, never 
    read. Code outside main's page, other than the host's document skeleton, is `behind`. Then it prints one
    `wait:` line per open item with `waits` (`ended`, `waiting` or `unknown`), and one `waiting` lane line per open item with
    `lane` and `lastAnswer` and no `waits`. Last, one `kept-answer:` line per closed item whose `answers/<id>` is still kept
-   (never an open item, an arbiter ruling, a park answer or a routed closed item). A closed item with `waits` gets a line that says it is closed with waits. The exit code stays the page's.
+   (never an arbiter ruling, a park answer or a routed closed item; an open item only when its answer is older than its `added`). A closed item with `waits` gets a line that says it is closed with waits; an open item with an older answer gets a line that says it is open. The exit code stays the page's.
+   Run it with the env `ROADMAP_STEPS_FOLDER` set to the `roadmap/data/steps` folder of the roadmap checkout (the record branch); it then also prints one `found-false:` line per open item whose `home` reads `step <id>` or is a bare step id, and whose step is done, dropped or done-obsolete (a folded step stays open; a bare id that is also a decision or debt id is left open) (SKILL.md, "Chat first"). It also prints one `home-not-step item <n> (<id>):` line per open decision or task added after the cutoff whose `home` names no step of that folder (an arbiter ruling and a closed item are not judged). An item whose `repo` is not the repo of the checkout that holds the folder is judged by neither line, and with no origin on that checkout every item is judged. Unset, it prints none.
 3. Keep a copy of the page in the repo, from the same file ("Keep a copy in the repo"). Do it before any
    republish, so the copy holds the page as it was.
 4. Before any republish, check the pictures of the open items, against the file about to be published (`<out>`, the `--write` output of
@@ -31,7 +32,7 @@ is main's `page.html` with the live `designData` and roadmap blocks kept, never 
    (`--write` calls `splice.carry`). A live page with no roadmap block keeps the template's empty one.
    When you also add a design, do it in
    `<out>` first and republish once ("Add a design").
-5. `unknown`: republish nothing, and say the line in the reply. The line names the cause: the page
+5. `unknown` (this step's verdict; the session-start `freshness unknown` line is a different read, which the writer answers by republishing): republish nothing, and say the line in the reply. The line names the cause: the page
    could not be read, or main's `page.html` could not be read (no claude-settings clone, or no
    `origin/main` in it). Only main proves a page current; the installed copy never does.
 
@@ -54,16 +55,17 @@ live page.
 3. Make one new empty folder. Run
    `python3 ~/.claude/skills/waiting-page/export_page.py --rebuild <copy folder> --batches <new folder>`.
    For an artifact other than the waiting page, add `--collections <names>`: the `collections` of its registry entry,
-   or its folders are `unknown`. It prints `batches <k> docs <n>`. An empty or missing copy folder is `unknown`. Stop
-   and say so. A page-only copy (registry `collections: []`) has no docs, so `--rebuild` reports it holds no docs.
+   or its folders are `unknown`. It prints `batches <k> docs <n>`. It loads open items and arbiter rulings only: another
+   closed item, its answer and its receipt stay deleted. It fetches the record branch first: a copy the branch has moved past, a copy whose
+   commit is not on the branch, or a copy in no git checkout is `unknown`. Check out the record branch in its own worktree, and name the copy folder there. An empty or missing copy folder is `unknown`. Stop and say so. A page-only copy (registry `collections: []`) has no docs, so `--rebuild` reports it holds no docs.
    Restore it by publishing its `page/page.html` (and `page/files/`) to a new page.
 4. Send each `batch-NNN.json` list to the new page as one `ArtifactData batch`, in order. Each entry is a `set`.
 5. Put the mockups back. Take main's `page.html`. Replace the text inside its `designData` script element with
    the JSON of `page/designData.json`. Write each `<` as `\u003c`, so no string can close the script. Publish
    it to the new URL, as "Keep the page on main's code" step 4 says.
-6. Read the new page's items back. Their count must equal the count of files in the copy's `items` folder.
-7. Write the new URL into the repo's extras file, in a pull request. Set the `url` of the `waiting-page` role entry
-   in `artifacts`. If the repo has no such entry, set the `waiting-page` key.
+6. Read the new page's items back. Their count must equal the count of open items plus arbiter rulings in the copy's `items` folder.
+7. Write the new URL into the repo's extras file, in a pull request. Write the account's link in the `links`
+   of the `waiting-page` role entry in `artifacts`, never a `url` field. If the repo has no such entry, set the `waiting-page` key.
 
 ## Merge a copy into a live page
 
@@ -78,10 +80,11 @@ is never changed.
    summary, not the raw page, is `unknown`.
 3. Make one new empty folder, `<out folder>`. Run
    `python3 ~/.claude/skills/waiting-page/export_page.py --merge <copy folder> --live <live folder> --batches <out folder> --live-page <html file>`.
-   For an artifact other than the waiting page, add `--collections <names>`.
+   For an artifact other than the waiting page, add `--collections <names>`. It fetches the record branch first and
+   refuses a stale or unpushed copy as `--rebuild` does, and a copy outside git is `unknown` (decision `waiting-data-in-repo`).
 4. Read the last line: `batches <k> docs <n> kept-live <s> renumbered <r> designs <d>`. `renumbered` counts the copied
    items that took a new `n` because the live page holds theirs. Each such item's answer takes the same `n`. A copy
-   answer is skipped when the live page holds its item. An `unknown` line writes nothing. Say it in the reply.
+   answer is skipped when the live page holds its item. A closed copy item, its answer and its receipt are skipped. An `unknown` line writes nothing. Say it in the reply.
 5. Send each `batch-NNN.json` list to the live page as one `ArtifactData batch`, in order. Each entry is a `set`.
 6. Read the live page's items back. Their count must equal the count of live items from step 2, plus the items among
    the `<n>` written docs.

@@ -1,0 +1,1 @@
+- search-line-nums-unicode-breaks: No test pins hit line numbers after `\f`, `\x85` or U+2028. Decision `search-claim-matches-search` (a Sheet check line must rest on a search that ran). From the round 1 review of PR 4402 (item-search reads any size, PASS). Source: relayed by the Sim Manager session, 2026-12-05 22:16 CST; not rechecked. Seen: 2026-12-05 x1

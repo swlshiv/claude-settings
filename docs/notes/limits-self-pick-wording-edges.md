@@ -1,0 +1,1 @@
+- limits-self-pick-wording-edges: PR 4198 (2f17ee4353) `NAMES_SELF_PICK` in hooks/limits.py refuses a quoted owner ruling that says "I chose", "I decided", "I picked" or "my pick/choice" (F5: re-word to third person clears it), and refuses outside prose like "when the session selected a model" (F6). No row on main hits either. Seen: 2026-12-03 x1

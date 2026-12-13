@@ -21,7 +21,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `skills/` | The shipped skills, one folder each. |
 | `output-styles/` | The `shiv-stylisms` output style. |
 | `docs/design/` | The house UX rules. |
-| `bin/` | The command launchers: `merge`, `verdict`, `ste-changed`, `claude-janitor`, and `ci-job`, which runs every step of one workflow job here and prints one verdict per step. Also `ios-ship`, the shared tool that ships iOS apps from the Mac (see "Shipping iOS apps"), `sim-test`, which runs `xcodebuild test` on one phone simulator, and `sim-lease`, the queue and lease it takes first (see "Simulator tests"), `duo-fold`, which folds the iPhone Duo and reads the angle back, and `shoot`, which takes one screenshot per route, width and theme from a repo's `.claude/shoot.json` and prints one verdict line. |
+| `bin/` | The command launchers: `merge`, `verdict`, `ste-changed`, `cheap-lints` (the repo's ready checks on this checkout; `--diff <base>` runs only the ones that go red from the change's own lines, for a builder to run before it reports), `claude-janitor`, `outline`, which prints one line per unit of a file with its line range, so a reader takes one section, and `ci-job`, which runs every step of one workflow job here and prints one verdict per step. Also `ios-ship`, the shared tool that ships iOS apps from the Mac (see "Shipping iOS apps"), `sim-test`, which runs `xcodebuild test` on one phone simulator, and `sim-lease`, the queue and lease it takes first (see "Simulator tests"), `duo-fold`, which folds the iPhone Duo and reads the angle back, and `shoot`, which takes one screenshot per route, width and theme from a repo's `.claude/shoot.json` and prints one verdict line. |
 | `janitor/` | The machine-wide sweep for orphaned worktrees, branches, and listeners. See `janitor/GUIDE.md`. |
 | `merge/` | The code of the `merge` command. It runs from the clone, and nothing installs a copy. `bin/merge` starts it. `combine_train.py` is a standalone dry tool beside it: it folds a queue file's batches on temporary trees and never pushes. |
 | `actions/` | Composite GitHub Actions this repo publishes (`stamp`, `ste-lint`, `playwright-setup`). Callers pin them by commit SHA. |
@@ -43,7 +43,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 ### Windows
 
 ```powershell
-git clone https://github.com/shivinate7/claude-settings C:\src\claude-settings
+git clone https://github.com/swlshiv/claude-settings C:\src\claude-settings
 cd C:\src\claude-settings
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
@@ -56,7 +56,7 @@ re-copies them after every pull on `main`.
 
 ```bash
 mkdir -p ~/Developer
-git clone https://github.com/shivinate7/claude-settings ~/Developer/claude-settings
+git clone https://github.com/swlshiv/claude-settings ~/Developer/claude-settings
 cd ~/Developer/claude-settings
 bash install.sh
 ```
@@ -75,13 +75,13 @@ line and the session starts without the install.
 
 ```bash
 f=$(mktemp)
-if ! curl -fsS --max-time 20 https://raw.githubusercontent.com/shivinate7/claude-settings/stable/cloud-setup.sh -o "$f" \
-   && ! curl -fsS --max-time 20 https://raw.githubusercontent.com/shivinate7/claude-settings/main/cloud-setup.sh -o "$f"; then
+if ! curl -fsS --max-time 20 https://raw.githubusercontent.com/swlshiv/claude-settings/stable/cloud-setup.sh -o "$f" \
+   && ! curl -fsS --max-time 20 https://raw.githubusercontent.com/swlshiv/claude-settings/main/cloud-setup.sh -o "$f"; then
   : > "$f"
   for d in ${CLAUDE_SETTINGS_SEARCH_ROOTS:-/home/user /root}; do
     for c in "$d"/*/cloud-setup.sh; do
       case "$(git -C "${c%/*}" config --get remote.origin.url 2>/dev/null)" in
-        *github.com[/:]shivinate7/claude-settings|*github.com[/:]shivinate7/claude-settings.git) cp "$c" "$f" && break 2 ;;
+        *github.com[/:]swlshiv/claude-settings|*github.com[/:]swlshiv/claude-settings.git) cp "$c" "$f" && break 2 ;;
       esac
     done
   done
@@ -100,7 +100,7 @@ rewrites `settings.json` after Claude Code reads it.
 * `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet`
 * `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`
 * `PLAYWRIGHT_SKIP_BROWSER_GC=1` (decision `playwright-install-once`)
-* `MAILBOX_REPO=https://github.com/shivinate7/session-mailbox.git` (decision `session-messages`)
+* `MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git` (decision `session-messages`)
 
 The cloud image already has Playwright's Chromium in `/opt/pw-browsers`. Sessions set
 `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`. A setup
@@ -136,7 +136,7 @@ threads is not measured.
   it prints nothing, set the variable as an environment variable, as above.
 * On Windows in copy mode, check `~\.claude\claude-settings-install.log` for a dated line from
   the last run.
-  The line reads `settings.json=<mode> agents/lint=<mode>`. A mode is `symlink`, `copy`, or `kept`.
+  The line reads `settings.json=<mode> agents/lint=<mode>`. `settings.json` is `file` (written in place) or `kept`; agents/lint is `symlink`, `copy`, or `kept`.
   `kept` means that a replace failed (a file lock, say) and nothing was copied, so the old files
   stay in place. `copy+failed` (agents/lint only) means that some files were copied and at least
   one replace failed; that file keeps its old copy. The run prints why. Run `install.ps1` again
@@ -172,16 +172,19 @@ Run it from inside the repo, or name the repo's checkout with `-C PATH` (`--repo
 merge <pr>              preview: what it would claim and merge. Presses nothing.
 merge <pr> --confirm [--session NAME]   lock, claim, rebuild the records page, push, merge, move the local main, clean up.
                         A confirm that pushes a claim commit stops there: run it again to merge. NAME shows in the lock to a waiting run.
-merge <pr> --ready      mark a lane's draft ready, once: on the default branch, a merge of origin/main into a head that lacks its tip (when clean), the records step, and the repo's ready checks, then at most one push (none when the head holds the tip and its page is current) and the mark. Merges no PR, takes no lock.
+merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: on the default branch, the records step and the repo's ready checks (a head that lacks main's tip but merges cleanly is kept, and no merge of main is made), then at most one push (none when its page is current) and the mark. Merges no PR, takes no lock.
 merge --unlock [BRANCH] remove the merge lock on BRANCH (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
 merge -C PATH <pr> ...  act in the checkout at PATH, not the one the process stands in. Works with every form above and with --lane-lint. The last -C wins.
 merge <pr> --review-record --head SHA --kind K --guard yes|no [--round N:ROLE:MODEL:VERDICT ...] [--net-value V]
                         print the review record for the head SHA that was reviewed. Exit 1 when the PR's live head is another sha.
                         Posts nothing: the lane posts it as a PR comment.
-merge --reviewed        one line per open PR that has a review record comment: its state (bad when the newest does not parse) and live CI.
-                        Then the PRs with no record.
+merge --reviewed        one line per open PR: its review state (bad when the newest record does not parse; no record when it has none), its next act with owner and age, and live CI. A next act of none, or a batch or batch run over its limit, is red.
+                        Then the PRs with no record. Then two number lines: the longest wait from a done record, and the count of open PRs with no next act.
 merge --reviewed --root DIR [--root DIR ...]
                         the same list for each repo checkout DIR, one block each. A failed root prints unknown.
+merge --main-run SHA    one line, `main run <sha9>: <outcome>. <detail>`: the verdict on the push run of commit SHA (7 to 40 hex) on main, judged against the push run before it.
+                        Outcomes: green, no verdict, carried, first red, new break, cleared, did not clear, unknown (exit 1). Stands alone; takes no lock and writes nothing.
+                        Cost: one runs read, a jobs read for each run judged, and a log read per failed job of each red run read; no file, process or timer.
 merge --touches [--run RUN_ID] [--case TEXT ...] [--file PATH ...]
                         one line per open PR that changes a named file or adds a named case in a `+` line of its patch. --run reads the
                         failing lines of that run's failed jobs for the cases (and the files of a pytest or unittest line; a run by path logs
@@ -216,7 +219,7 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   on PATH. The launcher holds no merge logic. It finds this clone through `CLAUDE_SETTINGS_DIR`,
   then the `@` line in `CLAUDE.md` under `CLAUDE_CONFIG_DIR` (default `~/.claude`). With
   neither, it clones the public repo into a temporary folder. The checkout must have `origin`
-  set to `shivinate7/claude-settings`. Any other result stops before a pull request read. A
+  set to `swlshiv/claude-settings`. Any other result stops before a pull request read. A
   repo's own wrapper, such as a `make merge` target, may hold the same lookup instead.
 * **Another checkout.** A batch runner that merges in a second checkout runs
   `~/.claude/bin/merge -C <checkout> <pr> --confirm`, never `cd <checkout> && merge ...`. The flag
@@ -225,10 +228,12 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   16:56 CST in a cloud auto-mode session: the foreground call matched the allow rule and ran. The
   same call in the background went to the auto-mode classifier, which refused it. In a cloud
   session the guard reads the checkout from the flag, else the `cd`, else the working directory
-  (read `hooks/guard_merge.py` `_merge_target_repo`). It allows `--confirm` only when a `cs-repo`
+  (read `hooks/guard_merge.py` `_merge_target_repo`). It allows `--confirm` when a `cs-repo`
   tag of the session's own newest `get_session` record names that checkout's repo, and no
   `set_session_tags` call follows that record (read `hooks/guard_merge.py` `repo_proof_hit`; its
-  tag reader is `hooks/shared_names.py` `repo_tag_names`). Guard rule `merge-confirm-repo` (read
+  tag reader is `hooks/shared_names.py` `repo_tag_names`). In a cloud session it also allows
+  `--confirm` when the session holds `lease/batch-runner` on that checkout's origin (read
+  `hooks/guard_merge.py` `_unproved_confirm`, its lease arm). Guard rule `merge-confirm-repo` (read
   `hooks/guard.py` `judge_shell`) refuses a merge that fails the check. Decision
   `merge-confirm-repo`: a cloud merge confirm acts only in a repo its own record names. A `-C`
   value that names no folder stops the merge tool before any read. A `-C` value that is no git
@@ -277,11 +282,12 @@ Exit 1 has two causes. Read the output to tell them apart. A line that starts
 
 ## Troubleshooting
 
-* **The STE lint or guard hooks do nothing.** They need Python 3.9+ as `python3` or `python` on
-  PATH. Hook commands run under `sh` on Windows, so put Python on Git Bash's own PATH there.
-  Python 3 ships with the Command Line Tools on macOS. When it is missing, run
-  `xcode-select --install`. When Python is missing, the hook command exits silently, so a
-  machine without it just runs without the guards.
+* **The guard refuses calls, or the advisory hooks do nothing.** The hooks need Python 3.9+ as
+  `python3` or `python` on PATH. Hook commands run under `sh` on Windows, so put Python on Git
+  Bash's own PATH there. Python 3 ships with the Command Line Tools on macOS. When it is missing,
+  run `xcode-select --install`. With Python or the guard script missing, the guard refuses each
+  guarded call and names the remedy. With Python missing, the advisory hooks (lint, judges, notes)
+  do nothing, and the call judge prints one line and lets the call through.
 * **A symlink did not take on Windows.** Enable Developer Mode. Re-run `install.ps1` once, to
   replace the copies with real symlinks.
 * **An existing `~/.claude/CLAUDE.md` or `settings.json` had content you wanted to keep.** Both
@@ -364,9 +370,10 @@ The app repos need no wrapper script. `install` refuses `PHONE_APPS_JSON` (exit 
 Run it from the folder that holds the project: `sim-test <xcodebuild test args without -destination>`.
 It runs on the Duo by default, or on the iPhone 18 Pro with `--device pro`. It reuses the first booted device of that role. With none booted, it boots the role's device, runs the tests, and shuts that simulator down, also on failure, INT and TERM. With the other phone kind booted, it boots nothing and exits 1. `--hold [--for S] [-- CMD]` keeps the device for S seconds (default 300, max 900) under the same lock, with no xcodebuild.
 Before that boot it applies the guard's cap itself: with 2 devices of any kind booted, it boots nothing, names them, and exits 1.
-It never shuts down a simulator it did not boot. Before its own boot it deletes that device's PosterBoard store (`PRBPosterExtensionDataStore`), which iOS 27.1 never frees. The exit code is xcodebuild's. It holds one Mac-wide lock for the whole run (`state/sim-test.lock` under the config folder). A second run waits for it, up to `SIM_TEST_LOCK_WAIT` seconds (default 300), then exits 1. It also stops a simulator whose SpringBoard crash-loops.
-On its own boot it first takes the role's lease from `bin/sim-lease`, the Mac-wide simulator queue: `sim-lease take --device duo|pro [--udid]`, `give` and `status`. After the grant it checks the booted list again before it boots. A take waits for its turn and the load bars (5-minute load under 100, 1-minute load under 60; slot 2 under 60), up to `SIM_LEASE_WAIT` seconds (default 300), then exits 1. A holder that dies is reaped by pid. It does nothing off macOS or under `CI`.
-After its own boot it tries to disable the Siri, intelligence, Mail and Spotlight daemons that crash on every iOS 27.1 boot; the list lives in `bin/sim-noise-services`.
+It never shuts down a simulator it did not boot. Before its own boot it deletes that device's PosterBoard store (`PRBPosterExtensionDataStore`), which the simulator runtime never frees. The exit code is xcodebuild's. It holds the lock of its device for the whole run (`state/sim-test.lock.<UDID>` under the config folder), so two runs on two devices, such as the two Duos, run at once. A second run on one device waits for it, up to `SIM_TEST_LOCK_WAIT` seconds (default 300), then exits 1. It also stops a simulator whose SpringBoard crash-loops.
+On its own boot it first takes the role's lease from `bin/sim-lease`, the Mac-wide simulator queue: `sim-lease take --device duo|pro [--udid] [--avoid UDID]`, `give` and `status`. After the grant it takes the machine-wide cap lock and checks the booted list again before it boots, so the 2-device cap holds across runs. A take waits for its turn and the load brake's CPU limit (5-minute load per CPU under the row `load-per-cpu-darwin`; owner ruling 92a), up to `SIM_LEASE_WAIT` seconds (default 300), then exits 1. A holder that dies is reaped by pid. It does nothing off macOS or under `CI`.
+
+After its own boot it tries to disable the Siri, intelligence, Mail and Spotlight daemons that crash on every boot; the list lives in `bin/sim-noise-services`.
 
 ## Session tiers and a roadmap record for a repo
 
@@ -384,7 +391,7 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   a session. The session that starts it can load before the child ends; a session that starts
   after the child ends sees the move. The child finds the clone from the `@` pointer in `~/.claude/CLAUDE.md` (the pointer names
   the live pin, a worktree of the clone). One child runs at a time: it holds a lock directory in
-  `~/.claude`, and a start that finds the lock exits quietly. A lock a killed child left is cleared
+  `~/.claude`, and a start that finds a fresh lock makes no fetch, writes one line to the install log that names the lock, and exits. A lock a killed child left is cleared
   once it is stale. The child fetches `origin` and moves local `main` to `origin/main`,
   fast-forward only. A tree that holds `main` is merged in place; when a tracked change blocks that
   merge, the tree is left alone and the log says so. The hook never stashes, resets or forces in your trees. When the
@@ -393,13 +400,17 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   runs `merge/install_from_main.sh`, which switches only the pin
   and never one with tracked changes. A failed fetch,
   move, skip or pin install writes one line to the install log, with its own reason.
-  Cost, per session start or resume: one detached child, at most one network fetch and one
-  `git ls-remote` that asks whether `origin` still has `stable`. A local
+  Cost, per session start or resume: one detached child, at most one `git ls-remote` and one network fetch. On success
+  that is one `ls-remote`, which asks which of `main`, `stable` and `roadmap` `origin` has, then one fetch of only those, so
+  it downloads no other branch. With `CLAUDE_SETTINGS_REF=main` the hook runs one plain `git fetch -q origin` of every
+  branch and no `ls-remote`. When the `ls-remote` fails the hook makes no fetch and logs one fetch-failed line that names
+  its error. When the `ls-remote` succeeds and the fetch then fails, the hook has made one `ls-remote` and one
+  failed fetch. A local
   `git fetch .` runs only when `main` moves by ref because no tree holds it. The helper and the
   installer start only when the pin is not at `origin/stable` (local `main` with no `stable`). Files written: the lock directory, made and removed each time.
-  The install-log lines are written only on a failure or a missing `stable`, plus the start and end lines of the
+  The install-log lines are written only on a failure, a missing `stable` or a start skipped because another refresh holds the pull lock (one append through `w`, which runs `date`, `printf` and `tr` with their command substitutions, on the held-lock path only, which overlapping starts reach; this is the cost of the line the owner approved through the existing `w`), plus the start and end lines of the
   helper and of the installer when they run. The install log's reader is the owner; no hook reads it. Case 34 of
-  `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one fetch.
+  `merge/test_install_from_main.sh` proves the no-move cost: no log line, no installer, one `ls-remote`, one fetch that names each of `main`, `stable` and `roadmap` that `origin` has. Case 76 proves the `main` pin runs one plain fetch and no `ls-remote`.
 * **Why agents cannot nest.** `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` removes the `Agent`
   tool from every agent, so only the main conversation fans out. A nested child's completion
   notice can misroute. This stalls the agent that launched it

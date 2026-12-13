@@ -1,0 +1,1 @@
+- pipe-record-pwsh-gap: decision pipe-hides-git-failure says the rule covers Bash or PowerShell, but no PowerShell case exists, and its remedy says to set pipefail, which PowerShell lacks. Home: decision pipe-hides-git-failure. Seen: 2026-11-29 x1

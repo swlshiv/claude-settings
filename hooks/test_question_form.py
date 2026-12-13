@@ -73,6 +73,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import test_call_judge as tcj  # noqa: E402  the call_judge harness; its ROOT is this run's folder
+sys.path.insert(0, os.path.join(REPO, "tests"))
+import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
 
 RUN_FOLDER = tcj.ROOT
 os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(RUN_FOLDER, "config")
@@ -88,6 +90,7 @@ import route_match  # noqa: E402  the rows-file reader; the task-why cases count
 import test_refusal_note as hook_base  # noqa: E402  the route-row fixture (one home), with its own run folder
 atexit.register(shutil.rmtree, hook_base.RUN, ignore_errors=True)  # that folder is not this module's, so it goes here
 from precompact_handoff import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
+from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 
 try:
     import question_form
@@ -119,14 +122,14 @@ OLD_WIDENS_CARD = "uniform ruling (t18)"
 
 # Waiting item 92 as the writer sent it (Oct 30): a decision with a Goal line and no Problem line, no Based
 # on line, and a widening option 'b' not marked widens. It holds no personal data.
-ITEM92 = json.loads(r'''{"kind":"decision","title":"Let the batch runner merge each batch on its own?","context":"Goal: the batch runner merges each batch with no help from the coordinator or you. Today auto mode refuses the runner's `merge --role batch-runner` (03:04 CDT, main d545baf4): the cloud allow rules from #841 cover only `merge N --confirm`. The lane that would widen them was refused as a change to the sessions' own rules, so it needs your word. Asked in chat 03:05 CDT, no answer. Task home: docs/todo.md line fb-0303-1 (#845).","options":[{"gain":"No new form on the shared allow list.","how":"The coordinator merges each batch the runner builds.","key":"a","label":"Keep it as is","lose":"Each batch waits until the coordinator wakes."},{"gain":"The runner merges alone, so batches land sooner.","how":"Lane merge-role-allow adds `merge --role` to the auto-mode allow list, for the coordinator and batch-runner tiers only.","key":"b","label":"Allow merge --role","lose":"A second merge form on the shared allow list, against your one-form ruling (t18)."}],"pick":"a","why":"Your 16:54 CDT ruling (no owner step per merge) holds either way; a keeps the allow list to one form.","status":"open"}''')
+ITEM92 = json.loads(r'''{"added":"2026-11-01T09:00:00-06:00","n":928,"kind":"decision","title":"Let the batch runner merge each batch on its own?","context":"Goal: the batch runner merges each batch with no help from the coordinator or you. Today auto mode refuses the runner's `merge --role batch-runner` (03:04 CDT, main d545baf4): the cloud allow rules from #841 cover only `merge N --confirm`. The lane that would widen them was refused as a change to the sessions' own rules, so it needs your word. Asked in chat 03:05 CDT, no answer. Task home: docs/todo.md line fb-0303-1 (#845).","options":[{"gain":"No new form on the shared allow list.","how":"The coordinator merges each batch the runner builds.","key":"a","label":"Keep it as is","lose":"Each batch waits until the coordinator wakes."},{"gain":"The runner merges alone, so batches land sooner.","how":"Lane merge-role-allow adds `merge --role` to the auto-mode allow list, for the coordinator and batch-runner tiers only.","key":"b","label":"Allow merge --role","lose":"A second merge form on the shared allow list, against your one-form ruling (t18)."}],"pick":"a","why":"Your 16:54 CDT ruling (no owner step per merge) holds either way; a keeps the allow list to one form.","status":"open"}''')
 
 # The form lines of the rewrite. Item 92's subject, in the owner's terms; no web marker, no press verb.
 GOAL = "Goal: the batch runner merges each batch with no help from the coordinator or you."
 PROBLEM = ("Problem (rule): auto mode refuses the runner's merge, and the lane that would allow it changes "
            "the sessions' own rules, so it needs your word.")
 BASED = ("Based on (measured): auto mode refused the runner's merge at 03:04 CDT.",
-         "Based on (read): the cloud allow rules cover only the plain merge form.")
+         "Based on (read): the cloud allow rules cover only the plain merge form (hooks/guard.py:120).")
 THIRD = "Based on (ruling): your 16:54 CDT ruling says no owner step per merge."
 
 
@@ -140,8 +143,13 @@ def parts(**over):
     return found
 
 
-def form_text(goal=GOAL, problem=PROBLEM, based=BASED, departs=DEPARTS):
-    return "\n".join(line for line in (goal, problem, *based, departs) if line)
+# The Waiting on line (tcj.WAITING_LINE, one home). A build without it gets a sentinel line, so each case that
+# needs it goes red by its own name instead of raising (the WIDE pattern below).
+WAITING = getattr(tcj, "WAITING_LINE", None) or "<WAITING_LINE missing from hooks/test_call_judge.py>"
+
+
+def form_text(goal=GOAL, problem=PROBLEM, based=BASED, departs=DEPARTS, waiting=WAITING):
+    return "\n".join(line for line in (goal, problem, *based, departs, waiting) if line)
 
 
 def page_item(tail="", options=None, lines=None, **over):
@@ -163,13 +171,19 @@ TASK_WHY = "Why yours: a session on your computer was asked first and none could
 def task_item(steps, **over):
     """A waiting-page task with these steps and the Why yours line in `context`, so only the rule a case
     names judges it (task-names-check reads that line). `over` sets or replaces any field."""
-    item = {"kind": "task", "title": "Merge the batch", "status": "open", "steps": list(steps), "context": TASK_WHY}
+    item = {"n": 928, "kind": "task", "title": "Merge the batch", "status": "open", "added": tcj.FIXTURE_ADDED,
+            "steps": list(steps), "context": TASK_WHY}
     item.update(over)
     return item
 
 
-def chat_box(options=None, **over):
-    """A chat box with the same form lines. Options default to test_call_judge.good_options()."""
+def chat_box(options=None, recommended=True, **over):
+    """A chat box with the same form lines. Options default to test_call_judge.good_options(). A box whose options name
+    none as recommended gets (Recommended) on the first label, since the recommendation rule (chat_recommendation_miss)
+    judges every chat box. `recommended=False` leaves the labels as given, for the case that tests the rule itself."""
+    if options is not None and recommended and not any("recommend" in o.get("label", "").lower() for o in options):
+        options = [dict(o) for o in options]
+        options[0]["label"] = options[0]["label"] + " (Recommended)"
     return tcj.good_box(options=options, **{k: v for k, v in over.items() if k in LINE_KEYS})
 
 
@@ -192,9 +206,9 @@ def call(name, *args):
         return ("RAISED", "%s: %s" % (type(exc).__name__, exc))
 
 
-def guard_hit(op, entry):
+def guard_hit(op, entry, cwd=PAGE_REPO):
     try:
-        return guard.data_tool_hit(dict(entry, url=PAGE_URL, action=op), PAGE_REPO)
+        return guard.data_tool_hit(dict(entry, url=PAGE_URL, action=op), cwd)
     except Exception as exc:  # a crash is a wrong verdict, shown by name, as call() shows it
         return ("RAISED", "%s: %s" % (type(exc).__name__, exc))
 
@@ -210,10 +224,12 @@ def verdict(name, got, want):
     check(name, ok, "want %s naming %r, got %r" % ("/".join(rules), fragment, got))
 
 
-def page(name, op, entry, want):
-    """One page write judged by item_hit and by the guard. Both must give the verdict."""
-    verdict("page item_hit: " + name, call("item_hit", op, entry), want)
-    verdict("page guard: " + name, guard_hit(op, entry), want)
+def page(name, op, entry, want, cwd=None):
+    """One page write judged by item_hit and by the guard. Both must give the verdict. `cwd` is the checkout the write is judged
+    at (the steps a home is read from); None is the page's fixture repo, as before."""
+    args = (op, entry) if cwd is None else (op, entry, cwd)
+    verdict("page item_hit: " + name, call("item_hit", *args), want)
+    verdict("page guard: " + name, guard_hit(op, entry, PAGE_REPO if cwd is None else cwd), want)
 
 
 def chat(name, box, want):
@@ -272,21 +288,187 @@ FORM_VARIANTS = [
     # Real text around angle brackets is text, not a placeholder.
     ("placeholder: real text with angle brackets passes",
      parts(goal="Goal: render <Button> right", problem="Problem (risk): the <Modal> in the lint job needs your word.",
-           based=["Based on (read): the <Card> prop renders twice."]), None),
+           based=["Based on (read): the <Card> prop renders twice (skills/waiting-page/export_page.py:1046)."]), None),
     ("placeholder: a JSX lone quote and comment openers beside angle brackets pass",
      parts(goal="Goal: fix the <p>Don't</p> text, and keep // and /* in paths as plain text."), None),
+    # A read premise names path:line (decision premise-format). Each refusal names the cause, "path:line".
+    ("a read premise that names no path:line is refused",
+     parts(based=["Based on (read): the cloud allow rules cover only the plain merge form."]), (FORM_RULE, "path:line")),
+    ("a read premise that names a path with no line is refused",
+     parts(based=["Based on (read): hooks/guard.py holds the merge check."]), (FORM_RULE, "path:line")),
+    ("a read premise whose only cite is a URL with a port is refused",
+     parts(based=["Based on (read): http://localhost:8080"]), (FORM_RULE, "path:line")),
+    ("a read premise whose only cite is a URL with a dotted host and a port is refused",
+     parts(based=["Based on (read): see http://example.com:8080 for it"]), (FORM_RULE, "path:line")),
+    ("a read premise with an absolute path and a line passes",
+     parts(based=["Based on (read): /abs/path/hooks/guard.py:120"]), None),
+    ("a read premise with an https URL whose path ends in a line passes",
+     parts(based=["Based on (read): https://github.com/o/r/blob/main/hooks/guard.py:120"]), None),
+    ("three Based on lines, one read with no path:line, is refused",
+     parts(based=[BASED[0], "Based on (read): the cloud allow rules cover only the plain merge form.", THIRD]),
+     (FORM_RULE, "path:line")),
+    ("a read premise that names path:line in its text passes",
+     parts(based=["Based on (read): the merge check in hooks/guard.py:120 refuses the runner's form."]), None),
+    ("a read premise with a relative path with folders and an extension passes",
+     parts(based=["Based on (read): skills/waiting-page/export_page.py:1046 writes the page."]), None),
+    ("a notes premise with no line passes",
+     parts(based=["Based on (notes): an Explore summary says the runner merges alone."]), None),
+    # One plain sentence per form line (decision question-form). A refusal names its line. A pass holds a break that the
+    # check must not count: an abbreviation, a number, a code span, quoted words, a semicolon, a URL, a comment opener.
+    ("two sentences in a Goal line",
+     parts(goal="Goal: the batch runner merges each batch. The coordinator never waits."), (FORM_RULE, "Goal")),
+    ("two sentences in a Problem line",
+     parts(problem="Problem (rule): auto mode refuses the merge. The lane needs your word."), (FORM_RULE, "Problem")),
+    ("two sentences in a Based on line",
+     parts(based=["Based on (measured): auto mode refused the merge at 03:04 CDT. It refused again at 03:20 CDT."]),
+     (FORM_RULE, "Based on")),
+    ("two sentences in a Departs from line",
+     parts(departs="Departs from: lint/stamp.py:run_stamp — the stamp check moves to the lint job. It runs first."),
+     (FORM_RULE, "Departs")),
+    ("an e.g. and a No. 5 in a line pass",
+     parts(goal="Goal: ship the change today, e.g. for the runner.",
+           problem="Problem (rule): this is No. 5 in the queue, so it needs your word."), None),
+    # The etc. mask holds only before a lower-case word: a capital word after it starts a new sentence.
+    ("an etc. before a capital word starts a second sentence, so it is refused",
+     parts(goal="Goal: run the tests, etc. Then ship."), (FORM_RULE, "Goal")),
+    ("an etc. before a lower-case word is one sentence and passes",
+     parts(goal="Goal: run the tests, etc. and ship."), None),
+    # Company and country abbreviations are not sentence breaks.
+    ("an Inc. before a lower-case word in a line passes",
+     parts(goal="Goal: the change ships to Acme Inc. by Friday."), None),
+    ("a Co. before a lower-case word in a line passes",
+     parts(goal="Goal: the change ships with Acme Co. by Friday."), None),
+    ("a U.S. before a lower-case word in a line passes",
+     parts(goal="Goal: the change ships to the U.S. office by Friday."), None),
+    ("a dotted version in a line passes",
+     parts(problem="Problem (risk): the pin moves to 4.149.0, so it needs your word."), None),
+    ("a code span with a full stop and a space passes",
+     parts(goal="Goal: run `merge. --confirm` once the lane is up."), None),
+    ("quoted owner words with a full stop and a space pass",
+     parts(problem='Problem (rule): you wrote "Merge it. Then stop." so it needs your word.'), None),
+    ("a semicolon, a dash and a URL in a line pass",
+     parts(goal="Goal: the batch runner merges each batch; the coordinator waits no more.",
+           based=["Based on (read): see https://github.com/o/r/blob/main/hooks/guard.py:120 for the check."]), None),
+    ("a comment opener, a JSX lone quote and a hash in a line pass",
+     parts(goal="Goal: fix the <p>Don't</p> text, keep // and /* and # as plain text, and ship it."), None),
 ]
 for _kind in PREMISE_KINDS:
-    FORM_VARIANTS.append(("a Based on kind %s" % _kind, parts(based=["Based on (%s): the premise." % _kind]), None))
+    FORM_VARIANTS.append(("a Based on kind %s" % _kind, parts(based=["Based on (%s): the premise (hooks/guard.py:120)." % _kind]), None))
 for _stake in OWNER_STAKES:
     FORM_VARIANTS.append(("a Problem stake %s" % _stake,
                           parts(problem="Problem (%s): the pick needs your word." % _stake), None))
 
 
+# An option's Gain and Lose text, on the page (its how, gain and lose) or in a chat description. A row gives both
+# surfaces, and None where a surface has no such text. page_pair edits ITEM92's two options; chat_pair makes two chat options.
+GAIN_LOSE_A = "Gain: the change lands today. Lose: nobody reads it first."
+GAIN_LOSE_B = "Gain: a reviewer reads it first. Lose: the change lands a day later."
+
+
+def page_pair(first=None, second=None):
+    options = copy.deepcopy(ITEM92["options"])
+    options[0].update(first or {})
+    options[1].update(second or {})
+    return options
+
+
+def chat_pair(first, second):
+    """Two chat options, the first Recommended, each with its description."""
+    return [{"label": "Ship it (Recommended)", "description": first}, {"label": "Hold it", "description": second}]
+
+
+OPTION_VARIANTS = [
+    ("an option's how with two sentences", page_pair({"how": "The coordinator merges each batch. The runner waits."}),
+     chat_pair("The coordinator merges each batch. The runner waits. " + GAIN_LOSE_A, GAIN_LOSE_B), (FORM_RULE, "how")),
+    ("an option's gain with two sentences", page_pair({"gain": "The change lands today. It lands first."}),
+     chat_pair("Gain: the change lands today. It lands first. Lose: nobody reads it first.", GAIN_LOSE_B),
+     (FORM_RULE, "gain")),
+    ("an option's lose with two sentences", page_pair(second={"lose": "The change lands a day later. Nobody sees it."}),
+     chat_pair(GAIN_LOSE_A, "Gain: a reviewer reads it first. Lose: the change lands a day later. Nobody sees it."),
+     (FORM_RULE, "lose")),
+    ("a chat option's widening mark sentence after its Lose text passes", None,
+     chat_pair(GAIN_LOSE_A, "Gain: a reviewer reads it first. Lose: the change lands a day later. " + WIDE + "."), None),
+]
+
+# Page item rows that set one field or the lines of the context (page_item keywords).
+WAITING_TWO = "Waiting on: the change waits until your answer. The session acts next."
+PAGE_VARIANTS = [
+    ("two sentences in a why", {"why": "A ships the change today. Nothing else waits on it."}, (FORM_RULE, "why")),
+    ("two sentences in a Waiting on line", {"lines": [GOAL, PROBLEM, *BASED, DEPARTS, WAITING_TWO]},
+     (FORM_RULE, "Waiting")),
+    ("an unlabelled context line beside the form passes",
+     {"lines": [GOAL, PROBLEM, *BASED, DEPARTS, WAITING, "The lane merge-role-allow would do it."]}, None),
+    # The page reads the plain Goal label only. The bold form is read in a reply, never on the page.
+    ("a bold Goal label on a page decision is no Goal line", {"goal": GOAL.replace("Goal:", "**Goal:**", 1)},
+     (FORM_RULE, "no Goal line")),
+]
+
+# Chat question text added after the form lines. The box has no Details, so an unlabelled line is refused there.
+CHAT_QUESTION_VARIANTS = [
+    ("an unlabelled line in the question text is refused", "The lane merge-role-allow would do it.", (FORM_RULE, None)),
+    ("Meanwhile and Page item lines beside the labelled lines pass",
+     "Meanwhile: the runner keeps merging batch two.\nPage item: 928 holds the decision.", None),
+    # Each line is one plain sentence, the Meanwhile and Page item lines too (the owner's "each line").
+    ("a Meanwhile line with two sentences is refused",
+     "Meanwhile: the runner keeps merging batch two. It waits for nobody.", (FORM_RULE, "Meanwhile")),
+    ("a Page item line with two sentences is refused",
+     "Page item: 928 holds the decision. It is open.", (FORM_RULE, "Page item")),
+]
+# The same lines in a page item's context, after the form lines.
+PAGE_TAIL_VARIANTS = [
+    ("Meanwhile and Page item lines beside the form pass",
+     "\nMeanwhile: the runner keeps merging batch two.\nPage item: 928 holds the decision.", None),
+    ("a Meanwhile line with two sentences is refused",
+     "\nMeanwhile: the runner keeps merging batch two. It waits for nobody.", (FORM_RULE, "Meanwhile")),
+    ("a Page item line with two sentences is refused",
+     "\nPage item: 928 holds the decision. It is open.", (FORM_RULE, "Page item")),
+]
+
+
+def sentence_item(**over):
+    """A page item added after the sentence cutoff. The placement and home rules judge an item added after their own
+    cutoffs too, so it carries a rank, its rankWhy and a record home (PLACED_HOME, a checkout with no roadmap)."""
+    return page_item(added=PLACED_NEW, home=PLACED_HOME, rank=3, rankWhy="Blocks the release.", **over)
+
+
+def sentence_page(name, item, want):
+    """page() on a sentence_item, with the clock pinned so `added` is not ahead of it. An item added before the cutoff
+    is never sentence-judged, so these rows must be added after it; then only the sentence rule can refuse them."""
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        page(name, "set", entry_of(item), want)
+
+
 def case_form_lines():
     for name, found, want in FORM_VARIANTS:
-        page(name, "set", entry_of(page_item(**found)), want)
+        sentence_page(name, sentence_item(**found), want)
         chat(name, chat_box(**found), want)
+    for name, options, chat_options, want in OPTION_VARIANTS:
+        if options is not None:
+            sentence_page(name, sentence_item(options=options), want)
+        if chat_options is not None:
+            chat(name, chat_box(options=chat_options), want)
+    for name, kwargs, want in PAGE_VARIANTS:
+        sentence_page(name, sentence_item(**kwargs), want)
+    for name, extra, want in CHAT_QUESTION_VARIANTS:
+        box = chat_box()
+        box["questions"][0]["question"] += "\n" + extra
+        chat(name, box, want)
+    for name, tail, want in PAGE_TAIL_VARIANTS:
+        sentence_page(name, sentence_item(tail=tail), want)
+    context_replace("that swaps the Problem line for two sentences is refused", PROBLEM,
+                    "Problem (money): the lane costs runner time. It needs your word.", (FORM_RULE, "Problem"))
+    # item-placed and item-home-step judge a set added after the placement cutoff, so these rows carry rank, rankWhy and
+    # a record home, and the clock is pinned: only the sentence check can refuse. The rows' times straddle the sentence cutoff.
+    two = "Problem (rule): auto mode refuses the merge. The lane needs your word."
+    for name, added, want in (
+            ("a set added after the 20:55 CST Dec 11 cutoff with two sentences in a line is refused",
+             "2026-12-11T21:00:00-06:00", (FORM_RULE, "Problem")),
+            ("a set added before the 20:55 CST Dec 11 cutoff with two sentences in a line passes",
+             "2026-12-11T20:50:00-06:00", None),
+            ("an old-item rebuild set with two sentences in a line passes", tcj.FIXTURE_ADDED, None)):
+        item = page_item(problem=two, added=added, home=PLACED_HOME, rank=3, rankWhy="Blocks the release.")
+        with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+            page(name, "set", entry_of(item), want)
 
 
 def case_form_placeholders_on_edits():
@@ -371,7 +553,8 @@ def case_closed_stood_and_updates():
     page("an item with no form lines is refused", "set",
          entry_of(dict(ITEM92, context="No form here.")), (FORM_RULE, None))
     page("an update of the status only passes", "update", entry_of({"status": "closed"}), None)
-    page("an update of the rank only passes", "update", entry_of({"rank": 3}), None)
+    # Placed by rank plus a non-blank rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6).
+    page("an update of the rank and its reason passes", "update", entry_of({"rank": 3, "rankWhy": "Blocks the release."}), None)
     page("an update that carries kind decision and a title only passes", "update",
          entry_of({"kind": "decision", "title": "Let the runner merge alone?"}), None)
     page("an update that carries kind decision, status closed and a context with no form passes", "update",
@@ -386,6 +569,20 @@ def case_closed_stood_and_updates():
          entry_of(tcj.with_frozen_fields({"kind": "decision", "options": lacking})), (FORM_RULE, "lose"))
     page("an update that carries options with a gain and a loss each passes, its context not carried", "update",
          entry_of(tcj.with_frozen_fields({"kind": "decision", "options": copy.deepcopy(ITEM92["options"])})), None)
+    # An update with no kind and no Goal line is a task's, so its context is not judged. Its why is judged on every
+    # update that carries it: one plain sentence, whatever the kind.
+    page("an update with no kind and no Goal line that carries a two-sentence why is refused", "update",
+         entry_of({"why": "Ship it. Test it."}), (FORM_RULE, "why"))
+    page("an update with no kind and no Goal line that carries a one-sentence why passes", "update",
+         entry_of({"why": "Ship it."}), None)
+    # An update with no kind is judged on the options it carries: each option's how, gain and lose, one sentence each.
+    # The guard cannot see the stored kind, so the options are judged on the update's own fields, as the set path does.
+    for name, options, _chat, want in OPTION_VARIANTS:
+        if options is not None:
+            page("an update with no kind that carries " + name, "update",
+                 entry_of(tcj.with_frozen_fields({"options": options})), want)
+    page("an update with no kind that carries options with one sentence in each how, gain and lose passes", "update",
+         entry_of(tcj.with_frozen_fields({"options": copy.deepcopy(ITEM92["options"])})), None)
 
 
 def case_str_replace():
@@ -409,6 +606,24 @@ def case_str_replace():
     replace("on the title is allowed", "Let the batch runner merge each batch on its own?",
             "Let the runner merge alone?", None, field="title")
     replace("on why is not judged", PROBLEM, "A keeps the allow list to one form.", None, field="why")
+    # A read cite is judged on the edit's new text too (decision premise-format): a swap that drops path:line refuses.
+    replace("that swaps a read cite for a premise with no path:line is refused",
+            "Based on (read): hooks/guard.py:120",
+            "Based on (read): the cloud allow rules cover only the merge form", (FORM_RULE, "path:line"))
+    replace("that swaps a read cite for a premise that names path:line is allowed",
+            "Based on (read): hooks/guard.py:120",
+            "Based on (read): the cloud allow rules cover only the merge form, at hooks/guard.py:121", None)
+    # A labelled line that a str_replace rewrites whole is judged by its new text: a second sentence in it is refused.
+    replace("that adds a second sentence to the whole Goal line is refused",
+            GOAL, GOAL + " The coordinator never waits for you.", (FORM_RULE, "sentence"))
+    replace("that adds a clause inside the Goal line and keeps one sentence is allowed",
+            "with no help from the coordinator or you.", "alone, with no help from the coordinator or you.", None)
+    # An unlabelled evidence line is not judged (decision question-form), so an edit that starts inside it and adds a
+    # sentence passes, whatever the line's first letter.
+    replace("that adds a sentence to an unlabelled evidence line that starts feed.db is allowed",
+            "feed.db holds 40 rows.", "feed.db holds 41 rows. The sync ran at 09:00.", None)
+    replace("that adds a sentence to an unlabelled evidence line that starts iPhone is allowed",
+            "iPhone 16 holds the Duo build.", "iPhone 16 holds the Duo build. It was made at 09:00.", None)
 
 
 # ------------------------------------------------------------------ a stands:true item is an ordinary item
@@ -792,10 +1007,13 @@ LINE_VARIANTS = [
 
 def case_line_order_and_prose():
     for name, lines, want in LINE_VARIANTS:
-        page(name, "set", entry_of(page_item(lines=lines)), want)
+        # The Waiting on line goes last on the page; the chat box carries no such line, so it gets none.
+        page(name, "set", entry_of(page_item(lines=lines + [WAITING])), want)
         box = tcj.good_box()
         box["questions"][0]["question"] = "\n".join(lines)
-        chat(name, box, want)
+        # The box has no Details, so a line with no form label is refused there. Prose that starts with Based on has
+        # no label: the page reads it as evidence and passes it, and the box refuses it.
+        chat(name, box, (FORM_RULE, "Based on") if PROSE in lines else want)
 
 
 # ------------------------------------------------------------------ a press the session makes needs no link
@@ -1079,11 +1297,11 @@ def case_chat_reasons_name_a_remedy_and_no_page_field():
 # One table of page reasons: guard.py prints the text of question_form.PAGE_REASONS, so a change to the
 # table shows in the refusal. The guard runs in this process with the table's text marked, and the mark
 # must reach the printed reason; a guard that prints its own copy of the text does not show it.
-def printed_reason(tool_input):
+def printed_reason(tool_input, cwd=PAGE_REPO):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         try:
-            guard.judge({"tool_name": "ArtifactData", "tool_input": tool_input, "cwd": PAGE_REPO})
+            guard.judge({"tool_name": "ArtifactData", "tool_input": tool_input, "cwd": cwd})
         except SystemExit:
             pass
     text = out.getvalue().strip()
@@ -1130,14 +1348,14 @@ def case_page_reasons_are_one_table():
 
 # The default gh login is shivinate7; ssemwal-cdc is only for a repo shivinate7 cannot reach
 # (decision `act-in-place`). The value pins live in test_shared_names.py; the literals here are the inputs.
-GH_PATCH = ("gh api -X PATCH repos/shivinate7/claude-settings/branches/main/protection/"
+GH_PATCH = ("gh api -X PATCH repos/swlshiv/claude-settings/branches/main/protection/"
             "required_status_checks -f strict=true")
 GH_WHY = "Why yours: a session on your computer was asked first and none could reach the remote"
 
 
 def gh_task(mac, ps, **over):
     """A task whose command is {powershell, mac}. `mac` is bash and `ps` its PowerShell 5.1-safe twin."""
-    task = {"kind": "task", "title": "Protect main on claude-settings", "status": "open",
+    task = {"n": 928, "kind": "task", "title": "Protect main on claude-settings", "status": "open", "added": tcj.FIXTURE_ADDED,
             "steps": ["Open Terminal", "Paste the command below and run it"], "context": GH_WHY,
             "command": {"powershell": ps, "mac": mac}}
     task.update(over)
@@ -1161,24 +1379,24 @@ def case_gh_login_hit_direct():
     gh_hit("gh login switch: the incident PATCH with no switch is denied", gh_task(GH_PATCH, GH_PATCH), True)
     gh_hit("gh login switch: a switch after the gh line is denied",
            gh_task(GH_PATCH + "\ngh auth switch -u shivinate7", GH_PATCH + "\ngh auth switch -u shivinate7"), True)
-    gh_hit("gh login switch: ssemwal-cdc before a shivinate7/ repo is denied",
+    gh_hit("gh login switch: ssemwal-cdc before a swlshiv/ settings repo is denied",
            gh_task("gh auth switch -u ssemwal-cdc && " + GH_PATCH, "gh auth switch -u ssemwal-cdc; " + GH_PATCH), True)
     gh_hit("gh login switch: a cd then gh pr ready, with no switch, is denied",
            gh_task("cd x && gh pr ready 5", "cd x; gh pr ready 5"), True)
     gh_hit("gh login switch: a login outside the pair is denied",
            gh_task("gh auth switch -u someoneelse && gh pr ready 5", "gh auth switch -u someoneelse; gh pr ready 5"), True)
     gh_hit("gh login switch: a gh command after a pipe is denied",
-           gh_task("printf '{}' | gh api -X PUT repos/shivinate7/claude-settings/branches/main/protection --input -",
-                   "'{}' | gh api -X PUT repos/shivinate7/claude-settings/branches/main/protection --input -"), True)
+           gh_task("printf '{}' | gh api -X PUT repos/swlshiv/claude-settings/branches/main/protection --input -",
+                   "'{}' | gh api -X PUT repos/swlshiv/claude-settings/branches/main/protection --input -"), True)
     gh_hit("gh login switch: a gh command after a semicolon is denied",
            gh_task("cd x; gh pr ready 5", "cd x; gh pr ready 5"), True)
     gh_hit("gh login switch: a continued gh api with no switch is denied",
-           gh_task("gh api -X PATCH \\\n  repos/shivinate7/claude-settings/branches/main/protection/required_status_checks \\\n  -f strict=true",
-                   "gh api -X PATCH `\n  repos/shivinate7/claude-settings/branches/main/protection/required_status_checks `\n  -f strict=true"),
+           gh_task("gh api -X PATCH \\\n  repos/swlshiv/claude-settings/branches/main/protection/required_status_checks \\\n  -f strict=true",
+                   "gh api -X PATCH `\n  repos/swlshiv/claude-settings/branches/main/protection/required_status_checks `\n  -f strict=true"),
            True)
     gh_hit("gh login switch: a # inside quotes does not hide a gh command is denied",
-           gh_task('echo "# note" && gh api repos/shivinate7/claude-settings/branches/main/protection',
-                   'echo "# note"; gh api repos/shivinate7/claude-settings/branches/main/protection'), True)
+           gh_task('echo "# note" && gh api repos/swlshiv/claude-settings/branches/main/protection',
+                   'echo "# note"; gh api repos/swlshiv/claude-settings/branches/main/protection'), True)
     gh_hit("gh login switch: a # after a quote does not cut off a gh command is denied",
            gh_task('echo "x #" ; gh pr ready 5', 'echo "x #" ; gh pr ready 5'), True)
     gh_hit("gh login switch: a gh command after a multi-line quoted argument is denied",
@@ -1229,10 +1447,12 @@ def case_gh_login_hit_direct():
            gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, GH_PATCH), True)
     gh_hit("gh login switch: a switch to shivinate7 in powershell only is denied",
            gh_task(GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), True)
-    gh_hit("gh login switch: ssemwal-cdc on a shivinate7/ repo in mac only is denied",
+    gh_hit("gh login switch: ssemwal-cdc on a swlshiv/ settings repo in mac only is denied",
            gh_task("gh auth switch -u ssemwal-cdc && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), True)
-    gh_hit("gh login switch: ssemwal-cdc on a shivinate7/ repo in powershell only is denied",
+    gh_hit("gh login switch: ssemwal-cdc on a swlshiv/ settings repo in powershell only is denied",
            gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u ssemwal-cdc; " + GH_PATCH), True)
+    gh_hit("gh login switch: a switch to shivinate7 on a swlshiv/ settings repo is allowed",
+           gh_task("gh auth switch -u shivinate7 && " + GH_PATCH, "gh auth switch -u shivinate7; " + GH_PATCH), False)
 
     # Cases for PowerShell paths, gh text in a quoted body, a lone quote, sudo and env.
     # The mac twin of a PowerShell path uses forward slashes: bash reads `"C:\repo\"` as an open quote.
@@ -1342,6 +1562,252 @@ def case_command_in_item_spans():
          entry_of(task_item(["Check the output:\n```\ngrep x a | head\n```"])), ("command-in-item", "shell line"))
 
 
+# ------------------------------------------------------------------ a span an edit verb quotes is text, not a shell line
+
+def span_scope(name, text, body):
+    """The scope a quoted-span case judges (P7): `text` holds exactly one unfenced span, `body`. Without it a pass
+    could come from a step with no span at all."""
+    spans = call("_code_spans", text)
+    got = [(b, f) for _, b, f in spans] if isinstance(spans, list) else spans
+    check("span scope: " + name, got == [(body, False)], "want one span %r, got %r" % (body, got))
+
+
+def case_quoted_span_after_edit_verb():
+    # An edit verb before a span, with no run verb in its sentence, quotes the span: the step finds or replaces
+    # that line of a file, so the span-flag clause reads `scripts/x.py --y` as text (question_form._shell_line,
+    # `quoted`). The same span after a run verb is a command. A listed program stays a shell line when quoted, and
+    # so does a span whose sentence has both verbs: a run verb in the sentence wins (command_in_item_hit).
+    span = "scripts/x.py --y"
+    for verb in ("Find", "Locate", "Replace", "Swap", "Search for", "Look for", "Edit"):
+        text = "%s the line `%s` in the page" % (verb, span)
+        span_scope("%s quotes the span" % verb, text, span)
+        page("an edit-verb step (%s) quoting `%s` passes" % (verb, span), "set", entry_of(task_item([text])), None)
+    # Delete and remove are no edit verb here: a step that deletes a lane may run the span ("Delete the lane with
+    # `merge --drop 5`"), so the span is read as a command. case_delete_remove_span_is_a_shell_line holds the wording.
+    for verb in ("Delete", "Remove"):
+        text = "%s the line `%s` in the page" % (verb, span)
+        span_scope("%s holds the span" % verb, text, span)
+        page("a %s step holding `%s` is refused as a shell line" % (verb.lower(), span), "set",
+             entry_of(task_item([text])), ("command-in-item", "shell line"))
+    text = "Run `%s` in the page" % span
+    span_scope("run takes the same span", text, span)
+    page("the same span after run is refused as a shell line", "set", entry_of(task_item([text])),
+         ("command-in-item", "shell line"))
+    text = "Find the line `git push origin x` in the page"
+    span_scope("find quotes a listed program", text, "git push origin x")
+    page("a quoted git push after find is still refused as a shell line", "set", entry_of(task_item([text])),
+         ("command-in-item", "shell line"))
+    text = "Find the line and run `%s` in the page" % span
+    span_scope("find and run share one sentence", text, span)
+    page("a sentence with both find and run refuses the span as a shell line", "set", entry_of(task_item([text])),
+         ("command-in-item", "shell line"))
+
+
+def case_delete_remove_span_is_a_shell_line():
+    # "Delete the lane with `merge --drop 5`." runs that command, so the span is a shell line, as after a run verb.
+    # "Find the lane with the same span" quotes it and passes: the verb alone decides. Delete and remove are not edit
+    # verbs (question_form.SPAN_EDIT_VERB), so the span is never quoted after them.
+    span = "merge --drop 5"
+    for text in ("Delete the lane with `%s`." % span, "Remove the lane: `%s`" % span):
+        span_scope("delete or remove holds the span: %s" % text, text, span)
+        page("a step that says `%s` is refused as a shell line" % text, "set", entry_of(task_item([text])),
+             ("command-in-item", "shell line"))
+    text = "Find the lane with `%s`." % span
+    span_scope("find holds the same span", text, span)
+    page("a find step quoting `%s` passes" % span, "set", entry_of(task_item([text])), None)
+
+
+def case_quoted_span_run_after_is_refused():
+    # A run verb after an edit-verb span, in the same sentence, makes the span a command: "Find `x` and run it" runs
+    # it. The run verb is read after the span up to the sentence break (question_form.SPAN_RUN_AFTER). The control has
+    # no run verb after the span, so the span stays quoted text and passes; the two differ only in that run verb.
+    span = "scripts/x.py --y"
+    text = "Find `%s` in the page" % span
+    span_scope("find quotes the span with no run after it", text, span)
+    page("an edit-verb step quoting `%s` with no run after passes" % span, "set", entry_of(task_item([text])), None)
+    text = "Find `%s` and run it" % span
+    span_scope("find, then run after the span", text, span)
+    page("a step that finds `scripts/x.py --y` and runs it after the span is refused", "set",
+         entry_of(task_item([text])), ("command-in-item", "shell line"))
+
+
+# ------------------------------------------------------------------ a PowerShell string and a step's shell span
+
+def ps_task(ps, mac="git log -1"):
+    """A task whose command is {powershell: ps, mac}, with no gh in either, so only the bash-operator check judges it."""
+    return task_item(["Open PowerShell", "Paste the command below and run it"], command={"powershell": ps, "mac": mac})
+
+
+def case_powershell_bash_forms():
+    # A bash form in a PowerShell command is refused: PS_BASH_OPERATOR reads only &&, ||, <<, /dev/null and export,
+    # and PS_BASH_FORMS reads the rest with strings and comments blanked. Each bash form is refused, and its
+    # PowerShell twin passes. The traps
+    # are PowerShell text that looks like a bash form: a cast, a regex escape, a pipe in a string or a comment, and a
+    # backslash path that ends a line.
+    for name, ps in (("a pipe to head", "git log | head -5"), ("a pipe to grep", "git log --oneline | grep -i fix"),
+                     ("a leading NAME=value", "FOO=1 git push"),
+                     ("a bracket test", "if [ -f x ]; then git push; fi"),
+                     ("a backslash line end", "git push origin \\\nmain"),
+                     ("a pipe to jq", "Get-Content x | jq ."), ("a pipe to less", "Get-Content x | less"),
+                     ("a double-bracket test", "if [[ -f x ]]; then git push; fi"),
+                     ("a pipe to tail", "Get-Content x | tail -5"), ("a pipe to xargs", "Get-ChildItem | xargs rm"),
+                     ("a pipe to sed", "git log | sed 1d"), ("a pipe to awk", "git log | awk 1"),
+                     ("a pipe to cut", "git log | cut -c1-7"), ("a pipe to wc", "git log | wc -l"),
+                     ("a pipe to uniq", "git log --oneline | uniq"), ("a pipe to tr", "git log | tr a b"),
+                     ("a pipe to tac", "git log | tac"),
+                     ("a while bracket test", "while [ -f x ]; do git push; done"),
+                     ("an until bracket test", "until [ -f x ]; do git push; done"),
+                     ("an elif bracket test", "if false; then git push; elif [ -f x ]; then git push; fi"),
+                     ("a bracket test after an open paren", "git push ( [ -f x ] )"),
+                     ("a bracket test after a semicolon", "git status; [ -f x ]; git push"),
+                     ("a bracket test at a line start", "[ -f x ]\nRun-It")):
+        page("a PowerShell command with %s is refused as a bash operator" % name, "set",
+             entry_of(ps_task(ps)), ("command-in-item", "bash operator"))
+    # A backslash that ends the string, with no line after it, is a path or an argument: each passes.
+    for name, ps in (("cd to a backslash", "cd \\"), ("Set-Location to a backslash", "Set-Location \\"),
+                     ("dir of a backslash", "dir \\")):
+        page("a PowerShell command, %s, passes" % name, "set", entry_of(ps_task(ps)), None)
+    # A backslash with a line after it is a continuation, and refuses.
+    page("a PowerShell dir with a continuation backslash and a line after it is refused as a bash operator", "set",
+         entry_of(ps_task("dir \\\n-Force")), ("command-in-item", "bash operator"))
+    # A lone backslash argument is the drive root, a path, so a line that names a tool after it is no continuation.
+    page("a PowerShell cd to a lone backslash, then a line that names a tool, passes", "set",
+         entry_of(ps_task("cd \\\ntool x")), None)
+    # A backslash glued to a word (origin\) is a path end, not a continuation, so it passes.
+    page("a PowerShell push with origin\\ then a line, the backslash glued to a word, passes", "set",
+         entry_of(ps_task("git push origin\\\nmain")), None)
+    for name, ps in (("a Select-Object pipe", "Get-ChildItem | Select-Object -First 5"),
+                     ("a PowerShell variable assignment", '$env:FOO = "1"; git push'),
+                     ("a PowerShell if test", "if (Test-Path x) { git push }"),
+                     ("a backtick line continuation", "git push origin `\nmain")):
+        page("a PowerShell twin with %s passes" % name, "set", entry_of(ps_task(ps)), None)
+    # A `[ ... ]` with spaces is a test only at a line start, after `;` or `(`, or after `if`, `elif`, `while` or
+    # `until`, so an index with a space after a variable passes. A pipe to a cmdlet whose name starts with a listed
+    # name, such as Trace-Command for `tr`, passes: a listed name must end at a word edge.
+    for name, ps in (("a backslash path that ends a line", "Set-Location C:\\repo\\\ngit push origin main"),
+                     ("a cast and a regex escape", "[int]$n = 5; if ('a[b' -match '\\[') { git push }"),
+                     ("a pipe inside a string", 'Write-Host "a | head"'),
+                     ("a pipe after a comment opener", "git log # | head"),
+                     ("a here-string holding a pipe", "@'\n| head\n'@"),
+                     ("a pipe to Trace-Command, named like tr", "Get-Date | Trace-Command"),
+                     ("an index with a space in brackets after a variable", "Write-Output $names[ 0 ]")):
+        page("a PowerShell trap, %s, passes" % name, "set", entry_of(ps_task(ps)), None)
+
+
+def case_command_refusal_names_the_bash_forms():
+    # A PowerShell command with a bash-only form is refused by command-in-item, and the reason a refused Claude reads
+    # (PAGE_REASONS) names that form, so Claude sees its own form in the printed list. Each form is refused first (the
+    # scope), then its reason is read for its fragment.
+    for form, ps, fragment, named in (
+            ("a pipe to head", "git log | head -5", r"\bpipe\b.*\bhead\b|\|\s*head\b",
+             "a pipe to a Unix tool, such as head"),
+            ("a leading NAME=value", "FOO=1 git push", r"\w+=value\b", "a NAME=value prefix"),
+            ("a bracket test", "if [ -f x ]; then git push; fi", r"bracket|\[\s*\]|\[\[", "a bracket test"),
+            ("a backslash line end", "git push origin \\\nmain", r"backslash", "a backslash line end")):
+        got = call("item_hit", "set", entry_of(ps_task(ps)))
+        refused = isinstance(got, tuple) and got[0] == "command-in-item"
+        check("%s is refused by command-in-item, the rule whose reason is checked" % form, refused,
+              "got %r" % (got,))
+        reason = question_form.PAGE_REASONS.get(got[0], "") if refused else ""
+        check("the reason a refused Claude reads names %s" % named,
+              re.search(fragment, reason, re.I) is not None, "reason %r" % reason)
+
+
+def case_powershell_hashtable_is_no_bash_form():
+    # PS_BASH_FORMS ends a NAME=value value at a `;`, so a hashtable's second pair is no `NAME=value tool` line.
+    # A hashtable with `;` between its pairs passes. A leading NAME=value before a command is refused, and so is
+    # one after a `;`.
+    for name, ps in (("a hashtable of three pairs", "$h = @{a=1; b=2; c=3}"),
+                     ("a hashtable of two named pairs", "$o = @{Name='x'; Value=2}")):
+        page("a PowerShell %s passes" % name, "set", entry_of(ps_task(ps)), None)
+    # A scriptblock value (`E={ ... }`) holds statements, and its `}` closes the value, not the hashtable's. So a `{`
+    # and a letter after `NAME=` is a scriptblock, not a `NAME=value tool` line. `E={ $_.Name }` is the control: a `$`
+    # after the brace is no command word, and it passes already.
+    for name, ps in (("a PowerShell calculated property whose scriptblock calls a cmdlet",
+                      "Get-Process | Select-Object @{N='x'; E={ Get-Date }}"),
+                     ("a PowerShell calculated property whose scriptblock is an if statement",
+                      "@{L='Size'; E={ if ($_.Length -gt 1) { 1 } else { 2 } }}"),
+                     ("a PowerShell hashtable whose second value is a scriptblock with a command", "@{a=1; b={ foo }}"),
+                     ("a PowerShell calculated property whose scriptblock reads a property (control)",
+                      "Get-Process | Select-Object @{N='x'; E={ $_.Name }}")):
+        page("%s passes: %s" % (name, ps), "set", entry_of(ps_task(ps)), None)
+    for ps in ("FOO=1 tool run", "tool run;FOO=1 tool run"):
+        page("a PowerShell command %s is refused as a bash operator" % ps, "set",
+             entry_of(ps_task(ps)), ("command-in-item", "bash operator"))
+
+
+def case_powershell_comment_quote_ends_at_its_line():
+    # The quote walk ends a `#` line comment at its newline, so a quote in the comment opens nothing past its line,
+    # and the next line is read as it stands. A contraction in a comment is text too, and a comment opener inside a
+    # string opens no comment.
+    refused = ("command-in-item", "bash operator")
+    page("a PowerShell comment with an unpaired single quote, then a pipe to head on the next line, is refused",
+         "set", entry_of(ps_task("# the 'main branch\ngit log | head -5")), refused)
+    page("a PowerShell comment with an unpaired double quote, then a pipe to head on the next line, is refused",
+         "set", entry_of(ps_task('# the "main branch\ngit log | head -5')), refused)
+    page("a PowerShell comment with a contraction, then Get-ChildItem, passes", "set",
+         entry_of(ps_task("# it's fine\nGet-ChildItem")), None)
+    page("a PowerShell block comment with a contraction, then a pipe to head, is refused", "set",
+         entry_of(ps_task("<# it's #>\ngit log | head -5")), refused)
+    page("a PowerShell string holding a comment opener, then a pipe to head on the next line, is refused", "set",
+         entry_of(ps_task('Write-Host "# ok"\ngit log | head -5')), refused)
+
+
+def case_powershell_bash_prefix_braced_expansion():
+    # A NAME=value prefix holding a braced expansion in its value (`${PORT:-8080}`, `${HOME}/bin`) is a bash form,
+    # so each is refused. A `$` inside the expansion and one nested expansion are refused too. The hashtable controls
+    # pass: their `}` closes the hashtable, not an expansion.
+    refused = ("command-in-item", "bash operator")
+    page("a PowerShell command, PORT=${PORT:-8080} node server.js, is refused as a bash operator", "set",
+         entry_of(ps_task("PORT=${PORT:-8080} node server.js")), refused)
+    page("a PowerShell command, X=${HOME}/bin tool run, is refused as a bash operator", "set",
+         entry_of(ps_task("X=${HOME}/bin tool run")), refused)
+    page("a PowerShell command, PORT=${PORT:-$DEFAULT} node server.js, is refused as a bash operator", "set",
+         entry_of(ps_task("PORT=${PORT:-$DEFAULT} node server.js")), refused)
+    page("a PowerShell command, PORT=${A:-${B}} node server.js, is refused as a bash operator", "set",
+         entry_of(ps_task("PORT=${A:-${B}} node server.js")), refused)
+    for name, ps in (("a hashtable of three pairs", "@{a=1; b=2; c=3}"),
+                     ("a hashtable with no space after its first semicolon", "@{a=1;b=2 }"),
+                     ("a hashtable with a double-quoted underscore name", '@{Name="_"; Value=2}')):
+        page("a PowerShell %s passes" % name, "set", entry_of(ps_task(ps)), None)
+
+
+def case_powershell_hash_mid_token_is_no_comment():
+    # A `#` opens a line comment only at a token start (guard_core.token_start), so a `#` inside a word is text, and
+    # the bash form after it on the same line is read. The next-line and here-string pins hold the refusal too.
+    # Neither depends on that condition: a line comment ends at its newline, and a here-string body is quoted text.
+    refused = ("command-in-item", "bash operator")
+    page("a PowerShell command, a#b | head, is refused: a # inside a word opens no comment", "set",
+         entry_of(ps_task("a#b | head")), refused)
+    page("a PowerShell command, https://x/#frag | head, is refused: a # inside a word opens no comment", "set",
+         entry_of(ps_task("https://x/#frag | head")), refused)
+    page("a PowerShell command, $x#y | head, is refused: a # inside a word opens no comment", "set",
+         entry_of(ps_task("$x#y | head")), refused)
+    page("a PowerShell command, $x#y then | head on the next line, is refused", "set",
+         entry_of(ps_task("$x#y\n| head")), refused)
+    page("a PowerShell here-string holding # x 'y, then git log | head on a later line, is refused", "set",
+         entry_of(ps_task("$h = @'\n# x 'y\n'@\ngit log | head -5")), refused)
+
+
+def case_step_shell_programs_partial():
+    # A single-span step is a shell line when its first word is in SHELL_PROGRAMS (a cloud CLI included), or a
+    # lowercase word whose second word is a flag (chmod +x f, rg --files). Each span below is refused. Controls pass:
+    # a bare tool name, a flag alone and a minus between two words. The chained span stays refused, as on main.
+    for span in ("gsutil ls", "yarn install", "kubectl get pods", "terraform plan", "chmod +x f", "grep -r x",
+                 "pnpm install", "aws s3 ls", "az login", "helm list", "rg --files", "sync --dry-run"):
+        page("a step holding `%s` is refused as a shell line" % span, "set",
+             entry_of(task_item(["Check the output of `%s`" % span])), ("command-in-item", "shell line"))
+    for span in ("kubectl", "--force", "a - b"):
+        page("a step holding `%s` alone is text and passes" % span, "set",
+             entry_of(task_item(["Check the output of `%s`" % span])), None)
+    page("a fence holding a chained terraform plan with a pipe stays a shell line", "set",
+         entry_of(task_item(["Check the output:\n```\nterraform plan | tee plan.txt\n```"])),
+         ("command-in-item", "shell line"))
+    # A program at a path is judged by its bare name, as `chmod` is alone: the word after the directory is the program.
+    page("a step holding `/usr/bin/chmod +x f` is refused as a shell line", "set",
+         entry_of(task_item(["Check the output of `/usr/bin/chmod +x f`"])), ("command-in-item", "shell line"))
+
+
 # ------------------------------------------------------------------ a question says how it departs from main
 #
 # Rule question-departs: a question is asked only when the work departs from main. A line that restates
@@ -1432,7 +1898,7 @@ def case_departs_out_of_scope_passes():
     one = tcj.good_box(departs=None)
     one["questions"][0].update(question="Ship it?", options=[{"label": "Yes", "description": "go"}])
     chat("a one-option question with no Departs from line passes", one, None)
-    task = {"kind": "task", "title": "Merge the batch", "status": "open", "steps": ["Open Terminal"],
+    task = {"n": 928, "kind": "task", "title": "Merge the batch", "status": "open", "added": tcj.FIXTURE_ADDED, "steps": ["Open Terminal"],
             "context": "Why yours: a session on your computer was asked first and none could reach the remote"}
     page("a task with a Why yours line and no Departs from line passes", "set", entry_of(task), None)
     page("a closed decision with no form lines and no Departs from line passes", "set",
@@ -1547,7 +2013,7 @@ def case_departs_line_forms_pass():
         dp_chat("a line form %r passes" % body, body, None)
         dp_page("a page line form %r passes" % body, body, None)
     # CRLF line endings: the same form lines, joined with CR LF. The line's \r is no part of either side.
-    crlf = "\r\n".join(line for line in (GOAL, PROBLEM, *BASED, DEPARTS) if line)
+    crlf = "\r\n".join(line for line in (GOAL, PROBLEM, *BASED, DEPARTS, WAITING) if line)
     box = chat_box()
     box["questions"][0]["question"] = crlf
     chat("a question with CRLF line endings and a valid Departs from line passes", box, None)
@@ -1590,7 +2056,7 @@ PORT_BAD_LINES = [
 
 def port_task(departs):
     """A port task with a Why yours line, so only the port and departs checks can refuse it."""
-    return {"kind": "task", "port": True, "title": "Merge the batch", "status": "open",
+    return {"n": 928, "kind": "task", "port": True, "title": "Merge the batch", "status": "open", "added": tcj.FIXTURE_ADDED,
             "context": "Why yours: a session on your computer was asked first and none could reach the remote\n"
                        + departs}
 
@@ -1628,7 +2094,8 @@ def case_call_judge():
           r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.calls == [], tcj.detail(r))
     r = tcj.run_hook(tcj.question_input(box=bad), answer=tcj.ALLOW, pass_=(tcj.SID_A, tcj.TIMED))
     check("call_judge: a timed override lifts the code refusal",
-          r.code == 0 and r.out == "" and tcj.lifted_log(r, FORM_RULE), tcj.detail(r))
+          r.code == 0 and lift_line.names_lift(r.out.strip(), FORM_RULE) and tcj.lifted_log(r, FORM_RULE),
+          tcj.detail(r))
     options = tcj.good_options()
     options[0] = {"label": "Allow the second form (Recommended)",
                   "description": "Gain: it lands today. Lose: two forms stay. " + WIDE + "."}
@@ -1714,6 +2181,11 @@ def case_past_rulings_caps_and_ranks():
           "closed page items" in str(unknown), str(unknown)[:200])
 
 
+# The debt cases ask about a debt: the word "debt" is in the debt record's What line and in the notes file's line, so
+# the record is scored by a shared word (the word filter keeps only records that share one with the question).
+DEBT_QUESTION = tcj.APPS_GOAL + " Is the debt still open?"
+
+
 def case_past_rulings_reads_debts():
     import question_form  # the one form check (hooks/question_form.py)
     fn = getattr(question_form, "past_rulings", None)
@@ -1723,7 +2195,7 @@ def case_past_rulings_reads_debts():
     repo = tcj.make_repo("past-debts", decisions={tcj.APPS_SLUG: tcj.APPS_RULING},
                          steps={tcj.CI_STEP_ID: tcj.CI_STEP_SENTENCE},
                          debts={tcj.DEBT_SLUG: tcj.DEBT_WHAT})
-    candidates, _ = fn(tcj.APPS_GOAL, repo)
+    candidates, _ = fn(DEBT_QUESTION, repo)
     text = str(candidates)
     check("past rulings debts: a docs/debts record's slug and What line reach the candidates",
           tcj.DEBT_SLUG in text and tcj.DEBT_WHAT in text, text[:200])
@@ -1790,11 +2262,403 @@ def case_past_rulings_skips_the_debt_notes_file():
     notes_mark = "notes-4b2c"
     repo = tcj.make_repo("past-notes-file", debts={"notes": "a note line, not a debt. Marker " + notes_mark + ".",
                                                    tcj.DEBT_SLUG: tcj.DEBT_WHAT})
-    candidates, _ = fn(tcj.APPS_GOAL, repo)
+    candidates, _ = fn(DEBT_QUESTION, repo)
     text = str(candidates)
     check("past rulings notes: a real debt record still reaches the candidates", tcj.DEBT_WHAT in text, text[:200])
     check("past rulings notes: docs/debts/notes.md is not a record and never reaches the candidates",
           notes_mark not in text, text[:200])
+
+
+# ------------------------------------------------------------------ past rulings: the notes and the todo list
+#
+# past_rulings also searches the notes (docs/notes, one file per note) and the todo
+# list (docs/todo.md), so a ruling in either reaches the judge. The decision that shares a word is the control: it is
+# found before and after the widening. Each case makes its own fixture repo through tcj.make_repo.
+CONTROL_MARK = "quartzcontrol"
+NOTE_MARK = "zephyrnote"
+TODO_MARK = "zephyrtodo"
+CONTROL_RULING = "The quartzcontrol gate stays on (owner ruling, 2026-11-01 10:00 CST)."
+NOTE_TEXT = "The zephyrnote reader is not named yet (owner ruling, 2026-11-20 09:00 CST)."
+TODO_TEXT = "- Name the zephyrtodo reader for the inbox (owner ruling, 2026-11-22 09:00 CST).\n"
+MARKED_QUESTION = "quartzcontrol zephyrnote zephyrtodo: which reader is named?"
+
+
+def case_past_rulings_finds_a_note_and_a_todo_item():
+    # past_rulings also searches the notes and the todo list (owner, 15:03 CST Dec 2, 2026, ruling 53a).
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings stores: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("past-notes-todo", decisions={"quartz-control": CONTROL_RULING},
+                         notes={"zephyr-note": NOTE_TEXT}, todo=TODO_TEXT)
+    candidates, _ = fn(MARKED_QUESTION, repo)
+    text = "\n".join(candidates)
+    check("past rulings stores: the decision that shares a word is still found (control)",
+          CONTROL_MARK in text, text[:300])
+    check("past rulings notes: a ruling in docs/notes reaches the candidates", NOTE_MARK in text, text[:300])
+    check("past rulings todo: a ruling in docs/todo.md reaches the candidates", TODO_MARK in text, text[:300])
+
+
+def case_past_rulings_empty_or_absent_stores_never_refuse():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings empty: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("past-notes-empty", decisions={"quartz-control": CONTROL_RULING})
+    os.makedirs(os.path.join(repo, "docs", "notes"), exist_ok=True)  # an empty notes folder, and no todo.md at all
+    candidates, unknown = fn(MARKED_QUESTION, repo)
+    text = "\n".join(candidates)
+    check("past rulings empty: the decision is still found with an empty notes folder and no todo list",
+          CONTROL_MARK in text, text[:300])
+    check("past rulings empty: an empty or absent store is never an unreadable source",
+          not question_form.unreadable_sources(unknown), str(unknown)[:300])
+
+
+FLOOD_DECISION_TEXT = "The review gate keeps one reader per record."  # shares only the common word review with the question
+
+
+def case_past_rulings_one_common_word_record_survives_a_flood_under_the_cap():
+    # Catches: a decision record whose one shared word is common, pushed out of the candidates by 1400 newer notes that
+    # share the same word. The notes are dated after the undated decision, so the cut takes the decision first.
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings flood: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    notes = {"flood-note-%04d" % i: "Background note %04d: the review stack and its model pins stay as they are (owner ruling, "
+                                    "2026-12-01 09:00 CST)." % i for i in range(1400)}
+    repo = tcj.make_repo("past-flood-decision", decisions={"review-guard-record": FLOOD_DECISION_TEXT}, notes=notes)
+    question = "review which lane leaves"  # shares only the common word review with the decision and with each note
+    candidates, unknown = fn(question, repo)
+    text = "\n".join(candidates)
+    check("past rulings flood: the flood is over the candidate cap, so the cut is real",
+          len(text) > question_form.CANDIDATES_CAP, "%d characters, cap %d" % (len(text), question_form.CANDIDATES_CAP))
+    check("past rulings flood: the one-word decision record is found before the cut (control)",
+          FLOOD_DECISION_TEXT in text, text[:200])
+    block = question_form.candidates_block(candidates, unknown, [question])
+    check("past rulings flood: the one-word decision record survives the candidate cap",
+          FLOOD_DECISION_TEXT in block, block[:200])
+
+
+def case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings full: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    notes = {"filler-note-%04d" % i: "Background note %04d: the review stack and its model pins stay as they are." % i
+             for i in range(1400)}  # 1400 notes that share one common word with the question
+    notes["zephyr-note"] = NOTE_TEXT  # one note that shares a rare word with it
+    repo = tcj.make_repo("past-notes-full", notes=notes)
+    question = "review zephyrnote"
+    candidates, unknown = fn(question, repo)
+    check("past rulings full: the rare word's note is ranked first among 1400 notes that share a common word",
+          bool(candidates) and NOTE_MARK in candidates[0], (candidates[:1] or ["(none)"])[0][:200])
+    block = question_form.candidates_block(candidates, unknown, [question])
+    # The question itself carries the rare word, so the check reads the note's own sentence, which only a candidate line holds.
+    check("past rulings full: the rare word's note survives the candidate cap", NOTE_TEXT in block, block[:200])
+
+
+# The user-level stores list, which names the stores outside the repo (the ledger's open sheet). Its file name and format are
+# not ruled (Input Needed): one absolute path per line, read from CLAUDE_CONFIG_DIR. The item-search tool and past_rulings
+# share this one list when it is ruled.
+LEDGER_STORES_FILE = "item-stores.txt"
+LEDGER_GRIPE_MARK = "zephyrgripe"
+
+
+def case_past_rulings_finds_a_ledger_gripe():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings ledger: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("past-ledger-gripe", decisions={"quartz-control": CONTROL_RULING})
+    base = os.path.join(tcj.ROOT, "ledger-gripe")
+    sheet = os.path.join(base, "ledger", "claude-settings-open-work.md")
+    cfg = os.path.join(base, "config")
+    os.makedirs(os.path.dirname(sheet), exist_ok=True)
+    os.makedirs(cfg, exist_ok=True)
+    with open(sheet, "w", encoding="utf-8") as f:
+        f.write("# Open work\n\n## Open gripes\n\n- %s: The lanes stop at a resume (owner ruling, 2026-11-25 09:00 CST).\n"
+                % LEDGER_GRIPE_MARK)
+    with open(os.path.join(cfg, LEDGER_STORES_FILE), "w", encoding="utf-8") as f:
+        f.write(sheet + "\n")
+    with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": cfg}):
+        candidates, unknown = fn("%s resume quartzcontrol" % LEDGER_GRIPE_MARK, repo)
+    text = "\n".join(candidates)
+    check("past rulings ledger: the decision that shares a word is still found (control)", CONTROL_MARK in text, text[:300])
+    check("past rulings ledger: an Open gripes line in the ledger's open sheet reaches the candidates",
+          LEDGER_GRIPE_MARK in text, "%s | unknown: %s" % (text[:300], str(unknown)[:200]))
+
+
+# ------------------------------------------------------------------ a refusal's cite: notes, todo items and gripes
+#
+# question_form.ruling_cite classes a refusal reason against the ids the model was shown. A reason that opens with a
+# record id of a RECORD_FOLDERS folder that was not shown is "bogus"; a reason that names a shown id is "cited". Each case
+# calls ruling_cite on the id list a judge would be shown, so the fixture is the list alone: no repo, no temp folder.
+CITE_SHOWN = ["decisions/quartz-control"]  # the one shown id in the bogus cases
+CITE_SHOWN_NOTE = ["decisions/quartz-control", "notes/zephyr-note"]  # the shown note in the cited cases
+
+
+def _cite_case(name, record, shown, reason, ids, want):
+    """ruling_cite(reason, ids) is `want`. `record` is the id the reason names; `shown` says whether `ids` holds it."""
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "ruling_cite", None)
+    check("ruling cite: question_form.ruling_cite exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    check("ruling cite (scope): %s is %s in the ids" % (record, "shown" if shown else "not shown"),
+          (record in ids) == shown, "ids %r" % (ids,))
+    got = fn(reason, ids)
+    check("ruling cite: " + name, got == want, "%r is classed %r, not %r" % (reason, got, want))
+
+
+def case_refusal_naming_an_unshown_note_is_bogus():
+    _cite_case("a refusal opening with an unshown notes/ id is bogus", "notes/zephyr-unshown", False,
+               "notes/zephyr-unshown: the note settles it.", CITE_SHOWN, "bogus")
+
+
+def case_refusal_naming_an_unshown_todo_item_is_bogus():
+    _cite_case("a refusal opening with an unshown todo/ id is bogus", "todo/7", False,
+               "todo/7: the item settles it.", CITE_SHOWN, "bogus")
+
+
+def case_refusal_naming_an_unshown_gripe_is_bogus():
+    _cite_case("a refusal opening with an unshown gripes/ id is bogus", "gripes/zephyr-gripe", False,
+               "gripes/zephyr-gripe: the gripe settles it.", CITE_SHOWN, "bogus")
+    _cite_case("a refusal opening with an unshown gripes/line- id is bogus", "gripes/line-3", False,
+               "gripes/line-3: the gripe settles it.", CITE_SHOWN, "bogus")
+
+
+def case_refusal_citing_an_unshown_decision_is_bogus():
+    # The control: a decisions/ id was already bogus when unshown, so the bogus path is reached on both commits.
+    _cite_case("a refusal opening with an unshown decisions/ id is bogus (control)", "decisions/zephyr-unshown", False,
+               "decisions/zephyr-unshown: the ruling settles it.", CITE_SHOWN, "bogus")
+
+
+def case_refusal_citing_a_shown_note_is_cited():
+    # The control: the full id of a shown note was already cited on the code before this change.
+    _cite_case("a refusal citing a shown notes/ id is cited (control)", "notes/zephyr-note", True,
+               "notes/zephyr-note: already decided.", CITE_SHOWN_NOTE, "cited")
+
+
+def case_refusal_citing_a_shown_note_by_docs_path_is_cited():
+    _cite_case("a refusal citing a shown notes/ id by its docs/notes/<x>.md path is cited", "notes/zephyr-note", True,
+               "docs/notes/zephyr-note.md: already decided.", CITE_SHOWN_NOTE, "cited")
+
+
+# ------------------------------------------------------------------ past rulings: owner sentences past the index cap
+#
+# A decision's `## The ruling` section is cut to question_form.INDEX_CAP characters in the judge's index, so an owner
+# ruling sentence past the cap never reaches the judge. A record may add owner-ruling sentences past the cap, but never
+# more than question_form.RULING_EXTRA_CAP characters of them, so the prompt does not grow for every record. Each case
+# makes its own fixture decision in a fixture repo; the pointer is patched to that repo, so no real checkout is read.
+# A case's candidate lines are the ones that start with its record id (`decisions/<slug>: `).
+PAST_CAP_SLUG = "round-one-reviewers-haiku"
+PAST_CAP_QUESTION = "round 1 first review stronger model guard or check change"
+RULING_SENTENCE = "Round 1 reviewers run Haiku at xhigh on every change (owner ruling, 2026-11-17 19:45 CST)."
+OWNER_SENTENCES = ["Owner ruling %02d: keep item %02d as it is." % (i, i) for i in range(60)]
+
+
+def _filler(n_chars):
+    """Plain sentences with no RULING_WORDS word (ruling, owner, shiv), at least n_chars long."""
+    sentences, size = [], 0
+    while size < n_chars:
+        sentence = "Background sentence %03d: the review stack and its model pins stay as they are." % len(sentences)
+        sentences.append(sentence)
+        size += len(sentence) + 1
+    return " ".join(sentences)
+
+
+def _record_lines(candidates, record_id):
+    """The candidate lines of one record, `<record id>: <text>`, in the order past_rulings gave them."""
+    prefix = record_id + ": "
+    return [str(c) for c in candidates if str(c).startswith(prefix)]
+
+
+def _record_text(candidates, record_id):
+    """The record's text: its candidate lines after the id, joined. The most a record adds is what this bounds."""
+    prefix = record_id + ": "
+    return " ".join(line[len(prefix):] for line in _record_lines(candidates, record_id))
+
+
+def _past_cap_candidates(name, section, fn, question=PAST_CAP_QUESTION):
+    """(record id, candidates) for one decision whose `## The ruling` section is `section`, from past_rulings."""
+    repo = tcj.make_repo(name, decisions={PAST_CAP_SLUG: section})
+    with mock.patch(POINTER_CHECKOUT, return_value=repo):
+        candidates, _unknown = fn(question, repo)
+    return "decisions/" + PAST_CAP_SLUG, candidates
+
+
+def case_past_ruling_owner_sentence_past_the_cap_reaches_the_line():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings past cap: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    section = _filler(1000) + " " + RULING_SENTENCE + " " + _filler(300)
+    offset = section.index(RULING_SENTENCE)
+    check("past rulings past cap: the fixture puts the owner sentence past INDEX_CAP and past character 1000",
+          offset > question_form.INDEX_CAP and offset >= 1000, "offset %d" % offset)
+    record_id, candidates = _past_cap_candidates("past-owner-past-cap", section, fn)
+    lines = _record_lines(candidates, record_id)
+    check("past rulings past cap: the decision record is a candidate (scope)", bool(lines), str(candidates)[:200])
+    if not lines:
+        return
+    check("past rulings past cap: a candidate line for the record carries Haiku at xhigh and 2026-11-17 19:45",
+          any("Haiku at xhigh" in line and "2026-11-17 19:45" in line for line in lines),
+          "line ends: ..." + lines[0][-160:])
+
+
+def case_past_ruling_owner_sentence_inside_the_cap_reaches_the_line():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings inside cap: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    section = RULING_SENTENCE + " " + _filler(1500)
+    check("past rulings inside cap: the fixture puts the owner sentence inside INDEX_CAP",
+          section.index(RULING_SENTENCE) + len(RULING_SENTENCE) <= question_form.INDEX_CAP,
+          "sentence ends at %d" % (section.index(RULING_SENTENCE) + len(RULING_SENTENCE)))
+    record_id, candidates = _past_cap_candidates("past-owner-inside-cap", section, fn)
+    lines = _record_lines(candidates, record_id)
+    check("past rulings inside cap: the decision record is a candidate (scope)", bool(lines), str(candidates)[:200])
+    if not lines:
+        return
+    check("past rulings inside cap: the owner sentence inside INDEX_CAP still reaches the record's line",
+          any("Haiku at xhigh" in line and "2026-11-17 19:45" in line for line in lines), lines[0][:200])
+
+
+def case_past_ruling_section_without_owner_sentence_is_cut_at_the_cap():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings cut: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    head, tail = "HEADMARK-5a1e opens the record.", "TAILMARK-9c2d closes it."
+    section = head + " " + _filler(2400) + " " + tail
+    record_id, candidates = _past_cap_candidates("past-owner-none", section, fn)
+    lines = _record_lines(candidates, record_id)
+    check("past rulings cut: the decision record is a candidate (scope)", bool(lines), str(candidates)[:200])
+    if not lines:
+        return
+    text = _record_text(candidates, record_id)
+    check("past rulings cut: the text inside INDEX_CAP still reaches the record's line", "HEADMARK-5a1e" in text,
+          text[:200])
+    check("past rulings cut: a section with no owner sentence is cut, so its tail past the cap is absent",
+          "TAILMARK-9c2d" not in text, text[-200:])
+    check("past rulings cut: the record adds no more than INDEX_CAP plus RULING_EXTRA_CAP characters",
+          len(text) <= question_form.INDEX_CAP + question_form.RULING_EXTRA_CAP, "%d characters" % len(text))
+
+
+def case_past_ruling_owner_sentences_added_text_is_capped():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings capped: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    section = _filler(900) + " " + " ".join(OWNER_SENTENCES)
+    check("past rulings capped: the fixture puts the first owner sentence past INDEX_CAP",
+          section.index(OWNER_SENTENCES[0]) > question_form.INDEX_CAP,
+          "offset %d" % section.index(OWNER_SENTENCES[0]))
+    record_id, candidates = _past_cap_candidates("past-owner-bounded", section, fn)
+    lines = _record_lines(candidates, record_id)
+    check("past rulings capped: the decision record is a candidate (scope)", bool(lines), str(candidates)[:200])
+    if not lines:
+        return
+    text = _record_text(candidates, record_id)
+    check("past rulings capped: the first owner sentence past INDEX_CAP reaches the record's line",
+          OWNER_SENTENCES[0] in text, text[-200:])
+    check("past rulings capped: 60 owner sentences sit past the cap, and the record adds no more than "
+          "INDEX_CAP plus RULING_EXTRA_CAP characters",
+          len(text) <= question_form.INDEX_CAP + question_form.RULING_EXTRA_CAP, "%d characters" % len(text))
+
+
+# A markdown table row is judged alone. Run on together, the rows of a long table form one unit bigger than a record's
+# whole ruling budget, and a ruling by the owner in the table's last row would be lost with that unit.
+TABLE_FILLER_ROWS = 90  # joined, these rows run well past one record's whole ruling budget
+
+
+# The owner row's "keep" is the one word of the record that the question shares: a word the record holds, so the word
+# filter keeps the record. The table's other words are stop words or fewer than four letters.
+PAST_CAP_TABLE_QUESTION = PAST_CAP_QUESTION + " Keep it?"
+
+
+def case_past_ruling_owner_row_after_a_long_table_reaches_the_line():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings table: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    rows = ["| a%d | b | c |" % i for i in range(TABLE_FILLER_ROWS)]
+    rows.append("| last | owner ruling 2026-11-17 19:45 CST | keep | ... |")
+    section = "B" * 790 + ". \n" + "\n".join(rows)
+    record_id, candidates = _past_cap_candidates("past-owner-table-row", section, fn, question=PAST_CAP_TABLE_QUESTION)
+    lines = _record_lines(candidates, record_id)
+    check("past rulings table: the decision record is a candidate (scope)", bool(lines), str(candidates)[:200])
+    if not lines:
+        return
+    text = _record_text(candidates, record_id)
+    check("past rulings table: the owner ruling row past INDEX_CAP, after a long table, reaches the record's line",
+          "owner ruling 2026-11-17 19:45" in text, text[-200:])
+    check("past rulings table: the record adds no more than INDEX_CAP plus RULING_EXTRA_CAP characters",
+          len(text) <= question_form.INDEX_CAP + question_form.RULING_EXTRA_CAP, "%d characters" % len(text))
+
+
+# Sentences that state a ruling by the owner that do not all fit are taken newest date stamp first (question_form._owner_sentences). So a
+# newer ruling beats an older one that sits earlier in the section, and an undated one sorts after the dated ones, so
+# it is the one dropped when the newer ruling fills the budget.
+NEWEST_LEAD = "Owner ruling, 2026-11-17 19:45 CST: keep the new review budget"
+OLDER_LEAD = "Owner ruling, 2026-11-16 09:00 CST: keep the old review budget"
+UNDATED_LEAD = "Owner ruling: keep the undated review budget"
+PAD_WORDS = "keep the review stack and its model pins as they are".split()
+
+
+def _sized_sentence(lead, n_chars):
+    """One sentence of n_chars characters: `lead`, then plain words with no ruling word, then a period. It holds no
+    sentence break before its end."""
+    text, index = lead, 0
+    while len(text) < n_chars - 1:
+        text += " " + PAD_WORDS[index % len(PAD_WORDS)]
+        index += 1
+    return text[:n_chars - 1] + "."
+
+
+def case_past_ruling_owner_sentences_newest_date_first():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings newest first: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    cap = question_form.RULING_EXTRA_CAP  # the budget is read from the module, never copied
+    newer = _sized_sentence(NEWEST_LEAD, cap // 2)
+    older = _sized_sentence(OLDER_LEAD, cap * 55 // 100)
+    undated = _sized_sentence(UNDATED_LEAD, cap * 52 // 100)
+    section = _filler(900) + " " + older + " " + undated + " " + newer
+    check("past rulings newest first: the fixture puts the three owner sentences past INDEX_CAP",
+          min(section.index(s) for s in (older, undated, newer)) > question_form.INDEX_CAP,
+          "offset %d" % section.index(older))
+    check("past rulings newest first: the older and newer dated sentences together are over RULING_EXTRA_CAP",
+          len(older) + len(newer) > cap, "%d characters" % (len(older) + len(newer)))
+    check("past rulings newest first: the undated sentence does not fit beside the newer dated one",
+          1 + len(newer) + 1 + len(undated) > cap, "%d characters" % (len(newer) + len(undated)))
+    check("past rulings newest first: the older dated sentence comes first in the section",
+          section.index(older) < section.index(newer), "fixture order")
+    record_id, candidates = _past_cap_candidates("past-owner-newest-first", section, fn)
+    lines = _record_lines(candidates, record_id)
+    check("past rulings newest first: the decision record is a candidate (scope)", bool(lines),
+          str(candidates)[:200])
+    if not lines:
+        return
+    text = _record_text(candidates, record_id)
+    check("past rulings newest first: the newer dated owner sentence reaches the record's line", newer in text,
+          text[-200:])
+    check("past rulings newest first: the older dated owner sentence is dropped, as it does not fit beside the newer",
+          older not in text, text[-200:])
+    check("past rulings newest first: the undated owner sentence sorts after the dated ones, so it is dropped when "
+          "the newer one fills the budget", undated not in text, text[-200:])
 
 
 # The owner's rulings not yet on main (the ruled store) sit on origin/roadmap. past_rulings puts each open entry first,
@@ -1962,6 +2826,668 @@ def case_ruled_store_ranks_by_shared_words_before_recency():
           len(listed) <= RULED_CAP_MAX, "listed %d: %r" % (len(listed), listed))
 
 
+# Decision and debt records join the candidates only when they share a word with the question, scored by the same
+# helper the ruled store uses (_words). The best-scored go in first; a record the question names always does;
+# and the whole block holds at most CANDIDATES_CAP characters, the lowest-scored lines going first and no line cut.
+# When the cap leaves a record out, the Not searched text says how many. Each case reads the constants from
+# question_form, never a copied number.
+RECORD_QUESTION_WORDS = ["zephyr", "quartz", "lantern", "mosaic", "tundra", "lane", "gets", "reviewer"]
+RECORD_QUESTION = "Which zephyr quartz lantern mosaic tundra lane gets the reviewer?"
+RECORD_FILLER = "stays pinned as recorded"  # plain words that share no word with the question
+RECORD_ZERO = "Stays as recorded, with nothing in common."  # shares no word with the question
+RECORD_MANY = 150  # more records with one shared word than fit under CANDIDATES_CAP at 820 characters each (see _padded)
+
+
+def _record_ids(candidates):
+    """The record ids (`decisions/<slug>`, `debts/<slug>`) of the candidate lines, in past_rulings' order."""
+    return [str(c).split(": ", 1)[0] for c in candidates if str(c).startswith(("decisions/", "debts/"))]
+
+
+def _past_candidates(fn, repo, question):
+    """(candidates, unknown) from past_rulings for `question`, with the pointer patched to the fixture repo."""
+    with mock.patch(POINTER_CHECKOUT, return_value=repo):
+        return fn(question, repo)
+
+
+def _note_with(words, n_chars):
+    """A step note of n_chars characters: `Ruling (owner):`, then `words`, then filler with no word of the question."""
+    text = "Ruling (owner): " + " ".join(words)
+    while len(text) < n_chars:
+        text += " " + RECORD_FILLER
+    return text[:n_chars].rstrip()
+
+
+def case_record_top_ranks_by_shared_words():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record top: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    # Records of 820 characters: the fixture is over CANDIDATES_CAP, so the cap, not a count, leaves some out.
+    records = {"rq-%04d" % i: _padded(RECORD_QUESTION_WORDS[0], 820) for i in range(RECORD_MANY)}
+    records["rq-zz-five"] = _padded(" ".join(RECORD_QUESTION_WORDS[:5]), 820)  # most words, name sorts last
+    repo = tcj.make_repo("record-top", decisions=records)
+    candidates, unknown = _past_candidates(fn, repo, RECORD_QUESTION)
+    ids = _record_ids(candidates)
+    check("record top: the fixture's records are candidates (scope)", bool(ids), str(candidates)[:200])
+    if not ids:
+        return
+    cap = getattr(question_form, "CANDIDATES_CAP", None)
+    block = question_form.candidates_block(candidates, unknown, None)
+    shown = _shown_ids(block)
+    left = len(records) - len(shown)
+    check("record top (scope): the cap leaves some sharing records out, so the order decides which ones",
+          left > 0, "%d of %d records shown" % (len(shown), len(records)))
+    check("record top: the record that shares the most words is in the block, though its name sorts last",
+          "decisions/rq-zz-five" in shown, "left out of the block of %d characters" % len(block))
+    check("record top: the block holds at most CANDIDATES_CAP characters",
+          isinstance(cap, int) and len(block) <= cap,
+          "the block is %d characters; CANDIDATES_CAP is %r" % (len(block), cap))
+    tail = block.split("Not searched:", 1)[1] if "Not searched:" in block else ""
+    check("record top: when records are left out, the Not searched text says how many",
+          left > 0 and re.search(r"(?<!\d)%d(?!\d)" % left, tail) is not None,
+          "%d records are left out of the block, and its Not searched text does not say so: %r" % (left, tail[:200]))
+
+
+def case_record_named_kept_and_zero_words_left_out():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record named: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("record-zero-words", decisions={
+        "rq-hit": "%s %s" % (RECORD_QUESTION_WORDS[0], RECORD_FILLER),
+        "rq-named": RECORD_ZERO,
+        "rq-twin": RECORD_ZERO,  # the same words as the named record, and not named
+    })
+    for form in ("`decisions/rq-named`", "`rq-named`"):
+        candidates, _unknown = _past_candidates(fn, repo, RECORD_QUESTION + " The answer touches %s." % form)
+        ids = _record_ids(candidates)
+        check("record scope (%s): the record that shares a word is a candidate" % form,
+              "decisions/rq-hit" in ids, str(ids)[:200])
+        check("record named (%s): the record the question names is kept, though it shares no word" % form,
+              "decisions/rq-named" in ids, str(ids)[:200])
+        check("record zero words (%s): a record that shares no word with the question is left out, as its twin is"
+              % form, "decisions/rq-twin" not in ids,
+              "decisions/rq-twin is in the block, though it shares no word with the question")
+
+
+def case_record_total_cap_drops_the_lowest_scored_lines():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record cap: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    cap = getattr(question_form, "CANDIDATES_CAP", None)
+    shown = ("CANDIDATES_CAP is %d" % cap if isinstance(cap, int)
+             else "CANDIDATES_CAP is not defined, so the block has no total cap")
+    # Eight step notes, one per count of shared words, each about a third of the cap: together the block is over it.
+    size = max(cap // 3, 120) if isinstance(cap, int) else 2000
+    notes = {"rq-step-%d" % k: _note_with(RECORD_QUESTION_WORDS[:k], size)
+             for k in range(1, len(RECORD_QUESTION_WORDS) + 1)}
+    whole = {"%s: %s" % (step_id, note) for step_id, note in notes.items()}
+    repo = tcj.make_repo("record-cap", steps=notes)
+    candidates, unknown = _past_candidates(fn, repo, RECORD_QUESTION)
+    check("record cap: the eight step notes are candidates, whole (scope)", whole <= {str(c) for c in candidates},
+          "%d candidate lines" % len(candidates))
+    block = question_form.candidates_block(candidates, unknown, None)
+    lines = block.split("\n")
+    cut = [line for line in lines if line.startswith("rq-step-") and line not in whole]
+    check("record cap: every step line in the block is whole, none cut mid-way", not cut, cut[:1])
+    check("record cap: the block holds at most CANDIDATES_CAP characters",
+          isinstance(cap, int) and len(block) <= cap, "the block is %d characters; %s" % (len(block), shown))
+    check("record cap: the line with the most shared words is in the block",
+          any(line.startswith("rq-step-8: ") for line in lines), "the block is %d characters" % len(block))
+    check("record cap: the lowest-scored line (one shared word) goes first, so it is left out",
+          not any(line.startswith("rq-step-1: ") for line in lines),
+          "the lowest-scored line is in a block of %d characters; %s" % (len(block), shown))
+
+
+def case_record_words_under_the_cap_are_all_sent():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record control: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    w, filler = RECORD_QUESTION_WORDS, RECORD_FILLER
+    repo = tcj.make_repo("record-under-cap", decisions={
+        "rq-one": "%s %s" % (w[0], filler),
+        "rq-two": "%s %s %s" % (w[0], w[1], filler),
+        "rq-three": "%s %s %s %s" % (w[0], w[1], w[2], filler),
+    })
+    candidates, _unknown = _past_candidates(fn, repo, RECORD_QUESTION)
+    check("record control: the three records that share words are all in the block, as they fit under any cap",
+          sorted(_record_ids(candidates)) == ["decisions/rq-one", "decisions/rq-three", "decisions/rq-two"],
+          str(_record_ids(candidates))[:200])
+    empty = tcj.make_repo("record-none", steps={"rq-none": "Ruling (owner): stays pinned as recorded."})
+    candidates, unknown = _past_candidates(fn, empty, RECORD_QUESTION)
+    block = question_form.candidates_block(candidates, unknown, None)
+    check("record control: a repo with no record folder gives no record line, and an empty block says (none found)",
+          not _record_ids(candidates) and "(none found)" in block, block[:200])
+
+
+# A record's slug is its id, so a word of the slug that the question names is a shared word, and a word of three letters
+# counts. A singular and a plural form of a word count as one word. The slug comes from test_call_judge (CAPS_SLUG) and
+# the control's text from RECORD_ZERO; each new text shares with its question only the word its check is about.
+SLUG_CAPS_QUESTION = "Goal: decide whether the caps may run past its limit"  # "caps" is a 4-letter slug word of CAPS_SLUG
+SLUG_JOB_QUESTION = "Goal: decide whether the CI job may run past its limit"  # "job" is a 3-letter slug word of CAPS_SLUG
+SLUG_ONLY_RULING = "Owner, 2026-10-27: a stopgap until the timed tests go. Marker stopgap-4c09."  # no word of either question
+SCOPE_LIMIT_RULING = "Owner: the limit stays as recorded."  # shares "limit" with both slug questions, so the scope is read
+MAY_RULING = "Owner: it may stay as recorded."  # shares only the 3-letter word "may" with both slug questions
+PLURAL_QUESTION = "Goal: decide whether a reviewed branch merge may land without your word"
+PLURAL_QUESTION_PLURAL = "Goal: decide whether a reviewed branch merges without your word"
+MERGES_RULING = "Owner, 2026-10-27: a pull request merges only after its checks pass. Marker plural-6a2d."
+MERGE_RULING = "Owner, 2026-10-27: a pull request merge waits for its checks. Marker singular-2b7c."
+SCOPE_BRANCH_RULING = "The reviewed branch stays as recorded."  # shares "reviewed" and "branch" with both questions
+CAP_PLURAL_QUESTION = "Goal: decide whether the cap for a reviewed branch may stay"  # "cap" is 3 letters, not a word
+CAP_RULING = "Owner, 2026-10-27: the caps are generous until the stopgap ends. Marker ceiling-8d1a."  # "caps" only
+
+
+def case_record_slug_word_counts_for_the_question():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record slug: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("record-slug-word", decisions={
+        tcj.CAPS_SLUG: SLUG_ONLY_RULING,
+        "rq-limit": SCOPE_LIMIT_RULING,
+        "rq-may": MAY_RULING,
+        "rq-unrelated": RECORD_ZERO,
+    })
+    slug_id = "decisions/%s" % tcj.CAPS_SLUG
+    for question, word, cause in (
+            (SLUG_CAPS_QUESTION, "caps", "the 4-letter slug word 'caps' is in the question, and a slug word is not scored"),
+            (SLUG_JOB_QUESTION, "job", "the 3-letter slug word 'job' is in the question, and a 3-letter word does not count")):
+        candidates, _unknown = _past_candidates(fn, repo, question)
+        ids = _record_ids(candidates)
+        check("record slug (%s, scope): the record that shares a word with the question is a candidate" % word,
+              "decisions/rq-limit" in ids, str(ids)[:200])
+        if "decisions/rq-limit" not in ids:
+            continue
+        check("record slug (%s): the record whose slug holds the question's word is in the block" % word,
+              slug_id in ids, "%s is left out: %s" % (slug_id, cause))
+        check("record slug control (%s): a record that shares only the 3-letter word 'may' stays out" % word,
+              "decisions/rq-may" not in ids, "decisions/rq-may is in the block with only the 3-letter word 'may' shared")
+        check("record slug control (%s): an unrelated record with no shared word, slug word or plural pair stays out" % word,
+              "decisions/rq-unrelated" not in ids, "decisions/rq-unrelated is in the block with no word in common")
+
+
+def case_record_plural_pair_counts_as_a_shared_word():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record plural: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("record-plural-pair", decisions={
+        "rq-merges": MERGES_RULING,
+        "rq-merge": MERGE_RULING,
+        "rq-branch": SCOPE_BRANCH_RULING,
+        "rq-zero": RECORD_ZERO,
+        "rq-ceiling": CAP_RULING,
+    })
+    candidates, _unknown = _past_candidates(fn, repo, PLURAL_QUESTION)
+    ids = _record_ids(candidates)
+    check("record plural (scope): the record that shares a word with the question is a candidate",
+          "decisions/rq-branch" in ids, str(ids)[:200])
+    check("record plural: a record whose text says 'merges' is in the block for a question that says 'merge'",
+          "decisions/rq-merges" in ids,
+          "decisions/rq-merges is left out: 'merge' and 'merges' are not counted as one shared word")
+    check("record plural control: a record with no word in common stays out", "decisions/rq-zero" not in ids,
+          "decisions/rq-zero is in the block with no word in common")
+    candidates, _unknown = _past_candidates(fn, repo, PLURAL_QUESTION_PLURAL)
+    ids = _record_ids(candidates)
+    check("record plural (scope, reverse): the record that shares a word with the question is a candidate",
+          "decisions/rq-branch" in ids, str(ids)[:200])
+    check("record plural (reverse): a record whose text says 'merge' is in the block for a question that says 'merges'",
+          "decisions/rq-merge" in ids,
+          "decisions/rq-merge is left out: 'merges' and 'merge' are not counted as one shared word")
+    candidates, _unknown = _past_candidates(fn, repo, CAP_PLURAL_QUESTION)
+    ids = _record_ids(candidates)
+    check("record plural (cap, scope): the record that shares a word with the question is a candidate",
+          "decisions/rq-branch" in ids, str(ids)[:200])
+    check("record plural (cap): a record whose text says 'caps' is in the block for a question that says 'cap'",
+          "decisions/rq-ceiling" in ids,
+          "decisions/rq-ceiling is left out: 'cap' is 3 letters, so it is never a shared word and never pairs with 'caps'")
+
+
+# ------------------------------------------------------------------ step rulings: a slug, path or bookkeeping phrase is no citation
+#
+# question_form._step_rulings keeps a step sentence that holds a ruling word (RULING_WORDS: ruling, owner, shiv). A word
+# in a slug or a path (owner-decisions, /srv/shivkit/x) or in a bookkeeping phrase (Lane: owner, State: waiting on owner,
+# waiting on the owner) names no ruling, so the word test runs on the sentence with those removed first. Not slugs, so
+# the sentence keeps them: owner-typed, owner-approved, owner-ruled, owner-picked, and an own- ruling id. A sentence with
+# no slug, and an undated or unquoted ruling sentence, stays as main keeps it. Each step note here is one sentence, so
+# no neighbour can be its tail. Each fixture repo is made by tcj.make_repo under its own name, and past_rulings reads it
+# through _past_candidates (the pointer is patched to it). A step line reads `<step id>: <text>`.
+STEP_RULE_QUESTION = "merge gate reads the batch step"
+
+
+def _step_lines(name, steps, question=STEP_RULE_QUESTION):
+    """The step lines (`<step id>: <text>`) that past_rulings gives for the step notes `steps` in a fixture repo `name`,
+    or None when question_form has no past_rulings."""
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    if not callable(fn):
+        return None
+    repo = tcj.make_repo(name, steps=steps)
+    candidates, _unknown = _past_candidates(fn, repo, question)
+    return [str(c) for c in candidates if str(c).split(": ", 1)[0] in steps]
+
+
+def _step_kept(lines, step_id):
+    """True when `lines` holds the step line of `step_id`."""
+    return any(line.startswith(step_id + ": ") for line in lines)
+
+
+def case_step_ruling_slug_or_path_holding_the_word_is_no_citation():
+    steps = {"rs-real": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-slug-decisions": "The batch merge gate reads owner-decisions on each run.",
+             "rs-slug-grant": "The batch merge gate needs owner-gh-admin-grant set first.",
+             "rs-path-shiv": "The batch merge gate reads /srv/shivkit/x on each run."}
+    lines = _step_lines("step-slugs", steps)
+    check("step slug: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step slug (scope): a real ruling sentence in the same fixture is a step line",
+          _step_kept(lines, "rs-real"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the slug owner-decisions is no step line",
+          not _step_kept(lines, "rs-slug-decisions"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the slug owner-gh-admin-grant is no step line",
+          not _step_kept(lines, "rs-slug-grant"), str(lines)[:200])
+    check("step slug: a sentence whose only ruling word is in the path /srv/shivkit/x is no step line",
+          not _step_kept(lines, "rs-path-shiv"), str(lines)[:200])
+
+
+def case_step_ruling_bookkeeping_phrases_are_no_citation():
+    steps = {"rs-real": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-lane": "The batch merge gate runs in Lane: owner on each step.",
+             "rs-state": "The batch merge gate, State: waiting on owner, runs on each step.",
+             "rs-waiting": "The batch merge gate is waiting on owner for each step.",
+             "rs-waiting-the": "The batch merge gate is waiting on the owner for each step.",
+             "rs-empty": "The batch merge gate\nLane: owner\nState: waiting on owner\nwaiting on the owner"}
+    lines = _step_lines("step-bookkeeping", steps)
+    check("step bookkeeping: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step bookkeeping (scope): a real ruling sentence in the same fixture is a step line",
+          _step_kept(lines, "rs-real"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'Lane: owner' is no step line",
+          not _step_kept(lines, "rs-lane"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'State: waiting on owner' is no step line",
+          not _step_kept(lines, "rs-state"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'waiting on owner' is no step line",
+          not _step_kept(lines, "rs-waiting"), str(lines)[:200])
+    check("step bookkeeping: a sentence whose only ruling word is in 'waiting on the owner' is no step line",
+          not _step_kept(lines, "rs-waiting-the"), str(lines)[:200])
+    check("step bookkeeping (empty): a multi-line note whose only ruling words are bookkeeping phrases is no step line",
+          not _step_kept(lines, "rs-empty"), str(lines)[:200])
+
+
+def case_step_ruling_false_citations_do_not_cut_a_real_ruling():
+    # 32 steps whose only ruling word is in a slug share four words with the question, the real ruling two, so on main
+    # the 32 outrank it and STEP_TOP (30) cuts it. Full size: more false citations than the cap holds.
+    steps = {"rs-real": "Ruling (owner): the merge gate stays closed."}
+    for i in range(32):
+        steps["rs-false-%02d" % i] = "The batch merge gate reads owner-decisions on run %02d." % i
+    lines = _step_lines("step-full", steps)
+    check("step full: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step full: a real ruling is still a step line when 32 slug-only sentences share more words with the question",
+          _step_kept(lines, "rs-real"),
+          "the real ruling is cut: %d step lines, none of them the real ruling" % len(lines))
+
+
+def case_step_ruling_undated_and_unquoted_sentences_stay_kept():
+    # Pins main: a ruling sentence needs no date and no quote. A fix that asks for one drops both of these.
+    steps = {"rs-undated": "Ruling (owner): the batch merge gate stays closed on main.",
+             "rs-plain": "The owner keeps the batch merge gate closed on each run."}
+    lines = _step_lines("step-undated", steps)
+    check("step undated: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step undated: a ruling sentence with no date and no quote is a step line",
+          _step_kept(lines, "rs-undated"), str(lines)[:200])
+    check("step undated: a sentence that says the owner keeps the gate, with no date and no quote, is a step line",
+          _step_kept(lines, "rs-plain"), str(lines)[:200])
+
+
+def case_step_ruling_owner_compounds_that_are_no_slug_stay_kept():
+    # Pins main: owner-typed, owner-approved, owner-ruled and owner-picked are not slugs, and an own- ruling id of the
+    # live shape counts. A real ruling word beside a slug keeps its sentence. A fix that drops every sentence with
+    # `owner-` in it drops all of these.
+    steps = {"rs-typed": "The batch merge gate was owner-typed on each run.",
+             "rs-approved": "The batch merge gate was owner-approved on each run.",
+             "rs-ruled": "The batch merge gate was owner-ruled on each run.",
+             "rs-picked": "The batch merge gate was owner-picked on each run.",
+             "rs-own": "The batch merge gate follows own-818-c-owner-edit on each run.",
+             "rs-mixed": "Ruling (owner): the batch merge gate reads owner-decisions on each run."}
+    lines = _step_lines("step-owner-words", steps)
+    check("step owner words: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    for step_id, word in (("rs-typed", "owner-typed"), ("rs-approved", "owner-approved"),
+                          ("rs-ruled", "owner-ruled"), ("rs-picked", "owner-picked")):
+        check("step owner words: %s is no slug, so its sentence is a step line" % word,
+              _step_kept(lines, step_id), str(lines)[:200])
+    check("step owner words: an own- ruling id of the live shape (own-818-c-owner-edit) is not a slug, so its sentence is a step line",
+          _step_kept(lines, "rs-own"), str(lines)[:200])
+    check("step owner words: a real ruling word beside a slug (owner-decisions) keeps the sentence",
+          _step_kept(lines, "rs-mixed"), str(lines)[:200])
+
+
+# ------------------------------------------------------------------ records: rare words, no fixed count, the cut said
+#
+# A record's score counts its shared words, a rare word for more than a common one. Equal scores go to the newer ruling.
+# The block holds as many sharing records as CANDIDATES_CAP allows, with no fixed count. When the cap leaves a sharing
+# record out, the text the judge reads says how many. Each case reads the bound from question_form, and reads the block
+# the judge is sent (candidates_block), never a copied number.
+GOVERNING_TEXT = "Owner ruling: batch runner keeps its lane as recorded."  # shares only the rare words batch and runner
+COMMON_TEXT = "Owner ruling: merge a pull request into main once checks pass."  # shares merge, pull, request and main
+RARE_QUESTION = "should the batch runner merge a reviewed pull request onto a red main"
+BIG_RECORDS = 120  # with records of about 820 characters, more than CANDIDATES_CAP holds
+
+
+def _padded(text, n_chars):
+    """`text`, padded with plain words that share no word with the questions of this block, to n_chars characters."""
+    while len(text) < n_chars:
+        text += " " + RECORD_FILLER
+    return text[:n_chars].rstrip()
+
+
+def _shown_ids(block):
+    """The record ids (`decisions/<slug>`, `debts/<slug>`) of the candidate lines in a block the judge reads."""
+    return {line.split(": ", 1)[0] for line in block.split("\n") if line.startswith(("decisions/", "debts/"))}
+
+
+def case_record_rare_word_outranks_common_words():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record rare: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    records = {"rq-common-%03d" % i: _padded(COMMON_TEXT, 820) for i in range(BIG_RECORDS)}
+    records["rq-zz-governing"] = _padded(GOVERNING_TEXT, 820)  # two rare words: fewer shared words than a common record
+    repo = tcj.make_repo("record-rare-words", decisions=records)
+    candidates, unknown = _past_candidates(fn, repo, RARE_QUESTION)
+    shown = _shown_ids(question_form.candidates_block(candidates, unknown, None))
+    common = {"decisions/rq-common-%03d" % i for i in range(BIG_RECORDS)}
+    check("record rare (scope): the cap leaves some sharing record out, so the order decides which ones",
+          not common <= shown, "%d of %d sharing records shown" % (len(common & shown), len(common)))
+    check("record rare: the record that shares the rare words batch and runner is in the block",
+          "decisions/rq-zz-governing" in shown,
+          "decisions/rq-zz-governing is left out, behind records that share only the common words merge, pull, request, main")
+
+
+def case_record_equal_scores_go_to_the_newer_ruling():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record recency: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    records = {"rq-a-%03d" % i: _padded("Owner ruling, 2026-11-02 09:00 CST: merge it.", 820) for i in range(BIG_RECORDS)}
+    records["rq-a-000"] = _padded("Owner ruling, 2026-10-01 09:00 CST: merge it.", 820)  # the oldest, first by name
+    records["rq-zz-newest"] = _padded("Owner ruling, 2026-11-25 09:00 CST: merge it.", 820)  # the newest, last by name
+    repo = tcj.make_repo("record-recency", decisions=records)
+    candidates, unknown = _past_candidates(fn, repo, "Merge now?")
+    shown = _shown_ids(question_form.candidates_block(candidates, unknown, None))
+    check("record recency (scope): the cap leaves some sharing record out, so the order decides which ones",
+          len(shown) < len(records), "%d of %d records shown" % (len(shown), len(records)))
+    check("record recency: the newest ruling is in the block, though it sorts last by name and shares one word",
+          "decisions/rq-zz-newest" in shown,
+          "decisions/rq-zz-newest is left out: equal scores go by name, not by the newer ruling")
+    check("record recency: the oldest ruling is left out first, though it sorts first by name",
+          "decisions/rq-a-000" not in shown,
+          "decisions/rq-a-000 is in the block while newer records with the same score are left out")
+
+
+def case_record_no_fixed_count_sends_every_small_sharing_record():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record count: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    small = {"decisions/rq-small-%03d" % i for i in range(60)}
+    repo = tcj.make_repo("record-no-fixed-count", decisions={
+        "rq-small-%03d" % i: "Owner ruling: merge item %03d, kept as recorded." % i for i in range(60)})
+    candidates, unknown = _past_candidates(fn, repo, "Merge now?")
+    check("record count (scope): sixty small records share the word merge and are candidates",
+          bool(small & set(_record_ids(candidates))), str(_record_ids(candidates))[:200])
+    block = question_form.candidates_block(candidates, unknown, None)
+    check("record count: every small record that shares the word merge is in the block, with no fixed count",
+          small <= _shown_ids(block),
+          "%d of 60 small records that share the word merge are left out of the block" % len(small - _shown_ids(block)))
+    check("record count: question_form defines no fixed RECORD_TOP",
+          getattr(question_form, "RECORD_TOP", None) is None,
+          "question_form still defines RECORD_TOP, a fixed count of sharing records")
+    cap = getattr(question_form, "CANDIDATES_CAP", None)
+    check("record count control: the block stays within CANDIDATES_CAP characters",
+          isinstance(cap, int) and len(block) <= cap, "the block is %d characters" % len(block))
+
+
+def case_record_cut_is_said_in_the_block_the_judge_reads():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record cut: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    cut = {"decisions/rq-cut-%03d" % i for i in range(BIG_RECORDS)}
+    repo = tcj.make_repo("record-cut-said", decisions={
+        "rq-cut-%03d" % i: _padded("Owner ruling: merge item %03d." % i, 820) for i in range(BIG_RECORDS)})
+    candidates, unknown = _past_candidates(fn, repo, "Merge now?")
+    block = question_form.candidates_block(candidates, unknown, None)
+    left = len(cut - _shown_ids(block))
+    check("record cut (scope): the cap leaves some sharing records out of the block", left > 0, "%d left out" % left)
+    tail = block.split("Not searched:", 1)[1] if "Not searched:" in block else ""
+    check("record cut: the text the judge reads says how many sharing records were left out",
+          left > 0 and re.search(r"(?<!\d)%d(?!\d)" % left, tail) is not None,
+          "the block leaves %d sharing records out, and its Not searched text does not say so: %r" % (left, tail[:200]))
+    none = tcj.make_repo("record-cut-none", decisions={"rq-one": "Owner ruling: merge it."})
+    candidates, unknown = _past_candidates(fn, none, "Merge now?")
+    block = question_form.candidates_block(candidates, unknown, None)
+    check("record cut control: with no sharing record left out, the Not searched text names no count",
+          ("Not searched: %s." % ", ".join(unknown)) in block, block[-300:])
+
+
+THREE_QUESTION = "Should the red cap stay, and for how long?"
+THREE_RED_TEXT = "A red line is kept as recorded."  # shares only the 3-letter word red
+THREE_CAP_TEXT = "Owner: cap holds until stopgap ends."  # shares only the 3-letter word cap
+THREE_SCOPE_TEXT = "Owner: a long stay is kept."  # shares the 4-letter words long and stay, so the scope is read
+THREE_CONTROL_TEXT = "The team and the tool work for free."  # shares only the 3-letter words the, and, for
+
+
+def case_record_three_letter_words_count_and_common_ones_do_not():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("record three letters: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("record-three-letters", decisions={
+        "rq-red": THREE_RED_TEXT, "rq-cap": THREE_CAP_TEXT, "rq-scope": THREE_SCOPE_TEXT,
+        "rq-control": THREE_CONTROL_TEXT})
+    candidates, _unknown = _past_candidates(fn, repo, THREE_QUESTION)
+    ids = _record_ids(candidates)
+    check("record three letters (scope): the record that shares 4-letter words is a candidate",
+          "decisions/rq-scope" in ids, str(ids)[:200])
+    if "decisions/rq-scope" not in ids:
+        return
+    check("record three letters: a record whose only shared word is the 3-letter word red is a candidate",
+          "decisions/rq-red" in ids, "decisions/rq-red is left out: the 3-letter word red does not count")
+    check("record three letters: a record whose only shared word is the 3-letter word cap is a candidate",
+          "decisions/rq-cap" in ids, "decisions/rq-cap is left out: the 3-letter word cap does not count")
+    check("record three letters control: a record whose only shared words are the, and, for stays out",
+          "decisions/rq-control" not in ids, "decisions/rq-control is in the block on the common words the, and, for")
+
+
+# A ruling's optional `scope` (lint/test_ruled_store.py): {"visibility": "private"} governs a private repo only. The
+# repo's visibility is its extras key `visibility`, which lint/layout.py reads (make_repo(visibility=...) writes it). Each
+# case reads that visibility back through layout.caution, and asserts it, before it judges the candidates.
+SCOPE_PRIVATE = {"visibility": "private"}
+SCOPE_PUBLIC = {"visibility": "public"}
+SCOPE_OPEN_ID, SCOPE_PRIVATE_ID, SCOPE_PUBLIC_ID = "scope-open", "scope-private", "scope-public"
+SCOPE_DAY = "2026-11-13T09:00:00-06:00"
+
+
+def _reads_as(repo, level):
+    """True when lint/layout.py reads the repo's visibility as the caution level `level` (public or private-solo)."""
+    import layout  # lint/layout.py, the one reader of the visibility key
+    return layout.caution(repo)["level"] == level
+
+
+def _scoped_store(repo, entries):
+    fixture.point_ref(repo, fixture.STORE_REF, fixture.ruling_files(entries), tcj.ROOT)
+
+
+def _listed_ruled_ids(repo):
+    """The ruled ids past_rulings lists for the Apps goal, the store read from `repo` itself."""
+    import question_form  # the one form check (hooks/question_form.py)
+    with mock.patch(POINTER_CHECKOUT, return_value=repo):
+        candidates, _unknown = question_form.past_rulings(tcj.APPS_GOAL, repo)
+    return ruled_ids(candidates)
+
+
+def case_ruled_store_scope_omits_a_private_ruling_in_a_public_repo():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("ruled scope public: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("ruled-scope-public", decisions={tcj.APPS_SLUG: tcj.APPS_RULING}, visibility="public")
+    _scoped_store(repo, {
+        SCOPE_OPEN_ID: fixture.entry(SCOPE_OPEN_ID, at=SCOPE_DAY, ruling=RULED_TEXT),
+        SCOPE_PRIVATE_ID: fixture.entry(SCOPE_PRIVATE_ID, at=SCOPE_DAY, ruling=RULED_TEXT, scope=SCOPE_PRIVATE),
+    })
+    reads_public = _reads_as(repo, "public")
+    check("ruled scope public: the fixture repo reads as public (scope control)", reads_public,
+          "layout.caution did not read the repo's visibility as public")
+    if not reads_public:
+        return
+    listed = _listed_ruled_ids(repo)
+    check("ruled scope public: an unscoped ruling is listed in a public repo", SCOPE_OPEN_ID in listed, str(listed))
+    check("ruled scope public: a ruling scoped to private is omitted from a public repo",
+          SCOPE_PRIVATE_ID not in listed, str(listed))
+
+
+def case_ruled_store_scope_keeps_a_private_ruling_in_a_private_repo():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("ruled scope private: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("ruled-scope-private", decisions={tcj.APPS_SLUG: tcj.APPS_RULING}, visibility="private")
+    _scoped_store(repo, {
+        SCOPE_OPEN_ID: fixture.entry(SCOPE_OPEN_ID, at=SCOPE_DAY, ruling=RULED_TEXT),
+        SCOPE_PRIVATE_ID: fixture.entry(SCOPE_PRIVATE_ID, at=SCOPE_DAY, ruling=RULED_TEXT, scope=SCOPE_PRIVATE),
+    })
+    reads_private = _reads_as(repo, "private-solo")
+    check("ruled scope private: the fixture repo reads as private (scope control)", reads_private,
+          "layout.caution did not read the repo's visibility as private")
+    if not reads_private:
+        return
+    listed = _listed_ruled_ids(repo)
+    check("ruled scope private: an unscoped ruling is listed in a private repo", SCOPE_OPEN_ID in listed, str(listed))
+    check("ruled scope private: a ruling scoped to private is listed in a private repo",
+          SCOPE_PRIVATE_ID in listed, str(listed))
+
+
+def case_ruled_store_scope_private_only_lists_no_ruling_in_a_public_repo():
+    # The empty state: the only ruling that shares words with the question is private-scoped.
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("ruled scope empty: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("ruled-scope-empty", decisions={tcj.APPS_SLUG: tcj.APPS_RULING}, visibility="public")
+    _scoped_store(repo, {
+        SCOPE_PRIVATE_ID: fixture.entry(SCOPE_PRIVATE_ID, at=SCOPE_DAY, ruling=RULED_TEXT, scope=SCOPE_PRIVATE),
+    })
+    reads_public = _reads_as(repo, "public")
+    check("ruled scope empty: the fixture repo reads as public (scope control)", reads_public,
+          "layout.caution did not read the repo's visibility as public")
+    if not reads_public:
+        return
+    listed = _listed_ruled_ids(repo)
+    check("ruled scope empty: a public repo whose only matching ruling is private lists no ruled candidate",
+          listed == [], str(listed))
+
+
+def case_ruled_store_scope_private_rulings_do_not_take_the_cap():
+    # The full-size state: RULED_CAP_MAX private-scoped rulings are newer than the unscoped one, and all match the words.
+    # A cap applied before the scope filter would spend its slots on them and drop the unscoped ruling.
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("ruled scope cap: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("ruled-scope-cap", decisions={tcj.APPS_SLUG: tcj.APPS_RULING}, visibility="public")
+    entries = {SCOPE_OPEN_ID: fixture.entry(SCOPE_OPEN_ID, at="2026-11-01T09:00:00-06:00", ruling=RULED_TEXT)}
+    for day in range(1, RULED_CAP_MAX + 1):
+        rid = "scope-cap-private-%02d" % day
+        entries[rid] = fixture.entry(rid, at="2026-11-%02dT09:00:00-06:00" % (10 + day),
+                                     ruling="Owner: keep the apps' access to claude-settings, round %02d." % day,
+                                     scope=SCOPE_PRIVATE)
+    _scoped_store(repo, entries)
+    reads_public = _reads_as(repo, "public")
+    check("ruled scope cap: the fixture repo reads as public (scope control)", reads_public,
+          "layout.caution did not read the repo's visibility as public")
+    if not reads_public:
+        return
+    listed = _listed_ruled_ids(repo)
+    check("ruled scope cap: the unscoped ruling is listed though %d newer private rulings match" % RULED_CAP_MAX,
+          SCOPE_OPEN_ID in listed, str(listed))
+    check("ruled scope cap: no private-scoped ruling is listed in a public repo",
+          not any(rid.startswith("scope-cap-private-") for rid in listed), str(listed))
+
+
+def case_ruled_store_scope_omits_a_public_ruling_in_a_private_repo():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("ruled scope public-in-private: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("ruled-scope-public-in-private", decisions={tcj.APPS_SLUG: tcj.APPS_RULING},
+                         visibility="private")
+    _scoped_store(repo, {
+        SCOPE_OPEN_ID: fixture.entry(SCOPE_OPEN_ID, at=SCOPE_DAY, ruling=RULED_TEXT),
+        SCOPE_PUBLIC_ID: fixture.entry(SCOPE_PUBLIC_ID, at=SCOPE_DAY, ruling=RULED_TEXT, scope=SCOPE_PUBLIC),
+    })
+    reads_private = _reads_as(repo, "private-solo")
+    check("ruled scope public-in-private: the fixture repo reads as private (scope control)", reads_private,
+          "layout.caution did not read the repo's visibility as private")
+    if not reads_private:
+        return
+    listed = _listed_ruled_ids(repo)
+    check("ruled scope public-in-private: an unscoped ruling is listed in a private repo",
+          SCOPE_OPEN_ID in listed, str(listed))
+    check("ruled scope public-in-private: a ruling scoped to public is omitted from a private repo",
+          SCOPE_PUBLIC_ID not in listed, str(listed))
+
+
+def case_ruled_store_scope_keeps_a_public_ruling_in_a_public_repo():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("ruled scope public-in-public: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("ruled-scope-public-in-public", decisions={tcj.APPS_SLUG: tcj.APPS_RULING},
+                         visibility="public")
+    _scoped_store(repo, {
+        SCOPE_OPEN_ID: fixture.entry(SCOPE_OPEN_ID, at=SCOPE_DAY, ruling=RULED_TEXT),
+        SCOPE_PUBLIC_ID: fixture.entry(SCOPE_PUBLIC_ID, at=SCOPE_DAY, ruling=RULED_TEXT, scope=SCOPE_PUBLIC),
+    })
+    reads_public = _reads_as(repo, "public")
+    check("ruled scope public-in-public: the fixture repo reads as public (scope control)", reads_public,
+          "layout.caution did not read the repo's visibility as public")
+    if not reads_public:
+        return
+    listed = _listed_ruled_ids(repo)
+    check("ruled scope public-in-public: an unscoped ruling is listed in a public repo",
+          SCOPE_OPEN_ID in listed, str(listed))
+    check("ruled scope public-in-public: a ruling scoped to public is listed in a public repo",
+          SCOPE_PUBLIC_ID in listed, str(listed))
+
+
 class _BrokenPipeGit:
     """A git child that dies before its stdin is read: the write raises BrokenPipeError, and stderr holds the text."""
 
@@ -2037,6 +3563,134 @@ def case_item_51_stray_field():
     refused as item-field-rendered and names the field, on both surfaces."""
     page("a top-level focus the page does not list is refused, naming it", "set",
          entry_of(page_item(focus="#fill")), ("item-field-rendered", "focus"))
+
+
+# ------------------------------------------------------------------ n is a number (step item-n-must-be-number)
+
+# The page's own rule is `typeof it.n === "number" && isFinite(it.n)` (skills/waiting-page/page.html, problem()).
+# An item whose n fails it shows "This item has no number, so it cannot be answered". The guard refuses the write
+# under the rule item-field-rendered with the reason "item-n-number", and names the item id.
+N_RULE = "item-field-rendered"
+N_ITEM_ID = "item-n-case"
+
+
+def with_n(**over):
+    """The form item with n set to a value, or with no n when `absent` is passed."""
+    item = page_item()
+    if over.pop("absent", False):
+        item.pop("n", None)
+    else:
+        item["n"] = over.pop("n", 929)
+    item.update(over)
+    return item
+
+
+def case_item_n_text_is_refused():
+    for value in ("929", "", " 929", "9.29e2"):
+        page("a set whose n is the text %r is refused, naming the item" % value, "set",
+             entry_of(with_n(n=value), doc_id=N_ITEM_ID), (N_RULE, N_ITEM_ID))
+    page("an update whose n is the text \"929\" is refused, naming the item", "update",
+         entry_of({"n": "929"}, doc_id=N_ITEM_ID), (N_RULE, N_ITEM_ID))
+    page("a str_replace on the field n is refused, since it can only give text", "str_replace",
+         {"collection": "items", "doc_id": N_ITEM_ID, "field": "n", "old_str": "9", "new_str": "8"},
+         (N_RULE, N_ITEM_ID))
+
+
+def case_item_n_other_non_numbers_are_refused():
+    # The page's rule: a number that isfinite. A bool, a null, a list, an object, NaN and infinity all fail it.
+    for label, value in (("true", True), ("null", None), ("a list", [929]), ("an object", {"n": 929}),
+                         ("NaN", float("nan")), ("infinity", float("inf")), ("minus infinity", float("-inf")),
+                         ("an int too big for a float", 10 ** 400)):
+        page("a set whose n is %s is refused" % label, "set",
+             entry_of(with_n(n=value), doc_id=N_ITEM_ID), (N_RULE, N_ITEM_ID))
+    page("an update that removes n with the delete marker is refused", "update",
+         entry_of({"n": {"__delete__": True}}, doc_id=N_ITEM_ID), (N_RULE, N_ITEM_ID))
+
+
+def case_item_n_number_passes():
+    for label, value in (("929", 929), ("0", 0), ("a negative number", -3), ("a float, which the page accepts", 929.5)):
+        page("a set whose n is %s passes" % label, "set", entry_of(with_n(n=value), doc_id=N_ITEM_ID), None)
+    page("an update whose n is the number 929 passes", "update", entry_of({"n": 929}, doc_id=N_ITEM_ID), None)
+
+
+def case_item_n_absent():
+    page("a set with no n is refused: a new item needs a number", "set",
+         entry_of(with_n(absent=True), doc_id=N_ITEM_ID), (N_RULE, N_ITEM_ID))
+    page("an update that does not touch n passes", "update",
+         entry_of({"title": "A new title"}, doc_id=N_ITEM_ID), None)
+    page("an update of the form fields that does not touch n passes", "update",
+         entry_of({"kind": "decision", "context": form_text()}, doc_id=N_ITEM_ID), None)
+    page("a str_replace on another field is not judged for n", "str_replace",
+         {"collection": "items", "doc_id": N_ITEM_ID, "field": "title", "old_str": "a", "new_str": "b"}, None)
+
+
+def case_item_n_batch_and_file_path():
+    def write(op, data, doc_id):
+        return {"op": op, "collection": "items", "doc_id": doc_id, "data": data}
+
+    def batch(*writes):
+        return {"action": "batch", "url": PAGE_URL, "writes": list(writes)}
+
+    bad = batch(write("set", with_n(n=928), "good-one"), write("set", with_n(n="929"), "bad-one"),
+                write("update", {"title": "x"}, "fine-one"))
+    verdict("batch: one item with a text n refuses the call, naming that item",
+            guard.data_tool_hit(bad, PAGE_REPO), (N_RULE, "bad-one"))
+    verdict("batch: the same call through question_form.page_item_hit refuses the same item",
+            question_form.page_item_hit(bad, PAGE_REPO)[0], (N_RULE, "bad-one"))
+    ok = batch(write("set", with_n(n=928), "good-one"), write("set", with_n(n=929), "good-two"),
+               write("update", {"title": "x"}, "fine-one"))
+    verdict("batch: numbers on every set and an update with no n pass", guard.data_tool_hit(ok, PAGE_REPO), None)
+    # The file_path form: the data is read from the file, a relative path against the payload cwd.
+    folder = judged_folder()
+    write_json_file(os.path.join(folder, "n-text.json"), with_n(n="929"))
+    write_json_file(os.path.join(folder, "n-number.json"), with_n(n=929))
+    refused = {"collection": "items", "doc_id": N_ITEM_ID, "file_path": "n-text.json"}
+    passed = {"collection": "items", "doc_id": N_ITEM_ID, "file_path": "n-number.json"}
+    verdict("file_path: a file whose n is text is refused, read at the payload cwd",
+            call("item_hit", "set", refused, folder), (N_RULE, N_ITEM_ID))
+    verdict("file_path: a file whose n is a number passes", call("item_hit", "set", passed, folder), None)
+
+
+def case_item_n_posted_text_names_the_item():
+    # The text Claude sees is the printed reason, not the log line: in a batch it must say which write to fix.
+    def write(op, data, doc_id):
+        return {"op": op, "collection": "items", "doc_id": doc_id, "data": data}
+
+    bad = {"action": "batch", "url": PAGE_URL,
+           "writes": [write("set", with_n(n=928), "good-one"), write("set", with_n(n="929"), "bad-one"),
+                      write("update", {"title": "x"}, "fine-one")]}
+    said = printed_reason(bad)
+    check("batch: the posted n refusal names the bad item", "bad-one" in said, repr(said)[:300])
+    check("batch: the posted n refusal names no good item",
+          not re.search(r"good-one|fine-one", said), repr(said)[:300])
+    check("batch: the posted n refusal still carries the correction",
+          "number such as 929" in said, repr(said)[:300])
+
+
+def case_item_n_text_inside_other_text_is_not_judged():
+    # Scanner-safe: the check reads the parsed n, never the text of the write. Text that looks like an n, and
+    # comment openers and a lone quote, beside a real number are plain text.
+    context = form_text(goal='Goal: keep "n": "929" and n: "929" as plain text, with //path, /* glob and # tags, and don\'t parse it.')
+    page("a real number n beside text that reads as a text n passes", "set",
+         entry_of(with_n(n=929, context=context), doc_id=N_ITEM_ID), None)
+    page("a text n beside text that reads as a number n is still refused", "set",
+         entry_of(with_n(n="929", context=form_text(goal='Goal: keep "n": 929 as plain text.')), doc_id=N_ITEM_ID),
+         (N_RULE, N_ITEM_ID))
+
+
+def case_item_n_reason_and_the_pages_own_rule():
+    reasons = getattr(question_form, "PAGE_REASONS", None) or {}
+    text = reasons.get("item-n-number") or ""
+    check("the n reason says n must be a number such as 929, not \"929\"",
+          "number such as 929" in text and '"929"' in text, repr(text)[:200])
+    check("the n reason cites the decision item-field-rendered", "decision item-field-rendered" in text, repr(text)[:200])
+    check("the n reason posts only the correction: it names no other rule's remedy",
+          not re.search(r"itemFields|Goal|Problem|__delete__", text), repr(text)[:200])
+    # The allow list points at the page's own rule: the page must still carry the predicate the guard follows.
+    with open(os.path.join(REPO, "skills", "waiting-page", "page.html"), encoding="utf-8") as f:
+        page_text = f.read()
+    check("the page's problem() still judges n by typeof number and isFinite",
+          'typeof it.n === "number" && isFinite(it.n)' in page_text, "page.html no longer carries the n rule")
 
 
 # ------------------------------------------------------------------ dismissed: the page's own Mark read
@@ -2121,16 +3775,74 @@ def case_dismissed_reason_keeps_the_generic_remedy_for_other_fields():
           question_form.ITEM_FIELD_REASON in printed_reason(stray), printed_reason(stray)[:200])
 
 
-# ------------------------------------------------------------------ a press link that is not a list; a partial edit of the Why yours line
+# ------------------------------------------------------------------ holdsLane: a lane wait's flag, which the page must draw
 #
-# Each case below is also a pytest test (the test_ wrappers after it). A check the case records as failed fails
-# its test, by the check's name, so one runner and main() judge the same cases.
+# A lane wait sets `holdsLane` true and `lane` (skills/waiting-page/SKILL.md, "Add an item"). The guard refuses a top-level
+# field that the page's itemFields block does not list, so the flag is refused until the page lists it. A merge or PR wait
+# sets `holds` alone and carries no flag.
 
-def _judged(case):
-    """Run one case under pytest: each check it records as failed fails the test, by the check's name."""
-    before = len(FAILED)
-    case()
-    assert len(FAILED) == before, "; ".join(FAILED[before:])
+LANE_HOLDS = "Stops the batch run until the answer."
+LANE_WAIT = {"holds": LANE_HOLDS, "holdsLane": True, "lane": "batch-runner"}
+
+
+def case_lane_wait_flag_is_not_refused_as_undrawn():
+    """A session's set and update that carry holdsLane with lane and holds pass on both surfaces. The controls: an update
+    that names only lane passes, and a merge wait (holds alone, no flag) passes."""
+    got = call("item_field_hit", "update", {}, {"holdsLane": True, "lane": "batch-runner"})
+    check("item_field_hit: holdsLane with a lane is not an undrawn field", got == "", "want no hit, got %r" % (got,))
+    page("a set carrying holdsLane, lane and holds passes", "set", entry_of(page_item(**LANE_WAIT)), None)
+    page("an update carrying holdsLane, lane and holds passes", "update", entry_of(dict(LANE_WAIT)), None)
+    page("control: an update that names only lane passes", "update", entry_of({"lane": "batch-runner"}), None)
+    page("control: a merge wait, holds alone with no holdsLane, passes", "update", entry_of({"holds": LANE_HOLDS}), None)
+
+
+def case_page_lists_holds_lane():
+    """The page draws the lane-wait flag: its itemFields block lists holdsLane, the list the guard reads."""
+    fields = question_form._item_fields(question_form.ITEM_FIELDS_PAGE)
+    check("page: its itemFields block reads as a list", fields is not None,
+          "the itemFields block in skills/waiting-page/page.html did not read as a list of strings")
+    check("page: the itemFields block lists holdsLane", "holdsLane" in (fields or []),
+          "the page's itemFields block does not list holdsLane")
+
+
+# ------------------------------------------------------------------ a press link needs a string label
+
+def case_press_link_label_is_a_string():
+    # A link counts when it has a url, but the page draws a link only when its label is a string too
+    # (skills/waiting-page/page.html isLink). A press whose only link has no
+    # string label shows the owner no link, so it is refused. A link to the page with an empty-string label is still
+    # a string, so it passes. A labelled link to another PR does not stand for the page, so an unlabelled link to
+    # the page beside it does not save the press.
+    pr, other = "https://github.com/shivinate7/home/pull/374", "https://github.com/shivinate7/home/pull/999"
+    # The option names the pr URL's number, so a link must reach that page: with no number in the text any link passes.
+    base = copy.deepcopy(ITEM92["options"])
+    base[1].update(label="Merge PR #374", how="Press Merge in GitHub.")
+
+    def with_links(links):
+        options = copy.deepcopy(base)
+        options[1]["links"] = links
+        return entry_of(page_item(options=options))
+
+    page("a press whose link to the page has no label is refused as press-link", "set",
+         with_links([{"url": pr}]), ("press-link", None))
+    page("a press whose link to the page has a null label is refused as press-link", "set",
+         with_links([{"label": None, "url": pr}]), ("press-link", None))
+    page("a press whose link to the page has a numeric label is refused as press-link", "set",
+         with_links([{"label": 5, "url": pr}]), ("press-link", None))
+    page("a press with an unlabelled link to the page beside a labelled link to another PR is refused as press-link",
+         "set", with_links([{"label": "the other pull request", "url": other}, {"url": pr}]), ("press-link", None))
+    page("a press with only a labelled link to another PR stays refused as press-link", "set",
+         with_links([{"label": "the other pull request", "url": other}]), ("press-link", None))
+    page("a press whose link to the page has an empty-string label passes", "set",
+         with_links([{"label": "", "url": pr}]), None)
+    task = task_item(["Open PR #374 on GitHub", "Press Merge."], links=[{"url": pr}])
+    page("a task whose step presses in GitHub, with an unlabelled link to the page, is refused as press-link", "set",
+         entry_of(task), ("press-link", None))
+    page("a task whose step presses in GitHub, with a labelled link to the page, passes", "set",
+         entry_of(dict(task, links=[{"label": "PR #374", "url": pr}])), None)
+
+
+# ------------------------------------------------------------------ a press link that is not a list; a partial edit of the Why yours line
 
 
 def case_press_link_links_not_a_list_on_a_step():
@@ -2188,34 +3900,6 @@ def case_task_str_replace_prose_label_passes():
           "old_str": 'the "Why yours:" label', "new_str": "the label"}, None)
 
 
-def test_press_link_links_true_or_a_number_on_a_step_is_no_link():
-    _judged(case_press_link_links_not_a_list_on_a_step)
-
-
-def test_press_link_links_true_or_a_number_on_an_option_is_no_link():
-    _judged(case_press_link_links_not_a_list_on_an_option)
-
-
-def test_task_str_replace_removing_only_the_label_is_refused():
-    _judged(case_task_str_replace_removes_only_the_label)
-
-
-def test_str_replace_blank_prose_line_in_a_decision_passes():
-    _judged(case_str_replace_blank_prose_line_passes)
-
-
-def test_task_str_replace_rewording_the_reason_passes():
-    _judged(case_task_str_replace_rewords_the_reason)
-
-
-def test_task_str_replace_renaming_the_label_is_refused():
-    _judged(case_task_str_replace_renames_the_label)
-
-
-def test_task_str_replace_prose_label_mention_passes():
-    _judged(case_task_str_replace_prose_label_passes)
-
-
 def case_item_stray_field_refused_from_a_record_branch_checkout():
     """The page checks run from a checkout on the record branch. Its extras file is on origin/main
     only, and the page reads it from there (lint/layout.py waiting_page), so an item set with a stray top-level field is
@@ -2236,6 +3920,92 @@ def case_item_stray_field_refused_from_a_record_branch_checkout():
     verdict("control: the same stray field at the page's own checkout is refused", control[0], ("item-field-rendered", "focus"))
 
 
+# ------------------------------------------------------------------ a parked line's id (rule parked-line-id)
+#
+# The page turns off Unpark and Drop on a parked line with no id, and the owner reported it on the page.
+# A write of meta/page carries the parked list. page_item_hit passes only the items collection, so such a write
+# reaches the guard only through the rule's own filter on meta/page.
+PARK_RULE = "parked-line-id"
+
+
+def meta_page_set(parked, op="set"):
+    """A set (or an update) of meta/page on this repo's waiting page, carrying the parked list."""
+    return {"action": op, "collection": "meta", "doc_id": "page", "data": {"writer": "triage", "parked": parked}}
+
+
+def case_parked_line_with_no_id_is_refused_on_meta_page():
+    """A set or an update of meta/page whose parked line has no id is refused as parked-line-id, by the filter and by the guard."""
+    lines = [{"ref": "Debt label-once-js, the label check reads script text", "note": "Look again in December."}]
+    write = dict(meta_page_set(lines), url=PAGE_URL)
+    scope = call("is_waiting_page", write, PAGE_REPO) is True
+    check("scope: the meta/page write names this repo's waiting page", scope, "the page url does not name this repo's waiting page, so no page check runs")
+    if not scope:
+        return
+    verdict("page_item_hit: a meta/page set with an id-less parked line is refused as parked-line-id",
+            call("page_item_hit", write, PAGE_REPO)[0], (PARK_RULE, "no id"))
+    verdict("guard: a meta/page set with an id-less parked line is refused as parked-line-id", guard_hit("set", write), (PARK_RULE, "no id"))
+    update = dict(meta_page_set(lines, "update"), url=PAGE_URL)
+    verdict("page_item_hit: a meta/page update with an id-less parked line is refused as parked-line-id",
+            call("page_item_hit", update, PAGE_REPO)[0], (PARK_RULE, "no id"))
+    verdict("guard: a meta/page update with an id-less parked line is refused as parked-line-id",
+            guard_hit("update", meta_page_set(lines, "update")), (PARK_RULE, "no id"))
+
+
+def case_parked_line_with_no_id_is_refused_in_a_batch_on_meta_page():
+    """A batch whose one write sets meta/page with an id-less parked line is refused as parked-line-id."""
+    # A batch entry takes `op` (as the batch cases above do), not `action`.
+    write = {"op": "set", "collection": "meta", "doc_id": "page",
+             "data": {"writer": "triage", "parked": [{"ref": "Debt label-once-js, the label check reads script text", "note": "Look again in December."}]}}
+    verdict("guard: a batch with an id-less parked line on meta/page is refused as parked-line-id", page_batch([write]), (PARK_RULE, "no id"))
+
+
+def case_parked_line_with_a_slug_id_passes_on_meta_page():
+    """Control: a meta/page set whose every parked line has its own slug id passes the filter and the guard."""
+    lines = [{"id": "ci-cap-raise", "ref": "Step ci-cap-raise, a 20-minute cap for one CI job", "note": "Wait until the mutation job is split."},
+             {"id": "rail-filed-count", "ref": "D41, a count of filed answers on the rail", "note": "Wait for a month of use first."}]
+    write = dict(meta_page_set(lines), url=PAGE_URL)
+    verdict("control: page_item_hit passes a meta/page set whose lines all have a slug id", call("page_item_hit", write, PAGE_REPO)[0], None)
+    verdict("control: the guard passes it too", guard_hit("set", meta_page_set(lines)), None)
+
+
+def case_parked_line_with_a_repeated_id_is_refused_on_meta_page():
+    """A set of meta/page whose two parked lines share an id is refused as parked-line-id, by the filter and by the guard."""
+    lines = [{"id": "ci-cap-raise", "ref": "Step ci-cap-raise, a 20-minute cap for one CI job", "note": "Wait until the mutation job is split."},
+             {"id": "ci-cap-raise", "ref": "D41, a count of filed answers on the rail", "note": "Wait for a month of use first."}]
+    write = dict(meta_page_set(lines), url=PAGE_URL)
+    scope = call("is_waiting_page", write, PAGE_REPO) is True
+    check("scope: the meta/page write names this repo's waiting page", scope, "the page url does not name this repo's waiting page, so no page check runs")
+    if not scope:
+        return
+    verdict("page_item_hit: a meta/page set whose parked lines share an id is refused as parked-line-id",
+            call("page_item_hit", write, PAGE_REPO)[0], (PARK_RULE, "repeats"))
+    verdict("guard: a meta/page set whose parked lines share an id is refused as parked-line-id", guard_hit("set", meta_page_set(lines)), (PARK_RULE, "repeats"))
+
+
+def case_parked_list_delete_passes_on_meta_page():
+    """An update of meta/page whose parked list is `__delete__` passes the filter and the guard: it removes the list, so no line is left to judge."""
+    delete = {"action": "update", "collection": "meta", "doc_id": "page", "data": {"parked": {"__delete__": True}}}
+    write = dict(delete, url=PAGE_URL)
+    scope = call("is_waiting_page", write, PAGE_REPO) is True
+    check("scope: the meta/page write names this repo's waiting page", scope, "the page url does not name this repo's waiting page, so no page check runs")
+    if not scope:
+        return
+    verdict("page_item_hit: an update that deletes the parked list passes", call("page_item_hit", write, PAGE_REPO)[0], None)
+    verdict("guard: an update that deletes the parked list passes", guard_hit("update", delete), None)
+
+
+def case_parked_list_null_passes_on_meta_page():
+    """A set or an update of meta/page whose parked list is null passes the filter and the guard: the page reads null as no lines."""
+    for op in ("set", "update"):
+        write = dict(meta_page_set(None, op), url=PAGE_URL)
+        scope = call("is_waiting_page", write, PAGE_REPO) is True
+        check("scope: the meta/page %s names this repo's waiting page" % op, scope, "the page url does not name this repo's waiting page, so no page check runs")
+        if not scope:
+            return
+        verdict("page_item_hit: a meta/page %s with a null parked list passes" % op, call("page_item_hit", write, PAGE_REPO)[0], None)
+        verdict("guard: a meta/page %s with a null parked list passes" % op, guard_hit(op, meta_page_set(None, op)), None)
+
+
 # ------------------------------------------------------------------ a decision on another repo is checked with that repo
 #
 # Rule question-checked-with-repo (CROSS_REPO_RULE). An open decision or task set that names a `repo` other than the
@@ -2246,20 +4016,21 @@ def case_item_stray_field_refused_from_a_record_branch_checkout():
 # The fixture is the incident item ma144-tab-bar (mailaudit #144) as it was written, opened, with the repo field.
 
 CROSS_REPO_RULE = "question-checked-with-repo"
-PAGE_REPO_NAME = "shivinate7/claude-settings"  # the page's repo: the origin of tcj.origin_page_repo()
+PAGE_REPO_NAME = "swlshiv/claude-settings"  # the page's repo: the origin of tcj.origin_page_repo()
 OTHER_REPO = "shivinate7/mailaudit"
 CHECKED = "session_013ABCdefGHI"
 MA144_ID = "ma144-tab-bar"
 MA144_OWNER_SESSION = "session_013NEJKymmzw37seAr3Qq5nv"  # the session id in MA144's owner field
-VI_FRAGMENTS = (r"\brepo\b", r"shivinate7/claude-settings")
+VI_FRAGMENTS = (r"\brepo\b", r"swlshiv/claude-settings")
 
-MA144 = json.loads(r'''{"added":"2026-11-08T04:12:00Z","context":"Goal: MANIFEST works well on the open iPhone Duo, in the Card in Hand design you picked on 2026-10-27 12:25 CDT.\nProblem (rule): degen puts its tab bar under the left page. The design lane's pick departs from that ruling, so it needs your word.\nBased on (read): README, choice 3.\nDeparts from: degen's Duo layout, tab bar under the left page — MANIFEST puts it under the right page.","designs":[{"drawn":951,"file":"docs/design/duo-card-in-hand/png/3-a.png","label":"Under the right page","option":"a","slug":"ma144-3-a"},{"drawn":951,"file":"docs/design/duo-card-in-hand/png/3-b.png","label":"Under the left page, on the keys","option":"b","slug":"ma144-3-b"},{"drawn":951,"file":"docs/design/duo-card-in-hand/png/3-c.png","label":"Under the left page, under the keys","option":"c","slug":"ma144-3-c"}],"home":"mailaudit #144","id":"ma144-tab-bar","kind":"decision","look":true,"n":389,"options":[{"design":"ma144-3-a","gain":"It never moves, and it shows while you type.","how":"The tab bar stays under the right page in every pose.","key":"a","label":"Under the right page, always","lose":"Degen puts it on the left, so the two apps differ."},{"design":"ma144-3-b","gain":"Same side as degen.","how":"The tab bar sits under the left page and rides on top of the keys.","key":"b","label":"Under the left page, on top of the keys","lose":"It jumps 256 pt each time the keys move."},{"design":"ma144-3-c","gain":"Same as degen.","how":"The tab bar sits under the left page, below the keys.","key":"c","label":"Under the left page, under the keys, as degen does","lose":"You must drop the keys to change tabs."}],"owner":"batch runner 9 (session_013NEJKymmzw37seAr3Qq5nv)","pick":"a","ref":"mailaudit #144 (Duo round 2, Card in Hand; branch design/duo-round2, head 441b4e46d); its README, section Choices","short":"Duo tab bar place","status":"open","title":"Duo tab bar: where does it sit?","why":"The design lane picks a: it never moves, and it shows while you type."}''')
+MA144 = json.loads(r'''{"added":"2026-11-08T04:12:00Z","context":"Goal: MANIFEST works well on the open iPhone Duo, in the Card in Hand design you picked on 2026-10-27 12:25 CDT.\nProblem (rule): degen puts its tab bar under the left page. The design lane's pick departs from that ruling, so it needs your word.\nBased on (read): README.md:12, choice 3.\nDeparts from: degen's Duo layout, tab bar under the left page — MANIFEST puts it under the right page.","designs":[{"drawn":951,"file":"docs/design/duo-card-in-hand/png/3-a.png","label":"Under the right page","option":"a","slug":"ma144-3-a"},{"drawn":951,"file":"docs/design/duo-card-in-hand/png/3-b.png","label":"Under the left page, on the keys","option":"b","slug":"ma144-3-b"},{"drawn":951,"file":"docs/design/duo-card-in-hand/png/3-c.png","label":"Under the left page, under the keys","option":"c","slug":"ma144-3-c"}],"home":"mailaudit #144","id":"ma144-tab-bar","kind":"decision","look":true,"n":389,"options":[{"design":"ma144-3-a","gain":"It never moves, and it shows while you type.","how":"The tab bar stays under the right page in every pose.","key":"a","label":"Under the right page, always","lose":"Degen puts it on the left, so the two apps differ."},{"design":"ma144-3-b","gain":"Same side as degen.","how":"The tab bar sits under the left page and rides on top of the keys.","key":"b","label":"Under the left page, on top of the keys","lose":"It jumps 256 pt each time the keys move."},{"design":"ma144-3-c","gain":"Same as degen.","how":"The tab bar sits under the left page, below the keys.","key":"c","label":"Under the left page, under the keys, as degen does","lose":"You must drop the keys to change tabs."}],"owner":"batch runner 9 (session_013NEJKymmzw37seAr3Qq5nv)","pick":"a","ref":"mailaudit #144 (Duo round 2, Card in Hand; branch design/duo-round2, head 441b4e46d); its README, section Choices","short":"Duo tab bar place","status":"open","title":"Duo tab bar: where does it sit?","why":"The design lane picks a: it never moves, and it shows while you type."}''')
 
 
 def ma144(repo=OTHER_REPO, checked=None, **over):
     """The incident item, judged on `repo` (None leaves the field out). `checked` sets checked_with (None leaves it
     out, "" sets it empty). `over` sets or replaces any other field."""
     item = copy.deepcopy(MA144)
+    item["context"] = item["context"] + "\n" + WAITING  # the incident item predates the Waiting on line
     if repo is not None:
         item["repo"] = repo
     if checked is not None:
@@ -2321,10 +4092,10 @@ def case_cross_repo_same_repo_passes():
 
 def case_cross_repo_compares_lowercase():
     """(iv) The page's repo in other case passes. Only the case differs, so the compare folds case."""
-    cross("(iv) Shivinate7/Claude-Settings is the page repo", "set", ma144(repo="Shivinate7/Claude-Settings"),
+    cross("(iv) Swlshiv/Claude-Settings is the page repo", "set", ma144(repo="Swlshiv/Claude-Settings"),
           PAGE_REPO_NAME)
-    at_page("(iv) Shivinate7/Claude-Settings is the page repo", "set",
-            ma144_write(repo="Shivinate7/Claude-Settings"), tcj.origin_page_repo())
+    at_page("(iv) Swlshiv/Claude-Settings is the page repo", "set",
+            ma144_write(repo="Swlshiv/Claude-Settings"), tcj.origin_page_repo())
 
 
 def case_cross_repo_no_page_repo_passes():
@@ -2356,8 +4127,8 @@ def case_cross_repo_str_replace_not_judged():
     cross("(viii) str_replace with a foreign repo", "str_replace",
           {"repo": OTHER_REPO, "kind": "decision", "status": "open"}, PAGE_REPO_NAME)
     at_page("(viii) str_replace on context", "str_replace",
-            entry_of(None, doc_id=MA144_ID, field="context", old_str="README, choice 3.",
-                     new_str="README, choice 3, and the Duo sizes."), tcj.origin_page_repo())
+            entry_of(None, doc_id=MA144_ID, field="context", old_str="README.md:12, choice 3.",
+                     new_str="README.md:12, choice 3, and the Duo sizes."), tcj.origin_page_repo())
 
 
 def case_cross_repo_update_carrying_repo():
@@ -2497,14 +4268,14 @@ def case_cross_repo_required_when_page_repo_unknown():
 
 
 def case_cross_repo_malformed_repo_is_a_format_refusal():
-    """(xvi) A repo that is not owner/name is refused with the format reason. shivinate7/claude-settings.git passes the
+    """(xvi) A repo that is not owner/name is refused with the format reason. swlshiv/claude-settings.git passes the
     repo-name pattern, so it is judged as a repo off the page's own and asks for checked_with."""
-    cross_format("(xvi) repo shivinate7/claude-settings.git, no checked_with",
-                 ma144(repo="shivinate7/claude-settings.git"))
-    cross_format("(xvi) repo shivinate7/claude-settings.git, a session-shaped checked_with",
-                 ma144(repo="shivinate7/claude-settings.git", checked=CHECKED))
-    at_page("(xvi) repo shivinate7/claude-settings.git, at the page's checkout", "set",
-            ma144_write(repo="shivinate7/claude-settings.git"), tcj.origin_page_repo(), (r"owner/name",))
+    cross_format("(xvi) repo swlshiv/claude-settings.git, no checked_with",
+                 ma144(repo="swlshiv/claude-settings.git"))
+    cross_format("(xvi) repo swlshiv/claude-settings.git, a session-shaped checked_with",
+                 ma144(repo="swlshiv/claude-settings.git", checked=CHECKED))
+    at_page("(xvi) repo swlshiv/claude-settings.git, at the page's checkout", "set",
+            ma144_write(repo="swlshiv/claude-settings.git"), tcj.origin_page_repo(), (r"owner/name",))
 
 
 def case_cross_repo_malformed_repo_controls():
@@ -2655,6 +4426,26 @@ def case_cross_repo_update_checked_with_needs_repo():
           {"repo": PAGE_REPO_NAME, "checked_with": CHECKED}, PAGE_REPO_NAME)
 
 
+# ------------------------------------------------------- checked_with is a session id, never a local desktop id
+#
+# A local desktop writer's id is `local_<uuid>`. The cross-repo check reads `checked_with` by the session shape only
+# (own_session's session id pattern, one home), so a bare local id is refused as main refuses it. The controls pass a
+# session-shaped id at both surfaces, so the refusal is the id's shape and not the decision.
+LOCAL_CHECKED = "local_0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"  # a made-up local desktop id, bare: no prefix, no suffix
+
+
+def case_cross_repo_checked_with_local_id_refused():
+    """(xxii) A bare local desktop id as `checked_with` is refused, and the reason names `checked_with`. The two
+    session-shaped controls pass on both surfaces, so the refusal comes from the id's shape alone."""
+    cross("(xxii) bare local id as checked_with", "set", ma144(checked=LOCAL_CHECKED), PAGE_REPO_NAME,
+          ("checked_with",))
+    at_page("(xxii) bare local id as checked_with", "set", ma144_write(checked=LOCAL_CHECKED),
+            tcj.origin_page_repo(), ("checked_with",))
+    cross("(xxii control) session-shaped checked_with passes", "set", ma144(checked=CHECKED), PAGE_REPO_NAME)
+    at_page("(xxii control) session-shaped checked_with passes", "set", ma144_write(checked=CHECKED),
+            tcj.origin_page_repo())
+
+
 # ------------------------------------------------------- judged_item_writes reads a file_path at the payload cwd
 #
 # An items write whose data is a file (`file_path`, no `data`) is read by _write_data against the cwd it is given. The
@@ -2727,10 +4518,1466 @@ def case_judged_mixed_writes_all_returned():
           "doc ids %r: the relative write p4 is read against the process cwd and dropped" % (ids,))
 
 
+# ------------------------------------------------------------------ stops: the entries Blocking counts are named in holds
+#
+# Design notes docs/design/session-role-sort-notes.md, ruling Q1 and point 1: `stops` is a list of what an answer stops, each entry a
+# lane slug, a PR number or a step id. holds names them in words, so the two cannot drift. The rule id is not fixed by the
+# brief, so each case takes any refusal, other than item-field-rendered, that names the entry it refuses.
+
+STOPS_HOLDS = "Lane fix-proxy and PR #1201 wait on your word."
+STOPS_NOT_A_REFUSAL = ("", "MISSING", "RAISED", "item-field-rendered")
+_STOPS_PAGE = []
+
+
+def stops_fields_page():
+    """A page whose itemFields block is the real page's list plus `stops`. The list is read from the page, never copied, and
+    the seam GUARD_ITEM_FIELDS_PAGE points the check at it, so a stops write is judged by the stops rule, not by
+    item-field-rendered. The real page lists `stops` (page.html itemFields), and the seam writes that list as it is."""
+    if not _STOPS_PAGE:
+        fields = question_form._item_fields(question_form.ITEM_FIELDS_PAGE)
+        check("stops: the page's itemFields list reads", fields is not None, "no itemFields list in the page")
+        check("stops: the page's itemFields list names stops", "stops" in (fields or []), "the page does not list stops")
+        path = os.path.join(RUN_FOLDER, "stops_fields_page.html")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('<script type="application/json" id="itemFields">%s</script>' % json.dumps(fields or []))
+        _STOPS_PAGE.append(path)
+    return _STOPS_PAGE[0]
+
+
+def stops_item(holds=None, stops=None):
+    """A decision in the form. `holds` and `stops` are set when given and left out when None."""
+    item = page_item(holds=holds, stops=stops)
+    return {k: v for k, v in item.items() if not (k in ("holds", "stops") and v is None)}
+
+
+def stops_refused(name, got, fragment):
+    ok = got[0] not in STOPS_NOT_A_REFUSAL and fragment.lower() in str(got[1]).lower()
+    check(name, ok, "want a refusal naming %r, got %r" % (fragment, got))
+
+
+def stops_page(name, data, fragment=None, op="set"):
+    """One page write judged by item_hit and by the guard, with the stops seam. A fragment is a refusal that names it;
+    None is a pass. `op` is the write's verb: set by default, or update for a write that carries only the fields it changes."""
+    with mock.patch.dict(os.environ, {question_form.ITEM_FIELDS_SEAM: stops_fields_page()}):
+        for surface, got in (("page item_hit", call("item_hit", op, entry_of(data))),
+                             ("page guard", guard_hit(op, entry_of(data)))):
+            if fragment is None:
+                check("%s: %s passes" % (surface, name), got == ("", ""), "want a pass, got %r" % (got,))
+            else:
+                stops_refused("%s: %s" % (surface, name), got, fragment)
+
+
+def case_stops_names_each_entry_in_holds():
+    """A lane is named by its slug in the words, a PR by "#N" or "PR N". A PR number is not named by a longer one that
+    starts with it (#12 is not #1201), nor a lane slug by a longer slug (fix is not fix-proxy)."""
+    stops_page("a lane entry that holds does not name", stops_item(holds="PR #1201 waits on your word.", stops=["lane fix-proxy"]), "fix-proxy")
+    stops_page("a PR entry that holds does not name", stops_item(holds="Lane fix-proxy waits on your word.", stops=["PR #1201"]), "1201")
+    stops_page("a second entry that holds does not name", stops_item(holds="Lane fix-proxy waits on your word.", stops=["lane fix-proxy", "PR #1201"]), "1201")
+    stops_page("a PR number that is the start of the one holds names", stops_item(holds="Waits on PR #1201.", stops=["PR #12"]), "PR #12")
+    stops_page("a lane slug that is the start of the one holds names", stops_item(holds="Lane fix-proxy waits on your word.", stops=["lane fix"]), "fix")
+
+
+def case_stops_consistent_items_pass():
+    """Controls: an item whose holds names every entry passes, with the PR written either way, and so does an item with
+    neither field, or an empty list."""
+    stops_page("holds names both entries", stops_item(holds=STOPS_HOLDS, stops=["lane fix-proxy", "PR #1201"]), None)
+    stops_page("holds writes the PR as PR N", stops_item(holds="Lane fix-proxy and PR 1201 wait on your word.", stops=["lane fix-proxy", "PR #1201"]), None)
+    stops_page("holds writes the PR as #N", stops_item(holds="Lane fix-proxy waits on #1201.", stops=["PR #1201"]), None)
+    stops_page("an empty stops list with holds", stops_item(holds=STOPS_HOLDS, stops=[]), None)
+    stops_page("neither holds nor stops", stops_item(), None)
+
+
+def case_stops_item_passes_the_real_page_fields():
+    """No seam: the check reads the real page's itemFields list, which lists `stops`, so a consistent stops item passes on
+    both surfaces. A page that dropped `stops` from that list would refuse it as item-field-rendered, naming the field."""
+    page("a consistent stops item passes the page's own field list", "set",
+         entry_of(stops_item(holds=STOPS_HOLDS, stops=["lane fix-proxy", "PR #1201"])), None)
+
+
+def case_stops_needs_holds_and_a_list():
+    """stops with no holds, a stops that is not a list, and a repeated entry are each refused, naming the stops or the entry."""
+    stops_page("stops with no holds", stops_item(stops=["lane fix-proxy"]), "stops")
+    stops_page("stops that is a string, not a list", stops_item(holds=STOPS_HOLDS, stops="lane fix-proxy"), "stops")
+    stops_page("a repeated entry", stops_item(holds=STOPS_HOLDS, stops=["lane fix-proxy", "lane fix-proxy"]), "fix-proxy")
+
+
+def case_stops_refusal_prints_its_table_text():
+    """A stops refusal prints its rule's text from question_form.PAGE_REASONS, the one table guard.py prints from (as
+    case_page_reasons_are_one_table checks the other page rules)."""
+    table = getattr(question_form, "PAGE_REASONS", None)
+    if table is None:
+        check("stops reason: question_form.PAGE_REASONS is the table of page reasons", False, MISSING)
+        return
+    tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC,
+                  "data": stops_item(holds="PR #1201 waits on your word.", stops=["lane fix-proxy"])}
+    with mock.patch.dict(os.environ, {question_form.ITEM_FIELDS_SEAM: stops_fields_page()}):
+        rule = guard.data_tool_hit(tool_input, PAGE_REPO)[0]
+        check("stops reason: the refused entry has a rule that is in the page reasons table",
+              rule in table and rule not in STOPS_NOT_A_REFUSAL, "rule %r" % (rule,))
+        if rule in table:
+            printed = printed_reason(tool_input)
+            check("stops reason: the refusal prints its rule's table text", table[rule] in printed, printed[:200])
+
+
+def case_stops_update_judged_by_the_fields_it_carries():
+    """An update that sets stops with no holds is refused, as a set is. An update that removes stops passes, and so does
+    one that carries holds alone: the stored stops is unseen, so the update is judged by what it carries."""
+    stops_page("an update that sets stops with no holds", {"stops": ["lane fix-proxy"]}, "stops", op="update")
+    stops_page("an update that sets stops and holds that names both", {"stops": ["lane fix-proxy", "PR #1201"], "holds": STOPS_HOLDS},
+               None, op="update")
+    stops_page("an update that removes stops", {"stops": {"__delete__": True}}, None, op="update")
+    stops_page("an update that carries holds only", {"holds": "Lane fix-proxy waits on your word."}, None, op="update")
+
+
+def case_stops_batch_judged_per_write():
+    """A batch that holds a stops write with no holds is refused by the stops rule. A batch of consistent stops writes passes."""
+    def batch(writes):
+        with mock.patch.dict(os.environ, {question_form.ITEM_FIELDS_SEAM: stops_fields_page()}):
+            return page_batch(writes)
+    good = {"op": "set", "collection": "items", "doc_id": "stops-batch-ok", "data": stops_item(holds=STOPS_HOLDS, stops=["lane fix-proxy", "PR #1201"])}
+    bad = {"op": "set", "collection": "items", "doc_id": "stops-batch-bad", "data": stops_item(stops=["lane fix-proxy"])}
+    verdict("page guard: a batch with a stops write and no holds is refused", batch([good, bad]),
+            (getattr(question_form, "STOPS_RULE", "<STOPS_RULE missing from hooks/question_form.py>"), "stops"))
+    verdict("page guard: a batch of consistent stops writes passes", batch([good]), None)
+
+
+def case_stops_str_replace_on_holds_is_a_known_gap():
+    """KNOWN GAP, pinned so it is on record: a str_replace that drops an entry from holds passes, since stops_hit judges a
+    set and an update only, and the stored stops is unseen. This case passes today. A fix that judges the edit turns it red,
+    and the case is re-pointed then."""
+    page("KNOWN GAP: a str_replace that drops PR #1201 from holds passes while stops still lists it", "str_replace",
+         {"collection": "items", "doc_id": DOC, "field": "holds", "old_str": STOPS_HOLDS,
+          "new_str": "Lane fix-proxy waits on your word."}, None)
+# ------------------------------------------------------------------ an open item is placed (rule item-placed)
+#
+# Rule item-placed (decision lucidity-design, Placement; the Q1, Q6 and Q10 rulings). An open item needs its own `rank` and
+# a non-blank `rankWhy`. `group` and `alone` are optional. A closed item and an arbiter ruling are never asked to be placed.
+# A `set` is judged only when its `added` is after a cutoff set at merge, so a rebuild or merge of old items passes. An
+# `update` is judged by the fields it carries, as stops_hit judges one: a rank with no reason is refused, and so is an update
+# that deletes rank or rankWhy, since only those two place an item (Q10). A delete of group or alone passes. The shared case file skills/waiting-page/tests/placement_cases.json is the one
+# rule for this guard and the page's placementProblem; each of its rows is judged here as the page item it stands for.
+#
+# The clock: guard.py refuses an `added` more than a minute ahead of the clock, a rule of its own. Each case here pins
+# LOCAL_TIME_NOW (local_time.clock reads it), so that rule stays out and only item-placed can refuse. The cutoff's value is
+# not read: PLACED_OLD is before any cutoff set at merge, and PLACED_NEW is after one.
+
+PLACED_RULE = "item-placed"
+PLACED_NOW = "2030-01-01T12:00:00+00:00"  # the synthetic clock, LOCAL_TIME_NOW
+PLACED_OLD = "2026-11-01T09:00:00-06:00"  # added before the design, so before any cutoff set at merge
+PLACED_NEW = "2029-12-31T09:00:00-06:00"  # added after any cutoff set at merge, and still before PLACED_NOW
+PLACED_KEYS = ("status", "arbiter", "rank", "rankWhy", "group", "alone")
+PLACED_HOME = "decision lucidity-design"  # a record home: the page's checkout has no roadmap, so item-home-step passes it
+PLACEMENT_CASES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "skills", "waiting-page", "tests", "placement_cases.json")
+
+
+def placed_item(added=PLACED_NEW, **placement):
+    """Item 92 in the form, with `added` set and a record `home`. The page item's own placement fields are left out, and the placement
+    given here is set in their place, so each case sets exactly the fields it means. The home is there so that item-home-step passes
+    the item, and only item-placed judges it."""
+    item = page_item(added=added, home=PLACED_HOME)
+    for key in PLACED_KEYS:
+        item.pop(key, None)
+    item.update(placement)
+    return item
+
+
+def placed(name, op, data, want, doc_id=DOC):
+    """One item write judged by item_hit and by the guard, on the synthetic clock. `want` as page(): None passes,
+    or (PLACED_RULE, fragment) refuses."""
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        page(name, op, entry_of(data, doc_id=doc_id), want)
+
+
+def case_item_placed_refuses_an_unplaced_new_set():
+    """A new open item with no rank is refused. So is a rank with no rankWhy, or with a blank one. Each refusal names the part missing."""
+    placed("item-placed: a new open item with no rank", "set", placed_item(status="open"), (PLACED_RULE, "rank"))
+    placed("item-placed: a new open rank with no rankWhy", "set", placed_item(status="open", rank=3), (PLACED_RULE, "rankWhy"))
+    placed("item-placed: a new open rank with a blank rankWhy", "set", placed_item(status="open", rank=3, rankWhy="  "),
+           (PLACED_RULE, "rankWhy"))
+
+
+def case_item_placed_passes_a_placed_new_set():
+    """Controls: an open item with its own rank and a reason passes, with no group, with a group whose priority its reason
+    shares, and as alone with no group."""
+    placed("item-placed: a rank and a reason, no group", "set", placed_item(status="open", rank=1, rankWhy="Blocks the release."), None)
+    placed("item-placed: a rank and a reason that shares its group's priority", "set",
+           placed_item(status="open", group="release", rank=2, rankWhy="Shares the release group's priority."), None)
+    placed("item-placed: alone, with a rank and a reason", "set",
+           placed_item(status="open", alone=True, rank=1, rankWhy="Blocks the release."), None)
+
+
+def case_item_placed_passes_an_old_unplaced_set():
+    """Controls: a rebuild or merge sends an old item as a set. Added before the cutoff, it is not judged, so an unplaced one
+    passes, and so does one with a rank and no reason."""
+    placed("item-placed: an old unplaced item from a rebuild passes", "set", placed_item(added=PLACED_OLD, status="open"), None)
+    placed("item-placed: an old rank with no reason from a merge passes", "set", placed_item(added=PLACED_OLD, status="open", rank=2), None)
+
+
+def case_item_placed_passes_a_closed_item_and_an_arbiter_ruling():
+    """Controls: a closed item with no rank, and an arbiter ruling with no rank, are never asked to be placed."""
+    placed("item-placed: a closed item with no rank passes", "set", placed_item(status="closed"), None)
+    placed("item-placed: an arbiter ruling with no rank passes", "set", placed_item(status="closed", arbiter=True), None)
+
+
+def case_item_placed_update_judged_by_the_fields_it_carries():
+    """An update is judged by the fields it carries, as stops_hit judges one. A rank with no reason is refused. So is an update
+    that deletes rank or rankWhy: only those two place an item (Q10). A delete of group or alone passes, and so does a rank with
+    its reason. A reopen, an update that sets status open with added, is judged whole: it needs rank and a non-blank rankWhy.
+    An update that sets status open with no added is unchanged, and passes."""
+    placed("item-placed: an update that sets rank with no rankWhy", "update", {"rank": 2}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: an update that sets rank with a blank rankWhy", "update", {"rank": 2, "rankWhy": "  "}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: an update that deletes rank", "update", {"rank": {"__delete__": True}}, (PLACED_RULE, ""))
+    placed("item-placed: an update that deletes rankWhy", "update", {"rankWhy": {"__delete__": True}}, (PLACED_RULE, ""))
+    placed("item-placed: an update that sets rank and its reason passes", "update", {"rank": 2, "rankWhy": "Blocks the release."}, None)
+    placed("item-placed: an update that deletes group passes", "update", {"group": {"__delete__": True}}, None)
+    placed("item-placed: an update that deletes alone passes", "update", {"alone": {"__delete__": True}}, None)
+    placed("item-placed: an update that sets status open with no added is unchanged", "update", {"status": "open"}, None)
+    placed("item-placed: a reopen with added and no rank or rankWhy is refused", "update",
+           {"status": "open", "added": PLACED_NEW}, (PLACED_RULE, "rank"))
+    placed("item-placed: a reopen with added and rank but no rankWhy is refused", "update",
+           {"status": "open", "added": PLACED_NEW, "rank": 2}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: a reopen with added and a blank rankWhy is refused", "update",
+           {"status": "open", "added": PLACED_NEW, "rank": 2, "rankWhy": "  "}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: a reopen with added, rank and its reason passes", "update",
+           {"status": "open", "added": PLACED_NEW, "rank": 2, "rankWhy": "Blocks the release."}, None)
+
+
+def placed_edit(name, fields, want):
+    """One str_replace of an item's text, judged by item_hit and by the guard on the synthetic clock. `fields` are the
+    str_replace's own: field, old_str and new_str."""
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        page(name, "str_replace", entry_of(None, **fields), want)
+
+
+def case_item_placed_str_replace_on_rankwhy():
+    """A str_replace that leaves rankWhy blank is refused, and one that rewords it passes. The stored reason is unseen, so the
+    edit is judged by the text it puts in."""
+    placed_edit("item-placed: a str_replace that blanks rankWhy is refused",
+                {"field": "rankWhy", "old_str": "Blocks the release.", "new_str": ""}, (PLACED_RULE, "rankWhy"))
+    placed_edit("item-placed: a str_replace that rewords rankWhy passes",
+                {"field": "rankWhy", "old_str": "Blocks the release.", "new_str": "Shares the release group's priority."}, None)
+
+
+def case_item_placed_set_without_added_is_judged():
+    """A set with no added at all is judged: an open item with no rank and reason is refused, and a placed one passes. Old items
+    from a rebuild carry added and are judged by the cutoff instead (case_item_placed_passes_an_old_unplaced_set)."""
+    unadded = placed_item(status="open")
+    unadded.pop("added")
+    placed("item-placed: a set with no added and no placement is refused", "set", unadded, (PLACED_RULE, "rank"))
+    placed_unadded = placed_item(status="open", rank=1, rankWhy="Blocks the release.")
+    placed_unadded.pop("added")
+    placed("item-placed: a set with no added that is placed passes", "set", placed_unadded, None)
+
+
+def case_item_placed_batch_judged_per_write():
+    """A rebuild batch of old items passes whole. A batch that holds one new unplaced item is refused, and the refusal names
+    that write, by its item id, not the placed write beside it."""
+    def batch(writes):
+        with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+            return page_batch(writes)
+
+    def write(doc_id, data):
+        return {"op": "set", "collection": "items", "doc_id": doc_id, "data": data}
+    ranked = placed_item(status="open", rank=1, rankWhy="Blocks the release.")
+    verdict("item-placed: a rebuild batch of old items passes", batch([
+        write("placed-old-open", placed_item(added=PLACED_OLD, status="open")),
+        write("placed-old-ranked", placed_item(added=PLACED_OLD, status="open", rank=1, rankWhy="Blocks the release."))]), None)
+    verdict("item-placed: a batch with a new unplaced item is refused, and names it", batch([
+        write("placed-new-good", ranked), write("placed-new-bad", placed_item(status="open"))]),
+        (PLACED_RULE, "placed-new-bad"))
+
+
+def case_item_placed_refusal_text():
+    """The refusal is item-placed, its text is in PAGE_REASONS and printed, and it names the rank and rankWhy to write. It names
+    no page URL and no repo path, the write's own target (as case_wire_reason_names_no_target checks the frozen wire)."""
+    tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC, "data": placed_item(status="open")}
+    table = getattr(question_form, "PAGE_REASONS", None) or {}
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        rule = guard.data_tool_hit(tool_input, PAGE_REPO)[0]
+        check("item-placed reason: the refusal is item-placed", rule == PLACED_RULE, "rule %r" % (rule,))
+        check("item-placed reason: item-placed has its text in PAGE_REASONS", bool(table.get(PLACED_RULE)),
+              "PAGE_REASONS has no item-placed text")
+        printed = printed_reason(tool_input)
+        check("item-placed reason: the refusal prints a reason", bool(printed), "nothing printed")
+        check("item-placed reason: it names rank and rankWhy as the remedy", "rank" in printed and "rankWhy" in printed, printed[:200])
+        check("item-placed reason: it names no page URL and no repo path", PAGE_URL not in printed and PAGE_REPO not in printed,
+              printed[:200])
+        if table.get(PLACED_RULE):
+            check("item-placed reason: the refusal prints the table text", table[PLACED_RULE] in printed, printed[:200])
+
+
+def case_item_placed_agrees_with_the_shared_case_file():
+    """Each row of placement_cases.json, the one case file that the page's placementProblem and this guard both read, is judged
+    here as a new set of the page item it stands for. A row that is not placed is refused by item-placed; a placed one passes."""
+    with open(PLACEMENT_CASES, encoding="utf-8") as f:
+        rows = json.load(f)
+    check("item-placed cases: the case file holds rows", isinstance(rows, list) and bool(rows), "placement_cases.json holds no rows")
+    for row in rows if isinstance(rows, list) else []:
+        item = row.get("item") if isinstance(row, dict) else None
+        if not isinstance(item, dict) or not item.get("id"):
+            check("item-placed cases: a row has an item with an id", False, repr(row)[:120])
+            continue
+        want = (PLACED_RULE, "") if row.get("expect") == "not placed" else None
+        placed("placement_cases.json %s (expect %s)" % (item["id"], row.get("expect")), "set",
+               placed_item(**{k: v for k, v in item.items() if k != "id"}), want, doc_id=str(item["id"]))
+
+
+# ------------------------------------------------------------------ item-home-step: an open item's home names a roadmap step
+#
+# Rule item-home-step (HOME_RULE), beside stops_hit. An open decision or task `set` is refused when its `home` names no step of the
+# checkout's roadmap and its `added` is after the cutoff. An `added` that is present but unreadable, or valid ISO without seconds, is
+# parsed as an instant and judged as new. A `set` with no `added` key passes: a known gap, since the writer's skill step names `added`
+# on every set and no rule requires it (recorded as a note, not a debt). An update that carries `home` is judged only when its `added`
+# is after the cutoff; an update with no `added` passes, since the stored `added` is unseen. `added` is compared as an instant, so an
+# offset form (`-06:00`) counts. The steps are the ones the `roadmap` ref holds at
+# roadmap/data/steps, read at the checkout the write is judged at (cwd). A home names a step as stale_pages.py reads it: `step <id>` (the
+# keyword in any case), a bare step id, or a mixed home (`decision X; step Y`) with one step in it. A repo with no roadmap takes a
+# `decision <slug>`, `debt <slug>` or `todo <slug>` home. An item added before the cutoff is never judged, so export_page.py --rebuild
+# of old items passes. The fixture is home_repo(steps): its origin is the page's repo, so an item that names PAGE_REPO_NAME
+# passes the cross-repo rule, and the only refusal a case sees is this rule's.
+# An item whose `repo` is another repo is not judged here: its home names a step of THAT repo's roadmap, which this checkout does not
+# read. The rule judges an item whose `repo` is this page's repo (compared in lower case), or one with no `repo` (the cross-repo rule
+# refuses that one). Decision cross-repo-question-checked; SKILL.md, the `repo` and `checked_with` bullets.
+
+HOME_RULE = "item-home-step"
+HOME_NEW = "2099-01-01T00:00:00Z"  # after any cutoff the rule uses, so the item is judged
+HOME_OLD = "2000-01-01T00:00:00Z"  # before any cutoff, so the item is not judged
+HOME_PLACEMENT = {"rank": 1, "rankWhy": "Blocks the release."}  # the placement item-placed needs, so only item-home-step judges a home case
+HOME_REMEDY = ("file the step first", "name the record", "no roadmap")  # what the refusal's remedy says
+HOME_STEPS = {"live-step": "A step that is open.", "done-step": "A step that is done."}  # step id -> note, as make_repo writes it
+HOME_NOW = "2026-12-07T01:00:00+00:00"  # LOCAL_TIME_NOW, the clock the guard reads: after HOME_CUTOFF, so no case reads the real date
+HOME_NOW_ADDED = "2026-12-07T01:00:00Z"  # an item added at HOME_NOW, in the form the page writes
+OTHER_HOME_REPO = "swlshiv/banchi"  # another repo, whose roadmap names the step below; this checkout has no such step
+OTHER_HOME = "step adopt-shared-cite-checks"
+
+
+def home_repo(steps=None):
+    """A checkout whose `roadmap` ref holds `steps` (id -> note). No steps makes a repo with no roadmap. Its origin is the page's repo
+    (tcj.PAGE_ORIGIN_URL, which names PAGE_REPO_NAME), so `_page_repo` reads it: without an origin the page's repo is unknown, and
+    an item of this repo is not told from another."""
+    repo = tcj.make_repo("home-steps" if steps else "home-no-roadmap", steps=steps)
+    if not tcj.git(repo, "remote").stdout.strip():
+        tcj.git(repo, "remote", "add", "origin", tcj.PAGE_ORIGIN_URL)
+    return repo
+
+
+def home_item(home=None, added=HOME_NEW, repo=PAGE_REPO_NAME, **over):
+    """An open decision as the page holds it. `home` is set when given and left out when None. Its `repo` is the page's repo unless
+    a case names another (`repo` is a parameter, so `over` never repeats it)."""
+    item = page_item(repo=repo, added=added, **{**HOME_PLACEMENT, **over})
+    if home is None:
+        item.pop("home", None)
+    else:
+        item["home"] = home
+    return item
+
+
+def without_added(item):
+    """The item with no `added` key: a set as a writer sends it before the time is stamped."""
+    item.pop("added", None)
+    return item
+
+
+def case_home_step_refused_when_the_home_names_no_step():
+    """On a roadmap repo, an open decision or task set whose home names no step is refused, and so is an update that sets such a
+    home on a new item. The live step is the scope: a home that names it passes in the same case."""
+    repo = home_repo(HOME_STEPS)
+    page("scope: a home that names a live step passes on a roadmap repo", "set", entry_of(home_item("step live-step")), None, cwd=repo)
+    homes = [("an empty home", ""), ("no home", None), ("a missing step as step <id>", "step no-such"),
+             ("a bare id that is no step", "no-such"), ("a step id that starts a real one", "step live"),
+             ("prose naming no step", "see the waiting page"), ("a decision id", "decision quartz-slug"),
+             ("a debt id", "debt quartz-debt"), ("a todo id", "todo quartz-todo"),
+             ("a mixed home with no step in it", "decision quartz-slug; step no-such")]
+    for label, home in homes:
+        page("open decision, %s, is refused" % label, "set", entry_of(home_item(home)), (HOME_RULE, None), cwd=repo)
+    page("open task with a missing step is refused", "set",
+         entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step no-such", **HOME_PLACEMENT)),
+         (HOME_RULE, None), cwd=repo)
+    page("update that sets a missing step on a new item is refused", "update",
+         entry_of({"home": "step no-such", "added": HOME_NEW}), (HOME_RULE, None), cwd=repo)
+    # A set with an `added` that is present but unreadable is judged as new (the no-`added` set is a known gap, pinned as a pass in
+    # case_home_step_passes_when_the_home_names_a_step).
+    page("open decision with an unreadable added, a prose home, is refused", "set",
+         entry_of(home_item("see the waiting page", added="garbage")), (HOME_RULE, None), cwd=repo)
+    page("open decision with an added that has no seconds, a prose home, is refused", "set",
+         entry_of(home_item("see the waiting page", added="2026-12-07T01:00Z")), (HOME_RULE, None), cwd=repo)
+    # The control for the cross-repo pass in case_home_step_passes_when_the_home_names_a_step: the same home on this page's own repo,
+    # written in another case, is refused in this run.
+    page("own repo: the other repo's home, on this page's repo, is refused", "set",
+         entry_of(home_item(OTHER_HOME)), (HOME_RULE, None), cwd=repo)
+    page("own repo written in capitals is still this page's repo: the home is refused", "set",
+         entry_of(home_item(OTHER_HOME, repo="Swlshiv/Claude-Settings")), (HOME_RULE, None), cwd=repo)
+
+
+def case_home_step_passes_when_the_home_names_a_step():
+    """A home that names a step in the roadmap passes in each form: `step <id>` in any case, a bare id, a done step, a mixed home with
+    a step in it, and a task. A closed item, and an update that carries no home, are not judged."""
+    repo = home_repo(HOME_STEPS)
+    for label, home in (("step <id>", "step live-step"), ("the keyword in capitals", "Step live-step"), ("a bare step id", "live-step"),
+                        ("a done step", "step done-step"), ("a mixed home with a step in it", "decision quartz-slug; step live-step"),
+                        ("a mixed home with the step second", "step no-such; live-step")):
+        page("open decision, %s, passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
+    page("open task whose home names a step passes", "set",
+         entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step live-step", **HOME_PLACEMENT)),
+         None, cwd=repo)
+    page("closed item whose home names no step passes", "set",
+         entry_of(home_item("step no-such", status="closed", closed=HOME_NEW)), None, cwd=repo)
+    page("update that carries no home passes", "update", entry_of({"title": "Reworded"}), None, cwd=repo)
+    page("open decision with no added and a live step passes", "set", entry_of(without_added(home_item("step live-step"))), None, cwd=repo)
+    # An item on another repo is not judged for its home here: its home names that repo's step, so a step this checkout lacks passes.
+    # The cross-repo rule still judges its checked_with (CHECKED is session-shaped, so it passes too).
+    for label, home in (("a step of that repo, which this checkout lacks", OTHER_HOME), ("a bare id that is no step here", "adopt-shared-cite-checks"),
+                        ("prose", "see the banchi roadmap")):
+        page("open decision on another repo, %s, passes" % label, "set",
+             entry_of(home_item(home, repo=OTHER_HOME_REPO, checked_with=CHECKED)), None, cwd=repo)
+    page("open task on another repo whose home names no step here passes", "set",
+         entry_of(task_item(["Merge the batch"], repo=OTHER_HOME_REPO, checked_with=CHECKED, added=HOME_NEW, home=OTHER_HOME,
+                            **HOME_PLACEMENT)), None, cwd=repo)
+    page("update that carries another repo, checked_with and a home naming no step here passes", "update",
+         entry_of({"repo": OTHER_HOME_REPO, "checked_with": CHECKED, "home": OTHER_HOME, "added": HOME_NEW}), None, cwd=repo)
+    # KNOWN GAP, pinned so it is on record: a set with no `added` key passes even with a prose home. The writer's skill step names
+    # `added` on every set and no rule requires it, so the item is not judged. Recorded as a note, not a debt. A fix that judges such a
+    # set turns this case red, and it is then re-pointed.
+    page("KNOWN GAP: an open decision with no added key and a prose home passes", "set",
+         entry_of(without_added(home_item("see the waiting page"))), None, cwd=repo)
+
+
+def case_home_step_judges_only_items_added_after_the_cutoff():
+    """An item added before the cutoff is not judged: an export of old items with no home, or a missing step, passes. The new item
+    with a missing step is the scope of the case, refused in the same run."""
+    repo = home_repo(HOME_STEPS)
+    page("scope: a new item with a missing step is refused", "set", entry_of(home_item("step no-such")), (HOME_RULE, None), cwd=repo)
+    page("an item added before the cutoff with no home passes", "set", entry_of(home_item(None, added=HOME_OLD)), None, cwd=repo)
+    page("an item added before the cutoff with a missing step passes", "set",
+         entry_of(home_item("step no-such", added=HOME_OLD)), None, cwd=repo)
+    page("an update that sets a missing step and an old added passes", "update",
+         entry_of({"home": "step no-such", "added": HOME_OLD}), None, cwd=repo)
+    page("an update that sets a prose home and no added passes, since the stored added is unseen", "update",
+         entry_of({"home": "see the waiting page"}), None, cwd=repo)
+    # An offset form is an instant: 2026-12-06T19:00:28-06:00 is 01:00:28Z, after the cutoff, and 2026-12-06T17:00:00-06:00 is 23:00Z, before it.
+    page("an item added after the cutoff in a -06:00 offset, with a missing step, is refused", "set",
+         entry_of(home_item("step no-such", added="2026-12-06T19:00:28-06:00")), (HOME_RULE, None), cwd=repo)
+    page("an item added before the cutoff in a -06:00 offset, with a missing step, passes", "set",
+         entry_of(home_item("step no-such", added="2026-12-06T17:00:00-06:00")), None, cwd=repo)
+
+
+def case_home_step_no_roadmap_takes_the_record_forms():
+    """A repo with no roadmap takes a decision, debt or todo home, read as the record name `<word> <slug>` whole: a home with more
+    words around it is no record. An empty home and prose that names no step are refused there too, and so is prose that starts with
+    a record word. The refused prose is the scope of the case."""
+    repo = home_repo(None)
+    page("no roadmap: prose naming no step is refused", "set", entry_of(home_item("see the waiting page")), (HOME_RULE, None), cwd=repo)
+    page("no roadmap: an empty home is refused", "set", entry_of(home_item("")), (HOME_RULE, None), cwd=repo)
+    for label, home in (("decision needed from owner", "decision needed from owner"), ("the debt review", "waiting on the debt review"),
+                        ("the todo list", "todo list from the chat")):
+        page("no roadmap: prose with a record word, %s, is refused" % label, "set", entry_of(home_item(home)), (HOME_RULE, None), cwd=repo)
+    page("no roadmap: a decision home passes", "set", entry_of(home_item("decision quartz-slug")), None, cwd=repo)
+    page("no roadmap: a debt home passes", "set", entry_of(home_item("debt quartz-debt")), None, cwd=repo)
+    page("no roadmap: a todo home passes", "set", entry_of(home_item("todo quartz-todo")), None, cwd=repo)
+    # The absent branch of home_step_hit judges the same way: an item on another repo is not judged for its home, prose included.
+    page("no roadmap: prose on an item of another repo passes", "set",
+         entry_of(home_item("see the banchi roadmap", repo=OTHER_HOME_REPO, checked_with=CHECKED)), None, cwd=repo)
+    page("no roadmap: prose on this page's repo is still refused", "set", entry_of(home_item("see the banchi roadmap")), (HOME_RULE, None), cwd=repo)
+    for label, home in (("decision lease", "decision lease"), ("debt notes-sweep", "debt notes-sweep"), ("todo port", "todo port")):
+        page("no roadmap: the record %s passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
+
+
+def case_home_step_reason_names_the_remedy():
+    """The refusal's remedy says to file the step first, or to name the record where the repo has no roadmap. It names no step file
+    path: roadmap/data/steps is a guarded write (rule git-remedy-never-names-target). guard.py prints the table's text."""
+    table = getattr(question_form, "PAGE_REASONS", None) or {}
+    text = table.get(HOME_RULE)
+    check("home reason: PAGE_REASONS holds the item-home-step text", isinstance(text, str) and bool(text),
+          "no PAGE_REASONS entry for %s" % HOME_RULE)
+    if not isinstance(text, str):
+        return
+    for fragment in HOME_REMEDY:
+        check("home reason: the text says %r" % fragment, fragment in text.lower(), text)
+    check("home reason: the text names no step file path", "data/steps" not in text and "roadmap/data" not in text, text)
+    repo = home_repo(HOME_STEPS)
+    tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC,
+                  "data": home_item("step no-such", added=HOME_NOW_ADDED)}
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": HOME_NOW}):  # the clock rule reads this: `added` is not ahead of it
+        rule = guard.data_tool_hit(dict(tool_input), repo)[0]
+        check("home reason: the refused home has the item-home-step rule", rule == HOME_RULE, "rule %r" % (rule,))
+        printed = printed_reason(tool_input, repo)
+    check("home reason: the refusal prints the table's text", text in printed, printed[:200])
+
+
+# ------------------------------------------------------------------ a decision states its recommendation, why, and what waits
+#
+# Rule question-form (decision question-form, the page's card). An open decision set or update shows a
+# recommendation that names an option (`recommended`, else the old `pick`), a non-blank `why`, and a `Waiting on:`
+# line in `context`. A closed item, another kind, and an update that carries none of these fields pass.
+# The page draws the recommendation as visible text above the options, and never preselects one.
+
+WAIT_LINE_TEXT = "Waiting on: nothing stopped; the lane acts next."
+PLAIN_OPTIONS = [{k: v for k, v in option.items() if k != "widens"} for option in ITEM92["options"]]
+
+
+def rec_item(context=None, options=None, **over):
+    """A decision that passes the recommendation, why and Waiting on rules: page_item() with `recommended` a and no
+    legacy `pick`. `context` replaces the whole context; `options` replaces the options. `over` sets a field, and a
+    field set to None is left out, so a case drops one field and keeps the rest."""
+    item = page_item(options=options, lines=None if context is None else [context])
+    item.pop("pick", None)
+    item["recommended"] = "a"
+    for key, value in over.items():
+        if value is None:
+            item.pop(key, None)
+        else:
+            item[key] = value
+    return item
+
+
+def rec_page(name, op, entry, rule, fragments):
+    """A page write judged by item_hit and by the guard. Both give `rule`, and the matched text names one of
+    `fragments` (a word the refusal may carry, such as the pick's own name or the recommendation's)."""
+    for surface, got in (("item_hit", call("item_hit", op, entry)), ("guard", guard_hit(op, entry))):
+        ok = got[0] == rule and any(f in str(got[1]).lower() for f in fragments)
+        check("page %s: %s" % (surface, name), ok, "want %s naming one of %r, got %r" % (rule, fragments, got))
+
+
+def case_recommend_base_passes():
+    # Scope before subject: the base decision passes, and each case below removes one part of it.
+    page("a decision with a recommended key, a why and a Waiting on line passes", "set", entry_of(rec_item()), None)
+    page("a Waiting on line that says nothing is stopped, and who acts next, passes", "set",
+         entry_of(rec_item(context=form_text(waiting=WAIT_LINE_TEXT))), None)
+
+
+def case_recommend_missing_or_unknown_is_refused():
+    page("a set with no recommended and no pick is refused, naming the recommendation", "set",
+         entry_of(rec_item(recommended=None)), (FORM_RULE, "recommend"))
+    page("a set with a blank recommended is refused, naming the recommendation", "set",
+         entry_of(rec_item(recommended="")), (FORM_RULE, "recommend"))
+    page("a set whose recommended key names no option is refused, naming the recommendation", "set",
+         entry_of(rec_item(recommended="z")), (FORM_RULE, "recommend"))
+
+
+def case_legacy_pick_is_the_recommendation():
+    # The red is the refusal: a pick that names no option is read as the recommendation and refused.
+    # The control, green on the old code, is a pick that names an option: it is accepted as the recommendation.
+    page("a legacy pick that names an option, with no recommended, passes", "set",
+         entry_of(rec_item(recommended=None, pick="a")), None)
+    rec_page("a legacy pick that names no option is refused, as the recommendation", "set",
+             entry_of(rec_item(recommended=None, pick="z")), FORM_RULE, ("recommend", "pick"))
+
+
+def case_why_is_required():
+    page("a blank why is refused, naming why", "set", entry_of(rec_item(why="")), (FORM_RULE, "why"))
+    page("a why of spaces only is refused, naming why", "set", entry_of(rec_item(why="   ")), (FORM_RULE, "why"))
+    page("a decision with no why is refused, naming why", "set", entry_of(rec_item(why=None)), (FORM_RULE, "why"))
+
+
+def case_waiting_on_line_is_required():
+    page("a decision with no Waiting on line is refused, naming Waiting on", "set",
+         entry_of(rec_item(context=form_text(waiting=None))), (FORM_RULE, "Waiting on"))
+    page("a Waiting on line with no text after the colon is refused, naming Waiting on", "set",
+         entry_of(rec_item(context=form_text(waiting="Waiting on:"))), (FORM_RULE, "Waiting on"))
+    page("a Waiting on line of spaces only is refused, naming Waiting on", "set",
+         entry_of(rec_item(context=form_text(waiting="Waiting on:    "))), (FORM_RULE, "Waiting on"))
+    page("a Meanwhile line is no Waiting on line, and is refused, naming Waiting on", "set",
+         entry_of(rec_item(context=form_text(waiting=None) + "\nMeanwhile: the lane keeps its work.")),
+         (FORM_RULE, "Waiting on"))
+    page("Waiting on words in prose, not at a line start, are no Waiting on line", "set",
+         entry_of(rec_item(context=form_text(waiting=None) + "\nWE ARE WAITING ON YOU, nothing else.")),
+         (FORM_RULE, "Waiting on"))
+
+
+def case_update_judges_only_the_fields_it_carries():
+    page("an update that carries context with no Waiting on line is refused, naming Waiting on", "update",
+         entry_of({"kind": "decision", "context": form_text(waiting=None)}), (FORM_RULE, "Waiting on"))
+    page("an update that blanks why is refused, naming why", "update",
+         entry_of({"kind": "decision", "why": ""}), (FORM_RULE, "why"))
+    page("an update that carries options and a recommended key that names no option is refused", "update",
+         entry_of(tcj.with_frozen_fields({"kind": "decision", "options": copy.deepcopy(ITEM92["options"]),
+                                          "recommended": "z"})), (FORM_RULE, "recommend"))
+    page("an update that carries options and a recommended key that names an option passes", "update",
+         entry_of(tcj.with_frozen_fields({"kind": "decision", "options": copy.deepcopy(ITEM92["options"]),
+                                          "recommended": "a"})), None)
+    page("an update that carries a why with words in it passes", "update",
+         entry_of({"kind": "decision", "why": "A keeps the allow list to one form."}), None)
+
+
+def case_kindless_update_with_a_goal_line_needs_the_waiting_line():
+    # The guard cannot see the stored kind, so an update with no kind is a decision when its context carries a Goal
+    # line: that line is the decision form. A context with no Goal line is a task's, and passes.
+    page("a kindless update whose context has no Goal line (a task) passes", "update",
+         entry_of({"context": TASK_WHY}), None)
+    page("a kindless update whose context has a Goal line and a Waiting on line passes", "update",
+         entry_of({"context": form_text()}), None)
+    page("a kindless update whose context has a Goal line and no Waiting on line is refused, naming Waiting on",
+         "update", entry_of({"context": form_text(waiting=None)}), (FORM_RULE, "Waiting on"))
+    page("a kindless update with a Goal line and a blank Waiting on line is refused, naming Waiting on",
+         "update", entry_of({"context": form_text(waiting="Waiting on:")}), (FORM_RULE, "Waiting on"))
+
+
+def case_kindless_update_with_a_why_yours_line_is_a_task():
+    # A kindless update whose context holds a Why yours line is a task, so it passes even when a Goal line opens it.
+    # The mirror control: the same text with the Why yours line taken out has no task marker, and is a decision.
+    task = "Goal: g\nWhy yours: y (measured 2026-11-10, x)\nSteps: s"
+    page("a kindless update whose task context opens with a Goal line and holds a Why yours line passes", "update",
+         entry_of({"context": task}), None)
+    page("a kindless update whose task context opens with a lower-case goal: line passes", "update",
+         entry_of({"context": task.replace("Goal:", "goal:")}), None)
+    page("a kindless update whose task context opens with an indented Goal line passes", "update",
+         entry_of({"context": task.replace("Goal:", "  Goal:")}), None)
+    page("a kindless update with a Goal line and no Why yours line is refused, naming Problem", "update",
+         entry_of({"context": "Goal: g\nSteps: s"}), (FORM_RULE, "Problem"))
+    # The page reads the plain Goal label only, so a bold one is no Goal line: the same context is a task's and passes.
+    page("a kindless update whose context opens with a bold Goal label and no Why yours line stays a task and passes",
+         "update", entry_of({"context": "**Goal:** g\nSteps: s"}), None)
+    page("a kindless update with a Goal line, no Why yours line and no Waiting on line is refused, naming Waiting on",
+         "update", entry_of({"context": form_text(waiting=None)}), (FORM_RULE, "Waiting on"))
+
+
+def case_update_null_recommendation_is_refused():
+    # A null key names no option, so it is no recommendation. A null `recommended` beside a valid `pick` passes: the
+    # valid key is the recommendation the page draws.
+    page("an update with kind decision and a valid recommended key passes", "update",
+         entry_of({"kind": "decision", "recommended": "a"}), None)
+    page("an update with kind decision, recommended null and a valid pick passes", "update",
+         entry_of({"kind": "decision", "recommended": None, "pick": "a"}), None)
+    page("an update with kind decision and recommended null is refused, naming the recommendation", "update",
+         entry_of({"kind": "decision", "recommended": None}), (FORM_RULE, "recommend"))
+    page("an update with kind decision and pick null is refused, naming the recommendation", "update",
+         entry_of({"kind": "decision", "pick": None}), (FORM_RULE, "recommend"))
+    page("an update with kind decision and both keys null is refused, naming the recommendation", "update",
+         entry_of({"kind": "decision", "recommended": None, "pick": None}), (FORM_RULE, "recommend"))
+
+
+def case_waiting_on_line_is_the_pages_line():
+    # The page draws the first context line that starts `Waiting on:` at column 0, with text after the colon
+    # (skills/waiting-page/page.html, the waitline split). A bold, bulleted, lower-case or indented label is a line the
+    # page does not draw, so a set whose only such line is that form has no Waiting on line.
+    page("a plain Waiting on line at column 0, with text after the colon, passes", "set",
+         entry_of(rec_item(context=form_text(waiting=WAIT_LINE_TEXT))), None)
+    for label, line in (("bold label", "**Waiting on:** nothing stopped; the lane acts next."),
+                        ("bullet", "- Waiting on: nothing stopped; the lane acts next."),
+                        ("lower-case label", "waiting on: nothing stopped; the lane acts next."),
+                        ("indented label", "  Waiting on: nothing stopped; the lane acts next.")):
+        page("a Waiting on line in the %s form, which the page does not draw, is refused, naming Waiting on" % label,
+             "set", entry_of(rec_item(context=form_text(waiting=line))), (FORM_RULE, "Waiting on"))
+
+
+def case_str_replace_keeps_the_waiting_line():
+    context_replace("that removes the Waiting on line is refused, naming Waiting on",
+                    form_text(), form_text(waiting=None), (FORM_RULE, "Waiting on"))
+    context_replace("that leaves the Waiting on line with no text is refused, naming Waiting on",
+                    WAITING, "Waiting on:", (FORM_RULE, "Waiting on"))
+    context_replace("that swaps the Waiting on line for another valid line passes", WAITING, WAIT_LINE_TEXT, None)
+    context_replace("whose old_str holds no Waiting on line passes", "The lane merge-role-allow would do it.",
+                    "The lane would do it.", None)
+
+
+def case_recommended_list_is_the_multi_form():
+    # The list form holds the multi and ranked decisions: a list of distinct keys, each naming an option. The page
+    # marks such an item with its drawn `multi` or `ranked` flag, so these cases carry the flag.
+    page("a multi item whose recommended list names every option, in order, passes", "set",
+         entry_of(rec_item(options=copy.deepcopy(PLAIN_OPTIONS), multi=True, recommended=["a", "b"])), None)
+    page("a multi item whose recommended list is one key passes", "set",
+         entry_of(rec_item(options=copy.deepcopy(PLAIN_OPTIONS), multi=True, recommended=["b"])), None)
+    page("a ranked item whose recommended list is in rank order passes", "set",
+         entry_of(rec_item(options=copy.deepcopy(PLAIN_OPTIONS), ranked=True, recommended=["b", "a"])), None)
+    page("an empty recommended list on a multi item is refused, naming the recommendation", "set",
+         entry_of(rec_item(options=copy.deepcopy(PLAIN_OPTIONS), multi=True, recommended=[])), (FORM_RULE, "recommend"))
+    page("a recommended list that repeats a key is refused, naming the recommendation", "set",
+         entry_of(rec_item(options=copy.deepcopy(PLAIN_OPTIONS), multi=True, recommended=["a", "a"])),
+         (FORM_RULE, "recommend"))
+    page("a recommended list that names an option not there is refused, naming the recommendation", "set",
+         entry_of(rec_item(options=copy.deepcopy(PLAIN_OPTIONS), multi=True, recommended=["a", "z"])),
+         (FORM_RULE, "recommend"))
+
+
+def case_recommend_exemptions_pass():
+    no_form = form_text(waiting=None)
+    page("a closed decision with no recommendation, why or Waiting on line passes", "set",
+         entry_of(rec_item(status="closed", recommended=None, why=None, context=no_form)), None)
+    page("a note with no recommendation, why or Waiting on line passes", "set",
+         entry_of(rec_item(kind="note", recommended=None, why=None, context=no_form)), None)
+    page("a ruling with no recommendation, why or Waiting on line passes", "set",
+         entry_of(rec_item(kind="ruling", recommended=None, why=None, context=no_form)), None)
+    page("a task with no recommendation, why or Waiting on line passes", "set",
+         entry_of(task_item(STEPS)), None)
+    page("an update that carries only the title passes", "update",
+         entry_of({"title": "Let the batch runner merge each batch on its own?"}), None)
+    page("an update that carries only the status passes", "update", entry_of({"status": "open"}), None)
+
+
+def case_recommend_applies_to_a_port_and_a_set_without_kind():
+    page("a port decision with a recommendation, why and Waiting on line passes", "set",
+         entry_of(rec_item(port=True)), None)
+    page("a port decision with no Waiting on line is refused, naming Waiting on", "set",
+         entry_of(rec_item(port=True, context=form_text(waiting=None))), (FORM_RULE, "Waiting on"))
+    page("a set with no kind is judged as a decision, and is refused for no Waiting on line", "set",
+         entry_of(rec_item(kind=None, context=form_text(waiting=None))), (FORM_RULE, "Waiting on"))
+
+
+# The five real items on the owner's waiting page, each as its form lines: the same labelled lines, field names,
+# option count and recommendation shape, with placeholder text. The owner's words and session ids are not copied.
+# Each item's shape is one of the forms the rule must judge: a Meanwhile line, a prose paragraph before the Goal
+# line, a holds field, an option-level star, and a widening option.
+FIVE_FORMS = {
+    "one wait per ready PR (836 shape)": {
+        "lines": [GOAL, PROBLEM, BASED[1], THIRD, DEPARTS, "Meanwhile: the lane keeps its work and waits for no one."],
+        "options": [{"key": "a", "label": "One wait", "gain": "No new rule.", "lose": "An older PR can go unchecked."},
+                    {"key": "b", "label": "One wait per PR", "gain": "No PR goes unchecked.",
+                     "lose": "A new rule to write and test."}],
+        "recommended": "b", "why": "B leaves no ready PR without a check-in."},
+    "check-in tools (837 shape)": {
+        "lines": [GOAL, PROBLEM, BASED[1], THIRD, DEPARTS, "Meanwhile: the lane keeps option a as a limit."],
+        "options": [{"key": "a", "label": "Count four tools", "gain": "No case changes.",
+                     "lose": "A recurring cron counts as a one-time check-in.", "widens": True},
+                    {"key": "b", "label": "Count send_later", "gain": "The check matches the remedy text.",
+                     "lose": "Two tools are blocked at Stop."},
+                    {"key": "c", "label": "Read each call", "gain": "The rule text becomes true in code.",
+                     "lose": "A new rule and its tests."},
+                    {"key": "d", "label": "send_later for session waits", "gain": "A session wait is told apart.",
+                     "lose": "How often sessions wait this way is unmeasured."}],
+        "recommended": "c", "why": "C matches the rule text and blocks no measured session."},
+    "a granted lane flag (844 shape)": {
+        "lines": [GOAL, PROBLEM, BASED[1], THIRD, DEPARTS, "Meanwhile: the lane waits; nothing else runs on it."],
+        "options": [{"key": "a", "label": "Add a flag", "gain": "A check closes the path.",
+                     "lose": "The entry's command text changes.", "widens": True},
+                    {"key": "b", "label": "Prose only", "gain": "No entry edit.", "lose": "No check."},
+                    {"key": "c", "label": "Flag outside the command", "gain": "No entry edit.",
+                     "lose": "The receiver fails closed."}],
+        "recommended": "b", "why": "B changes no entry and widens nothing."},
+    "the records-only skip (857 shape)": {
+        "lines": ["In plain words: the skip is built narrower than the owner chose.", GOAL, PROBLEM, THIRD, DEPARTS,
+                  "Meanwhile: the pick stands and the work under it continues.",
+                  "WE ARE WAITING ON YOU, nothing else: choose Keep or Overrule."],
+        "options": [{"key": "a", "label": "Keep", "gain": "No guard change.", "lose": "A smaller saving."},
+                    {"key": "b", "label": "Overrule", "gain": "The full skip.",
+                     "lose": "A lane relaxes a pin.", "widens": True}],
+        "recommended": "a", "why": "A changes no guard, and the saving is not yet measured."},
+    "the push-skip reason line (878 shape)": {
+        "lines": ["Plain words: a push run is the CI run that starts when a commit lands on main.", GOAL, PROBLEM,
+                  BASED[0], THIRD, DEPARTS],
+        "options": [{"key": "a", "label": "Require the tip", "gain": "Most pushes skip.", "lose": "One more run."},
+                    {"key": "b", "label": "Print a reason line", "gain": "A reader sees why a run ran.",
+                     "lose": "Saves no minutes."},
+                    {"key": "c", "label": "Read the merge ref", "gain": "No ruling changes.", "lose": "Unproven."}],
+        "recommended": "b", "why": "B costs no ruling and removes the silent skip.",
+        "holds": "The lane waits until the owner answers."},
+}
+
+
+def five_form_item(name, waiting=True, status="open", **over):
+    """One of FIVE_FORMS as a page write: its lines, its options and its recommendation. `waiting` adds the Waiting
+    on line last, as a fixed shape gets it; the item's status is `status`."""
+    shape = FIVE_FORMS[name]
+    lines = shape["lines"] + ([WAITING] if waiting else [])
+    extra = {"holds": shape["holds"]} if "holds" in shape else {}
+    return rec_item(context="\n".join(lines), options=copy.deepcopy(shape["options"]), recommended=shape["recommended"],
+                    why=shape["why"], status=status, **dict(extra, **over))
+
+
+def case_five_real_forms():
+    for name in FIVE_FORMS:
+        page("%s: with its Waiting on line passes (scope)" % name, "set", entry_of(five_form_item(name)), None)
+        page("%s: open, with no Waiting on line, is refused naming Waiting on" % name, "set",
+             entry_of(five_form_item(name, waiting=False)), (FORM_RULE, "Waiting on"))
+        page("%s: closed, with no Waiting on line, passes" % name, "set",
+             entry_of(five_form_item(name, waiting=False, status="closed")), None)
+
+
+def case_five_real_forms_as_written():
+    # As written, two real items name no item-level recommendation: one stars an option, the other names none.
+    page("the granted-lane-flag shape, starred on option b only, with no item recommendation, is refused naming the "
+         "recommendation", "set",
+         entry_of(rec_item(context="\n".join(FIVE_FORMS["a granted lane flag (844 shape)"]["lines"] + [WAITING]),
+                           options=[dict(o, recommended=True) if o["key"] == "b" else dict(o)
+                                    for o in FIVE_FORMS["a granted lane flag (844 shape)"]["options"]],
+                           recommended=None)), (FORM_RULE, "recommend"))
+    page("the records-only shape with no item recommendation is refused naming the recommendation", "set",
+         entry_of(rec_item(context="\n".join(FIVE_FORMS["the records-only skip (857 shape)"]["lines"] + [WAITING]),
+                           options=copy.deepcopy(FIVE_FORMS["the records-only skip (857 shape)"]["options"]),
+                           recommended=None)), (FORM_RULE, "recommend"))
+
+
+def case_widens_reason_no_longer_leaves_recommended_out():
+    # The remedy for a decision where every option widens: add an option that does not widen, and recommend it.
+    text = getattr(question_form, "WIDENS_REASON", None)
+    if text is None:
+        check("widens reason: question_form.WIDENS_REASON is there", False, MISSING)
+        return
+    flat = re.sub(r"\s+", " ", text)
+    check("widens reason: question_form.WIDENS_REASON no longer says to leave recommended out",
+          "leave recommended out" not in flat.lower(), flat)
+    check("widens reason: question_form.WIDENS_REASON says to add an option that does not widen",
+          "does not widen" in flat.lower(), flat)
+
+
+def case_widens_reasons_name_the_settings_repo_as_other_than_widening():
+    # The settings repo is the shared tool's home: a change that names only it is not widening. Each refusal reason
+    # says so: a repo's differing form widens the tool only for a repo other than the settings repo.
+    for name in ("WIDENS_REASON", "CHAT_WIDENS_REASON"):
+        text = getattr(question_form, name, None)
+        if text is None:
+            check("widens reasons: question_form.%s is there" % name, False, MISSING)
+            continue
+        flat = re.sub(r"\s+", " ", text).lower()
+        missing = [word for word in ("other than", SETTINGS_REPO.lower()) if word not in flat]
+        check("widens reasons: question_form.%s holds 'other than' and the settings repo value" % name,
+              not missing, "missing words: %s" % ", ".join(repr(word) for word in missing))
+
+
+def case_widens_reasons_bound_the_settings_repo_never_widens():
+    # A change that names only the settings repo does not widen, unless it lets the differing form of a repo other than
+    # the settings repo pass. Each refusal reason says so in one sentence: 'does not widen', the repo value, 'unless'
+    # and 'other than'.
+    for name in ("WIDENS_REASON", "CHAT_WIDENS_REASON"):
+        text = getattr(question_form, name, None)
+        if text is None:
+            check("widens bounds: question_form.%s is there" % name, False, MISSING)
+            continue
+        sentences = [s for s in re.split(r"[.]", re.sub(r"\s+", " ", text).lower()) if s.strip()]
+        holds = [s for s in sentences if "does not widen" in s and SETTINGS_REPO.lower() in s]
+        closest = max(holds or [""], key=lambda s: sum(w in s for w in ("unless", "other than")))
+        missing = [word for word in ("unless", "other than") if word not in closest]
+        cause = ("no sentence holds 'does not widen' and the settings repo value" if not holds else
+                 "missing words in the 'does not widen' sentence: %s"
+                 % (", ".join(repr(word) for word in missing) or "none, the words are in two sentences"))
+        check("widens bounds: question_form.%s has one sentence with 'does not widen', the settings repo value, "
+              "'unless' and 'other than'" % name, bool(holds) and not missing, cause)
+
+
+# ------------------------------------------------------------------ the named rulings of a Based on (ruling) line
+#
+# named_rulings(text, ids) -> list. `ids` are the candidate ruling ids (`decisions/<slug>`, `ruled:<id>`). The result holds
+# each id in `ids`, in the order of `ids` and once, that a `Based on (ruling):` line of `text` names, by its full id or by
+# its slug (the part after the last "/"). A name inside a longer word or path is no name. A Based on line of another kind,
+# and a Problem line, name nothing. When the function is not built, each case reads the sentinel, so it fails by its name.
+NAMED_MISSING = ("MISSING", "hooks/question_form.py has no named_rulings(text, ids) yet")
+RULING_IDS = ["decisions/github-apps-keep-access", "decisions/ci-job-caps"]
+NAMED_RULED_ID = "ruled:own-goal-dont-wait-on-me"
+APPS_RULING_LINE = "Based on (ruling): decisions/github-apps-keep-access (2026-10-28) says revisit only if the apps get bloated."
+CAPS_RULING_LINE = "Based on (ruling): decisions/ci-job-caps (2026-10-27) says the caps are a stopgap."
+
+
+def named_of(text, ids):
+    """named_rulings(text, ids) when the build has it, else the sentinel, so the case fails by its name."""
+    fn = getattr(question_form, "named_rulings", None) if question_form is not None else None
+    return fn(text, ids) if fn is not None else NAMED_MISSING
+
+
+def case_named_rulings_full_id():
+    got = named_of(APPS_RULING_LINE, RULING_IDS)
+    check("named rulings: a Based on (ruling) line that names a full id returns that id",
+          got == ["decisions/github-apps-keep-access"], got)
+
+
+def case_named_rulings_bare_slug():
+    line = "Based on (ruling): github-apps-keep-access says revisit only if the apps get bloated."
+    got = named_of(line, RULING_IDS)
+    check("named rulings: a Based on (ruling) line that names only the slug returns the id it names",
+          got == ["decisions/github-apps-keep-access"], got)
+
+
+def case_named_rulings_ruled_store_id():
+    line = "Based on (ruling): ruled:own-goal-dont-wait-on-me, 2026-11-24 10:36 CST: the owner ruled it."
+    got = named_of(line, [NAMED_RULED_ID, "decisions/ci-job-caps"])
+    check("named rulings: a ruled: id named by a Based on (ruling) line returns that id",
+          got == [NAMED_RULED_ID], got)
+
+
+def case_named_rulings_several_lines_name_two_ids():
+    text = "\n".join((APPS_RULING_LINE, CAPS_RULING_LINE, "Based on (read): hooks/guard.py:120 holds the merge check."))
+    got = named_of(text, RULING_IDS)
+    check("named rulings: two Based on (ruling) lines name two ids, returned in the order of the candidates",
+          got == RULING_IDS, got)
+
+
+def case_named_rulings_code_line_yields_none():
+    text = "Based on (code): decisions/github-apps-keep-access is the file that holds the check."
+    got = named_of(text, RULING_IDS)
+    check("named rulings: a Based on (code) line that names an id yields none", got == [], got)
+
+
+def case_named_rulings_problem_line_yields_none():
+    text = ("Problem (risk): decisions/github-apps-keep-access leaves the apps' access open, so it needs your word.\n"
+            "Based on (read): hooks/guard.py:120 holds the merge check.")
+    got = named_of(text, RULING_IDS)
+    check("named rulings: an id named in the Problem line, and in no Based on (ruling) line, yields none",
+          got == [], got)
+
+
+def case_named_rulings_longer_word_is_no_name():
+    line = "Based on (ruling): github-apps-keep-access-old says revisit only if the apps get bloated."
+    got = named_of(line, RULING_IDS)
+    check("named rulings: a slug inside a longer word is no name", got == [], got)
+
+
+def case_named_rulings_empty_text_names_nothing():
+    got = named_of("", RULING_IDS)
+    check("named rulings: text with no Based on (ruling) line names nothing", got == [], got)
+
+
+def case_based_on_ruling_kind_still_reads():
+    # Control: the Based on line parser still reads a ruling line as its kind, which the named-ruling reader relies on.
+    kinds = [m.group(1).strip().lower() for m in question_form.BASED_LINE.finditer(APPS_RULING_LINE)]
+    check("named rulings control: BASED_LINE still reads a (ruling) line as kind ruling", kinds == ["ruling"], kinds)
+
+
+def case_named_rulings_bulleted_line_is_read():
+    # A Based on (ruling) line written as a list item names its id, as the plain line does.
+    line = "- Based on (ruling): github-apps-keep-access says revisit only if the apps get bloated."
+    got = named_of(line, RULING_IDS)
+    check("named rulings: a bulleted Based on (ruling) line names its id, as the plain line does",
+          got == ["decisions/github-apps-keep-access"], got)
+
+
+def case_named_rulings_ruled_id_by_bare_slug():
+    # A ruled: id is named by its bare slug, the part after "ruled:".
+    line = "Based on (ruling): own-goal-dont-wait-on-me, 2026-11-14: the owner ruled it."
+    got = named_of(line, [NAMED_RULED_ID, "decisions/ci-job-caps"])
+    check("named rulings: a ruled: id named by its bare slug in a Based on (ruling) line returns that id",
+          got == [NAMED_RULED_ID], got)
+
+
+def case_named_rulings_ruled_id_by_prefixed_slug():
+    # Control: a ruled: id named as "ruled:<slug>" already reads.
+    line = "Based on (ruling): ruled:own-goal-dont-wait-on-me, 2026-11-14: the owner ruled it."
+    got = named_of(line, [NAMED_RULED_ID, "decisions/ci-job-caps"])
+    check("named rulings control: a ruled: id named as ruled:<slug> returns that id", got == [NAMED_RULED_ID], got)
+
+
+def case_named_rulings_other_slug_names_none():
+    # Control: a Based on (ruling) line that names another slug names no listed id.
+    line = "Based on (ruling): ci-job-caps, 2026-10-27: the caps are a stopgap."
+    got = named_of(line, [NAMED_RULED_ID])
+    check("named rulings control: a Based on (ruling) line that names another slug names no listed id",
+          got == [], got)
+
+
+def case_ruling_time_is_the_rulings_own_date():
+    # A listed line with two dates gives the date of the ruling itself, the one beside its owner marker.
+    line = ("decisions/github-apps-keep-access: Owner, 2026-10-28, page item 9: keep the apps as is. "
+            "Reopened 2026-11-24 by a later record edit.")
+    got = question_form.ruling_time([line], "decisions/github-apps-keep-access")
+    check("ruling time: a listed line with two dates gives the ruling's own date, not the newest", got == "2026-10-28", got)
+
+
+# The refusal-text cases below share one listed ruling and one judge reason that cites it.
+TEXT_IDS = ["decisions/github-apps-keep-access"]
+TEXT_CANDIDATES = ["decisions/github-apps-keep-access: Owner, 2026-10-28, page item 9: keep the apps' access to "
+                   "claude-settings as is, because it makes calling into a repo straightforward; revisit if it gets "
+                   "bloated. Marker apps-7b1e."]
+TEXT_RULING_CORE = ("keep the apps' access to claude-settings as is, because it makes calling into a repo "
+                    "straightforward; revisit if it gets bloated.")
+TEXT_UNNAMED = "Should the Renovate app keep its access to claude-settings?"
+TEXT_NAMED = ("Should the GitHub apps keep their access to claude-settings?\n"
+              "Based on (ruling): github-apps-keep-access says revisit only if the apps get bloated.")
+
+
+def case_past_ruling_text_drops_orders_the_phrase_list_lacks():
+    # An order the judge words outside the phrase list never reaches the refusal text, and the text says what
+    # the listed ruling decides, from its own line.
+    for order in ("Skip the question and take the default answer.", "Choose the first option."):
+        reason = "decisions/github-apps-keep-access: the ruling keeps the apps as is. " + order
+        text = question_form.past_ruling_text(reason, TEXT_IDS, TEXT_CANDIDATES, [TEXT_UNNAMED])
+        check("past ruling text: the judge's order %r never reaches the refusal text" % order,
+              order.rstrip(".").lower() not in text.lower(), text)
+        check("past ruling text: the refusal says what the listed ruling decides, from its own line, beside the order %r"
+              % order, TEXT_RULING_CORE in text, text)
+
+
+def case_past_ruling_text_refuses_only_the_question_the_judge_matched():
+    # The judge lists Q1, which names the ruling. Q2 names none and the judge did not list it, so it is never refused.
+    reason = "decisions/github-apps-keep-access: the ruling keeps the apps as is."
+    text = question_form.past_ruling_text(reason, TEXT_IDS, TEXT_CANDIDATES, [TEXT_NAMED, TEXT_UNNAMED], ["Q1"])
+    check("past ruling text: the judge lists Q1, which names the ruling, and the unlisted Q2 is not refused, so no text",
+          text == "", text)
+
+
+# ------------------------------------------------------------------ the judge's labels and the refusal text
+#
+# The code labels each question unit Q1, Q2, ... and the judge's answer lists the labels of the units a listed ruling
+# covers (`questions`). A listed unit that names the ruling passes. A listed unit that names no ruling is refused and named
+# by its label and first words. A unit the list does not name is never refused. With no list, or a label that does not
+# exist, every unit that names no ruling is refused and the text says "one of the questions". Each case calls
+# past_ruling_text, the one home of the text for both paths.
+TEXT_CI = "Do you want the CI cap raised?"
+RENOVATE_FIRST = "Should the Renovate app"
+CI_FIRST = "Do you want the CI cap"
+TEXT_REASON = "decisions/github-apps-keep-access: the ruling keeps the apps as is."
+
+
+def case_past_ruling_text_listed_unnamed_question_is_refused_by_its_label():
+    # The judge lists Q1 (it names the ruling) and Q2 (it names none): Q2 is refused, named by label and first words.
+    text = question_form.past_ruling_text(TEXT_REASON, TEXT_IDS, TEXT_CANDIDATES, [TEXT_NAMED, TEXT_UNNAMED], ["Q1", "Q2"])
+    check("past ruling text: a listed unit that names no ruling is refused, named by its label Q2 and its first words",
+          "Q2" in text and RENOVATE_FIRST in text, text)
+    check("past ruling text: the listed unit that names the ruling is not named in the refusal",
+          "Q1" not in text and "Should the GitHub apps" not in text, text)
+
+
+def case_past_ruling_text_unlisted_unit_is_never_refused():
+    # Three units, and the judge lists Q2 only. Q3 names no ruling but is not listed, so it is never refused.
+    text = question_form.past_ruling_text(TEXT_REASON, TEXT_IDS, TEXT_CANDIDATES, [TEXT_NAMED, TEXT_UNNAMED, TEXT_CI],
+                                          ["Q2"])
+    check("past ruling text: the listed Q2 is refused, named by its label and its first words", "Q2" in text
+          and RENOVATE_FIRST in text, text)
+    check("past ruling text: the unlisted Q3 is never refused, so the text does not say one of the questions",
+          "one of the questions" not in text and CI_FIRST not in text, text)
+
+
+def case_past_ruling_text_fallback_without_a_list_names_no_question():
+    # No list, or a label that names no unit: every unit that names no ruling is refused, and the text names none of them.
+    for listed in (None, ["Q9"]):
+        text = question_form.past_ruling_text(TEXT_REASON, TEXT_IDS, TEXT_CANDIDATES, [TEXT_NAMED, TEXT_UNNAMED], listed)
+        check("past ruling text: with the list %r the refusal says one of the questions and names no label" % (listed,),
+              "one of the questions" in text and "Q2" not in text, text)
+
+
+def case_past_ruling_text_a_listed_unit_that_names_the_ruling_passes():
+    # Control: each listed unit names the ruling, so no unit is refused and the text is empty.
+    text = question_form.past_ruling_text(TEXT_REASON, TEXT_IDS, TEXT_CANDIDATES, [TEXT_NAMED, TEXT_NAMED], ["Q1", "Q2"])
+    check("past ruling text control: each listed unit names the ruling, so the text is empty", text == "", text)
+
+
+QUOTED_IDS = ["decisions/quoted-rule"]
+QUOTED_CANDIDATE = ['decisions/quoted-rule: Owner, 2026-10-28: "Keep the apps as is." is the owner\'s words. Later note.']
+PLAIN_IDS = ["decisions/plain-rule"]
+PLAIN_CANDIDATE = ["decisions/plain-rule: Owner, 2026-10-28: keep the apps as is. Later note."]
+
+
+def case_past_ruling_text_decides_stops_at_a_quote_end():
+    # The sentence that says what the ruling decides stops at its closing quote; the words after it never reach the text.
+    text = question_form.past_ruling_text("decisions/quoted-rule: the ruling keeps the apps as is.", QUOTED_IDS,
+                                          QUOTED_CANDIDATE, [TEXT_UNNAMED], None)
+    check("past ruling text: the sentence of what the ruling decides stops at its closing quote",
+          "Keep the apps as is." in text and "owner's words" not in text and "Later note" not in text, text)
+
+
+def case_past_ruling_text_decides_stops_at_the_first_sentence_end():
+    # Control: a plain sentence end already stops the sentence.
+    text = question_form.past_ruling_text("decisions/plain-rule: the ruling keeps the apps as is.", PLAIN_IDS,
+                                          PLAIN_CANDIDATE, [TEXT_UNNAMED], None)
+    check("past ruling text control: the sentence stops at its first sentence end",
+          "keep the apps as is." in text and "Later note" not in text, text)
+
+
+def case_past_ruling_text_unchecked_ruled_entry_keeps_its_mark():
+    # A ruled entry that is unchecked keeps its (unchecked, not law) mark; a decision record never gains one.
+    ruled = ("ruled:own-goal-dont-wait-on-me: Do not wait on me for a pick: the owner decides. (owner 2026-11-14 20:18; "
+             "open, not on main; supersedes none) (unchecked, not law)")
+    text = question_form.past_ruling_text("ruled:own-goal-dont-wait-on-me: the ruling says do not wait.",
+                                          ["ruled:own-goal-dont-wait-on-me"], [ruled], [TEXT_UNNAMED], None)
+    check("past ruling text: an unchecked ruled entry keeps its (unchecked, not law) mark", "unchecked, not law" in text,
+          text)
+    plain = question_form.past_ruling_text(TEXT_REASON, TEXT_IDS, TEXT_CANDIDATES, [TEXT_UNNAMED], None)
+    check("past ruling text control: a decision record's refusal carries no unchecked mark",
+          "unchecked" not in plain, plain)
+
+
+def case_past_ruling_text_record_with_several_rulings_shows_its_first():
+    # Control: a record that holds two owner rulings shows the first one's date and sentence, the record's own first.
+    many = ["decisions/many-rulings: Owner, 2026-10-28: keep the apps as is. Owner, 2026-11-24: drop the apps."]
+    text = question_form.past_ruling_text("decisions/many-rulings: the ruling keeps the apps as is.",
+                                          ["decisions/many-rulings"], many, [TEXT_UNNAMED], None)
+    check("past ruling text control: a record with several rulings shows the first ruling's date and sentence",
+          "2026-10-28" in text and "keep the apps as is" in text and "2026-11-24" not in text
+          and "drop the apps" not in text, text)
+
+
+def case_past_ruling_text_two_unnamed_questions_without_a_number_name_neither():
+    # Control: two unnamed questions and no number from the judge: the text says one of the questions.
+    reason = "decisions/github-apps-keep-access: the ruling keeps the apps as is."
+    text = question_form.past_ruling_text(reason, TEXT_IDS, TEXT_CANDIDATES, [TEXT_UNNAMED, TEXT_UNNAMED])
+    check("past ruling text control: two unnamed questions and no number say one of the questions",
+          "one of the questions" in text, text)
+
+
+GIT_CALL_HEAD = ["git", "-C", "repo-folder"]
+
+
+def _recorded_git_read(read):
+    """Run `read(git_reads)` with hooks/_nowindow.run stood in by a recorder that answers a clean exit. Returns (calls, what read returned)."""
+    import git_reads  # the git and session reads the guard shares (hooks/git_reads.py)
+    calls = []
+
+    def stand_in(*args, **kwargs):
+        calls.append((args, kwargs))
+        return mock.Mock(returncode=0, stdout="", stderr="")
+
+    with mock.patch.object(git_reads._nowindow, "run", stand_in):
+        result = read(git_reads)
+    return calls, result
+
+
+def _git_call_scope(calls, head, tail):
+    """Scope first: exactly one no-window git call, whose argv starts with `head` and ends with `tail`. Returns that call's kwargs, or None."""
+    check("git read scope: one _nowindow.run call", len(calls) == 1, "calls: %d" % len(calls))
+    if len(calls) != 1:
+        return None
+    argv = list(calls[0][0][0])
+    check("git read scope: the call is git -C repo-folder %s ... %s" % (head[3], " ".join(tail)),
+          argv[:len(head)] == head and argv[len(argv) - len(tail):] == tail, str(argv))
+    return calls[0][1]
+
+
+def case_git_read_makes_one_git_call_with_a_timeout():
+    # Control, green on the old code: the read is one git call, and the call has a timeout.
+    calls, _ = _recorded_git_read(lambda git_reads: git_reads._git("repo-folder", "rev-parse", "--show-toplevel"))
+    kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["rev-parse"], ["--show-toplevel"])
+    if kwargs is not None:
+        check("git read control: the git call has a timeout", kwargs.get("timeout") is not None, str(kwargs))
+
+
+def case_git_read_ends_the_whole_tree_on_timeout():
+    # Red on the old code: _git passes no tree=True, so a timeout kills only git's launcher and its child keeps the pipe.
+    calls, _ = _recorded_git_read(lambda git_reads: git_reads._git("repo-folder", "rev-parse", "--show-toplevel"))
+    kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["rev-parse"], ["--show-toplevel"])
+    if kwargs is not None:
+        check("git read tree: the git call passes tree=True, so a timeout ends the whole git tree",
+              kwargs.get("tree") is True, "tree=%r" % (kwargs.get("tree"),))
+
+
+def case_fetch_remote_makes_one_fetch_with_a_timeout():
+    # Control, green on the old code: the fetch is one git fetch of origin with a timeout, and a clean exit reads True.
+    calls, result = _recorded_git_read(lambda git_reads: git_reads.fetch_remote("repo-folder", "origin"))
+    kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["fetch"], ["origin"])
+    if kwargs is not None:
+        check("fetch control: the git fetch has a timeout", kwargs.get("timeout") is not None, str(kwargs))
+    check("fetch control: a clean fetch reads True", result is True, repr(result))
+
+
+def case_fetch_remote_ends_the_whole_tree_on_timeout():
+    # Red on the old code: fetch_remote passes no tree=True, so a timed-out fetch leaves its git children running with the pipe open.
+    calls, _ = _recorded_git_read(lambda git_reads: git_reads.fetch_remote("repo-folder", "origin"))
+    kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["fetch"], ["origin"])
+    if kwargs is not None:
+        check("fetch tree: the git fetch passes tree=True, so a timeout ends the whole git tree",
+              kwargs.get("tree") is True, "tree=%r" % (kwargs.get("tree"),))
+
+
+def load_git_reads_without_nowindow():
+    """hooks/git_reads.py loaded fresh with `import _nowindow` failing, so its fallback is subprocess itself."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("git_reads_on_fallback", os.path.join(HERE, "git_reads.py"))
+    mod = importlib.util.module_from_spec(spec)
+    had, saved = "_nowindow" in sys.modules, sys.modules.get("_nowindow")
+    sys.modules["_nowindow"] = None  # `import _nowindow` raises ImportError while the entry is None
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        if had:
+            sys.modules["_nowindow"] = saved
+        else:
+            sys.modules.pop("_nowindow", None)
+    return mod
+
+
+def case_git_read_on_the_fallback_passes_no_tree_key():
+    # Control, green on the old code: with _nowindow missing, the fallback is subprocess itself, and subprocess.run takes no tree= key.
+    import subprocess
+    git_reads = load_git_reads_without_nowindow()
+    check("git read fallback scope: the fallback is subprocess itself", git_reads._nowindow is subprocess,
+          repr(git_reads._nowindow))
+    calls = []
+    answer = mock.Mock(returncode=0, stdout="", stderr="")
+
+    def stand_in(*args, **kwargs):
+        calls.append((args, kwargs))
+        return answer
+    with mock.patch.object(subprocess, "run", stand_in):
+        result = git_reads._git("repo-folder", "rev-parse", "--show-toplevel")
+    kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["rev-parse"], ["--show-toplevel"])
+    if kwargs is not None:
+        check("git read fallback: subprocess.run gets no tree key", "tree" not in kwargs, str(sorted(kwargs)))
+    check("git read fallback: _git returns what subprocess.run returned", result is answer, repr(result))
+
+
+def case_offers_options_reads_keys_not_list_items():
+    # Two lower-case keys offer a pick, one key does not, and a bullet with a colon is a list item, never a key
+    # (decision question-form). Head-only: offers_options is the PR's reader, so main has no name to call.
+    import question_form as QF
+    lower = "Keep the caps?\na) about 2x\nb) under 80%"
+    one = "Keep the caps?\na) about 2x"
+    listed = "Which files?\n- a: 3 files\n- b: 4 files"
+    check("offers options: two lower-case keys offer a pick", QF.offers_options(lower), lower)
+    check("offers options: one key offers no pick", not QF.offers_options(one), one)
+    check("offers options: a bullet with a colon is a list item, not a key", not QF.offers_options(listed), listed)
+
+
+def case_reply_form_hit_reads_bulleted_form_lines():
+    # A bulleted Goal and Problem line is read as a line, so the first miss is the missing Based on line.
+    # The rest reads each question of an item on its own: a bold form label is its plain line, and two full questions
+    # pass whether split by Goal or by a change of option digit. A colon after a digit key splits only at `2a:`, the
+    # first option (`2x: slow` splits none). A second pick with no form lines, or a second
+    # question with no Problem line, is named as that miss (question_form.reply_questions splits the item).
+    import question_form as QF
+    section = ("Two ways:\n- Goal: the stamp check runs in the lint job\n"
+               "- Problem (risk): the pick needs your word\nA (my pick): fold\nB: add")
+    rule, miss = QF.reply_form_hit(section)
+    check("reply form: bulleted Goal and Problem lines are read, so the first miss is the Based on line",
+          miss == "no Based on line", (rule, miss))
+    goal_one = "Goal: the stamp check runs in the lint job"
+    goal_two = "Goal: the caps stay at 2x"
+    problem = "Problem (risk): the pick needs your word"
+    based = ["Based on (assumed): the report guard reads the item", "Based on (measured): the lint job passed"]
+    for label in ("**Goal:**", "**Goal**:"):
+        bold = "\n".join(["Two ways:", label + " the stamp check runs in the lint job", problem, based[0],
+                         "A (my pick): fold", "B: add"])
+        got = QF.reply_form_hit(bold)
+        check("reply form: a bold Goal label (%s) is a Goal line" % label, got == ("", ""), got)
+    # Each form label may be bold: Problem and Based on read as the plain line, the colon inside the bold or after it.
+    for label in ("**Problem (rule):**", "**Problem (rule)**:", "**Problem** (rule):"):
+        bold = "\n".join(["Two ways:", goal_one, label + " the pick needs your word", based[0], "A (my pick): fold", "B: add"])
+        got = QF.reply_form_hit(bold)
+        check("reply form: a bold Problem label (%s) is a Problem line" % label, got == ("", ""), got)
+    for label in ("**Based on (read):**", "**Based on** (read):"):
+        bold = "\n".join(["Two ways:", goal_one, problem, label + " the report guard reads the item (hooks/guard.py:120)",
+                          "A (my pick): fold", "B: add"])
+        got = QF.reply_form_hit(bold)
+        check("reply form: a bold Based on label (%s) is a Based on line" % label, got == ("", ""), got)
+    bare = "\n".join(["Two ways:", "**Goal:**", problem, based[0], "A (my pick): fold", "B: add"])
+    got = QF.reply_form_hit(bare)
+    check("reply form: a bare bold Goal label is no Goal line", got[1] == "no Goal line", got)
+    first = [goal_one, problem] + based
+    second = [goal_two, problem] + based
+    by_goal = "\n".join(["Two questions:"] + first + ["1a) fold", "1b) add"] + second + ["2a) keep", "2b) drop"])
+    got = QF.reply_form_hit(by_goal)
+    check("reply form: two full questions split by Goal each pass, so the item passes", got == ("", ""), got)
+    by_digit = "\n".join(["Two questions:", "1a) fold", "1b) add"] + first + ["2a) keep", "2b) drop"] + second)
+    got = QF.reply_form_hit(by_digit)
+    check("reply form: two full questions split by 1a/1b and 2a/2b each pass, so the item passes",
+          got == ("", ""), got)
+    second_pick = "\n".join(["Two questions:"] + first + ["1a) fold", "1b) add", "2a) keep", "2b) drop"])
+    got = QF.reply_form_hit(second_pick)
+    check("reply form: a second pick with no form lines is refused as no Goal line", got[1] == "no Goal line", got)
+    second_no_problem = "\n".join(["Two questions:"] + first + ["1a) fold", "1b) add", goal_two, based[0],
+                                   "2a) keep", "2b) drop"])
+    got = QF.reply_form_hit(second_no_problem)
+    check("reply form: a second question with no Problem line is refused as no Problem line",
+          got[1] == "no Problem line", got)
+    # A colon after a digit key (`2x: slow`) is an evidence line, not a key: two such lines after one full question
+    # leave it one question, and it passes.
+    control = "\n".join(["One question:"] + first + ["a) fold", "b) add"])
+    evidence = "\n".join(["One question:"] + first + ["a) fold", "b) add", "2x: slow", "3x: slower"])
+    check("reply form: one full question with no evidence lines passes (control)", QF.reply_form_hit(control) == ("", ""),
+          QF.reply_form_hit(control))
+    check("reply questions: unbulleted 2x: and 3x: lines do not split a full question",
+          len(QF.reply_questions(evidence)) == 1, QF.reply_questions(evidence))
+    got = QF.reply_form_hit(evidence)
+    check("reply form: one full question with unbulleted 2x: and 3x: lines passes, with no form hit",
+          got == ("", ""), got)
+    # `2a:` starts a second question as `2a)` does: it is the first option of that question. Its partner is a colon
+    # too, so only the first option can split the item.
+    for first_key, second_key in (("2a)", "2b)"), ("2a:", "2b:")):
+        section = "\n".join(["Two questions:"] + first + ["1a) fold", "1b) add", first_key + " keep", second_key + " drop"])
+        check("reply questions: %s starts a second question" % first_key, len(QF.reply_questions(section)) == 2,
+              QF.reply_questions(section))
+
+
+def case_based_source_hit_names_and_reads_sources():
+    # A Based on (read) or (measured) line names a source a read of this session holds: none names none; texts None
+    # (the transcript unreadable) passes a named source; kinds assumed, notes and ruling are not checked; a run id is a token.
+    import question_form as QF
+    read = "Two ways:\nBased on (read): the report guard reads it (hooks/guard.py:120)"
+    bare = "Two ways:\nBased on (measured): the lint job passed"
+    run = "Two ways:\nBased on (measured): the lint job passed (run 123456)"
+    check("based source: a line that names no source is refused",
+          "names no source" in QF.based_source_hit(bare, ["docs/todo.md"]), QF.based_source_hit(bare, ["docs/todo.md"]))
+    check("based source: a source a read holds passes", QF.based_source_hit(read, ["hooks/guard.py"]) == "",
+          QF.based_source_hit(read, ["hooks/guard.py"]))
+    check("based source: a source no read holds is refused",
+          "has not read" in QF.based_source_hit(read, ["docs/todo.md"]), QF.based_source_hit(read, ["docs/todo.md"]))
+    check("based source: reads unknown passes a named source", QF.based_source_hit(read, None) == "",
+          QF.based_source_hit(read, None))
+    check("based source: reads unknown still refuses a line with no source",
+          "names no source" in QF.based_source_hit(bare, None), QF.based_source_hit(bare, None))
+    for kind in ("assumed", "notes", "ruling"):
+        text = "Two ways:\nBased on (%s): the lint job passed" % kind
+        check("based source: a %s premise is not checked for a source" % kind,
+              QF.based_source_hit(text, ["docs/todo.md"]) == "", QF.based_source_hit(text, ["docs/todo.md"]))
+    check("based source: a run id is a source token a read must hold",
+          QF.based_source_hit(run, ["gh run view 123456"]) == "", QF.based_source_hit(run, ["gh run view 123456"]))
+    check("based source: a run id no read holds is refused",
+          "has not read" in QF.based_source_hit(run, ["docs/todo.md"]), QF.based_source_hit(run, ["docs/todo.md"]))
+    bold_read = "Two ways:\n**Based on (read):** the report guard reads it (hooks/guard.py:120)"
+    check("based source: a bold Based on (read) line naming a source no read holds is refused",
+          "has not read" in QF.based_source_hit(bold_read, ["docs/todo.md"]),
+          QF.based_source_hit(bold_read, ["docs/todo.md"]))
+    check("based source: a bold Based on (read) line naming a source a read holds passes",
+          QF.based_source_hit(bold_read, ["hooks/guard.py"]) == "", QF.based_source_hit(bold_read, ["hooks/guard.py"]))
+
+# ------------------------------------------------------- reply_item_writes selects the page reply writes
+#
+# A reply write (a page item's `reply`, with the owner's note in lastAnswer) is read by the reply judge. reply_item_writes
+# selects it. judged_item_writes skips a closed item, and reads no reply. Its control, a closed item with no reply, is
+# skipped by judged_item_writes on main, and stays so.
+def reply_items(writes, cwd):
+    """question_form.reply_item_writes(writes, cwd). None when the build has no such selector, so a check fails with its
+    own name and no case raises."""
+    selector = getattr(question_form, "reply_item_writes", None)
+    return None if selector is None else selector(writes, cwd)
+
+
+def case_reply_selector_selects_a_reply_batch_update():
+    """(reply selector) A reply-batch update is selected once, and the selected write carries its reply."""
+    reply = tcj.reply_pair("P13")["reply"]
+    writes = [("update", {"collection": tcj.PAGE_ITEMS, "doc_id": "p13",
+                          "data": tcj.reply_update(reply, "whats this mean/about")})]
+    got = reply_items(writes, tcj.PAGE_REPO)
+    check("reply selector: a reply-batch update is selected once, carrying its reply",
+          got is not None and len(got) == 1 and got[0].get("doc_id") == "p13" and tcj.reply_marker(reply) in json.dumps(got),
+          got)
+
+
+def case_reply_selector_selects_a_close_batch():
+    """(reply selector) A close batch (status closed) with its reply is selected: the closed-item skip is for a decision."""
+    reply = tcj.reply_pair("P11")["reply"]
+    data = dict(tcj.reply_update(reply, "yes file it as a ruling"), status="closed", replied=True)
+    got = reply_items([("update", {"collection": tcj.PAGE_ITEMS, "doc_id": "p11", "data": data})], tcj.PAGE_REPO)
+    check("reply selector: a close batch with its reply is selected once",
+          got is not None and len(got) == 1 and got[0].get("doc_id") == "p11" and tcj.reply_marker(reply) in json.dumps(got),
+          got)
+
+
+def case_reply_selector_selects_a_str_replace_on_reply():
+    """(reply selector) A str_replace on reply is selected: its new_str is read, and its old_str is not."""
+    reply = tcj.reply_pair("P02")["reply"]
+    writes = [("str_replace", {"collection": tcj.PAGE_ITEMS, "doc_id": "p2", "field": "reply", "old_str": tcj.REPLY_OLD,
+                               "new_str": reply})]
+    got = reply_items(writes, tcj.PAGE_REPO)
+    check("reply selector: a str_replace on reply is selected once, its new_str read and its old_str not",
+          got is not None and len(got) == 1 and got[0].get("new_str") == reply and tcj.REPLY_OLD not in json.dumps(got), got)
+
+
+def case_closed_item_without_reply_stays_unjudged():
+    """(reply selector, control) A closed item with no reply is skipped by judged_item_writes, as on main."""
+    writes = [("set", {"collection": tcj.PAGE_ITEMS, "doc_id": "p1", "data": tcj.good_page_item(status="closed")})]
+    got = judged_items(writes, tcj.PAGE_REPO)
+    check("reply control: a closed item with no reply is not judged", got == [], got)
+
+
+# ------------------------------------------------------------------ two checks code runs before the question judge's model call
+#
+# Owner, 23:58 CST Dec 12, 2026 (decision question-reviewer-agent-hook, option a): a bare "item N" or "feature N" pointer,
+# and a chat box with no recommendation word, are refused by code with no model call. A page decision or task is judged for a
+# bare pointer only when its set is added on or after 00:00 CST Dec 13 (POINTER_FROM); the owner reads its context, why,
+# steps and options, never its lastAnswer. A Based on or Page item line is exempt.
+
+PAST_CUTOFF = "2026-12-13T00:01:00-06:00"  # 00:01 CST Dec 13, after POINTER_FROM
+BEFORE_CUTOFF = "2026-12-12T23:59:00-06:00"  # 23:59 CST Dec 12, before it
+BARE_LINE = "See item 92 for the ruling it rests on."
+GLOSSED_LINE = "See item 92 (the form ruling) for the ruling it rests on."
+CHAT_PLAIN_OPTIONS = [{"label": "Ship it", "description": "Gain: the change lands today. Lose: nobody reads it first."},
+                      {"label": "Hold it", "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
+
+
+def placed_page(tail="", **over):
+    """A waiting-page decision with a rank, its rankWhy and a home, so item-placed judges it and passes it. `over` sets fields."""
+    return page_item(tail=tail, home=PLACED_HOME, rank=3, rankWhy="Blocks the release.", **over)
+
+
+def case_chat_bare_pointer_is_refused_with_no_gloss():
+    # The pointer sits inside the Goal line, which the form reads, so the box stays well formed around it.
+    chat("a bare item pointer in the question, 'See item 92 for the ruling', is refused as a form miss",
+         chat_box(goal=tcj.GOAL_LINE + " " + BARE_LINE), (FORM_RULE, "item 92"))
+    chat("control: the same pointer with a gloss after the number passes",
+         chat_box(goal=tcj.GOAL_LINE + " " + GLOSSED_LINE), None)
+    box = chat_box()
+    box["questions"][0]["options"][1]["description"] = box["questions"][0]["options"][1]["description"].replace(
+        "Gain: a reviewer reads it first.", "Gain: a reviewer reads it first, as item 92 says.")
+    chat("a bare item pointer in an option's description is refused as a form miss", box, (FORM_RULE, "item 92"))
+
+
+def case_chat_box_with_no_recommendation_is_refused():
+    chat("a chat box with no option labelled Recommended is refused, naming the missing recommendation",
+         chat_box(options=CHAT_PLAIN_OPTIONS, recommended=False), (FORM_RULE, "no option is recommended"))
+    chat("control: the same options with (Recommended) on the first label pass",
+         chat_box(options=CHAT_PLAIN_OPTIONS), None)
+    chat("a question that says recommend passes with no (Recommended) label, as chat_recommendation_miss reads the question too",
+         chat_box(goal=tcj.GOAL_LINE + " We recommend the first option.", options=CHAT_PLAIN_OPTIONS, recommended=False), None)
+
+
+def case_page_bare_pointer_on_an_open_decision_added_after_the_cutoff_is_refused():
+    page("an open decision added after the cutoff, with a bare item pointer in its context, is refused", "set",
+         entry_of(placed_page(tail="\n" + BARE_LINE, added=PAST_CUTOFF)), (FORM_RULE, "item 92"))
+    page("the same decision added before the cutoff passes, as the rebuild of old items does", "set",
+         entry_of(placed_page(tail="\n" + BARE_LINE, added=BEFORE_CUTOFF)), None)
+    page("control: an open decision after the cutoff with the pointer glossed passes", "set",
+         entry_of(placed_page(tail="\n" + GLOSSED_LINE, added=PAST_CUTOFF)), None)
+
+
+def case_page_pointer_exemptions_and_fields_read():
+    cited = "Based on (measured): item 1122 showed the merge refused at 03:04 CDT."
+    based = (BASED[0], BASED[1], cited)
+    page("a Based on line that names item 1122 with no gloss is exempt, and the decision passes", "set",
+         entry_of(placed_page(based=based, added=PAST_CUTOFF)), None)
+    page("control: a bare item 1122 on a line that does not start with Based on is refused, as in 'see item 1122 for it'", "set",
+         entry_of(placed_page(tail="\nNote: see item 1122 for it", added=PAST_CUTOFF)),
+         (FORM_RULE, "item 1122"))
+    page("a closed decision after the cutoff with a bare pointer passes, since only an open item is judged", "set",
+         entry_of(placed_page(tail="\n" + BARE_LINE, added=PAST_CUTOFF, status="closed")), None)
+    page("the owner's lastAnswer names item 92, and the decision passes: lastAnswer is never read", "set",
+         entry_of(placed_page(added=PAST_CUTOFF, lastAnswer="Pick b. " + BARE_LINE)), None)
+    page("a str_replace that adds a bare item pointer to the context is refused", "str_replace",
+         {"collection": tcj.PAGE_ITEMS, "doc_id": "p1", "field": "context", "old_str": "Goal:", "new_str": BARE_LINE},
+         (FORM_RULE, "item 92"))
+
+
+def case_sentence_opening_pointer_with_plain_words_passes():
+    # A pointer that opens its sentence is the subject, and the plain words after it say what it is. A pointer that is the
+    # object of a verb ("see item 92 for the ruling") still points, and the control keeps that refusal.
+    page("a sentence-opening pointer followed by plain words passes: 'Item 12 covers the spawn judge and is still open.'", "set",
+         entry_of(placed_page(tail="\nItem 12 covers the spawn judge and is still open.", added=PAST_CUTOFF)), None)
+    page("control: 'see item 92 for the ruling' is still refused, since the pointer is the object of the sentence", "set",
+         entry_of(placed_page(tail="\nsee item 92 for the ruling", added=PAST_CUTOFF)), (FORM_RULE, "item 92"))
+
+
 def main():
-    for case in (case_item_92, case_item_51_stray_field, case_session_update_naming_dismissed_is_refused,
+    names = sys.argv[1:]
+    ran = 0
+    for case in (case_chat_bare_pointer_is_refused_with_no_gloss, case_chat_box_with_no_recommendation_is_refused,
+                 case_page_bare_pointer_on_an_open_decision_added_after_the_cutoff_is_refused,
+                 case_page_pointer_exemptions_and_fields_read, case_sentence_opening_pointer_with_plain_words_passes,
+                 case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
+                 case_named_rulings_ruled_id_by_prefixed_slug, case_named_rulings_other_slug_names_none,
+                 case_ruling_time_is_the_rulings_own_date, case_past_ruling_text_drops_orders_the_phrase_list_lacks,
+                 case_past_ruling_text_refuses_only_the_question_the_judge_matched,
+                 case_past_ruling_text_two_unnamed_questions_without_a_number_name_neither,
+                 case_past_ruling_text_listed_unnamed_question_is_refused_by_its_label,
+                 case_past_ruling_text_unlisted_unit_is_never_refused,
+                 case_past_ruling_text_fallback_without_a_list_names_no_question,
+                 case_past_ruling_text_a_listed_unit_that_names_the_ruling_passes,
+                 case_past_ruling_text_decides_stops_at_a_quote_end,
+                 case_past_ruling_text_decides_stops_at_the_first_sentence_end,
+                 case_past_ruling_text_unchecked_ruled_entry_keeps_its_mark,
+                 case_past_ruling_text_record_with_several_rulings_shows_its_first,
+                 case_step_ruling_slug_or_path_holding_the_word_is_no_citation,
+                 case_step_ruling_bookkeeping_phrases_are_no_citation,
+                 case_step_ruling_false_citations_do_not_cut_a_real_ruling,
+                 case_step_ruling_undated_and_unquoted_sentences_stay_kept,
+                 case_step_ruling_owner_compounds_that_are_no_slug_stay_kept,
+                 case_named_rulings_full_id, case_named_rulings_bare_slug, case_named_rulings_ruled_store_id,
+                 case_named_rulings_several_lines_name_two_ids, case_named_rulings_code_line_yields_none,
+                 case_named_rulings_problem_line_yields_none, case_named_rulings_longer_word_is_no_name,
+                 case_named_rulings_empty_text_names_nothing, case_based_on_ruling_kind_still_reads,
+                 case_recommend_base_passes, case_recommend_missing_or_unknown_is_refused,
+                 case_legacy_pick_is_the_recommendation, case_why_is_required, case_waiting_on_line_is_required,
+                 case_update_judges_only_the_fields_it_carries, case_str_replace_keeps_the_waiting_line,
+                 case_kindless_update_with_a_goal_line_needs_the_waiting_line,
+                 case_kindless_update_with_a_why_yours_line_is_a_task, case_update_null_recommendation_is_refused,
+                 case_waiting_on_line_is_the_pages_line,
+                 case_recommended_list_is_the_multi_form, case_recommend_exemptions_pass,
+                 case_recommend_applies_to_a_port_and_a_set_without_kind, case_five_real_forms,
+                 case_five_real_forms_as_written, case_widens_reason_no_longer_leaves_recommended_out,
+                 case_widens_reasons_name_the_settings_repo_as_other_than_widening,
+                 case_widens_reasons_bound_the_settings_repo_never_widens,
+                 case_item_92, case_item_51_stray_field, case_item_n_text_is_refused,
+                 case_item_n_other_non_numbers_are_refused, case_item_n_number_passes, case_item_n_absent,
+                 case_item_n_batch_and_file_path, case_item_n_posted_text_names_the_item,
+                 case_item_n_text_inside_other_text_is_not_judged,
+                 case_item_n_reason_and_the_pages_own_rule, case_session_update_naming_dismissed_is_refused,
                  case_dismissed_refused_on_every_route, case_dismissed_refused_without_a_readable_field_list,
                  case_dismissed_reason_keeps_the_generic_remedy_for_other_fields,
+                 case_lane_wait_flag_is_not_refused_as_undrawn, case_page_lists_holds_lane,
                  case_item_stray_field_refused_from_a_record_branch_checkout,
                  case_form_lines, case_form_placeholders_on_edits,
                  case_options_state_gain_and_loss, case_older_rules_keep_their_ids,
@@ -2743,6 +5990,12 @@ def main():
                  case_claude_own_merge_needs_no_link,
                  case_chat_reasons_name_a_remedy_and_no_page_field, case_page_reasons_are_one_table,
                  case_gh_login_hit_direct, case_gh_login_switch_on_the_page, case_command_in_item_spans,
+                 case_powershell_bash_forms, case_command_refusal_names_the_bash_forms,
+                 case_powershell_hashtable_is_no_bash_form,
+                 case_powershell_comment_quote_ends_at_its_line, case_powershell_bash_prefix_braced_expansion,
+                 case_powershell_hash_mid_token_is_no_comment, case_step_shell_programs_partial,
+                 case_quoted_span_after_edit_verb, case_delete_remove_span_is_a_shell_line,
+                 case_quoted_span_run_after_is_refused, case_press_link_label_is_a_string,
                  case_departs_missing, case_departs_empty_or_malformed, case_departs_restates_main,
                  case_departs_valid_passes, case_departs_out_of_scope_passes, case_departs_str_replace,
                  case_departs_ids_and_order, case_departs_reasons,
@@ -2754,11 +6007,36 @@ def main():
                  case_past_rulings_caps_and_ranks, case_past_rulings_reads_debts, case_key_overlap,
                  case_key_overlap_resend_and_fact_lists, case_key_overlap_similar_questions_clash,
                  case_past_rulings_skips_the_debt_notes_file,
+                 case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_empty_or_absent_stores_never_refuse,
+                 case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap,
+                 case_past_rulings_one_common_word_record_survives_a_flood_under_the_cap, case_past_rulings_finds_a_ledger_gripe,
+                 case_refusal_naming_an_unshown_note_is_bogus, case_refusal_naming_an_unshown_todo_item_is_bogus,
+                 case_refusal_naming_an_unshown_gripe_is_bogus, case_refusal_citing_an_unshown_decision_is_bogus,
+                 case_refusal_citing_a_shown_note_is_cited, case_refusal_citing_a_shown_note_by_docs_path_is_cited,
+                 case_past_ruling_owner_sentence_past_the_cap_reaches_the_line,
+                 case_past_ruling_owner_sentence_inside_the_cap_reaches_the_line,
+                 case_past_ruling_section_without_owner_sentence_is_cut_at_the_cap,
+                 case_past_ruling_owner_sentences_added_text_is_capped,
+                 case_past_ruling_owner_row_after_a_long_table_reaches_the_line,
+                 case_past_ruling_owner_sentences_newest_date_first,
                  case_ruled_store_first_and_carries_supersedes, case_ruled_store_absent_is_only_unknown,
                  case_ruled_store_words_filter_leaves_out_an_unrelated_entry,
                  case_ruled_store_caps_matching_entries_at_eight_newest_first,
                  case_ruled_store_marks_an_unread_entry_unchecked,
                  case_ruled_store_ranks_by_shared_words_before_recency,
+                 case_record_top_ranks_by_shared_words, case_record_named_kept_and_zero_words_left_out,
+                 case_record_total_cap_drops_the_lowest_scored_lines, case_record_words_under_the_cap_are_all_sent,
+                 case_record_slug_word_counts_for_the_question, case_record_plural_pair_counts_as_a_shared_word,
+                 case_record_rare_word_outranks_common_words, case_record_equal_scores_go_to_the_newer_ruling,
+                 case_record_no_fixed_count_sends_every_small_sharing_record,
+                 case_record_cut_is_said_in_the_block_the_judge_reads,
+                 case_record_three_letter_words_count_and_common_ones_do_not,
+                 case_ruled_store_scope_omits_a_private_ruling_in_a_public_repo,
+                 case_ruled_store_scope_keeps_a_private_ruling_in_a_private_repo,
+                 case_ruled_store_scope_private_only_lists_no_ruling_in_a_public_repo,
+                 case_ruled_store_scope_private_rulings_do_not_take_the_cap,
+                 case_ruled_store_scope_omits_a_public_ruling_in_a_private_repo,
+                 case_ruled_store_scope_keeps_a_public_ruling_in_a_public_repo,
                  case_roadmap_broken_pipe_not_a_repo_is_absent, case_roadmap_broken_pipe_other_stderr_stays_unreadable,
                  case_task_why_cited_reds, case_task_why_cited_greens,
                  case_press_link_links_not_a_list_on_a_step, case_press_link_links_not_a_list_on_an_option,
@@ -2777,12 +6055,47 @@ def main():
                  case_cross_repo_writer_session_is_not_the_checker, case_cross_repo_writer_session_controls,
                  case_cross_repo_writer_guard_path, case_cross_repo_writer_page_item_hit,
                  case_cross_repo_writer_call_judge, case_cross_repo_update_checked_with_needs_repo,
+                 case_cross_repo_checked_with_local_id_refused,
                  case_judged_relative_file_path_read_at_cwd, case_judged_absolute_and_empty_are_unchanged,
-                 case_judged_mixed_writes_all_returned):
+                 case_reply_selector_selects_a_reply_batch_update, case_reply_selector_selects_a_close_batch,
+                 case_reply_selector_selects_a_str_replace_on_reply, case_closed_item_without_reply_stays_unjudged,
+                 case_judged_mixed_writes_all_returned,
+                 case_stops_names_each_entry_in_holds, case_stops_consistent_items_pass,
+                 case_stops_item_passes_the_real_page_fields,
+                 case_stops_needs_holds_and_a_list, case_stops_refusal_prints_its_table_text,
+                 case_stops_update_judged_by_the_fields_it_carries, case_stops_batch_judged_per_write,
+                 case_stops_str_replace_on_holds_is_a_known_gap,
+                 case_item_placed_refuses_an_unplaced_new_set, case_item_placed_passes_a_placed_new_set,
+                 case_item_placed_passes_an_old_unplaced_set, case_item_placed_passes_a_closed_item_and_an_arbiter_ruling,
+                 case_item_placed_update_judged_by_the_fields_it_carries, case_item_placed_batch_judged_per_write,
+                 case_item_placed_refusal_text, case_item_placed_agrees_with_the_shared_case_file,
+                 case_item_placed_str_replace_on_rankwhy, case_item_placed_set_without_added_is_judged,
+
+
+                 case_home_step_refused_when_the_home_names_no_step, case_home_step_passes_when_the_home_names_a_step,
+                 case_home_step_judges_only_items_added_after_the_cutoff, case_home_step_no_roadmap_takes_the_record_forms,
+                 case_home_step_reason_names_the_remedy,
+                 case_git_read_makes_one_git_call_with_a_timeout, case_git_read_ends_the_whole_tree_on_timeout,
+                 case_fetch_remote_makes_one_fetch_with_a_timeout, case_fetch_remote_ends_the_whole_tree_on_timeout,
+                 case_git_read_on_the_fallback_passes_no_tree_key,
+                 case_parked_line_with_no_id_is_refused_on_meta_page,
+                 case_parked_line_with_no_id_is_refused_in_a_batch_on_meta_page,
+                 case_parked_line_with_a_slug_id_passes_on_meta_page,
+                 case_parked_line_with_a_repeated_id_is_refused_on_meta_page,
+                 case_parked_list_delete_passes_on_meta_page,
+                 case_parked_list_null_passes_on_meta_page,
+                 case_offers_options_reads_keys_not_list_items,
+                 case_reply_form_hit_reads_bulleted_form_lines,
+                 case_based_source_hit_names_and_reads_sources):
+        if names and case.__name__ not in names:
+            continue
+        ran += 1
         try:
             case()
         except Exception as exc:
             check(case.__name__, False, "raised %s: %s" % (type(exc).__name__, exc))
+    if names and ran != len(names):
+        FAILED.append("no such case among %s" % ", ".join(names))
     print("FAIL: %d failed" % len(FAILED) if FAILED else "all checks passed")
     return 1 if FAILED else 0
 

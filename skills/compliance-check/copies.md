@@ -1,6 +1,6 @@
 # compliance-check: copies
 
-Rule building-one-home-per-capability: a shared thing has one home, and a child extends it.
+Rule building-one-home-per-capability: a shared thing has one home, and a child remolds it.
 Shared skills are pinned, never vendored. This probe lists the copies a child holds of
 claude-settings files and skills. It reads only, and it fixes nothing.
 
@@ -23,5 +23,5 @@ copy: list it, and name the reason.
 
 For each copy, the plan lane is one of these:
 - A vendored skill: remove the copy and load the parent's skill, pinned.
-- A copied file: call or extend the parent's home. If the child cannot reach the parent at run
+- A copied file: call or remold the parent's home. If the child cannot reach the parent at run
   time, such as in CI, the lane is a question for the owner, with options and a recommendation.

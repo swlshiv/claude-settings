@@ -9,14 +9,23 @@ SH_TEXT = "echo hi\n"
 SPO_NT = "skipped: these cases use POSIX shell forms and POSIX paths"
 
 
-def spo_fixture(tag):
+def spo_fixture(tag, real=False):
     """One case's folders under this run's folder: a temp folder the guard reads as TMPDIR, this
     session's scratchpad inside it (`<tmp>/<slug>/<session>/scratchpad`), and a working folder that
-    sits in no checkout. The session id is new for each case."""
+    sits in no checkout. The session id is new for each case. With `real`, the scratchpad sits under
+    the scratchpad base (SCRATCH_BASE, named by CLAUDE_SCRATCHPAD_BASE in `env`) instead, and TMPDIR stays
+    the case's own folder, so the guard must find the scratchpad by its base and not by TMPDIR."""
     folder = os.path.join(ROOT, "spo", tag)
     fx = {"tmp": os.path.join(folder, "tmp"), "sid": "spo-" + uuid.uuid4().hex,
-          "work": os.path.join(folder, "work")}
-    fx["scratch"] = os.path.join(fx["tmp"], SPO_SLUG, fx["sid"], "scratchpad")
+          "work": os.path.join(folder, "work"), "folder": folder}
+    if real:
+        fx["env"] = SCRATCH_BASE_ENV
+        fx["scratch"] = os.path.join(SCRATCH_BASE, "spo", tag, SPO_SLUG, fx["sid"], "scratchpad")
+    else:
+        fx["scratch"] = os.path.join(fx["tmp"], SPO_SLUG, fx["sid"], "scratchpad")
+    # TMPDIR must name a folder that exists: tempfile.gettempdir() skips a missing one for /tmp, and the
+    # guard would then read /tmp as its base and find the real scratchpad there.
+    os.makedirs(fx["tmp"], exist_ok=True)
     os.makedirs(fx["scratch"], exist_ok=True)
     os.makedirs(fx["work"], exist_ok=True)
     return fx
@@ -26,7 +35,7 @@ def spo_call(fx, tool, agent, **tool_input):
     """One guard call, as the harness sends it in this case: its session, its temp folder and its
     working folder. `agent` is None for the top-level session."""
     return _decide_full(tool, fx["work"], agent_id=agent, session=fx["sid"], temp=fx["tmp"],
-                        **tool_input)
+                        env=fx.get("env"), **tool_input)
 
 
 def spo_run(fx, agent, command):
@@ -56,11 +65,23 @@ def spo_wrote(fx, name, agent, path, text, tool="Write", command=None):
     return []
 
 
+# The one reader of the lift line (tests/lift_line.py). A lifted refusal prints that line, and decide() reads it as "unparsable".
+sys.path.insert(0, os.path.join(REPO, "tests"))
+import lift_line  # noqa: E402,F401  the one reader of the lift line
+
+
 def spo_allowed(name, got, reason):
     """A call the rule passes: the decision is allow."""
     if got == "allow":
         return ""
     return "%s: want allow, got %s (%s)" % (name, got, reason[:100])
+
+
+def spo_lifted(name, got, reason):
+    """A call that the owner's override lifts: the guard prints the one lift line, and it names scratchpad-owner."""
+    if lift_line.lift_of(got, reason, SPO_RULE):
+        return ""
+    return "%s: want the override to lift %s, got %s (%s)" % (name, SPO_RULE, got, reason[:100])
 
 
 def spo_refused(name, got, reason, banned):
@@ -94,7 +115,8 @@ def spo_snapshot(folder):
     return seen
 
 
-def spo_case_1():
+
+def pr2015_spo_case_1():
     """Agent A writes probe2.py with Write; agent B runs it with python3: refused."""
     fx = spo_fixture("c1")
     probe = os.path.join(fx["scratch"], "probe2.py")
@@ -104,7 +126,7 @@ def spo_case_1():
     return spo_result(problems, "agent B's python3 run of agent A's script is refused")
 
 
-def spo_case_2():
+def pr2015_spo_case_2():
     """Agent A writes probe2.py with Write; agent B runs it after a cd into the scratchpad: refused."""
     fx = spo_fixture("c2")
     probe = os.path.join(fx["scratch"], "probe2.py")
@@ -114,7 +136,7 @@ def spo_case_2():
     return spo_result(problems, "agent B's cd and python3 run of agent A's script is refused")
 
 
-def spo_case_3():
+def pr2015_spo_case_3():
     """Agent A writes p.sh by a bash heredoc; agent B runs it through bash: refused."""
     fx = spo_fixture("c3")
     script = os.path.join(fx["scratch"], "p.sh")
@@ -126,7 +148,7 @@ def spo_case_3():
     return spo_result(problems, "agent B's bash run of agent A's heredoc script is refused")
 
 
-def spo_case_4():
+def pr2015_spo_case_4():
     """Agent A writes p.sh with Write; agent B runs it as the command word: refused."""
     fx = spo_fixture("c4")
     script = os.path.join(fx["scratch"], "p.sh")
@@ -198,7 +220,8 @@ def spo_case_9():
     return spo_result(problems, "agent writes outside any scratchpad leave the scratchpad unchanged")
 
 
-def spo_case_10():
+
+def pr2015_spo_case_10():
     """Full size: agent A writes forty scripts with Write, then agent B runs the oldest one: refused.
     The record must hold the early files as well as the late ones."""
     fx = spo_fixture("c10")
@@ -267,13 +290,16 @@ def spo_register(label, check):
     LOG_CHECKS_EXTRA.append((label, run))
 
 
+
 spo_register("scratchpad-owner: 1 agent B runs agent A's script with python3, after A wrote it with Write: refused",
-             spo_case_1)
+             pr2015_spo_case_1)
 spo_register("scratchpad-owner: 2 agent B runs agent A's script after cd into the scratchpad: refused",
-             spo_case_2)
+             pr2015_spo_case_2)
 spo_register("scratchpad-owner: 3 agent B runs agent A's script through bash, after A wrote it by a heredoc: refused",
-             spo_case_3)
-spo_register("scratchpad-owner: 4 agent B runs agent A's script as the command word: refused", spo_case_4)
+             pr2015_spo_case_3)
+spo_register("scratchpad-owner: 4 agent B runs agent A's script as the command word: refused", pr2015_spo_case_4)
+
+
 spo_register("scratchpad-owner: 5 agent A runs its own script: allowed", spo_case_5)
 spo_register("scratchpad-owner: 6 agent B runs a script with no record, made outside the guard: allowed",
              spo_case_6)
@@ -282,8 +308,9 @@ spo_register("scratchpad-owner: 7 a top-level call with no agent_id runs agent A
 spo_register("scratchpad-owner: 8 agent B reads agent A's script with cat: allowed", spo_case_8)
 spo_register("scratchpad-owner: 9 agent writes outside any scratchpad create no file under this session's "
              "scratchpad: allowed", spo_case_9)
+
 spo_register("scratchpad-owner: 10 agent B runs the oldest of forty scripts agent A wrote: refused",
-             spo_case_10)
+             pr2015_spo_case_10)
 spo_register("scratchpad-owner: extra, a run inside single quotes is text: allowed", spo_extra_quoted)
 spo_register("scratchpad-owner: extra, a run after a comment mark is text: allowed", spo_extra_comment)
 spo_register("scratchpad-owner: extra, a run in a heredoc body is text: allowed", spo_extra_heredoc)
@@ -293,14 +320,15 @@ spo_register("scratchpad-owner: extra, a run on the second line of a double-quot
              spo_extra_multiline)
 
 
+
 # Rule scratchpad-owner, the overwrite form: an agent with a valid agent_id that writes over a file under
-# this session's scratchpad whose record names a different agent is refused. The writes are the ones the
-# record covers: Write, and a shell write target (a redirect, a heredoc `cat > f`, or an append). The
-# first write of a file, a rewrite by its own writer, a call with no agent_id and a read pass. Each case
-# builds its own session, as the cases above do.
+# this session's scratchpad whose record names a different agent is refused (deny). The writes are the
+# ones the record covers: Write, and a shell write
+# target (a redirect, a heredoc `cat > f`, or an append). The first write of a file, a rewrite by its own
+# writer, a call with no agent_id and a read pass. Each case builds its own session, as the cases above do.
 
 
-def ovw_case_1():
+def pr2015_ovw_case_1():
     """Agent A writes msg.txt with Write; agent B writes the same file with Write: refused."""
     fx = spo_fixture("o1")
     msg = os.path.join(fx["scratch"], "msg.txt")
@@ -310,7 +338,7 @@ def ovw_case_1():
     return spo_result(problems, "agent B's Write over agent A's file is refused")
 
 
-def ovw_case_2():
+def pr2015_ovw_case_2():
     """Agent A writes msg.txt with Write; agent B redirects echo over it: refused."""
     fx = spo_fixture("o2")
     msg = os.path.join(fx["scratch"], "msg.txt")
@@ -320,7 +348,7 @@ def ovw_case_2():
     return spo_result(problems, "agent B's shell redirect over agent A's file is refused")
 
 
-def ovw_case_3():
+def pr2015_ovw_case_3():
     """Agent A writes msg.txt with Write; agent B cds into the scratchpad and heredocs over it: refused."""
     fx = spo_fixture("o3")
     msg = os.path.join(fx["scratch"], "msg.txt")
@@ -361,7 +389,8 @@ def ovw_case_6():
     return spo_result(problems, "a top-level call with no agent_id overwrites agent A's file and is allowed")
 
 
-def ovw_case_7():
+
+def pr2015_ovw_case_7():
     """Agent A writes msg.txt; agent B appends to it with >>: refused."""
     fx = spo_fixture("o7")
     msg = os.path.join(fx["scratch"], "msg.txt")
@@ -371,16 +400,19 @@ def ovw_case_7():
     return spo_result(problems, "agent B's append to agent A's file is refused")
 
 
-spo_register("scratchpad-owner: overwrite 1 agent B's Write over agent A's file: refused", ovw_case_1)
-spo_register("scratchpad-owner: overwrite 2 agent B's shell redirect over agent A's file: refused", ovw_case_2)
+spo_register("scratchpad-owner: overwrite 1 agent B's Write over agent A's file: refused", pr2015_ovw_case_1)
+spo_register("scratchpad-owner: overwrite 2 agent B's shell redirect over agent A's file: refused", pr2015_ovw_case_2)
 spo_register("scratchpad-owner: overwrite 3 agent B's heredoc after a cd over agent A's file: refused",
-             ovw_case_3)
+             pr2015_ovw_case_3)
+
+
 spo_register("scratchpad-owner: overwrite 4 agent A rewrites its own file: allowed", ovw_case_4)
 spo_register("scratchpad-owner: overwrite 5 agent B's first write of a file nobody wrote: allowed",
              ovw_case_5)
 spo_register("scratchpad-owner: overwrite 6 a top-level call overwrites agent A's file: allowed",
              ovw_case_6)
-spo_register("scratchpad-owner: overwrite 7 agent B's append to agent A's file: refused", ovw_case_7)
+
+spo_register("scratchpad-owner: overwrite 7 agent B's append to agent A's file: refused", pr2015_ovw_case_7)
 
 
 # Rule scratchpad-owner, more cases. Each case's label says refused, allowed or passes,
@@ -396,7 +428,7 @@ SPO_HELPERS = ("scratchpad_agent", "scratchpad_writes", "scratchpad_owner_write"
 # counts while a helper is on the stack, so the count holds whichever module imported the helper.
 SPO_COUNTING_GUARD = '''import atexit, builtins, json, os, runpy, sys, tempfile
 HELPERS = frozenset(os.environ["SPO_HELPERS"].split(","))
-FILES = ("guard.py", "guard_shared_tree.py")
+FILES = ("guard.py", "guard_shared_tree.py", "guard_scratchpad_owner.py")
 COUNTS = {"os.path.realpath": 0, "open": 0, "tempfile.gettempdir": 0}
 
 
@@ -456,9 +488,10 @@ def spo_counted(fx, tag, tool, agent, **tool_input):
         return got, reason, json.load(handle)
 
 
-def spo_run_case(tag, name, script_name, command_of, passed, text=PY_TEXT):
+
+def pr2015_spo_run_case(tag, name, script_name, command_of, passed, text=PY_TEXT):
     """Agent A writes `script_name` with Write. Agent B's call `command_of(fx, path)` acts on the file and is
-    refused. Agent A's same call is the control, and is allowed."""
+    refused: a run of the file, or a removal or move of it. Agent A's same call is the control, and is allowed."""
     fx = spo_fixture(tag)
     path = os.path.join(fx["scratch"], script_name)
     problems = [spo_scope(fx, name, path)] + spo_wrote(fx, name, SPO_WRITER, path, text)
@@ -467,6 +500,38 @@ def spo_run_case(tag, name, script_name, command_of, passed, text=PY_TEXT):
     got, reason = spo_run(fx, SPO_WRITER, command_of(fx, path))
     problems.append(spo_allowed(name + ", control: agent A's own call", got, reason))
     return spo_result(problems, passed)
+
+
+def pr2015_spo_flag_1():
+    return pr2015_spo_run_case("flag1", "flag 1", "probe2.py", lambda fx, p: "python3 -W ignore %s" % p,
+                        "agent B's python3 -W ignore run of agent A's script is refused")
+
+
+def pr2015_spo_flag_2():
+    return pr2015_spo_run_case("flag2", "flag 2", "probe2.py", lambda fx, p: "python3 -X dev %s" % p,
+                        "agent B's python3 -X dev run of agent A's script is refused")
+
+
+def pr2015_spo_flag_3():
+    return pr2015_spo_run_case("flag3", "flag 3", "x.js", lambda fx, p: "node --require /x %s" % p,
+                        "agent B's node --require run of agent A's script is refused", text="console.log(1)\n")
+
+
+def pr2015_spo_variable_1():
+    return pr2015_spo_run_case("var1", "variable 1", "probe2.py",
+                        lambda fx, p: 'S=%s; python3 "$S/probe2.py"' % os.path.dirname(p),
+                        "agent B's run of agent A's script by a shell variable path is refused")
+
+
+def pr2015_spo_removal_1():
+    return pr2015_spo_run_case("rm1", "removal 1", "msg.txt", lambda fx, p: "rm %s" % p,
+                        "agent B's rm of agent A's file is refused", text="from A\n")
+
+
+def pr2015_spo_move_1():
+    return pr2015_spo_run_case("mv1", "move 1", "msg.txt",
+                        lambda fx, p: "mv %s %s" % (p, os.path.join(fx["work"], "moved.txt")),
+                        "agent B's mv of agent A's file is refused", text="from A\n")
 
 
 # A run of agent A's file in a form a first-command reader does not read: a substitution, a subshell, a pipe, a
@@ -525,8 +590,8 @@ SPO_RUNNER_FORMS = (
 
 def spo_runner_case(tag, form, script_name, text, template):
     """Agent A writes the script with Write. Agent B runs it in `form`: refused. Agent A's same run is allowed."""
-    return lambda: spo_run_case("run-" + tag, "runner %s" % form, script_name, lambda fx, p: template % p,
-                                "agent B's %s run of agent A's script is refused" % form, text=text)
+    return lambda: pr2015_spo_run_case("run-" + tag, "runner %s" % form, script_name, lambda fx, p: template % p,
+                                       "agent B's %s run of agent A's script is refused" % form, text=text)
 
 
 def spo_cp_in_case():
@@ -595,8 +660,9 @@ def spo_mv_approved_case():
     problems.append(spo_refused("mv approved, B's mv before the override", got, reason, banned))
     note = ov_type(config, fx["sid"], "override 15m", 30)
     got, reason = call(SPO_OTHER, "Bash", mv, 60)
-    problems.append(spo_allowed("mv approved, B's mv under the override", got, reason))
-    if got == "allow":
+    lifted = spo_lifted("mv approved, B's mv under the override", got, reason)
+    problems.append(lifted)
+    if not lifted:
         os.rename(probe, moved)   # the approved mv lands its file at the new name
     later = OV_TIMED_SECONDS + 120   # the override typed at 30 s has ended by now
     got, reason = call(SPO_WRITER, "Bash", {"command": "python3 %s" % moved}, later)
@@ -701,38 +767,6 @@ def spo_two_call_case():
     return spo_result(problems, "agent B's two-call write then mv leaves the record with B: A's run is refused")
 
 
-def spo_flag_1():
-    return spo_run_case("flag1", "flag 1", "probe2.py", lambda fx, p: "python3 -W ignore %s" % p,
-                        "agent B's python3 -W ignore run of agent A's script is refused")
-
-
-def spo_flag_2():
-    return spo_run_case("flag2", "flag 2", "probe2.py", lambda fx, p: "python3 -X dev %s" % p,
-                        "agent B's python3 -X dev run of agent A's script is refused")
-
-
-def spo_flag_3():
-    return spo_run_case("flag3", "flag 3", "x.js", lambda fx, p: "node --require /x %s" % p,
-                        "agent B's node --require run of agent A's script is refused", text="console.log(1)\n")
-
-
-def spo_variable_1():
-    return spo_run_case("var1", "variable 1", "probe2.py",
-                        lambda fx, p: 'S=%s; python3 "$S/probe2.py"' % os.path.dirname(p),
-                        "agent B's run of agent A's script by a shell variable path is refused")
-
-
-def spo_removal_1():
-    return spo_run_case("rm1", "removal 1", "msg.txt", lambda fx, p: "rm %s" % p,
-                        "agent B's rm of agent A's file is refused", text="from A\n")
-
-
-def spo_move_1():
-    return spo_run_case("mv1", "move 1", "msg.txt",
-                        lambda fx, p: "mv %s %s" % (p, os.path.join(fx["work"], "moved.txt")),
-                        "agent B's mv of agent A's file is refused", text="from A\n")
-
-
 # Rule scratchpad-owner, a folder removed or moved. A record names a writer per file, so a folder has no record of
 # its own: a rm or mv that names a folder must read the files under it. The incident's exact command text is unknown
 # (it is not in the logs). These cases name the likely forms: the flags, a trailing slash, quotes, a variable, a glob,
@@ -768,17 +802,28 @@ def spo_folder_writes(fx, name, writes):
     return problems
 
 
-def spo_folder_case(tag, name, writes, agent, command_of, passed, want="deny"):
+# The overwrite reason's words (SCRATCHPAD_OVERWRITE_REASON). The folder reason says "removing or moving it" instead.
+SPO_WRITE_OVER = "writing over it destroys work"
+
+
+def spo_folder_case(tag, name, writes, agent, command_of, passed, want="deny", folder=False, overwrite=False):
     """The files of `writes` are made, then `agent`'s call `command_of(scratchpad)` runs. With `want` "deny" the call
-    is refused, and the refusal names scratchpad-owner, neither the folder nor the files. With "allow" it passes."""
+    is refused, and the refusal names scratchpad-owner, neither the folder nor the files. With "allow" it passes.
+    With `folder` a refusal must be the folder's reason, which names a folder; the file's reason names a file, so it
+    fails here. With
+    `overwrite` a refusal must be the overwrite reason, which says that writing over the file destroys work."""
     fx = spo_fixture(tag)
     problems = spo_folder_writes(fx, name, writes)
     got, reason = spo_run(fx, agent, command_of(fx["scratch"]))
+    banned = (fx["scratch"],) + tuple(os.path.basename(rel) for _, rel, _ in writes)
     if want == "allow":
         problems.append(spo_allowed(name, got, reason))
     else:
-        banned = (fx["scratch"],) + tuple(os.path.basename(rel) for _, rel, _ in writes)
         problems.append(spo_refused(name, got, reason, banned))
+        if folder and got == "deny" and "folder" not in reason:
+            problems.append("%s: the refusal is not the folder's reason (%s)" % (name, reason[:100]))
+        if overwrite and got == "deny" and SPO_WRITE_OVER not in reason:
+            problems.append("%s: the refusal is not the overwrite reason (%s)" % (name, reason[:100]))
     return spo_result(problems, passed)
 
 
@@ -1000,8 +1045,9 @@ def spo_approved_case():
                                 (fx["scratch"], "probe2.py")))
     note = ov_type(config, fx["sid"], "override 15m", 30)
     got, reason = call("Write", overwrite, 60)
-    problems.append(spo_allowed("approved, B's overwrite under the override", got, reason))
-    if got == "allow":
+    lifted = spo_lifted("approved, B's overwrite under the override", got, reason)
+    problems.append(lifted)
+    if not lifted:
         write(probe, SPO_OVERWRITE_TEXT)   # the approved act lands its bytes, as the tool would
     later = OV_TIMED_SECONDS + 120   # the override typed at 30 s ends 15 min on
     got, reason = call("Bash", {"command": "python3 %s" % probe}, later)
@@ -1059,8 +1105,9 @@ def spo_lifted_removal_case(tag, name, command_of, land, passed):
                                 (fx["scratch"], "probe2.py")))
     note = ov_type(config, fx["sid"], "override 15m", 30)
     got, reason = call(SPO_OTHER, removal, 60)
-    problems.append(spo_allowed(name + ", B's removal under the override", got, reason))
-    if got == "allow":
+    lifted = spo_lifted(name + ", B's removal under the override", got, reason)
+    problems.append(lifted)
+    if not lifted:
         land(fx, probe)   # the approved removal lands, as the tool would
     write(probe, PY_TEXT)   # the file comes back outside the guard, as an editor's save would
     later = OV_TIMED_SECONDS + 120   # the override typed at 30 s has ended by then
@@ -1133,11 +1180,15 @@ def spo_cost_case():
     return spo_result(problems, "a call outside any scratchpad makes no helper realpath, open or gettempdir call")
 
 
-spo_register("scratchpad-owner: flag 1 agent B runs agent A's script past python3 -W ignore: refused", spo_flag_1)
-spo_register("scratchpad-owner: flag 2 agent B runs agent A's script past python3 -X dev: refused", spo_flag_2)
-spo_register("scratchpad-owner: flag 3 agent B runs agent A's script past node --require: refused", spo_flag_3)
+
+spo_register("scratchpad-owner: flag 1 agent B runs agent A's script past python3 -W ignore: refused",
+             pr2015_spo_flag_1)
+spo_register("scratchpad-owner: flag 2 agent B runs agent A's script past python3 -X dev: refused", pr2015_spo_flag_2)
+spo_register("scratchpad-owner: flag 3 agent B runs agent A's script past node --require: refused", pr2015_spo_flag_3)
 spo_register("scratchpad-owner: variable 1 agent B runs agent A's script by a shell variable path: refused",
-             spo_variable_1)
+             pr2015_spo_variable_1)
+
+
 spo_register("scratchpad-owner: approved 1 agent B's overwrite the owner approves moves the record: "
              "B's later run and rewrite pass", spo_approved_case)
 spo_register("scratchpad-owner: approved 2 agent B's rm the owner approves keeps the record with agent A: "
@@ -1150,8 +1201,9 @@ spo_register("scratchpad-owner: top-level 2 a call with no agent_id overwrites a
              "redirect: B's later run passes", lambda: spo_top_level_case("top2", "top-level 2", spo_top_redirect))
 spo_register("scratchpad-owner: removed 1 agent A's file removed outside the guard: B's new file at its path "
              "is allowed", spo_removed_case)
-spo_register("scratchpad-owner: removal 1 agent B's rm of agent A's file: refused", spo_removal_1)
-spo_register("scratchpad-owner: move 1 agent B's mv of agent A's file: refused", spo_move_1)
+
+spo_register("scratchpad-owner: removal 1 agent B's rm of agent A's file: refused", pr2015_spo_removal_1)
+spo_register("scratchpad-owner: move 1 agent B's mv of agent A's file: refused", pr2015_spo_move_1)
 # The folder forms: agent A's files sit under sub/ and sub/deep/, and agent B's call names the folder or its files.
 for _tag, _label, _command_of in SPO_FOLDER_FORMS:
     spo_register("scratchpad-owner: %s: refused" % _label,
@@ -1301,6 +1353,96 @@ spo_register("scratchpad-owner: folder rm walk link 4, agent B's rm -rf of a sym
              "holding agent A's file: refused",
              lambda: spo_root_link_case("folder-walk-link-4", "folder rm walk link 4", "rm -rf %s/", "deny",
                                         "agent B's rm -rf of the link with a trailing slash is refused"))
+# Rule scratchpad-owner, one call that runs another agent's file and also removes or moves a folder holding another
+# agent's file. The folder is judged before the run, so the call is refused, and the refusal names neither the folder
+# nor the files. Agent A's script sits at the top of its scratchpad, beside its folder `sub`, or inside that folder.
+# The control rows are the two halves alone: a run with no folder call is refused, and a folder removal with no run is
+# refused.
+SPO_RUN_FOLDER = SPO_FOLDER_SUB + ((SPO_WRITER, "probe.py", PY_TEXT),)
+SPO_RUN_FOLDER_IN = SPO_FOLDER_SUB + ((SPO_WRITER, "sub/probe.py", PY_TEXT),)
+SPO_RUN_FOLDER_FORMS = (
+    # (case tag, label, agent B's command for the scratchpad path s)
+    ("run-folder-1", "run and folder 1, agent B's python3 of agent A's script, then rm -rf of agent A's folder",
+     lambda s: "python3 %s && rm -rf %s" % (os.path.join(s, "probe.py"), os.path.join(s, "sub"))),
+    ("run-folder-2", "run and folder 2, agent B's python3 of agent A's script, then mv of agent A's folder",
+     lambda s: "python3 %s && mv %s %s" % (os.path.join(s, "probe.py"), os.path.join(s, "sub"),
+                                           os.path.join(s, "moved"))),
+)
+for _tag, _label, _command_of in SPO_RUN_FOLDER_FORMS:
+    spo_register("scratchpad-owner: %s: refused" % _label,
+                 lambda t=_tag, n=_label, c=_command_of: spo_folder_case(t, n, SPO_RUN_FOLDER, SPO_OTHER, c,
+                                                                         "%s is refused" % n))
+spo_register("scratchpad-owner: run and folder 3, agent B's python3 of agent A's script inside a folder, then rm -rf "
+             "of that folder: refused",
+             lambda: spo_folder_case("run-folder-3", "run and folder 3", SPO_RUN_FOLDER_IN, SPO_OTHER,
+                                     lambda s: "python3 %s && rm -rf %s" % (os.path.join(s, "sub", "probe.py"),
+                                                                           os.path.join(s, "sub")),
+                                     "agent B's run of A's script inside a folder, then rm -rf of it, is refused"))
+spo_register("scratchpad-owner: run and folder control 1, agent B's python3 of agent A's script alone: refused",
+             lambda: spo_folder_case("run-folder-ctl-1", "run and folder control 1", SPO_RUN_FOLDER, SPO_OTHER,
+                                     lambda s: "python3 %s" % os.path.join(s, "probe.py"),
+                                     "agent B's run of agent A's script with no folder call is refused"))
+spo_register("scratchpad-owner: run and folder control 2, agent B's rm -rf of agent A's folder alone: refused",
+             lambda: spo_folder_case("run-folder-ctl-2", "run and folder control 2", SPO_RUN_FOLDER, SPO_OTHER,
+                                     lambda s: "rm -rf %s" % os.path.join(s, "sub"),
+                                     "agent B's rm -rf of agent A's folder with no run is refused"))
+# Rule scratchpad-owner, one call that runs another agent's file and also overwrites, removes or moves another agent's
+# file. The run alone is refused too, and an overwrite in the same call is refused with the overwrite reason: a
+# refused write names its own reason, which says that writing over the file destroys another agent's work. Agent A's
+# script `probe.py` and its file `other.txt` sit at the top of its scratchpad. The control names the same fixture and
+# redirects the run onto agent B's own fresh file, which no agent wrote: that run is refused, as the run rows are.
+SPO_RUN_OVERWRITE = ((SPO_WRITER, "probe.py", PY_TEXT), (SPO_WRITER, "other.txt", "from A\n"))
+SPO_RUN_OVERWRITE_FORMS = (
+    # (case tag, label, agent B's command for the scratchpad path s)
+    ("run-overwrite-1", "run and overwrite 1, agent B's python3 of agent A's script, a redirect onto agent A's other "
+                        "file",
+     lambda s: "python3 %s > %s" % (os.path.join(s, "probe.py"), os.path.join(s, "other.txt"))),
+    ("run-overwrite-2", "run and overwrite 2, agent B's python3 of agent A's script, then rm of agent A's other file",
+     lambda s: "python3 %s && rm %s" % (os.path.join(s, "probe.py"), os.path.join(s, "other.txt"))),
+    ("run-overwrite-3", "run and overwrite 3, agent B's python3 of agent A's script, then mv of B's x.txt onto agent "
+                        "A's other file",
+     lambda s: "python3 %s && mv x.txt %s" % (os.path.join(s, "probe.py"), os.path.join(s, "other.txt"))),
+)
+for _tag, _label, _command_of in SPO_RUN_OVERWRITE_FORMS:
+    spo_register("scratchpad-owner: %s: refused with the overwrite reason" % _label,
+                 lambda t=_tag, n=_label, c=_command_of: spo_folder_case(t, n, SPO_RUN_OVERWRITE, SPO_OTHER, c,
+                                                                         "%s is refused with the overwrite reason" % n,
+                                                                         overwrite=True))
+spo_register("scratchpad-owner: run and overwrite control 1, agent B's python3 of agent A's script, a redirect onto "
+             "B's own fresh file: refused",
+             lambda: spo_folder_case("run-overwrite-ctl-1", "run and overwrite control 1", SPO_RUN_OVERWRITE, SPO_OTHER,
+                                     lambda s: "python3 %s > %s" % (os.path.join(s, "probe.py"),
+                                                                    os.path.join(s, "b-fresh.txt")),
+                                     "agent B's run of agent A's script, redirected onto B's own fresh file, "
+                                     "is refused"))
+# Rule scratchpad-owner, one call that overwrites, removes or moves another agent's file and also removes or moves a
+# folder that holds another agent's file. The file alone is refused too, and the folder makes the call a refusal
+# whichever word comes first. Agent A's file `top.txt` sits beside its folder `sub`. The control rows are the folder
+# first, then the file, and the file alone: all refused.
+SPO_FILE_FOLDER = SPO_FOLDER_SUB + ((SPO_WRITER, "top.txt", "from A\n"),)
+SPO_FILE_FOLDER_FORMS = (
+    # (case tag, label, agent B's command for the scratchpad path s)
+    ("file-folder-1", "file and folder 1, agent B's rm of agent A's file, then agent A's folder",
+     lambda s: "rm %s %s" % (os.path.join(s, "top.txt"), os.path.join(s, "sub"))),
+    ("file-folder-2", "file and folder 2, agent B's echo over agent A's file, then rm -rf of agent A's folder",
+     lambda s: "echo x > %s && rm -rf %s" % (os.path.join(s, "top.txt"), os.path.join(s, "sub"))),
+    ("file-folder-3", "file and folder 3, agent B's mv of agent A's file, then rm -rf of agent A's folder",
+     lambda s: "mv %s %s && rm -rf %s" % (os.path.join(s, "top.txt"), os.path.join(s, "mine.txt"),
+                                          os.path.join(s, "sub"))),
+)
+for _tag, _label, _command_of in SPO_FILE_FOLDER_FORMS:
+    spo_register("scratchpad-owner: %s: refused" % _label,
+                 lambda t=_tag, n=_label, c=_command_of: spo_folder_case(t, n, SPO_FILE_FOLDER, SPO_OTHER, c,
+                                                                         "%s is refused" % n, folder=True))
+spo_register("scratchpad-owner: file and folder control 1, agent B's rm -rf of agent A's folder, then its file: "
+             "refused",
+             lambda: spo_folder_case("file-folder-ctl-1", "file and folder control 1", SPO_FILE_FOLDER, SPO_OTHER,
+                                     lambda s: "rm -rf %s %s" % (os.path.join(s, "sub"), os.path.join(s, "top.txt")),
+                                     "agent B's rm -rf of agent A's folder, then its file, is refused", folder=True))
+spo_register("scratchpad-owner: file and folder control 2, agent B's rm of agent A's file alone: refused",
+             lambda: spo_folder_case("file-folder-ctl-2", "file and folder control 2", SPO_FILE_FOLDER, SPO_OTHER,
+                                     lambda s: "rm %s" % os.path.join(s, "top.txt"),
+                                     "agent B's rm of agent A's file with no folder call is refused"))
 spo_register("scratchpad-owner: cost 1 a call outside any scratchpad makes no helper realpath, open or "
              "gettempdir call", spo_cost_case)
 
@@ -1316,14 +1458,17 @@ def spo_stdin_case():
     return spo_result(problems, "a file passed to python3 - as an argument is data, and the run is allowed")
 
 
-def spo_dashdash_1():
-    return spo_run_case("dash1", "dashdash 1", "x.py", lambda fx, p: "python3 -- %s" % p,
+
+def pr2015_spo_dashdash_1():
+    return pr2015_spo_run_case("dash1", "dashdash 1", "x.py", lambda fx, p: "python3 -- %s" % p,
                         "agent B's python3 -- run of agent A's script is refused")
 
 
 spo_register("scratchpad-owner: stdin 1 agent B's python3 - with a heredoc and agent A's data.json as an "
              "argument: allowed", spo_stdin_case)
-spo_register("scratchpad-owner: dashdash 1 agent B's python3 -- run of agent A's script: refused", spo_dashdash_1)
+
+spo_register("scratchpad-owner: dashdash 1 agent B's python3 -- run of agent A's script: refused",
+             pr2015_spo_dashdash_1)
 
 
 # Rule scratchpad-owner, the run forms and the copy and move destinations. Agent A writes its file; agent B's call
@@ -1343,7 +1488,7 @@ spo_register("scratchpad-owner: runner control, agent B's out=$(cat F) of agent 
              lambda: spo_text_case("ctl-subst-cat", "runner control, out=$(cat F)",
                                    lambda probe, outside: "out=$(cat %s)" % probe,
                                    "agent B's out=$(cat F) of agent A's script is allowed"))
-# A file as an argument is data for the command, not the run: the refused forms of the same runner (`uv run F`,
+# A file as an argument is data for the command, not the run: the run forms of the same runner (`uv run F`,
 # `npx tsx F`, `bun run F`) are the rows uv, npx-tsx and bun above, and `uv run python F` is the control below.
 # Agent B's own script is relative, so it lies outside the scratchpad, and agent A's file is the only one named.
 spo_register("scratchpad-owner: argument 1, agent B's uv run python mine.py with agent A's script as an argument: "
@@ -1367,9 +1512,9 @@ spo_register("scratchpad-owner: argument control 1, agent B's python3 mine.py wi
                                               lambda probe, outside: "python3 mine.py %s" % probe,
                                               "agent B's python3 mine.py F, with F as an argument, is allowed"))
 spo_register("scratchpad-owner: argument control 2, agent B's uv run python F with agent A's script is refused",
-             lambda: spo_run_case("arg-ctl-uv-python", "argument control 2, uv run python F", "probe2.py",
-                                  lambda fx, p: "uv run python %s" % p,
-                                  "agent B's uv run python F, the file as the program, is refused"))
+             lambda: pr2015_spo_run_case("arg-ctl-uv-python", "argument control 2, uv run python F", "probe2.py",
+                                         lambda fx, p: "uv run python %s" % p,
+                                         "agent B's uv run python F, the file as the program, is refused"))
 
 
 def spo_data_case(tag, name, data_name, text, command_of, passed):
@@ -1416,23 +1561,25 @@ spo_register("scratchpad-owner: argument 10, agent B's uv run --with-requirement
                                                               "agent B's uv run --with-requirements D python x.py is "
                                                               "allowed"))
 spo_register("scratchpad-owner: argument control 3, agent B's uv run -q F, the file as the script word: refused",
-             lambda: spo_run_case("arg-ctl-uv-q", "argument control 3, uv run -q F", "f.py",
-                                  lambda fx, p: "uv run -q %s" % p,
-                                  "agent B's uv run -q F, the file as the script word, is refused"))
+             lambda: pr2015_spo_run_case("arg-ctl-uv-q", "argument control 3, uv run -q F", "f.py",
+                                         lambda fx, p: "uv run -q %s" % p,
+                                         "agent B's uv run -q F, the file as the script word, is refused"))
 spo_register("scratchpad-owner: argument control 4, agent B's npx tsx --watch F, the file as the script word: refused",
-             lambda: spo_run_case("arg-ctl-npx-watch", "argument control 4, npx tsx --watch F", "probe2.ts",
-                                  lambda fx, p: "npx tsx --watch %s" % p,
-                                  "agent B's npx tsx --watch F, the file as the script word, is refused",
-                                  text=TS_TEXT))
+             lambda: pr2015_spo_run_case("arg-ctl-npx-watch", "argument control 4, npx tsx --watch F", "probe2.ts",
+                                         lambda fx, p: "npx tsx --watch %s" % p,
+                                         "agent B's npx tsx --watch F, the file as the script word, is refused",
+                                         text=TS_TEXT))
 spo_register("scratchpad-owner: argument control 5, agent B's deno run -A F, the file as the script word: refused",
-             lambda: spo_run_case("arg-ctl-deno-a", "argument control 5, deno run -A F", "probe2.ts",
-                                  lambda fx, p: "deno run -A %s" % p,
-                                  "agent B's deno run -A F, the file as the script word, is refused", text=TS_TEXT))
+             lambda: pr2015_spo_run_case("arg-ctl-deno-a", "argument control 5, deno run -A F", "probe2.ts",
+                                         lambda fx, p: "deno run -A %s" % p,
+                                         "agent B's deno run -A F, the file as the script word, is refused",
+                                         text=TS_TEXT))
 # A verb runner's wrapper (`timeout 60`) hands on its command, so the program the wrapper runs is the script word.
 spo_register("scratchpad-owner: argument pin, agent B's uv run timeout 60 python3 F, the file as the wrapped "
-             "program: refused", lambda: spo_run_case("arg-pin-timeout", "argument pin, uv run timeout 60 python3 F",
-                                                      "f.py", lambda fx, p: "uv run timeout 60 python3 %s" % p,
-                                                      "agent B's uv run timeout 60 python3 F is refused"))
+             "program: refused", lambda: pr2015_spo_run_case("arg-pin-timeout",
+                                                           "argument pin, uv run timeout 60 python3 F", "f.py",
+                                                           lambda fx, p: "uv run timeout 60 python3 %s" % p,
+                                                           "agent B's uv run timeout 60 python3 F is refused"))
 spo_register("scratchpad-owner: runner x=$(python3 F), an open substitution in an assignment: agent B's run is "
              "refused", spo_runner_case("subst-open-ctl", "x=$(python3 F)", "probe2.py", PY_TEXT, "x=$(python3 %s)"))
 spo_register("scratchpad-owner: cp-mv 1 agent B's run of a script agent A copied into the scratchpad with cp: "
@@ -1473,10 +1620,10 @@ def spo_rm_cp_case(tag, name, with_rm, passed):
 
 spo_register("scratchpad-owner: one-call 3, agent B's rm -f t.py and cp src t.py in one call: agent A's run of t.py is "
              "refused", lambda: spo_rm_cp_case("one-call-rm", "one-call 3", True,
-                                              "agent B's rm and cp of t.py in one call: A's run of t.py is refused"))
+                                             "agent B's rm and cp of t.py in one call: A's run of t.py is refused"))
 spo_register("scratchpad-owner: one-call control 1, agent B's cp src t.py with no rm: agent A's run of t.py is refused",
              lambda: spo_rm_cp_case("one-call-cp", "one-call control 1", False,
-                                   "agent B's cp of t.py with no rm: A's run of t.py is refused"))
+                                    "agent B's cp of t.py with no rm: A's run of t.py is refused"))
 
 
 # Rule scratchpad-owner, the refusal's remedy and the record. A refused call has decision deny, and its remedy
@@ -1588,6 +1735,9 @@ def spo_record_case():
     got, reason = spo_run(fx, SPO_OTHER, "python3 %s" % probe)
     if got == "allow":
         return spo_result(["record, B's run of A's file is allowed: the record names B, not A"], "")
+    refused = spo_refused("record, B's run of A's file", got, reason, (fx["scratch"], "probe2.py"))
+    if refused:
+        return spo_result([refused], "")
     return spo_result([], "a refused overwrite leaves the record with agent A: B's retry and B's run are refused")
 
 
@@ -1599,6 +1749,415 @@ spo_register("scratchpad-owner: remedy 3 the overwrite refusal names no ask and 
 spo_register("scratchpad-owner: remedy 4 the run refusal names no ask and no overwrite", spo_remedy_route_run)
 spo_register("scratchpad-owner: record 1 a refused overwrite leaves the record with agent A: B's retry and B's "
              "run are refused", spo_record_case)
+
+
+# Rule scratchpad-owner, the words of an overwrite refusal. The refusal tells the
+# agent (a) that another agent of this session wrote the file, and that writing over it destroys work that agent may
+# still need; (b) to write its own file under a fresh name in the scratchpad; (c) names no fragment of the reason
+# rule's forbidden list (FORBIDDEN_IN_A_REASON, read through names_the_target); (d) tells the agent what to do when
+# the refusal looks wrong for its task. Each case judges the verdict first and
+# then one check, so a failure names one cause. The controls are overwrite 4 (an agent's own rewrite) and overwrite 6
+# (a call with no agent_id), and spo_refusal runs the agent's own rewrite before each refused call.
+SPO_WRITTEN_BY_OTHER = "written by another agent of this session"
+SPO_DESTROYS_WORK = "destroys work that agent may still need"
+SPO_IN_SCRATCHPAD = re.compile(r"\bscratchpad\b", re.IGNORECASE)
+
+
+def spo_message_written_check(name, reason):
+    """(a): the refusal says another agent of this session wrote the file, and writing over it destroys its work."""
+    if SPO_WRITTEN_BY_OTHER in reason and SPO_DESTROYS_WORK in reason:
+        return ""
+    return "%s: the refusal does not say another agent of this session wrote the file and that writing over it " \
+           "destroys its work (%s)" % (name, reason[:100])
+
+
+def spo_message_remedy_check(name, reason):
+    """(b): the remedy tells the agent to write its own file under a fresh name, in the scratchpad."""
+    text = spo_remedy(reason)
+    if not text:
+        return "%s: the refusal holds no Remedy: clause (%s)" % (name, reason[:100])
+    fresh = spo_fresh_name_check(name, text)
+    if fresh:
+        return fresh
+    if SPO_IN_SCRATCHPAD.search(text):
+        return ""
+    return "%s: the remedy does not say the fresh file goes in the scratchpad (%s)" % (name, text[:100])
+
+
+def spo_message_forbidden_check(name, reason):
+    """(c): the refusal names no fragment of the reason rule's forbidden list."""
+    fragment = names_the_target(reason, SPO_RULE)
+    if not fragment:
+        return ""
+    return "%s: the refusal names %r, a fragment the reason rule forbids (%s)" % (name, fragment, reason[:100])
+
+
+SPO_LOOKS_WRONG = "If this refusal looks wrong for your task, comply anyway and say so in your report."
+
+
+def spo_message_looks_wrong_check(name, reason):
+    """(d): the refusal tells the agent what to do when the refusal itself looks wrong for its task."""
+    if SPO_LOOKS_WRONG in reason:
+        return ""
+    return "%s: the refusal lacks the sentence on what to do when the refusal looks wrong (%s)" % (name, reason[:100])
+
+
+def spo_message_ends_check(name, reason):
+    """(e): the reason ends with that sentence, or with it followed only by the decision cite in parentheses. The guard
+    prints its override offer after the cite, so the reason is read up to the cite."""
+    cut = reason.find(" (decision")
+    if cut < 0:
+        return "%s: the refusal holds no decision cite to end the reason on (%s)" % (name, reason[:100])
+    if reason[:cut].rstrip().endswith(SPO_LOOKS_WRONG):
+        return ""
+    return "%s: the reason does not end with the sentence on a refusal that looks wrong, before the cite (%s)" \
+           % (name, reason[:100])
+
+
+def spo_message_case(tag, check, passed):
+    """Agent B's overwrite of agent A's file. The verdict is judged first (spo_refused: deny, the rule's id, and no
+    file name); then `check` reads the reason. One problem per case, so each failure names one cause."""
+    problems, got, reason = spo_refusal(tag, "overwrite")
+    problems.append(spo_refused(tag, got, reason, ("msg.txt",)) or check(tag, reason))
+    return spo_result(problems, passed)
+
+
+spo_register("scratchpad-owner: message 1 the overwrite refusal is a deny that says another agent of this session "
+             "wrote the file and that writing over it destroys work that agent may still need",
+             lambda: spo_message_case("message-1", spo_message_written_check,
+                                      "the overwrite refusal says another agent of this session wrote the file, and "
+                                      "that writing over it destroys its work"))
+spo_register("scratchpad-owner: message 2 the overwrite refusal tells the agent to write its own file under a fresh "
+             "name in the scratchpad",
+             lambda: spo_message_case("message-2", spo_message_remedy_check,
+                                      "the overwrite refusal tells the agent to write its own file under a fresh name "
+                                      "in the scratchpad"))
+spo_register("scratchpad-owner: message 3 the overwrite refusal names no fragment of the reason rule's forbidden list",
+             lambda: spo_message_case("message-3", spo_message_forbidden_check,
+                                      "the overwrite refusal names no fragment of the reason rule's forbidden list"))
+spo_register("scratchpad-owner: message 4 the overwrite refusal tells the agent what to do when the refusal looks "
+             "wrong for its task: comply anyway and say so in its report",
+             lambda: spo_message_case("message-4", spo_message_looks_wrong_check,
+                                      "the overwrite refusal carries the sentence on what to do when the refusal "
+                                      "looks wrong"))
+spo_register("scratchpad-owner: message 5 the overwrite reason ends with the sentence on what to do when the refusal "
+             "looks wrong, before the decision cite",
+             lambda: spo_message_case("message-5", spo_message_ends_check,
+                                      "the overwrite reason ends with the sentence on what to do when the refusal "
+                                      "looks wrong, before the decision cite"))
+
+
+# Rule scratchpad-owner, the words of a run refusal. The refusal tells the agent (a) that another agent of this session
+# wrote the file, and that running it runs code this agent did not write; (b) the correct act: read the file, then write
+# its own copy under a fresh name and run that copy; (c) names no fragment of the reason rule's forbidden list; (d) the
+# sentence on what to do when the refusal looks wrong; (e) the reason ends with that sentence, before the decision cite.
+# spo_refusal makes the agent's own run first, so the record names A on both calls. The verdict is judged first.
+SPO_RUN_WHY = "running it runs code this agent did not write"
+SPO_READ_FIRST = re.compile(r"\bread\b", re.IGNORECASE)
+SPO_RUN_CORRECT = re.compile(r"\brun\b", re.IGNORECASE)
+
+
+def spo_message_run_why_check(name, reason):
+    """(a): the refusal says another agent of this session wrote the file, and that running it runs code this agent
+    did not write."""
+    if SPO_WRITTEN_BY_OTHER in reason and SPO_RUN_WHY in reason:
+        return ""
+    return "%s: the refusal does not say another agent of this session wrote the file, and that running it runs " \
+           "code this agent did not write (%s)" % (name, reason[:100])
+
+
+def spo_message_run_remedy_check(name, reason):
+    """(b): the remedy says to read the file, then write the agent's own copy under a fresh name and run that copy."""
+    text = spo_remedy(reason)
+    if not text:
+        return "%s: the refusal holds no Remedy: clause (%s)" % (name, reason[:100])
+    fresh = spo_fresh_name_check(name, text)
+    if fresh:
+        return fresh
+    if SPO_READ_FIRST.search(text) and SPO_RUN_CORRECT.search(text):
+        return ""
+    return "%s: the remedy does not say to read the file and run the agent's own copy (%s)" % (name, text[:100])
+
+
+def spo_run_message_case(tag, check, passed):
+    """Agent B's run of agent A's file. The verdict is judged first (spo_refused: deny, the rule's id, and no file
+    name); then `check` reads the reason. One problem per case, so each failure names one cause."""
+    problems, got, reason = spo_refusal(tag, "run")
+    problems.append(spo_refused(tag, got, reason, ("probe2.py",)) or check(tag, reason))
+    return spo_result(problems, passed)
+
+
+spo_register("scratchpad-owner: message run 1 the run refusal is a deny that says another agent of this session wrote "
+             "the file, and that running it runs code this agent did not write",
+             lambda: spo_run_message_case("message-run-1", spo_message_run_why_check,
+                                          "the run refusal says another agent of this session wrote the file, and "
+                                          "that running it runs code this agent did not write"))
+spo_register("scratchpad-owner: message run 2 the run refusal tells the agent to read the file, then write and run its "
+             "own copy under a fresh name",
+             lambda: spo_run_message_case("message-run-2", spo_message_run_remedy_check,
+                                          "the run refusal tells the agent to read the file, then write and run its "
+                                          "own copy under a fresh name"))
+spo_register("scratchpad-owner: message run 3 the run refusal names no fragment of the reason rule's forbidden list",
+             lambda: spo_run_message_case("message-run-3", spo_message_forbidden_check,
+                                          "the run refusal names no fragment of the reason rule's forbidden list"))
+spo_register("scratchpad-owner: message run 4 the run refusal tells the agent what to do when the refusal looks wrong "
+             "for its task: comply anyway and say so in its report",
+             lambda: spo_run_message_case("message-run-4", spo_message_looks_wrong_check,
+                                          "the run refusal carries the sentence on what to do when the refusal looks "
+                                          "wrong"))
+spo_register("scratchpad-owner: message run 5 the run reason ends with the sentence on what to do when the refusal "
+             "looks wrong, before the decision cite",
+             lambda: spo_run_message_case("message-run-5", spo_message_ends_check,
+                                          "the run reason ends with the sentence on what to do when the refusal looks "
+                                          "wrong, before the decision cite"))
+
+
+def spo_run_lift_case():
+    """Agent A writes probe2.py. Agent B's run of it is refused. The owner types `override 15m` at 30 s, and B's run at
+    60 s is lifted, so it runs. A run writes nothing, so the record stays with agent A: once the override has ended,
+    B's run is refused again, and A's own run is allowed."""
+    fx = spo_fixture("run-lift")
+    config = ov_config("spo-run-lift")
+    probe = os.path.join(fx["scratch"], "probe2.py")
+    problems = [spo_scope(fx, "run lift", probe)] + spo_wrote(fx, "run lift", SPO_WRITER, probe, PY_TEXT)
+    banned = (fx["scratch"], "probe2.py")
+
+    def call(agent, seconds):
+        return ov_call("Bash", {"command": "python3 %s" % probe}, fx["work"], config, fx["sid"], seconds,
+                       agent_id=agent, temp=fx["tmp"])
+
+    got, reason = call(SPO_OTHER, 0)
+    problems.append(spo_refused("run lift, B's run before the override", got, reason, banned))
+    note = ov_type(config, fx["sid"], "override 15m", 30)
+    got, reason = call(SPO_OTHER, 60)
+    problems.append(spo_lifted("run lift, B's run under the override", got, reason))
+    later = OV_TIMED_SECONDS + 120   # the override typed at 30 s has ended by then
+    got, reason = call(SPO_OTHER, later)
+    problems.append(spo_refused("run lift, B's run after the override ended", got, reason, banned))
+    got, reason = call(SPO_WRITER, later)
+    problems.append(spo_allowed("run lift, control: agent A's own run", got, reason))
+    if note and any(problems):
+        problems.append("the override was not typed through override.grant: " + note)
+    return spo_result(problems, "an override lifts a run refusal once and moves no record: B's later run is refused")
+
+
+spo_register("scratchpad-owner: run lift 1 an owner override lifts a run refusal once and moves no record: B's later "
+             "run is refused", spo_run_lift_case)
+
+
+def spo_own_script_case():
+    """Agent B writes its own script under the scratchpad with Write, then runs it. Its record names B, so the run is
+    its own, and it is allowed."""
+    fx = spo_fixture("own-script")
+    own = os.path.join(fx["scratch"], "own.py")
+    problems = [spo_scope(fx, "own script", own)] + spo_wrote(fx, "own script", SPO_OTHER, own, PY_TEXT)
+    got, reason = spo_run(fx, SPO_OTHER, "python3 %s" % own)
+    problems.append(spo_allowed("own script, B's run of its own file", got, reason))
+    return spo_result(problems, "agent B writes its own script under the scratchpad and runs it: allowed")
+
+
+spo_register("scratchpad-owner: own 1 agent B writes its own script with Write and runs it: allowed",
+             spo_own_script_case)
+spo_register("scratchpad-owner: read 1 agent B greps agent A's script: allowed",
+             lambda: spo_text_case("read-grep", "read 1, grep F", lambda probe, outside: "grep -n print %s" % probe,
+                                   "agent B's grep of agent A's script is allowed"))
+spo_register("scratchpad-owner: read 2 agent B heads agent A's script: allowed",
+             lambda: spo_text_case("read-head", "read 2, head F", lambda probe, outside: "head -n 1 %s" % probe,
+                                   "agent B's head of agent A's script is allowed"))
+
+
+# The real layout (hooks/guard_shared_tree.py scratchpad_temp_bases): the scratchpad base is named by
+# CLAUDE_SCRATCHPAD_BASE (SCRATCH_BASE, in this run's folder), not gettempdir(). These cases build the
+# scratchpad there (spo_fixture real=True), so each one is red on a guard that reads only gettempdir(). POSIX only.
+
+
+def spo_real_overwrite_case():
+    """Agent A writes msg.txt with Write under the scratchpad base; agent B writes the same file with Write:
+    refused. Agent A's rewrite of its own file is the control, and is allowed."""
+    fx = spo_fixture("real1", real=True)
+    msg = os.path.join(fx["scratch"], "msg.txt")
+    problems = [spo_scope(fx, "real 1", msg)] + spo_wrote(fx, "real 1", SPO_WRITER, msg, "from A\n")
+    got, reason = spo_call(fx, "Write", SPO_OTHER, file_path=msg, content="from B\n")
+    problems.append(spo_refused("real 1", got, reason, (fx["scratch"], "msg.txt")))
+    got, reason = spo_call(fx, "Write", SPO_WRITER, file_path=msg, content="from A again\n")
+    problems.append(spo_allowed("real 1, control: agent A's own rewrite", got, reason))
+    return spo_result(problems, "agent B's Write over agent A's file under the scratchpad base is refused")
+
+
+def spo_real_symlink_case():
+    """Agent A writes msg.txt with Write, named through a symlink to the scratchpad base; agent B writes the
+    same file, named the same way: refused. The guard reads the path by its real path, so the symlinked
+    /tmp still counts."""
+    fx = spo_fixture("real2", real=True)
+    link = os.path.join(fx["folder"], "tmp-link")
+    os.symlink(SCRATCH_BASE, link)
+    msg = os.path.join(link, os.path.relpath(fx["scratch"], SCRATCH_BASE), "msg.txt")
+    problems = [spo_scope(fx, "real 2", msg)] + spo_wrote(fx, "real 2", SPO_WRITER, msg, "from A\n")
+    got, reason = spo_call(fx, "Write", SPO_OTHER, file_path=msg, content="from B\n")
+    problems.append(spo_refused("real 2", got, reason, (fx["scratch"], "msg.txt")))
+    return spo_result(problems, "agent B's Write over agent A's file, reached through a symlinked /tmp, is refused")
+
+
+def spo_real_outside_case():
+    """Agent A writes probe2.py into a folder shaped like a scratchpad, outside every base; agent B runs it
+    with python3: not refused under scratchpad-owner. A green control: the path is no scratchpad on the old
+    guard or on the head, so the rule must not reach it."""
+    fx = spo_fixture("real3")
+    path = os.path.join(fx["folder"], "outside", SPO_SLUG, fx["sid"], "scratchpad", "probe2.py")
+    problems = []
+    for base in (fx["tmp"], SCRATCH_BASE):
+        if (os.path.realpath(path) + os.sep).startswith(os.path.realpath(base) + os.sep):
+            problems.append("real 3, setup: the path lies under the base %s" % base)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    problems += spo_wrote(fx, "real 3", SPO_WRITER, path, PY_TEXT)
+    got, reason = spo_run(fx, SPO_OTHER, "python3 %s" % path)
+    if got != "allow" and SPO_RULE in reason:
+        problems.append("real 3: agent B's run of a script outside every base is refused by %s (%s)"
+                        % (SPO_RULE, reason[:100]))
+    return spo_result(problems, "a script under a scratchpad-shaped folder outside every base is not a scratchpad")
+
+
+# The shape a base sets (hooks/guard_shared_tree.py _scratchpad_shapes): under the harness base a project folder
+# comes first, so `<base>/scratchpad/x` is no scratchpad and `<base>/<project>/<sid>/scratchpad/x` is one. The
+# probe runs in a child process with CLAUDE_SCRATCHPAD_BASE unset, so the harness base is the one read. It only
+# judges text: nothing is made under the harness base.
+SPO_SHAPE_PROBE = (
+    "import json, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import guard_shared_tree\n"
+    "print(json.dumps([bool(guard_shared_tree.in_any_session_scratchpad(p)) for p in json.loads(sys.argv[2])]))\n"
+)
+
+
+def spo_shape_probe(cases, tmp):
+    """Run the shape probe over (name, path, want) rows with TMPDIR at `tmp` and no scratchpad base variable.
+    Returns the rows that read the other way. A probe that does not run is one problem."""
+    env = dict(os.environ)
+    env.pop("CLAUDE_SCRATCHPAD_BASE", None)
+    env.update(TMPDIR=tmp, TEMP=tmp, TMP=tmp)
+    run = subprocess.run([sys.executable, "-c", SPO_SHAPE_PROBE, os.path.join(REPO, "hooks"),
+                          json.dumps([path for _, path, _ in cases])],
+                         env=env, capture_output=True, text=True, timeout=120)
+    if run.returncode != 0:
+        return ["shape, setup: the probe did not run: %s" % run.stderr.strip()[-160:]]
+    values = json.loads(run.stdout)
+    return ["shape: %s reads as a scratchpad: %s, want %s" % (name, got, want)
+            for (name, _, want), got in zip(cases, values) if got != want]
+
+
+def spo_shape_case():
+    """Under the harness base a project folder comes first. `<base>/scratchpad/x` is no scratchpad, `<base>/<project>/
+    <session>/scratchpad/x` is one, and `<base>/<project>/scratchpad/x` is none: its `scratchpad` is not a session id.
+    TMPDIR is the case's own folder, so the base is the harness base and not the temp folder."""
+    fx = spo_fixture("shape")
+    harness = os.path.join(os.path.realpath("/tmp"), "claude-%d" % os.getuid())
+    cases = [("<harness base>/scratchpad/x", os.path.join(harness, "scratchpad", "x"), False),
+             ("<harness base>/<project>/<session>/scratchpad/x",
+              os.path.join(harness, SPO_SLUG, fx["sid"], "scratchpad", "x"), True),
+             ("<harness base>/<project>/scratchpad/x", os.path.join(harness, SPO_SLUG, "scratchpad", "x"), False)]
+    return spo_result(spo_shape_probe(cases, fx["tmp"]),
+                      "the harness base's own folder and a folder under a project with no session are no scratchpad")
+
+
+def spo_shape_linux_case():
+    """The Linux layout: TMPDIR is realpath(/tmp), so the harness base's own folder `claude-<uid>` lies inside
+    Python's temp folder. The `skip` branch of _scratchpad_shapes keeps `<base>/scratchpad/x` from reading as the
+    scratchpad of a session named `claude-<uid>`. A mutant that drops that branch (`if True:`) makes this row red."""
+    tmp = os.path.realpath("/tmp")
+    harness = os.path.join(tmp, "claude-%d" % os.getuid())
+    sid = "spo-" + uuid.uuid4().hex
+    cases = [("<harness base>/scratchpad/x", os.path.join(harness, "scratchpad", "x"), False),
+             ("<harness base>/<project>/<session>/scratchpad/x",
+              os.path.join(harness, SPO_SLUG, sid, "scratchpad", "x"), True)]
+    return spo_result(spo_shape_probe(cases, tmp),
+                      "with TMPDIR at /tmp, the harness base's own folder is no scratchpad, and a project folder under it is")
+
+
+spo_register("scratchpad-owner: shape 2 with TMPDIR at realpath(/tmp), the Linux layout: <harness base>/scratchpad/x is "
+             "no scratchpad", spo_shape_linux_case)
+spo_register("scratchpad-owner: real 1 agent B's Write over agent A's file under the scratchpad base: refused",
+             spo_real_overwrite_case)
+spo_register("scratchpad-owner: real 2 agent B's Write over agent A's file through a symlinked /tmp: refused",
+             spo_real_symlink_case)
+spo_register("scratchpad-owner: real 3 a script under a scratchpad-shaped folder outside every base: not refused",
+             spo_real_outside_case)
+spo_register("scratchpad-owner: shape 1 <harness base>/scratchpad/x is no scratchpad, and a project folder under it is",
+             spo_shape_case)
+
+
+# Rule scratchpad-owner, a syntax check of another agent's script. `bash -n F`, `sh -n F`, `zsh -n F` and
+# `node --check F` read the file and run nothing, so agent B's check of agent A's file is allowed. A run of the same
+# file, a check chained to a run, and a `-c` string that runs the file are refused. `python3 -m py_compile F` is a
+# control: the module form names no file to the rule, so it is allowed with or without this change.
+spo_register("scratchpad-owner: syntax 1, agent B's bash -n of agent A's script is allowed",
+             lambda: spo_data_case("syn-bash-n", "syntax 1, bash -n F", "a_sh.sh", SH_TEXT,
+                                   lambda path: "bash -n %s" % path,
+                                   "agent B's bash -n of agent A's script is a syntax check, and is allowed"))
+spo_register("scratchpad-owner: syntax 2, agent B's node --check of agent A's script is allowed",
+             lambda: spo_data_case("syn-node-check", "syntax 2, node --check F", "a_js.js", TS_TEXT,
+                                   lambda path: "node --check %s" % path,
+                                   "agent B's node --check of agent A's script is a syntax check, and is allowed"))
+spo_register("scratchpad-owner: syntax control 1, agent B's sh -n of agent A's script is allowed",
+             lambda: spo_data_case("syn-sh-n", "syntax control 1, sh -n F", "a_sh.sh", SH_TEXT,
+                                   lambda path: "sh -n %s" % path,
+                                   "agent B's sh -n of agent A's script is a syntax check, and is allowed"))
+spo_register("scratchpad-owner: syntax control 2, agent B's zsh -n of agent A's script is allowed",
+             lambda: spo_data_case("syn-zsh-n", "syntax control 2, zsh -n F", "a_sh.sh", SH_TEXT,
+                                   lambda path: "zsh -n %s" % path,
+                                   "agent B's zsh -n of agent A's script is a syntax check, and is allowed"))
+spo_register("scratchpad-owner: syntax control 3, agent B's python3 -m py_compile of agent A's script is allowed",
+             lambda: spo_data_case("syn-py-compile", "syntax control 3, python3 -m py_compile F", "a_py.py", PY_TEXT,
+                                   lambda path: "python3 -m py_compile %s" % path,
+                                   "agent B's python3 -m py_compile of agent A's script is a syntax check, and is allowed"))
+spo_register("scratchpad-owner: syntax 3, agent B's bash run of agent A's script is refused",
+             lambda: pr2015_spo_run_case("syn-bash-run", "syntax 3, bash F", "a_sh.sh",
+                                         lambda fx, p: "bash %s" % p,
+                                         "agent B's bash F run of agent A's script is refused", text=SH_TEXT))
+spo_register("scratchpad-owner: syntax 4, agent B's node run of agent A's script is refused",
+             lambda: pr2015_spo_run_case("syn-node-run", "syntax 4, node F", "a_js.js",
+                                         lambda fx, p: "node %s" % p,
+                                         "agent B's node F run of agent A's script is refused", text=TS_TEXT))
+spo_register("scratchpad-owner: syntax 5, agent B's bash -n F && bash F, a check then a run, is refused",
+             lambda: pr2015_spo_run_case("syn-chain", "syntax 5, bash -n F && bash F", "a_sh.sh",
+                                         lambda fx, p: "bash -n %s && bash %s" % (p, p),
+                                         "agent B's bash -n F && bash F is refused", text=SH_TEXT))
+spo_register("scratchpad-owner: syntax 6, agent B's bash -n -c string that runs agent A's script is refused",
+             lambda: pr2015_spo_run_case("syn-c-run", "syntax 6, bash -n -c 'bash F'", "a_sh.sh",
+                                         lambda fx, p: 'bash -n -c "bash %s"' % p,
+                                         "agent B's bash -n -c string that runs agent A's script is refused",
+                                         text=SH_TEXT))
+# A shell's `-n` or `--noexec` among its own flags is a check, a cluster included. The other flags are no check:
+# a `-n` after the script is the script's argument, `-x` and `-e` run it, and a preload (`node -r`) runs it.
+spo_register("scratchpad-owner: syntax 7, agent B's bash F -n, a -n after the script, is refused",
+             lambda: pr2015_spo_run_case("syn-n-after", "syntax 7, bash F -n", "a_sh.sh",
+                                         lambda fx, p: "bash %s -n" % p,
+                                         "agent B's bash F -n run of agent A's script is refused: the -n is the script's argument",
+                                         text=SH_TEXT))
+spo_register("scratchpad-owner: syntax 8, agent B's bash -nc string that runs agent A's script is refused",
+             lambda: pr2015_spo_run_case("syn-nc-run", "syntax 8, bash -nc 'bash F'", "a_sh.sh",
+                                         lambda fx, p: 'bash -nc "bash %s"' % p,
+                                         "agent B's bash -nc string that runs agent A's script is refused",
+                                         text=SH_TEXT))
+spo_register("scratchpad-owner: syntax 9, agent B's bash -x F, a trace that runs the script, is refused",
+             lambda: pr2015_spo_run_case("syn-x-run", "syntax 9, bash -x F", "a_sh.sh",
+                                         lambda fx, p: "bash -x %s" % p,
+                                         "agent B's bash -x F run of agent A's script is refused", text=SH_TEXT))
+spo_register("scratchpad-owner: syntax 10, agent B's bash -e F, an errexit run of the script, is refused",
+             lambda: pr2015_spo_run_case("syn-e-run", "syntax 10, bash -e F", "a_sh.sh",
+                                         lambda fx, p: "bash -e %s" % p,
+                                         "agent B's bash -e F run of agent A's script is refused", text=SH_TEXT))
+spo_register("scratchpad-owner: syntax 13, agent B's node -r ./x.js F, a preload then a run of F, is refused",
+             lambda: pr2015_spo_run_case("syn-r-run", "syntax 13, node -r ./x.js F", "a_js.js",
+                                         lambda fx, p: "node -r ./x.js %s" % p,
+                                         "agent B's node -r ./x.js F run of agent A's script is refused", text=TS_TEXT))
+spo_register("scratchpad-owner: syntax 14, agent B's bash -nv of agent A's script is allowed",
+             lambda: spo_data_case("syn-nv", "syntax 14, bash -nv F", "a_sh.sh", SH_TEXT,
+                                   lambda path: "bash -nv %s" % path,
+                                   "agent B's bash -nv of agent A's script is a syntax check, and is allowed"))
+spo_register("scratchpad-owner: syntax 15, agent B's bash --noexec of agent A's script is allowed",
+             lambda: spo_data_case("syn-noexec", "syntax 15, bash --noexec F", "a_sh.sh", SH_TEXT,
+                                   lambda path: "bash --noexec %s" % path,
+                                   "agent B's bash --noexec of agent A's script is a syntax check, and is allowed"))
 
 
 # =========================================================================== mask_script lexemes

@@ -1,0 +1,1 @@
+- limits-row-version-in-source: a row of hooks/limits.json names its verified app version only in its `source` text. Decision outsider-fixed-numbers names no version field. Seen: 2026-12-02 x1

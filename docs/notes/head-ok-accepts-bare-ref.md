@@ -1,0 +1,1 @@
+- head-ok-accepts-bare-ref: hooks/git_reads.py `_head_ok` accepts any HEAD line that starts `ref: `, so `ref: foo`, a ref that names no branch, passes, and no test in hooks/, janitor/ or tests/ writes such a HEAD. Seen: 2026-12-05 x1

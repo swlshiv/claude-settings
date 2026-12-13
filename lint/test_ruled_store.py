@@ -8,15 +8,18 @@ The store is roadmap/rulings/<id>.json on origin/roadmap. Each case builds a rea
 the module's functions or runs its CLI. RULED_STORE_UNDER_TEST overrides the module path, as a mutant run needs.
 hooks/test_session_start.py and hooks/test_question_form.py import this file as `fixture` for the same helpers.
 """
+import errno
 import importlib.util
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -25,6 +28,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 
 # The store helpers. A store is the folder roadmap/rulings on origin/roadmap, one JSON file per ruling. The helpers
 # point refs with git plumbing only (hash-object, update-index on a temp index, write-tree, commit-tree, update-ref),
@@ -41,13 +46,21 @@ STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT
 ENV = {key: value for key, value in os.environ.items() if key not in STRIPPED}
 
 
+def remove_loose_object(path):
+    """Removes the loose object at `path`. git writes loose objects read-only, and Windows will not delete one otherwise."""
+    os.chmod(path, stat.S_IWRITE)
+    os.remove(path)
+
+
 def git(repo, *args, text=None, env=None):
     """stdout of one git start in `repo`. A failure raises: a fixture that cannot be built is an error, not a case result."""
-    answer = _nowindow.run([VCS, "-C", repo, *IDENT, *args], input=text, capture_output=True, text=True,
-                           env=env or ENV, timeout=60)
+    # Bytes, not text mode: Windows text mode writes each LF as CRLF, and a blob or tree entry would keep the CR.
+    answer = _nowindow.run([VCS, "-C", repo, *IDENT, *args], input=None if text is None else text.encode("utf-8"),
+                           capture_output=True, env=env or ENV, timeout=60)
     if answer.returncode != 0:
-        raise RuntimeError("fixture: %s %s failed: %s" % (VCS, " ".join(args), answer.stderr.strip()))
-    return answer.stdout.strip()
+        raise RuntimeError("fixture: %s %s failed: %s"
+                           % (VCS, " ".join(args), answer.stderr.decode("utf-8", "replace").strip()))
+    return answer.stdout.decode("utf-8").strip()
 
 
 def init_repo(path):
@@ -57,8 +70,14 @@ def init_repo(path):
     return path
 
 
-def point_ref(repo, ref, files, scratch):
-    """Points `ref` at a new commit whose whole tree is `files` ({path: text}). Returns the commit's sha."""
+def git_time(iso):
+    """Git's own form of an ISO time with a zone: unix seconds and +0000. Git reads it as the same instant."""
+    return "%d +0000" % int(datetime.fromisoformat(iso).timestamp())
+
+
+def point_ref(repo, ref, files, scratch, parents=(), when=None):
+    """Points `ref` at a new commit whose whole tree is `files` ({path: text}). `parents` (shas) make the commit a child
+    of those, the first one its first parent; `when` (an ISO time with a zone) sets its committer date. Returns it."""
     index = os.path.join(scratch, "index-" + ref.replace("/", "_"))
     if os.path.exists(index):
         os.remove(index)
@@ -67,7 +86,11 @@ def point_ref(repo, ref, files, scratch):
         blob = git(repo, "hash-object", "-w", "--stdin", text=text, env=env)
         git(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, path), env=env)
     tree = git(repo, "write-tree", env=env)
-    commit = git(repo, "commit-tree", tree, "-m", "fixture for " + ref, env=env)
+    args = ["commit-tree", tree, "-m", "fixture for " + ref]
+    for parent in parents:
+        args += ["-p", parent]
+    commit_env = dict(env, GIT_COMMITTER_DATE=git_time(when)) if when else env
+    commit = git(repo, *args, env=commit_env)
     git(repo, "update-ref", ref, commit, env=env)
     return commit
 
@@ -100,10 +123,40 @@ def run_folder():
     if not _RUN:
         _RUN.append(_test_temp.run_folder())
     return _RUN[0]
+
+
+def visible_repo(name, visibility):
+    """A repo folder under this run's temp folder whose layout extras file holds `visibility`, the key that
+    lint/layout.py reads."""
+    root = os.path.join(run_folder(), name)
+    os.makedirs(os.path.join(root, ".claude"), exist_ok=True)
+    with open(os.path.join(root, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+        json.dump({"kinds": {}, "visibility": visibility}, handle)
+    return root
+
+
 HEADER = "rulings not on main: %d open (%d with no supersedes read yet), newest first"
 DST_CDT = "2026-11-01T01:30:00-05:00"  # 06:30 UTC, the first 01:30 before the clocks go back
 DST_CST = "2026-11-01T01:10:00-06:00"  # 07:10 UTC, after the change: later, though its text sorts first
 RULING_LAND = "Rule one: keep the apps."
+# The ruling-ref rule's cutoff, as the owner's grant gives it (11:33 CST): a store file committed at or after it is
+# checked. The cases spell the instant out, so they do not need the module to define a constant of that name.
+RULING_CUTOFF = "2026-11-15T11:33:00-06:00"
+BEFORE_CUTOFF = "2026-11-15T11:32:59-06:00"
+AFTER_CUTOFF = "2026-11-15T12:00:00-06:00"
+TARGET_LATER = "2026-11-15T13:00:00-06:00"
+EARLIER = "2026-11-10T09:00:00-06:00"  # a commit well before the cutoff
+BRANCH_COMMIT = "2026-11-15T10:30:00-06:00"  # a branch commit, dated before the cutoff, merged after it
+BACK_DATED_TIP = "2026-11-15T11:00:00-06:00"  # a commit on top of a later-dated one, dated before the cutoff
+MERGED_AT = "2026-11-15T12:05:00-06:00"  # the merge that brings the branch commit onto the store ref
+MAIN_LINE_O1 = "2026-11-12T10:00:00-06:00"  # the main-line commit that adds o1, before the cutoff
+SIDE_S1 = "2026-11-16T09:00:00-06:00"  # the side-branch commit that adds s1, after the cutoff
+MERGE_NOV16 = "2026-11-16T10:00:00-06:00"  # the merge of the side branch into the store ref
+NOV16_AT = "2026-11-16T08:00:00-06:00"  # s1's own at, after the cutoff
+RENAMED_1230 = "2026-11-15T12:30:00-06:00"  # a pure rename of a file, after the cutoff and after its add
+CAUSE_NO_RULING = "names no ruling in the store"
+CAUSE_NOT_EARLIER = "names a ruling not earlier than it"
+CAUSE_BAD_REF = "ruling ref is empty or not a string"
 
 
 def load_module():
@@ -130,19 +183,49 @@ def entry_lines(lines):
     return lines[1:-1]
 
 
+def git_start_stub(refuses, answer):
+    """(refused, stub): stub stands in for ruled_store._nowindow.run, the one call every git start of ruled_store makes.
+    A start that `refuses(argv)` is true for is appended to refused and answered by `answer(argv)`: a result to return, or
+    an exception to raise. Every other start, input= included, goes to the real run, captured here before any patch."""
+    real = ruled_store._nowindow.run
+    refused = []
+
+    def stub(argv, *args, **kwargs):
+        if not refuses(argv):
+            return real(argv, *args, **kwargs)
+        refused.append(list(argv))
+        result = answer(argv)
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    return refused, stub
+
+
 class RepoCase(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="ruled_store_", dir=run_folder())
         self.addCleanup(shutil.rmtree, self.root, True)
 
-    def make_repo(self, name, store=None, main=None):
+    def make_repo(self, name, store=None, main=None, when=None):
         """A repo under this case's folder. `store` and `main` are {path: text} trees, pointed at origin/roadmap
-        and origin/main. A tree left as None gives a repo with no such ref."""
+        and origin/main. A tree left as None gives a repo with no such ref. `when` dates the store commit."""
         repo = fixture.init_repo(os.path.join(self.root, name))
         if store is not None:
-            fixture.point_ref(repo, fixture.STORE_REF, store, self.root)
+            fixture.point_ref(repo, fixture.STORE_REF, store, self.root, when=when)
         if main is not None:
             fixture.point_ref(repo, fixture.MAIN_REF, main, self.root)
+        return repo
+
+    def store_history(self, name, steps):
+        """A store on origin/roadmap with one commit per (when, entries) step, oldest first. Each commit's tree holds
+        every entry written so far, so a step changes a file only when it writes that entry with new text."""
+        repo = self.make_repo(name)
+        files, parent = {}, None
+        for when, entries in steps:
+            files.update(fixture.ruling_files(entries))
+            parent = fixture.point_ref(repo, fixture.STORE_REF, dict(files), self.root,
+                                       parents=(parent,) if parent else (), when=when)
         return repo
 
 
@@ -195,12 +278,44 @@ class RuledEntriesTests(RepoCase):
 
 class OpenEntriesTests(RepoCase):
     def test_closed_status_is_closed_and_an_open_entry_stays_open(self):
-        repo = self.make_repo("status", store=fixture.ruling_files({
-            "open": fixture.entry("open"),
-            "shut": fixture.entry("shut", status="closed"),
-        }))
+        repo = self.make_repo("status", store={
+            **fixture.ruling_files({
+                "open": fixture.entry("open"),
+                "shut": fixture.entry("shut", status="closed"),
+                "shut-done": fixture.entry("shut-done", status="closed", steps=["step-one"]),
+                "shut-todo": fixture.entry("shut-todo", status="closed", steps=["step-open"]),
+            }),
+            **step_file("step-one", "done"),
+            **step_file("step-open", "todo"),
+        })
         got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
         self.assertEqual(got, ["open"], "open_entries returned %r, want only the open entry" % got)
+
+    def test_an_entry_whose_every_step_is_done_is_not_open(self):
+        repo = self.make_repo("all-done", store={
+            **fixture.ruling_files({"stepped": fixture.entry("stepped", steps=["step-one", "step-two"])}),
+            **step_file("step-one", "done"),
+            **step_file("step-two", "done"),
+        })
+        got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
+        self.assertEqual(got, [], "open_entries kept an entry whose every step is done: %r" % got)
+
+    def test_an_entry_with_one_step_done_and_one_todo_stays_open(self):
+        repo = self.make_repo("mixed", store={
+            **fixture.ruling_files({"mixed": fixture.entry("mixed", steps=["step-one", "step-open"])}),
+            **step_file("step-one", "done"),
+            **step_file("step-open", "todo"),
+        })
+        got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
+        self.assertEqual(got, ["mixed"], "open_entries dropped an entry with a step still to do: %r" % got)
+
+    def test_an_entry_with_no_steps_stays_open(self):
+        repo = self.make_repo("no-steps", store=fixture.ruling_files({
+            "bare": fixture.entry("bare"),
+            "empty": fixture.entry("empty", steps=[]),
+        }))
+        got = sorted(ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo)))
+        self.assertEqual(got, ["bare", "empty"], "open_entries dropped an entry that names no step: %r" % got)
 
     def test_lands_in_text_on_origin_main_closes_the_entry_with_whitespace_normalised(self):
         repo = self.make_repo(
@@ -447,6 +562,83 @@ class CheckEntryTests(unittest.TestCase):
                         % problems[0])
 
 
+class ScopeTests(unittest.TestCase):
+    """The optional `scope` key: which repos a ruling governs. check_entry refuses a scope it cannot read. The shape
+    that passes is a control, green on the old reader, which ignores scope. The refusals are the red cases."""
+
+    def test_a_scope_naming_visibility_or_repos_passes_check_entry(self):
+        for scope in ({"visibility": "private"}, {"visibility": "public"},
+                      {"repos": ["example-owner/example-repo"]}):
+            with self.subTest(scope=scope):
+                problems = ruled_store.check_entry(fixture.entry("scoped", scope=scope))
+                self.assertEqual(problems, [], "a valid scope %r has a problem: %r" % (scope, problems))
+
+    def test_an_unknown_scope_key_is_refused(self):
+        problems = ruled_store.check_entry(fixture.entry("odd-key", scope={"colour": "red"}))
+        self.assertEqual(len(problems), 1, "an unknown scope key: want one problem, got %r" % problems)
+        self.assertTrue(names(problems[0], "scope") and "colour" in problems[0],
+                        "the problem does not name scope and its unknown key: %r" % problems[0])
+
+    def test_a_scope_that_is_not_an_object_is_refused(self):
+        problems = ruled_store.check_entry(fixture.entry("text-scope", scope="private"))
+        self.assertEqual(len(problems), 1, "a text scope: want one problem, got %r" % problems)
+        self.assertTrue(names(problems[0], "scope"), "the problem does not name scope: %r" % problems[0])
+
+    def test_a_visibility_other_than_public_or_private_is_refused(self):
+        problems = ruled_store.check_entry(fixture.entry("typo", scope={"visibility": "privat"}))
+        self.assertEqual(len(problems), 1, "a visibility typo: want one problem, got %r" % problems)
+        self.assertTrue(names(problems[0], "scope") and "privat" in problems[0],
+                        "the problem does not name scope and the bad visibility: %r" % problems[0])
+
+    def test_a_refused_scope_keeps_its_ruling_in_scope_in_a_public_repo(self):
+        import layout  # lint/layout.py, the one reader of the visibility key
+        public = visible_repo("refused-scope-public", "public")
+        self.assertEqual(layout.caution(public)["level"], "public", "scope control: the repo does not read as public")
+        valid = fixture.entry("valid-private", scope={"visibility": "private"})
+        self.assertEqual(ruled_store.check_entry(valid), [], "scope control: a valid private scope has a problem")
+        self.assertFalse(ruled_store.in_scope(valid, public),
+                         "scope control: a private ruling is in scope in a public repo")
+        refused = fixture.entry("refused", scope={"visibility": "private", "repos": "oops"})
+        self.assertNotEqual(ruled_store.check_entry(refused), [],
+                            "scope control: check_entry accepts the refused scope")
+        self.assertTrue(ruled_store.in_scope(refused, public),
+                        "a ruling whose scope check_entry refuses left the store's scope in a public repo")
+
+    def test_an_unreadable_layout_keeps_the_ruling_in_scope_without_raising(self):
+        import layout  # lint/layout.py, the one reader of the visibility key
+        private = visible_repo("unreadable-layout-private", "private")
+        valid = fixture.entry("valid-private", scope={"visibility": "private"})
+        self.assertTrue(ruled_store.in_scope(valid, private),
+                        "scope control: a private ruling is not in scope in a private repo")
+        bad_path = os.path.join(run_folder(), "unreadable-layout.json")
+        with open(bad_path, "w", encoding="utf-8") as handle:
+            handle.write("{bad")
+        with mock.patch.object(layout, "LAYOUT_PATH", bad_path):
+            with self.assertRaises(layout.LayoutError,
+                                   msg="scope control: the bad layout file does not raise LayoutError"):
+                layout.layout()
+            try:
+                kept = ruled_store.in_scope(valid, private)
+            except Exception as exc:
+                self.fail("in_scope raised %s on an unreadable layout file: %s" % (type(exc).__name__, exc))
+        self.assertTrue(kept, "in_scope hid a private ruling while the layout file is unreadable")
+
+    def test_a_repos_that_is_not_a_list_is_refused(self):
+        listed = fixture.entry("listed", scope={"repos": ["example-owner/example-repo"]})
+        self.assertEqual(ruled_store.check_entry(listed), [], "scope control: a list of repo names has a problem")
+        problems = ruled_store.check_entry(fixture.entry("text-repos", scope={"repos": "oops"}))
+        self.assertEqual(len(problems), 1, "a text repos: want one problem, got %r" % problems)
+        self.assertTrue(names(problems[0], "repos"), "the problem does not name repos: %r" % problems[0])
+
+    def test_a_repos_list_with_a_non_text_item_is_refused(self):
+        listed = fixture.entry("listed", scope={"repos": ["example-owner/example-repo"]})
+        self.assertEqual(ruled_store.check_entry(listed), [], "scope control: a list of repo names has a problem")
+        numbered = fixture.entry("number-repo", scope={"repos": ["example-owner/example-repo", 7]})
+        problems = ruled_store.check_entry(numbered)
+        self.assertEqual(len(problems), 1, "a non-text repos item: want one problem, got %r" % problems)
+        self.assertTrue(names(problems[0], "repos"), "the problem does not name repos: %r" % problems[0])
+
+
 class SessionLinesTests(RepoCase):
     def test_no_store_and_no_open_entry_print_nothing(self):
         absent = self.make_repo("absent", main={"README.md": "main\n"})
@@ -515,16 +707,112 @@ class SessionLinesTests(RepoCase):
         self.assertEqual(listed, ["cst", "cdt"], "newest first by instant, got %r" % listed)
 
 
+# The cut cases. The fixture cap is small, so five whole entry lines overrun it; each ref is over REF_CUT, so it shows cut.
+SESSION_CAP = 5200
+CUT_ENTRIES = 7  # open entries: more than SESSION_ENTRIES, so the header counts the five not shown
+CUT_REFS = 11
+CUT_REF = "lint/test_ruled_store.py::case_" + "x" * 70  # 101 characters: shown as REF_CUT characters and "..."
+CUT_AT = "2026-11-%02dT09:00:00-06:00"
+PRINTED = "p" * 2100  # text the session start printed before this block, as its ss_seen holds it
+POINTER = re.compile(r"^showing (\d+) of (\d+): the command below$")  # the cut block's last list line: shown of total
+
+
+class SessionLineCapTests(RepoCase):
+    """`--session-line REPO SHARE` cuts its entry lines to one share of the room the stdin text leaves (hooks/hook_text.py
+    fit, through the stdout cap of hooks/limits.json). The cases run the copy of lint/ruled_store.py in a fixture tree
+    (testing/capped_tree.py), whose limits file caps stdout at SESSION_CAP, so the live limits file is never read."""
+
+    def setUp(self):
+        super().setUp()
+        self.tree = capped_tree.make_tree(run_folder(), [capped_tree.stdout_row(SESSION_CAP)], self.addCleanup)
+        self.module = os.path.join(self.tree, "lint", "ruled_store.py")
+
+    def session_block(self, repo, stdin="", share=None):
+        """The lines the CLI prints. `share` is its SHARE argument, and `stdin` is the text the session start pipes in."""
+        argv = [sys.executable, self.module, "--session-line", repo]
+        if share is not None:
+            argv.append(str(share))
+        answer = subprocess.run(argv, input=stdin.encode("utf-8"), capture_output=True, env=fixture.ENV, timeout=120)
+        self.assertEqual(answer.returncode, 0, "--session-line exited %d: %s"
+                         % (answer.returncode, answer.stderr.decode("utf-8", "replace")))
+        return answer.stdout.decode("utf-8").splitlines()
+
+    @staticmethod
+    def room(stdin, share):
+        """The characters one part may print: the cap, less the stdin text and the newline a print adds, one share of it.
+        This is the budget hooks/hook_text.py fit works out, written here so the case checks it rather than calls it."""
+        return (SESSION_CAP - len(stdin) - 1) // share
+
+    def assert_cut_block(self, lines, cause):
+        """The block keeps the newest entries first, from one up to SESSION_ENTRIES, then the pointer line, then the command."""
+        newest = ["cut-%d" % day for day in range(CUT_ENTRIES, 0, -1)]
+        self.assertEqual(lines[0], HEADER % (CUT_ENTRIES, 0), "%s: header is %r" % (cause, lines[0]))
+        self.assertTrue(lines[-1].startswith("  read them in full"), "%s: the command line is missing: %r" % (cause, lines[-1]))
+        found = POINTER.match(lines[-2])
+        self.assertIsNotNone(found, "%s: the line before the command is not the pointer: %r" % (cause, lines[-2]))
+        kept = [line.split()[0] for line in lines[1:-2]]
+        self.assertGreaterEqual(len(kept), 1, "%s: no entry line was kept: %r" % (cause, lines))
+        self.assertEqual(kept, newest[:len(kept)], "%s: the kept entries are not the newest ones, first: %r" % (cause, kept))
+        self.assertEqual(len(kept), int(found.group(1)), "%s: the pointer does not count the entries kept" % cause)
+        self.assertEqual(int(found.group(2)), ruled_store.SESSION_ENTRIES,
+                         "%s: the pointer does not give the five entries the block shows as its total" % cause)
+
+    def test_a_block_over_its_room_is_cut_and_keeps_the_first_entries(self):
+        repo = self.make_repo("cut", store=fixture.ruling_files({
+            "cut-%d" % day: fixture.entry("cut-%d" % day, at=CUT_AT % day,
+                                          supersedes=[{"kind": "test", "ref": CUT_REF} for _ in range(CUT_REFS)])
+            for day in range(1, CUT_ENTRIES + 1)}))
+        uncut = "\n".join(ruled_store.session_lines(repo))
+        self.assertGreater(len(uncut), SESSION_CAP,
+                           "scope: the block is %d characters uncut, within the fixture cap of %d, so no cut is due"
+                           % (len(uncut), SESSION_CAP))
+        # The hook's own call, with no text before it: the block must fit the whole room.
+        lines = self.session_block(repo)
+        text = "\n".join(lines)
+        self.assertLessEqual(len(text), self.room("", 1),
+                             "the block with no text before it is %d characters, over the %d the cap leaves: no cut"
+                             % (len(text), self.room("", 1)))
+        self.assert_cut_block(lines, "no text before the block")
+        # One share of the room that PRINTED leaves: the first of two parts cannot take all of it.
+        lines = self.session_block(repo, PRINTED, share=2)
+        text = "\n".join(lines)
+        self.assertLessEqual(len(text), self.room(PRINTED, 2),
+                             "the block is %d characters, over its share of %d after %d characters printed: "
+                             "the printed text is not taken off the room, or the share is not taken"
+                             % (len(text), self.room(PRINTED, 2), len(PRINTED) + 1))
+        self.assert_cut_block(lines, "one share after printed text")
+        # Control: two entries print whole in the same room.
+        pair = self.make_repo("pair", store=fixture.ruling_files({
+            "pair-1": fixture.entry("pair-1", at=CUT_AT % 1),
+            "pair-2": fixture.entry("pair-2", at=CUT_AT % 2),
+        }))
+        lines = self.session_block(pair, PRINTED, share=2)
+        self.assertEqual(len(lines), 4, "control: two entries did not print whole: %r" % lines)
+        self.assertEqual([line.split()[0] for line in lines[1:3]], ["pair-2", "pair-1"],
+                         "control: the two entries are not newest first: %r" % lines)
+        self.assertFalse(any(POINTER.match(line) for line in lines), "control: a pointer line printed: %r" % lines)
+
+
 def step_file(slug, status):
     """The roadmap step file a store ref carries for `slug`, with its status."""
     return {"roadmap/data/steps/%s.json" % slug: '{"slug": "%s", "status": "%s"}' % (slug, status)}
 
 
+def target_entry(rid, at=AT):
+    """A ruling that supersedes nothing, so it adds no ref to the shared-ref check: a ruling a case may name."""
+    return fixture.entry(rid, at=at, supersedes=None, supersedes_none="new question, supersedes nothing")
+
+
+def checking_entry(rid, ref, at=AFTER_CUTOFF):
+    """A ruling whose only supersedes is one ruling ref, `ref`. Dated after the cutoff unless `at` says otherwise."""
+    return fixture.entry(rid, at=at, supersedes=[{"kind": "ruling", "ref": ref}])
+
+
 class CheckStoreTests(RepoCase):
-    def store_with(self, name, entries, steps=None):
+    def store_with(self, name, entries, steps=None, when=EARLIER):
         files = fixture.ruling_files(entries)
         files.update(steps or {})
-        return self.make_repo(name, store=files)
+        return self.make_repo(name, store=files, when=when)
 
     def test_a_clean_store_has_no_problem(self):
         repo = self.store_with("clean", {"ok": fixture.entry("ok")})
@@ -620,6 +908,18 @@ class CheckStoreTests(RepoCase):
         self.assertTrue(any("step step-one is done but entry solo is still open" in line for line in got),
                         "control: a single done step was not flagged: %r" % got)
 
+    def test_an_entry_landed_on_main_whose_step_is_done_is_quiet(self):
+        # The entry's text is on origin/main, so open_entries takes it as closed by lands_in. check reads it as main
+        # does: no problem. A "step is done but entry is still open" line here would tell triage to close a ruling
+        # that main has already closed.
+        repo = self.make_repo("landed-done", store={
+            **fixture.ruling_files({"landed": fixture.entry(
+                "landed", step="step-one", lands_in={"path": "docs/rules.md", "contains": RULING_LAND})}),
+            **step_file("step-one", "done"),
+        }, main={"docs/rules.md": RULING_LAND + "\n"})
+        got = ruled_store.check_store(repo)
+        self.assertEqual(got, [], "check flagged an entry already on main, whose step is done: %r" % got)
+
     def test_an_unparseable_store_file_is_flagged_and_skipped(self):
         repo = self.store_with("broken-file", {"ok": fixture.entry("ok"), "broken": "{not json"})
         self.assertEqual([e["id"] for e in ruled_store.ruled_entries(repo)], ["ok"],
@@ -643,6 +943,181 @@ class CheckStoreTests(RepoCase):
                          % (proc.returncode, proc.stderr))
         self.assertIn("step ruled-store-one-home is done but entry stepped is still open", proc.stdout + proc.stderr,
                       "check did not name the open entry on a done step")
+
+    def check_ref(self, name, targets, ref, rid="chk", at=AFTER_CUTOFF):
+        """check_store of `targets` plus one checking entry `rid`, dated `at`, whose only supersedes is `ref`."""
+        entries = dict(targets)
+        entries[rid] = checking_entry(rid, ref, at)
+        return ruled_store.check_store(self.store_with(name, entries, when=AFTER_CUTOFF))
+
+    def assertOneRulingProblem(self, got, rid, cause):
+        """Exactly one problem line names `rid` and the word ruling, and that line names `cause`."""
+        lines = [line for line in got if names(line, rid) and names(line, "ruling")]
+        self.assertEqual(len(lines), 1, "want one ruling problem for %s, got %r" % (rid, got))
+        self.assertIn(cause, lines[0], "the ruling problem for %s names the wrong cause: %r" % (rid, lines[0]))
+
+    def test_an_exact_ruling_id_with_trailing_prose_passes(self):
+        targets = {"own-820-c": target_entry("own-820-c", at=AT)}
+        got = self.check_ref("exact", targets, "own-820-c keeps the store to one place")
+        self.assertEqual(got, [], "an exact ruling id with prose after it was flagged: %r" % got)
+
+    def test_a_near_miss_ruling_id_is_flagged(self):
+        targets = {"own-820-c": target_entry("own-820-c", at=AT)}
+        self.assertEqual(self.check_ref("near-miss-ok", targets, "own-820-c keeps the store to one place"), [],
+                         "control: the exact id did not pass")
+        got = self.check_ref("near-miss", targets, "own-802-c keeps the store to one place")
+        self.assertOneRulingProblem(got, "chk", CAUSE_NO_RULING)
+
+    def test_a_prefix_of_a_ruling_id_is_flagged(self):
+        targets = {"own-820-c-five-repos": target_entry("own-820-c-five-repos", at=AT)}
+        self.assertEqual(self.check_ref("prefix-ok", targets, "own-820-c-five-repos keeps the store to one place"), [],
+                         "control: the full id did not pass")
+        got = self.check_ref("prefix", targets, "own-820-c keeps the store to one place")
+        self.assertOneRulingProblem(got, "chk", CAUSE_NO_RULING)
+
+    def test_a_ruling_id_not_in_the_store_is_flagged(self):
+        targets = {"own-820-c": target_entry("own-820-c", at=AT)}
+        self.assertEqual(self.check_ref("absent-ok", targets, "own-820-c keeps the store to one place"), [],
+                         "control: the stored id did not pass")
+        got = self.check_ref("absent", targets, "own-999-z keeps the store to one place")
+        self.assertOneRulingProblem(got, "chk", CAUSE_NO_RULING)
+
+    def test_a_ruling_ref_naming_its_own_entry_is_flagged(self):
+        targets = {"own-820-c": target_entry("own-820-c", at=AT)}
+        self.assertEqual(self.check_ref("self-ok", targets, "own-820-c keeps the store to one place", rid="own-901-a"),
+                         [], "control: a ref to an earlier ruling did not pass")
+        got = self.check_ref("self", targets, "own-901-a keeps the store to one place", rid="own-901-a")
+        self.assertOneRulingProblem(got, "own-901-a", CAUSE_NOT_EARLIER)
+
+    def test_a_ruling_ref_naming_a_later_ruling_is_flagged(self):
+        targets = {"own-820-c": target_entry("own-820-c", at=AT),
+                   "own-911-b": target_entry("own-911-b", at=TARGET_LATER)}
+        self.assertEqual(self.check_ref("later-ok", targets, "own-820-c keeps the store to one place"), [],
+                         "control: a ref to an earlier ruling did not pass")
+        got = self.check_ref("later", targets, "own-911-b keeps the store to one place")
+        self.assertOneRulingProblem(got, "chk", CAUSE_NOT_EARLIER)
+
+    def test_a_ruling_ref_naming_a_ruling_at_the_same_instant_is_flagged(self):
+        targets = {"own-820-c": target_entry("own-820-c", at=AT),
+                   "own-921-b": target_entry("own-921-b", at=AFTER_CUTOFF)}
+        self.assertEqual(self.check_ref("same-ok", targets, "own-820-c keeps the store to one place"), [],
+                         "control: a ref to an earlier ruling did not pass")
+        got = self.check_ref("same", targets, "own-921-b keeps the store to one place")
+        self.assertOneRulingProblem(got, "chk", CAUSE_NOT_EARLIER)
+
+    def test_an_empty_ruling_ref_is_flagged(self):
+        targets = {"own-820-c": target_entry("own-820-c", at=AT)}
+        self.assertEqual(self.check_ref("empty-ok", targets, "own-820-c keeps the store to one place"), [],
+                         "control: a valid ref did not pass")
+        got = self.check_ref("empty", targets, "")
+        self.assertOneRulingProblem(got, "chk", CAUSE_BAD_REF)
+
+    def test_a_ruling_ref_that_is_not_a_string_is_flagged(self):
+        targets = {"own-820-c": target_entry("own-820-c", at=AT)}
+        self.assertEqual(self.check_ref("string-ok", targets, "own-820-c keeps the store to one place"), [],
+                         "control: a valid ref did not pass")
+        for index, ref in enumerate((None, 42)):
+            with self.subTest(ref=ref):
+                got = self.check_ref("not-a-string-%d" % index, targets, ref)
+                self.assertOneRulingProblem(got, "chk", CAUSE_BAD_REF)
+
+    def test_a_file_last_committed_before_the_cutoff_is_not_checked(self):
+        repo = self.store_with("before", {"chk": checking_entry("chk", "Rule-one keeps the apps.", at=AT)},
+                               when=EARLIER)
+        self.assertEqual(ids(ruled_store.ruled_entries(repo)), ["chk"], "control: the entry did not read")
+        self.assertEqual(ruled_store.check_store(repo), [],
+                         "a file last committed before the cutoff was checked for its ruling ref")
+
+    def test_an_entry_dated_after_the_cutoff_but_committed_before_it_is_not_checked(self):
+        repo = self.store_with("late-at", {
+            "chk": checking_entry("chk", "Rule-one keeps the apps.", at=AFTER_CUTOFF)}, when=EARLIER)
+        self.assertEqual(ids(ruled_store.ruled_entries(repo)), ["chk"], "control: the entry did not read")
+        self.assertEqual(ruled_store.check_store(repo), [],
+                         "an entry committed before the cutoff was checked because its at is after it")
+
+    def test_the_commit_cutoff_is_compared_as_an_instant_not_as_text(self):
+        # 12:00 UTC is 06:00 CST, before the cutoff, though its text sorts after the cutoff's 11:33.
+        repo = self.store_with("utc-before", {
+            "chk": checking_entry("chk", "Rule-one keeps the apps.", at=AFTER_CUTOFF)},
+            when="2026-11-15T12:00:00+00:00")
+        self.assertEqual(ids(ruled_store.ruled_entries(repo)), ["chk"], "control: the entry did not read")
+        self.assertEqual(ruled_store.check_store(repo), [],
+                         "a file committed before the cutoff by instant was checked: text order was used")
+
+    def test_a_target_is_compared_as_an_instant_not_as_text(self):
+        # 12:00 -05:00 is 11:00 CST, earlier than the checking entry's 11:50 CST, though its text sorts after it.
+        targets = {"own-820-c": target_entry("own-820-c", at=AT),
+                   "own-911-b": target_entry("own-911-b", at="2026-11-15T12:00:00-05:00")}
+        got = self.check_ref("target-instant", targets, "own-911-b keeps the store to one place",
+                             at="2026-11-15T11:50:00-06:00")
+        self.assertEqual(got, [], "an earlier ruling by instant was flagged as not earlier: %r" % got)
+
+    def test_a_commit_at_the_cutoff_is_checked_and_one_second_before_is_not(self):
+        repo = self.store_history("cutoff", [
+            (BEFORE_CUTOFF, {"chk-before": checking_entry("chk-before", "Rule-one keeps the apps.")}),
+            (RULING_CUTOFF, {"chk-at": checking_entry("chk-at", "Rule-two keeps the store.")}),
+        ])
+        self.assertEqual(sorted(ids(ruled_store.ruled_entries(repo))), ["chk-at", "chk-before"],
+                         "control: the two entries did not read")
+        got = ruled_store.check_store(repo)
+        self.assertEqual([line for line in got if names(line, "chk-before") and names(line, "ruling")], [],
+                         "a file last committed one second before the cutoff was checked: %r" % got)
+        self.assertOneRulingProblem(got, "chk-at", CAUSE_NO_RULING)
+
+    def test_a_supersedes_none_entry_after_the_cutoff_passes(self):
+        repo = self.store_with("none-after", {"chk": fixture.entry(
+            "chk", at=AFTER_CUTOFF, supersedes=None, supersedes_none="new question, supersedes nothing")},
+            when=AFTER_CUTOFF)
+        self.assertEqual(ids(ruled_store.ruled_entries(repo)), ["chk"], "control: the entry did not read")
+        self.assertEqual(ruled_store.check_store(repo), [], "a supersedes_none entry after the cutoff was flagged")
+
+    def test_a_store_of_many_rulings_flags_only_the_bad_ref(self):
+        entries = {}
+        for number in range(25):
+            entries["own-%03d" % number] = target_entry("own-%03d" % number, at=AT)
+            entries["chk-%03d" % number] = checking_entry(
+                "chk-%03d" % number, "own-%03d keeps the store to one place" % number,
+                at="2026-11-15T12:%02d:00-06:00" % number)
+        entries["chk-bad"] = checking_entry("chk-bad", "own-999-z keeps the store to one place",
+                                            at="2026-11-15T12:30:00-06:00")
+        repo = self.store_with("many", entries, when=AFTER_CUTOFF)
+        self.assertEqual(len(ruled_store.ruled_entries(repo)), 51, "control: the store did not read whole")
+        got = ruled_store.check_store(repo)
+        self.assertEqual(len([line for line in got if names(line, "ruling")]), 1,
+                         "want one ruling problem in 51 entries: %r" % got)
+        self.assertOneRulingProblem(got, "chk-bad", CAUSE_NO_RULING)
+
+    def test_a_file_re_committed_after_the_cutoff_is_checked(self):
+        # The entry's at is before the cutoff, so only its commit date puts its file in scope.
+        def entries(text, ref):
+            return {"own-820-c": target_entry("own-820-c", at=EARLIER),
+                    "chk": fixture.entry("chk", at=AT, ruling=text, supersedes=[{"kind": "ruling", "ref": ref}])}
+
+        good = self.store_history("re-commit-ok", [
+            (EARLIER, entries("first text", "Rule-one keeps the apps.")),
+            (AFTER_CUTOFF, entries("revised text", "own-820-c keeps the store to one place")),
+        ])
+        self.assertEqual(ruled_store.check_store(good), [],
+                         "control: a valid ref in the re-committed file did not pass")
+        repo = self.store_history("re-commit", [
+            (EARLIER, entries("first text", "Rule-one keeps the apps.")),
+            (AFTER_CUTOFF, entries("revised text", "Rule-one keeps the apps.")),
+        ])
+        self.assertOneRulingProblem(ruled_store.check_store(repo), "chk", CAUSE_NO_RULING)
+
+    def test_a_file_added_after_the_cutoff_is_checked(self):
+        # The entry's at is before the cutoff, so only the commit that adds its file puts it in scope.
+        target = {"own-820-c": target_entry("own-820-c", at=EARLIER)}
+        good = self.store_history("added-ok", [
+            (EARLIER, target),
+            (AFTER_CUTOFF, dict(target, chk=checking_entry("chk", "own-820-c keeps the store to one place", at=AT))),
+        ])
+        self.assertEqual(ruled_store.check_store(good), [], "control: a valid ref in the added file did not pass")
+        repo = self.store_history("added", [
+            (EARLIER, target),
+            (AFTER_CUTOFF, dict(target, chk=checking_entry("chk", "Rule-one keeps the apps.", at=AT))),
+        ])
+        self.assertOneRulingProblem(ruled_store.check_store(repo), "chk", CAUSE_NO_RULING)
 
 
 class CostAndCliTests(RepoCase):
@@ -695,6 +1170,626 @@ class CostAndCliTests(RepoCase):
         self.assertEqual(failed.returncode, 1, "check on a store with a migrated entry exited %d, want 1"
                          % failed.returncode)
         self.assertIn("migrated", failed.stdout + failed.stderr, "check did not name the entry it refused")
+
+    def assertUnknown(self, proc):
+        """check exited 3 and printed a line that starts with unknown: the store could not be read, not clean."""
+        text = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 3, "check on an unreadable store exited %d, want 3: %s"
+                         % (proc.returncode, text))
+        self.assertTrue(any(line.startswith("unknown") for line in text.splitlines()),
+                        "check on an unreadable store printed no line that starts with unknown: %r" % text)
+
+    def test_check_exits_three_and_says_unknown_when_git_cannot_start(self):
+        repo = self.make_repo("no-git", store=fixture.ruling_files({"ok": fixture.entry("ok")}))
+        empty_path = os.path.join(self.root, "empty-path")
+        os.makedirs(empty_path)
+        self.assertEqual(ids(ruled_store.ruled_entries(repo)), ["ok"], "control: the store does not read with git")
+        self.assertIsNone(shutil.which("git", path=empty_path), "scope: git is still found on the empty PATH")
+        with mock.patch.dict(os.environ, {"PATH": empty_path}):
+            self.assertEqual(ruled_store.read_store(repo)[1], "unreadable",
+                             "git that cannot start did not read as unreadable")
+        proc = subprocess.run([sys.executable, MODULE, "check", repo], capture_output=True, text=True, timeout=60,
+                              env=dict(os.environ, PATH=empty_path))
+        self.assertUnknown(proc)
+
+    def test_check_exits_three_and_says_unknown_when_a_ruling_blob_is_lost(self):
+        repo = self.make_repo("lost-blob", store=fixture.ruling_files({"ok": fixture.entry("ok")}))
+        blob = fixture.git(repo, "rev-parse", "%s:%s/ok.json" % (fixture.STORE_REF, RULINGS_DIR))
+        loose = os.path.join(repo, ".git", "objects", blob[:2], blob[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: the ruling blob is not a loose object that can be removed")
+        self.assertEqual(ids(ruled_store.ruled_entries(repo)), ["ok"],
+                         "control: the store does not read before the loss")
+        remove_loose_object(loose)
+        self.assertEqual(ruled_store.read_store(repo)[1], "unreadable", "a lost ruling blob did not read as unreadable")
+        self.assertUnknown(subprocess.run([sys.executable, MODULE, "check", repo], capture_output=True, text=True,
+                                          timeout=60))
+
+    def test_check_exits_three_and_says_unknown_when_the_store_log_cannot_be_read(self):
+        repo = self.store_history("lost-history", [
+            (EARLIER, {"own-820-c": target_entry("own-820-c", at=AT)}),
+            (AFTER_CUTOFF, {"own-820-c": target_entry("own-820-c", at=AT),
+                            "chk": checking_entry("chk", "own-820-c keeps the store to one place")}),
+        ])
+        self.assertEqual(ruled_store.check_store(repo), [], "control: the intact history did not check clean")
+        parent = fixture.git(repo, "rev-parse", "%s~1" % fixture.STORE_REF)
+        loose = os.path.join(repo, ".git", "objects", parent[:2], parent[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: the parent commit is not a loose object that can be removed")
+        remove_loose_object(loose)
+        self.assertEqual(ruled_store.read_store(repo)[1], "ok", "scope: the store listing no longer reads")
+        proc = subprocess.run([sys.executable, MODULE, "check", repo], capture_output=True, text=True, timeout=60)
+        self.assertUnknown(proc)
+
+    def run_check(self, repo):
+        return subprocess.run([sys.executable, MODULE, "check", repo], capture_output=True, text=True, timeout=60)
+
+    def assertFlaggedRef(self, proc, rid):
+        """check exited 1 and printed one problem line that names `rid`, the word ruling, and the no-ruling cause."""
+        text = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 1, "check exited %d, want 1: %s" % (proc.returncode, text))
+        lines = [line for line in text.splitlines() if names(line, rid) and names(line, "ruling")]
+        self.assertEqual(len(lines), 1, "want one ruling problem for %s, got %r" % (rid, text))
+        self.assertIn(CAUSE_NO_RULING, lines[0], "the ruling problem for %s names the wrong cause: %r"
+                      % (rid, lines[0]))
+
+    def test_check_exits_three_and_says_unknown_when_a_rulings_tree_cannot_be_read(self):
+        repo = self.make_repo("lost-tree", store=fixture.ruling_files({"ok": fixture.entry("ok")}))
+        self.assertEqual(self.run_check(repo).returncode, 0, "control: the intact store did not check clean")
+        tree = fixture.git(repo, "rev-parse", "%s:%s" % (fixture.STORE_REF, RULINGS_DIR))
+        loose = os.path.join(repo, ".git", "objects", tree[:2], tree[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: the rulings tree is not a loose object that can be removed")
+        remove_loose_object(loose)
+        listing = _nowindow.run([VCS, "-C", repo, "ls-tree", "-z", "--name-only", fixture.STORE_REF, RULINGS_DIR + "/"],
+                                capture_output=True, env=ENV, timeout=60)
+        self.assertNotEqual(listing.returncode, 0, "scope: the listing still reads with the rulings tree gone")
+        self.assertUnknown(self.run_check(repo))
+
+    def test_check_exits_zero_when_the_store_has_no_rulings_folder(self):
+        repo = self.make_repo("no-folder", store={"roadmap/README.md": "No rulings yet.\n"})
+        self.assertEqual(ruled_store.read_store(repo)[1], "absent",
+                         "scope: a store with no rulings folder did not read as absent")
+        proc = self.run_check(repo)
+        self.assertEqual(proc.returncode, 0, "check on a store with no rulings folder exited %d: %s"
+                         % (proc.returncode, proc.stderr))
+        self.assertFalse(any(line.startswith("unknown") for line in (proc.stdout + proc.stderr).splitlines()),
+                         "check on a store with no rulings folder printed an unknown line")
+
+    def test_a_file_added_then_a_back_dated_commit_on_top_is_still_checked(self):
+        def store(name, ref):
+            return self.store_history(name, [
+                (AFTER_CUTOFF, {"chk": checking_entry("chk", ref, at=AT)}),
+                (BACK_DATED_TIP, {"own-820-c": target_entry("own-820-c", at=EARLIER)}),
+            ])
+
+        self.assertEqual(self.run_check(store("back-dated-ok", "own-820-c keeps the store to one place")).returncode, 0,
+                         "control: a valid ref on the back-dated history did not check clean")
+        self.assertFlaggedRef(self.run_check(store("back-dated", "Rule-one keeps the apps.")), "chk")
+
+    def test_a_branch_commit_dated_before_the_cutoff_is_checked_when_merged_after_it(self):
+        def store(name, ref):
+            repo = self.make_repo(name)
+            own = {"own-820-c": target_entry("own-820-c", at=EARLIER)}
+            other = {"other": target_entry("other", at=EARLIER)}
+            chk = {"chk": checking_entry("chk", ref, at=AT)}
+            base = fixture.point_ref(repo, fixture.STORE_REF, fixture.ruling_files(own), self.root, when=EARLIER)
+            tip = fixture.point_ref(repo, fixture.STORE_REF, fixture.ruling_files({**own, **other}), self.root,
+                                    parents=(base,), when=BACK_DATED_TIP)
+            side = fixture.point_ref(repo, "refs/heads/side", fixture.ruling_files({**own, **chk}), self.root,
+                                     parents=(base,), when=BRANCH_COMMIT)
+            fixture.point_ref(repo, fixture.STORE_REF, fixture.ruling_files({**own, **other, **chk}), self.root,
+                              parents=(tip, side), when=MERGED_AT)
+            return repo
+
+        self.assertEqual(self.run_check(store("merged-ok", "own-820-c keeps the store to one place")).returncode, 0,
+                         "control: a valid ref on the merged history did not check clean")
+        self.assertFlaggedRef(self.run_check(store("merged", "Rule-one keeps the apps.")), "chk")
+
+    def test_a_file_last_committed_before_the_cutoff_in_a_full_history_is_skipped(self):
+        repo = self.store_history("old-full", [
+            (EARLIER, {"own-820-c": target_entry("own-820-c", at=EARLIER),
+                       "chk": checking_entry("chk", "Rule-one keeps the apps.", at=AT)}),
+            (AFTER_CUTOFF, {"own-820-c": target_entry("own-820-c", at=EARLIER),
+                            "other": target_entry("other", at=EARLIER)}),
+        ])
+        self.assertEqual(fixture.git(repo, "rev-parse", "--is-shallow-repository"), "false",
+                         "scope: the history is shallow")
+        proc = self.run_check(repo)
+        self.assertEqual(proc.returncode, 0, "an old file in a full history was not skipped: %s"
+                         % (proc.stdout + proc.stderr))
+
+    def test_check_exits_three_and_says_unknown_on_a_shallow_store(self):
+        repo = self.store_history("shallow", [
+            (EARLIER, {"own-820-c": target_entry("own-820-c", at=EARLIER),
+                       "chk": checking_entry("chk", "Rule-one keeps the apps.", at=AT)}),
+            (AFTER_CUTOFF, {"own-820-c": target_entry("own-820-c", at=EARLIER),
+                            "other": target_entry("other", at=EARLIER)}),
+        ])
+        self.assertEqual(self.run_check(repo).returncode, 0, "control: the full history did not check clean")
+        self.assertEqual(fixture.git(repo, "rev-parse", "--is-shallow-repository"), "false",
+                         "control: the history reads as shallow before the marker")
+        tip = fixture.git(repo, "rev-parse", fixture.STORE_REF)
+        with open(os.path.join(repo, ".git", "shallow"), "w", encoding="utf-8") as handle:
+            handle.write(tip + "\n")
+        self.assertEqual(fixture.git(repo, "rev-parse", "--is-shallow-repository"), "true",
+                         "scope: the repo did not read as shallow")
+        self.assertUnknown(self.run_check(repo))
+
+    def test_check_exits_three_when_the_store_tip_commit_cannot_be_read(self):
+        repo = self.make_repo("lost-tip", store=fixture.ruling_files({"ok": fixture.entry("ok")}))
+        self.assertEqual(self.run_check(repo).returncode, 0, "control: the intact store did not check clean")
+        tip = fixture.git(repo, "rev-parse", fixture.STORE_REF)
+        loose = os.path.join(repo, ".git", "objects", tip[:2], tip[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: the tip commit is not a loose object that can be removed")
+        remove_loose_object(loose)
+        self.assertEqual(fixture.git(repo, "rev-parse", fixture.STORE_REF), tip, "scope: the ref no longer resolves")
+        listing = _nowindow.run([VCS, "-C", repo, "ls-tree", "-z", "--name-only", fixture.STORE_REF,
+                                 RULINGS_DIR + "/"], capture_output=True, env=ENV, timeout=60)
+        self.assertNotEqual(listing.returncode, 0, "scope: the listing still reads with the tip commit gone")
+        self.assertUnknown(self.run_check(repo))
+
+    def test_check_exits_three_when_one_blob_of_three_cannot_be_read(self):
+        repo = self.make_repo("lost-blob-three", store=fixture.ruling_files({
+            "r1": target_entry("r1", at=EARLIER),
+            "r2": target_entry("r2", at=EARLIER),
+            "r3": checking_entry("r3", "Rule-one keeps the apps.", at=AT),
+        }), when=AFTER_CUTOFF)
+        self.assertFlaggedRef(self.run_check(repo), "r3")
+        blob = fixture.git(repo, "rev-parse", "%s:%s/r3.json" % (fixture.STORE_REF, RULINGS_DIR))
+        loose = os.path.join(repo, ".git", "objects", blob[:2], blob[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: the r3 blob is not a loose object that can be removed")
+        remove_loose_object(loose)
+        found = _nowindow.run([VCS, "-C", repo, "cat-file", "-e", blob], capture_output=True, env=ENV, timeout=60)
+        self.assertNotEqual(found.returncode, 0, "scope: the r3 blob still reads")
+        self.assertUnknown(self.run_check(repo))
+
+    def test_a_merge_checks_only_the_file_it_adds_to_the_main_line(self):
+        def store(name, s1_ref):
+            repo = self.make_repo(name)
+            r1 = {"r1": target_entry("r1", at=EARLIER)}
+            o1 = {"o1": fixture.entry("o1", at=AT, ruling="Owner: an old free-text ruling.",
+                                      supersedes=[{"kind": "ruling", "ref": "Rule-one keeps the apps."}])}
+            s1 = {"s1": checking_entry("s1", s1_ref, at=NOV16_AT)}
+            base = fixture.point_ref(repo, fixture.STORE_REF, fixture.ruling_files(r1), self.root, when=EARLIER)
+            main = fixture.point_ref(repo, fixture.STORE_REF, fixture.ruling_files({**r1, **o1}), self.root,
+                                     parents=(base,), when=MAIN_LINE_O1)
+            side = fixture.point_ref(repo, "refs/heads/side", fixture.ruling_files({**r1, **s1}), self.root,
+                                     parents=(base,), when=SIDE_S1)
+            fixture.point_ref(repo, fixture.STORE_REF, fixture.ruling_files({**r1, **o1, **s1}), self.root,
+                              parents=(main, side), when=MERGE_NOV16)
+            return repo
+
+        ok = self.run_check(store("merge-ok", "r1 keeps the store to one place"))
+        self.assertEqual(ok.returncode, 0, "the merged store did not check clean: %s" % (ok.stdout + ok.stderr))
+        bad = self.run_check(store("merge-bad", "Rule-one keeps the apps."))
+        self.assertFlaggedRef(bad, "s1")
+        self.assertFalse(any(names(line, "o1") and names(line, "ruling")
+                             for line in (bad.stdout + bad.stderr).splitlines()),
+                         "the merge flagged o1, whose last change on the main line is before the cutoff")
+
+    def assertNoRulingLine(self, proc, rid, message):
+        """No problem line names `rid` with the word ruling."""
+        flagged = [line for line in (proc.stdout + proc.stderr).splitlines()
+                   if names(line, rid) and names(line, "ruling")]
+        self.assertEqual(flagged, [], message)
+
+    def o1_text(self, **over):
+        """The store file text of entry o1, which carries a free-prose ruling ref unless `over` changes it."""
+        body = fixture.entry("o1", at=AT, supersedes=[{"kind": "ruling", "ref": "Rule-one keeps the apps."}])
+        body.update(over)
+        return fixture.ruling_files({"o1": body})["%s/o1.json" % RULINGS_DIR]
+
+    def rename_history(self, name, old_text, new_text):
+        """A store that keeps r1, has o1 at o1.json before the cutoff, then has the file at o2.json after it, with
+        new_text. Returns (repo, before, after): the commit shas before and after the rename."""
+        repo = self.make_repo(name)
+        keep = fixture.ruling_files({"r1": target_entry("r1", at=EARLIER)})
+        before = fixture.point_ref(repo, fixture.STORE_REF, {**keep, "%s/o1.json" % RULINGS_DIR: old_text},
+                                   self.root, when=EARLIER)
+        after = fixture.point_ref(repo, fixture.STORE_REF, {**keep, "%s/o2.json" % RULINGS_DIR: new_text},
+                                  self.root, parents=(before,), when=AFTER_CUTOFF)
+        return repo, before, after
+
+    def rename_status(self, repo, before, after):
+        """The name-status lines of the diff between two store commits, with renames detected."""
+        done = _nowindow.run([VCS, "-C", repo, "diff-tree", "-r", "-M", "--name-status", before, after],
+                             capture_output=True, text=True, env=ENV, timeout=60)
+        self.assertEqual(done.returncode, 0, "scope: the diff of the two store commits did not run")
+        return done.stdout
+
+    def test_a_pure_rename_after_the_cutoff_leaves_an_old_entry_unchecked(self):
+        repo, before, after = self.rename_history("pure-rename", self.o1_text(), self.o1_text())
+        self.assertIn("R100", self.rename_status(repo, before, after), "scope: the rename is not a pure rename")
+        proc = self.run_check(repo)
+        self.assertEqual(proc.returncode, 0, "a pure rename after the cutoff was checked: %s"
+                         % (proc.stdout + proc.stderr))
+
+    def test_a_rename_with_an_edit_after_the_cutoff_is_checked(self):
+        edited = self.o1_text(ruling="Owner: edited after the cutoff.")
+        repo, before, after = self.rename_history("rename-edit", self.o1_text(), edited)
+        status = self.rename_status(repo, before, after)
+        self.assertTrue(status.startswith("R") and "R100" not in status,
+                        "scope: the edited rename is not a partial rename: %r" % status)
+        good, _before, _after = self.rename_history("rename-edit-ok", self.o1_text(), self.o1_text(
+            ruling="Owner: edited after the cutoff.", supersedes=[{"kind": "ruling", "ref": "r1 keeps the store"}]))
+        self.assertEqual(self.run_check(good).returncode, 0, "control: a valid ref on the edited rename did not pass")
+        self.assertFlaggedRef(self.run_check(repo), "o1")
+
+    def test_a_new_entry_under_a_renamed_away_name_is_checked(self):
+        def build(name, n1_ref):
+            repo, _before, after = self.rename_history(name, self.o1_text(), self.o1_text())
+            keep = fixture.ruling_files({"r1": target_entry("r1", at=EARLIER)})
+            new = fixture.ruling_files({"n1": fixture.entry("n1", at=AT, supersedes=[{"kind": "ruling",
+                                                                                       "ref": n1_ref}])})
+            new_text = new["%s/n1.json" % RULINGS_DIR]
+            fixture.point_ref(repo, fixture.STORE_REF, {**keep, "%s/o2.json" % RULINGS_DIR: self.o1_text(),
+                                                        "%s/o1.json" % RULINGS_DIR: new_text},
+                              self.root, parents=(after,), when=TARGET_LATER)
+            return repo
+
+        ok = self.run_check(build("new-under-old-name-ok", "r1 keeps the store to one place"))
+        self.assertNoRulingLine(ok, "o1", "the renamed entry o1 was flagged")
+        self.assertEqual(ok.returncode, 0, "control: the valid new entry did not check clean: %s"
+                         % (ok.stdout + ok.stderr))
+        bad = self.run_check(build("new-under-old-name", "Rule-two keeps the store."))
+        self.assertFlaggedRef(bad, "n1")
+        self.assertNoRulingLine(bad, "o1", "the renamed entry o1 was flagged")
+
+    def test_a_deleted_entry_file_after_the_cutoff_is_not_read(self):
+        keep = fixture.ruling_files({"r1": target_entry("r1", at=EARLIER)})
+        control = self.make_repo("deleted-before", store={**keep, "%s/o1.json" % RULINGS_DIR: self.o1_text()},
+                                 when=EARLIER)
+        self.assertEqual(self.run_check(control).returncode, 0, "control: the store before the delete did not pass")
+        repo = self.make_repo("deleted")
+        before = fixture.point_ref(repo, fixture.STORE_REF, {**keep, "%s/o1.json" % RULINGS_DIR: self.o1_text()},
+                                   self.root, when=EARLIER)
+        fixture.point_ref(repo, fixture.STORE_REF, dict(keep), self.root, parents=(before,), when=AFTER_CUTOFF)
+        proc = self.run_check(repo)
+        self.assertEqual(proc.returncode, 0, "a deleted entry file was read: %s" % (proc.stdout + proc.stderr))
+        self.assertEqual(proc.stdout + proc.stderr, "", "a deleted entry file raised output")
+
+    def ruling_text(self, rid, ref, **over):
+        """The store file text of entry `rid`, dated AT, whose only supersedes is the ruling ref `ref`."""
+        body = fixture.entry(rid, at=AT, supersedes=[{"kind": "ruling", "ref": ref}])
+        body.update(over)
+        return fixture.ruling_files({rid: body})["%s/%s.json" % (RULINGS_DIR, rid)]
+
+    def path_history(self, name, steps):
+        """A store that keeps r1, then one commit per (when, path, text) step, oldest first. Each commit's tree is r1
+        plus that one file. Returns (repo, shas): the commit shas in order."""
+        repo = self.make_repo(name)
+        keep = fixture.ruling_files({"r1": target_entry("r1", at=EARLIER)})
+        shas, parent = [], None
+        for when, path, text in steps:
+            tree = {**keep, path: text}
+            parent = fixture.point_ref(repo, fixture.STORE_REF, tree, self.root,
+                                       parents=(parent,) if parent else (), when=when)
+            shas.append(parent)
+        return repo, shas
+
+    def test_a_pure_rename_after_the_cutoff_keeps_a_recent_entry_checked(self):
+        def build(name, ref):
+            return self.path_history(name, [
+                (AFTER_CUTOFF, "%s/n1.json" % RULINGS_DIR, self.ruling_text("n1", ref)),
+                (RENAMED_1230, "%s/n2.json" % RULINGS_DIR, self.ruling_text("n1", ref)),
+            ])
+
+        good, _shas = build("recent-rename-ok", "r1 keeps the store to one place")
+        self.assertEqual(self.run_check(good).returncode, 0, "control: a valid ref on the renamed entry did not pass")
+        repo, shas = build("recent-rename", "zzz bad")
+        self.assertIn("R100", self.rename_status(repo, shas[0], shas[1]), "scope: the move is not a pure rename")
+        self.assertFlaggedRef(self.run_check(repo), "n1")
+
+    def test_a_chain_of_pure_renames_after_the_cutoff_keeps_a_recent_entry_checked(self):
+        def build(name, ref):
+            return self.path_history(name, [
+                (AFTER_CUTOFF, "%s/n1.json" % RULINGS_DIR, self.ruling_text("n1", ref)),
+                (RENAMED_1230, "%s/n2.json" % RULINGS_DIR, self.ruling_text("n1", ref)),
+                (TARGET_LATER, "%s/n3.json" % RULINGS_DIR, self.ruling_text("n1", ref)),
+            ])
+
+        good, _shas = build("chain-rename-ok", "r1 keeps the store to one place")
+        self.assertEqual(self.run_check(good).returncode, 0, "control: a valid ref on the renamed chain did not pass")
+        repo, shas = build("chain-rename", "zzz bad")
+        self.assertIn("R100", self.rename_status(repo, shas[1], shas[2]), "scope: the second move is not a pure rename")
+        self.assertFlaggedRef(self.run_check(repo), "n1")
+
+    def test_a_chain_of_pure_renames_of_an_old_entry_after_the_cutoff_stays_unchecked(self):
+        repo, shas = self.path_history("old-chain", [
+            (EARLIER, "%s/o1.json" % RULINGS_DIR, self.ruling_text("o1", "Rule-one keeps the apps.")),
+            (AFTER_CUTOFF, "%s/o2.json" % RULINGS_DIR, self.ruling_text("o1", "Rule-one keeps the apps.")),
+            (RENAMED_1230, "%s/o3.json" % RULINGS_DIR, self.ruling_text("o1", "Rule-one keeps the apps.")),
+        ])
+        self.assertIn("R100", self.rename_status(repo, shas[0], shas[1]), "scope: the first move is not a pure rename")
+        self.assertIn("R100", self.rename_status(repo, shas[1], shas[2]), "scope: the second move is not a pure rename")
+        proc = self.run_check(repo)
+        self.assertEqual(proc.returncode, 0, "an old entry renamed twice after the cutoff was checked: %s"
+                         % (proc.stdout + proc.stderr))
+
+    def test_check_on_an_absent_store_exits_zero_and_is_not_unknown(self):
+        repo = self.make_repo("absent", main={"README.md": "main\n"})
+        self.assertEqual(ruled_store.read_store(repo)[1], "absent",
+                         "scope: a repo with no store did not read as absent")
+        proc = subprocess.run([sys.executable, MODULE, "check", repo], capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, "check on an absent store exited %d: %s" % (proc.returncode, proc.stderr))
+        self.assertFalse(any(line.startswith("unknown") for line in (proc.stdout + proc.stderr).splitlines()),
+                         "check on an absent store printed an unknown line: %r" % proc.stdout)
+
+
+class ReadStoreAtCommitTests(RepoCase):
+    """read_store_at_commit's fetch: none when the repo holds the recorded commit, and at most one per process when it
+    does not. Each fetch is counted at the git start: the stub records each argv that holds "fetch", refuses it without
+    running it (no origin is touched), and passes every other start to the real run. _fetched is reset in each case."""
+
+    MISSING = ("1" * 40, "2" * 40)  # two commits that nothing in a repo holds, so each read takes the missing path
+
+    def fetch_stub(self):
+        """(fetches, stub): stub stands in for ruled_store._nowindow.run; fetches lists the argv of each fetch it sees."""
+        return git_start_stub(lambda argv: "fetch" in argv,
+                              lambda argv: subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=b"stub: fetch refused\n"))
+
+    def test_a_commit_the_repo_holds_starts_no_fetch(self):
+        repo = self.make_repo("held", store=fixture.ruling_files({"o1": fixture.entry("o1")}))
+        commit = ruled_store.store_commit(repo)
+        self.assertEqual(ruled_store.store_commit(repo, commit), commit, "scope: the fixture repo does not hold its store commit")
+        fetches, stub = self.fetch_stub()
+        with mock.patch.object(ruled_store, "_fetched", False), mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            entries, state = ruled_store.read_store_at_commit(repo, commit)
+        self.assertEqual(fetches, [], "a fetch ran for a commit the repo holds: %r" % fetches)
+        self.assertEqual(state, "ok", "the store at a held commit did not read as ok: %r" % state)
+        self.assertEqual(ids(entries), ["o1"], "the store at a held commit lost its ruling: %r" % ids(entries))
+
+    def test_two_missing_commits_on_two_pages_start_at_most_one_fetch(self):
+        repo = self.make_repo("missing")
+        first, second = self.MISSING
+        fetches, stub = self.fetch_stub()
+        with mock.patch.object(ruled_store, "_fetched", False), mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            self.assertEqual(ruled_store.read_store_at_commit(repo, first), ([], "absent"),
+                             "scope: a commit nothing holds did not read as absent")
+            self.assertEqual(len(fetches), 1, "scope: the first missing commit started %d fetches, want 1: %r" % (len(fetches), fetches))
+            self.assertEqual(ruled_store.read_store_at_commit(repo, second), ([], "absent"),
+                             "scope: the second missing commit did not read as absent")
+        self.assertLessEqual(len(fetches), 1, "two missing commits on two pages started %d fetches, want at most 1: %r"
+                             % (len(fetches), fetches))
+
+
+class FilesAtCommitStates(RepoCase):
+    """files_at_commit's three states, which the reads of the concept pages depend on: an absent path is left out and the
+    state is ok; a path whose blob is lost reads unreadable beside the paths that came back; a lost root tree reads
+    unreadable. The concept cases in test_hook_catalog.py depend on these states, so a batched reader must keep them."""
+
+    def commit_of(self, name, files):
+        """(repo, commit): a fixture repo whose one commit holds `files`, pointed at by refs/heads/states."""
+        repo = self.make_repo(name)
+        return repo, fixture.point_ref(repo, "refs/heads/states", files, self.root)
+
+    def drop_object(self, repo, sha):
+        """Remove the loose object `sha`: git still names it, but cannot read it."""
+        loose = os.path.join(repo, ".git", "objects", sha[:2], sha[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: %s is not a loose object, so this case cannot remove it" % sha)
+        remove_loose_object(loose)
+        done = _nowindow.run([VCS, "-C", repo, "cat-file", "-e", sha], capture_output=True, env=ENV, timeout=60)
+        self.assertNotEqual(done.returncode, 0, "scope: %s is still readable after the removal" % sha)
+
+    def test_an_absent_path_is_left_out_and_the_state_is_ok(self):
+        repo, commit = self.commit_of("absent", {"docs/a.md": "# A\n"})
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md", "docs/absent.md"])
+        self.assertEqual(state, "ok", "an absent path gave state %r, want ok" % state)
+        self.assertEqual(found, {"docs/a.md": b"# A\n"}, "the absent path should be left out and the present one returned: %r" % found)
+
+    def test_a_lost_blob_is_unreadable_and_the_readable_path_still_comes_back(self):
+        repo, commit = self.commit_of("lost-blob", {"docs/a.md": "# A\n", "docs/b.md": "# B, the lost one\n"})
+        self.drop_object(repo, fixture.git(repo, "rev-parse", "%s:docs/b.md" % commit))
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md", "docs/b.md"])
+        self.assertEqual(state, "unreadable", "a lost blob gave state %r, want unreadable" % state)
+        self.assertEqual(found.get("docs/a.md"), b"# A\n", "the readable path did not come back: %r" % found)
+
+    def test_a_lost_root_tree_is_unreadable(self):
+        repo, commit = self.commit_of("lost-tree", {"docs/a.md": "# A\n"})
+        self.drop_object(repo, fixture.git(repo, "rev-parse", "%s^{tree}" % commit))
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md"])
+        self.assertEqual(state, "unreadable", "a lost tree gave state %r, want unreadable" % state)
+
+
+WINDOWS_COMMAND_LINE_LIMIT = 32767  # CreateProcess counts the terminating NUL, so a line of this many characters already fails
+LONG_LIST = 1000  # its paths alone pass the limit, so one git start cannot carry them
+SAME_SECOND = "2026-12-01T09:00:00-06:00"  # a parent and its child committed in one second: their committer dates tie
+
+
+def listed_path(index):
+    """The repo-relative path of listed record `index`, about forty characters. The fixture writes only a few of them."""
+    return "docs/zz-synthetic/pad-record-%04d-list.md" % index
+
+
+def at_windows_limit(argv):
+    """True when the command line for `argv` is at or over the Windows limit."""
+    return len(subprocess.list2cmdline(argv)) >= WINDOWS_COMMAND_LINE_LIMIT
+
+
+def paths_at_the_limit(prefix):
+    """Listed paths that make one command line of exactly the limit after `prefix` (an argv). The last path is
+    lengthened by the characters that are left over."""
+    paths, length = [], len(subprocess.list2cmdline(prefix))
+    while length + 2 * (len(listed_path(len(paths))) + 1) <= WINDOWS_COMMAND_LINE_LIMIT:
+        paths.append(listed_path(len(paths)))
+        length += len(paths[-1]) + 1
+    last = listed_path(len(paths))
+    paths.append(last + "x" * (WINDOWS_COMMAND_LINE_LIMIT - length - 1 - len(last)))
+    return paths
+
+
+class LongPathListTests(RepoCase):
+    """uncommitted_paths splits a long path list into batches, one git start each, and combines their answers.
+    last_commit_touching sends its paths on stdin, so one git start answers for any length. Each case states the answer
+    for the short list first, then requires the long list to match it. over_limit refuses each start at or over the
+    Windows limit with the error CreateProcess raises, so the cases mean the same on every platform."""
+
+    def over_limit(self):
+        """(refused, stub): refuses each git start at or over the Windows command-line limit."""
+        return git_start_stub(at_windows_limit,
+                              lambda argv: OSError(errno.ENAMETOOLONG, "The filename or extension is too long"))
+
+    def write_files(self, repo, files):
+        """Writes {path: text} into repo on disk. Git hears of a file only when a case stages or commits it."""
+        for path, text in files.items():
+            full = os.path.join(repo, *path.split("/"))
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+
+    def commit_all(self, repo, message, when=None):
+        """Stages and commits every change with one git add and one git commit. `when` (an ISO time with a zone), if
+        given, is both the author and the committer date. Returns the new commit."""
+        git(repo, "add", "-A")
+        dates = {"GIT_AUTHOR_DATE": git_time(when), "GIT_COMMITTER_DATE": git_time(when)} if when else {}
+        git(repo, "commit", "-q", "-m", message, env=dict(ENV, **dates))
+        return git(repo, "rev-parse", "HEAD")
+
+    def test_uncommitted_paths_of_a_long_list_is_the_short_list_answer(self):
+        repo = self.make_repo("dirty")
+        self.write_files(repo, {listed_path(0): "a\n", listed_path(250): "b\n", listed_path(500): "c\n"})
+        self.commit_all(repo, "fixture: three committed records")
+        self.write_files(repo, {listed_path(0): "a, edited\n", listed_path(500): "c, edited\n", listed_path(999): "new\n"})
+        git(repo, "add", listed_path(500))  # staged; 0 stays unstaged, 999 is untracked, 250 stays clean
+        full = [listed_path(i) for i in range(LONG_LIST)]
+        short = [listed_path(i) for i in (0, 250, 500, 999)]
+        dirty = sorted(listed_path(i) for i in (0, 500, 999))
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "status", "--porcelain",
+                                          "--untracked-files=all", "--"] + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.uncommitted_paths(repo, short)
+            listed = ruled_store.uncommitted_paths(repo, full)
+        self.assertEqual(sorted(short_answer or []), dirty,
+                         "scope: the short list gave %r, want the dirty records %r" % (short_answer, dirty))
+        self.assertIsNotNone(listed, "uncommitted_paths over %d listed paths gave None: one git start over the Windows "
+                                     "command-line limit failed" % LONG_LIST)
+        self.assertEqual(sorted(listed), sorted(short_answer), "uncommitted_paths over %d listed paths gave %r, want the "
+                         "short list's %r" % (LONG_LIST, sorted(listed), sorted(short_answer)))
+
+    def test_last_commit_touching_of_a_long_list_finds_the_newest_touch_in_any_part(self):
+        repo = self.make_repo("touched")
+        self.write_files(repo, {listed_path(0): "first\n"})
+        parent = self.commit_all(repo, "fixture: the parent touches the first listed record", when=SAME_SECOND)
+        self.write_files(repo, {listed_path(LONG_LIST - 1): "second\n"})
+        newest = self.commit_all(repo, "fixture: the child touches the last listed record", when=SAME_SECOND)
+        ends = [listed_path(0), listed_path(LONG_LIST - 1)]
+        full = [listed_path(i) for i in range(LONG_LIST)]
+        self.assertEqual(git(repo, "rev-parse", newest + "^"), parent, "scope: the newest commit is not the child of the parent")
+        self.assertEqual(git(repo, "show", "-s", "--format=%ct", parent), git(repo, "show", "-s", "--format=%ct", newest),
+                         "scope: the parent and the child differ in committer time, so their dates do not tie")
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+                                         + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", ends)
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertEqual(short_answer, (newest, "ok"),
+                         "scope: the two ends in one call read %r, want the child %s" % (short_answer, newest))
+        self.assertEqual(listed, (newest, "ok"), "last_commit_touching over %d listed paths read %r, want the child %s, the "
+                         "newest touch" % (LONG_LIST, listed, newest))
+
+    def test_last_commit_touching_of_a_long_list_that_no_commit_touched_is_none_and_ok(self):
+        repo = self.make_repo("untouched")
+        self.write_files(repo, {"README.md": "not listed\n"})
+        self.commit_all(repo, "fixture: an unlisted file")
+        full = [listed_path(i) for i in range(LONG_LIST)]
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+                                         + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", [listed_path(0)])
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertEqual(short_answer, (None, "ok"), "scope: a short list no commit touched read %r, want (None, 'ok')"
+                         % (short_answer,))
+        self.assertEqual(listed, (None, "ok"), "last_commit_touching over %d listed paths no commit touched read %r, want "
+                         "(None, 'ok') and not unreadable" % (LONG_LIST, listed))
+
+    def test_uncommitted_paths_of_a_list_at_the_limit_is_split(self):
+        repo = self.make_repo("at-limit-dirty")
+        self.write_files(repo, {"README.md": "committed\n"})
+        self.commit_all(repo, "fixture: a README")
+        self.write_files(repo, {listed_path(0): "new\n"})  # untracked: the one listed path that is dirty
+        prefix = ["git", "-C", repo, "--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--"]
+        full = paths_at_the_limit(prefix)
+        self.assertEqual(len(subprocess.list2cmdline(prefix + full)), WINDOWS_COMMAND_LINE_LIMIT,
+                         "scope: the listed paths do not make one command line of exactly the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.uncommitted_paths(repo, [listed_path(0)])
+            listed = ruled_store.uncommitted_paths(repo, full)
+        self.assertEqual(short_answer, [listed_path(0)],
+                         "scope: the one listed path read %r, want it dirty" % (short_answer,))
+        self.assertIsNotNone(listed, "uncommitted_paths over a list at the limit gave None: its one git start was refused")
+        self.assertEqual(listed, [listed_path(0)], "uncommitted_paths over a list at the limit gave %r, want the dirty record"
+                         % (listed,))
+
+    def test_last_commit_touching_of_a_list_at_the_limit_is_one_call(self):
+        repo = self.make_repo("at-limit-touched")
+        self.write_files(repo, {listed_path(0): "first\n"})
+        touched = self.commit_all(repo, "fixture: a listed record")
+        prefix = ["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+        full = paths_at_the_limit(prefix)
+        self.assertEqual(len(subprocess.list2cmdline(prefix + full)), WINDOWS_COMMAND_LINE_LIMIT,
+                         "scope: the listed paths do not make one command line of exactly the limit")
+        refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", [listed_path(0)])
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertEqual(short_answer, (touched, "ok"), "scope: the one listed path read %r, want the commit %s"
+                         % (short_answer, touched))
+        self.assertEqual(refused, [], "last_commit_touching sent a start at the limit: git refused %d start(s), so the list "
+                         "did not go on stdin" % len(refused))
+        self.assertEqual(listed, (touched, "ok"), "last_commit_touching over a list at the limit read %r, want the commit %s"
+                         % (listed, touched))
+
+    def test_last_commit_touching_of_a_long_list_whose_newest_touch_is_a_merge_names_the_merge(self):
+        repo = self.make_repo("merged")
+        self.write_files(repo, {"README.md": "base\n"})
+        base = self.commit_all(repo, "fixture: a base")
+        git(repo, "checkout", "-q", "-b", "side-a")
+        self.write_files(repo, {listed_path(0): "from side a\n"})
+        self.commit_all(repo, "fixture: side a changes the first listed record")
+        git(repo, "checkout", "-q", "-b", "side-b", base)
+        self.write_files(repo, {listed_path(LONG_LIST - 1): "from side b\n"})
+        self.commit_all(repo, "fixture: side b changes the last listed record")
+        git(repo, "merge", "-q", "--no-ff", "-m", "fixture: the merge changes both listed records", "side-a")
+        merge = git(repo, "rev-parse", "HEAD")
+        side_b, side_a = git(repo, "rev-parse", merge + "^1"), git(repo, "rev-parse", merge + "^2")
+        ends = [listed_path(0), listed_path(LONG_LIST - 1)]
+        full = [listed_path(i) for i in range(LONG_LIST)]
+        self.assertTrue(git(repo, "diff", "--name-only", side_b, merge, "--", *ends),
+                        "scope: the merge changes no listed record against its first parent, so it is not a touch of its own")
+        self.assertTrue(git(repo, "diff", "--name-only", side_a, merge, "--", *ends),
+                        "scope: the merge changes no listed record against its second parent, so it is not a touch of its own")
+        self.assertTrue(at_windows_limit(["git", "-C", repo, "--literal-pathspecs", "log", "-1", "--format=%H", "HEAD", "--"]
+                                         + full),
+                        "scope: the listed paths fit one command line, so this case does not reach the limit")
+        _refused, stub = self.over_limit()
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            short_answer = ruled_store.last_commit_touching(repo, "HEAD", ends)
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertEqual(short_answer, (merge, "ok"),
+                         "scope: the two ends in one call read %r, want the merge %s" % (short_answer, merge))
+        self.assertEqual(listed, (merge, "ok"), "last_commit_touching over %d listed paths read %r, want the merge %s, the "
+                         "newest touch" % (LONG_LIST, listed, merge))
+
+    def test_a_failed_git_start_of_last_commit_touching_is_unreadable_not_a_commit(self):
+        repo = self.make_repo("failed-start")
+        self.write_files(repo, {listed_path(0): "first\n"})
+        self.commit_all(repo, "fixture: a listed record")
+        full = [listed_path(i) for i in range(LONG_LIST)]
+
+        def answer(argv):
+            return subprocess.CompletedProcess(argv, 128, b"", b"fatal: the log start failed")
+
+        refused, stub = git_start_stub(lambda argv: "log" in argv, answer)
+        with mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            listed = ruled_store.last_commit_touching(repo, "HEAD", full)
+        self.assertTrue(refused, "scope: no git start was refused, so the case never reached the failed call")
+        self.assertEqual(listed, (None, "unreadable"), "last_commit_touching over %d listed paths whose one git start failed "
+                         "read %r, want (None, 'unreadable')" % (LONG_LIST, listed))
 
 
 def tearDownModule():

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The one home of the all-jobs-passed wiring rules. lint/test_all_jobs_passed.py runs them on checks.yml.
+"""The one home of the all-jobs-passed wiring rules. lint/check_all_jobs_passed.py runs the cs rules on checks.yml, and
+lint/test_all_jobs_passed.py holds their fixture cases.
 
 The cs rules (all_problems) check .github/workflows/checks.yml. The child rules (child_problems) check a child
 repo's workflow that pins the shared action. They need no scope job, no ci-done and no checkout step.
@@ -15,21 +16,43 @@ import os
 import re
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
-from test_windows_split import (ALL_JOBS_PASSED_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, all_jobs, draft_guard_only, eval_if, macos_scope_skips, macos_scope_skip_ok,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
-                                push_guard_only, shard_base, yaml_scalar)  # NIGHTLY_SKIP_JOB and PUSH_SKIP_JOB are read from here by actions/push-skip/push-skip.py
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the repo owner, stdlib only
+from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
+                                job_if_without_records, push_guard_only, push_off_only, short_run_heavy_jobs, shard_base, shard_push_off, unwrap, yaml_scalar)  # NIGHTLY_SKIP_JOB and PUSH_SKIP_JOB are read from here by actions/push-skip/push-skip.py
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the step parser
 
+# The comment delta skip (ci-scope.sh's skip_comment_delta) starts the checks job after a records-only skip: it reads the changed text for
+# its comment lints. Its job-level if is the run guard, then the records-only condition, then the clause named here. A clause only runs
+# its job more, so the job still skips on the records-only skip alone. Any other clause, or another order, fails the job-level rules.
+COMMENT_DELTA_CLAUSE = "needs.scope.outputs.skip_comment_delta == 'true'"
+# The records-only short run (ruling MQa): each heavy job carries this clause last in its job-level if, after RECORDS_ONLY_CONDITION.
+# check.sh passes a skip only for the jobs that carry it (short_run_jobs). The other readers judge an if without it (rules_jobs).
+SHORT_RUN_CONDITION = f"needs.scope.outputs.{SHORT_RUN_OUTPUT} != 'true'"
+SHORT_RUN_CLAUSE = f" && {SHORT_RUN_CONDITION}"
+# The fast-PR form (plan D of the queue builds): each heavy job carries this clause last in its job-level if, after the short-run clause. The scope job
+# writes pr_full false only on a pull request whose base has a merge queue. check.sh passes a named skip only on that exact value (scope-skips).
+PR_FULL_FLAG = "pr_full"
+PR_FULL_CONDITION = f"needs.scope.outputs.{PR_FULL_FLAG} != 'false'"
+PR_FULL_CLAUSE = f" && {PR_FULL_CONDITION}"
+# The one job the daily keeps on a proven head (mutation-report: the queue never runs its steps, so it proves nothing for it) ends its if in this form instead: a pull request, a push and a
+# merge group read the same as the plain clause, since github.event_name is not schedule there.
+PR_FULL_DAILY_CLAUSE = f" && ({PR_FULL_CONDITION} || github.event_name == 'schedule')"
+QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job: it runs only when pr_full is false; the merge tool reads its check row (merge/merge.py QUEUE_DEFERRED_JOB)
+DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,), CHECKS_DEBT_JOB: (COMMENT_DELTA_CLAUSE,),
+                 "checks-2": (), "checks-3": (COMMENT_DELTA_CLAUSE,)}  # checks-3 carries the checks job-level if word for word; checks-2 holds no comment lint, so it has no clause and skips on the records-only skip alone (the key keeps it among the run-condition jobs off_problems reads)
+
 ALL_JOBS_PASSED_USES = "$/actions/all-jobs-passed"
-ALL_JOBS_PASSED_IF = "${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}"
+ALL_JOBS_PASSED_IF = "${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}"
 ALL_JOBS_PASSED_RUNS_ON = "ubuntu-latest"
 TO_JSON = "${{ toJSON(needs) }}"
 FAN_IN = "ci-done"  # comments on a red run; it needs all-jobs-passed, and all-jobs-passed never needs it
 CHECKOUT_PIN = re.compile(r"actions/checkout@[0-9a-f]{40}")
 STEP_KEYS_BARRED = ("if", "continue-on-error")  # either one lets a failed needed job leave the action step green
-REMOTE_ACTION = "shivinate7/claude-settings/actions/all-jobs-passed"  # how a child repo names the shared action
-COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+REMOTE_ACTION = SETTINGS_REPO + "/actions/all-jobs-passed"  # how a child repo names the shared action
+ACTION_REF = "stable"  # the one ref a child repo may pin the shared action at (ruling 68b)
 
 
 def job_key(block, key):
@@ -79,18 +102,84 @@ def needs_of(block):
     return names
 
 
+class AllSucceeded(dict):
+    """Every needed job's result, success: a job-level if may read needs.<job>.result (checks reads scope's)."""
+
+    def __missing__(self, job):
+        return "success"
+
+
+def reads_pr_full(expr):
+    """True when a job-level if ends in the fast-PR condition, alone or as the last `&&` term."""
+    inner = unwrap(expr) or ""
+    return inner == PR_FULL_CONDITION or inner.endswith(PR_FULL_CLAUSE) or inner.endswith(PR_FULL_DAILY_CLAUSE)
+
+
+def queue_proof_jobs(text):
+    """The jobs a daily may skip on a merge queue run's proof, sorted: the needed jobs whose job-level if ends in the plain fast-PR clause
+    (reads_pr_full), less any that ends in the daily clause (PR_FULL_DAILY_CLAUSE), which the daily keeps running. The one list the strict
+    queue proof (actions/push-skip/push-skip.py) judges, read from checks.yml, so a job the daily still runs is never asked for proof."""
+    needed, _off, _problems = split_jobs(text)
+    jobs = all_jobs(text)
+    return sorted(name for name in needed if reads_pr_full(jobs[name]["if"]) and not (unwrap(jobs[name]["if"]) or "").endswith(PR_FULL_DAILY_CLAUSE))
+
+
+def without_pr_full(expr):
+    """`expr`, a job-level if (with its `${{ }}` when it has one), with the fast-PR clause taken off its end: `${{ E && PR_FULL }}` gives
+    `${{ E }}`. An if without the clause comes back as it is."""
+    inner = unwrap(expr)
+    clause = next((c for c in (PR_FULL_CLAUSE, PR_FULL_DAILY_CLAUSE) if inner is not None and inner.endswith(c)), None)
+    if clause is None:
+        return expr
+    rest = inner[:-len(clause)]
+    return "${{ " + rest + " }}" if yaml_scalar(expr).startswith("${{") else rest
+
+
+def without_short_run(expr):
+    """`expr`, a job-level if (with its `${{ }}` when it has one), with the fast-PR clause (without_pr_full) and then the short-run clause
+    taken off its end: `${{ E && SHORT && PR_FULL }}` gives `${{ E }}`. The fast-PR clause is the outermost, so every reader that
+    judges an if before the short run reads it before the fast-PR form too. An if without the clauses comes back as it is."""
+    expr = without_pr_full(expr)
+    inner = unwrap(expr)
+    if inner is None or not inner.endswith(SHORT_RUN_CLAUSE):
+        return expr
+    rest = inner[:-len(SHORT_RUN_CLAUSE)]
+    return "${{ " + rest + " }}" if yaml_scalar(expr).startswith("${{") else rest
+
+
+def rules_jobs(text):
+    """all_jobs(text), each job's if through without_short_run: the job as the rules judged it before the short run and the fast-PR form."""
+    return {name: {**job, "if": without_short_run(job["if"])} for name, job in all_jobs(text).items()}
+
+
+def short_run_jobs(text):
+    """The jobs whose job-level if carries the short-run clause, sorted. check.sh passes a skip only for these."""
+    return sorted(name for name, job in all_jobs(text).items()
+                  if job["if"] is not None and SHORT_RUN_CONDITION in yaml_scalar(job["if"]))
+
+
+def short_run_problems(text):
+    """The clause sits on exactly the heavy jobs. A lint job or the debt retire job that carries it would skip on a short run, and
+    check.sh would pass that skip. A heavy job without it would still run on a short run."""
+    carrying, heavy = short_run_jobs(text), short_run_heavy_jobs(text)
+    problems = [f"{name} carries the short-run skip but is not a heavy job: it would skip on a short run" for name in carrying if name not in heavy]
+    problems += [f"heavy job {name} lacks the short-run skip: it runs on a short run" for name in heavy if name not in carrying]
+    return problems
+
+
 def split_jobs(text):
     """(needed, off, problems) over the jobs of checks.yml. A job is off all-jobs-passed when its job-level if is false on a
-    non-draft pull_request with every scope flag true. all-jobs-passed and ci-done are neither needed nor off."""
+    non-draft pull_request with every scope flag true and the records-only skip not set. all-jobs-passed, ci-done and the queue-deferred marker are neither needed nor off."""
     needed, off, problems = [], [], []
-    for name, job in all_jobs(text).items():
-        if name in (ALL_JOBS_PASSED_JOB, FAN_IN):
+    for name, job in rules_jobs(text).items():
+        if name in (ALL_JOBS_PASSED_JOB, FAN_IN, QUEUE_DEFERRED_JOB):
             continue
         if job["if"] is None:
             needed.append(name)
             continue
         try:
-            on = eval_if(yaml_scalar(job["if"]), "pull_request", "true")
+            # A pull request that is not records-only starts the job: the records-only skip reads as not set, whatever flag value the rest reads.
+            on = bool(eval_value(yaml_scalar(job["if"]).replace(RECORDS_ONLY_CONDITION, "'on' != 'off'"), "pull_request", "true", results=AllSucceeded()))
         except Exception as ex:  # an if this reader cannot evaluate counts as needed, and is named
             problems.append(f"{name}: job-level if is unreadable ({ex!r}): {job['if']}")
             on = True
@@ -166,23 +255,60 @@ def steps_problems(text):
     return problems
 
 
+def delta_clauses_off(name, raw):
+    """`raw` (with its `${{ }}`) with job `name`'s delta clauses taken off: RECORDS_ONLY_CONDITION followed by DELTA_CLAUSES[name], in
+    that order, gives RECORDS_ONLY_CONDITION. checks keeps its run guard before the clauses, `GUARD && (RECORDS_ONLY_CONDITION || clauses)`,
+    and gives `GUARD && RECORDS_ONLY_CONDITION`. Any other if, and a job with no delta clauses, comes back as it is."""
+    clauses = DELTA_CLAUSES.get(name)
+    if not clauses:
+        return raw
+    e = unwrap(raw)
+    joined = " || ".join((RECORDS_ONLY_CONDITION, *clauses))
+    if e == joined:
+        return RECORDS_ONLY_CONDITION
+    guard, sep, tail = (e or "").rpartition(" && ")
+    if sep and guard and tail == f"({joined})":
+        return f"{guard} && {RECORDS_ONLY_CONDITION}"
+    return raw
+
+
+def records_only_if(expr, name):
+    """True when a job-level if is the records-only skip alone, or that skip followed by job `name`'s delta clauses (delta_clauses_off).
+    check.sh passes the job's skip on a run whose scope job says records_only_skip true, and reads any wider condition as a skip it
+    cannot tell from a failure."""
+    return unwrap(delta_clauses_off(name, expr)) == RECORDS_ONLY_CONDITION
+
+
+def shard_records_only_if(expr):
+    """True when a shard's job-level if is the draft guard followed by the records-only skip: `(DRAFT GUARD) && RECORDS_ONLY_CONDITION`."""
+    inner = drop_condition(unwrap(expr))
+    return inner is not None and inner != unwrap(expr) and draft_guard_only(inner)
+
+
 def off_problems(text):
-    """Only a shard job may stay off all-jobs-passed. A needed job has no job-level if, except scope (its draft rule),
-    a macOS job (its scope skip, which scope-skips names) and a Windows full shard (the draft guard)."""
-    jobs = all_jobs(text)
+    """Only a shard job or a macOS job (daily and dispatch only, owner 01:33 CST Nov 16) may stay off all-jobs-passed. A needed job has no job-level if, except scope (its draft rule),
+    a Windows full shard (the draft guard), checks (its run condition, checks_if_problems), a job on the R61 push-off list
+    whose if is the push guard alone (owner page item 880, 11:53 CST Nov 15), and the records-only skip (RECORDS_ONLY_CONDITION alone,
+    or after a shard's draft guard or push guard): check.sh passes the skip it makes, and no wider condition. all-jobs-passed runs on
+    a pull_request only, a pull_request always runs a push-guarded job, so its skip is never read there; a shard keeps the draft guard
+    beside the push guard. A push-off job may also join the records-only skip, as `(push guard) && RECORDS_ONLY_CONDITION`."""
+    jobs = rules_jobs(text)
     needed, off, problems = split_jobs(text)
     for name in off:
-        if not shard_base(name):
-            problems.append(f"{name} is off all-jobs-passed but is not a shard: its job-level if skips it on a PR")
+        if not shard_base(name) and name not in MACOS_JOBS:
+            problems.append(f"{name} is off all-jobs-passed but is not a shard or a macOS job: its job-level if skips it on a PR")
     for name in needed:
         if shard_base(name):
             # R62: a Windows full shard runs on a ready pull request, so it is needed. Its job-level if is the draft guard only.
-            if not draft_guard_only(jobs[name]["if"] or ""):
+            rest = job_if_without_records(jobs[name]["if"])
+            if not draft_guard_only(jobs[name]["if"] or "") and not shard_push_off(rest or "") and not shard_records_only_if(jobs[name]["if"]) and not records_only_if(jobs[name]["if"], name):
                 problems.append(f"shard {name} is in all-jobs-passed's needs but its job-level if is not the draft guard: "
                                 f"{jobs[name]['if']}")
-        elif name in MACOS_JOBS and macos_scope_skip_ok(name, jobs[name]["if"] or ""):
-            continue  # its scope skip is off on a PR whose flags are on, so the macOS job stays needed; scope_skips_problems reads its skip
-        elif name != "scope" and jobs[name]["if"] is not None:
+        elif name in PUSH_OFF_JOBS and jobs[name]["if"] is not None and push_off_only(job_if_without_records(jobs[name]["if"])):
+            continue  # a listed job (R61 push-off list) with the push guard alone, or with the records-only skip joined: a pull_request runs it, so the rollup needs it and never reads a skip
+        elif name in DELTA_CLAUSES and jobs[name]["if"] is not None and not checks_if_problems(job_needs_of(text, name), delta_clauses_off(name, jobs[name]["if"])):
+            continue  # checks, its lint family jobs and the Debt retire job run on any shard result and skip only when scope did not succeed, which all-jobs-passed already reads red; their delta clauses only run them more
+        elif name != "scope" and jobs[name]["if"] is not None and not records_only_if(jobs[name]["if"], name):
             problems.append(f"{name} is needed and keeps a job-level if: all-jobs-passed reads its skip as red, "
                             "so its scope condition belongs in its steps")
     return problems
@@ -214,42 +340,49 @@ def scope_skips_map(text):
 
 
 def scope_skips_problems(text):
-    """all-jobs-passed's scope-skips input is the macOS scope skip (macos_scope_skips, testing/scope_skips.py): one entry per macOS job whose
-    job-level if is its scope skip, with that skip's flags, and no other job. check.sh passes a skipped job only on such an entry.
-    A file with no scope-skipped job needs no input."""
+    """all-jobs-passed's scope-skips input names exactly the needed jobs whose job-level if ends in the fast-PR condition (reads_pr_full), each
+    with the one flag pr_full: check.sh passes a skipped job on any entry, and reads a records-only run as green only when the input is set.
+    A named job with no clause would skip with nothing to decide it. A needed job with the clause and no entry would skip red on a queued pull request."""
     block = job_block(text, ALL_JOBS_PASSED_JOB)
     if block is None:
         return [f"no {ALL_JOBS_PASSED_JOB} job in checks.yml"]
     raw = scope_skips_raw(text)
-    jobs = all_jobs(text)
-    want = {name: flags for name, flags in macos_scope_skips().items() if name in jobs and macos_scope_skip_ok(name, jobs[name]["if"] or "")}
     if raw is None:
-        return [f"{ALL_JOBS_PASSED_JOB}'s action step has no scope-skips input: a skipped macOS job reads as red"] if want else []
+        return ["all-jobs-passed has no scope-skips input, so a records-only run reads red; set it to '{}'"]
     try:
         got = json.loads(raw)
     except ValueError:
         return [f"scope-skips is not JSON: {raw!r}"]
     if not isinstance(got, dict) or not all(isinstance(v, list) for v in got.values()):
         return [f"scope-skips is not one object of job: [flag, ...]: {raw!r}"]
-    problems = [f"scope-skips lacks {name}, whose job-level if is a scope skip" for name in sorted(set(want) - set(got))]
-    problems += [f"scope-skips names {name}, which has no scope skip" for name in sorted(set(got) - set(want))]
-    problems += [f"scope-skips lists {got[name]} for {name}, want its scope skip's flags {list(want[name])}"
-                 for name in sorted(set(want) & set(got)) if got[name] != list(want[name])]
+    jobs = all_jobs(text)
+    needed = set(needs_of(block) or [])
+    carrying = {name for name in needed if reads_pr_full(jobs.get(name, {}).get("if"))}
+    problems = []
+    for name in sorted(got):
+        if got[name] != [PR_FULL_FLAG]:
+            problems.append(f"scope-skips names {name} with {got[name]}, want [{PR_FULL_FLAG!r}]: the fast-PR form is its only scope skip")
+        elif name not in needed:
+            problems.append(f"scope-skips names {name}, which all-jobs-passed does not need")
+        elif name not in carrying:
+            problems.append(f"scope-skips names {name}, but its job-level if does not end in the fast-PR clause ({PR_FULL_CONDITION}): it would skip with nothing to decide it")
+    problems += [f"{name} carries the fast-PR clause but scope-skips does not name it: a queued pull request reads its skip as red" for name in sorted(carrying - set(got))]
     return problems
 
 
 def scope_if_problems(text):
-    """scope skips a draft PR and runs everywhere else, so all-jobs-passed (which needs it) is skipped on a draft only."""
+    """scope runs on every event, a draft PR included (the draft run is the fast-PR form: pr_full false skips the heavy jobs, and the lint family runs the ready checks, decision lanes-run-no-full-ci-job).
+    all-jobs-passed has its own draft skip."""
     job = all_jobs(text).get("scope")
     if job is None or job["if"] is None:
-        return ["scope has no if: a draft PR would run every job"]
+        return ["scope has no if: a daily run that the skip job skipped would run every job"]
     expr = yaml_scalar(job["if"])
     try:
         problems = []
         if not eval_if(expr, "pull_request", "true", draft=False):
             problems.append("scope skips a ready PR")
-        if eval_if(expr, "pull_request", "true", draft=True):
-            problems.append("scope runs on a draft PR")
+        if not eval_if(expr, "pull_request", "true", draft=True):
+            problems.append("scope skips a draft PR: the draft run would run no ready check")
         if not eval_if(expr, "push", "false"):
             problems.append("scope skips a push")
         return problems
@@ -269,7 +402,7 @@ def ci_done_problems(text):
 
 def all_problems(text):
     return (shape_problems(text) + needs_problems(text) + steps_problems(text) + off_problems(text)
-            + scope_skips_problems(text) + scope_if_problems(text) + ci_done_problems(text))
+            + scope_skips_problems(text) + scope_if_problems(text) + ci_done_problems(text) + short_run_problems(text))
 
 
 def child_if_problems(block):
@@ -294,15 +427,15 @@ def child_if_problems(block):
 
 
 def child_action_problems(block):
-    """One step uses the shared action at a 40-hex commit, fed toJSON(needs). A tag or branch can move, so it is red."""
+    """One step uses the shared action at @stable, fed toJSON(needs). Any other ref is red."""
     uses = [(yaml_scalar(step_key(st, "uses") or ""), st) for st in step_blocks(steps_part(block))]
     ours = [(u, st) for u, st in uses if u.partition("@")[0] == REMOTE_ACTION]
     if len(ours) != 1:
         return [f"{ALL_JOBS_PASSED_JOB} has {len(ours)} steps that use {REMOTE_ACTION}, want 1"]
     ref, step = ours[0][0].partition("@")[2], ours[0][1]
     problems = []
-    if not COMMIT_SHA.fullmatch(ref):
-        problems.append(f"{REMOTE_ACTION} is pinned to {ref!r}, want a 40-hex commit: a tag or branch can move")
+    if ref != ACTION_REF:
+        problems.append(f"{REMOTE_ACTION} is pinned to {ref!r}, want @{ACTION_REF}")
     if step_with(step, "needs") != TO_JSON:
         problems.append(f"the action gets needs {step_with(step, 'needs')!r}, want {TO_JSON}")
     return problems + step_key_problems(step)
@@ -317,22 +450,38 @@ def child_problems(text):
     return child_if_problems(block) + needs_problems(text) + child_action_problems(block)
 
 
-def check_workflow(path):
-    """Print each child problem. Exit 1 on any, 0 when clean, 2 when the file cannot be read."""
+def check_workflow(path, rules=child_problems):
+    """Print each problem `rules` finds in the file's text (the child rules, or all_problems for this repo's own checks.yml).
+    Exit 1 on any, 0 when clean, 2 when the file cannot be read."""
     try:
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
     except (OSError, UnicodeDecodeError) as ex:
         print(f"cannot read {path}: {ex}")
         sys.exit(2)
-    problems = child_problems(text)
+    problems = rules(text)
     for problem in problems:
         print(problem)
     sys.exit(1 if problems else 0)
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] != "--workflow":
-        print("usage: all_jobs_passed_rules.py --workflow PATH")
+def workflow_text(path):
+    """The workflow's text with LF line ends, or exit 2 when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read().replace("\r\n", "\n")
+    except (OSError, UnicodeDecodeError) as ex:
+        print(f"cannot read {path}: {ex}")
         sys.exit(2)
-    check_workflow(sys.argv[2])
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--workflow":
+        check_workflow(sys.argv[2])
+    if len(sys.argv) == 3 and sys.argv[1] == "--short-run-jobs":
+        # check.sh reads the names here, from the calling workflow, so no list is copied (rule building-allow-list-is-the-constant).
+        import json
+        print(json.dumps(short_run_jobs(workflow_text(sys.argv[2]))))
+        sys.exit(0)
+    print("usage: all_jobs_passed_rules.py --workflow PATH | --short-run-jobs PATH")
+    sys.exit(2)

@@ -1,0 +1,1 @@
+- silent-undo-sibling-fallback: PR 4070 (concept silent-undo), finding F4 (nit): the sibling generator falls back when upstream has none. Only fixtures reach it. Drop it by passing `tool=` in the fixtures. Seen: 2026-11-29 x1

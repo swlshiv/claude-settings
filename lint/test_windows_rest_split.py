@@ -2,8 +2,9 @@
 """Pins for the Windows rest split and the Windows full shards on a ready pull request (R62, step ci-linux-windows-once).
 
 checks-windows-rest runs in two or three parallel jobs, each capped at a provisional 60 minutes, and all-jobs-passed and
-ci-done need every one of them. The Windows full shards run on a ready pull request, so the batch PR run carries them, and a
-draft pull request runs none. No held shard is dropped, and each rest command runs in one job.
+ci-done need every one of them. Since the Nov 24 cut (owner, 21:19 CST Nov 24 2026) the held Windows shards start on a schedule
+and a dispatch only: a ready pull request starts none of them, and its base jobs run the Windows slice. No held shard is dropped,
+and each rest command runs in one job.
 
     python3 lint/test_windows_rest_split.py
 """
@@ -13,19 +14,27 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_windows_split import (CHECKS, RECORDS_ONLY_CONDITION, CONDITIONED_JOBS, SPLIT_CONDITIONED_JOBS, UNCONDITIONED_JOBS, all_jobs, eval_if,  # noqa: E402  the one home of the checks.yml reader
-                                condition_problem, scope_named_steps)
+from test_windows_split import (CHECKS, RECORDS_ONLY_CONDITION, SPEC_JOBS, SUITE_CONDITIONED_JOBS, all_jobs, eval_if,  # noqa: E402  the one home of the checks.yml reader
+                                condition_problem, job_if_without_records, spec_conditioned, suite_names)
 from all_jobs_passed_rules import needs_of  # noqa: E402  the one home of the needs reader
+from test_windows_split import SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families and the flag evaluator
+from test_windows_split import GUARD_JOB, GUARD_SLICE, SHARD_CMD, SLICE, key, shard_base  # noqa: E402  the one home of the step keys, the slice commands and the shard bases
 from workflow_steps import job_block  # noqa: E402  the one home of the job parser
 
 REST_PREFIX = "checks-windows-rest"
 ALL_JOBS_PASSED = "all-jobs-passed"
 CI_DONE = "ci-done"
 PROVISIONAL_CAP = 60
-# The Windows full shards that must stay in checks.yml. The held-shard case fails if one is dropped, which would leave its untagged cases unrun.
-HELD_SHARDS = ("checks-windows-guard-2", "checks-windows-guard-3", "checks-windows-merge-2", "checks-windows-merge-3",
-               "checks-windows-merge-4", "checks-windows-merge-5")
+# The Windows full shards that must stay in checks.yml: every shard past the first of the guard and merge families (SHARD_COUNTS).
+# The held-shard case fails if one is dropped, which would leave its untagged cases unrun.
+HELD_SHARDS = WINDOWS_GUARD_JOBS[1:] + WINDOWS_MERGE_JOBS[1:]
 SKIP_EVENTS = ("push", "pull_request", "schedule", "workflow_dispatch")
+# The compile queue's suites that must run on Windows, where the Job Object CPU path is. Each runs in exactly one checks-windows-rest job.
+# A later suite is one more line here. Exact run strings, so a python3 run in the ubuntu checks-hooks job does not count.
+COMPILE_QUEUE_WINDOWS_SUITES = (
+    "python hooks/test_compile_queue_cpu.py",
+    "python hooks/test_lease.py",
+)
 
 
 def if_with_condition(raw, value, event, flag, draft=False):
@@ -33,6 +42,20 @@ def if_with_condition(raw, value, event, flag, draft=False):
     if:, which GitHub reads as success(). eval_if sets every scope output to one value, so records_only_skip is pinned first."""
     pinned = (raw if raw is not None else "success()").replace("needs.scope.outputs.records_only_skip", repr(value))
     return eval_if(pinned, event, flag, draft=draft)
+
+
+def open_events(name, st):
+    """The events run step `st` of job `name` runs on with the records-only condition open, read after the Nov 24 cut (owner, 21:19 CST
+    Nov 24 2026). A base job's Windows slice runs on a ready pull request alone. A base job's full shard-1 step runs on a push, a schedule
+    and a dispatch, never on a ready pull request. Every other step keeps all four events: a shard job past the first gates its start at
+    the job level, which the held-shard case pins."""
+    if name in (GUARD_JOB, "checks-windows-merge"):
+        k = key(st)
+        if k in (SLICE, GUARD_SLICE):
+            return ("pull_request",)
+        if k == SHARD_CMD[name]:
+            return ("push", "schedule", "workflow_dispatch")
+    return SKIP_EVENTS
 
 
 class WindowsRestSplit(unittest.TestCase):
@@ -59,6 +82,20 @@ class WindowsRestSplit(unittest.TestCase):
         repeated = sorted({run for run in runs if runs.count(run) > 1})
         self.assertEqual(repeated, [], f"these Windows rest commands run in more than one job: {repeated}")
 
+    # The compile queue serves Windows as well as the Linux runners, so its suites must run in a Windows rest job. Named failure: a queue
+    # suite runs in no checks-windows-rest job, or in more than one. The scope is asserted first: only Windows rest jobs are read, so a
+    # match in checks-hooks cannot pass this test.
+    def test_each_compile_queue_suite_runs_in_one_windows_rest_job(self):
+        self.assertTrue(self.rest, "there are no checks-windows-rest jobs to hold the compile queue suites")
+        for name in self.rest:
+            self.assertEqual(self.jobs[name]["os"], "windows-latest", f"{name} is not a Windows job, so its suites do not run on Windows")
+        for cmd in COMPILE_QUEUE_WINDOWS_SUITES:
+            with self.subTest(command=cmd):
+                homes = [name for name in self.rest if any(st.get("run") == cmd for st in self.jobs[name]["steps"])]
+                if not homes:
+                    self.fail(f"{cmd} runs in no checks-windows-rest job, so it does not run on Windows")
+                self.assertEqual(len(homes), 1, f"{cmd} runs in {homes}, want exactly one checks-windows-rest job")
+
     def test_all_jobs_passed_and_ci_done_need_every_windows_rest_job(self):
         for fan_in in (ALL_JOBS_PASSED, CI_DONE):
             needs = needs_of(job_block(self.text, fan_in)) or []
@@ -69,18 +106,22 @@ class WindowsRestSplit(unittest.TestCase):
         for name in HELD_SHARDS:
             self.assertIn(name, self.jobs, f"{name} is missing: the Windows full shards are held, not dropped")
 
-    def test_each_held_windows_full_shard_runs_on_a_ready_pull_request(self):
+    # The Nov 24 cut (owner, 21:19 CST Nov 24 2026): the held shards start on a schedule and a dispatch, and a ready pull request starts
+    # none of them. Named failure: a held shard still starts on a ready pull request, so the daily-only shape is not in checks.yml.
+    def test_each_held_windows_full_shard_runs_on_the_daily_and_not_on_a_ready_pull_request(self):
         for name in HELD_SHARDS:
             expr = self.jobs.get(name, {}).get("if")
-            self.assertIsNotNone(expr, f"{name} has no job-level if, so it cannot be held to a ready pull request")
-            self.assertTrue(eval_if(expr, "pull_request", "true", draft=False),
-                            f"{name} does not run on a ready pull request: if {expr}")
+            self.assertIsNotNone(expr, f"{name} has no job-level if, so it cannot be held to the daily shape")
+            body = job_if_without_records(expr)
+            for event in ("schedule", "workflow_dispatch"):
+                self.assertTrue(eval_if(body, event, "true", draft=False), f"{name} does not run on a {event}: if {expr}")
+            self.assertFalse(eval_if(body, "pull_request", "true", draft=False), f"{name} starts on a ready pull request: if {expr}")
 
     def test_a_draft_pull_request_runs_no_held_windows_full_shard(self):
         for name in HELD_SHARDS:
             expr = self.jobs.get(name, {}).get("if")
             self.assertIsNotNone(expr, f"{name} has no job-level if, so it would run on a draft pull request")
-            self.assertFalse(eval_if(expr, "pull_request", "true", draft=True),
+            self.assertFalse(eval_if(job_if_without_records(expr), "pull_request", "true", draft=True),
                              f"{name} runs on a draft pull request: if {expr}")
 
 
@@ -101,21 +142,23 @@ class RecordsOnlySkipCondition(unittest.TestCase):
         return runs
 
     def conditioned_steps(self):
-        """(job, step) for each run step the spec conditions: every run step of CONDITIONED_JOBS, and each run step of SPLIT_CONDITIONED_JOBS that
-        scope_named_steps() names. A split job that names no run step fails here, by name."""
-        named = scope_named_steps()
-        for name in SPLIT_CONDITIONED_JOBS:
-            self.assertTrue(any(st.get("name") in named for st in self.run_steps(name)),
-                            f"{name} names no run step of scope_named_steps(), so the condition has nothing to check")
-        return [(name, st) for name in CONDITIONED_JOBS + SPLIT_CONDITIONED_JOBS for st in self.run_steps(name)
-                if name in CONDITIONED_JOBS or st.get("name") in named]
+        """(job, step) for each run step the spec conditions (spec_conditioned): every run step of CONDITIONED_JOBS, and each run step of
+        SUITE_CONDITIONED_JOBS that runs a suite. A suite job that runs no suite fails here, by name."""
+        out = []
+        for name in SPEC_JOBS:
+            suites = suite_names(self.text, name)
+            if name in SUITE_CONDITIONED_JOBS:
+                self.assertTrue(suites, f"{name} runs no suite, so the condition has nothing to check")
+            out += [(name, st) for st in self.run_steps(name) if spec_conditioned(name, st, suites)]
+        return out
 
     def unconditioned_steps(self):
-        """(job, step) for each run step the spec does not condition: every run step of UNCONDITIONED_JOBS, and each other run step of
-        SPLIT_CONDITIONED_JOBS."""
-        named = scope_named_steps()
-        return [(name, st) for name in UNCONDITIONED_JOBS + SPLIT_CONDITIONED_JOBS for st in self.run_steps(name)
-                if name in UNCONDITIONED_JOBS or st.get("name") not in named]
+        """(job, step) for each run step the spec does not condition: each run step of SUITE_CONDITIONED_JOBS that runs no suite."""
+        out = []
+        for name in SUITE_CONDITIONED_JOBS:
+            suites = suite_names(self.text, name)
+            out += [(name, st) for st in self.run_steps(name) if not spec_conditioned(name, st, suites)]
+        return out
 
     def test_the_scope_job_declares_the_records_only_skip_output(self):
         block = job_block(self.text, "scope")
@@ -147,14 +190,73 @@ class RecordsOnlySkipCondition(unittest.TestCase):
                            if if_with_condition(st.get("if"), "true", ev, fl, draft=dr)]
                 self.assertEqual(runs_on, [], f"{name} / {label} still runs with records_only_skip true: {runs_on}")
 
-    # The control: with the condition open, each step runs as it does today on a ready pull request, a push, a schedule and a dispatch.
+    # The control: with the condition open, each step runs on the events open_events gives it. The Nov 24 cut (owner, 21:19 CST Nov 24 2026)
+    # moves the base jobs' full shard-1 step off a ready pull request and leaves its Windows slice on that event alone. Named failure: a full
+    # Windows step runs on a ready pull request, or a slice runs on a push, a schedule or a dispatch.
     def test_each_conditioned_run_step_still_runs_when_the_condition_is_open(self):
         for name, st in self.conditioned_steps():
             label = st.get("name") or st["run"]
             with self.subTest(job=name, step=label):
-                skipped = [ev for ev in ("push", "schedule", "workflow_dispatch", "pull_request")
-                           if not if_with_condition(st.get("if"), "false", ev, "true")]
-                self.assertEqual(skipped, [], f"{name} / {label} does not run with the condition open on: {skipped}")
+                runs_on = [ev for ev in SKIP_EVENTS if if_with_condition(st.get("if"), "false", ev, "true")]
+                self.assertEqual(sorted(runs_on), sorted(open_events(name, st)),
+                                 f"{name} / {label} runs with the condition open on {runs_on}")
+
+
+# Each merge and rest suite step reads its job's own scope flag, the step-level gate the gated
+# Windows jobs use. checks-windows quotes it on its checkout:
+#   if: ${{ needs.scope.outputs.checks_windows == 'true' || github.event_name != 'pull_request' }}
+# So with the flag false a ready pull_request skips the step, and push, schedule and dispatch keep their rules. Each job still runs, so its
+# result is success and all-jobs-passed reads it as a pass (lint/test_all_jobs_passed.py).
+def suite_steps(job):
+    return [st for st in job["steps"] if "run" in st]
+
+
+def runs_flagged(job, st, values, default):
+    """True when step `st` of `job` runs on a ready pull_request, with the scope outputs in `values` and `default` for every other one:
+    the job's own if first, then the step's."""
+    if job["if"] is not None and not eval_with(job["if"], "pull_request", values, default=default):
+        return False
+    return st.get("if") is None or eval_with(st["if"], "pull_request", values, default=default)
+
+
+class MergeAndRestScopeFlags(unittest.TestCase):
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+        self.jobs = all_jobs(self.text)
+
+    def test_each_merge_and_rest_job_is_in_checks_yml(self):
+        for name in SUITE_FLAG:
+            self.assertIn(name, self.jobs, f"{name} is not a job in checks.yml, so its flag gates nothing")
+
+    def test_with_its_flag_false_a_ready_pull_request_skips_each_suite_step(self):
+        # Named failure: a suite step still runs on a ready pull_request when its job's flag is false, so no flag gates it.
+        for name, flag in SUITE_FLAG.items():
+            self.assertIn(name, self.jobs, f"{name} is not a job in checks.yml, so its flag gates nothing")
+            job = self.jobs[name]
+            self.assertTrue(suite_steps(job), f"{name} has no suite step")
+            for st in suite_steps(job):
+                label = st.get("name") or st["run"]
+                with self.subTest(job=name, step=label):
+                    runs = runs_flagged(job, st, {"records_only_skip": "false", flag: "false"}, default="true")
+                    self.assertFalse(runs, f"{name} / {label} runs on a ready pull_request with {flag} false: if {st.get('if')}")
+
+    # The Nov 24 cut (owner, 21:19 CST Nov 24 2026): a ready pull_request starts no daily-only shard (checks-windows-merge-2 to -10), so its
+    # flag alone runs nothing there. The base job's full shard-1 step is off on a ready pull_request, and its Windows slice runs with the
+    # flag alone. Named failure: a daily-only shard or a full Windows step runs on a ready pull_request with only its flag set.
+    def test_with_its_flag_alone_true_a_ready_pull_request_runs_the_slice_and_no_shard(self):
+        for name, flag in SUITE_FLAG.items():
+            self.assertIn(name, self.jobs, f"{name} is not a job in checks.yml, so its flag gates nothing")
+            job = self.jobs[name]
+            for st in suite_steps(job):
+                label = st.get("name") or st["run"]
+                with self.subTest(job=name, step=label):
+                    runs = runs_flagged(job, st, {"records_only_skip": "false", flag: "true"}, default="false")
+                    if shard_base(name) or key(st) == SHARD_CMD.get(name):
+                        self.assertFalse(runs, f"{name} / {label} runs on a ready pull_request with only {flag} true: if {st.get('if')}")
+                    else:
+                        self.assertTrue(runs, f"{name} / {label} does not run on a ready pull_request with only {flag} true: if {st.get('if')}")
+
 
 if __name__ == "__main__":
     unittest.main()

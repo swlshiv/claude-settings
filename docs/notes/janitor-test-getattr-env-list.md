@@ -1,0 +1,1 @@
+- janitor-test-getattr-env-list: janitor/test_session_end_sweep.py, test_the_hook_starts_exactly_one_sweep_subprocess_and_no_ps, reads hooks/git_reads.py `_GIT_LOCATION_ENV` with `getattr(..., ())`, so a rename makes the test clear nothing, and it then passes unless the shell sets one of those variables. Seen: 2026-12-05 x1

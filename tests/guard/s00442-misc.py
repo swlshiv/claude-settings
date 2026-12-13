@@ -31,6 +31,20 @@ os.makedirs(TEMP_ROOT, exist_ok=True)
 ROOT = os.path.join(TEMP_ROOT, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
 os.makedirs(ROOT)
 sweep_run_folders(TEMP_ROOT, ROOT)
+
+# The scratchpad base the guard reads from CLAUDE_SCRATCHPAD_BASE in place of the harness base
+# (hooks/guard_shared_tree.py scratchpad_temp_bases). A case that needs the real layout builds its scratchpad
+# under this folder, which sits in this run's folder under the repo's one temp root (TEMP_ROOT), and names the
+# base through `env`. Nothing is written under the harness base itself. The guard's TMPDIR is SCRATCH_TEMP, a
+# folder that exists and sits outside the base: a missing TMPDIR falls back to /tmp, and the system temp holds
+# ROOT, so either would make the base read as gettempdir() and hide the difference.
+SCRATCH_BASE = os.path.join(ROOT, "scratch-base")
+SCRATCH_TEMP = os.path.join(ROOT, "scratch-temp")
+os.makedirs(SCRATCH_TEMP, exist_ok=True)
+SCRATCH_BASE_ENV = {"CLAUDE_SCRATCHPAD_BASE": SCRATCH_BASE, "TMPDIR": SCRATCH_TEMP, "TEMP": SCRATCH_TEMP,
+                    "TMP": SCRATCH_TEMP}
+
+
 CFG = os.path.join(ROOT, "cfg")            # stands in for the config directory
 LOGDIR = os.path.join(ROOT, "logcfg")      # a second config directory, for the log case
 PROJ = os.path.join(ROOT, "proj")          # an ordinary project with its own .claude folder
@@ -45,6 +59,7 @@ GITWT = os.path.join(ROOT, "lane")         # a linked worktree of that checkout
 # outside, and (where the platform allows it) a symlink doing the same. DECOYMAIN is the MAIN
 # checkout, whose own folder happens to be nested under a path spelled like the agent layout.
 AGENTWT = os.path.join(GITMAIN, ".claude", "worktrees", "agent-x")
+TRACKED_SCRATCH_REL = os.path.join("docs", "notes", "pr-body-powershell-session.md")   # tracked in GITMAIN and AGENTWT
 FARWT = os.path.join(ROOT, "worktrees", "stray")
 SYMWT = os.path.join(GITMAIN, ".claude", "worktrees", "linked-agent")
 DECOYMAIN = os.path.join(ROOT, "decoyhost", ".claude", "worktrees", "decoy")
@@ -71,11 +86,13 @@ GHRUNPEND = os.path.join(ROOT, "ghrunpend")  # every check passed, one workflow 
 GHBROKEN = os.path.join(ROOT, "ghbroken")  # answers every call with text that is not JSON
 GHNEED = os.path.join(ROOT, "ghneed")      # green, but only for a call that names pull request 12 and y/x
 GHEMPTY = os.path.join(ROOT, "ghempty")    # no check and no workflow run reported yet
+GHROLL = os.path.join(ROOT, "ghroll")      # one check: the all-jobs-passed rollup, green (what a repo with CI on its base needs under first-proof)
+GHPASSCHK = os.path.join(ROOT, "ghpasschk")  # one check named checks, green, and no all-jobs-passed rollup
 GHCWD = os.path.join(ROOT, "ghcwd")        # green, but only for a call run inside the folder `ctxrepo`
 WFREPO = os.path.join(ROOT, "wfrepo")      # a folder that holds one workflow file
 GHSLOW = os.path.join(ROOT, "ghslow")      # green, but every call takes longer than the guard waits
 HANG_MARGIN_S = 3      # what a read may run past MERGE_READ_TIMEOUT: process start and the kill landing
-HANG_CEILING_S = 45    # the most MERGE_READ_TIMEOUT plus its margin may be: well inside the hook's 60s
+HANG_CEILING_S = 45    # the most MERGE_READ_TIMEOUT plus its margin may be: well inside the guard hook's timeout
 HOOK_BUDGET_S = 60     # the hook's own time budget
 GHWARM = os.path.join(ROOT, "ghwarm")      # green, each call as slow as a real gh measured locally
 GHHANG = os.path.join(ROOT, "ghhang")      # green, but every call never answers at all
@@ -159,7 +176,8 @@ ARCHDRAFT_INTEG = os.path.join(ROOT, "archdraft-integ")        # an open draft b
 ARCHDRAFT_LANE_BEHIND = os.path.join(ROOT, "archdraft-lane-behind")  # an open draft on the lane/<slug> head, head behind main
 # The branch read (lane-closes-after-records). The incident: a lane tagged for claude-settings and q_max, its branch pushed
 # to q_max alone. Its fakes name both repos (make_fake_gh's `repos`), and each repo answers for itself.
-ARCH_REPO_SETTINGS = "shivinate7/claude-settings"
+from shared_names import SETTINGS_REPO  # noqa: E402  the settings repo's one home (hooks/shared_names.py)
+ARCH_REPO_SETTINGS = SETTINGS_REPO
 ARCH_REPO_QMAX = "shivinate7/q_max"
 ARCH_BRANCH = "claude/qmax-hosted-db-gate-notes"  # ahead of main in q_max, on no pull request
 ARCH_BRANCH_OTHER = "claude/other-y1"             # another branch of q_max, on an open pull request
@@ -181,6 +199,15 @@ ARCHINC_REPO500 = os.path.join(ROOT, "archinc-repo-500")       # q_max's own rea
 ARCHINC_TRUNK = os.path.join(ROOT, "archinc-trunk")            # q_max's default branch is trunk: the branch is ahead of trunk
 ARCHINC_DIVERGED = os.path.join(ROOT, "archinc-diverged")      # the branch diverged from main in q_max, on no pull request
 ARCHINC_REPO404 = os.path.join(ROOT, "archinc-repo-404")       # q_max is named only by a source; its own read answers 404
+ARCHINC_OPENLIST_QMAX = os.path.join(ROOT, "archinc-openlist-qmax")          # q_max's open pull request list is a server error; claude-settings' answers
+ARCHINC_OPENLIST_SETTINGS = os.path.join(ROOT, "archinc-openlist-settings")  # claude-settings' open pull request list is a server error; q_max's answers
+ARCHINC_OPENLIST403_QMAX = os.path.join(ROOT, "archinc-openlist-403-qmax")  # q_max's open pull request list answers 403; claude-settings' answers
+ARCHINC_OPENLIST_RATELIMIT_QMAX = os.path.join(ROOT, "archinc-openlist-ratelimit-qmax")  # q_max's open pull request list answers a rate-limit 403; claude-settings' answers
+ARCHINC_OPENLIST404_SETTINGS = os.path.join(ROOT, "archinc-openlist-404-settings")  # claude-settings' open pull request list answers 404; q_max's answers
+ARCHINC_PULLS403 = os.path.join(ROOT, "archinc-pulls-403")  # the pull request list of the branch in q_max answers 403
+ARCHINC_PULLS404 = os.path.join(ROOT, "archinc-pulls-404")  # the pull request list of the branch in q_max answers 404
+ARCHINC_REPO403 = os.path.join(ROOT, "archinc-repo-403")  # q_max's own read, its default branch, answers 403
+ARCHINC_COMPARE403 = os.path.join(ROOT, "archinc-compare-403")  # the compare of the branch in q_max answers 403
 ARCHINC_SLOW = os.path.join(ROOT, "archinc-slow")              # two branches of q_max, behind main; each compare of q_max sleeps
 ARCHDRAFT_SLOW = os.path.join(ROOT, "archdraft-slow")          # an open draft of the slug in q_max, behind main, and a branch ahead there; each compare of q_max sleeps
 ARCHINC_CLOSEDALONE = os.path.join(ROOT, "archinc-closed-alone")  # the branch's pull request was closed, and no pull request replaced it
@@ -346,8 +373,9 @@ PUSHSTACK = os.path.join(ROOT, "pushstack")    # lane/fix cut from origin/lane/b
 # PUSHOWNREF is `lane-x`, tracking origin/batch-1, and origin/lane-x exists too. The stray rule
 # reads that ref as a destination already on the remote, so an implied push to its own name is silent there.
 PUSHOWNREF = os.path.join(ROOT, "pushownref")
-# Rule push-main reads the remote a push names (ruling 207 a, judged on its URL). Every push fixture's origin is
-# PUSHREMOTE, a network URL the guard never contacts, so the existing push-main asks keep their meaning.
+# Rule force-push reads the remote a push names to refuse a non-forced push of the default branch (ruling 207 a, judged
+# on its URL). Every push fixture's origin is PUSHREMOTE, a network URL the guard never contacts, so those refusals keep
+# their meaning.
 # PUSHLOCAL has a local origin (a bare path), PUSHSSH an scp-form origin, and PUSHNOREMOTE no remote at all.
 # PUSHLOCALSTRAY has the same local origin, and its branch `feat` tracks origin/other, so an implied destination
 # on it is a stray push. PUSHLOCAL's `feat` has no upstream.
@@ -395,7 +423,7 @@ PUSHALLAGENTAHEAD = os.path.join(ROOT, "pushallagentahead")    # plus agent-<hex
 PUSHALLBROKEN = os.path.join(ROOT, "pushallbroken")            # PUSHALLAGENT, whose listing of refs/heads/ fails
 # The rule ids the push asks name. Each is the one home for its id in this file.
 PUSH_STRAY_RULE = "push-stray-branch"   # ruling 206 a: a push with an implied destination off its upstream
-PUSH_MAIN_RULE = "push-main"            # ruling 207 a: a non-forced push whose destination is main or master
+PUSH_MAIN_RULE = "force-push"           # ruling 207 a: a non-forced push whose destination is main or master (refused under force-push)
 PUSH_AGENT_RULE = "push-agent-branch"   # a non-forced push whose destination is an agent-worktree branch name
 # The remedy a push-agent-branch refusal prints: the lane's own branch, by name. It never names the agent's
 # branch (rule git-remedy-never-names-target). A deny has no approval prompt, so its reason never offers one.
@@ -435,6 +463,7 @@ WTPRUNESTALE = os.path.join(ROOT, "wtprunestale")
 WTLIVECFG = os.path.join(ROOT, "wtlivecfg")
 WTDEADCFG = os.path.join(ROOT, "wtdeadcfg")
 WTSTALESTARTCFG = os.path.join(ROOT, "wtstalestartcfg")
+WTSTALECFG = os.path.join(ROOT, "wtstalecfg")  # a record whose cwd folder was removed: it stands in no tree
 
 # BASE COPIES (the base-copies incident, Nov 1 22:41 CST). A worktree whose staged files are byte-equal to
 # its branch base, with no unpushed commit, must remove. BCINC is that state: its branch moved onto P1 with
@@ -796,9 +825,11 @@ def parse(argv):
     return path, fields, flags
 
 
+ACCESS_403 = "GitHub access to this repository is not enabled for this session. Use add_repo to request access."  # the 403 an unattached repo answers, as measured
+RATE_403 = "API rate limit exceeded for user ID 1."  # the 403 gh prints when the rate limit is spent: no answer about the repo
 def api_error(code, message):
     if "-i" in flags:  # gh api -i prints the reply's status line and headers before the body: the status line ends \n, the headers and the blank line \r\n
-        sys.stdout.write("HTTP/1.1 %d %s\nContent-Type: application/json\r\n\r\n" % (code, "Not Found" if code == 404 else "Internal Server Error"))
+        sys.stdout.write("HTTP/1.1 %d %s\nContent-Type: application/json\r\n\r\n" % (code, {403: "Forbidden", 404: "Not Found"}.get(code, "Internal Server Error")))
     print(json.dumps({"message": message, "status": str(code)}, separators=(",", ":")) + "gh: %s (HTTP %d)" % (message, code))
     sys.exit(1)
 
@@ -872,6 +903,8 @@ else:
     if state.get("repo_mode") and re.fullmatch(r"repos/[^/{}]+/[^/{}]+", path):  # the repo's own read: its default branch
         if state["repo_error"] == "server":
             api_error(500, "repo read broke")
+        if state["repo_error"] == "forbidden":  # the repo is not attached to this session: its own read answers 403
+            api_error(403, ACCESS_403)
         if state["repo_error"] == "missing":  # the repo is not on GitHub: its own read answers 404
             api_error(404, "Not Found")
         print(json.dumps({"full_name": path[len("repos/"):], "default_branch": state["default_branch"]}))
@@ -881,11 +914,24 @@ else:
         if state.get("pulls_error") and fields.get("state") == state["pulls_error"][0]:  # a list read of that state fails
             if state["pulls_error"][1] == "server":
                 api_error(500, "pulls read broke")
+            if state["pulls_error"][1] == "forbidden":
+                api_error(403, ACCESS_403)
+            if state["pulls_error"][1] == "ratelimit":  # a 403 with gh's rate-limit text: the rate limit, not the repo's access
+                api_error(403, RATE_403)
+            if state["pulls_error"][1] == "missing":
+                api_error(404, "Not Found")
             print("<html>a page that is not JSON</html>")
             sys.exit(0)
-        others = [dict(state["pr"], number=o["number"], draft=o.get("draft", False), head={"ref": o.get("ref", "feat%d" % o["number"]), "sha": o["head"]},
-                       base={"ref": o.get("base", "main"), "repo": {"default_branch": o.get("default_branch", "main")}},
-                       state=o.get("state", "open"), merged=o.get("merged", False)) for o in state["others"]]
+        full = state.get("repo_name")  # a case that names the repos gives each row its full name; an unnamed fake keeps the old rows
+        others = []
+        for o in state["others"]:
+            row = dict(state["pr"], number=o["number"], draft=o.get("draft", False), state=o.get("state", "open"), merged=o.get("merged", False))
+            row["head"] = {"ref": o.get("ref", "feat%d" % o["number"]), "sha": o["head"]}
+            row["base"] = {"ref": o.get("base", "main"), "repo": {"default_branch": o.get("default_branch", "main")}}
+            if full:
+                row["head"]["repo"] = {"full_name": o.get("head_repo", full)}
+                row["base"]["repo"]["full_name"] = full
+            others.append(row)
         rows = ([] if state.get("repo_mode") else [dict(state["pr"], number=state["number"])]) + others  # a repo scope holds its own rows only
         if fields.get("state") == "open":  # GitHub lists a closed or merged pull request only when the read asks for it
             rows = [row for row in rows if row["state"] == "open"]
@@ -923,6 +969,8 @@ else:
         status = state.get("compares", {}).get(rel[len("compare/"):], "diverged")
         if status == "server":  # the read fails, as a server error: the guard cannot tell whether the commits landed
             api_error(500, "compare read broke")
+        if status == "forbidden":  # the repo is not attached to this session: the compare answers 403
+            api_error(403, ACCESS_403)
         if status == "missing":  # the branch is not in this repo: GitHub answers 404
             api_error(404, "Not Found")
         if status == "network":  # no HTTP status at all: a refused connection
@@ -933,6 +981,8 @@ else:
         prefix = rel[len("git/matching-refs/heads/"):]
         print(json.dumps([{"ref": "refs/heads/" + name, "object": {"sha": state["tips"].get(name, "f" * 40), "type": "commit"}}
                           for name in state["refs"] if name.startswith(prefix)]))
+    elif re.fullmatch(r"actions/runs/\d+/jobs", rel) and state.get("jobs") is not None:  # a run's jobs, each with its steps: one read answers both
+        print(listing(state["jobs"], "jobs", fields, flags, {"total_count": len(state["jobs"])}, rel=rel))
     elif re.fullmatch(r"branches/.+", rel):  # a branch's tip: its commit sha, at f * 40 unless the fixture names one
         name = rel[len("branches/"):]
         print(json.dumps({"name": name, "commit": {"sha": state["tips"].get(name, "f" * 40)}}))
@@ -958,7 +1008,7 @@ else:
 def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broken=False, need=(),
                  cwd_name="", statuses=None, page_cap=100, others=(), required=("checks",), protection=None,
                  count_file=None, compares=None, repos=None, refs=(), tips=None, head_sha=None, head_ref=None,
-                 draft=False, comments=None, commits=None, head_repo=None):
+                 draft=False, comments=None, commits=None, head_repo=None, repo_name=None, jobs=None):
     """Put a stand-in for the pull request tool in its own folder on PATH.
 
     `head_repo`, when given, is the `owner/name` the head branch of the pull request lives in, as GitHub names it in
@@ -972,15 +1022,18 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     `commits`, when given, maps a commit sha to {"parents": [sha, ...], "tree": sha}: the commit read (`commits/<sha>`)
     answers from it, and a sha not listed answers 404. None answers 404 for every commit read.
 
+    `jobs`, when given, is the list of a run's jobs (each with its `steps`) that `actions/runs/<id>/jobs` answers, in the REST
+    form GitHub sends. Unnamed, that route answers 404 as before, so no other case sees it.
+
     `count_file`, when given, is a path the stand-in appends one line to per call (the call's argv as
     JSON), before it answers. Only a case that counts calls names one; every other fake writes nothing.
 
     `repos`, when given, maps each repo name ("owner/name") to that repo's own answers, for a case whose
-    lane spans repos: `compares` (its containment reads; "missing" is a 404, "network" a refused
+    lane spans repos: `compares` (its containment reads; "server" is a 500, "forbidden" a 403, "missing" a 404, "network" a refused
     connection), `others` (its pull requests, rows as `others` takes them), `default_branch` (what its
-    own read names; main when unset), `repo_error` ("server": its own read fails with 500; "missing": with 404), `compare_delay_s` (seconds each of its
+    own read names; main when unset), `repo_error` ("server": its own read fails with 500; "forbidden": with 403; "missing": with 404), `compare_delay_s` (seconds each of its
     compare reads sleeps before it answers) and `pulls_error`
-    ([state, "server" or "junk"]: a list read of that state fails). A repo's answers replace the
+    ([state, "server", "forbidden", "ratelimit", "missing" or "junk"]: a list read of that state fails with that answer; "ratelimit" is a 403 with gh's rate-limit text). A repo's answers replace the
     top-level ones for the calls that name it. A call to a repo the map does not name is a broken tool.
 
     MEASURED on Windows 2026-09-16: a call of "gh" through CreateProcess appends `.exe` and never
@@ -993,6 +1046,10 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     check runs of its head and the commit statuses of its head. `statuses` are commit statuses in
     the check-row form; a head with none has the combined state "pending" on GitHub, as here.
     `page_cap` is the page size GitHub gives: a list read takes one page unless it asks for all.
+
+    `repo_name`, when given, is the full name ("owner/name") of the repo the pull requests sit in. Each pull request then
+    names it as its head and base repo, the two fields a fork check reads. An `others` row may name its own `head_repo`
+    (a fork's full name). Unnamed, the rows carry no repo, as they always did.
 
     `delay_s` is a plain float number of seconds, slept inside the fake's own Python process
     before it answers. It needs no external `sleep`/`ping` and so has none of the whole-second or
@@ -1049,12 +1106,17 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
         "tips": dict(tips or {}),  # branch name -> the sha of its tip; a branch not listed is at f * 40
         "comments": comments if comments is None or isinstance(comments, str) else list(comments),  # see the docstring
         "commits": None if commits is None else dict(commits),  # sha -> {"parents", "tree"}: see the docstring
+        "jobs": None if jobs is None else [dict(job) for job in jobs],  # the run's jobs; None: the jobs route answers 404
     }
     if head_sha:  # the pull request's own head, when a case names a real commit (records-page-ready); its draft flag too
         state["pr"]["head"] = {"ref": head_ref or "feat", "sha": head_sha}
         state["pr"]["draft"] = draft
         if head_repo:  # a fork's head: GitHub names the repo the head branch lives in
             state["pr"]["head"]["repo"] = {"full_name": head_repo}
+    if repo_name:  # a case that tells a fork from its own repo names the repo: Host.info reads head.repo and base.repo
+        state["repo_name"] = repo_name
+        state["pr"]["head"]["repo"] = {"full_name": repo_name}
+        state["pr"]["base"]["repo"] = {"full_name": repo_name}
     write(os.path.join(folder, "state.json"), json.dumps(state))
     write(os.path.join(folder, "ghfake.py"), FAKE_GH_PY)
     fake_py = os.path.join(folder, "ghfake.py")
@@ -1123,6 +1185,8 @@ UNDERTESTS = os.path.join(ROOT, "tests", "clone")   # a repo whose own folder si
 
 
 LINKS_MADE = False  # set by build_fixtures; True only where os.symlink works
+# The skip reason of every case that needs a symlink. Sections load in number order, and this one first.
+NO_LINK_HERE = "this host gives no symlink, so the link case does not run here"
 
 
 # Lazy fixtures. A block that runs git or builds a repo is a builder, run the first time a case
@@ -1207,6 +1271,8 @@ def build_fixtures():
     write(PATHSPEC_LIST, "f.txt\n")
     make_fake_gh(GHPEND, "main", checks=[{"name": "checks", "bucket": "pending", "link": ""}])
     make_fake_gh(GHRED, "main", checks=[{"name": "checks", "bucket": "fail", "link": ""}])
+    make_fake_gh(GHROLL, "main", checks=[{"name": "all-jobs-passed", "bucket": "pass", "link": ""}])
+    make_fake_gh(GHPASSCHK, "main", checks=[{"name": "checks", "bucket": "pass", "link": ""}])
     make_fake_gh(GHRUNPEND, "main",
                  runs=[{"status": "in_progress", "conclusion": "", "name": "checks"}])
     make_fake_gh(GHBROKEN, "main", broken=True)
@@ -1360,6 +1426,17 @@ def build_fixtures():
     make_fake_gh(ARCHINC_DIVERGED, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "diverged"}}))
     # q_max's own read answers 404: the repo is named only through a source, and it is not on GitHub.
     make_fake_gh(ARCHINC_REPO404, "main", repos=arch_pair(qmax={"repo_error": "missing"}))
+    # The open pull request list of one repo fails and the other's answers, so the archive's first read that fails names its repo.
+    make_fake_gh(ARCHINC_OPENLIST_QMAX, "main", repos=arch_pair(qmax={"pulls_error": ["open", "server"]}))
+    make_fake_gh(ARCHINC_OPENLIST_SETTINGS, "main", repos=arch_pair(settings={"pulls_error": ["open", "server"]}))
+    # An unattached repo answers 403 (measured), and a repo gh cannot find answers 404. Each one fails its own read only.
+    make_fake_gh(ARCHINC_OPENLIST403_QMAX, "main", repos=arch_pair(qmax={"pulls_error": ["open", "forbidden"]}))
+    make_fake_gh(ARCHINC_OPENLIST_RATELIMIT_QMAX, "main", repos=arch_pair(qmax={"pulls_error": ["open", "ratelimit"]}))
+    make_fake_gh(ARCHINC_OPENLIST404_SETTINGS, "main", repos=arch_pair(settings={"pulls_error": ["open", "missing"]}))
+    make_fake_gh(ARCHINC_PULLS403, "main", repos=arch_pair(qmax={"pulls_error": ["all", "forbidden"]}))
+    make_fake_gh(ARCHINC_PULLS404, "main", repos=arch_pair(qmax={"pulls_error": ["all", "missing"]}))
+    make_fake_gh(ARCHINC_REPO403, "main", repos=arch_pair(qmax={"repo_error": "forbidden"}))
+    make_fake_gh(ARCHINC_COMPARE403, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "forbidden"}}))
     # Each compare of q_max sleeps 13s, under MERGE_READ_TIMEOUT (25s) alone. The two branches are behind main, so a
     # read that runs both sums past one budget. A delay on every call would stretch the run past a minute.
     make_fake_gh(ARCHINC_SLOW, "main", repos=arch_pair(qmax={
@@ -1465,6 +1542,8 @@ def _build_gitmain():
     # branch, and staged-note, which is staged in the shared checkout only.
     write(os.path.join(GITMAIN, "hotfix"), "base\n")
     write(os.path.join(GITMAIN, "staged-note"), "base\n")
+    # The agent-tree-scratch case edits a tracked pr-body file. It is committed here, so AGENTWT's HEAD tracks it.
+    write(os.path.join(GITMAIN, TRACKED_SCRATCH_REL), "tracked\n")
     run_vcs(GITMAIN, "add", "-A")
     run_vcs(GITMAIN, *IDENT, "commit", "-q", "-m", "files")
     run_vcs(GITMAIN, "branch", "hotfix")
@@ -1475,6 +1554,10 @@ def _build_gitmain():
     # path's PREFIX, not just test for the substring.
     run_vcs(GITMAIN, "worktree", "add", "-q", AGENTWT, "-b", "agent-x-branch")
     run_vcs(GITMAIN, "worktree", "add", "-q", FARWT, "-b", "stray-branch")
+    # A tracked-file case reads AGENTWT's index, so the fixture must track the file there first. Without this check a
+    # broken fixture reads as a refused tracked edit, which is the wrong cause.
+    if run_vcs(AGENTWT, "ls-files", "--error-unmatch", TRACKED_SCRATCH_REL).returncode:
+        raise RuntimeError("AGENTWT does not track %s" % TRACKED_SCRATCH_REL)
     for _tree in (GITMAIN, GITWT, AGENTWT, FARWT):
         write(os.path.join(_tree, "docs", "DEBTS.md"), "uncommitted\n")
         write(os.path.join(_tree, "f.txt"), "uncommitted\n")
@@ -1812,6 +1895,244 @@ def _build_branch():
         sys.exit("fixture setup failed in build_fixtures: BRANCHNOBASE unexpectedly has a "
                   "local main")
 
+
+def pr2015__build_push():
+    """The push destinations: the feat, main, trunk and upstream repos and their remotes."""
+    materialize(BRANCHREMOTE)  # PUSHLOCAL's origin is this bare remote, a local path
+    # ----------------------------------------------------------------- push destinations
+    for where, head, branch in ((PUSHFEAT, "main", "feat"), (PUSHMAIN, "main", "main"),
+                                (PUSHTRUNK, "trunk", "feat"), (PUSHTRUNKLOCAL, "trunk", "feat"),
+                                (PUSHNOHEAD, None, "feat"), (PUSHDETACHED, "main", None),
+                                (PUSHSAMETAG, "main", "main"), (RECROADMAP, "main", "roadmap"),
+                                (RECFORK, "main", "roadmap-fork"),
+                                (PUSHLOCAL, "main", "feat"), (PUSHLOCALSTRAY, "main", "feat"),
+                                (PUSHLOCALMAIN, "main", "main"),
+                                (PUSHSSH, "main", "feat"), (PUSHNOREMOTE, None, "feat")):
+        make_repo(where, {"base.txt": "base\n"})
+        if head:
+            origin = {PUSHLOCAL: slash(BRANCHREMOTE), PUSHLOCALSTRAY: slash(BRANCHREMOTE),
+                      PUSHLOCALMAIN: slash(BRANCHREMOTE), PUSHSSH: PUSHSSHURL}.get(where, PUSHREMOTE)
+            run_vcs(where, "remote", "add", "origin", origin)
+            run_vcs(where, "update-ref", "refs/remotes/origin/" + head, "HEAD")
+            run_vcs(where, "symbolic-ref", "refs/remotes/origin/HEAD",
+                    "refs/remotes/origin/" + head)
+        if branch and branch != "main":
+            run_vcs(where, "checkout", "-q", "-b", branch)
+        if branch is None:
+            run_vcs(where, "checkout", "-q", "--detach")
+        if (head and run_vcs(where, "symbolic-ref", "refs/remotes/origin/HEAD").returncode != 0):
+            sys.exit("fixture setup failed in build_fixtures: origin/HEAD in %r unreadable" % where)
+
+    # Each remote fixture reads back the origin it was given (P7), so a case never judges a remote the build did
+    # not set. PUSHNOREMOTE must have no remote at all.
+    for where, want in ((PUSHLOCAL, slash(BRANCHREMOTE)), (PUSHLOCALSTRAY, slash(BRANCHREMOTE)),
+                        (PUSHLOCALMAIN, slash(BRANCHREMOTE)), (PUSHSSH, PUSHSSHURL)):
+        if run_vcs(where, "config", "--get", "remote.origin.url").stdout.strip() != want:
+            sys.exit("fixture setup failed in build_fixtures: %r needs origin %s" % (where, want))
+    if run_vcs(PUSHNOREMOTE, "remote").stdout.strip():
+        sys.exit("fixture setup failed in build_fixtures: PUSHNOREMOTE must have no remote")
+
+    # PUSHLOCALSTRAY's upstream is set by git (--set-upstream-to), then read back, so a case never judges a
+    # fixture without it.
+    run_vcs(PUSHLOCALSTRAY, "update-ref", "refs/remotes/origin/other", "HEAD")
+    run_vcs(PUSHLOCALSTRAY, "branch", "--set-upstream-to=origin/other", "feat")
+    if run_vcs(PUSHLOCALSTRAY, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip() \
+            != "origin/other":
+        sys.exit("fixture setup failed in build_fixtures: PUSHLOCALSTRAY needs upstream origin/other")
+
+    # PUSHLOCALMAIN tracks origin/main, set by git and read back, the same as PUSHMAINUP. Its checkout is main.
+    run_vcs(PUSHLOCALMAIN, "branch", "--set-upstream-to=origin/main", "main")
+    if run_vcs(PUSHLOCALMAIN, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip() \
+            != "origin/main":
+        sys.exit("fixture setup failed in build_fixtures: PUSHLOCALMAIN needs upstream origin/main")
+    if run_vcs(PUSHLOCALMAIN, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() != "main":
+        sys.exit("fixture setup failed in build_fixtures: PUSHLOCALMAIN must sit on main")
+
+    # The feat destination holds the remote-tracking refs that the push cost case's forms read: feat for
+    # a HEAD or bare push, lane/foo for a refspec push or HEAD:lane/foo. A local lane/foo is the source.
+    for args in (("update-ref", "refs/remotes/origin/feat", "HEAD"),
+                 ("update-ref", "refs/remotes/origin/lane/foo", "HEAD"), ("branch", "lane/foo")):
+        if run_vcs(PUSHFEAT, *args).returncode != 0:
+            sys.exit("fixture setup failed in build_fixtures: PUSHFEAT needs git %s" % " ".join(args))
+
+    # The fork names its record branch in the extras file, as lint/layout.py reads it (key record-branch).
+    write(os.path.join(RECFORK, ".claude", "layout-extras.json"),
+          json.dumps({"kinds": {}, "record-branch": "roadmap-fork"}) + "\n")
+
+    run_vcs(PUSHSAMETAG, "tag", "main")
+    if run_vcs(PUSHSAMETAG, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip() != "heads/main":
+        sys.exit("fixture setup failed in build_fixtures: PUSHSAMETAG needs a tag named main that "
+                 "makes the short read of HEAD print an ambiguous name")
+
+    run_vcs(PUSHTRUNKLOCAL, "branch", "origin/trunk")
+    if (run_vcs(PUSHTRUNKLOCAL, "rev-parse", "--verify", "-q", "refs/heads/origin/trunk").returncode != 0
+            or run_vcs(PUSHTRUNKLOCAL, "symbolic-ref", "-q", "--short",
+                       "refs/remotes/origin/HEAD").stdout.strip() == "origin/trunk"):
+        sys.exit("fixture setup failed in build_fixtures: PUSHTRUNKLOCAL needs a local branch "
+                 "origin/trunk that makes `symbolic-ref --short` print an ambiguous name")
+
+    # A dangling origin/HEAD: it names origin/gone, which is missing. origin/main exists, so the read
+    # order gives main as the default branch.
+    make_repo(PUSHDANGLING, {"base.txt": "base\n"})
+    run_vcs(PUSHDANGLING, "remote", "add", "origin", PUSHREMOTE)
+    run_vcs(PUSHDANGLING, "update-ref", "refs/remotes/origin/main", "HEAD")
+    run_vcs(PUSHDANGLING, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
+    run_vcs(PUSHDANGLING, "checkout", "-q", "-b", "feat")
+    if (run_vcs(PUSHDANGLING, "symbolic-ref", "refs/remotes/origin/HEAD").returncode != 0
+            or run_vcs(PUSHDANGLING, "rev-parse", "--verify", "-q",
+                       "refs/remotes/origin/HEAD^{commit}").returncode == 0
+            or run_vcs(PUSHDANGLING, "rev-parse", "--verify", "-q",
+                       "refs/remotes/origin/main^{commit}").returncode != 0):
+        sys.exit("fixture setup failed in build_fixtures: PUSHDANGLING needs a dangling origin/HEAD "
+                 "and a live origin/main")
+
+    # origin/HEAD unset, one remote branch: origin/main (PUSHNOHEADMAIN) or origin/master (PUSHONLYMASTER).
+    for where, remote_branch, absent in ((PUSHNOHEADMAIN, "main", "master"),
+                                         (PUSHONLYMASTER, "master", "main")):
+        make_repo(where, {"base.txt": "base\n"})
+        run_vcs(where, "remote", "add", "origin", PUSHREMOTE)
+        run_vcs(where, "update-ref", "refs/remotes/origin/" + remote_branch, "HEAD")
+        run_vcs(where, "checkout", "-q", "-b", "feat")
+        if (run_vcs(where, "symbolic-ref", "-q", "refs/remotes/origin/HEAD").returncode == 0
+                or run_vcs(where, "rev-parse", "--verify", "-q",
+                           "refs/remotes/origin/" + remote_branch + "^{commit}").returncode != 0
+                or run_vcs(where, "rev-parse", "--verify", "-q",
+                           "refs/remotes/origin/" + absent + "^{commit}").returncode == 0):
+            sys.exit("fixture setup failed in build_fixtures: %r needs origin/%s, no origin/%s and "
+                     "no origin/HEAD" % (where, remote_branch, absent))
+
+    # Two remotes with two default branches. `feat` tracks upstream/main, so a bare push goes there.
+    make_repo(PUSHUPSTREAM, {"base.txt": "base\n"})
+    for remote, default in (("origin", "develop"), ("upstream", "main")):
+        run_vcs(PUSHUPSTREAM, "remote", "add", remote, PUSHREMOTE)
+        run_vcs(PUSHUPSTREAM, "update-ref", "refs/remotes/%s/%s" % (remote, default), "HEAD")
+        run_vcs(PUSHUPSTREAM, "symbolic-ref", "refs/remotes/%s/HEAD" % remote,
+                "refs/remotes/%s/%s" % (remote, default))
+    run_vcs(PUSHUPSTREAM, "checkout", "-q", "-b", "feat")
+    run_vcs(PUSHUPSTREAM, "config", "push.default", "upstream")
+    run_vcs(PUSHUPSTREAM, "config", "branch.feat.remote", "upstream")
+    run_vcs(PUSHUPSTREAM, "config", "branch.feat.merge", "refs/heads/main")
+    if (run_vcs(PUSHUPSTREAM, "symbolic-ref", "refs/remotes/origin/HEAD").stdout.strip()
+            != "refs/remotes/origin/develop"
+            or run_vcs(PUSHUPSTREAM, "symbolic-ref", "refs/remotes/upstream/HEAD").stdout.strip()
+            != "refs/remotes/upstream/main"
+            or run_vcs(PUSHUPSTREAM, "config", "--get", "branch.feat.remote").stdout.strip() != "upstream"):
+        sys.exit("fixture setup failed in build_fixtures: PUSHUPSTREAM needs origin/HEAD -> develop, "
+                 "upstream/HEAD -> main and feat tracking upstream")
+
+    for where, mode, merge in ((PUSHUP, "upstream", "main"), (PUSHUPSELF, "upstream", "feat"),
+                               (PUSHNOUP, "upstream", None), (PUSHMATCH, "matching", None)):
+        make_repo(where, {"base.txt": "base\n"})
+        run_vcs(where, "remote", "add", "origin", PUSHREMOTE)
+        run_vcs(where, "update-ref", "refs/remotes/origin/main", "HEAD")
+        run_vcs(where, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        run_vcs(where, "checkout", "-q", "-b", "feat")
+        run_vcs(where, "config", "push.default", mode)
+        if merge:
+            run_vcs(where, "config", "branch.feat.remote", "origin")
+            run_vcs(where, "config", "branch.feat.merge", "refs/heads/" + merge)
+        if run_vcs(where, "config", "--get", "push.default").stdout.strip() != mode:
+            sys.exit("fixture setup failed in build_fixtures: push.default in %r" % where)
+
+    # The upstream shapes of rulings 206 a and 207 a. Each upstream is set by git itself (--track and
+    # --set-upstream-to), then read back, so a case never judges a fixture that lacks its upstream.
+    make_repo(PUSHSTRAY, {"base.txt": "base\n"})
+    run_vcs(PUSHSTRAY, "remote", "add", "origin", PUSHREMOTE)
+    run_vcs(PUSHSTRAY, "remote", "add", "fork", PUSHREMOTE)
+    run_vcs(PUSHSTRAY, "update-ref", "refs/remotes/origin/lane/x", "HEAD")
+    run_vcs(PUSHSTRAY, "checkout", "-q", "-b", "mylocal")
+    run_vcs(PUSHSTRAY, "branch", "--set-upstream-to=origin/lane/x", "mylocal")
+    run_vcs(PUSHSTRAY, "config", "push.default", "simple")
+
+    make_repo(PUSHSELF, {"base.txt": "base\n"})
+    run_vcs(PUSHSELF, "remote", "add", "origin", PUSHREMOTE)
+    run_vcs(PUSHSELF, "update-ref", "refs/remotes/origin/feat", "HEAD")
+    run_vcs(PUSHSELF, "checkout", "-q", "--track", "-b", "feat", "origin/feat")
+
+    for where, lane, base in ((PUSHLANE, "lane/foo", "main"), (PUSHLANEMASTER, "lane/bar", "master")):
+        make_repo(where, {"base.txt": "base\n"})
+        run_vcs(where, "remote", "add", "origin", PUSHREMOTE)
+        run_vcs(where, "update-ref", "refs/remotes/origin/" + base, "HEAD")
+        run_vcs(where, "checkout", "-q", "--track", "-b", lane, "origin/" + base)
+
+    make_repo(PUSHSTACK, {"base.txt": "base\n"})
+    run_vcs(PUSHSTACK, "remote", "add", "origin", PUSHREMOTE)
+    run_vcs(PUSHSTACK, "update-ref", "refs/remotes/origin/lane/base", "HEAD")
+    run_vcs(PUSHSTACK, "checkout", "-q", "--track", "-b", "lane/fix", "origin/lane/base")
+
+    make_repo(PUSHMAINUP, {"base.txt": "base\n"})
+    run_vcs(PUSHMAINUP, "remote", "add", "origin", PUSHREMOTE)
+    run_vcs(PUSHMAINUP, "update-ref", "refs/remotes/origin/main", "HEAD")
+    run_vcs(PUSHMAINUP, "branch", "--set-upstream-to=origin/main", "main")
+
+    # Its own name is on origin, so the implied pushes to it are silent. Built by git itself.
+    make_repo(PUSHOWNREF, {"base.txt": "base\n"})
+    run_vcs(PUSHOWNREF, "remote", "add", "origin", PUSHREMOTE)
+    run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/batch-1", "HEAD")
+    run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/lane-x", "HEAD")
+    # lane-x's head is also on an archive branch, so a delete of lane-x is covered (archive-push-gates-delete).
+    run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/archive/lane-x", "HEAD")
+    run_vcs(PUSHOWNREF, "checkout", "-q", "-b", "lane-x")
+    run_vcs(PUSHOWNREF, "branch", "--set-upstream-to=origin/batch-1", "lane-x")
+
+    for where, upstream in ((PUSHSTRAY, "origin/lane/x"), (PUSHSELF, "origin/feat"),
+                            (PUSHLANE, "origin/main"), (PUSHLANEMASTER, "origin/master"),
+                            (PUSHSTACK, "origin/lane/base"), (PUSHMAINUP, "origin/main"),
+                            (PUSHOWNREF, "origin/batch-1")):
+        got = run_vcs(where, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip()
+        if got != upstream:
+            sys.exit("fixture setup failed in build_fixtures: %r needs upstream %s, reads %r"
+                     % (where, upstream, got))
+    # The no-upstream cases ride on these two checkouts, so each must read back with no upstream.
+    for where in (PUSHFEAT, PUSHMAIN):
+        if run_vcs(where, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").returncode == 0:
+            sys.exit("fixture setup failed in build_fixtures: %r must have no upstream" % where)
+    if (sorted(run_vcs(PUSHSTRAY, "remote").stdout.split()) != ["fork", "origin"]
+            or run_vcs(PUSHSTRAY, "config", "--get", "push.default").stdout.strip() != "simple"):
+        sys.exit("fixture setup failed in build_fixtures: PUSHSTRAY needs remotes fork and origin "
+                 "and push.default simple")
+    # Scope before subject (P7). The stray controls need origin/mylocal absent in PUSHSTRAY, and the ruling 432 a
+    # red rows need origin/lane-x present in PUSHOWNREF, and the lane-x delete row needs origin/archive/lane-x there.
+    # Each is read back, so no case judges a fixture without it.
+    for where, ref, present in ((PUSHSTRAY, "refs/remotes/origin/mylocal", False),
+                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True),
+                                (PUSHOWNREF, "refs/remotes/origin/archive/lane-x", True)):
+        if (run_vcs(where, "rev-parse", "-q", "--verify", ref).returncode == 0) != present:
+            sys.exit("fixture setup failed in build_fixtures: %r needs %s %s"
+                     % (where, ref, "present" if present else "absent"))
+
+    # The agent-worktree names and their near misses (rule push-agent-branch). Each reads back its own name
+    # in HEAD and no upstream, so a case judges the name it names and nothing inherited.
+    for where, branch in ((PUSHAGENT, "claude/agent-a22bb0ed47825117b"),
+                          (PUSHAGENTWT, "worktree-agent-a22bb0ed47825117b"),
+                          (PUSHAGENTBARE, "agent-a22bb0ed47825117b"),
+                          (PUSHAGENTNOTES, "agent-notes"),
+                          (PUSHAGENTMYABC, "my-agent-abc"),
+                          (PUSHAGENTMYHEX, "my-agent-a22bb0ed47825117b"),
+                          (PUSHAGENTSHORT, "agent-1234567"),
+                          (PUSHAGENTEIGHT, "agent-12345678")):
+        make_repo(where, {"base.txt": "base\n"})
+        run_vcs(where, "remote", "add", "origin", PUSHREMOTE)
+        run_vcs(where, "update-ref", "refs/remotes/origin/main", "HEAD")
+        run_vcs(where, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        run_vcs(where, "checkout", "-q", "-b", branch)
+        if run_vcs(where, "symbolic-ref", "-q", "HEAD").stdout.strip() != "refs/heads/" + branch:
+            sys.exit("fixture setup failed in build_fixtures: %r must be on branch %s" % (where, branch))
+        if run_vcs(where, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").returncode == 0:
+            sys.exit("fixture setup failed in build_fixtures: %r must have no upstream" % where)
+    # The config-file autoSetupRemote (rule push-agent-branch). The key is written to this repo's own config,
+    # so a bare push reads it there, not from a `-c` override on the call.
+    make_repo(PUSHAGENTCFG, {"base.txt": "base\n"})
+    run_vcs(PUSHAGENTCFG, "remote", "add", "origin", PUSHREMOTE)
+    run_vcs(PUSHAGENTCFG, "update-ref", "refs/remotes/origin/main", "HEAD")
+    run_vcs(PUSHAGENTCFG, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    run_vcs(PUSHAGENTCFG, "checkout", "-q", "-b", "claude/agent-0c1d2e3f4a5b6c7d")
+    run_vcs(PUSHAGENTCFG, "config", "push.autoSetupRemote", "true")
+    if run_vcs(PUSHAGENTCFG, "config", "--get", "push.autoSetupRemote").stdout.strip() != "true":
+        sys.exit("fixture setup failed in build_fixtures: %r must set push.autoSetupRemote in its config" % PUSHAGENTCFG)
+    if run_vcs(PUSHAGENTCFG, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").returncode == 0:
+        sys.exit("fixture setup failed in build_fixtures: %r must have no upstream" % PUSHAGENTCFG)
+
 # The bad packed-refs record: its name sorts before every ref the every-branch fixtures hold.
 BROKEN_REF = b"refs/heads/aaa-broken"
 
@@ -2043,6 +2364,8 @@ def _build_push():
     run_vcs(PUSHOWNREF, "remote", "add", "origin", PUSHREMOTE)
     run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/batch-1", "HEAD")
     run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/lane-x", "HEAD")
+    # lane-x's head is also on an archive branch, so a delete of lane-x is covered (archive-push-gates-delete).
+    run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/archive/lane-x", "HEAD")
     run_vcs(PUSHOWNREF, "checkout", "-q", "-b", "lane-x")
     run_vcs(PUSHOWNREF, "branch", "--set-upstream-to=origin/batch-1", "lane-x")
 
@@ -2063,9 +2386,11 @@ def _build_push():
         sys.exit("fixture setup failed in build_fixtures: PUSHSTRAY needs remotes fork and origin "
                  "and push.default simple")
     # Scope before subject (P7). The stray controls need origin/mylocal absent in PUSHSTRAY, and the ruling 432 a
-    # red rows need origin/lane-x present in PUSHOWNREF. Each is read back, so no case judges a fixture without it.
+    # red rows need origin/lane-x present in PUSHOWNREF, and the lane-x delete row needs origin/archive/lane-x there.
+    # Each is read back, so no case judges a fixture without it.
     for where, ref, present in ((PUSHSTRAY, "refs/remotes/origin/mylocal", False),
-                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True)):
+                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True),
+                                (PUSHOWNREF, "refs/remotes/origin/archive/lane-x", True)):
         if (run_vcs(where, "rev-parse", "-q", "--verify", ref).returncode == 0) != present:
             sys.exit("fixture setup failed in build_fixtures: %r needs %s %s"
                      % (where, ref, "present" if present else "absent"))
@@ -2288,6 +2613,19 @@ def _build_worktrees():
         }),
     )
 
+    # A RECORD WHOSE FOLDER IS GONE: this runner's own live pid, with a cwd whose leaf is absent under a folder that
+    # stays. A missing parent reads unknown, not gone (`_folder_is_gone`). Such a record stands in no tree
+    # (owner, 20:53 CST 11-24, 2026), so WTCLEAN passes past it.
+    stale_gone = os.path.join(ROOT, "wtstale-gone")
+    os.makedirs(stale_gone, exist_ok=True)
+    os.makedirs(os.path.join(WTSTALECFG, "sessions"), exist_ok=True)
+    write(
+        os.path.join(WTSTALECFG, "sessions", "%d.json" % self_pid),
+        json.dumps({
+            "pid": self_pid, "cwd": slash(os.path.join(stale_gone, "wt")), "startedAt": self_start_ms,
+        }),
+    )
+
     # WTPRUNE is its own repository, so pruning it can never touch WTMAIN's own worktrees.
     # WTPRUNESTALE is added and then its directory is removed out from under git, the same shape
     # `is_worktree`'s own comment measures elsewhere in this file: a stale administrative record
@@ -2504,11 +2842,36 @@ lazy_fixture([GITMAIN, GITWT, AGENTWT, FARWT, SYMWT, DECOYMAIN], _build_gitmain)
 lazy_fixture([SUBJCLEAN, SUBJCLEANWT, SUBJDIRTY, SUBJSTASH, SUBJSTASHWT, SUBJSTASHDIRTY,
               SUBJSTAGED], _build_subject)
 lazy_fixture([PRIVREPO], _build_privrepo)
+
+# The scratchpad base's dirty repositories (SCRATCH_BASE, named by CLAUDE_SCRATCHPAD_BASE): one under this session's
+# own scratchpad, one under another session's. The same dirty state as PRIVREPO, so a discard is a real one.
+BASE_PRIV_OWN = os.path.join(SCRATCH_BASE, "priv-proj", FAKE_SESSION, "scratchpad", "priv")
+BASE_PRIV_OTHER = os.path.join(SCRATCH_BASE, "priv-proj", OTHER_SESSION, "scratchpad", "priv")
+
+
+def _build_base_privrepos():
+    """BASE_PRIV_OWN and BASE_PRIV_OTHER: a dirty repository each, as _build_privrepo makes PRIVREPO."""
+    for where in (BASE_PRIV_OWN, BASE_PRIV_OTHER):
+        make_repo(where, {"f.txt": "base\n", "keep.txt": "base\n"})
+        write(os.path.join(where, "f.txt"), "uncommitted\n")
+        write(os.path.join(where, "new.txt"), "untracked\n")
+        _require_dirty(where, "f.txt", "new.txt", "keep.txt")
+
+
+lazy_fixture([BASE_PRIV_OWN, BASE_PRIV_OTHER], _build_base_privrepos)
 lazy_fixture([PTRMAIN, PTRWT, PTRCFG, PTROFF, PTROFFCFG, PTRAHEAD, PTRAHEADCFG, PTRNOORIGIN,
               PTRNOORIGINCFG, PTRBADCFG, PTRGONECFG, PTRNOCFG, GITBLIND], _build_pointer)
 lazy_fixture([CONFLICT], _build_conflict)
 lazy_fixture([BRANCHREMOTE, BRANCHREPO, BRANCHFALLBACKMAIN, BRANCHFALLBACKMASTER, BRANCHNOBASE],
              _build_branch)
+
+lazy_fixture([PUSHFEAT, PUSHMAIN, PUSHTRUNK, PUSHTRUNKLOCAL, PUSHNOHEAD, PUSHDETACHED, PUSHSAMETAG, PUSHDANGLING, PUSHNOHEADMAIN,
+              PUSHONLYMASTER, PUSHUPSTREAM, PUSHUP, PUSHUPSELF, PUSHNOUP, PUSHMATCH, RECROADMAP, RECFORK,
+              PUSHSTRAY, PUSHLANE, PUSHLANEMASTER, PUSHSELF, PUSHMAINUP, PUSHSTACK, PUSHOWNREF,
+              PUSHLOCAL, PUSHLOCALSTRAY, PUSHLOCALMAIN, PUSHSSH, PUSHNOREMOTE,
+              PUSHAGENT, PUSHAGENTWT, PUSHAGENTBARE, PUSHAGENTNOTES, PUSHAGENTMYABC, PUSHAGENTMYHEX,
+              PUSHAGENTSHORT, PUSHAGENTEIGHT, PUSHAGENTCFG],
+             pr2015__build_push)
 lazy_fixture([PUSHFEAT, PUSHMAIN, PUSHTRUNK, PUSHTRUNKLOCAL, PUSHNOHEAD, PUSHDETACHED, PUSHSAMETAG, PUSHDANGLING, PUSHNOHEADMAIN,
               PUSHONLYMASTER, PUSHUPSTREAM, PUSHUP, PUSHUPSELF, PUSHNOUP, PUSHMATCH, RECROADMAP, RECFORK,
               PUSHSTRAY, PUSHLANE, PUSHLANEMASTER, PUSHSELF, PUSHMAINUP, PUSHSTACK, PUSHOWNREF,
@@ -2520,7 +2883,7 @@ lazy_fixture([PUSHFEAT, PUSHMAIN, PUSHTRUNK, PUSHTRUNKLOCAL, PUSHNOHEAD, PUSHDET
               PUSHALLNOAGENT, PUSHALLAGENT, PUSHALLAGENTWT, PUSHALLAGENTCLAUDE, PUSHALLAGENTAHEAD, PUSHALLBROKEN],
              _build_push)
 lazy_fixture([WTMAIN, WTCLEAN, WTDIRTY, WTLOCKED, WTLIVE, WTDEADSESSION, WTSTALESTART, WTPRUNE,
-              WTPRUNESTALE, WTLIVECFG, WTDEADCFG, WTSTALESTARTCFG], _build_worktrees)
+              WTPRUNESTALE, WTLIVECFG, WTDEADCFG, WTSTALESTARTCFG, WTSTALECFG], _build_worktrees)
 lazy_fixture([LINKMAIN, LINKOUT, WTLINKDIR, WTLINKFILE, WTCTRLFILE, WTCTRLTRACKED, WTCTRLDIR,
               WTCTRLNESTED], _build_links)
 

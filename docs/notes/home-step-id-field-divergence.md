@@ -1,0 +1,1 @@
+- home-step-id-field-divergence: skills/waiting-page/stale_pages.py read_steps also keys a step by its `id` field, which hooks/question_form.py _read_steps does not; no step file differs today, so the two readers agree (round 1 reviewer, F5). Seen: 2026-12-06 x1

@@ -42,7 +42,7 @@ its work. An ask clears when its tool call returns. A git read that began before
 
 ## The question-box check
 
-session-board holds one guard: rule `question-box-while-work` refuses AskUserQuestion while this session's own work runs, or once it has started another session (`questions-go-to-owner`, questions go to the owner). Every other hook in the mod observes only.
+session-board holds two guards. Rule `question-box-while-work` refuses AskUserQuestion while this session's own work runs, or once it has started another session (`questions-go-to-owner`, questions go to the owner). Rule `usage-brake` is the second (section "The usage brake" below). Every other hook in the mod observes only.
 
 - **Agents.** The host's agent list, read once per box. A pending, running or waiting agent counts. The asking loop does not count itself.
 - **Background tasks.** A background command or workflow counts. A Bash call whose result names a background task adds it, and a Workflow call adds its task. Its task notice removes it. A TaskStop call removes its task too (see "A missed notice" below). A missed notice holds the box until Claude runs TaskStop on that id or the session ends. A monitor does not count: it watches for as long as the session lives.
@@ -56,6 +56,29 @@ Why: Oct 26, a UI session waited on a question box while its background agents f
 Risk kind: incident, per `building-guard-needs-incident`. Landed 2026-10-27.
 
 Cost, per `outcomes-mechanize-rules`: process starts, none on a box allowed after a good read, and none for a session start. Otherwise one python start per `guard.log` line, which is a refusal, or a box allowed because the list was unknown; `mods/session-board/session-board.test.mjs` pins one line per refusal. Files written: that one line (unmeasured). How often: once per AskUserQuestion call (unmeasured). No timer and no watcher; the agent list is read inside the check. `mods/session-board/session-board.test.mjs` (the "question box" cases) pins the zero starts on an allowed box and one `guard.log` line per refusal.
+
+## The usage brake
+
+Rule `usage-brake` refuses calls from the `tool.call` hook once the account's usage reaches the owner's lines (decision `usage-brake`: 88%, 90%, 92%, 95%, subscription accounts only, the mod and not the guard). The level is the all-models `seven_day` window from the session's own `session.measure` event. An empty list, or `five_hour` alone, sets no level. The rows are one table, `BRAKE_LEVELS`, and each row adds to the rows under it. The numbers below are the defaults: the person can save others with `/brake 88 90 92 95`, kept in the store key `brake-levels` and read at each `session.measure` reading (decision `usage-brake`, "Saved lines"). `/brake` and `/board text` show the reading and the lines in force. A session at 88% to 92% can still edit that store file; the owner accepted that gap.
+
+- **88%.** Refused: `Workflow`.
+- **90%.** Also refused: the two session starts. Every `Agent` and `Task` spawn passes.
+- **92%.** Also refused: each `Agent` or `Task` spawn, unless its type is `reviewer`, `refuter` or `Explore`, or its brief's first non-blank line begins `Round 2 of 3`, `Round 3 of 3` or `Fix check`. One `/safe-stop` prompt per crossing. The store key `brake:<id>` marks it, so a reload does not send it again. The key clears at the first reading under 92%, and `session.end` removes it.
+- **95%.** Every main and agent call is refused, except, in the main session only, one `git push`, `git status`, `git add` or `git commit` line (no second command; the chaining list in decision `usage-brake` says which shapes chain, and a fd duplicate such as `2>&1` does not) and a write to the session's own handoff file. Every agent call is refused. The typed override lifts it.
+- **Override.** `hooks/override.py` `take`, in one python start per refusal. The same start writes the `guard.log` line. A start that fails leaves the refusal standing.
+- **Not covered.** A refusal reached an Explore agent's call in one Haiku run; workflow agents and engine forks are unmeasured (decision `usage-brake`, open points). An account whose host raises no `session.measure` reading never brakes.
+
+Why: a subscription account that runs out mid-work loses the unsaved work (decision `usage-brake`, "Why").
+
+Risk kind: owner ruling, per `building-guard-needs-incident`: the owner set the lines on 2026-12-06 14:51 CST and chose the mod on 2026-12-04 22:59 CST.
+
+Cost, per `outcomes-mechanize-rules`: process starts, none while nothing is refused and no 92% crossing happens. One python start per refusal, a second with `python` when `python3` fails, which also writes its one `guard.log` line; and one for each 92% crossing's prompt, with nothing refused, as `/safe-stop` runs it (unmeasured). Files written: that line; one store key per crossing. How often: once per refused tool call (unmeasured). No timer and no watcher; the level is set by an event the host raises. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing is refused, at most one per refusal when `python3` runs, and one store write per crossing. The saved lines are read once from the store at each `session.measure` reading (unmeasured, not pinned by a test), with no process and no timer. `/brake` with four numbers writes one store key (unmeasured).
+
+## The heartbeat
+
+The mod writes its entry on a timer. `HEARTBEAT_MS`, 30 s (`mods/session-board/hooks/lib.mjs`), drives `tick` in `mods/session-board/hooks/register.mjs`. Each beat reads the host's agent list and usage and writes the entry. An idle beat reads git only when `GIT_IDLE_MS`, 300 s, has passed since the last read. A turn end and an attach read git too. While `/board` is watched, a beat also refreshes the board with one `claude agents --json`. The board polls up to `MAX_POLLS`, 10 beats, after the last `/board` call, then stops. The tick keeps running.
+
+Cost, per `outcomes-mechanize-rules`: process starts, none on an idle beat. The beat fires every `HEARTBEAT_MS`, which is 120 beats an hour (`mods/session-board/session-board.test.mjs` holds `HEARTBEAT_MS`). Each beat makes host reads of the agent list and usage, and one store write (unmeasured: no test counts the reads or the write). An idle session reads git at most every `GIT_IDLE_MS`, which is at most 12 git processes an hour (`mods/session-board/session-board.test.mjs` holds `GIT_IDLE_MS`). A turn end and an attach read git too (unmeasured: no test counts those reads per hour). `claude agents --json` starts at session start and on each board refresh, while `/board` is watched, for up to `MAX_POLLS` beats after the last `/board` call (`mods/session-board/session-board.test.mjs` holds `MAX_POLLS`). Files written: none. No watcher. One `git status` ran in about 0.02 s real in this repo, 2026-12-06, 3 runs (measured, not pinned). Load on this machine (measured 2026-12-06, not pinned): from session transcripts on disk over the last 3 days, 148 sessions, 273 active hours (gaps under 10 min) and 1221 hours first to last. That gives about 33k to 146k beats and 3.3k to 14.7k idle git reads (measured 2026-12-06, not pinned).
 
 ## A missed notice
 

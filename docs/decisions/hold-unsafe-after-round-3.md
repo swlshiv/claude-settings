@@ -15,6 +15,10 @@ Owner, 2026-10-15 12:00 CDT. The owner's words:
   - A fix verifier PASS ends review after any round, a failed round 1, 2, 3 or 4 too. A negative net value still holds the change.
   - The net-value test runs only for an unclear case that cannot finish: a guard or check change that reaches round 3.
   - The merge tool already reads this way (`review_state` in `merge/merge.py`). Decision `pr-review-record` holds the form, the done rules and the owner's round 4 grant, and its changed-head route is unchanged.
+  - Every round and the net-value test read the whole diff against main. Only a fix check reads the delta, `git diff <reviewed head>..<head>`. Why: a whole-diff round 2 caught 2 of 14 blocking defects in new places (PR 3584, CI skip for untouched steps; PR 3525, the Facts-line check). Consultant pick a, 2026-11-18 11:32 CST.
+  - The owner's relayed words, 19:45 CST Nov 17 (`land their findings`), sit in roadmap step `repeated-findings-count`, which counts findings a later round repeats.
+  - That step counted 1 of 22 findings named in round 2 or 3 as a strict repeat, at 20:36 CST Nov 17. It is a floor, not a rate.
+  - Its follow-up, an id per finding, is the Findings rule in `agents/reviewer.md`.
   - Not decided: whether round 1 runs Sonnet for every logic change. Deferred, as the owner said.
 - The judgment is semantic.
 - The owner's grant can allow work on a held change. A merge still needs zero or positive net value. The one exception is a loss the owner accepted in a ruling that the tool's `Owner accepted` line on the record cites, for that PR and that head only.
@@ -29,7 +33,7 @@ Owner, 2026-10-15 12:00 CDT. The owner's words:
   - PASS: the head merges on green, with no further round, after a passed round and for every change with Guard or check no (owner page item 741, 2026-11-13 13:29 CST, and the owner's 14:01 CST ruling below). No net value is owed then. After a failed round of any number, the PASS reads done unless the net value is negative.
   - FAIL, or a diff wider than the finding: the fix starts a new lane at round 1.
   - FAIL also when the diff touches a guard or check path (the list below) while the review record says `Guard or check: no`. `merge --reviewed` reads no diff and trusts a record posted by hand, so a wrong `no` would skip the net-value test (owner, 2026-11-05 07:45 CST, typed "go" in the lane). After a merge from main, this FAIL reads the same `git diff origin/main...<head>` (claude-settings coordinator, 2026-11-07 23:15 CST, lane batch63-lint-a; not the owner's words). Main's content is already reviewed on main.
-  - A fix check is not a review round. It runs on sonnet, on every PR (owner item 444 a, 2026-11-08 15:04 CST). The orchestrator sets sonnet per spawn, and the merge tool refuses a fix-check record that names another model. Its brief starts with the `Fix check` marker and carries no `Round N of 3` marker.
+  - A fix check is not a review round. It runs the model of the `fix verifier` round row (`agent-model-cap`), on every PR (owner item 444 a, 2026-11-08 15:04 CST). The orchestrator sets that model per spawn, and the merge tool refuses a fix-check record that names another model. Its brief starts with the `Fix check` marker and carries no `Round N of 3` marker.
   - Owner item 271 b, 2026-11-05 21:31 CST: a fix check may follow a FAIL in any round. The design-reviewer hold (decision `pr-review-record`) stays.
   - A passing fix check is the review of the new head after any round, for every change. A fix check does not run the net-value test (owner, 2026-11-05 08:41 CST, typed in the lane; page item 232 a).
 - A change changes a guard or check when it edits one of these. The list is the orchestrator's brief, not an owner grant. Test files alone never count (owner, 2026-10-15 22:39 and 22:55 CDT).

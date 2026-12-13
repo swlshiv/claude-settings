@@ -9,8 +9,9 @@ other verdicts verbatim, bad-line count.
 first line in the whole log, whatever --days says, or "never". A line of any decision counts as
 fired; a combined STE line (`STE007,STE008`) credits each code; an id only the log holds keeps its row,
 and so does every whole STE code with a first line in the log (no hook writes one now).
-A line ends in the hook's session_id as a sixth field; a five-field line, or "-", is "unknown
-session". --session <id> keeps one session's lines. --by-session adds counts per session.
+A line carries the hook's session_id as a sixth field; a five-field line, or "-", is "unknown
+session". A seventh field, written only for a call an agent made, is that agent's id (`Row.agent`, "" for none).
+--session <id> keeps one session's lines. --by-session adds counts per session.
 A line starts with its time and UTC offset (2026-11-01T12:00:00+05:00). `Row.when` is that instant as
 a naive time on the reading machine's clock; `Row.at` is the aware instant. A line from before the offset
 was written has no zone: `when` is its naked time and `at` is None, never assumed Central.
@@ -18,7 +19,11 @@ was written has no zone: `when` is its naked time and `at` is None, never assume
 count of old lines that could fall in it under some zone, for the batch pace read (window()).
 --rule narrows --between to one rule id (the pace read uses load-brake).
 In a cloud session (CLAUDE_CODE_REMOTE=true) that read prints `n/a (cloud)` and no count.
-The brake guards the owner's own machine."""
+The brake guards the owner's own machine.
+--outcomes prints one row per rule: its refusals (deny and ask lines), the false-alarm and right claims
+sessions wrote with bin/guard-outcome (`outcome` lines), and the false-alarm share of the refusals. A
+claim is a session's word, never checked, and the report says so. It reads the --between window, else the
+last --days days. An `outcome` line never counts in the refuse, ask or noted counts."""
 import argparse
 import os
 import re
@@ -28,7 +33,7 @@ from datetime import datetime, timedelta, timezone
 
 # One home for the placeholder: hooks/guard_core.py. lint/ and hooks/ land side by side, in the
 # repo and under ~/.claude, so the hop holds in both places (lint/report_guard.py does the same).
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 from guard_core import LOG_CUT_MARK, SESSION_LOG_PLACEHOLDER, is_cloud  # noqa: E402
 
 COUNTED = ("deny", "ask", "noted")
@@ -37,8 +42,11 @@ FIRST = "first line"  # the --all-rules column: YYYY-MM-DD of the rule's first l
 COMBINED = re.compile(r"STE\d+(,STE\d+)+")  # one id the removed STE guard wrote for several codes found at once
 UNKNOWN = "unknown session"
 BRAKE_RULE = "load-brake"
+OUTCOME = "outcome"  # the decision bin/guard-outcome writes; the claim is the first word of `matched`
+CLAIM_FALSE, CLAIM_RIGHT = "false-alarm", "right"
+REFUSALS = ("deny", "ask")
 BY_SESSION_ROWS = 200
-Row = namedtuple("Row", "line when tool decision rule matched session at", defaults=(None,))
+Row = namedtuple("Row", "line when tool decision rule matched session agent at", defaults=("", None))
 MAX_ZONE_HOURS = 14  # the widest UTC offset in use is +14:00, the narrowest -12:00
 COMBINED_CODE = re.compile(r"STE\d+")
 WHOLE_CODE = re.compile(r"STE\d{3}")  # a whole STE code: STE and three digits
@@ -59,13 +67,13 @@ def codes(rule):
 def parse_line(raw):
     """Return the Row for one guard.log line, or None when it is unreadable.
 
-    The one reader of guard.log lines. Both shapes: five tab fields, or six with the session last.
+    The one reader of guard.log lines. Five to seven tab fields: the session is field 6, the agent id field 7.
     The time is ISO 8601, with a UTC offset or without. `at` is the aware instant for an offset
     time, None for an old one; `when` is naive reader-local: an offset line is
     converted to the reader's clock, an old line keeps its wall time as written.
     `session` is field 6 alone, or UNKNOWN for a five-field line, an empty field or the
-    placeholder. A tab beyond field 6 stays in `matched`, never in `session`. Unreadable: fewer
-    than four fields, or a bad timestamp.
+    placeholder. `agent` is field 7 alone, "" when the line has none: it is never part of `matched`
+    or `session`. A field past the seventh is ignored. Unreadable: fewer than four fields, or a bad timestamp.
     """
     line = raw.rstrip("\r\n")
     parts = line.split("\t")
@@ -75,14 +83,14 @@ def parse_line(raw):
         when = datetime.fromisoformat(parts[0])
     except ValueError:
         return None
-    parts += [""] * (6 - len(parts))
+    parts += [""] * (7 - len(parts))
     session = parts[5] if parts[5] not in ("", SESSION_LOG_PLACEHOLDER) else UNKNOWN
-    matched = "\t".join([parts[4]] + parts[6:])
+    matched, agent = parts[4], parts[6]
     at = None
     if when.tzinfo is not None:
         at = when
         when = when.astimezone().replace(tzinfo=None)
-    return Row(line, when, parts[1], parts[2], parts[3], matched, session, at)
+    return Row(line, when, parts[1], parts[2], parts[3], matched, session, agent, at)
 
 
 def window(lines, start, end, rule=None):
@@ -127,6 +135,8 @@ def summarize(lines, days, now, session=None):
         elif day not in out["per_day"]:
             continue
         decision, rule, label = row.decision, row.rule, row.session
+        if decision == OUTCOME:
+            continue  # a claim about a refusal is no refusal, and no verdict to show verbatim
         if session is not None and label != session:
             continue
         if decision == "fixed":
@@ -177,12 +187,37 @@ def render(s, by_session=False, ids=None):
     if by_session:
         flat = [(label, r, c) for label, rules in s["by_session"].items() for r, c in rules.items()]
         flat.sort(key=lambda t: (-t[2]["deny"], t[0], t[1]))
-        out += [""] + table(["session", "rule"], [((label, r), c) for label, r, c in flat[:BY_SESSION_ROWS]])
-        if len(flat) > BY_SESSION_ROWS:
-            out.append("... and %d more" % (len(flat) - BY_SESSION_ROWS))
+        import cut_list  # the one home of a cut list's total line (hooks/cut_list.py); loaded where used, so a reader copied without it still reads the log
+        *shown, total = cut_list.render(flat, BY_SESSION_ROWS)
+        out += [""] + table(["session", "rule"], [((label, r), c) for label, r, c in shown]) + [total]
     out += ["", "| day | denies |", "|---|---|"]
     out += ["| %s | %d |" % kv for kv in sorted(s["per_day"].items())]
     out += ["", "```"] + s["other"] + ["```", "", "unreadable: %d" % s["unreadable"]]
+    return "\n".join(out)
+
+
+def outcome_rows(rows):
+    """Per rule, [refusals, false-alarm claims, right claims] over the rows given."""
+    counts = {}
+    for row in rows:
+        if row.decision in REFUSALS:
+            counts.setdefault(row.rule, [0, 0, 0])[0] += 1
+        elif row.decision == OUTCOME:
+            claim = row.matched.split(" ", 1)[0]
+            if claim in (CLAIM_FALSE, CLAIM_RIGHT):
+                counts.setdefault(row.rule, [0, 0, 0])[1 if claim == CLAIM_FALSE else 2] += 1
+    return counts
+
+
+def render_outcomes(rows):
+    """The --outcomes report: a line saying the claims are unchecked, then a table sorted by claimed
+    false alarms, most first. The share is false-alarm claims over refusals; `n/a` for a rule with no refusal."""
+    counts = sorted(outcome_rows(rows).items(), key=lambda kv: (-kv[1][1], kv[0]))
+    out = ["Claims are unchecked: each is the word of the session that wrote it, not a verified fact.", "",
+           "| rule | refusals | false alarms | right | false-alarm share |", "|---|---|---|---|---|"]
+    for rule, (refused, false_alarm, right) in counts:
+        share = "%d%%" % round(100 * false_alarm / refused) if refused else "n/a"
+        out.append("| %s | %d | %d | %d | %s |" % (rule, refused, false_alarm, right, share))
     return "\n".join(out)
 
 
@@ -210,7 +245,9 @@ def main(argv):
     ap.add_argument("--by-session", action="store_true", help="add counts per session")
     ap.add_argument("--between", nargs=2, metavar=("START", "END"), type=datetime.fromisoformat,
                     help="print the rows inside this window (aware ISO 8601 times) and the old-line unknown count")
-    ap.add_argument("--rule", help="with --between: keep one rule id")
+    ap.add_argument("--rule", help="with --between or --outcomes: keep one rule id")
+    ap.add_argument("--outcomes", action="store_true",
+                    help="print per rule the refusals, the claimed false alarms and right claims, and the false-alarm share")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):  # absent when stdout is redirected to StringIO
         sys.stdout.reconfigure(errors="replace")
@@ -221,14 +258,23 @@ def main(argv):
         return 0
     ids = None
     if args.all_rules:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # `python -I` leaves the script folder off the path
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # `python -I` leaves the script folder off the path
         import rule_audit
         ids = rule_audit.emitted_rule_ids()
     try:
         with open(args.log, encoding="utf-8", errors="replace") as handle:
+            if args.outcomes:
+                if args.between:
+                    rows, _ = window(handle, args.between[0], args.between[1], args.rule)
+                else:  # the last --days days by the reader's clock; "all" keeps every line
+                    since = None if args.days is None else datetime.now() - timedelta(days=args.days)
+                    rows = [r for r in map(parse_line, handle) if r is not None
+                            and (since is None or r.when >= since) and args.rule in (None, r.rule)]
+                print(render_outcomes(rows))
+                return 0
             if args.between:
                 rows, unknown = window(handle, args.between[0], args.between[1], args.rule)
-                print("\n".join(row.line for row in rows))
+                print("\n".join(row.line for row in rows if row.decision != OUTCOME))  # the pace read lists verdicts, not claims
                 print("unknown (old lines with no zone that could fall inside): %d" % unknown)
                 return 0
             print(render(summarize(handle, args.days, datetime.now(), args.session), args.by_session, ids))

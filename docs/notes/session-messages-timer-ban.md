@@ -1,0 +1,1 @@
+- session-messages-timer-ban: Decision `session-messages` (messages to and from sessions) says rule `outcomes-mechanize-rules` bans timers. That rule allows a timer when its record shows it costs less than it saves. The sentence is stale. Fix it in a later lane. Seen: 2026-12-02 x1

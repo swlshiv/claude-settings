@@ -1,0 +1,1 @@
+- test-stale-94b-and-timeout: PR 4326 fix check, F13. hooks/test_prose_judge.py lines 20-22 and 41 still name MODEL_TIMEOUT and "no margin". On main, 16 test comments and messages in 6 files still cite "pick 94b" for the judge-call line. That line rests on ruling 107a, not pick 94b (decision outsider-fixed-numbers). Seen: 2026-12-05 x1

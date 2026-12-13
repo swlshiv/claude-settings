@@ -115,7 +115,8 @@ times or more: too much verbiage).
 Guidance, not a house rule: a miss is advice, not a finding (record ux-house-rules).
 Each screen meets the accessibility floor in `a11y.md`.
 Check: run the CI check in `a11y.md` on the changed screens, at each size and theme they ship in.
-Pass when it is green and the hand checks there pass.
+For native iOS the check is the XCUITest audit, which is optional: run it only where the repo turns it on.
+Pass when each CI check the repo runs is green and the hand checks there pass.
 Source: q_max D-648 (contrast floor); banchi `app/tests/gallery.spec.ts` (axe on the kit);
 sillage `CLAUDE.md` (axe reads contrast as incomplete under jsdom, and a placeholder passes axe);
 ios-adblock `ios/App/AdBlockApp.swift` (Dynamic Type).

@@ -1,0 +1,1 @@
+- opus-grant-timing-cut-by-words: From PR 4277. `_write_opus` in hooks/override.py writes the call durations after the owner's words in the opus-grant log line. A long reason cuts the durations off that line, because the field is cut at LOG_MAX_MATCHED, 120 characters (hooks/guard_core.py). Decision `owner-override` holds the override rules. Seen: 2026-12-04 x1

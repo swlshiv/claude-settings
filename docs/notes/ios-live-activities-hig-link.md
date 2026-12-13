@@ -1,0 +1,1 @@
+- ios-live-activities-hig-link: From PR 4331 (skills/ios-apps/SKILL.md, Dynamic Island bullets). Apple's Live Activities HIG page is cited with no URL, and it is not in the Pages read sources table. Seen: 2026-12-05 x1

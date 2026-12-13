@@ -28,10 +28,16 @@ from git_reads import (  # noqa: F401
     worktree_locked,
 )
 
+# The hooks folder: the one home a family module reads to find a file beside the hooks. It is guard.py's own `_HERE`.
+# An installed guard.py loads this file from <hooks>/guard.d/<id>, one level down, so that folder reads as its parent's
+# parent; the repo copy and a flat install sit in the hooks folder itself.
+HOOKS_HOME = (lambda own: os.path.dirname(os.path.dirname(own)) if os.path.basename(os.path.dirname(own)) == "guard.d"
+              else own)(os.path.dirname(os.path.realpath(__file__)))
+
 
 def is_cloud() -> bool:
     """True in a Claude Code cloud session: CLAUDE_CODE_REMOTE is exactly "true". Read at each call. The one home of the
-    cloud check; the load brake and its report stand down here, because the brake is local-only."""
+    cloud check; the load brake and its report read it. A cloud session is braked at a full disk only."""
     return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
 
 
@@ -164,14 +170,18 @@ def token_start(text: str, index: int) -> bool:
     return index == 0 or (text[index - 1] in TOKEN_BOUNDARY and text[index - 2:index - 1] != "`")
 
 
-def quote_advance(text: str, index: int, quote: str):
+def quote_advance(text: str, index: int, quote: str, line_comments: bool = False):
     """Step the walk over `text[index]`: (width consumed, the quote open after it). An escaped
-    pair is one step of width 2. A contraction is the caller's to skip (`is_contraction`)."""
+    pair is one step of width 2. A contraction is the caller's to skip (`is_contraction`).
+    `line_comments` (PowerShell text only) opens state `#` at a token-start `#`; it ends at the
+    newline, so a quote inside the comment opens nothing past its line."""
     char = text[index]
     powershell = is_powershell(text)
     if quote == BLIND:
         return 1, BLIND
     if quote and powershell:
+        if quote == "#":
+            return 1, ("" if char == "\n" else quote)
         if quote == "<#":
             return (2, "") if text.startswith("#>", index) else (1, quote)
         if quote[0] == "@":
@@ -187,6 +197,8 @@ def quote_advance(text: str, index: int, quote: str):
     if powershell:
         if char == "`":
             return 2, ""
+        if line_comments and char == "#" and token_start(text, index):
+            return 1, "#"
         opener = token_start(text, index) and HERE_OPEN.match(text, index)
         if token_start(text, index) and text.startswith("<#", index):
             return 2, ("<#" if text.find("#>", index + 2) >= 0 else BLIND)
@@ -202,16 +214,18 @@ def quote_advance(text: str, index: int, quote: str):
     return 1, ""
 
 
-def walk_quotes(text: str):
+def walk_quotes(text: str, line_comments: bool = False):
     """Yield (index, char, quote open before it) over `text`, one step at a time. A contraction
     that bash never closes is text, as in `_split_reading`'s second reading. BLIND text yields as
-    unquoted."""
+    unquoted. With `line_comments`, a PowerShell `#` line comment yields as quote `#` through its
+    newline; the default reads no line comment, since `split_segments` already drops line comments
+    before this walk sees them."""
     quote, index = "", 0
     while index < len(text):
         if not quote and text[index] == "'" and is_contraction(text, index):
             width, after = 1, ""
         else:
-            width, after = quote_advance(text, index, quote)
+            width, after = quote_advance(text, index, quote, line_comments)
         yield index, text[index], ("" if quote == BLIND else quote)
         quote, index = after, index + width
 
@@ -446,7 +460,7 @@ def _powershell_values(segment: str) -> str:
 
 
 ANSI_C_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r",
-                 "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+                "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
 ANSI_C_ESCAPE = re.compile(r"\\(?:([0-7]{1,3})|x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})"
                            r"|c(.)|(.))", re.DOTALL)
 
@@ -492,6 +506,137 @@ def decode_ansi_c(text: str) -> str:
                 continue
         quote, index = after, index + width
     return "".join(out) + text[last:] if out else text
+
+
+def _bash_arithmetic_spans(segment: str, steps):
+    """The (start, end) index spans of each bash `$(( ))`, `(( ))` and `${ }` in `segment` that
+    closes in it. `steps` is `list(walk_quotes(segment))`; a quoted bracket counts for nothing. A
+    `((` whose first `)` is single is two subshells (`((cmd)&)`), so it makes no span. An opener with
+    no closer makes no span, as in the quote walk: the rest stays visible."""
+    free = [index for index, _, quote in steps if not quote]
+    spans, at = [], 0
+    while at < len(free):
+        index = free[at]
+        head = segment[index:index + 3]
+        paren = head == "$((" or (head[:2] == "((" and (index == 0 or segment[index - 1] in " \t\r\n;|&!"))
+        brace = head[:2] == "${"
+        skip = 3 if head == "$((" else 2
+        if not (paren or brace) or free[at:at + skip] != list(range(index, index + skip)):
+            at += 1
+            continue
+        depth, end = (2 if paren else 1), None
+        for spot in range(at + skip, len(free)):
+            char = segment[free[spot]]
+            if char == ("(" if paren else "{"):
+                depth += 1
+            elif char == (")" if paren else "}"):
+                if paren and depth == 2:
+                    if segment[free[spot] + 1:free[spot] + 2] == ")" and spot + 1 < len(free) \
+                            and free[spot + 1] == free[spot] + 1:
+                        end = spot + 1
+                    break
+                depth -= 1
+                if not depth:
+                    end = spot
+                    break
+        if end is None:
+            at += 1
+            continue
+        spans.append((index, free[end]))
+        at = end + 1
+    return spans
+
+
+def _amp_cuts(segment: str):
+    """Each unquoted `&` of `segment` that ends a job or redirects, as (index, kind), read with
+    `walk_quotes`, so a quoted `&`, an escaped `\\&` and a `&` inside a multi-line quote are none.
+    `kind` is "glued" (`tail -3&`: the `&` ends the word before it), "redirect" (a glued `&>`, which
+    redirects both streams and ends no job), or "spaced" (`&` after white space, or at the start).
+    These are no cut:
+    - a `&` of `&&`, `|&`, `>&` or `<&`;
+    - a `&` that comes first after `(` or `{` (white space may come between). PowerShell's call
+      operator sits there (`(& $tool x)`, `{&$tool $_}`), and in bash a job cannot;
+    - in PowerShell, a `&` before a character other than white space, since `&$cmd` and `&"x"` are
+      its call operator;
+    - in bash, a `&` inside `$(( ))`, `(( ))` or `${ }`, where it is bitwise and or a character."""
+    cuts = []
+    if "&" not in segment:
+        return cuts
+    powershell = is_powershell(segment)
+    steps = list(walk_quotes(segment))
+    spans = [] if powershell else _bash_arithmetic_spans(segment, steps)
+    opener = ""   # the last step before this one that is not white space (an escaped `\(` is `\`)
+    for index, char, quote in steps:
+        last, opener = opener, (opener if char in " \t\r\n" else char)
+        if char != "&" or quote:
+            continue
+        before, after = (segment[index - 1] if index else " "), segment[index + 1:index + 2]
+        if after == "&" or before in ">&<|":
+            continue
+        if last in ("(", "{") or any(start < index < end for start, end in spans):
+            continue
+        ends_word = after in ("", " ", "\t", "\r", "\n")
+        if before in " \t\r\n":
+            if after != ">" and not (powershell and not ends_word):
+                cuts.append((index, "spaced"))
+        elif after == ">":
+            cuts.append((index, "redirect"))
+        elif ends_word or not powershell:
+            cuts.append((index, "glued"))
+    return cuts
+
+
+def amp_pieces(segment: str):
+    """`segment` cut at each unquoted `&` glued to the word before it, as [(text, cut)]: `text` has
+    no `&` of its own cut off, and `cut` says a job-ending `&` followed it (`tail -3& echo $!` is
+    `tail -3` cut, then ` echo $!`). The reader of a glued `&` for the delete reader
+    (`backgrounding_amp` reads the spaced ones too). A glued `&>` cuts as well, with `cut` False: it
+    ends no job, and the word before it is the command's last, so `rm -rf ..&>f` deletes `..`.
+    `_amp_cuts` says what is no cut. A spaced `&` cuts nothing here."""
+    pieces, last = [], 0
+    for index, kind in _amp_cuts(segment):
+        if kind != "spaced":
+            pieces.append((segment[last:index], kind == "glued"))
+            last = index + 1
+    pieces.append((segment[last:], False))
+    return [(type(segment)(text), cut) for text, cut in pieces if text.strip() or not cut]
+
+
+def backgrounding_amp_spots(segment: str, tokens, start: int = 0):
+    """Every backgrounding `&` of one segment, as [(index of the `&` in `segment`, text it ends in, the
+    words of its job)]. The one reader of "this runs as a background job": `backgrounding_amps` and
+    `backgrounding_amp` read it, and the detached-launch rule pairs each spot with the `$!` after it,
+    since one `$!` names only the last job. A `&` is a job
+    when it ends a piece that holds a word after a command word (the one at `start` in the first
+    piece, any word in a later one), spaced or glued (`_amp_cuts`). The pieces come from the raw
+    text, never from `tokens`: they keep no quote marks, so a quoted `&` and a bare one are the
+    same token. `tokens` is `segment_tokens(segment)`; None means the segment cannot be read,
+    which is no job. A `&` at the head of a segment (`|&`, a PowerShell `& $cmd`) ends an empty
+    piece."""
+    if not tokens:
+        return []
+    jobs, last, floor = [], 0, start
+    for index, kind in _amp_cuts(segment):
+        if kind == "redirect":
+            continue
+        words = segment_tokens(type(segment)(segment[last:index]))
+        if words and (kind == "glued" or len(words) > floor):
+            jobs.append((index, words[-1] + ("&" if kind == "glued" else " &"), words))
+        last, floor = index + 1, 0
+    return jobs
+
+
+def backgrounding_amps(segment: str, tokens, start: int = 0):
+    """Every backgrounding `&` of one segment, as [(text it ends in, the words of its job)]
+    (`backgrounding_amp_spots` without the index)."""
+    return [(text, words) for _, text, words in backgrounding_amp_spots(segment, tokens, start)]
+
+
+def backgrounding_amp(segment: str, tokens, start: int = 0) -> str:
+    """The text the first backgrounding `&` ends in one segment, else '' (`backgrounding_amps`).
+    Read by the check-tail rule and the detached-launch rule."""
+    jobs = backgrounding_amps(segment, tokens, start)
+    return jobs[0][0] if jobs else ""
 
 
 def segment_tokens(segment: str):
@@ -560,15 +705,22 @@ class _Tokens(list):
     bash_source = ""
 
 
-def _quoted_opens(segment: str, count: int):
-    """Indexes of the tokens that start inside quotes. Reads the segment again with quotes kept
-    (non-POSIX shlex): a token that starts with `'`, or with `"` not followed by `$(`, is quoted
-    text. When the two readings do not line up, state nothing: a paren then counts as a subshell."""
+def raw_tokens(segment: str, count: int):
+    """The segment's tokens with their quotes kept (non-POSIX shlex), index for index with the `count` tokens the POSIX
+    reading gave, or None when shlex cannot read it or the two readings do not line up."""
     try:
         raw = shlex.split(segment, posix=False)
     except ValueError:
-        return frozenset()
-    if len(raw) != count:
+        return None
+    return raw if len(raw) == count else None
+
+
+def _quoted_opens(segment: str, count: int):
+    """Indexes of the tokens that start inside quotes. Reads the segment again with quotes kept: a token that
+    starts with `'`, or with `"` not followed by `$(`, is quoted text. When the two readings do not line up, state
+    nothing: a paren then counts as a subshell."""
+    raw = raw_tokens(segment, count)
+    if raw is None:
         return frozenset()
     return frozenset(i for i, t in enumerate(raw) if t[:1] == "'" or (t[:1] == '"' and t[1:3] != "$("))
 
@@ -1168,6 +1320,11 @@ _MAIN_HEADER = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 # `git checkout main` move a branch and keep every file, so they pass. `git checkout <path>`
 # overwrites a file from the index, so it is refused.
 
+# The git subcommands that change a repository or the tree. Some read in one form (`stash list`, `tag -l`,
+# `config --get`): a reader of this list counts those as writes (debt stamp-read-false-alarms).
+GIT_WRITES = ("commit", "push", "add", "tag", "merge", "rebase", "reset", "restore", "checkout", "switch", "stash",
+              "cherry-pick", "apply", "am", "rm", "mv", "clean", "pull", "revert", "init", "clone", "config")
+
 # `git` reads these options before the subcommand, and each one takes a value.
 GIT_OPT_WITH_VALUE = {
     "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
@@ -1203,12 +1360,12 @@ PATH_EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,6}$")
 REDIRECTION = re.compile(
     r"&>>?\s*\S+"       # &>file, &>>file
     r"|<\s*\S+"         # <file
-    r"|\d?>>?\s*\S+"    # >file, >>file, 2>file, 2>>file, 2>&1, >&2, 1>&2
+    r"|\d?(?:>\||>>?)\s*\S+"    # >file, >>file, >|file (override noclobber), 2>file, 2>>file, 2>&1, >&2, 1>&2
 )
 
 
-# The operator of a redirection, read at a word's start or after one: `&>`, `<`, `>`, `>>`, `2>`, with the space before its target.
-_REDIRECT_OPERATOR = re.compile(r"&>>?\s*|<\s*|\d?>>?\s*")
+# The operator of a redirection, read at a word's start or after one: `&>`, `<`, `>`, `>>`, `>|`, `2>`, with the space before its target.
+_REDIRECT_OPERATOR = re.compile(r"&>>?\s*|<\s*|\d?(?:>\||>>?)\s*")
 
 
 def strip_redirections(segment: str) -> str:
@@ -1250,6 +1407,21 @@ def strip_redirections(segment: str) -> str:
         out.append(" ")
         index = max(end, index + 1)
     return "".join(out)
+
+
+# A redirect word the shell strips before a command runs: `2>&1`, `2>/dev/null`, `>file`, `>>file`, `>|file`, `<file`, `&>file`.
+# Group 1 is what follows the operator: empty for a bare operator (`>`, `2>`, `>>`, `>|`, `&>>`, `>&`), whose target is the next word.
+# Tokens come from segment_tokens, which unquotes, so a quoted target (`>"run log.txt"`) is one word with its operator.
+REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>|<<<|<<|>&|<&|>\||>|<|&>>|&>)(.*)$")
+
+
+def redirect_width(tokens, at: int) -> int:
+    """How many words the redirect at `at` takes (1 for `2>&1` or `>out`, 2 for a bare `>` and its target), 0 when
+    the word at `at` is no redirect. The one home: guard_stream's script-operand reader and `_commit_shape` read it."""
+    redirect = REDIRECT_WORD.match(tokens[at])
+    if not redirect:
+        return 0
+    return 1 if redirect.group(1) else 2
 
 
 def _git_subcommand_index(tokens, index: int) -> int:
@@ -1304,7 +1476,7 @@ def pathspec_from_file_flag(arg: str) -> bool:
 # ------------------------------------------------------------------ which tree the command runs in
 #
 # THE COMMAND IS JUDGED WHERE IT RUNS, NOT WHERE THE HOOK LIVES. A lane is built in a worktree and a
-# discard there loses only that lane's own work, so a worktree earns an "ask". The shared checkout is
+# discard there loses only that lane's own work, so a worktree earns a refusal that tells it to commit on its own branch. The shared checkout is
 # the owner's editor and every other session, so a discard there earns a "deny".
 #
 # The directory is the last `cd <path>` in the command, or a `git -C <path>`, or the shell's own cwd.
@@ -1332,6 +1504,7 @@ REPLAY_MARKS = ("CHERRY_PICK_HEAD", "REVERT_HEAD", "SQUASH_MSG", "MERGE_MSG", "r
 
 CD_WORDS = ("cd", "chdir", "pushd", "set-location", "push-location")
 POP_WORDS = ("popd", "pop-location")
+BRANCH_KEYWORDS = ("then", "else", "elif", "do")   # a segment that opens a branch or loop body: it may not run
 CD_UNKNOWN = object()   # a move whose destination is not tracked (popd)
 
 
@@ -1402,14 +1575,42 @@ _VARIABLE_SAFE_WORDS = frozenset(CD_WORDS + POP_WORDS + (
 _VARIABLE_SET_IN_ARGS = re.compile(r"\$\(\(|\$\{[^}]*=")   # `$((R=1))` and `${R:=x}` set R from an argument
 
 
+_IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
+
+
 def _variable_text(known, text: str) -> str:
     """`text` with each `$VAR` read as the value in `known`. The values go through `_resolve_vars`, the
     one resolver, as assignments written ahead of the text; it is imported late (guard_frozen imports
-    this file). A variable not in `known` stays as written."""
+    this file). A variable not in `known` stays as written.
+    Only the variables whose name occurs in `text` go through the resolver, with `IFS`, which it reads
+    without a use. Each known value is already plain text, so the others cannot change the answer, and
+    handing it all of `known` per call made a long run of assignments cost the square of its length."""
     from guard_frozen import _resolve_vars
+    if "$" not in text:
+        return text   # nothing to read: the resolver would hand the text back, after reading all of `known`
     mark = " ;\x00; "
-    given = "".join('%s="%s"%s' % (name, value, mark) for name, value in known.items())
+    # only the names the text holds can change it, so a long command of many assignments is not read in full each time
+    used = set(_IDENTIFIER.findall(text))
+    used.add("IFS")
+    given = "".join('%s="%s"%s' % (name, value, mark) for name, value in known.items() if name in used)
     return _resolve_vars(given + text).split(mark)[-1]
+
+
+def segment_with_vars(segments, number: int, ends=()) -> str:
+    """`segments[number]` with each variable read as the value an earlier segment of the same command
+    assigned (`_resolve_vars`, the one resolver). Unassigned variables stay as written. `ends` is what
+    `split_segments` gave: bash runs each part of a pipe in a subshell, so a piped segment ahead of NUMBER
+    sets nothing for it and is read as `:`."""
+    if "$" not in segments[number]:
+        return segments[number]
+    from guard_frozen import _resolve_vars  # imported late: guard_frozen imports this file
+    mark = " ;\x00; "
+
+    def piped(at):
+        return "|" in (ends[at] if at < len(ends) else "", ends[at - 1] if 0 < at <= len(ends) else "")
+
+    earlier = [":" if piped(at) else segments[at] for at in range(number)]
+    return _resolve_vars(mark.join(earlier + [segments[number]])).split(mark)[-1]
 
 
 def _track_variables(known, segment: str, tokens, ran: bool) -> bool:
@@ -1495,7 +1696,8 @@ def _read_cd_variable(known, segment: str, move: str, ran: bool) -> str:
     return read if isinstance(read, str) and read else move
 
 
-def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd_stays=False):
+def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd_stays=False, made=frozenset(),
+                       uncertain=None):
     """The directory the shell is in when `segments[number]` runs, or None when it cannot be told.
 
     Walks the segments ahead of it in order, the way `_run_dir` reads them, but keeps the state a
@@ -1511,25 +1713,88 @@ def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd
     `failed_cd_stays` reads a `cd` to a folder that does not exist the way the shell does: it
     leaves the shell where it was, and `cd -` still goes to the folder before the last `cd` that
     worked. After `&&` the rest of that chain does not run, up to the next `;`, newline or `||`:
-    a segment in it gets None, and its own `cd` moves nothing. Off by default, so a rule that
-    fails closed on an untrusted `cd` keeps doing so."""
-    where = shell_cwd if shell_cwd and os.path.isabs(shell_cwd) else None
+    a segment in it gets None, and its own `cd` moves nothing. A failed cd then `|| exit`
+    ends the shell: every later segment gets None. A `return` does not: outside a function bash reports an error and
+    the next command runs. A brace group after the `||` is not read. Off by
+    default, so a rule that fails closed on an untrusted `cd` keeps doing so.
+    `made` holds normalized folders an earlier segment of the same call makes (a mkdir, a clone): a `cd`
+    into one is read as one that works, though the folder is missing at check time. Empty by default.
+    `uncertain`, a list, gets one bool when the walk reaches `segments[number]`: True when a `cd` ahead of it
+    may not have run (after `||`, after an `&&` whose left side may fail, or inside a `then`, `else`, `elif` or
+    `do` body, however many lines it spans, up to its `fi` or `done`), so the folder it returns is one of two
+    the shell may be in. A `cd` in a pipe is not counted: it moves nothing."""
+    walk = _walk_dirs(segments[:number + 1], shell_cwd, ends, failed_cd_stays, made)
+    at = 0
+    while True:
+        try:
+            here, may_skip = next(walk)
+        except StopIteration as finished:
+            return finished.value   # `number` is past the last segment: where the shell ends
+        if at == number:
+            if isinstance(uncertain, list):
+                uncertain.append(may_skip)
+            return here
+        at += 1
+
+
+def segment_dirs(segments, shell_cwd: str, ends=(), failed_cd_stays=False, made=frozenset()):
+    """dir_before_segment for every segment in one walk: yields each segment's folder in order, then
+    the folder after the last one. A caller that needs the folder of many segments reads them here,
+    since one dir_before_segment call per segment walks the command once per segment. `ends`,
+    `failed_cd_stays` and `made` read as in dir_before_segment."""
+    walk = _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made)
+    while True:
+        try:
+            here, _ = next(walk)
+        except StopIteration as finished:
+            yield finished.value
+            return
+        yield here
+
+
+def dirs_before_segments(segments, shell_cwd: str, ends=(), failed_cd_stays=False, made=frozenset()):
+    """`[(folder, uncertain)]`, one pair per segment: what `dir_before_segment` gives each one, from ONE walk.
+    A caller that wants every segment's folder takes this, never `dir_before_segment` in a loop: that walk
+    restarts at the first segment on each call, so the work grows with the cube of a long command."""
+    walk = _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made)
+    return list(walk)
+
+
+def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made):
+    """The one walk behind `dir_before_segment` and `dirs_before_segments`. Yields `(folder, may_skip)` as the walk
+    reaches each segment, before it reads that segment, and returns the folder the shell ends in."""
+    where = shell_cwd if isinstance(shell_cwd, str) and shell_cwd and os.path.isabs(shell_cwd) else None
+    if not isinstance(made, (set, frozenset, list, tuple)):
+        made = frozenset()   # a string would make `in` a substring test and trust a folder that nothing made
     prev, stack = None, []
     known = {}         # the variables the shell holds: plain assignments that ran here (`_track_variables`)
     doubt = False      # the last cd may have failed in an `&&` chain: a segment after it may not run
     unsure = False     # the last segment may have failed or not run: an assignment after its `&&` may not run
     skipping = False   # a failed cd ended in `&&`: the rest of the chain does not run
+    bail = False       # a failed cd ended in `||`: an `exit` next ends the shell
+    gone = False       # the shell has ended: nothing after runs
+    may_skip = False   # a cd ahead of the target may not have run (`uncertain`)
     last_end = ""      # the operator that ended the last non-empty segment
-    for at, segment in enumerate(segments[:number + 1]):
+    compounds = []     # open if/for/while/until: True once its then, else, elif or do has begun its body
+    for at, segment in enumerate(segments):
         marks = [(index, char) for index, char, quote in walk_quotes(segment) if not quote and char in "()"]
         groups = _subshell_opens(segment, marks)
         stack.extend((where, prev, dict(known), index in groups) for index, char in marks if char == "(")
         closes = sum(1 for _, char in marks if char == ")")
         end = ends[at] if at < len(ends) else ""
-        if at == number:
-            return None if skipping else where
+        yield (None if skipping or gone else where), may_skip
         if not segment.strip():
             continue   # an operator at end of line then the newline leaves an empty part: it changes nothing
+        tokens = segment_tokens(segment)
+        word = tokens[0] if tokens else None
+        if word in ("if", "for", "while", "until", "select"):
+            compounds.append(False)
+        elif word in BRANCH_KEYWORDS and compounds:
+            compounds[-1] = True   # a body opens, so a `cd` in it on a later line may not run
+        elif word in ("fi", "done") and compounds:
+            compounds.pop()
+        if gone:
+            continue
         if skipping:
             last_end = end
             skipping = end in ("&&", "|")
@@ -1539,15 +1804,22 @@ def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd
                     where, prev, known = _close_paren(stack, known)
                     skipping = False
             continue
-        tokens = segment_tokens(segment)
         move = _segment_cd_move(tokens) if tokens else None
         before = last_end
         last_end = end
+        if bail and before == "||" and not stack and tokens:
+            word = resolve_command(tokens)
+            gone = word is not None and basename(tokens[word]) == "exit"
+            if gone:
+                continue
+        bail = False
         piped = "|" in (end, before)
         if move is not None and not is_powershell(segment) and piped:
             move = None   # a bash pipe's part: a subshell, so the shell stays where it was
         ran = not (doubt or piped or before == "||")   # this segment runs in the shell, as itself
         sure = ran and not (unsure and before == "&&")
+        if move is not None and tokens and (not sure or word in BRANCH_KEYWORDS or any(compounds)):
+            may_skip = True
         assigned = _track_variables(known, segment, tokens, sure)
         doubt = doubt and end == "&&"
         if tokens is None:
@@ -1564,10 +1836,11 @@ def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd
                 where = None
             else:
                 target = shell_abs(move or "~", where)
-                if target and os.path.isdir(target):
+                if target and (os.path.isdir(target) or os.path.normpath(target) in made):
                     where = target
                 elif target and failed_cd_stays:
                     skipping = end == "&&"   # the cd failed: the shell stays, and an `&&` chain stops
+                    bail = end == "||"
                     old = prev   # a failed cd leaves the folder `cd -` goes back to alone
                 else:
                     where = None
@@ -1785,6 +2058,25 @@ def worktree_remove_target(args, where: str) -> str:
     return ""
 
 
+def _process_stands_in(target: str):
+    """True when a live process has its cwd at or under TARGET, False when none does, None when the process
+    read failed. The one reader is the janitor's `sweep.processes_in`, imported lazily because sweep.py
+    imports git_reads and the guard only on a call that needs it (the same route as `sim_boot_refusal`).
+    A missing janitor beside this file or a failed enumeration is unknown: the caller refuses the remove, because
+    a guard that cannot run its read refuses (decision guard-hooks-fail-closed)."""
+    try:
+        janitor = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "janitor")
+        if janitor not in sys.path:
+            sys.path.insert(0, janitor)
+        import sweep
+        inside, _unreadable = sweep.processes_in(target)
+    except Exception:
+        return None
+    if inside is None:
+        return None
+    return bool(inside)
+
+
 def worktree_remove_subject(args, where: str):
     """The subject of `git worktree remove <path>` is PATH's own uncommitted and untracked work,
     widened by whether it is locked and whether a live session still stands in it."""
@@ -1807,11 +2099,19 @@ def worktree_remove_subject(args, where: str):
         return None
     if locked:
         return False
-    live = worktree_live_session(target)
-    if live is None:
-        return None
+    # The dirty and lock keeps above guard this removal, so a record whose folder is gone stands in no tree.
+    live = worktree_live_session(target, absent_is_out=True)
     if live:
         return False
+    # A record that stands in no tree, or cannot be read, does not mean no process does: a session can outlive
+    # its folder. A process in the tree refuses whatever the records say.
+    standing = _process_stands_in(target)
+    if standing:
+        return False
+    if standing is None:
+        return False
+    if live is None:
+        return None
     return True
 
 
@@ -1981,29 +2281,44 @@ def set_log_session(value) -> None:
     _log_session = session_log_field(value)
 
 
+def log_line(tool: str, decision: str, rule: str, matched: str, session=None,
+             limit: int = LOG_MAX_MATCHED, agent=None) -> str:
+    """Return one guard.log line, no newline: time with its UTC offset, tool, decision, rule, matched
+    cut at `limit`, and the session when there is one. A call an agent made adds the agent's id as a seventh
+    field, so a reader can tell the session's own refusal from its agent's (override._refusal_rows); a line with no
+    agent ends at the session, as before. The one home of the line's format, shared by `record` and bin/guard-outcome."""
+    fields = [
+        datetime.now().astimezone().isoformat(timespec="seconds"),  # with the UTC offset: a reader on another clock reads the true instant
+        tool or "",
+        decision,
+        rule,
+        log_cut(matched, limit),
+    ]
+    if session is not None:  # absent: a five-field line, never a lost one
+        fields.append(session)
+        if agent:  # after the session, so no column an older reader knows moves
+            fields.append(session_log_field(agent))
+    return "\t".join(fields)
+
+
+def append_log_line(path: str, line: str) -> None:
+    """Append `line` and a newline to the log at `path`, under the short lock. Raises on a write
+    failure: `record` swallows it, bin/guard-outcome reports it."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
+        locked = _log_lock(handle)
+        try:
+            handle.write(line + "\n")
+            handle.flush()  # the line leaves while the lock is held
+        finally:
+            if locked:
+                _log_unlock(handle)
+
+
 def record(tool: str, decision: str, rule: str, matched: str) -> None:
     try:
-        folder = config_dir()
-        os.makedirs(folder, exist_ok=True)
-        fields = [
-            datetime.now().astimezone().isoformat(timespec="seconds"),  # with the UTC offset: a reader on another clock reads the true instant
-            tool or "",
-            decision,
-            rule,
-            log_cut(matched, LOG_MAX_MATCHED),
-        ]
-        session = globals().get("_log_session")  # absent: a five-field line, never a lost one
-        if session is not None:
-            fields.append(session)
-        line = "\t".join(fields)
-        with open(os.path.join(folder, "guard.log"), "a", encoding="utf-8") as handle:
-            locked = _log_lock(handle)
-            try:
-                handle.write(line + "\n")
-                handle.flush()  # the line leaves while the lock is held
-            finally:
-                if locked:
-                    _log_unlock(handle)
+        line = log_line(tool, decision, rule, matched, globals().get("_log_session"), agent=_override_who[1])
+        append_log_line(os.path.join(config_dir(), "guard.log"), line)
     except Exception:
         pass
 
@@ -2059,14 +2374,18 @@ def _log_unlock(handle) -> None:
 
 _override_who = ("", None)  # (session id, agent id) of the call this process judges
 _override_cwd = ""  # the call's directory, where the step grant is read
+_override_transcript = None  # the session's transcript path, where a model hold that ends at the report is read
+_override_hook = None  # the file name of the hook script that judges this call, for an in service grant named for a hook
 
 
-def set_override_context(session_id, agent_id, cwd=None) -> None:
-    """Name the session and agent whose call this process judges, and its directory, for the owner
-    override."""
-    global _override_who, _override_cwd
+def set_override_context(session_id, agent_id, cwd=None, transcript=None, hook=None) -> None:
+    """Name the session and agent whose call this process judges, its directory and its transcript, for the owner
+    override, and `hook`, the file name of the hook script that refuses (an in service grant may name it)."""
+    global _override_who, _override_cwd, _override_transcript, _override_hook
     _override_who = (session_id, agent_id or None)
     _override_cwd = cwd if isinstance(cwd, str) else ""
+    _override_transcript = transcript if isinstance(transcript, str) else None
+    _override_hook = hook if isinstance(hook, str) else None
 
 
 def set_override_veto(veto) -> None:
@@ -2086,34 +2405,79 @@ def _vetoed() -> bool:
         return True  # a veto that cannot be read is a veto: the refusal stands
 
 
-def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn_role=None, on_lift=None) -> None:
-    """Print a deny or an ask and exit, unless an owner override lifts it (decision
-    owner-override). A lifted act prints nothing, so the normal permission flow runs. The
+_lifted_rules: list = []  # the rules an override lifted in this call, in order
+_service_lifts: list = []  # the names an in service grant lifted in this call (the rule, then the grant's own name), in order
+
+
+def lift_notice() -> str:
+    """The one notice for the rules an override lifted in this call, and for what an in service grant lifted. An in service
+    grant for a hook names the rule it lifted and the hook, so the owner sees both."""
+    parts = []
+    if _lifted_rules:
+        parts.append("override lifted: " + ", ".join(_lifted_rules))
+    if _service_lifts:
+        parts.append("; ".join("in service: " + name for name in dict.fromkeys(_service_lifts)))
+    return "; ".join(parts)
+
+
+# The last words of a refusal that took the place of an ask (decision guard-remedy-not-to-owner): the guard never
+# asks the owner, so a refusal that may be wrong is complied with and reported. One home, read by each family.
+COMPLY_TAIL = "If this refusal looks wrong for your task, comply anyway and say so in your report."
+
+
+def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn_role=None, on_lift=None,
+           continue_on_lift: bool = False, spawn_model=None):
+    """Print a deny (an ask only for the agent-model cap write) and exit, unless an owner override lifts it (decision
+    owner-override). A lifted act prints one context line and no decision, so the normal permission flow runs. The
     veto runs before the override is taken, so a call that also holds a never-lifted act spends no override.
     spawn_role is set only on the Opus spawn refusal, the one refusal an Opus override may lift.
-    on_lift, when set, runs once when an override lifts the act, so a rule may keep state only for an act that lands."""
+    spawn_model is the model of the spawn the refusal is about. Only the Opus spawn refusal passes it (rule 9d); the model
+    floor and the role row pass none, so a held model lifts neither (the guard judges the hold itself).
+    on_lift, when set, runs once when an override lifts the act, so a rule may keep state only for an act that lands.
+    continue_on_lift makes a lifted act return True instead of exiting, so the caller can judge the next rule of a
+    group (the lane start's rules); any other outcome exits as before.
+    A reason that ends with COMPLY_TAIL has it read last, after the override line."""
     vetoed = _vetoed()
     if not vetoed:
         try:  # an import or read failure is no override: the refusal stands
             import override
             lifted = override.take(_override_who[0], _override_who[1], override.now(), rule, spawn_role,
-                                   _override_cwd)
+                                   _override_cwd, _override_transcript, spawn_model, _lifted_rules, _override_hook)
             step = override.step_read() if lifted in (override.STEP_LIFTED, override.STEP_UNREAD) else None
         except Exception:
             lifted = step = None
         if lifted:
             record(tool, lifted, rule, matched + " step " + step if step else matched)
             if lifted in override.LIFTS:
+                if lifted == override.SERVICE:
+                    _service_lifts.extend((rule, override.service_read() or rule))
+                else:
+                    _lifted_rules.append(rule)
                 if on_lift:
                     on_lift()
+                if continue_on_lift:
+                    return True  # a later refusal of this call carries the notice, so stdout holds one object
+                # Claude never sees the stderr of a hook that exits 0, so the lift goes on stdout as one context line with
+                # no permissionDecision. Compact separators keep it short; it grows by one rule name for each rule lifted in the call.
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                                         "additionalContext": lift_notice()}},
+                                 separators=(",", ":")))
                 sys.exit(0)
     record(tool, decision, rule, matched)
+    # A reason that ends with COMPLY_TAIL keeps it last: the notice and the override line go before it.
+    comply = COMPLY_TAIL if reason.rstrip().endswith(COMPLY_TAIL) else ""
+    if comply:
+        reason = reason.rstrip()[:-len(comply)]
+    if _lifted_rules or _service_lifts:  # an earlier rule of this call was lifted: say so inside the refusal, never as a second object
+        reason = reason.rstrip() + " (" + lift_notice() + ")"
     try:  # the line the owner types to lift this refusal, or the words that none does; last in the reason
         import override
         line = override.NO_OVERRIDE if vetoed else override.offer(rule, spawn_role, _override_who[1])
         reason = reason.rstrip() + " " + line
     except Exception:
         pass
+    if comply:
+        reason = reason.rstrip() + " " + comply
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -2165,6 +2529,11 @@ DESIGNER_ROLE = "designer"
 # The read-only Opus role that argues against a plan (decision plan-refuter). The one home of its name: the guard, the
 # brief hook and the tests import it, and none types it.
 REFUTER_ROLE = "refuter"
+# The spawn roles that make nothing, so a spawn of one names no prior work (rule spawn-searches-existing-builds, owner
+# 22:29 CST Dec 5 2026: every spawn gets the check unless it is named here; first ruled 21:54 CST, page item 921 pick a).
+# A docs reader (claude-code-guide) and a web reader (web-fetch) make nothing either.
+# Lowercase, since the guard matches the role without case. A fix check is a reviewer spawn. The one home of the list.
+PRIOR_WORK_EXEMPT_ROLES = ("reviewer", "explore", REFUTER_ROLE, "design-reviewer", "claude-code-guide", "web-fetch")
 
 
 def agent_role(payload) -> str:
@@ -2174,6 +2543,64 @@ def agent_role(payload) -> str:
         return ""
     role = role.strip().lower()
     return role if role in (BUILDER_ROLE, AUTHOR_ROLE, WRITER_ROLE, DESIGNER_ROLE) else ""
+
+
+# The file in a worktree's own git folder where a test-author's start and stop each append one line,
+# `<HEAD sha> test-author-start|test-author-stop <agent id>`. The reflog names no role, so the marks tell a builder's
+# commits from the author's (`role_mark_skips` in guard_paths.py reads them).
+ROLE_MARK = "role-mark"
+MARK_START, MARK_STOP = AUTHOR_ROLE + "-start", AUTHOR_ROLE + "-stop"
+
+
+def mark_role(where: str, kind: str, agent_id) -> None:
+    """Append `<HEAD sha> <kind> <agent id>` to the worktree's `ROLE_MARK`. One read of git and one small append,
+    called once at a test-author's start and once at its stop, never on an ordinary tool call. A failed read or write,
+    or an id with whitespace, leaves no mark, and a missing mark skips nothing: the worst case is a false refusal."""
+    if not where or not isinstance(agent_id, str) or not agent_id or agent_id.split() != [agent_id]:
+        return
+    found = _git(where, "rev-parse", "--absolute-git-dir", "HEAD")
+    # One path per line: a git folder path may hold a space, so the lines are never split on whitespace.
+    names = found.stdout.splitlines() if found is not None and found.returncode == 0 else []
+    if len(names) != 2:
+        return
+    try:
+        with open(os.path.join(names[0], ROLE_MARK), "a", encoding="utf-8", newline="\n") as handle:
+            handle.write("%s %s %s\n" % (names[1].strip(), kind, agent_id))
+    except OSError:
+        pass
+
+
+class FamilyCall:
+    """The one argument of a family module's `hit(call)` and `shell_hit(call)`. Always set: payload (the hook's
+    input), tool, tool_input, cwd, session_id, role (agent_role of the payload) and transcript. A shell call also
+    sets raw (the command as typed), stripped (raw with its heredoc bodies removed) and cmd (`norm(stripped)`, the
+    same value judge_shell computes); a non-shell call has no such attributes. A hit refuses with `refuse` and
+    returns to pass."""
+
+    def __init__(self, payload, tool, tool_input, cwd, session_id, role, transcript, raw=None, stripped=None, cmd=None):
+        self.payload = payload
+        self.tool = tool
+        self.tool_input = tool_input
+        self.cwd = cwd
+        self.session_id = session_id
+        self.role = role
+        self.transcript = transcript
+        if raw is not None:
+            self.raw = raw
+            self.stripped = stripped
+            self.cmd = cmd
+
+
+def run_family_hits(names, attr, payload, tool, tool_input, cwd, session_id, role, transcript,
+                    raw=None, stripped=None, cmd=None) -> None:
+    """Build one FamilyCall from the arguments, then call `attr` (`hit` or `shell_hit`) on each module in `names` that
+    defines it, in the order given. Each module is looked up in sys.modules at call time. A refusal exits inside the
+    function; a raise is main()'s fail-open path."""
+    call = FamilyCall(payload, tool, tool_input, cwd, session_id, role, transcript, raw, stripped, cmd)
+    for name in names:
+        function = getattr(sys.modules.get(name), attr, None)
+        if function is not None:
+            function(call)
 
 
 # ------------------------------------------------------------------ helpers several families share
@@ -2208,6 +2635,58 @@ def path_is_inside(path: str, root: str):
     if p == r:
         return True
     return (p + os.sep).startswith(r + os.sep)
+
+
+def _checkout_root_by_stat(folder: str) -> str:
+    """The nearest folder at or above `folder` that holds a `.git` entry (a folder, or a linked
+    worktree's file), found by stat alone, else ''. No git is spawned."""
+    while folder:
+        if os.path.exists(os.path.join(folder, ".git")):
+            return folder
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return ""
+        folder = parent
+    return ""
+
+
+def lint_dir():
+    """The lint folder, the one home of where lint/ is. It walks up from this file's folder to the first ancestor that
+    holds lint/layout.py: a guard loaded from an install's guard.d/<id> set sits two folders below the hooks folder, so
+    the lint folder is beside hooks, not beside the set. Then it tries $CLAUDE_CONFIG_DIR/lint (default ~/.claude/lint).
+    When none holds layout.py it returns the folder beside this file's folder, which does not exist in a copy with no
+    lint: the import that follows raises, as it always did."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    folder = here
+    while True:
+        if os.path.isfile(os.path.join(folder, "lint", "layout.py")):
+            return os.path.join(folder, "lint")
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    if os.path.isfile(os.path.join(config, "lint", "layout.py")):
+        return os.path.join(config, "lint")
+    return os.path.join(here, "..", "lint")
+
+
+def layout_module():
+    """lint/layout.py, imported from lint_dir(). The one home of the import."""
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.append(lint)
+    import layout
+    return layout
+
+
+def transcript_module():
+    """lint/_transcript.py, imported from lint_dir(). The one home of the import."""
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.append(lint)
+    import _transcript
+    return _transcript
 
 
 # A directory change that is the WHOLE call, as a recovery step: an agent whose shell cwd has left
@@ -2351,12 +2830,17 @@ FIND_EXEC_ACTIONS = ("-exec", "-execdir", "-ok", "-okdir")
 def wrapped_commands(tokens, at: int, strict: bool = False):
     """The command texts the runner at `tokens[at]` starts, else []. Read: `docker|podman exec`,
     `kubectl exec ... --`, `find -exec ... ;`, `su -c`, `flock FILE`, `stdbuf`, `ionice`, `unbuffer`,
-    `caffeinate`, `watch`. A text keeps its quoting, so `docker exec c sh -c 'x y'` still reads as
+    `caffeinate`, `watch`, `red-run`. A text keeps its quoting, so `docker exec c sh -c 'x y'` still reads as
     `sh -c`. `watch` joins its words with spaces and hands the line to `sh -c`, so its text is that
     line.
     With `strict`, a `docker|podman exec` that has a flag before the container the tables do not list reads
     as no child: the flag may take a value, and the container is then misplaced."""
     word, rest = basename(tokens[at]), tokens[at + 1:]
+    if word == "red-run":
+        # `red-run COMMIT [--add P]... [--replace P OLD NEW]... -- CMD` (bin/red-run `parse`): the first `--` ends the
+        # head, so a --replace value is never read as the command. A call with no commit before it runs nothing.
+        cut = rest.index("--") if "--" in rest else 0
+        return [shlex.join(rest[cut + 1:])] if cut and not rest[0].startswith("-") and rest[cut + 1:] else []
     if word == "watch":
         index, _ = _wrapper_flags(word, rest, 0)
         return [" ".join(rest[index:])] if rest[index:] else []
@@ -2422,13 +2906,52 @@ def bare_words(segment: str):
     return words, {i for i, (_, b) in enumerate(spans) if b}
 
 
-def inner_commands(tokens):
+# The runners that start their command on another machine or in a container: not this machine's processes.
+REMOTE_RUNNERS = {"docker", "podman", "kubectl"}
+
+
+INLINE_CRASHES = []   # one entry for each crash of the inline-code reader in this call; `judge` refuses a call that has any
+
+
+def inline_code_lines(tokens) -> list:
+    """The shell lines inside the `python -c` or `node -e` code of one segment (guard_frozen.inline_code_lines,
+    imported when called: guard_frozen imports this module). A crash of that reading, any error but a script that
+    does not parse, is kept in `INLINE_CRASHES` for `judge`, which refuses the call: code the guard could not read
+    must not pass for code that holds no shell line."""
+    try:
+        from guard_frozen import inline_code_lines as read
+        return read(tokens)
+    except Exception as exc:
+        INLINE_CRASHES.append(type(exc).__name__ + ": " + str(exc))
+        return []
+
+
+def inline_command_texts(command: str) -> list:
+    """The shell lines inside every `python -c` and `node -e` code of a whole command, for `judge_shell`'s
+    texts. A crash is kept as `inline_code_lines` keeps it."""
+    try:
+        from guard_frozen import inline_command_lines
+        return inline_command_lines(command)
+    except Exception as exc:
+        INLINE_CRASHES.append(type(exc).__name__ + ": " + str(exc))
+        return []
+
+
+def inner_commands(tokens, local: bool = False):
     """Every command text one segment hands on, for a rule that judges the command word: what a
     shell, `eval` or `ssh` gets (nested_script, ssh_remote_script) and what a runner starts
-    (wrapped_commands), at each command in the segment. The one reader of these wrappers."""
+    (wrapped_commands), at each command in the segment. The one reader of these wrappers.
+    With `local`, a text that runs on another machine or in a container (`ssh`, `docker exec`,
+    `kubectl exec`) is left out: a rule about this machine's processes reads the rest."""
     found = [nested_script(tokens), ssh_remote_script(tokens)]
     for at in command_indexes(tokens):
         found.extend(wrapped_commands(tokens, at))
+    found.extend(inline_code_lines(tokens))
+    if local:
+        far = [ssh_remote_script(tokens)] + [text for at in command_indexes(tokens)
+                                             if basename(tokens[at]) in REMOTE_RUNNERS
+                                             for text in wrapped_commands(tokens, at)]
+        found = [text for text in found if text not in far]
     return [text for text in found if text]
 
 

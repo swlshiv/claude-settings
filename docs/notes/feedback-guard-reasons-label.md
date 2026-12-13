@@ -1,0 +1,1 @@
+- feedback-guard-reasons-label: The block reason in `inbox_stop` (hooks/feedback_guard.py) gained a "Reasons:" separator beyond the move-only wording. No case pins it. Seen: 2026-12-02 x1

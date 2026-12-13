@@ -27,7 +27,7 @@ import os
 import re
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 for folder in ("lint", "hooks", "merge"):
     sys.path.insert(0, os.path.join(ROOT, folder))
@@ -97,7 +97,7 @@ def judge_group(rev, path, rows):
         return out, None
     prompt = merge.prose_judge_prompt(os.getcwd(), path, by_line, read=reader_at(rev))
     try:
-        verdict, error = decision_watch.invoke_model(prompt, shape=decision_watch.LINE_VERDICTS)
+        verdict, error = decision_watch.invoke_model(prompt, shape=decision_watch.LINE_VERDICTS, row="prove route judge")
     except Exception as exc:
         return out, (str(exc).splitlines() or [type(exc).__name__])[0]
     entries = merge.readable_verdicts(verdict) if verdict is not None else None

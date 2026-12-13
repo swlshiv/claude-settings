@@ -12,11 +12,27 @@ The contract these cases pin. A change to any of it changes these cases first.
   commits/<head>/check-runs (a batch-* head only: its all-jobs-passed run and its suite runs); actions/runs?head_sha&event
   (the checks.yml runs of a merged pull request head that is not a batch head); actions/runs/<id>/jobs (its jobs, with steps).
 - skip=true when the push tree equals the tree of a batch-* head whose ready run passed every suite job, or of a merged pull
-  request head whose newest checks.yml run is a green pull request run: all-jobs-passed and every suite job succeeded. A suite step
-  that scope skipped does not stop the skip: after a passing PR run, narrowed or full, main runs none of its suites for that merge.
-  A macOS scope skip job skipped by its scope flags is no gap when the caller's scope-skips input names it, the run's scope job succeeded
-  and its all-jobs-passed succeeded. A skipped job that map does not name is still a gap.
+  request head whose newest checks.yml run is a green pull request run: all-jobs-passed and every suite job succeeded. A run that
+  concluded cancelled counts too, when all-jobs-passed and every suite job succeeded: a cancel after those jobs passed is no gap.
+  A suite step that scope skipped does not stop the skip: after a passing PR run, narrowed or full, main runs none of its suites for that merge.
+  A macOS job runs on a schedule and a dispatch only (owner, 01:33 CST Nov 16), so it is no suite job of a batch head or a pull request:
+  its skip is no gap, and no scope-skips input names it. Any other suite job skipped on the run is still a gap.
+  A records-only run (every suite job skipped, scope and all-jobs-passed succeeded) is a passing run: its skips are proven. The
+  REST jobs read carries no job outputs, so all-jobs-passed's success stands for its records_only_skip flag.
+- base=<sha> on every push, written even when empty: the head of the newest completed, successful checks.yml run of main whose
+  suites ran (a run with every suite job skipped is no base). Candidates are this workflow's push runs on main with an id below
+  GITHUB_RUN_ID: a newer run is never a base and never a stop, and this run's own record never counts. Walking newest to oldest,
+  a run not yet completed is passed over with no read, unless it is a re-run (run_attempt above 1), which gives empty because its
+  earlier attempt completed. A completed red or cancelled run gives empty (consultant's pick, 11:17 CST Nov 24 2026, under decision
+  push-skip-on-proven-tree; the owner may reverse it). The output is a full 40-hex
+  sha or empty. A read error, a malformed reply or a full page with no usable run gives empty and says "unknown" (class ProvenBase).
+- skip=true when the push commit is the head of a merge queue group run of the same workflow that passed in full: its run concluded
+  success and the suite jobs it has passed, judged as a pull request run is. The reason line names that run by id. Any other
+  merge_group run proves nothing: another commit, another workflow, a run that failed, was cancelled or is still running, or a
+  suite job it did not pass. A failed read of those runs says "unknown" and never skips (class MergeGroupRunProof).
 - Any read error, unknown state or unreadable record writes skip=false and says "unknown".
+- Every other skip=false path prints its reason on one line that names what refused it: the pull request number or the head branch,
+  and the trees (short) for a tree mismatch. A push that no pull request covers names the push tree (short).
 
 The stand-in PRS_JSON, a JSON list of batch heads, is read by the older cases. The live cases answer the reads through FakeGitHub,
 by URL, as the API does. A ready batch head skips only when every suite job of checks.yml succeeded on its ready run, not only
@@ -41,10 +57,11 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
-from test_windows_split import ALL_JOBS_PASSED_JOB, CHECKS, NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, all_jobs, eval_if, macos_scope_skips, scope_skips_module  # noqa: E402  the one home of the checks.yml reader
+from test_windows_split import ALL_JOBS_PASSED_JOB, CHECKS, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_SHARDS, PUSH_SKIP_JOB, all_jobs, eval_if, eval_value, job_outputs_of  # noqa: E402  the one home of the checks.yml reader and the shard list
 from all_jobs_passed_rules import FAN_IN, needs_of, split_jobs  # noqa: E402  the one home of the needs reader
-from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
+from workflow_steps import job_block, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the job parser
 import test_all_jobs_passed as all_jobs_home  # noqa: E402  the one home of the child workflow fixtures (CHILD_GOOD)
+from test_no_nightly_schedule import read_on  # noqa: E402  the one home of the reader of a workflow's on: block
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ACTION_SCRIPT = os.path.join(ROOT, "actions", "push-skip", "push-skip.py")
@@ -69,8 +86,6 @@ with open(CHECKS, encoding="utf-8") as _handle:
 NEEDED_JOBS, OFF_ON_PR, _SPLIT_PROBLEMS = split_jobs(CHECKS_TEXT)
 BOOKKEEPING = {"scope", ALL_JOBS_PASSED_JOB, FAN_IN, PUSH_SKIP_JOB, NIGHTLY_SKIP_JOB}
 SUITE_JOBS = sorted(name for name in NEEDED_JOBS if name not in BOOKKEEPING)
-SCOPE_SKIPPED = tuple(sorted(macos_scope_skips()))  # the macOS jobs a scope skip owns (testing/scope_skips.py MACOS_SCOPE_SKIPS): a skip they get is judged by the caller's map
-UNSKIPPABLE_SUITES = [name for name in SUITE_JOBS if name not in SCOPE_SKIPPED]  # no scope skip names it, so its skip is never proven
 SCOPE_JOB = "scope"  # the job that reads the scope flags; a scope skip needs its run to have succeeded
 ALL_RUN_JOBS = sorted(all_jobs(CHECKS_TEXT))  # every job of checks.yml is one check run on a pull request run
 
@@ -197,12 +212,19 @@ def ready_head_runs(changes=None, extra=()):
 class FakeGitHub:
     """The GitHub reads push-skip makes, answered by URL the way the API answers them. The batch head's pull request list, commit and
     check runs are the defaults. `pulls` is the list the push commit's pull request read returns, `trees` maps a head sha to its tree,
-    `workflow_runs` are the runs of the repo (filtered by head_sha and event when the read names them) and `jobs` maps a run id to its
-    jobs. check_name filters the check runs; per_page (default 30) and page cut every list. `fail` is raised by every check-runs read,
-    `runs_fail` by the runs read and `jobs_fail` by the jobs read. A URL no case expects goes to `unexpected`, which the case asserts
-    empty; `reads` keeps every path asked, in order."""
+    `workflow_runs` are the runs of the repo (filtered by head_sha, event and branch when the read names them, as the API does, and
+    never by status: a case's in-progress run reaches the script) and `jobs` maps a run id to its jobs. check_name filters the check
+    runs; per_page (default 30) and page cut every list. `fail` is raised by every check-runs read, `runs_fail` by the runs read and
+    `jobs_fail` by the jobs read. `runs_fail_spares_base` lets the base search's runs read (the one that names a branch) through, so
+    a case that fails another runs read is not judged on the base search's own unknown. `runs_reply` is returned in place of the
+    list by a runs read that names no head_sha (the base search), so a case can give a malformed reply. `ignore_query` names the
+    runs-read filters (event, branch, head_sha) this fake does not apply, so a case whose run the API would have filtered out reaches
+    the script, and the script's own filter is what drops it.
+    A URL no case expects goes to `unexpected`, which the case asserts empty; `reads` keeps every path asked, in order, and
+    `run_queries` keeps the query of each runs read, so a case can tell the push's own runs read from the base search's."""
 
-    def __init__(self, runs=(), fail=None, pulls=None, trees=None, workflow_runs=None, jobs=None, runs_fail=None, jobs_fail=None):
+    def __init__(self, runs=(), fail=None, pulls=None, trees=None, workflow_runs=None, jobs=None, runs_fail=None, jobs_fail=None,
+                 runs_reply=None, ignore_query=(), runs_fail_spares_base=False):
         self.runs = list(runs or [])
         self.fail = fail
         self.pulls = [{"head": {"ref": BATCH, "sha": HEAD}}] if pulls is None else pulls
@@ -210,7 +232,10 @@ class FakeGitHub:
         self.workflow_runs = [] if workflow_runs is None else workflow_runs
         self.jobs = {} if jobs is None else jobs
         self.runs_fail, self.jobs_fail = runs_fail, jobs_fail
-        self.unexpected, self.reads = [], []
+        self.runs_fail_spares_base = runs_fail_spares_base
+        self.runs_reply = runs_reply
+        self.ignore_query = tuple(ignore_query)
+        self.unexpected, self.reads, self.run_queries = [], [], []
 
     @staticmethod
     def page(items, query):
@@ -236,11 +261,15 @@ class FakeGitHub:
                 runs = [run for run in runs if run["name"] == query["check_name"][0]]
             return {"check_runs": self.page(runs, query)}
         if path == "actions/runs":
-            if self.runs_fail is not None:
+            self.run_queries.append(query)
+            if self.runs_fail is not None and not (self.runs_fail_spares_base and "branch" in query):
                 raise self.runs_fail
+            if self.runs_reply is not None and "head_sha" not in query:
+                return self.runs_reply
             runs = [r for r in self.workflow_runs
-                    if ("head_sha" not in query or r["head_sha"] == query["head_sha"][0])
-                    and ("event" not in query or r["event"] == query["event"][0])]
+                    if ("head_sha" not in query or "head_sha" in self.ignore_query or r["head_sha"] == query["head_sha"][0])
+                    and ("event" not in query or "event" in self.ignore_query or r["event"] == query["event"][0])
+                    and ("branch" not in query or "branch" in self.ignore_query or r.get("head_branch") == query["branch"][0])]
             return {"total_count": len(runs), "workflow_runs": self.page(runs, query)}
         if path.startswith("actions/runs/") and path.endswith("/jobs"):
             if self.jobs_fail is not None:
@@ -435,9 +464,21 @@ class SuiteRunsOfTheHead(LiveHead):
         self.assertEqual(value, "true", "every suite job succeeded on the ready run and the jobs off a pull request are skipped: skip=true (%s)"
                          % text.strip()[-200:])
 
-    def test_a_head_whose_suite_jobs_were_all_skipped_does_not_skip_the_push_though_all_jobs_passed_is_green(self):
-        value, _ = self.skip_on(ready_head_runs({name: {"conclusion": "skipped"} for name in SUITE_JOBS}))
-        self.assertEqual(value, "false", "every suite job skipped on the ready run, so no suite ran on this tree: skip=false")
+    def test_a_head_whose_suite_jobs_were_all_skipped_does_not_skip_the_push_when_all_jobs_passed_failed(self):
+        changes = {name: {"conclusion": "skipped"} for name in SUITE_JOBS}
+        changes[ALL_JOBS_PASSED_JOB] = {"conclusion": "failure"}
+        value, _ = self.skip_on(ready_head_runs(changes))
+        self.assertEqual(value, "false", "every suite job skipped and all-jobs-passed failed, so the rollup refused the skips: skip=false")
+
+    def test_a_ready_head_run_with_the_windows_shards_skipped_and_the_rest_green_skips_the_push(self):
+        # Ruling (owner, 21:19 CST Nov 24 2026): a ready pull_request skips the 13 Windows shards (PUSH_OFF_SHARDS), and the push still
+        # skips when every other suite job succeeded on the ready run. Named failure: a skipped shard counts as a missing suite job, so the
+        # push is never skipped and every merge loses its push-skip.
+        changes = {name: {"conclusion": "skipped"} for name in PUSH_OFF_SHARDS if name in ALL_RUN_JOBS}
+        self.assertTrue(changes, "no Windows shard is a job of checks.yml, so this case would prove nothing")
+        value, text = self.skip_on(ready_head_runs(changes))
+        self.assertEqual(value, "true", "the Windows shards skipped on the ready run and the rest succeeded: skip=true (%s)"
+                         % text.strip()[-200:])
 
     def test_one_suite_job_skipped_among_successes_does_not_skip_the_push(self):
         name = "checks-windows-rest"
@@ -472,13 +513,17 @@ class SuiteRunsOfTheHead(LiveHead):
         value, _ = self.skip_on(runs)
         self.assertEqual(value, "false", "%s was re-run and the newer run failed, so the older success stands for nothing: skip=false" % name)
 
-    def test_every_unskippable_suite_job_of_checks_yml_is_required_for_the_skip(self):
-        # The scope-skip macOS jobs are left out: a skip that the caller's map, the scope run and the rollup prove is accepted (ScopeSkippedMacosBatchHead).
-        self.assertTrue(UNSKIPPABLE_SUITES, "the reader derived no suite no scope skip names job from checks.yml, so this case would prove nothing")
-        for name in UNSKIPPABLE_SUITES:
+    def test_every_suite_job_of_checks_yml_is_required_for_the_skip(self):
+        self.assertTrue(SUITE_JOBS, "the reader derived no suite job from checks.yml, so this case would prove nothing")
+        for name in SUITE_JOBS:
             with self.subTest(job=name):
                 value, _ = self.skip_on(ready_head_runs({name: {"conclusion": "skipped"}}))
-                self.assertEqual(value, "false", "%s is a suite job no scope skip owns, but skipping it still gives skip=true" % name)
+                self.assertEqual(value, "false", "%s is a suite job, but skipping it still gives skip=true" % name)
+
+    def test_the_macos_jobs_are_no_suite_job_of_checks_yml(self):
+        # Named failure: a macOS job is a suite job, so a skipped macOS job on a ready run is a gap the push must not skip over.
+        self.assertTrue(set(MACOS_JOBS) <= set(ALL_RUN_JOBS), "a macOS job is not a job of checks.yml, so this case would prove nothing")
+        self.assertEqual(sorted(set(MACOS_JOBS) & set(SUITE_JOBS)), [], "a macOS job is a suite job of checks.yml")
 
     def test_a_head_with_no_check_runs_does_not_skip_the_push(self):
         value, _ = self.skip_on([])
@@ -537,9 +582,22 @@ def pull_request_run(id_, conclusion="success", status="completed", head=LANE_HE
             "conclusion": conclusion, "created_at": created_at, "run_attempt": 1}
 
 
-def lane_pull(head=LANE_HEAD, merged_at=EARLY, branch="lane-x"):
+LANE_NUMBER = 3819  # a merged lone lane's pull request number, as the pull request read carries it
+
+
+def lane_pull(head=LANE_HEAD, merged_at=EARLY, branch="lane-x", number=LANE_NUMBER):
     """The pull request of the push commit, in the shape the pull request read returns: merged unless merged_at is None."""
-    return {"head": {"ref": branch, "sha": head}, "merged_at": merged_at}
+    return {"number": number, "head": {"ref": branch, "sha": head}, "merged_at": merged_at}
+
+
+def lone_lane_fake(runs, jobs, pulls=None, tree=TREE, **options):
+    """The reads of a push whose tree is a merged lone lane's: its pull request, its head's tree, and its checks.yml runs and jobs."""
+    return FakeGitHub(pulls=[lane_pull()] if pulls is None else pulls, trees={LANE_HEAD: tree}, workflow_runs=runs, jobs=jobs, **options)
+
+
+def reason_lines(text, token):
+    """The printed lines that name `token`. A skip=false prints the reason for it, and the reason names what refused the push."""
+    return [line for line in text.splitlines() if token in line]
 
 
 class MergedPullRequest(LiveHead):
@@ -548,7 +606,7 @@ class MergedPullRequest(LiveHead):
     the other reads do, so a full page is unknown."""
 
     def lane_fake(self, runs, jobs, pulls=None, tree=TREE, **options):
-        return FakeGitHub(pulls=[lane_pull()] if pulls is None else pulls, trees={LANE_HEAD: tree}, workflow_runs=runs, jobs=jobs, **options)
+        return lone_lane_fake(runs, jobs, pulls=pulls, tree=tree, **options)
 
     def test_a_merged_pull_request_with_the_push_tree_and_a_full_green_run_skips(self):
         fake = self.lane_fake([pull_request_run(1)], {1: full_run_jobs()})
@@ -574,10 +632,16 @@ class MergedPullRequest(LiveHead):
         self.assertEqual(value, "true", "a green run with a suite step skipped by scope is a passing PR run, so main skips (%s)" % text.strip()[-200:])
 
     def test_a_draft_run_whose_suite_jobs_were_all_skipped_runs(self):
-        jobs = full_run_jobs({name: {"conclusion": "skipped", "steps": []} for name in SUITE_JOBS})
-        self.assertTrue(all(job["conclusion"] == "skipped" for job in jobs if job["name"] in SUITE_JOBS), "the fixture must skip every suite job")
+        # A real draft skips its scope job, so all-jobs-passed fails on the skipped scope.
+        changes = {name: {"conclusion": "skipped", "steps": []} for name in SUITE_JOBS}
+        changes[SCOPE_JOB] = {"conclusion": "skipped", "steps": []}
+        changes[ROLLUP_NAME] = {"conclusion": "failure"}
+        jobs = full_run_jobs(changes)
+        got = {job["name"]: job["conclusion"] for job in jobs}
+        self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), ("skipped", "failure"), "the fixture must be a draft: scope skipped, all-jobs-passed failed")
+        self.assertTrue(all(got.get(name) == "skipped" for name in SUITE_JOBS), "the fixture must skip every suite job")
         value, _ = self.skip_on(fake=self.lane_fake([pull_request_run(1)], {1: jobs}))
-        self.assertEqual(value, "false", "the draft run skipped every suite job, and a skipped job proves nothing: skip=false")
+        self.assertEqual(value, "false", "the draft run skipped its scope job, so no suite ran and a skipped job proves nothing: skip=false")
 
     def test_a_red_pull_request_run_runs(self):
         jobs = full_run_jobs({"checks-windows-rest": {"conclusion": "failure"}})
@@ -658,218 +722,432 @@ class MergedPullRequest(LiveHead):
         self.assertEqual(value, "true", "a green batch head with the push's tree still skips, whatever a narrowed merged pull request says")
 
 
-def scope_skip_changes(extra=None):
-    """ready_head_runs changes that skip each macOS scope skip job, as a pull request run skips a job whose scope flags are off."""
-    changes = {name: {"conclusion": "skipped"} for name in SCOPE_SKIPPED}
-    changes.update(extra or {})
-    return changes
+QUEUE_RUN = 987654321  # a merge group run's id, far from the small ids of the other fixtures, so a reason line that names it is unambiguous
+QUEUE_BRANCH = "gh-readonly-queue/main/pr-1-ccccccc"  # a merge group run's head branch, as the merge queue names it
+SUITE_NAME = "checks"  # a suite job of checks.yml that the scope-skips map does not name, so a push always runs it and a skip of it is a gap
+PROOF_NAME = "checks-hooks"  # a job the strict queue proof judges: its if ends in the fast-PR clause, so the daily skips on it only on a queue proof
 
 
-def scope_skip_job_changes(extra=None):
-    """full_run_jobs changes that skip each macOS scope skip job with no steps, as a job its own if skips has none."""
-    changes = {name: {"conclusion": "skipped", "steps": []} for name in SCOPE_SKIPPED}
-    changes.update(extra or {})
-    return changes
+def merge_group_run(id_=QUEUE_RUN, conclusion="success", status="completed", head=SHA, path=RUN_PATH, created_at=EARLY):
+    """One checks.yml run of a merge queue group on `head`, in the shape the runs read returns. The queue runs the pushed commit as
+    its group, so the group's head is the commit that main then moves to."""
+    return {"id": id_, "name": "checks", "path": path, "event": "merge_group", "head_sha": head, "head_branch": QUEUE_BRANCH,
+            "status": status, "conclusion": conclusion, "created_at": created_at, "run_attempt": 1}
 
 
-class ScopeSkippedMacosBatchHead(LiveHead):
-    """A batch head whose scope-skip macOS jobs were skipped by their scope flags. A skip is proven when the caller's scope-skips map names the
-    job, the run's scope job succeeded and its all-jobs-passed succeeded. The refusal cases change one of those three, or the named
-    job's own result. The old code refuses every skip, so each refusal is green there; the positive cases are the red ones."""
+def queue_fake(runs, jobs, **options):
+    """The reads of a push that no pull request covers: its pull request list is empty, its commit has the push's tree, and its
+    merge_group runs and their jobs are the only proof there is."""
+    return FakeGitHub(pulls=[], trees={SHA: TREE}, workflow_runs=runs, jobs=jobs, **options)
 
-    def test_a_batch_head_whose_scope_skipped_macos_jobs_were_skipped_by_their_flags_skips_the_push(self):
-        runs = ready_head_runs(scope_skip_changes())
+
+class MergeGroupRunProof(LiveHead):
+    """A push to main whose commit a merge queue group of checks.yml ran in full. The queue runs the commit before GitHub moves main
+    to it, so the push repeats that work. No pull request covers such a push, so only the group's own run can prove it. The run is
+    judged as a pull request run is: its own conclusion succeeded, and the suite jobs it has passed. Each case answers its reads
+    through FakeGitHub, as the other live cases do."""
+
+    def test_a_push_whose_commit_passed_in_full_in_a_merge_group_run_skips_and_the_reason_names_that_run(self):
+        fake = queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs()})
+        value, text = self.skip_on(fake=fake)
+        self.assertTrue(any(q.get("event") == ["merge_group"] or q.get("head_sha") == [SHA] for q in fake.run_queries),
+                        "push-skip never asked for the merge group runs of the push commit (its runs reads: %s)" % fake.run_queries)
+        self.assertEqual(value, "true", "a merge group run that passed in full on the push commit proves the push: skip=true (%s)"
+                         % text.strip()[-200:])
+        self.assertTrue(reason_lines(text, str(QUEUE_RUN)), "the skip must name the merge group run that proved it, by id %s (%s)"
+                        % (QUEUE_RUN, text.strip()[-200:]))
+
+    def test_a_merge_group_run_that_failed_was_cancelled_or_is_still_running_proves_nothing(self):
+        # Every job of the run reads green, so the run's own state is what refuses it, as it is for a pull request run.
+        for conclusion, status in (("failure", "completed"), ("cancelled", "completed"), (None, "in_progress")):
+            with self.subTest(status=status, conclusion=conclusion):
+                fake = queue_fake([merge_group_run(conclusion=conclusion, status=status)], {QUEUE_RUN: full_run_jobs()})
+                self.assertEqual((fake.workflow_runs[0]["status"], fake.workflow_runs[0]["conclusion"]), (status, conclusion),
+                                 "the fixture's run must be %s/%s, or it proves nothing" % (status, conclusion))
+                value, _ = self.skip_on(fake=fake)
+                self.assertEqual(value, "false", "a merge group run that is %s/%s proves nothing: skip=false" % (status, conclusion))
+
+    def test_a_merge_group_run_of_another_commit_proves_nothing(self):
+        # The fake lets the other commit's run through its head filter, so the script's own same-commit check is what must drop it.
+        fake = queue_fake([merge_group_run(head=OTHER_HEAD)], {QUEUE_RUN: full_run_jobs()}, ignore_query=("head_sha",))
+        self.assertNotEqual(fake.workflow_runs[0]["head_sha"], SHA, "the fixture's run must be on another commit, or it proves nothing")
+        value, _ = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a green merge group run of another commit does not prove the push commit: skip=false")
+
+    def test_a_merge_group_run_of_another_workflow_proves_nothing(self):
+        fake = queue_fake([merge_group_run(path=OTHER_PATH)], {QUEUE_RUN: full_run_jobs()})
+        self.assertNotEqual(fake.workflow_runs[0]["path"].split("@")[0], RUN_PATH,
+                            "the fixture's run must be another workflow, or it proves nothing")
+        value, _ = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a green merge group run of another workflow is not the checks run: skip=false")
+
+    def test_a_green_pull_request_run_of_the_push_commit_alone_proves_nothing(self):
+        # Only a merge group run proves the push commit, so an open pull request on it with a green pull request run is no proof.
+        fake = FakeGitHub(pulls=[lane_pull(head=SHA, merged_at=None)], trees={SHA: TREE}, workflow_runs=[pull_request_run(3, head=SHA)],
+                          jobs={3: full_run_jobs()})
+        self.assertEqual((fake.workflow_runs[0]["event"], fake.workflow_runs[0]["head_sha"]), ("pull_request", SHA),
+                         "the fixture's run must be a pull request run of the push commit, or it proves nothing")
+        value, text = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a green pull request run of the push commit does not prove the push, only a merge group run "
+                         "does: skip=false (%s)" % text.strip()[-200:])
+
+    def test_a_suite_job_the_merge_group_run_did_not_pass_leaves_the_push_unproven(self):
+        self.assertIn(SUITE_NAME, SUITE_JOBS, "%s is not a suite job of checks.yml, so this case probes the wrong job" % SUITE_NAME)
+        self.assertNotIn(SUITE_NAME, load_script().scope_skips({}), "%s is named by the scope-skips map, so a skip of it is no gap" % SUITE_NAME)
+        changes = {"skipped": {"conclusion": "skipped", "steps": []}, "failed": {"conclusion": "failure"}, "absent": None}
+        for state, change in changes.items():
+            with self.subTest(state=state):
+                fake = queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs({SUITE_NAME: change})})
+                value, _ = self.skip_on(fake=fake)
+                self.assertEqual(value, "false", "%s is %s on the merge group run, so the push is unproven: skip=false" % (SUITE_NAME, state))
+
+    def test_a_failed_read_of_the_merge_group_runs_never_skips(self):
+        fake = queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs()}, runs_fail=http.client.IncompleteRead(b"partial"),
+                          runs_fail_spares_base=True)
+        value, _ = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a failed read of the merge group runs is unknown, so the push never skips: skip=false")
+
+    def test_a_failed_read_of_the_merge_group_runs_says_unknown(self):
+        fake = queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs()}, runs_fail=http.client.IncompleteRead(b"partial"),
+                          runs_fail_spares_base=True)
+        _, text = self.skip_on(fake=fake)
+        self.assertTrue(reason_lines(text, "unknown"), "a failed read of the merge group runs must print that the state is unknown (%s)"
+                        % text.strip()[-200:])
+
+
+class StrictQueueProof(LiveHead):
+    """The daily's reader, queue_run_proves, judges the push commit's merge queue run strictly (proof_run_gap with strict=True): a
+    records-only run and a suite job that scope skipped are gaps, since the daily skips a suite job only when a run of the head ran
+    it in full. The push path reads the same run leniently, so each strict case has a lenient control on the same fixture
+    (MergeGroupRunProof, RecordsOnlyRun). Every read is answered by FakeGitHub; no stand-in."""
+
+    def env(self, caller=None):
+        """The reader's env: the push commit and its repo, and the calling checkout when a case names one."""
+        env = {"GH_TOKEN": "t", "REPO": REPO, "HEAD_SHA": SHA}
+        if caller is not None:
+            env["GITHUB_WORKSPACE"] = caller
+        return env
+
+    def mapped_caller(self):
+        """A calling checkout whose checks.yml scope-skips map names PROOF_NAME with a flag push-skip reads, so a scope skip of it is proven by
+        the run's own scope job on the push path. The real entry is pr_full, which push-skip never reads, so this copy swaps that flag for
+        code in place (a second entry for the same name would win as the last one, and push-skip would read pr_full again). The map is read
+        back before any verdict is read from it."""
+        self.assertEqual(CHECKS_TEXT.count("scope-skips: '{"), 1, "checks.yml must hold one scope-skips map, or the case cannot name a job in it")
+        pr_full_entry = '"%s":["pr_full"]' % PROOF_NAME
+        self.assertEqual(CHECKS_TEXT.count(pr_full_entry), 1, "checks.yml must hold one pr_full scope-skips entry for %s, or the case cannot re-map it" % PROOF_NAME)
+        caller = os.path.join(RUN_FOLDER, "caller-%s" % uuid.uuid4().hex)
+        os.makedirs(os.path.join(caller, ".github", "workflows"))
+        text = CHECKS_TEXT.replace(pr_full_entry, '"%s":["code"]' % PROOF_NAME, 1)
+        with open(os.path.join(caller, RUN_PATH), "w", encoding="utf-8") as handle:
+            handle.write(text)
+        self.assertIn(PROOF_NAME, load_script()._scope_skips(os.path.join(caller, RUN_PATH)),
+                      "the mapped checkout's scope-skips map must name %s, or the case proves nothing" % PROOF_NAME)
+        return caller
+
+    def gap(self, fake, caller=None, strict=True):
+        """proof_run_gap on the push commit's merge group run, its reads answered by `fake`: (run, gap)."""
+        module = load_script()
+        with mock.patch.object(module._nightly_skip(), "api_get", side_effect=fake):
+            result = module.proof_run_gap(self.env(caller), SHA, "merge_group", strict=strict)
+        self.assertEqual(fake.unexpected, [], "the gap read asked a path no case expects, so the case cannot judge it")
+        return result
+
+    def daily(self, fake, caller=None):
+        """queue_run_proves, the daily's answer: (proven, reason), its reads answered by `fake`."""
+        module = load_script()
+        with mock.patch.object(module._nightly_skip(), "api_get", side_effect=fake):
+            result = module.queue_run_proves(self.env(caller))
+        self.assertEqual(fake.unexpected, [], "the daily's read asked a path no case expects, so the case cannot judge it")
+        return result
+
+    def test_a_records_only_queue_run_is_a_gap_for_the_daily_and_no_gap_for_the_push(self):
+        jobs = full_run_jobs(records_only_changes())
+        got = {row["name"]: row["conclusion"] for row in jobs}
+        self.assertEqual({name: got.get(name) for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
+                         "the queue run must skip every suite job, or it is no records-only run")
+        self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), ("success", "success"),
+                         "the queue run's scope and all-jobs-passed must succeed, or it is no records-only run")
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
+        self.assertIsNotNone(strict_gap, "a records-only merge queue run is no proof for the daily: its suite jobs never ran")
+        _, lenient_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=False)
+        self.assertIsNone(lenient_gap, "the push path takes a records-only queue run as proof, so this is the control (%s)" % lenient_gap)
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}))
+        self.assertFalse(proven, "the daily must not read a records-only queue run as proof (%s)" % reason)
+
+    def test_a_scope_skipped_suite_job_on_the_queue_run_is_a_gap_for_the_daily_and_no_gap_for_the_push(self):
+        caller = self.mapped_caller()
+        skipped = {PROOF_NAME: {"conclusion": "skipped", "steps": []}}
+        got = {row["name"]: row["conclusion"] for row in full_run_jobs(skipped)}
+        self.assertEqual((got.get(PROOF_NAME), got.get(SCOPE_JOB)), ("skipped", "success"),
+                         "the queue run must skip %s and its scope job must succeed, or it proves nothing about the scope skip" % PROOF_NAME)
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs(skipped)}), caller, strict=True)
+        self.assertIsNotNone(strict_gap, "%s was scope-skipped on the queue run, so the daily cannot skip on it: a skip is no proof for the daily"
+                             % PROOF_NAME)
+        self.assertIn("did not succeed", strict_gap, "the daily's gap for a scope-skipped %s must be that it did not succeed, not a steps gap (%s)"
+                      % (PROOF_NAME, strict_gap))
+        _, lenient_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs(skipped)}), caller, strict=False)
+        self.assertIsNone(lenient_gap, "the push path proves a scope-skipped %s from the map and the run's scope job (%s)" % (PROOF_NAME, lenient_gap))
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs(skipped)}), caller)
+        self.assertFalse(proven, "the daily must not read a scope-skipped suite job of the queue run as proof (%s)" % reason)
+
+    def test_a_green_queue_run_of_the_head_proves_the_daily_and_the_reason_names_it(self):
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs()}))
+        self.assertTrue(proven, "a merge queue run of the head that passed in full proves the daily (%s)" % reason)
+        self.assertIn(str(QUEUE_RUN), reason, "the reason must name the queue run by id %s (%s)" % (QUEUE_RUN, reason))
+
+    def test_a_cancelled_queue_run_proves_nothing_for_the_daily(self):
+        fake = queue_fake([merge_group_run(conclusion="cancelled")], {QUEUE_RUN: full_run_jobs()})
+        self.assertEqual(fake.workflow_runs[0]["conclusion"], "cancelled", "the fixture's run must be cancelled, or it proves nothing")
+        proven, reason = self.daily(fake)
+        self.assertFalse(proven, "a merge queue run that was cancelled proves nothing, so the daily runs its suites (%s)" % reason)
+
+    def test_a_suite_job_that_ended_success_with_every_step_skipped_is_a_gap_for_the_daily_and_no_gap_for_the_push(self):
+        # Named failure: a job ends success when every one of its steps skipped, so a success alone proves nothing about what ran.
+        jobs = full_run_jobs({PROOF_NAME: {"conclusion": "success", "steps": [step("Run", "skipped")]}})
+        got = {row["name"]: (row["conclusion"], [s["conclusion"] for s in row["steps"]]) for row in jobs}
+        self.assertEqual(got.get(PROOF_NAME), ("success", ["skipped"]),
+                         "the fixture's %s must end success with its one step skipped, or it proves nothing" % PROOF_NAME)
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
+        self.assertIsNotNone(strict_gap, "%s ended success with every step skipped, so it ran nothing: the daily cannot skip on it" % PROOF_NAME)
+        _, lenient_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=False)
+        self.assertIsNone(lenient_gap, "the push path reads the job's conclusion, so a success with every step skipped is no gap (%s)" % lenient_gap)
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}))
+        self.assertFalse(proven, "the daily must not read a suite job that ran no step as proof (%s)" % reason)
+
+    # Control, green on the old reader: the queue never runs mutation-report's steps, so a success there with every step skipped is the
+    # queue's own shape, and the queue run still proves the daily.
+    def test_mutation_report_with_every_step_skipped_is_no_gap_for_the_daily(self):
+        self.assertIn("mutation-report", SUITE_JOBS, "mutation-report is no suite job of checks.yml, so this case probes nothing")
+        jobs = full_run_jobs({"mutation-report": {"conclusion": "success", "steps": [step("Run", "skipped")]}})
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
+        self.assertIsNone(strict_gap, "mutation-report ran no step on the queue, which it never does, so it is no gap (%s)" % strict_gap)
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}))
+        self.assertTrue(proven, "a queue run whose only empty job is mutation-report proves the daily (%s)" % reason)
+
+    # Named failure: a judged job whose steps list is missing or null shows no step ran, so the daily cannot skip on it. The push path reads
+    # only the job's conclusion, so each shape is no gap there (the control).
+    def test_a_judged_job_whose_steps_list_is_missing_or_null_is_a_gap_for_the_daily_and_no_gap_for_the_push(self):
+        words = {"missing": "no steps list", "null": "a null steps list"}
+        for shape in ("missing", "null"):
+            with self.subTest(steps=shape):
+                rows = full_run_jobs()
+                for row in rows:
+                    if row["name"] == PROOF_NAME:
+                        if shape == "missing":
+                            del row["steps"]
+                        else:
+                            row["steps"] = None
+                got = {row["name"]: row["conclusion"] for row in rows}
+                self.assertEqual(got.get(PROOF_NAME), "success", "the fixture's %s must end success, or it proves nothing about its steps" % PROOF_NAME)
+                _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: rows}), strict=True)
+                self.assertIsNotNone(strict_gap, "%s has %s, so no step of it is proven to have run: the daily cannot skip on it" % (PROOF_NAME, words[shape]))
+                _, lenient_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: rows}), strict=False)
+                self.assertIsNone(lenient_gap, "the push path reads the conclusion only, so %s is no gap there (%s)" % (words[shape], lenient_gap))
+                proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: rows}))
+                self.assertFalse(proven, "the daily must not read a judged job with %s as proof (%s)" % (words[shape], reason))
+
+    # Named failure: the daily judges no lint job, so a lint job that ran only the runner's steps is no gap. The real shape of a queue run
+    # (checks-debt-retire on the runner's steps, mutation-report with every step skipped) still proves the daily.
+    def test_a_lint_job_with_only_runner_steps_and_mutation_report_skipped_still_proves_the_daily(self):
+        self.assertIn("checks-debt-retire", ALL_RUN_JOBS, "checks-debt-retire is no job of checks.yml, so this case probes nothing")
+        jobs = full_run_jobs({"checks-debt-retire": {"conclusion": "success", "steps": [step("Set up job"), step("Complete job")]},
+                              "mutation-report": {"conclusion": "success", "steps": [step("Run", "skipped")]}})
+        got = {row["name"]: (row["conclusion"], [s["name"] for s in row["steps"]]) for row in jobs}
+        self.assertEqual(got.get("checks-debt-retire"), ("success", ["Set up job", "Complete job"]),
+                         "the fixture's checks-debt-retire must end success with only the runner's steps, or it proves nothing")
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
+        self.assertIsNone(strict_gap, "checks-debt-retire is a lint job the daily does not judge, so its runner-only steps are no gap (%s)" % strict_gap)
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}))
+        self.assertTrue(proven, "a queue run with checks-debt-retire on the runner's steps and mutation-report all skipped proves the daily (%s)" % reason)
+
+    def test_a_head_with_no_queue_run_gives_the_daily_no_proof(self):
+        proven, reason = self.daily(queue_fake([], {}))
+        self.assertFalse(proven, "a head with no merge queue run has no proof for the daily (%s)" % reason)
+        self.assertIn("merge_group", reason, "the reason must name the missing merge queue run (%s)" % reason)
+
+    def test_a_failed_queue_run_read_raises_unknown_for_the_daily(self):
+        module = load_script()
+        fake = queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs()}, runs_fail=http.client.IncompleteRead(b"partial"))
+        with mock.patch.object(module._nightly_skip(), "api_get", side_effect=fake):
+            with self.assertRaises(module.Unknown, msg="a failed read of the queue runs must be unknown, so the daily says false"):
+                module.queue_run_proves(self.env())
+
+
+class MacosJobsOffBatchHead(LiveHead):
+    """A ready batch head whose macOS jobs never ran. They start on a schedule and a dispatch only, so the ready run skips them and they
+    are no suite job of the head. The rest of the suite, and the rollup and scope runs, still decide the skip."""
+
+    def test_a_batch_head_whose_macos_jobs_never_ran_skips_the_push(self):
+        runs = ready_head_runs()
         got = {r["name"]: r["conclusion"] for r in runs}
-        self.assertEqual({name: got.get(name) for name in SCOPE_SKIPPED}, {name: "skipped" for name in SCOPE_SKIPPED},
-                         "the fixture must skip each macOS scope skip job")
+        self.assertEqual({name: got.get(name) for name in MACOS_JOBS}, {name: "skipped" for name in MACOS_JOBS},
+                         "the ready run must skip each macOS job, as a pull_request does now")
         self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), ("success", "success"),
                          "the fixture's scope and all-jobs-passed runs must succeed")
         value, text = self.skip_on(runs)
-        self.assertEqual(value, "true", "the scope-skipped macOS jobs were skipped by their flags, and the scope and rollup runs passed: skip=true (%s)"
+        self.assertEqual(value, "true", "the macOS jobs never ran on the head, and every suite job passed: skip=true (%s)"
                          % text.strip()[-200:])
 
-    def test_each_scope_skipped_macos_job_skipped_alone_skips_the_push(self):
-        for name in SCOPE_SKIPPED:
+    def test_each_macos_job_skipped_alone_skips_the_push(self):
+        for name in MACOS_JOBS:
             with self.subTest(job=name):
                 value, _ = self.skip_on(ready_head_runs({name: {"conclusion": "skipped"}}))
-                self.assertEqual(value, "true", "%s was skipped by its scope flags, and the scope and rollup runs passed: skip=true" % name)
+                self.assertEqual(value, "true", "%s is skipped on the ready run and is no suite job of the head: skip=true" % name)
 
-    def test_a_scope_skip_beside_a_skipped_unskippable_suite_is_refused(self):
+    def test_a_skipped_suite_job_beside_the_skipped_macos_jobs_is_refused(self):
         name = "checks-windows-rest"
-        self.assertIn(name, UNSKIPPABLE_SUITES, "%s is not a suite no scope skip names of checks.yml, so this case probes the wrong job" % name)
-        value, _ = self.skip_on(ready_head_runs(scope_skip_changes({name: {"conclusion": "skipped"}})))
-        self.assertEqual(value, "false", "%s was skipped and no scope skip owns it, so the scope skips do not prove the push: skip=false" % name)
+        self.assertIn(name, SUITE_JOBS, "%s is not a suite job of checks.yml, so this case probes the wrong job" % name)
+        value, _ = self.skip_on(ready_head_runs({name: {"conclusion": "skipped"}}))
+        self.assertEqual(value, "false", "%s was skipped on the ready run and is a suite job: skip=false" % name)
 
-    def test_a_scope_skip_with_a_failed_rollup_is_refused(self):
-        value, _ = self.skip_on(ready_head_runs(scope_skip_changes({ROLLUP_NAME: {"conclusion": "failure"}})))
+    def test_a_failed_rollup_is_refused(self):
+        value, _ = self.skip_on(ready_head_runs({ROLLUP_NAME: {"conclusion": "failure"}}))
         self.assertEqual(value, "false", "all-jobs-passed failed on the ready run, so it judged no skip: skip=false")
 
-    def test_a_scope_skip_with_no_rollup_run_is_refused(self):
-        value, _ = self.skip_on(ready_head_runs(scope_skip_changes({ROLLUP_NAME: None})))
+    def test_no_rollup_run_is_refused(self):
+        value, _ = self.skip_on(ready_head_runs({ROLLUP_NAME: None}))
         self.assertEqual(value, "false", "the ready run has no all-jobs-passed run, so no rollup judged the skip: skip=false")
 
-    def test_a_scope_skip_with_a_failed_scope_run_is_refused(self):
-        value, _ = self.skip_on(ready_head_runs(scope_skip_changes({SCOPE_JOB: {"conclusion": "failure"}})))
-        self.assertEqual(value, "false", "the scope run failed, so the flags the skip was decided on are not known: skip=false")
-
-    def test_a_scope_skip_with_no_scope_run_is_refused(self):
-        value, _ = self.skip_on(ready_head_runs(scope_skip_changes({SCOPE_JOB: None})))
-        self.assertEqual(value, "false", "the ready run has no scope run, so the flags the skip was decided on are not known: skip=false")
-
-    def test_a_named_scope_skipped_macos_job_that_failed_is_refused(self):
-        self.assertTrue(SCOPE_SKIPPED, "the reader derived no macOS scope skip job from testing/scope_skips.py, so this case would prove nothing")
-        for name in SCOPE_SKIPPED:
-            with self.subTest(job=name):
-                value, _ = self.skip_on(ready_head_runs(scope_skip_changes({name: {"conclusion": "failure"}})))
-                self.assertEqual(value, "false", "%s failed on the ready run, so its scope skip is not proven: skip=false" % name)
-
-    def test_a_named_scope_skipped_macos_job_that_was_cancelled_is_refused(self):
-        self.assertTrue(SCOPE_SKIPPED, "the reader derived no macOS scope skip job from testing/scope_skips.py, so this case would prove nothing")
-        for name in SCOPE_SKIPPED:
-            with self.subTest(job=name):
-                value, _ = self.skip_on(ready_head_runs(scope_skip_changes({name: {"conclusion": "cancelled"}})))
-                self.assertEqual(value, "false", "%s was cancelled on the ready run, so its scope skip is not proven: skip=false" % name)
-
-    def test_a_named_scope_skipped_macos_job_still_in_progress_is_refused(self):
-        self.assertTrue(SCOPE_SKIPPED, "the reader derived no macOS scope skip job from testing/scope_skips.py, so this case would prove nothing")
-        for name in SCOPE_SKIPPED:
-            with self.subTest(job=name):
-                value, _ = self.skip_on(ready_head_runs(scope_skip_changes({name: {"conclusion": None, "status": "in_progress"}})))
-                self.assertEqual(value, "false", "%s is still in progress on the ready run, so its scope skip is not proven: skip=false" % name)
-
-    def test_a_named_scope_skipped_macos_job_that_failed_beside_an_older_skipped_run_is_refused(self):
-        self.assertTrue(SCOPE_SKIPPED, "the reader derived no macOS scope skip job from testing/scope_skips.py, so this case would prove nothing")
-        for name in SCOPE_SKIPPED:
-            with self.subTest(job=name):
-                runs = ready_head_runs(scope_skip_changes({name: {"conclusion": "failure", "started_at": LATE}}),
-                                       extra=[check_run(name=name, conclusion="skipped", started_at=EARLY)])
-                value, _ = self.skip_on(runs)
-                self.assertEqual(value, "false", "%s failed on the newer run beside an older skipped one, so the older skip proves nothing: skip=false" % name)
 
 
-class ScopeSkippedMacosCallerMap(LiveHead):
-    """The map a scope skip is proven by is the calling workflow's own scope-skips input, read from GITHUB_WORKSPACE: the push tree is the
-    head tree, so the caller's checks.yml is the run's. Each case gives the caller a checks.yml with its own input."""
+class MacosJobsCallerWorkspace(LiveHead):
+    """The calling workflow's checks.yml is read from GITHUB_WORKSPACE. No macOS job has a scope skip now, so the file names no
+    scope-skips map, and a caller with that file still proves the skip from its suite jobs alone."""
 
-    def caller(self, map_json):
-        """A calling workspace whose checks.yml is this repo's, with its scope-skips input set to map_json. None removes the input."""
-        old = "          scope-skips: '%s'\n" % scope_skips_module().SCOPE_SKIPS_JSON
-        self.assertEqual(CHECKS_TEXT.count(old), 1, "this repo's checks.yml must set its scope-skips input once, or the caller fixture is wrong")
-        new = "" if map_json is None else "          scope-skips: '%s'\n" % map_json
+    def caller(self):
+        """A calling workspace whose checks.yml is this repo's."""
         caller = os.path.join(RUN_FOLDER, "caller-%s" % uuid.uuid4().hex)
         os.makedirs(os.path.join(caller, ".github", "workflows"))
         with open(os.path.join(caller, ".github", "workflows", "checks.yml"), "w", encoding="utf-8") as handle:
-            handle.write(CHECKS_TEXT.replace(old, new))
+            handle.write(CHECKS_TEXT)
         return caller
 
-    def test_a_caller_whose_map_names_the_scope_skipped_jobs_proves_their_skip(self):
-        caller = self.caller(scope_skips_module().SCOPE_SKIPS_JSON)
-        value, text = self.skip_on(ready_head_runs(scope_skip_changes()), extra_env={"GITHUB_WORKSPACE": caller})
-        self.assertEqual(value, "true", "the caller's map names each scope-skipped job, so their skips are proven: skip=true (%s)" % text.strip()[-200:])
-
-    def test_a_caller_with_no_scope_skips_input_refuses_a_scope_skip(self):
-        caller = self.caller(None)
-        value, _ = self.skip_on(ready_head_runs(scope_skip_changes()), extra_env={"GITHUB_WORKSPACE": caller})
-        self.assertEqual(value, "false", "the caller names no skipped job, so a scope skip is not proven: skip=false")
-
-    def test_a_job_the_callers_map_names_is_proven_when_skipped(self):
-        caller = self.caller('{"shell-macos":["shell_macos"]}')
-        value, text = self.skip_on(ready_head_runs({"shell-macos": {"conclusion": "skipped"}}), extra_env={"GITHUB_WORKSPACE": caller})
-        self.assertEqual(value, "true", "the caller's map names shell-macos, so its skip is proven: skip=true (%s)" % text.strip()[-200:])
-
-    def test_a_macos_job_the_callers_map_does_not_name_is_refused_when_skipped(self):
-        caller = self.caller('{"shell-macos":["shell_macos"]}')
-        value, _ = self.skip_on(ready_head_runs({"checks-macos": {"conclusion": "skipped"}}), extra_env={"GITHUB_WORKSPACE": caller})
-        self.assertEqual(value, "false", "the caller's map does not name checks-macos, so its skip is not proven: skip=false")
+    def test_a_caller_with_no_scope_skips_input_skips_the_push_when_the_macos_jobs_never_ran(self):
+        runs = ready_head_runs()
+        got = {r["name"]: r["conclusion"] for r in runs}
+        self.assertEqual({name: got.get(name) for name in MACOS_JOBS}, {name: "skipped" for name in MACOS_JOBS},
+                         "the ready run must skip each macOS job, as a pull_request does now")
+        value, text = self.skip_on(runs, extra_env={"GITHUB_WORKSPACE": self.caller()})
+        self.assertEqual(value, "true", "the caller names no scope-skips map, and no macOS job is a suite job: skip=true (%s)"
+                         % text.strip()[-200:])
 
 
-class ScopeSkippedMacosMergedPullRequest(LiveHead):
-    """A merged lone-lane head whose newest checks.yml run skipped the scope-skip macOS jobs by their flags. The same three conditions as the
-    batch head apply: the caller's map names the job, the run's scope job succeeded and its all-jobs-passed succeeded."""
+class MacosJobsOffMergedPullRequest(LiveHead):
+    """A merged lone-lane head whose newest checks.yml run is full: its macOS jobs never ran on the pull request, so each is skipped with no
+    steps and is no suite job of the head. The newest run's scope and all-jobs-passed jobs still decide the skip."""
 
     def fake_for(self, changes, extra=()):
-        """`extra` adds jobs of the same names beside the full run's, such as a skipped job beside a failed one of the same name."""
+        """`extra` adds jobs of the same names beside the full run's, such as a second run of one job."""
         jobs = full_run_jobs(changes) + list(extra)
         fake = FakeGitHub(pulls=[lane_pull()], trees={LANE_HEAD: TREE}, workflow_runs=[pull_request_run(1)], jobs={1: jobs})
         return jobs, fake
 
-    def test_a_merged_pull_request_whose_scope_skipped_macos_jobs_were_skipped_by_their_flags_skips(self):
-        jobs, fake = self.fake_for(scope_skip_job_changes())
+    def test_a_merged_pull_request_whose_macos_jobs_never_ran_skips_the_push(self):
+        jobs, fake = self.fake_for({})
         got = {job["name"]: job["conclusion"] for job in jobs}
-        self.assertEqual({name: got.get(name) for name in SCOPE_SKIPPED}, {name: "skipped" for name in SCOPE_SKIPPED},
-                         "the fixture must skip each macOS scope skip job")
+        self.assertEqual({name: got.get(name) for name in MACOS_JOBS}, {name: "skipped" for name in MACOS_JOBS},
+                         "the newest run must skip each macOS job, as a pull_request does now")
         self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), ("success", "success"),
                          "the fixture's scope and all-jobs-passed jobs must succeed")
         value, text = self.skip_on(fake=fake)
-        self.assertEqual(value, "true", "the scope-skipped macOS jobs were skipped by their flags, and the scope and rollup jobs passed: skip=true (%s)"
+        self.assertEqual(value, "true", "the macOS jobs never ran on the pull request, and every suite job passed: skip=true (%s)"
                          % text.strip()[-200:])
 
-    def test_each_scope_skipped_macos_job_skipped_alone_on_a_merged_pull_request_skips(self):
-        for name in SCOPE_SKIPPED:
+    def test_each_macos_job_skipped_alone_on_a_merged_pull_request_skips(self):
+        for name in MACOS_JOBS:
             with self.subTest(job=name):
                 _, fake = self.fake_for({name: {"conclusion": "skipped", "steps": []}})
                 value, _ = self.skip_on(fake=fake)
-                self.assertEqual(value, "true", "%s was skipped by its scope flags, and the scope and rollup jobs passed: skip=true" % name)
+                self.assertEqual(value, "true", "%s is skipped on the newest run and is no suite job of the head: skip=true" % name)
 
-    def test_a_scope_skip_beside_a_skipped_unskippable_suite_runs(self):
+    def test_a_skipped_suite_job_beside_the_skipped_macos_jobs_runs(self):
         name = "checks-windows-rest"
-        self.assertIn(name, UNSKIPPABLE_SUITES, "%s is not a suite no scope skip names of checks.yml, so this case probes the wrong job" % name)
-        _, fake = self.fake_for(scope_skip_job_changes({name: {"conclusion": "skipped", "steps": []}}))
+        self.assertIn(name, SUITE_JOBS, "%s is not a suite job of checks.yml, so this case probes the wrong job" % name)
+        _, fake = self.fake_for({name: {"conclusion": "skipped", "steps": []}})
         value, _ = self.skip_on(fake=fake)
-        self.assertEqual(value, "false", "%s was skipped and no scope skip owns it, so the scope skips do not prove the push: skip=false" % name)
+        self.assertEqual(value, "false", "%s was skipped and is a suite job, so the push runs: skip=false" % name)
 
-    def test_a_scope_skip_with_a_failed_rollup_job_runs(self):
-        _, fake = self.fake_for(scope_skip_job_changes({ROLLUP_NAME: {"conclusion": "failure"}}))
+    def test_a_failed_rollup_job_runs(self):
+        _, fake = self.fake_for({ROLLUP_NAME: {"conclusion": "failure"}})
         value, _ = self.skip_on(fake=fake)
         self.assertEqual(value, "false", "all-jobs-passed failed on the newest run, so it judged no skip: skip=false")
 
-    def test_a_scope_skip_with_no_rollup_job_runs(self):
-        _, fake = self.fake_for(scope_skip_job_changes({ROLLUP_NAME: None}))
+    def test_no_rollup_job_runs(self):
+        _, fake = self.fake_for({ROLLUP_NAME: None})
         value, _ = self.skip_on(fake=fake)
         self.assertEqual(value, "false", "the newest run has no all-jobs-passed job, so no rollup judged the skip: skip=false")
 
-    def test_a_scope_skip_with_a_failed_scope_job_runs(self):
-        _, fake = self.fake_for(scope_skip_job_changes({SCOPE_JOB: {"conclusion": "failure"}}))
-        value, _ = self.skip_on(fake=fake)
-        self.assertEqual(value, "false", "the scope job failed, so the flags the skip was decided on are not known: skip=false")
 
-    def test_a_scope_skip_with_no_scope_job_runs(self):
-        _, fake = self.fake_for(scope_skip_job_changes({SCOPE_JOB: None}))
-        value, _ = self.skip_on(fake=fake)
-        self.assertEqual(value, "false", "the newest run has no scope job, so the flags the skip was decided on are not known: skip=false")
+def records_only_changes(scope="success", rollup="success"):
+    """full_run_jobs changes for a records-only pull request run: every suite job skipped with no steps. `scope` and `rollup` are the
+    conclusions of the scope and all-jobs-passed jobs. None leaves that job out."""
+    changes = {name: {"conclusion": "skipped", "steps": []} for name in SUITE_JOBS}
+    changes[SCOPE_JOB] = None if scope is None else {"conclusion": scope}
+    changes[ROLLUP_NAME] = None if rollup is None else {"conclusion": rollup}
+    return changes
 
-    def test_a_named_scope_skipped_macos_job_that_failed_on_a_merged_pull_request_runs(self):
-        self.assertTrue(SCOPE_SKIPPED, "the reader derived no macOS scope skip job from testing/scope_skips.py, so this case would prove nothing")
-        for name in SCOPE_SKIPPED:
-            with self.subTest(job=name):
-                _, fake = self.fake_for(scope_skip_job_changes({name: {"conclusion": "failure"}}))
-                value, _ = self.skip_on(fake=fake)
-                self.assertEqual(value, "false", "%s failed on the newest run, so its scope skip is not proven: skip=false" % name)
 
-    def test_a_named_scope_skipped_macos_job_that_was_cancelled_on_a_merged_pull_request_runs(self):
-        self.assertTrue(SCOPE_SKIPPED, "the reader derived no macOS scope skip job from testing/scope_skips.py, so this case would prove nothing")
-        for name in SCOPE_SKIPPED:
-            with self.subTest(job=name):
-                _, fake = self.fake_for(scope_skip_job_changes({name: {"conclusion": "cancelled"}}))
-                value, _ = self.skip_on(fake=fake)
-                self.assertEqual(value, "false", "%s was cancelled on the newest run, so its scope skip is not proven: skip=false" % name)
+def records_only_check_runs(scope="success", rollup="success"):
+    """The same records-only run as the check runs of a batch head. None leaves that run out."""
+    changes = {name: {"conclusion": "skipped"} for name in SUITE_JOBS}
+    changes[SCOPE_JOB] = None if scope is None else {"conclusion": scope}
+    changes[ROLLUP_NAME] = None if rollup is None else {"conclusion": rollup}
+    return ready_head_runs(changes)
 
-    def test_a_named_scope_skipped_macos_job_still_in_progress_on_a_merged_pull_request_runs(self):
-        self.assertTrue(SCOPE_SKIPPED, "the reader derived no macOS scope skip job from testing/scope_skips.py, so this case would prove nothing")
-        for name in SCOPE_SKIPPED:
-            with self.subTest(job=name):
-                _, fake = self.fake_for(scope_skip_job_changes({name: {"conclusion": None, "status": "in_progress", "steps": []}}))
-                value, _ = self.skip_on(fake=fake)
-                self.assertEqual(value, "false", "%s is still in progress on the newest run, so its scope skip is not proven: skip=false" % name)
 
-    def test_a_named_scope_skipped_macos_job_that_failed_beside_a_skipped_job_of_its_name_runs(self):
-        self.assertTrue(SCOPE_SKIPPED, "the reader derived no macOS scope skip job from testing/scope_skips.py, so this case would prove nothing")
-        for name in SCOPE_SKIPPED:
-            with self.subTest(job=name):
-                _, fake = self.fake_for(scope_skip_job_changes({name: {"conclusion": "failure"}}),
-                                        extra=[job_row(name, "skipped", steps=[])])
-                value, _ = self.skip_on(fake=fake)
-                self.assertEqual(value, "false", "%s failed beside a skipped job of its name, so the skipped job proves nothing: skip=false" % name)
+def records_only_lone_fake(jobs):
+    """A merged lone-lane head whose newest checks.yml pull request run has these jobs."""
+    return lone_lane_fake([pull_request_run(1)], {1: jobs})
+
+
+class RecordsOnlyRun(LiveHead):
+    """A records-only run: a pull request run whose change is records only. Its scope job succeeded, every suite job was skipped with no
+    steps, and all-jobs-passed succeeded. The rollup passes those skips only when its records_only_skip output is "true"
+    (actions/all-jobs-passed/check.sh). push-skip cannot read that output, since the REST jobs read carries no job outputs. So the
+    rollup's success is the visible form of the flag, and the unset control is the same skips with all-jobs-passed failed.
+    The two red cases are the two paths push-skip reads a pull request run on. Each control is a gap on the old code too."""
+
+    def shape(self, rows, scope, rollup):
+        """The fixture's scope and all-jobs-passed conclusions, and every suite job skipped. Asserted before the verdict."""
+        got = {row["name"]: row["conclusion"] for row in rows}
+        self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), (scope, rollup),
+                         "the fixture's scope and all-jobs-passed must be %s and %s" % (scope, rollup))
+        self.assertEqual({name: got.get(name) for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
+                         "the fixture must skip every suite job")
+
+    def assert_gap(self, scope, rollup, cause):
+        """On both paths the same records-only shape, with this scope and rollup conclusion, stays a gap: skip=false."""
+        jobs = full_run_jobs(records_only_changes(scope, rollup))
+        runs = records_only_check_runs(scope, rollup)
+        for path, rows, source in (("merged pull request", jobs, {"fake": records_only_lone_fake(jobs)}), ("batch head", runs, {"runs": runs})):
+            with self.subTest(path=path):
+                self.shape(rows, scope, rollup)
+                value, text = self.skip_on(**source)
+                self.assertEqual(value, "false", "%s: %s, so its skipped suite jobs are gaps: skip=false (%s)" % (path, cause, text.strip()[-200:]))
+
+    def test_a_records_only_merged_pull_request_run_skips_the_push(self):
+        jobs = full_run_jobs(records_only_changes())
+        self.shape(jobs, "success", "success")
+        value, text = self.skip_on(fake=records_only_lone_fake(jobs))
+        self.assertEqual(value, "true", "a records-only merged pull request run passed, so its skipped suite jobs are proven and the push skips: skip=true (%s)"
+                         % text.strip()[-200:])
+
+    def test_a_records_only_batch_head_run_skips_the_push(self):
+        runs = records_only_check_runs()
+        self.shape(runs, "success", "success")
+        value, text = self.skip_on(runs)
+        self.assertEqual(value, "true", "a records-only batch head run passed, so its skipped suite jobs are proven and the push skips: skip=true (%s)"
+                         % text.strip()[-200:])
+
+    def test_the_records_only_shape_with_a_failed_rollup_stays_a_gap(self):
+        self.assert_gap("success", "failure", "all-jobs-passed failed, which is what an unset records_only_skip gives")
+
+    def test_the_records_only_shape_with_a_failed_scope_run_stays_a_gap(self):
+        self.assert_gap("failure", "success", "the scope run failed, so the flags the skips rest on are not known")
+
+    def test_the_records_only_shape_with_no_scope_run_stays_a_gap(self):
+        self.assert_gap(None, "success", "there is no scope run, so the flags the skips rest on are not known")
 
 
 class EventRefusal(LiveHead):
@@ -904,6 +1182,133 @@ class CallerWorkflow(LiveHead):
         value, text = self.skip_on(fake=fake, extra_env={"GITHUB_WORKSPACE": caller})
         self.assertEqual(value, "true", "every suite job of the caller's checks.yml passed, so the push skips: the suite list must come from the caller (%s)"
                          % text.strip()[-200:])
+
+
+class MismatchReason(LiveHead):
+    """A merged lone lane whose head tree is not the push's covers nothing, and the output says so in one line: the pull request's number,
+    the push's tree and the head's tree (both short), and that no run proved the push tree. Skip stays false. The control is the same
+    pull request on the push's tree: it skips, and its output never says that no run proved the push tree."""
+
+    def test_a_merged_pull_request_with_another_tree_names_the_reason_in_one_line(self):
+        fake = lone_lane_fake([pull_request_run(1)], {1: full_run_jobs()}, tree=OTHER_TREE)
+        self.assertNotEqual(fake.trees[LANE_HEAD], TREE, "the fixture's tree must differ from the push's, or it proves nothing")
+        value, text = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a merged pull request whose tree is not the push's covers nothing: skip=false (%s)" % text.strip()[-200:])
+        lines = reason_lines(text, str(LANE_NUMBER))
+        self.assertEqual(len(lines), 1, "the tree mismatch must name pull request %d in one line, got %s" % (LANE_NUMBER, text.strip()[-200:]))
+        self.assertIn(TREE[:7], lines[0], "the reason must name the push's tree, short: %s" % lines[0])
+        self.assertIn(OTHER_TREE[:7], lines[0], "the reason must name the pull request head's tree, short: %s" % lines[0])
+        self.assertIn("no run proved the push tree", lines[0], "the reason must say that no run proved the push tree: %s" % lines[0])
+
+    def test_a_merged_pull_request_on_the_push_tree_skips_and_never_says_no_run_proved_it(self):
+        value, text = self.skip_on(fake=lone_lane_fake([pull_request_run(1)], {1: full_run_jobs()}))
+        self.assertEqual(value, "true", "the control: a merged pull request on the push's tree with a green run skips (%s)" % text.strip()[-200:])
+        self.assertNotIn("no run proved the push tree", text, "a skip proved the push tree, so the output must not say no run did: %s" % text.strip()[-200:])
+
+
+class CancelledRunProof(LiveHead):
+    """A lone lane's newest checks.yml pull request run that concluded cancelled. A cancel of the fan-in job (ci-done) that lands after the
+    jobs passed leaves all-jobs-passed and every suite job succeeded, and that run proves the head, so the push skips. The controls are
+    the refusals the proof keeps: all-jobs-passed missing or not success, a suite job not success, a run still in progress, and a failed
+    run whose jobs read green. The green twin is a run that concluded success."""
+
+    def run_on_lane(self, conclusion, status="completed", changes=None):
+        """The lone lane's one checks.yml run, with this conclusion and status and the jobs `changes` makes. Returns (value, text)."""
+        return self.skip_on(fake=lone_lane_fake([pull_request_run(1, conclusion=conclusion, status=status)], {1: full_run_jobs(changes)}))
+
+    def test_a_cancelled_run_whose_all_jobs_passed_and_suite_jobs_succeeded_proves_the_head(self):
+        changes = {FAN_IN: {"conclusion": "cancelled", "steps": []}}
+        got = {job["name"]: job["conclusion"] for job in full_run_jobs(changes)}
+        self.assertEqual(got[FAN_IN], "cancelled", "the fixture's ci-done must be cancelled, or it proves nothing")
+        self.assertEqual(got[ROLLUP_NAME], "success", "the fixture's all-jobs-passed must succeed, or it proves nothing")
+        self.assertEqual({name: got[name] for name in SUITE_JOBS}, {name: "success" for name in SUITE_JOBS},
+                         "the fixture's every suite job must succeed, or it proves nothing")
+        value, text = self.run_on_lane("cancelled", changes=changes)
+        self.assertEqual(value, "true", "a cancelled pull request run whose all-jobs-passed and every suite job succeeded proves the head, "
+                         "so the push skips (%s)" % text.strip()[-200:])
+
+    def test_the_green_twin_a_run_that_concluded_success_still_skips(self):
+        value, text = self.run_on_lane("success", changes={FAN_IN: {"conclusion": "success", "steps": []}})
+        self.assertEqual(value, "true", "the control: a completed green run with the same jobs skips (%s)" % text.strip()[-200:])
+
+    def test_a_cancelled_run_whose_all_jobs_passed_is_missing_or_not_success_still_refuses(self):
+        for label, rollup in (("missing", None), ("failure", {"conclusion": "failure", "steps": []}),
+                              ("cancelled", {"conclusion": "cancelled", "steps": []})):
+            with self.subTest(all_jobs_passed=label):
+                value, text = self.run_on_lane("cancelled", changes={FAN_IN: {"conclusion": "cancelled", "steps": []}, ROLLUP_NAME: rollup})
+                self.assertEqual(value, "false", "a cancelled run whose all-jobs-passed is %s has no proof of the head: skip=false (%s)"
+                                 % (label, text.strip()[-200:]))
+
+    def test_a_cancelled_run_with_a_suite_job_not_success_still_refuses(self):
+        self.assertIn("checks-windows-rest", SUITE_JOBS, "the fixture's suite job must be a suite job of checks.yml, or it proves nothing")
+        for conclusion in ("failure", "cancelled"):
+            with self.subTest(suite_job=conclusion):
+                changes = {FAN_IN: {"conclusion": "cancelled", "steps": []}, "checks-windows-rest": {"conclusion": conclusion, "steps": []}}
+                value, text = self.run_on_lane("cancelled", changes=changes)
+                self.assertEqual(value, "false", "a suite job that concluded %s is a gap, so the cancelled run proves nothing: skip=false (%s)"
+                                 % (conclusion, text.strip()[-200:]))
+
+    def test_a_run_still_in_progress_refuses_though_its_jobs_read_green(self):
+        value, text = self.run_on_lane(None, status="in_progress")
+        self.assertEqual(value, "false", "a run still in progress has no result yet, so its green jobs prove nothing: skip=false (%s)"
+                         % text.strip()[-200:])
+
+    def test_a_failed_run_refuses_though_its_jobs_read_green(self):
+        value, text = self.run_on_lane("failure")
+        self.assertEqual(value, "false", "a failed run is no green run, whatever its jobs read: skip=false (%s)" % text.strip()[-200:])
+
+
+class SilentRefusals(LiveHead):
+    """A skip=false that printed nothing about why. Each case is a read the script refused with no reason, and its reason names what
+    refused it: a push no pull request covers (the push tree, short); a batch head on another tree (its branch and tree, short); a batch
+    head whose all-jobs-passed is not success (its branch and the result); a merged lone lane that was not merged (its number). Each
+    control is the same read green, and it skips."""
+
+    def test_a_push_no_pull_request_covers_names_the_push_tree_in_its_reason(self):
+        value, text = self.skip_on(fake=FakeGitHub(pulls=[]))
+        self.assertEqual(value, "false", "no pull request covers the push: skip=false (%s)" % text.strip()[-200:])
+        self.assertTrue(reason_lines(text, TREE[:7]), "a push no pull request covers must print why, naming the push tree (short): got %s"
+                        % text.strip()[-200:])
+
+    def test_a_batch_head_on_another_tree_names_its_branch_and_tree_in_its_reason(self):
+        fake = FakeGitHub(ready_head_runs(), trees={HEAD: OTHER_TREE})
+        self.assertNotEqual(fake.trees[HEAD], TREE, "the fixture's batch head tree must differ from the push's, or it proves nothing")
+        value, text = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a batch head on another tree covers nothing: skip=false (%s)" % text.strip()[-200:])
+        lines = reason_lines(text, BATCH)
+        self.assertTrue(lines, "a batch head whose tree is not the push's must print why, naming its branch %s: got %s" % (BATCH, text.strip()[-200:]))
+        self.assertIn(OTHER_TREE[:7], lines[0], "the reason must name the batch head's tree, short: %s" % lines[0])
+
+    def test_a_batch_head_whose_all_jobs_passed_failed_names_its_branch_and_result_in_its_reason(self):
+        value, text = self.skip_on(fake=FakeGitHub(ready_head_runs({ROLLUP_NAME: {"conclusion": "failure"}})))
+        self.assertEqual(value, "false", "a batch head whose all-jobs-passed failed is no proof: skip=false (%s)" % text.strip()[-200:])
+        lines = reason_lines(text, BATCH)
+        self.assertTrue(lines, "a batch head whose all-jobs-passed failed must print why, naming its branch %s: got %s" % (BATCH, text.strip()[-200:]))
+        self.assertTrue(any(word in lines[0] for word in ("failure", "failed")), "the reason must name the all-jobs-passed result it refused: %s" % lines[0])
+
+    def test_a_batch_head_whose_all_jobs_passed_is_still_running_names_its_state_in_its_reason(self):
+        value, text = self.skip_on(fake=FakeGitHub(ready_head_runs({ROLLUP_NAME: {"status": "in_progress", "conclusion": None}})))
+        self.assertEqual(value, "false", "a batch head whose all-jobs-passed is still running is no proof: skip=false (%s)" % text.strip()[-200:])
+        lines = reason_lines(text, BATCH)
+        self.assertTrue(lines, "a batch head whose all-jobs-passed is still running must print why, naming its branch %s: got %s" % (BATCH, text.strip()[-200:]))
+        self.assertTrue(any(word in lines[0] for word in ("in_progress", "in progress")), "the reason must name the running all-jobs-passed: %s" % lines[0])
+
+    def test_an_unmerged_lone_lane_pull_request_names_its_number_and_that_it_is_not_merged(self):
+        fake = lone_lane_fake([pull_request_run(1)], {1: full_run_jobs()}, pulls=[lane_pull(merged_at=None)])
+        self.assertIsNone(fake.pulls[0]["merged_at"], "the fixture's pull request must be unmerged, or it proves nothing")
+        value, text = self.skip_on(fake=fake)
+        self.assertEqual(value, "false", "a pull request that was not merged is no proof for main: skip=false (%s)" % text.strip()[-200:])
+        lines = reason_lines(text, str(LANE_NUMBER))
+        self.assertTrue(lines, "an unmerged pull request must print why, naming its number %d: got %s" % (LANE_NUMBER, text.strip()[-200:]))
+        self.assertIn("merged", lines[0], "the reason must say the pull request was not merged: %s" % lines[0])
+
+    def test_the_green_twin_a_matching_green_batch_head_still_skips(self):
+        value, text = self.skip_on(fake=FakeGitHub(ready_head_runs()))
+        self.assertEqual(value, "true", "the control: a green batch head on the push's tree skips (%s)" % text.strip()[-200:])
+
+    def test_the_green_twin_a_merged_lone_lane_on_the_push_tree_still_skips(self):
+        value, text = self.skip_on(fake=lone_lane_fake([pull_request_run(1)], {1: full_run_jobs()}))
+        self.assertEqual(value, "true", "the control: a merged lone lane on the push's tree with a green run skips (%s)" % text.strip()[-200:])
 
 
 class SharedAction(unittest.TestCase):
@@ -962,6 +1367,471 @@ class PushSkipWiring(unittest.TestCase):
     def test_scope_needs_push_skip_so_a_skipped_push_skips_every_job_through_needs(self):
         needs = needs_of(job_block(self.text, "scope")) or []
         self.assertIn(JOB, needs, f"scope does not need {JOB}, so a matching push would not skip the other jobs")
+
+
+OLDER = "1" * 40  # the head of an older green push run: the base that a newer run which is red, skipped or still going must not hide
+NEWER = "2" * 40  # the head of a newer push run
+TOP = "6" * 40  # the head of the newest push run of a fixture, newer than NEWER and OLDER
+LATEST = "2026-11-12T12:00:00Z"  # created after LATE, so a run with it is the newest run of a fixture
+
+
+def push_run(id_, head, conclusion="success", status="completed", created_at=EARLY, path=RUN_PATH, event="push", branch="main"):
+    """One checks.yml run of a push to main, in the shape the runs read returns."""
+    return {"id": id_, "name": "checks", "path": path, "event": event, "head_branch": branch, "head_sha": head, "status": status,
+            "conclusion": conclusion, "created_at": created_at, "run_attempt": 1}
+
+
+def skipped_whole_jobs():
+    """The jobs of a push run that push-skip skipped whole: push-skip succeeded, and scope, all-jobs-passed and every suite job skipped."""
+    changes = {name: {"conclusion": "skipped", "steps": []} for name in SUITE_JOBS}
+    changes[SCOPE_JOB] = {"conclusion": "skipped", "steps": []}
+    changes[ROLLUP_NAME] = {"conclusion": "skipped", "steps": []}
+    return full_run_jobs(changes)
+
+
+def half_ran_jobs():
+    """The jobs of a push run whose suites partly ran: the first half of the suite jobs passed and the rest were skipped by scope."""
+    return full_run_jobs({name: {"conclusion": "skipped", "steps": []} for name in SUITE_JOBS[len(SUITE_JOBS) // 2:]})
+
+
+class ProvenBase(LiveHead):
+    """main() on a push with no pull request, so the one runs read is the base search. The base is the head of the newest candidate
+    that is completed, successful and ran its suites, walking newest to oldest (consultant's pick, 10:55 CST Nov 24 2026; the owner
+    may reverse it). A candidate is a push run of checks.yml on main with an id below GITHUB_RUN_ID, so a newer run is never a base
+    and never a stop, and this run's own record never counts. With GITHUB_RUN_ID unset every run is a candidate. A run not yet
+    completed (queued, in progress, waiting) is passed over with no read, unless it is a re-run (run_attempt above 1): its earlier
+    attempt completed, so it gives no base. A completed run that is not success
+    (red, cancelled, timed out) gives no base, because main is then not known green. A completed success whose suite jobs were all
+    skipped (push-skip skipped it whole) is passed over. Each case reads the base output through main(), the entry point the job
+    runs, and each failure names the claim that did not hold. The output must be written on every path: empty is a value."""
+
+    def base_on(self, runs=None, jobs=None, fake=None, extra_env=None):
+        """main() on the push, with FakeGitHub answering. -> (the base output's value, or None when no base line was
+        written; the text printed)."""
+        self.assertTrue(os.path.isfile(PUSH_SKIP), SCRIPT_MISSING)
+        module = load_script()
+        fake = fake if fake is not None else FakeGitHub(pulls=[], workflow_runs=runs, jobs=jobs)
+        out = os.path.join(RUN_FOLDER, "output-%s" % uuid.uuid4().hex)
+        env = {"EVENT": "push", "GH_TOKEN": "t", "REPO": REPO, "HEAD_SHA": SHA, "PUSH_TREE": TREE, "GITHUB_OUTPUT": out, **(extra_env or {})}
+        printed = io.StringIO()
+        with mock.patch.object(module._nightly_skip(), "api_get", side_effect=fake), contextlib.redirect_stdout(printed):
+            code = module.main(env)
+        self.assertEqual(fake.unexpected, [], "the script read a path no case expects, so the case cannot judge it")
+        self.assertEqual(code, 0, "main exits %d, so the push job fails on the decision" % code)
+        bases = []
+        if os.path.isfile(out):
+            with open(out, encoding="utf-8") as f:
+                bases = [line.strip()[len("base="):] for line in f if line.startswith("base=")]
+        return (bases[0] if len(bases) == 1 else None), printed.getvalue()
+
+    def assert_base(self, base, want, claim):
+        if base is None:
+            self.fail("%s: the push wrote no base output line, so the scoped run has no base for it" % claim)
+        self.assertEqual(base, want, "%s: the base output must be %r, got %r" % (claim, want, base))
+
+    def test_the_newest_green_push_run_is_the_base(self):
+        runs = [push_run(2, NEWER, created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+        base, _ = self.base_on(runs, jobs={1: full_run_jobs(), 2: full_run_jobs()})
+        self.assert_base(base, NEWER, "the newest completed, successful push run of checks.yml on main is the base")
+
+    def test_a_green_push_run_whose_suites_partly_ran_is_a_base(self):
+        base, _ = self.base_on([push_run(1, OLDER, created_at=EARLY)], jobs={1: half_ran_jobs()})
+        self.assert_base(base, OLDER, "a green push run with some suite jobs skipped still ran its suites, so it is the base")
+
+    def test_a_push_run_skipped_whole_by_push_skip_is_never_the_base(self):
+        runs = [push_run(2, NEWER, created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+        jobs = {1: full_run_jobs(), 2: skipped_whole_jobs()}
+        got = {job["name"]: job["conclusion"] for job in jobs[2]}
+        self.assertEqual({name: got[name] for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
+                         "the fixture must skip every suite job of the newer run, or it proves nothing")
+        self.assertEqual(got.get("push-skip"), "success", "the fixture's push-skip must succeed, as a skipped push run's does")
+        base, _ = self.base_on(runs, jobs=jobs)
+        self.assert_base(base, OLDER, "the newer run is green but every suite job was skipped whole, so the search goes on to the older run")
+
+    def test_a_newer_red_or_cancelled_push_run_gives_no_base(self):
+        for conclusion in ("failure", "cancelled"):
+            with self.subTest(conclusion=conclusion):
+                runs = [push_run(2, NEWER, conclusion=conclusion, created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+                base, _ = self.base_on(runs, jobs={1: full_run_jobs(), 2: full_run_jobs()})
+                self.assert_base(base, "", "a completed push run that ended %s is newer than the base, so main is not known green" % conclusion)
+                twin, _ = self.base_on([push_run(1, OLDER, created_at=EARLY)], jobs={1: full_run_jobs()})
+                self.assert_base(twin, OLDER, "the control: without the %s run, the older green run is the base" % conclusion)
+
+    # A superseded run (the shared test in clear_rule, one home for "superseded"): cancelled before any job started, with a newer run of its
+    # file and group on the page. This run (GITHUB_RUN_ID 4) is the newer run, and it is in the page, in progress.
+    def test_a_cancelled_push_run_with_no_job_that_this_run_replaced_is_passed_over_for_the_green_below(self):
+        runs = [push_run(4, TOP, conclusion=None, status="in_progress", created_at=LATEST), push_run(3, NEWER, conclusion="cancelled", created_at=LATE),
+                push_run(1, OLDER, created_at=EARLY)]
+        base, _ = self.base_on(runs, jobs={1: full_run_jobs(), 3: []}, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(base, OLDER, "a cancelled push run that no job started in, and that run 4 replaced, is passed over: the green run 1 below is the base")
+
+    def test_control_a_cancelled_push_run_whose_job_started_is_not_passed_over(self):
+        """Control, no base on the old code too: a job that started makes the cancel a real cancel, so the walk stops at run 3."""
+        started = dict(job_row("checks", "cancelled", steps=[step("Run")]), started_at=EARLY)
+        runs = [push_run(4, TOP, conclusion=None, status="in_progress", created_at=LATEST), push_run(3, NEWER, conclusion="cancelled", created_at=LATE),
+                push_run(1, OLDER, created_at=EARLY)]
+        base, _ = self.base_on(runs, jobs={1: full_run_jobs(), 3: [started]}, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(base, "", "a cancelled push run whose job started is not replaced: the walk stops there, so the push has no base")
+
+    def test_a_cancelled_push_run_whose_runner_took_a_job_and_died_at_setup_is_not_passed_over(self):
+        """A job with a runner and no steps ran: its cancelled run is a real cancel, so the walk stops there and the push has no base."""
+        started = dict(job_row("checks", "cancelled", steps=[]), started_at=EARLY, runner_id=4242)
+        runs = [push_run(4, TOP, conclusion=None, status="in_progress", created_at=LATEST), push_run(3, NEWER, conclusion="cancelled", created_at=LATE),
+                push_run(1, OLDER, created_at=EARLY)]
+        base, _ = self.base_on(runs, jobs={1: full_run_jobs(), 3: [started]}, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(base, "", "a cancelled push run whose runner took a job is not replaced: the walk stops there, so the push has no base")
+
+    def test_control_a_cancelled_push_run_whose_job_has_runner_zero_is_passed_over(self):
+        """Control: a job a cancel replaced has runner 0 and no steps, and did not start, so run 4 replaces run 3 and the green run 1 is the base."""
+        replaced = dict(job_row("checks", "cancelled", steps=[]), started_at=EARLY, runner_id=0)
+        runs = [push_run(4, TOP, conclusion=None, status="in_progress", created_at=LATEST), push_run(3, NEWER, conclusion="cancelled", created_at=LATE),
+                push_run(1, OLDER, created_at=EARLY)]
+        base, _ = self.base_on(runs, jobs={1: full_run_jobs(), 3: [replaced]}, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(base, OLDER, "a cancelled push run whose job has runner 0 and no steps is replaced by run 4: the green run 1 below is the base")
+
+    def test_an_older_queued_or_in_progress_push_run_is_passed_over_for_the_green_below(self):
+        # Consultant's pick, 10:55 CST Nov 24 2026: a candidate that is not completed is passed over with no read, so the green run
+        # below it is the base. This run is 3, so run 2 is an older candidate. The control is the same run completed red: it stops the walk.
+        for status in ("in_progress", "queued"):
+            with self.subTest(status=status):
+                runs = [push_run(2, NEWER, conclusion=None, status=status, created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+                fake = FakeGitHub(pulls=[], workflow_runs=runs, jobs={1: full_run_jobs()})
+                base, _ = self.base_on(fake=fake, extra_env={"GITHUB_RUN_ID": "3"})
+                self.assert_base(base, OLDER, "a %s push run below this run is passed over, so the green run below it is the base" % status)
+                self.assertNotIn("actions/runs/2/jobs", fake.reads, "a %s push run is passed over with no read, so its jobs are never read" % status)
+                red = [push_run(2, NEWER, conclusion="failure", created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+                twin, _ = self.base_on(red, jobs={1: full_run_jobs()}, extra_env={"GITHUB_RUN_ID": "3"})
+                self.assert_base(twin, "", "the control: the same run completed red is not passed over, so the push has no base")
+
+    def test_this_runs_own_record_never_counts(self):
+        runs = [push_run(2, NEWER, created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+        jobs = {1: full_run_jobs(), 2: full_run_jobs()}
+        base, _ = self.base_on(runs, jobs=jobs, extra_env={"GITHUB_RUN_ID": "2"})
+        self.assert_base(base, OLDER, "run 2 is this run: its record reads green, and it is no base for itself")
+        twin, _ = self.base_on(runs, jobs=jobs)
+        self.assert_base(twin, NEWER, "the control: with no GITHUB_RUN_ID, the same green run 2 is the base")
+
+    def test_this_runs_own_unfinished_record_is_passed_over(self):
+        # push-skip reads the runs while this run is still going, so its own record is queued or in progress. It is passed over, and the
+        # older green run is the base. The control is the same run completed red and not named by GITHUB_RUN_ID: it is a candidate, and it stops the walk.
+        own_id = 2
+        for status in ("in_progress", "queued"):
+            with self.subTest(status=status):
+                runs = [push_run(own_id, NEWER, conclusion=None, status=status, created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+                jobs = {1: full_run_jobs()}
+                base, text = self.base_on(runs, jobs=jobs, extra_env={"GITHUB_RUN_ID": str(own_id)})
+                self.assert_base(base, OLDER, "this run's own record is %s, so it is passed over and the older green push run is the base: %s"
+                                 % (status, text.strip()[-200:]))
+                red = [push_run(own_id, NEWER, conclusion="failure", created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+                twin, _ = self.base_on(red, jobs=jobs)
+                self.assert_base(twin, "", "the control: the same run completed red, not named by GITHUB_RUN_ID, is a candidate that stops the walk, so the push has no base")
+
+    def test_an_unfinished_run_of_another_workflow_is_passed_over(self):
+        jobs = {1: full_run_jobs()}
+        other = [push_run(2, NEWER, conclusion=None, status="in_progress", created_at=LATE, path=OTHER_PATH), push_run(1, OLDER, created_at=EARLY)]
+        base, _ = self.base_on(other, jobs=jobs)
+        self.assert_base(base, OLDER, "an in-progress run of another workflow is no base and is passed over, so the older green run of checks.yml is the base")
+        twin = [push_run(2, NEWER, conclusion="failure", created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+        got, _ = self.base_on(twin, jobs=jobs)
+        self.assert_base(got, "", "the control: the same run of checks.yml completed red is a candidate that stops the walk, so the push has no base")
+
+    def test_an_unfinished_schedule_pull_request_or_dispatch_run_is_passed_over(self):
+        # The fake returns the run whatever its event, so the script's own event filter is what passes it over.
+        jobs = {1: full_run_jobs()}
+        for label, event in (("a schedule run", "schedule"), ("a pull_request run", "pull_request"), ("a dispatch run", "workflow_dispatch")):
+            with self.subTest(run=label):
+                runs = [push_run(2, NEWER, conclusion=None, status="in_progress", created_at=LATE, event=event), push_run(1, OLDER, created_at=EARLY)]
+                fake = FakeGitHub(pulls=[], workflow_runs=runs, jobs=jobs, ignore_query=("event", "branch"))
+                base, _ = self.base_on(fake=fake)
+                self.assert_base(base, OLDER, "%s in progress is no push run, so it is passed over and the older green push run is the base" % label)
+                twin = [push_run(2, NEWER, conclusion="failure", created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+                got, _ = self.base_on(twin, jobs=jobs)
+                self.assert_base(got, "", "the control: the same run as a push run completed red is a candidate that stops the walk, so the push has no base")
+
+    def test_an_unfinished_push_run_on_another_branch_is_passed_over(self):
+        runs = [push_run(2, NEWER, conclusion=None, status="in_progress", created_at=LATE, branch="lane-x"), push_run(1, OLDER, created_at=EARLY)]
+        fake = FakeGitHub(pulls=[], workflow_runs=runs, jobs={1: full_run_jobs()}, ignore_query=("event", "branch"))
+        base, _ = self.base_on(fake=fake)
+        self.assert_base(base, OLDER, "an in-progress push run on another branch is no base for main and is passed over, so the older green run is the base")
+
+    def test_a_schedule_pull_request_or_dispatch_run_another_workflow_or_another_branch_is_no_base(self):
+        others = (("a schedule run", {"event": "schedule"}), ("a pull_request run", {"event": "pull_request"}),
+                  ("a dispatch run", {"event": "workflow_dispatch"}), ("a run of another workflow", {"path": OTHER_PATH}),
+                  ("a push run on another branch", {"branch": "lane-x"}))
+        jobs = {1: full_run_jobs(), 2: full_run_jobs()}
+        for label, kind in others:
+            with self.subTest(run=label):
+                runs = [push_run(2, NEWER, created_at=LATE, **kind), push_run(1, OLDER, created_at=EARLY)]
+                fake = FakeGitHub(pulls=[], workflow_runs=runs, jobs=jobs, ignore_query=("event", "branch"))
+                base, _ = self.base_on(fake=fake)
+                self.assert_base(base, OLDER, "%s is no base, so the older green push run on main is the base" % label)
+
+    def test_a_read_error_a_malformed_reply_or_a_full_page_with_no_usable_run_gives_no_base_and_says_unknown(self):
+        full = [push_run(i, NEWER, conclusion=None, status="in_progress", created_at=LATE) for i in range(1, 101)]
+        replies = (
+            ("a read error", FakeGitHub(pulls=[], runs_fail=http.client.IncompleteRead(b"partial"))),
+            ("a reply with no run list", FakeGitHub(pulls=[], runs_reply={"total_count": 1})),
+            ("a reply that is a list", FakeGitHub(pulls=[], runs_reply=["not a body"])),
+            ("a run entry that is not an object", FakeGitHub(pulls=[], runs_reply={"workflow_runs": ["not a run"]})),
+            ("a full page with no usable run", FakeGitHub(pulls=[], workflow_runs=full)),
+        )
+        for label, fake in replies:
+            with self.subTest(reply=label):
+                base, text = self.base_on(fake=fake)
+                self.assert_base(base, "", "%s gives no base" % label)
+                self.assertIn("unknown", text.lower(), "%s must print a line that says unknown, got %s" % (label, text.strip()[-200:]))
+
+    def test_a_full_page_holding_unfinished_runs_above_a_green_run_gives_that_green_run(self):
+        # The page holds 99 runs still going, all newer than the green run at its end. Each is passed over with no read (consultant's
+        # pick, 10:55 CST Nov 24 2026), so the green run is the base although the page is full. The control puts a red run at the top
+        # of the same page: it stops the walk, so the push has no base.
+        page = [push_run(i, NEWER, conclusion=None, status="in_progress", created_at=LATE) for i in range(1, 100)]
+        page.append(push_run(100, OLDER, created_at=EARLY))
+        fake = FakeGitHub(pulls=[], workflow_runs=page, jobs={100: full_run_jobs()})
+        base, _ = self.base_on(fake=fake)
+        self.assert_base(base, OLDER, "99 runs above the green run are still going, and each is passed over with no read, so the green run is the base")
+        self.assertEqual([p for p in fake.reads if p.endswith("/jobs")], ["actions/runs/100/jobs"], "only the green run's jobs may be read")
+        red_top = [push_run(99, NEWER, conclusion="failure", created_at=LATE)]
+        red_top += [push_run(i, NEWER, conclusion=None, status="in_progress", created_at=LATE) for i in range(1, 99)]
+        red_top.append(push_run(100, OLDER, created_at=EARLY))
+        twin, _ = self.base_on(fake=FakeGitHub(pulls=[], workflow_runs=red_top, jobs={100: full_run_jobs()}))
+        self.assert_base(twin, "", "the control: the same page with run 99 completed red stops the walk at 99, so the push has no base")
+
+    def test_a_full_page_of_green_runs_all_skipped_whole_reads_unknown_and_gives_no_base(self):
+        # Every run on the page is completed and green, and push-skip skipped each one whole, so no run on it is usable. An older run may
+        # sit past the page, so the read is unknown. The control puts one usable run at the page's end, and that run is the base.
+        page = [push_run(i, OLDER, created_at=LATE) for i in range(1, 101)]
+        jobs = {i: skipped_whole_jobs() for i in range(1, 101)}
+        fake = FakeGitHub(pulls=[], workflow_runs=page, jobs=jobs)
+        base, text = self.base_on(fake=fake)
+        self.assertEqual(len([path for path in fake.reads if path.endswith("/jobs")]), 100,
+                         "the fixture must walk all 100 runs of the page, or it does not reach the full-page arm")
+        self.assert_base(base, "", "a full page with no usable run may hide an older run, so the push has no base")
+        self.assertIn("unknown", text.lower(), "a full page with no usable run must print a line that says unknown, got %s" % text.strip()[-200:])
+        with_end = [push_run(i, OLDER, created_at=LATE) for i in range(1, 100)] + [push_run(100, NEWER, created_at=EARLY)]
+        end_jobs = {i: skipped_whole_jobs() for i in range(1, 100)}
+        end_jobs[100] = full_run_jobs()
+        twin, _ = self.base_on(with_end, jobs=end_jobs)
+        self.assert_base(twin, NEWER, "the control: the same full page with one usable run last gives that run as the base")
+
+    def test_a_full_page_of_jobs_for_a_candidate_run_is_unknown_and_gives_no_base(self):
+        # One job the read did not return may be a suite job that failed, so a full page of jobs is unknown and the candidate gives no base.
+        jobs = [job_row("job-%d" % i) for i in range(99)] + [job_row(SUITE_JOBS[0])]
+        base, text = self.base_on([push_run(1, OLDER, created_at=EARLY)], jobs={1: jobs})
+        self.assert_base(base, "", "a full page of jobs may hide a failed suite job, so the candidate gives no base")
+        self.assertIn("unknown", text.lower(), "the full page must print a line that says unknown, got %s" % text.strip()[-200:])
+        twin, _ = self.base_on([push_run(1, OLDER, created_at=EARLY)], jobs={1: [job_row(SUITE_JOBS[0])]})
+        self.assert_base(twin, OLDER, "the control: the same suite job on a short page gives the candidate as the base")
+
+    def test_an_older_unfinished_run_is_passed_over_and_the_green_below_is_the_base(self):
+        # Audit rule (a): run 2 is still going and is older than this run (3). The walk passes it over with no read, and the green run
+        # below it is the base. Every status that is not completed is passed over, so each one is a subtest.
+        for status in ("waiting", "requested", "pending"):
+            with self.subTest(status=status):
+                runs = [push_run(2, NEWER, conclusion=None, status=status, created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+                fake = FakeGitHub(pulls=[], workflow_runs=runs, jobs={1: full_run_jobs()})
+                base, _ = self.base_on(fake=fake, extra_env={"GITHUB_RUN_ID": "3"})
+                self.assert_base(base, OLDER, "a %s push run older than this run is passed over, so the green run below it is the base" % status)
+                self.assertNotIn("actions/runs/2/jobs", fake.reads, "a %s push run is passed over with no read" % status)
+                red = [push_run(2, NEWER, conclusion="failure", created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+                twin, _ = self.base_on(red, jobs={1: full_run_jobs()}, extra_env={"GITHUB_RUN_ID": "3"})
+                self.assert_base(twin, "", "the control: the same run completed red stops the walk, so the push has no base")
+
+    def test_an_unfinished_run_between_two_greens_gives_the_newer_green(self):
+        # Run 3 is still going, and it is the newest candidate (this run is 4). The walk passes it over and takes run 2, the newer of
+        # the two greens, so run 1 is never read. The control drops run 3: the same newer green is then the base.
+        runs = [push_run(3, TOP, conclusion=None, status="in_progress", created_at=LATE),
+                push_run(2, NEWER, created_at=EARLY), push_run(1, OLDER, created_at=EARLY)]
+        fake = FakeGitHub(pulls=[], workflow_runs=runs, jobs={1: full_run_jobs(), 2: full_run_jobs()})
+        base, _ = self.base_on(fake=fake, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(base, NEWER, "run 3 is still going, so it is passed over, and the newer green run 2 is the base, not the older run 1")
+        self.assertNotIn("actions/runs/1/jobs", fake.reads, "the walk stops at the newer green run, so the older green run 1 is never read")
+        twin, _ = self.base_on([push_run(2, NEWER, created_at=EARLY), push_run(1, OLDER, created_at=EARLY)],
+                               jobs={1: full_run_jobs(), 2: full_run_jobs()}, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(twin, NEWER, "the control: without the unfinished run 3, the newer green run 2 is the base")
+
+    def test_a_red_run_below_an_unfinished_run_gives_no_base(self):
+        # Run 3 is still going, so it is passed over. Run 2 is a completed red run below it: the walk stops there, and the green run 1
+        # under it is not used. The reason line must name run 2, the run the walk stopped at.
+        runs = [push_run(3, TOP, conclusion=None, status="in_progress", created_at=LATE),
+                push_run(2, NEWER, conclusion="failure", created_at=EARLY), push_run(1, OLDER, created_at=EARLY)]
+        base, text = self.base_on(runs, jobs={1: full_run_jobs()}, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(base, "", "run 2 completed red, so main is not known green and the push has no base, though a green run sits below it")
+        self.assertIn("push run 2", text, "the reason line must name the red run 2 the walk stopped at: %s" % text.strip()[-200:])
+        self.assertIn("failure", text, "the reason line must say run 2 concluded failure: %s" % text.strip()[-200:])
+        twin, _ = self.base_on([push_run(3, TOP, conclusion=None, status="in_progress", created_at=LATE), push_run(1, OLDER, created_at=EARLY)],
+                               jobs={1: full_run_jobs()}, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(twin, OLDER, "the control: without the red run 2, the unfinished run 3 is passed over and green run 1 is the base")
+
+    def test_a_red_run_older_than_the_green_base_is_never_read(self):
+        # Run 3 is a completed green run with suites, so it is the base, and the walk stops there. Run 1, an older red run, is never
+        # read: its jobs are not read, and its red does not count.
+        runs = [push_run(3, NEWER, created_at=LATE), push_run(1, OLDER, conclusion="failure", created_at=EARLY)]
+        fake = FakeGitHub(pulls=[], workflow_runs=runs, jobs={3: full_run_jobs()})
+        base, _ = self.base_on(fake=fake, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(base, NEWER, "the newest green run with suites is the base, and an older red run below it is never read")
+        self.assertNotIn("actions/runs/1/jobs", fake.reads, "the older red run 1 is below the base, so its jobs are never read")
+
+    def test_a_run_newer_than_this_run_is_never_the_base_or_a_stop(self):
+        # This run is 2. Run 3 is newer than it, so it is no candidate: not a base when green, not a stop when red or still going. The
+        # base is run 1, the green run below this run. The control makes run 3 older than this run (GITHUB_RUN_ID 4): then it counts.
+        newer_runs = (
+            ("green", push_run(3, TOP, created_at=LATE), TOP),
+            ("red", push_run(3, TOP, conclusion="failure", created_at=LATE), ""),
+            ("in progress", push_run(3, TOP, conclusion=None, status="in_progress", created_at=LATE), OLDER),
+        )
+        for label, newer, control in newer_runs:
+            with self.subTest(newer=label):
+                runs = [newer, push_run(1, OLDER, created_at=EARLY)]
+                jobs = {1: full_run_jobs(), 3: full_run_jobs()}
+                base, _ = self.base_on(runs, jobs=jobs, extra_env={"GITHUB_RUN_ID": "2"})
+                self.assert_base(base, OLDER, "run 3 is %s and newer than this run 2, so it is no candidate, and the green run below this run is the base" % label)
+                got, _ = self.base_on(runs, jobs=jobs, extra_env={"GITHUB_RUN_ID": "4"})
+                self.assert_base(got, control, "the control: with run 3 below this run 4, a %s run 3 is a candidate, so it sets the base" % label)
+
+    def test_a_rerun_in_flight_gives_no_base(self):
+        # Run 2 is on attempt 2 and still going. Its first attempt completed, and the walk cannot read that as green, so the push has no
+        # base: the green run below it is not taken. Run 2 is older than this run (3), and the walk reads none of its jobs. The controls:
+        # the same run still on attempt 1 is passed over with no read, so the green run below is the base; the re-run completed green is the base.
+        rerun = push_run(2, NEWER, conclusion=None, status="in_progress", created_at=LATE)
+        rerun["run_attempt"] = 2
+        runs = [rerun, push_run(1, OLDER, created_at=EARLY)]
+        fake = FakeGitHub(pulls=[], workflow_runs=runs, jobs={1: full_run_jobs(), 2: full_run_jobs()})
+        base, _ = self.base_on(fake=fake, extra_env={"GITHUB_RUN_ID": "3"})
+        self.assert_base(base, "", "push run 2 is on attempt 2 and still going, and its first attempt completed, so the push has no base")
+        self.assertNotIn("actions/runs/2/jobs", fake.reads, "push run 2 gives no base, so the walk never reads its jobs")
+        first = push_run(2, NEWER, conclusion=None, status="in_progress", created_at=LATE)
+        first_base, _ = self.base_on([first, push_run(1, OLDER, created_at=EARLY)], jobs={1: full_run_jobs()},
+                                     extra_env={"GITHUB_RUN_ID": "3"})
+        self.assert_base(first_base, OLDER, "the control: push run 2 on attempt 1 and still going is passed over, so the green run below is the base")
+        done = push_run(2, NEWER, created_at=LATE)
+        done["run_attempt"] = 2
+        twin, _ = self.base_on([done, push_run(1, OLDER, created_at=EARLY)], jobs={1: full_run_jobs(), 2: full_run_jobs()},
+                               extra_env={"GITHUB_RUN_ID": "3"})
+        self.assert_base(twin, NEWER, "the control: push run 2 on attempt 2, completed green, is the base")
+
+    def test_a_github_run_id_that_is_no_digit_or_a_candidate_with_no_integer_id_gives_no_base(self):
+        # The walk sets aside every run with an id above this run's id, so an id it cannot compare gives no base, and the walk reads no job.
+        # A pin: the script already refuses both on the head. The control is the same runs with integer ids and an integer GITHUB_RUN_ID.
+        jobs = {1: full_run_jobs(), 2: full_run_jobs()}
+        for own in ("abc", "3x"):
+            with self.subTest(GITHUB_RUN_ID=own):
+                runs = [push_run(2, NEWER, created_at=LATE), push_run(1, OLDER, created_at=EARLY)]
+                base, _ = self.base_on(runs, jobs=jobs, extra_env={"GITHUB_RUN_ID": own})
+                self.assert_base(base, "", "GITHUB_RUN_ID %r is no run id, so the runs newer than this one cannot be set aside and the push has no base" % own)
+        for bad_id in ("2", None):
+            with self.subTest(candidate_id=bad_id):
+                bad = push_run(2, NEWER, created_at=LATE)
+                bad["id"] = bad_id
+                base, _ = self.base_on([bad, push_run(1, OLDER, created_at=EARLY)], jobs=jobs, extra_env={"GITHUB_RUN_ID": "3"})
+                self.assert_base(base, "", "a candidate push run whose id is %r is no integer, so the runs newer than this one cannot be set aside and the push has no base" % (bad_id,))
+        got, _ = self.base_on([push_run(2, NEWER, created_at=LATE), push_run(1, OLDER, created_at=EARLY)], jobs=jobs,
+                              extra_env={"GITHUB_RUN_ID": "3"})
+        self.assert_base(got, NEWER, "the control: with an integer GITHUB_RUN_ID and integer ids, run 2 is below run 3 and is the base")
+
+    def test_skipped_whole_runs_below_an_unfinished_run_are_walked_past(self):
+        # Run 3 is still going, so it is passed over. Run 2 is green, but push-skip skipped its suites whole, so the walk goes on past it
+        # to run 1, the base. The control keeps run 2's suites: then run 2 is the base.
+        runs = [push_run(3, TOP, conclusion=None, status="in_progress", created_at=LATE),
+                push_run(2, NEWER, created_at=EARLY), push_run(1, OLDER, created_at=EARLY)]
+        jobs = {1: full_run_jobs(), 2: skipped_whole_jobs(), 3: full_run_jobs()}
+        fake = FakeGitHub(pulls=[], workflow_runs=runs, jobs=jobs)
+        base, _ = self.base_on(fake=fake, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(base, OLDER, "run 2 was skipped whole, so the walk goes on past it, and run 1 is the base")
+        self.assertIn("actions/runs/2/jobs", fake.reads, "the walk reads run 2 to find it skipped whole")
+        self.assertNotIn("actions/runs/3/jobs", fake.reads, "run 3 is still going, so it is passed over with no read")
+        kept = {1: full_run_jobs(), 2: full_run_jobs(), 3: full_run_jobs()}
+        twin, _ = self.base_on(runs, jobs=kept, extra_env={"GITHUB_RUN_ID": "4"})
+        self.assert_base(twin, NEWER, "the control: with run 2's suites run, run 2 is the base")
+
+    def test_the_base_is_a_full_hex_sha_or_empty_never_a_short_or_symbolic_ref(self):
+        for head in ("1234567", "main", "refs/heads/main", "G" * 40):
+            with self.subTest(head=head):
+                base, _ = self.base_on([push_run(1, head, created_at=EARLY)], jobs={1: full_run_jobs()})
+                self.assert_base(base, "", "a head_sha of %r is no full sha, so the output must be empty" % head)
+        base, _ = self.base_on([push_run(1, OLDER, created_at=EARLY)], jobs={1: full_run_jobs()})
+        self.assert_base(base, OLDER, "the control: a full 40-hex head_sha is written as the base")
+
+
+class ProvenBaseWiring(unittest.TestCase):
+    """checks.yml hands push-skip's proven base to scope (decision push-skip-on-proven-tree). Each case reads checks.yml with the repo's
+    reader, and the scope job's BASE_SHA is resolved with the repo's `if:`/value evaluator, for each event. Each case was shown red by a
+    mutant of the workflow text, made in the copy red-run makes, so a cut in that wiring fails its own case."""
+    PR_BASE = "3" * 40  # the pull request's base sha, as github.event.pull_request.base.sha carries it
+    PUSH_BASE = "4" * 40  # the base push-skip's decide step writes on a push
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+
+    def scope_steps(self):
+        return step_blocks(job_block(self.text, "scope") or "")
+
+    def resolve(self, event, pr_base, push_base):
+        """BASE_SHA of the scope job's detect step, as GitHub resolves it for `event`: pr_base is the pull request's base sha (None off a
+        pull request) and push_base is the value of needs.push-skip.outputs.base."""
+        steps = [s for s in self.scope_steps() if step_key(s, "id") == "scope"]
+        self.assertEqual(len(steps), 1, "the scope job must have one step with id scope")
+        expr = step_env(steps[0]).get("BASE_SHA")
+        self.assertIsNotNone(expr, "the scope step sets no BASE_SHA, so the scope job reads no base")
+        expr = expr.replace("github.event.pull_request.base.sha", repr(pr_base))
+        got = eval_value(expr, event, "", outputs={PUSH_SKIP_JOB: {"base": push_base}})
+        return "" if got is None else got  # GitHub renders a null or unset value in an env as the empty string
+
+    def test_push_skip_exposes_its_decision_base_as_a_job_output(self):
+        outputs = job_outputs_of(self.text, PUSH_SKIP_JOB)
+        self.assertEqual(outputs.get("base"), "${{ steps.decide.outputs.base }}",
+                         f"{PUSH_SKIP_JOB} does not expose the base its decide step writes, so scope gets no proven base: {outputs}")
+
+    def test_scope_base_is_the_pull_request_base_on_a_pull_request(self):
+        got = self.resolve("pull_request", self.PR_BASE, self.PUSH_BASE)
+        self.assertEqual(got, self.PR_BASE, "on a pull request BASE_SHA must be the pull request's base, got %r" % (got,))
+
+    def test_scope_base_is_the_push_skip_base_output_on_a_push(self):
+        got = self.resolve("push", None, self.PUSH_BASE)
+        self.assertEqual(got, self.PUSH_BASE, "on a push BASE_SHA must be the push-skip base output, got %r" % (got,))
+
+    def test_scope_base_is_empty_on_a_schedule(self):
+        got = self.resolve("schedule", None, self.PUSH_BASE)
+        self.assertEqual(got, "", "a schedule run never scopes, so BASE_SHA must be empty even with a push base, got %r" % (got,))
+
+    def test_scope_base_is_empty_on_a_workflow_dispatch(self):
+        got = self.resolve("workflow_dispatch", None, self.PUSH_BASE)
+        self.assertEqual(got, "", "a dispatch run never scopes, so BASE_SHA must be empty even with a push base, got %r" % (got,))
+
+    def test_scope_checks_out_with_full_history_so_the_base_is_in_the_clone(self):
+        checkouts = [s for s in self.scope_steps() if "actions/checkout@" in s]
+        self.assertEqual(len(checkouts), 1, f"the scope job has {len(checkouts)} checkout steps, want 1")
+        self.assertEqual(step_with(checkouts[0]).get("fetch-depth"), "0",
+                         "the scope checkout is not fetch-depth 0, so the proven base is not in the clone and the range does not read")
+
+
+PROOF_CONSTANT = "PROOF_EVENTS"  # the one list, in push-skip.py, of the events whose full run proves a push; its run reads use it too
+PROVES_NOTHING = {  # each event checks.yml can run on a commit that push-skip never takes as proof, with the reason
+    "push": "the event push-skip decides, so its own run is what is judged and proves nothing about itself",
+    "schedule": "the daily run is the net for main, never a proof for a push: a schedule run never skips",
+    "workflow_dispatch": "a manual run never skips, so it proves nothing for a push",
+}
+
+
+class TriggerCoverage(unittest.TestCase):
+    """Every trigger checks.yml runs on a commit is named once: an event push-skip accepts as proof (PROOF_EVENTS) or an event that
+    proves nothing (PROVES_NOTHING, each with its reason). A trigger added to checks.yml that is in neither fails here, by name, so a
+    new trigger cannot run the suite on a commit that push-skip never learned of."""
+
+    def test_every_trigger_of_checks_yml_is_accepted_as_proof_or_listed_as_proving_nothing(self):
+        found = read_on(CHECKS_TEXT)
+        self.assertIsNotNone(found, "checks.yml has no top-level on: block, so no trigger can be checked")
+        names = [name for name, _line in found[0]]
+        self.assertTrue(names, "the on: block of checks.yml names no trigger, so the check would prove nothing")
+        script = load_script()
+        accepted = frozenset(getattr(script, PROOF_CONSTANT, ()))
+        named = "push-skip.py names no %s constant" % PROOF_CONSTANT if not hasattr(script, PROOF_CONSTANT) else "push-skip.py's %s lacks it" % PROOF_CONSTANT
+        for name in names:
+            with self.subTest(trigger=name):
+                self.assertTrue(name in accepted or name in PROVES_NOTHING,
+                                "trigger %s of checks.yml can run the suite on a commit, but it is not accepted as proof and not listed "
+                                "as proving nothing (%s)" % (name, named))
 
 
 def tearDownModule():

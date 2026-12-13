@@ -12,6 +12,7 @@ case spawns a real `claude` subprocess; one case asserts it is never even called
 """
 import contextlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -27,6 +28,8 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come from the run folder (lint/_test_temp.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 MODULE_PATH = os.environ.get("DECISION_WATCH_UNDER_TEST") or os.path.join(HERE, "decision_watch.py")
@@ -34,8 +37,9 @@ MODULE_PATH = os.environ.get("DECISION_WATCH_UNDER_TEST") or os.path.join(HERE, 
 _spec = importlib.util.spec_from_file_location("decision_watch_under_test", MODULE_PATH)
 dw = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dw)
+import limits  # noqa: E402  the fixed limits, read by row id (hooks/limits.py)
 
-ROOT = tempfile.mkdtemp(prefix="decision_watch_cases_")
+ROOT = tempfile.mkdtemp(prefix="decision_watch_cases_", dir=_test_temp.run_folder())
 FAILED = []
 SKIPPED = []  # cases that cannot run on this platform: printed as SKIP, counted, never a PASS
 
@@ -724,23 +728,85 @@ def case_judge_isolation_copies_credentials():
         shutil.rmtree(judge_cwd, ignore_errors=True)
 
 
-def _capture_invoke(fake_run):
+def _invoke_with_log(prompt, log_as=None, **kwargs):
+    """invoke_model, with log_as when a log is named and the build takes it. A build that does not take log_as still runs the
+    call, so a case fails on the line it lacks, not on a TypeError."""
+    if log_as is not None and "log_as" in inspect.signature(dw.invoke_model).parameters:
+        kwargs["log_as"] = log_as
+    return dw.invoke_model(prompt, **kwargs)
+
+
+def _capture_invoke(fake_run, log_as=None, **kwargs):
     real = dw.subprocess.run
     dw.subprocess.run = fake_run
     try:
-        return dw.invoke_model("P")
+        return _invoke_with_log("P", log_as, **kwargs)
     finally:
         dw.subprocess.run = real
 
 
-# A timeout is an error (UNKNOWN upstream), never an ALLOW verdict.
+def _judge_lines(cfg):
+    """The guard.log lines of config folder `cfg`, each split on its tabs. [] when the log is absent."""
+    path = os.path.join(cfg, "guard.log")
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as handle:
+        return [line.split("\t") for line in handle.read().split("\n") if line]
+
+
+# A timeout is an error (UNKNOWN upstream), never an ALLOW verdict. A call that names its log (log_as) writes one judge-call
+# line for the timeout, with outcome=timeout and no durations: a timed-out call has no envelope (pick 94b).
 def case_invoke_model_timeout_is_error():
     def fake_run(argv, **kwargs):
         raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
 
-    verdict, error = _capture_invoke(fake_run)
+    with scratch_config("timeout-line") as cfg:
+        verdict, error = _capture_invoke(fake_run, timeout=60, model="haiku", log_as=("Stop", "sid-timeout"))
+        lines = _judge_lines(cfg)
     check("timeout: no verdict", verdict is None, verdict)
     check("timeout: error names the failure", bool(error), error)
+    check("timeout: one judge-call line, tool Stop, decision noted, session the Stop's",
+          len(lines) == 1 and lines[0][1:3] == ["Stop", "noted"] and lines[0][3] == "judge-call" and lines[0][5:] == ["sid-timeout"],
+          lines)
+    check("timeout: the line names the limit, the outcome and the model, with no durations",
+          len(lines) == 1 and lines[0][4] == "limit=60 outcome=timeout model=haiku", lines)
+
+
+# One judge-call line per call that names its log (pick 94b), written after the verdict is parsed. A verdict's line opens
+# with its envelope's durations; an error's line carries outcome=error alone; a call with no log_as writes no line.
+def case_judge_call_line_per_call_after_the_verdict():
+    envelope = json.dumps({"result": json.dumps({"ok": True}), "duration_ms": 1234, "duration_api_ms": 987})
+    seen = []
+    real_parse = dw.parse_verdict
+
+    def spy(text, shape=dw.VERDICT_SHAPE):
+        seen.append(os.path.exists(os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "guard.log")))  # the log, before this verdict
+        return real_parse(text, shape)
+
+    with scratch_config("judge-line") as cfg:
+        real = dw.subprocess.run
+        try:
+            dw.subprocess.run = lambda argv, **kwargs: _FakeCompletedProcess(0, envelope, "")
+            with mock.patch.object(dw, "parse_verdict", spy):
+                verdict, error = _invoke_with_log("P", ("Stop", "sid-verdict"), timeout=60, shape={"ok": (True, False)},
+                                                  effort=None, model="haiku")
+            after_verdict = _judge_lines(cfg)
+            dw.subprocess.run = lambda argv, **kwargs: _FakeCompletedProcess(3, "", "boom")
+            _, failed = _invoke_with_log("P", ("Stop", "sid-error"), timeout=60, model="haiku")
+            lines = _judge_lines(cfg)
+            dw.invoke_model("P", timeout=60, model="haiku")  # no log_as: a caller that is not a hook writes nothing
+            after_plain = _judge_lines(cfg)
+        finally:
+            dw.subprocess.run = real
+    check("judge-call: the verdict is ok true with no error", verdict == {"ok": True, "duration_ms": 1234, "duration_api_ms": 987}
+          and error is None, (verdict, error))
+    check("judge-call: the log is not written before the verdict is parsed", seen == [False], seen)
+    check("judge-call: one line after a verdict, whose matched field opens with its durations",
+          len(after_verdict) == 1 and after_verdict[0][4] == "duration_ms=1234 duration_api_ms=987 limit=60 outcome=verdict model=haiku"
+          and after_verdict[0][5] == "sid-verdict", after_verdict)
+    check("judge-call: an error writes one line with outcome=error and no durations", bool(failed) and len(lines) == 2
+          and lines[1][4] == "limit=60 outcome=error model=haiku" and lines[1][5] == "sid-error", (failed, lines))
+    check("judge-call: a call with no log_as writes no line", after_plain == lines, after_plain)
 
 
 # The one home for the child's isolation flags. Decision reply-judge-samples-never-refuses (the
@@ -752,8 +818,24 @@ def case_invoke_model_argv():
         _invoke_model_argv_body()
 
 
+def _pointer_with_decision_watch_row(model, effort, key="decision watch (`hooks/decision_watch.py`)"):
+    """A rules pointer's folder whose model record holds the row `key` (the decision watch row unless a case names another) at `model`
+    and `effort`, written by the caller."""
+    root = tempfile.mkdtemp(dir=_test_temp.run_folder())
+    record = os.path.join(root, "docs", "decisions", "agent-model-cap.md")
+    os.makedirs(os.path.dirname(record))
+    with open(record, "w", encoding="utf-8") as handle:
+        handle.write("| Point | Model | Effort |\n|---|---|---|\n"
+                     "| %s | %s | %s |\n" % (key, model, effort))
+    return root
+
+
 def _invoke_model_argv_body():
     captured = {}
+    # The row the pointer's record holds is a model and effort that neither the fallback (haiku, xhigh) nor the live row holds, so a
+    # reader that always fell back, or that read the clone's record, fails the argv checks below.
+    row_model, row_effort = "sonnet", "medium"
+    pointer = _pointer_with_decision_watch_row(row_model, row_effort)
 
     def fake_run(argv, **kwargs):
         captured["argv"] = argv
@@ -761,10 +843,12 @@ def _invoke_model_argv_body():
         envelope = json.dumps({"result": json.dumps({"verdict": "ALLOW"})})
         return _FakeCompletedProcess(0, envelope, "")
 
+    import guard_agent_spawn
     real_subprocess_run = dw.subprocess.run
     dw.subprocess.run = fake_run
     try:
-        verdict, error = dw.invoke_model("JUDGE THIS PROMPT")
+        with mock.patch.object(guard_agent_spawn, "pointer_checkout", lambda: pointer):
+            verdict, error = dw.invoke_model("JUDGE THIS PROMPT")
     finally:
         dw.subprocess.run = real_subprocess_run
 
@@ -776,8 +860,8 @@ def _invoke_model_argv_body():
     # The prompt travels on stdin, never in argv: Windows refuses a command line past 32,767
     # chars (WinError 206), so a prompt in argv cannot reach `claude` at its real size.
     pairs = list(zip(argv, argv[1:]))
-    check("invoke_model_argv: --model haiku in argv", ("--model", "haiku") in pairs, argv)
-    check("invoke_model_argv: --effort xhigh in argv", ("--effort", "xhigh") in pairs, argv)
+    check("invoke_model_argv: --model is the decision watch row's model in argv", ("--model", row_model) in pairs, argv)
+    check("invoke_model_argv: --effort is the decision watch row's effort in argv", ("--effort", row_effort) in pairs, argv)
     check("invoke_model_argv: prompt is not in argv",
           not any("JUDGE THIS PROMPT" in arg for arg in argv), argv)
     check("invoke_model_argv: prompt arrives on stdin",
@@ -785,20 +869,24 @@ def _invoke_model_argv_body():
     # Catches: the child runs with a timeout other than the module's MODEL_TIMEOUT.
     check("invoke_model_argv: subprocess gets the module timeout",
           kwargs.get("timeout") == dw.MODEL_TIMEOUT, kwargs.get("timeout"))
-    # --effort xhigh is checked above; its position is free, so it is dropped before the compare.
+    # The program is the path _program resolves on PATH (a full path where `claude` is installed, the bare name where it is not),
+    # so the check reads its stem, and the rest of the line is compared exactly.
+    program = os.path.splitext(os.path.basename(argv[0]))[0] if argv else ""
+    check("invoke_model_argv: the program is claude, by any path", program == "claude", argv[:1])
+    # --effort is checked above; its position is free, so it is dropped before the compare.
     if "--effort" in argv:
         i = argv.index("--effort")
         argv = argv[:i] + argv[i + 2:]
     expected = [
-        "claude", "-p",
-        "--model", "haiku",
+        "-p",
+        "--model", row_model,
         "--output-format", "json",
         "--tools", "",
         "--safe-mode",
         "--permission-mode", "plan",
     ]
     print("invoke_model argv: %r" % argv)
-    check("invoke_model_argv: matches the expected restricted command line", argv == expected, argv)
+    check("invoke_model_argv: matches the expected restricted command line", argv[1:] == expected, argv)
 
     judge_cwd = kwargs.get("cwd")
     check("invoke_model_argv: cwd is set", bool(judge_cwd), judge_cwd)
@@ -861,7 +949,7 @@ def _invoke_through_fake_claude(prompt, name):
 
     def shim(argv, **kwargs):
         captured["argv"] = list(argv)
-        child = [sys.executable, fake] + list(argv[1:]) if argv and argv[0] == "claude" else argv
+        child = [sys.executable, fake] + list(argv[1:]) if _test_standin.program_named(argv, "claude") else argv
         return real_run(child, **kwargs)
 
     dw.subprocess.run = shim
@@ -907,6 +995,61 @@ def case_invoke_model_prompt_bytes_reach_child_exact():
           "—".encode("utf-8") in received and "é".encode("utf-8") in received, received)
     check("prompt bytes: the child receives the prompt byte-for-byte as UTF-8",
           received == BYTE_PROMPT.encode("utf-8"), received)
+
+
+def _claude_stub_first_on_path(name):
+    """One stub `claude` first on PATH for one case: a script, and on Windows its .cmd twin (lint/_test_standin.py write_standin).
+    It prints a fixed line and exits 0, so a start that reaches it gives no verdict. -> (the stub's folder, the restore of PATH)."""
+    bindir = os.path.join(ROOT, name + "_stub_bin")
+    _test_standin.write_standin(bindir, "claude", "#!/bin/sh\necho STUB-CLAUDE\nexit 0\n")
+    prior = os.environ.get("PATH", "")
+    os.environ["PATH"] = bindir + os.pathsep + prior
+
+    def restore():
+        os.environ["PATH"] = prior
+    return bindir, restore
+
+
+def case_invoke_model_full_path_start_reaches_the_fake():
+    # Once claude is on PATH, decision_watch starts it by the full path _program resolves. The shim must answer that start as it
+    # answers the bare name: a start it misses runs the real program. The bare-name start is the green control.
+    prompt = "FULL PATH PROMPT"
+    bindir, restore = _claude_stub_first_on_path("fullpath")
+    try:
+        resolved = dw._program("claude", {"PATH": os.environ["PATH"]})
+        check("full path scope: _program resolves claude into the stub folder",
+              os.path.normcase(os.path.dirname(resolved)) == os.path.normcase(bindir), resolved)
+        verdict, error, argv = _invoke_through_fake_claude(prompt, "fullpath")
+    finally:
+        restore()
+    check("full path scope: the start is the full path _program resolved", argv[:1] == [resolved], argv)
+    check("a claude start by full path is answered by the fake",
+          (verdict or {}).get("stdin_len") == len(prompt), "verdict %r, error %r" % (verdict, error))
+
+    prior = os.environ.get("PATH", "")
+    os.environ["PATH"] = os.path.join(ROOT, "no-claude-here")  # no claude on this PATH: _program gives the bare name
+    try:
+        bare_verdict, bare_error, bare_argv = _invoke_through_fake_claude(prompt, "barename")
+    finally:
+        os.environ["PATH"] = prior
+    check("control: the bare-name start is answered by the fake",
+          (bare_verdict or {}).get("stdin_len") == len(prompt) and bare_argv[:1] == ["claude"],
+          "verdict %r, error %r, argv %r" % (bare_verdict, bare_error, bare_argv))
+
+
+def case_main_full_path_judge_start_reaches_the_fake():
+    # main() starts claude through the same _program lookup, so a judged turn with claude on PATH starts by full path. The fake shim in
+    # _main_in_process must answer that start: a missed start runs the real program and counts no fake call.
+    bindir, restore = _claude_stub_first_on_path("fullpath_main")
+    try:
+        resolved = dw._program("claude", {"PATH": os.environ["PATH"]})
+        check("full path main scope: _program resolves claude into the stub folder",
+              os.path.normcase(os.path.dirname(resolved)) == os.path.normcase(bindir), resolved)
+        with scratch_config("fullpath_main"):
+            _, spawns = _main_in_process(_judged_hook("fullpath_main"), [])
+    finally:
+        restore()
+    check("a judged start by full path is answered by the fake: one claude call", spawns == 1, "spawns %r" % (spawns,))
 
 
 # --------------------------------------------------------------------------- case 10
@@ -1187,20 +1330,19 @@ def case_token_t5_failure_error_omits_token():
           "token found in error string")
 
 
-# T5, prose. A reply with no JSON reads as an error that keeps its first 120 characters. The token starts at character 110, so
-# its first 10 characters fall inside that cut. The reply must pass the same scrub as stderr before the cut, so no part of the
-# token reaches the error, and the scrub marker stands where the token was.
-def case_token_t5_prose_reply_error_is_scrubbed():
+# T5, prose. A reply with no JSON gives the code-written REPLY_UNREADABLE_ERROR as its whole error. The token sits at character
+# 110 of the reply, and none of the reply reaches the error, so no part of the token can leak through it.
+def case_token_t5_prose_reply_error_is_the_constant():
     reply = "x" * 110 + FAKE_TOKEN + " prose with no verdict object"
     with scratch_config("t5-prose") as cfg:
         _token_file(cfg, FAKE_TOKEN + "\n")
         verdict, error = _invoke_with(_envelope(reply))
     check("token_t5(prose): no-JSON reply gives no verdict", verdict is None and bool(error), "verdict=%s" % (verdict,))
+    check("token_t5(prose): error is the code-written unreadable-reply constant", error == dw.REPLY_UNREADABLE_ERROR,
+          "error is not the constant: %r" % (error,))
     check("token_t5(prose): error omits the token", FAKE_TOKEN not in (error or ""), "token found in error string")
     check("token_t5(prose): error omits the token's first 8 characters", FAKE_TOKEN[:8] not in (error or ""),
           "part of the token found in error string")
-    check("token_t5(prose): error keeps the scrub marker where the token was", "[token]" in (error or ""),
-          "no [token] marker in error string")
 
 
 # Token file encodings, as Windows PowerShell 5.1 writes them. The reader must return the bare
@@ -1307,9 +1449,10 @@ def _invoke_with(fake_run, *args, **kwargs):
         dw.subprocess.run = real
 
 
-def _envelope(result_text):
+def _envelope(result_text, **fields):
+    """A model envelope: the result text, plus any fields the envelope carries beside it (such as the durations)."""
     def fake_run(argv, **kwargs):
-        return _FakeCompletedProcess(0, json.dumps({"result": result_text}), "")
+        return _FakeCompletedProcess(0, json.dumps(dict(fields, result=result_text)), "")
     return fake_run
 
 
@@ -1318,12 +1461,17 @@ def _timeout_run(argv, **kwargs):
 
 
 def case_invoke_model_return_shape_pinned():
-    # reply_judge calls invoke_model: its (verdict | None, error | None) return must not move.
+    # reply_judge calls invoke_model: its (verdict | None, error | None) return must not move. Ruling 86e: the envelope's
+    # duration_ms and duration_api_ms come back in the verdict dict, and the return stays two values.
     with scratch_config("invoke_signature"):
         ok = _invoke_with(_envelope(ALLOW_JSON))
+        timed = _invoke_with(_envelope(ALLOW_JSON, **cost_probe.ENVELOPE_DURATIONS))
         bad = _invoke_with(_timeout_run)
     check("invoke_model return: success is (verdict, None)", ok == ({"verdict": "ALLOW"}, None), ok)
     check("invoke_model return: failure is (None, error text)", bad[0] is None and bool(bad[1]), bad)
+    check("invoke_model durations: the verdict dict carries the envelope's duration_ms and duration_api_ms, two-value return",
+          isinstance(timed, tuple) and len(timed) == 2 and timed[1] is None
+          and timed[0] == dict({"verdict": "ALLOW"}, **cost_probe.ENVELOPE_DURATIONS), timed)
 
 
 def case_parse_verdict_default_shape():
@@ -1387,16 +1535,18 @@ def case_parse_verdict_is_the_one_home():
                   got == want, (got, want))
 
 
-def case_parse_verdict_no_json_error_names_the_reply_head():
-    # A reply with no JSON reads as an error that keeps the first 120 characters of the reply, so the report's UNKNOWN line
-    # says what came back. Nothing past the first 120 characters is kept.
+def case_parse_verdict_no_json_error_is_the_constant():
+    # A reply with no JSON gives REPLY_UNREADABLE_ERROR and no part of the reply. A judge's words stay out of an error a
+    # session reads, so the report's UNKNOWN line carries the code's sentence and nothing the judge wrote.
     reply = ("This is prose and not the verdict object the judge asked for. The first one hundred and twenty characters of it "
              "reach the report, and this tail must not. TAIL-MARK-7731")
     v, e = dw.parse_verdict(reply)
-    check("parse_verdict no JSON: gives no verdict and an error", v is None and bool(e), (v, e))
-    check("parse_verdict no JSON: the error names the first 120 characters of the reply",
-          isinstance(e, str) and reply[:120] in e, e)
-    check("parse_verdict no JSON: the error holds nothing past the first 120 characters",
+    check("parse_verdict no JSON: gives no verdict", v is None, v)
+    check("parse_verdict no JSON: the error is the code-written unreadable-reply constant",
+          e == dw.REPLY_UNREADABLE_ERROR, e)
+    check("parse_verdict no JSON: the error holds none of the reply's leading words",
+          isinstance(e, str) and reply[:20] not in e, e)
+    check("parse_verdict no JSON: the error holds none of the reply's tail",
           isinstance(e, str) and "TAIL-MARK-7731" not in e, e)
 
 
@@ -1447,7 +1597,7 @@ def _main_in_process(hook, argv):
     real_run = dw.subprocess.run
 
     def fake_run(argv_, *args, **kwargs):
-        if argv_ and argv_[0] == "claude":
+        if _test_standin.program_named(argv_, "claude"):
             spawns.append(argv_)
             return _FakeCompletedProcess(0, json.dumps({"result": ALLOW_JSON}), "")
         return real_run(argv_, *args, **kwargs)
@@ -1512,7 +1662,12 @@ def case_emit_prompt_prints_needs_model_and_calls_no_model():
     # --emit-prompt on a due model call prints {needs_model, prompt, model, key} and
     # spawns no model. It writes no cache, so a second run still asks.
     name = "emit_needs"
-    with scratch_config(name):
+    # The mod row's model is read from a record this case writes, at a model that is neither the fallback (haiku) nor the live
+    # row's (haiku), so a reader that printed the fallback fails the model check.
+    import guard_agent_spawn
+    row_model = "sonnet"
+    pointer = _pointer_with_decision_watch_row(row_model, "high", key="decision watch mod (`mods/decision-watch/hooks/register.mjs`)")
+    with scratch_config(name), mock.patch.object(guard_agent_spawn, "pointer_checkout", lambda: pointer):
         hook = _judged_hook(name)
         out1, spawns1 = _main_in_process(hook, ["--emit-prompt"])
         out2, _ = _main_in_process(hook, ["--emit-prompt"])
@@ -1528,7 +1683,8 @@ def case_emit_prompt_prints_needs_model_and_calls_no_model():
     check("emit-prompt: prints exactly needs_model, prompt, model, key",
           isinstance(got, dict) and set(got) == {"needs_model", "prompt", "model", "key"}, out1[:200])
     check("emit-prompt: needs_model is true", isinstance(got, dict) and got.get("needs_model") is True, out1[:200])
-    check("emit-prompt: model is MODEL", isinstance(got, dict) and got.get("model") == dw.MODEL, out1[:200])
+    check("emit-prompt: model is the mod row's model from the record this case wrote",
+          isinstance(got, dict) and got.get("model") == row_model, out1[:200])
     check("emit-prompt: prompt names the protected file",
           isinstance(got, dict) and "CLAUDE.md" in str(got.get("prompt")), out1[:200])
     check("emit-prompt: the prompt is the one run() would send",
@@ -2012,6 +2168,18 @@ def case_unread_zone_less_line_reads_as_local_under_cst():
 # made and removed inside the call. Once per call, on success, timeout and start failure alike.
 # A stub of _nowindow.run would count no child start, so each case starts the fake claude for real.
 
+# The isolation folder _judge_isolation makes is named with this prefix. The sweep cases leave leftover folders under it.
+JUDGE_FOLDER_PREFIX = "decision_watch_judge_"
+# The synthetic clock's now: a fixed epoch, so no case reads the real time. Leftover folder ages are set against it.
+FAKE_NOW = 1800000000.0
+
+
+def judge_ages():
+    """(old, young) leftover folder ages in seconds: old is past the command-hook-timeout row, young is well inside it."""
+    row = limits.limit("command-hook-timeout")
+    return 2 * row, row // 2
+
+
 class CostTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -2088,6 +2256,96 @@ class CostTests(unittest.TestCase):
         self.assertTrue(error, "a start failure is an error, not a verdict")
         self.assert_one_claude_and_clean(log)
 
+    # The isolation sweep. A judge call the app kills never runs its `finally`, so its isolation folder, which holds a copy
+    # of the login credential, stays in the temp root. The next call removes the leftover folders with the judge prefix
+    # whose age is past the command-hook-timeout row. These cases stub the model call, so the only starts counted are the
+    # sweep's own, and the clock is FAKE_NOW.
+
+    def judge_leftover(self, name, age):
+        folder = os.path.join(self.sub, name)
+        cred = os.path.join(folder, "config", dw.CREDENTIALS_FILENAME)
+        write(cred, '{"leftover": "credential"}')
+        for path in (cred, os.path.dirname(cred), folder):  # the folders last: a write inside a folder moves its mtime
+            os.utime(path, (FAKE_NOW - age, FAKE_NOW - age))
+        return folder
+
+    def invoke_on_fake_clock(self):
+        """One judge call, its model call stubbed to an ALLOW reply, the clock at FAKE_NOW: (verdict, error, stub)."""
+        reply = _FakeCompletedProcess(0, json.dumps({"result": json.dumps({"verdict": "ALLOW"})}), "")
+        stub = cost_probe.StubRun(result=reply)
+        with mock.patch.object(dw._nowindow, "run", stub), mock.patch("time.time", return_value=FAKE_NOW):
+            verdict, error = dw.invoke_model("P")
+        return verdict, error, stub
+
+    def test_judge_sweep_removes_an_old_leftover_folder(self):
+        old, _young = judge_ages()
+        leftover = self.judge_leftover(JUDGE_FOLDER_PREFIX + "old", old)
+        self.invoke_on_fake_clock()
+        self.assertFalse(os.path.exists(leftover),
+                         "an old leftover judge folder survives a later call: the sweep did not remove it")
+
+    def test_judge_sweep_keeps_a_young_leftover_folder(self):
+        _old, young = judge_ages()
+        leftover = self.judge_leftover(JUDGE_FOLDER_PREFIX + "young", young)
+        self.invoke_on_fake_clock()
+        self.assertTrue(os.path.isdir(leftover),
+                        "a young judge folder, which may be another session's live call, was removed")
+
+    def test_judge_sweep_leaves_other_prefixes_alone(self):
+        old, _young = judge_ages()
+        other = self.judge_leftover("other_tool_old", old)
+        self.invoke_on_fake_clock()
+        self.assertTrue(os.path.isdir(other),
+                        "an old folder without the judge prefix was removed: the sweep reaches past its own folders")
+
+    def test_judge_sweep_survives_a_folder_it_cannot_remove(self):
+        old, _young = judge_ages()
+        locked = self.judge_leftover(JUDGE_FOLDER_PREFIX + "locked", old)
+        stale = self.judge_leftover(JUDGE_FOLDER_PREFIX + "stale", old)
+        real_rmtree = shutil.rmtree
+
+        def refuse_locked(path, *args, **kwargs):
+            if os.path.abspath(path) != os.path.abspath(locked):
+                return real_rmtree(path, *args, **kwargs)
+            if kwargs.get("ignore_errors"):
+                return None  # a removal that fails quietly leaves the folder where it is
+            raise PermissionError("held open by another process")
+
+        with mock.patch.object(shutil, "rmtree", refuse_locked):
+            verdict, error, _stub = self.invoke_on_fake_clock()
+        self.assertEqual((verdict, error), ({"verdict": "ALLOW"}, None),
+                         "a leftover folder that cannot be removed fails the judge: %r" % ((verdict, error),))
+        self.assertFalse(os.path.exists(stale),
+                         "after one leftover folder could not be removed, the next old one was not swept")
+
+    def test_judge_sweep_starts_no_child_process(self):
+        old, _young = judge_ages()
+        self.judge_leftover(JUDGE_FOLDER_PREFIX + "old", old)
+        with cost_probe.children() as log:
+            _verdict, _error, stub = self.invoke_on_fake_clock()
+        self.assertEqual(log.argvs, [], "the sweep starts a child process: %r" % (log.argvs,))
+        self.assertEqual(len(stub.calls), 1,
+                         "one judge call makes one model run through _nowindow; it made %d" % len(stub.calls))
+
+    def test_judge_sweep_lists_the_temp_root_once(self):
+        old, young = judge_ages()
+        self.judge_leftover(JUDGE_FOLDER_PREFIX + "old", old)
+        self.judge_leftover(JUDGE_FOLDER_PREFIX + "young", young)
+        root = os.path.abspath(self.sub)
+        listed = []
+
+        def counted(real):
+            def listing(path=".", *args, **kwargs):
+                if isinstance(path, str) and os.path.abspath(path) == root:
+                    listed.append(path)
+                return real(path, *args, **kwargs)
+            return listing
+
+        with mock.patch.object(os, "listdir", counted(os.listdir)), mock.patch.object(os, "scandir", counted(os.scandir)):
+            self.invoke_on_fake_clock()
+        self.assertEqual(len(listed), 1,
+                         "one judge call lists the temp root %d times; the sweep makes one listing" % len(listed))
+
 
 def main():
     case_flag_unapproved()
@@ -2109,12 +2367,13 @@ def main():
     case_judge_isolation_copies_credentials()
     case_invoke_model_argv()
     case_invoke_model_timeout_is_error()
+    case_judge_call_line_per_call_after_the_verdict()
     case_e1_model_output_is_read_as_utf8()
     case_token_t1_file_reaches_child_env()
     case_token_t3_parent_env_not_passed_through()
     case_token_t4_no_usable_token_file_is_no_token()
     case_token_t5_failure_error_omits_token()
-    case_token_t5_prose_reply_error_is_scrubbed()
+    case_token_t5_prose_reply_error_is_the_constant()
     case_token_encodings_read_as_the_bare_token()
     case_token_t10_undecodable_file_is_an_error()
     case_main_ordinary_turn()
@@ -2127,11 +2386,13 @@ def main():
     for case in (
         case_invoke_model_long_prompt_reaches_child_whole,
         case_invoke_model_prompt_bytes_reach_child_exact,
+        case_invoke_model_full_path_start_reaches_the_fake,
+        case_main_full_path_judge_start_reaches_the_fake,
         case_invoke_model_return_shape_pinned,
         case_parse_verdict_default_shape,
         case_parse_verdict_honours_a_custom_shape,
         case_parse_verdict_is_the_one_home,
-        case_parse_verdict_no_json_error_names_the_reply_head,
+        case_parse_verdict_no_json_error_is_the_constant,
         case_invoke_model_custom_shape_end_to_end,
         case_argv_bad_combinations_fall_back_to_invoke_model,
         case_bad_flag_runs_the_default_model_call,

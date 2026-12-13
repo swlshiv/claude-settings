@@ -13,7 +13,7 @@ from guard_core import (
     CMD_EXE_NAMES, GIT_OPT_WITH_VALUE, _absolute, _segment_cd_move, _segment_cd_target,
     _segment_git_c_target, shell_abs, CONTRACTION, quote_advance, _git_subcommand_index,
     _SHELLS, _strip_heredoc_bodies_unconditionally, bare_words, basename, command_indexes, inner_commands,
-    is_powershell, norm, resolve_command, segment_tokens, split_segments,
+    is_powershell, norm, resolve_command, segment_tokens, segment_with_vars, split_segments,
 )
 
 
@@ -87,30 +87,103 @@ def _push_default_branches(cwd: str, remote: str):
     return DEFAULT_BRANCH_FALLBACK + named
 
 
-# A quoted run with a space in it is text (a commit message, an echo), never a push. A quoted
-# single word stays: it is a refspec or a remote, and the shell would unquote it.
-PUSH_QUOTED = re.compile(r"\"[^\"\s]*\s[^\"]*\"|'[^'\s]*\s[^']*'")
+class _QuotedText:
+    """A quoted run with a space in it is text (a commit message, an echo), never a push. A quoted
+    single word stays: it is a refspec or a remote, and the shell would unquote it. So does the
+    quoted value of `-C`, which is a folder, even with a space in it (`-C "my dir"`, `-C "$(cd sub && pwd)"`):
+    blanking it hides the push. A one-word value such as `-C "$(pwd)"` was never blanked.
+
+    `sub(repl, text)` walks the quotes as the shell pairs them: an opening quote closes at its own
+    mate, so the gap between two spans (`'%s\\n' "a b"`, `'x' --force 'y'`) is never read as a span.
+    A regex pairs `' '` across that gap, blanks the live text beside it, and leaves the data of a
+    real span as a command. A backslash outside quotes escapes the next character, and inside
+    double quotes and `$'..'` too (`_span_end`). A quote with no mate is left as it stands."""
+
+    @staticmethod
+    def sub(repl: str, text: str) -> str:
+        out, index, length = [], 0, len(text)
+        while index < length:
+            char = text[index]
+            if char == "\\":
+                out.append(text[index:index + 2])
+                index += 2
+            elif char in "'\"":
+                end = _span_end(text, index, char == '"' or text[index - 1:index] == "$")
+                if end < 0:
+                    out.append(text[index:])
+                    break
+                span = text[index:end + 1]
+                folder = re.search(r"(?:^|\s)-C\s*$", text[max(0, index - 16):index])
+                out.append(repl if re.search(r"\s", span) and not folder else span)
+                index = end + 1
+            else:
+                out.append(char)
+                index += 1
+        return "".join(out)
+
+
+PUSH_QUOTED = _QuotedText()
+
+
+def _push_folder(segments, ends, number: int, cwd: str) -> str:
+    """The folder the push in `segments[number]` runs in: the command's last `cd`, moved by the segment's own
+    `git -C`. Each folder is read with the variables assigned before its own segment."""
+    run_dir = cwd
+    for at, other in enumerate(segments):
+        words = segment_tokens(other)
+        cd = _segment_cd_target(words) if words else None
+        if cd is not None:
+            read = segment_tokens(segment_with_vars(segments, at, ends))
+            cd = _segment_cd_target(read) if read else cd
+        if cd is not None:
+            run_dir = _absolute(_read_substitution(cd, run_dir), run_dir)
+    read = segment_tokens(segment_with_vars(segments, number, ends)) or segment_tokens(segments[number]) or []
+    git_c = _segment_git_c_target(read)
+    return _absolute(_read_substitution(git_c, run_dir), run_dir) if git_c is not None else run_dir
+
+
+# The two substitutions a folder word may hold that need no command run: `$(pwd)` is the shell's folder at that
+# point, and `$(echo WORD)` is WORD. Any other substitution is the shell's to know.
+_ECHOED_FOLDER = re.compile(r"echo\s+([^\s$`()\\'\"|;&<>*?\[\]{}]+)")
+
+
+def _read_substitution(path: str, run_dir: str) -> str:
+    """`path` with a whole-word `$(pwd)`, `$(echo WORD)` or the backtick form read as its value, else as given."""
+    if len(path) > 2 and path.startswith("$(") and path.endswith(")"):
+        inner = path[2:-1].strip()
+    elif len(path) > 1 and path.startswith("`") and path.endswith("`"):
+        inner = path[1:-1].strip()
+    else:
+        return path
+    if inner == "pwd":
+        return run_dir
+    echoed = _ECHOED_FOLDER.fullmatch(inner)
+    return echoed.group(1) if echoed else path
 
 
 def push_target(segment: str, cmd: str, cwd: str):
     """(directory, config overrides) a `git push` in this segment runs against.
 
     The directory is the segment's own `git -C <dir>`, else the command's last `cd`, else the
-    session's cwd. A segment that cannot be read gives ('', {}): a directory that does not
-    exist, which the verdict reads as unknown, and unknown asks.
+    session's cwd. A variable in either folder is read as the last value an earlier segment of the
+    command assigned (`segment_with_vars`: `W+=x` appends, a piped assignment sets nothing), and a
+    whole-word `$(pwd)` or `$(echo WORD)` is read as its value. A segment that cannot be read gives
+    ('', {}): a directory that does not exist, which the verdict reads as unknown, and unknown asks.
+    So does a segment that the command repeats with a different folder each time, since its caller
+    cannot tell which repeat it holds.
     """
     tokens = segment_tokens(segment)
     if tokens is None:
         return "", {}
-    # The last `cd` only: `_run_dir` would also take the first `git -C` of ANY segment.
-    run_dir = cwd
-    for other in split_segments(_strip_heredoc_bodies_unconditionally(cmd)):
-        words = segment_tokens(other)
-        cd = _segment_cd_target(words) if words else None
-        if cd is not None:
-            run_dir = _absolute(cd, run_dir)
-    git_c = _segment_git_c_target(tokens)
-    where = _absolute(git_c, run_dir) if git_c is not None else run_dir
+    ends = []
+    segments = split_segments(_strip_heredoc_bodies_unconditionally(cmd), ends)
+    places = [at for at, other in enumerate(segments) if other == segment]
+    if not places:   # a segment the command's own split does not hold is read after all of it
+        segments, places = segments + [segment], [len(segments)]
+    wheres = {_push_folder(segments, ends, at, cwd) for at in places}
+    if len(wheres) != 1:
+        return "", {}
+    where = wheres.pop()
     overrides = {}
     index = resolve_command(tokens)
     cursor = index + 1 if index is not None else len(tokens)
@@ -167,8 +240,8 @@ TEXT_SEARCH_TOOLS = {"grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack", "ugre
 ARGV_GAP = re.compile(r"[\s,]*(?:\{\s*args\s*:\s*\[[\s,]*)?")
 # One argument as one shell word: each character the shell or shlex splits on is
 # backslash-escaped, so an argument with a space stays one word. The word holds no quote:
-# PUSH_QUOTED reads raw quotes and ignores backslashes, so a quote here could pair with a
-# quote in a neighbouring word and blank the words between.
+# PUSH_QUOTED pairs raw quotes, so a quote here could pair with a quote in a neighbouring word
+# and blank the words between.
 ARGV_UNSAFE = re.compile(r"[^\w@%+=:,./-]")
 # The names of a call that runs its string argument as a command, even inside a print: the one list
 # of run calls. RUN_NAME_ANYWHERE is read in any quoted text. RUN_NAME adds the bare names a script
@@ -643,7 +716,8 @@ def push_every_remote(args):
 
 
 def push_verdict(args, cwd: str, overrides=None) -> str:
-    """'' for an allowed push, else 'ask' or 'deny', for the `git push` arguments `args`.
+    """'' for an allowed push, else 'ask' or 'deny', for the `git push` arguments `args`. 'ask' is the word for a
+    push that may reach the default branch; the caller refuses it with PUSH_ASK_REASON (the guard never asks).
 
     Not forced: ''. Forced or deleting at the default branch, or at a destination this cannot
     resolve: 'ask'. Forced by `--force`, `-f`, a `--fo...` prefix or a `+refspec`: 'deny'. Forced
@@ -671,6 +745,21 @@ def push_verdict(args, cwd: str, overrides=None) -> str:
     if force or plus:
         return "deny"
     return "" if includes or not unpinned else "deny"
+
+
+def push_is_plain(args) -> bool:
+    """True when the push carries no force, no lease of any form, no `--force-if-includes`, no `+` refspec,
+    and no `--tags` or `--follow-tags` (or an unambiguous prefix of either): it moves only the branches
+    it names, forward. A `--no-force-with-lease` that cancels a lease counts as none."""
+    force, _mirror, _every, includes, _unpinned, leased, _delete, _upstream, _remote, plain = _push_parse(args)
+    if force or leased or includes or any(spec.startswith("+") for spec in plain):
+        return False
+    for arg in args:
+        name = arg.replace('"', "").replace("'", "").partition("=")[0]
+        if name.startswith("--") and (
+                (len(name) >= 4 and "--tags".startswith(name)) or (len(name) >= 5 and "--follow-tags".startswith(name))):
+            return False
+    return True
 
 
 def _push_tags_only(args) -> bool:
@@ -703,7 +792,7 @@ def _push_branch_config(cwd: str, current: str, with_default: bool, overrides=No
             key("push.default"), key("push.autosetupremote"))
 
 
-# Rule push-main judges the remote a push goes to. A URL is a network remote when it carries a scheme
+# Rule force-push (a push that writes main or master) judges the remote a push goes to. A URL is a network remote when it carries a scheme
 # (`https://`, `ssh://`, `git://`) or is scp-like (`host:path`, `user@host:path`).
 _PUSH_URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 _PUSH_URL_SCP = re.compile(r"[^/:\\]+:")
@@ -834,7 +923,7 @@ def _push_updates_default(cwd: str, remote: str, reach) -> bool:
 
 
 def push_ask_hit(args, cwd: str, overrides=None) -> str:
-    """'main', 'all', 'all-agent', 'agent', 'stray' or '' for the `git push` arguments `args`, a push `push_verdict`
+    """'main', 'all', 'all-agent', 'agent' or '' for the `git push` arguments `args`, a push `push_verdict`
     let through.
 
     'all' (rule push-all-main, which refuses and never asks): `--all`, `--branches`, or a glob refspec that sends
@@ -850,26 +939,17 @@ def push_ask_hit(args, cwd: str, overrides=None) -> str:
     `refs/heads/`, once the tracking-ref read has found no update. A failed read of it is 'all'.
 
     'agent' (rule push-agent-branch, which refuses where the other two kinds ask): a push whose destination name is an agent-worktree branch name
-    (`AGENT_BRANCH`), with or without `-u`, checked before 'stray'. An implied destination is the current
+    (`AGENT_BRANCH`), with or without `-u`. An implied destination is the current
     branch (a bare push with no upstream too, under push.autoSetupRemote); an explicit one is the part
     after `:`, `refs/heads/` stripped; a colon-less refspec is its own name. A destination after `:` adds
     no read. A colon-less refspec other than `main` or `master` reads the current branch once
     (`symbolic-ref`), to tell an implied destination from a literal one.
 
-    'main' (rule push-main): a non-forced push whose destination is literally `main` or `master`
+    'main' (rule force-push): a non-forced push whose destination is literally `main` or `master`
     to a network remote (`_push_goes_to_network`): a push to a path, a `file://` URL or a remote
-    with no URL is silent. The remote's HEAD is never read. 'stray' (rule push-stray-branch): a push with an implied
-    destination (a bare push, `HEAD`, `@`, or a colon-less refspec naming the current branch) that writes a
-    name other than the branch's upstream. It needs an upstream, the pushed remote equal to
-    branch.<cur>.remote, and an upstream that is not main or master. A `-u` push is silent here: its
-    implied destination is the local name, which becomes the new upstream. A bare push under push.default
-    simple writes the current branch only when the upstream carries its name, else git refuses it. A
-    deletion, a forced push, a mirror, and a push of tags alone are never judged here. A destination that
-    cannot be read is allowed. A 'stray' is silent when the implied destination already exists as
-    `refs/remotes/<pushed remote>/<name>`: that push updates the branch's own ref. A failed ref read keeps
-    the ask. Reads: none for a destination after `:`; one `symbolic-ref` for the current
-    branch for a bare push or a colon-less refspec; one `git config --get-regexp` when the upstream is
-    needed; one `git rev-parse --verify -q` of the destination's remote-tracking ref, on the stray path only;
+    with no URL is silent. The remote's HEAD is never read. A push of a stray branch (rule push-stray-branch) is allowed and
+    returns ''. A deletion, a forced push, a mirror, and a push of tags alone are never judged here. Reads: none for
+    a destination after `:`; one `symbolic-ref` for the current branch for a bare push or a colon-less refspec;
     one more `git config --get-regexp` on the main path only, for the remote's URL (none when the
     remote argument is itself a URL or path).
     """
@@ -920,7 +1000,6 @@ def push_ask_hit(args, cwd: str, overrides=None) -> str:
             dest = cur if merge == cur or (not merge and auto.lower() in ("true", "yes", "on", "1")) else None
         elif mode == "current":
             dest = cur
-            implied = True
         elif mode in ("upstream", "tracking"):
             dest = merge or None
         else:
@@ -947,7 +1026,7 @@ def push_ask_hit(args, cwd: str, overrides=None) -> str:
                     to_main = True
                 agent = agent or bool(AGENT_BRANCH.fullmatch(target.removeprefix("refs/heads/")))
             elif source.removeprefix("refs/heads/") in DEFAULT_BRANCH_FALLBACK:
-                # A local origin makes main() empty; the other refspecs are still read for agent and stray.
+                # A local origin makes main() empty; the other refspecs are still read for agent.
                 if main():
                     to_main = True
             elif source in ("HEAD", "@") or (current() is not None and source == current()):
@@ -968,21 +1047,7 @@ def push_ask_hit(args, cwd: str, overrides=None) -> str:
                     return "all-agent"
         if not agent and (to_main or (implied and current() in DEFAULT_BRANCH_FALLBACK and main())):
             return "main"
-    if agent:
-        return "agent"
-    if not implied or current() is None:
-        return ""
-    remote_cfg, merge = config()[:2]
-    pushed = remote or remote_cfg
-    if not merge or not remote_cfg or pushed != remote_cfg or merge in DEFAULT_BRANCH_FALLBACK:
-        return ""
-    # A -u push of the local name sets that name as the new upstream on purpose (a lane stacked on a lane).
-    if merge == current() or upstream:
-        return ""
-    # A destination already on the pushed remote is that branch's own ref, so the push is no stray. A read that
-    # fails (git unavailable, an error other than "no such ref") keeps the ask.
-    seen = guard_core._git(cwd, "rev-parse", "--verify", "-q", "refs/remotes/" + pushed + "/" + current())
-    return "" if seen is not None and seen.returncode == 0 else "stray"
+    return "agent" if agent else ""
 
 
 # ------------------------------------------------------------------ a rewrite and a wide delete
@@ -1560,7 +1625,8 @@ def cmd_exe_delete_hit(segment: str) -> str:
 # name the same branch by text: `${b}` folds to `$b`, and `$b` pairs with `$b` by equality, with no expansion
 # read. An explicit source `origin/<name>` is `<name>` alone. A `HEAD` or `@` source takes its names from the
 # archive name, with and without `-N`. One push that carries both the archive refspec and the delete never
-# pairs. `bash -c` bodies, heredocs, script files and PowerShell are not read (`guard-guards-mistakes-only`).
+# pairs. `bash -c` bodies, heredocs and script files are not read (`guard-guards-mistakes-only`). A PowerShell call
+# is not read by `archive_guard_hits`, since `&&` is not its join, but `archive_copy_hits` needs no join and reads it.
 ARCHIVE_JOIN = "&&"   # the join that keeps the push's exit status, and the one word the remedy names
 ARCHIVE_PREFIX = "archive/"
 ARCHIVE_COPY_SUFFIX = r"(-[0-9]+)?"   # a taken archive name: `archive/<branch>` or `archive/<branch>-<digits>`
@@ -1584,16 +1650,17 @@ def _archive_names(source: str, dest: str):
 
 
 def _push_events(segment: str):
-    """[(kind, names)] for each `git push` in one segment: 'archive' for a refspec whose destination is
-    `archive/<name>` (names: see `_archive_names`), 'delete' for each deleted branch."""
+    """[(kind, names, remote)] for each `git push` in one segment: 'archive' for a refspec whose destination is
+    `archive/<name>` (names: see `_archive_names`), 'delete' for each deleted branch. `remote` is the push's
+    remote, '' when it names none."""
     events = []
     for subcommand, args in push_calls(segment):
         if subcommand != "push":
             continue
-        _f, _m, _e, _i, _u, _l, delete, _up, _remote, plain = _push_parse(args)
+        _f, _m, _e, _i, _u, _l, delete, _up, remote, plain = _push_parse(args)
         deleted = {_branch_name(spec.removeprefix(":")) for spec in plain if _colon_delete(delete, [spec])}
         if deleted:
-            events.append(("delete", deleted))
+            events.append(("delete", deleted, remote))
         if delete:
             continue
         for spec in plain:
@@ -1601,18 +1668,18 @@ def _push_events(segment: str):
             source, dest = _branch_name(source), _branch_name(dest if colon else source)
             name = dest.removeprefix(ARCHIVE_PREFIX)
             if dest.startswith(ARCHIVE_PREFIX) and source and name:
-                events.append(("archive", _archive_names(source, name)))
+                events.append(("archive", _archive_names(source, name), remote))
     return events
 
 
-def archive_guard_hits(segments, ends):
-    """Each delete that follows an archive push of its branch with anything but `&&` between them, as
-    `<name> deleted after its archive push`. `ends` is what `split_segments` filled in. A second reading
-    of the text (contractions as text) follows the first in both lists, and each ends with an empty end
-    and is judged alone."""
+def _delete_walk(segments, ends):
+    """(reading, closes, number, name, remote, paired, link) for each branch a delete names, in order. `ends` is
+    what `split_segments` filled in. A second reading of the text (contractions as text) follows the first in both
+    lists, and each ends with an empty end and is judged alone. `paired` holds the segment numbers of the earlier
+    archive pushes of that branch. `link` is, for each segment from the last of them up to the delete, whether the
+    close keeps the push status, or None when nothing is paired."""
     if len(segments) != len(ends):
-        return []
-    hits = []
+        return
     start = 0
     for stop in [number + 1 for number, end in enumerate(ends) if end == ""]:
         reading, closes = segments[start:stop], ends[start:stop]
@@ -1624,14 +1691,78 @@ def archive_guard_hits(segments, ends):
             # that line break as the rest of the `&&` chain, so it keeps the status; a bare newline or `;` does not.
             chained.append(closes[number] == ARCHIVE_JOIN or (
                 closes[number] == "\n" and not segment.strip() and number > 0 and chained[number - 1]))
-            for kind, names in _push_events(segment):
+            for kind, names, remote in _push_events(segment):
                 if kind == "archive":
                     archives.append((number, names))
                     continue
                 for name in sorted(names):
                     paired = [at for at, found in archives if at < number and name in found]
-                    if paired and not all(chained[paired[-1]:number]):
-                        hits.append(name + " deleted after its archive push")
+                    yield reading, closes, number, name, remote, paired, chained[paired[-1]:number] if paired else None
+
+
+def archive_guard_hits(segments, ends):
+    """Each delete that follows an archive push of its branch with anything but `&&` between them, as
+    `<name> deleted after its archive push`."""
+    return [name + " deleted after its archive push"
+            for _r, _c, _n, name, _remote, paired, link in _delete_walk(segments, ends)
+            if paired and not all(link)]
+
+
+def _archive_copies_missing(where: str, remote: str, names, deleted) -> set:
+    """The names in `names` (remote branches the command deletes) whose local remote-tracking head is readable and
+    sits in neither the remote's default branch nor any of its `archive/` branches. Every ref in `deleted` (all the
+    branches the command deletes on this remote) goes with the delete, so none of them is a copy. An unreadable head
+    (no tracking ref, a git read that failed, no default branch found) is not missing: a guard stops mistakes, and
+    the network read that would settle it can time out on every push. The default branch is resolved once for the
+    folder and remote, and a several-branch delete first asks in one process whether the default branch holds every
+    head, since a merged-branch cleanup is the usual case."""
+    prefix = "refs/remotes/%s/" % remote
+    heads = {}
+    for name in names:
+        head = guard_core._git(where, "rev-parse", "--verify", "--quiet", prefix + name + "^{commit}")
+        if head is not None and head.returncode == 0 and head.stdout.strip():
+            heads[name] = head.stdout.strip()
+    base = guard_core.resolve_default_base(where, remote) if heads else None
+    if base is None:
+        return set()
+    default_name = base.removeprefix(remote + "/")
+    heads.pop(default_name, None)  # the default branch's delete is the force-push rule's, and no other ref could cover it
+    if not heads:
+        return set()
+    gone = {prefix + name for name in deleted}
+    patterns = [] if default_name in deleted else [prefix + default_name]
+    if len(heads) > 1 and patterns:
+        every = guard_core._git(where, "rev-list", "-n", "1", *heads.values(), "--not", patterns[0])
+        if every is not None and every.returncode == 0 and not every.stdout.strip():
+            return set()
+    patterns.append(prefix + "archive/")
+    missing = set()
+    for name, head in heads.items():
+        held = guard_core._git(where, "for-each-ref", "--format=%(refname)", "--contains", head, *patterns)
+        if held is not None and held.returncode == 0 and not [ref for ref in held.stdout.split() if ref not in gone]:
+            missing.add(name)
+    return missing
+
+
+def archive_copy_hits(segments, ends, cwd: str):
+    """Each remote branch a delete names that no archive push of the same command (joined by `&&`) and no
+    remote-tracking head keeps, once per name. A delete after a loose archive push is `archive_guard_hits`'s.
+    Every delete of the command on one folder and remote is read first, so two refs that share a head and go
+    together are no copy of each other."""
+    candidates = []   # ((folder, remote), name) in order, for a name no joined archive push covers
+    deleted = {}      # (folder, remote) -> every name the command deletes there, covered by an archive push or not
+    for reading, closes, number, name, remote, paired, _link in _delete_walk(segments, ends):
+        key = (_push_folder(reading, closes, number, cwd), remote or "origin")
+        deleted.setdefault(key, set()).add(name)
+        if not paired and (key, name) not in candidates:
+            candidates.append((key, name))
+    missing = {}
+    for key in {key for key, _name in candidates}:
+        missing[key] = _archive_copies_missing(key[0], key[1], [n for k, n in candidates if k == key], deleted[key])
+    hits = []
+    for key, name in candidates:
+        if name in missing[key] and name not in hits:
+            hits.append(name)
     return hits
 
 
@@ -1643,19 +1774,35 @@ ARCHIVE_GUARD_REASON = (
 )
 
 
+ARCHIVE_COPY_REASON = (
+    "archive-push-gates-delete: this delete leaves {names} with no copy: its head is on neither the default branch "  # glossary-ok: the pinned rule id, the step slug
+    "nor an archive branch, as the last fetch shows (rule shared-trees-archive-then-delete). "
+    "Remedy: push the branch to `archive/<name>` first and join the delete to that push with `&&`; "
+    "or, if it was merged by a merge commit, fetch first (a squash-merged head is on no default branch: archive it)."
+)
+
+
 PUSH_REASON = (
     "Rule (Git): a forced push can overwrite newer remote work with a stale copy. "
     "Remedy: retry with --force-with-lease --force-if-includes."
 )
+# The remedy both force-push reasons give in a repo with no merge tool: a push to the lane's own branch.
+PUSH_BRANCH_REMEDY = (
+    "Remedy: push the commit to your own branch, `git push origin HEAD:<branch>`, and name that branch in your report. "
+)
 PUSH_MAIN_REASON = (
     "Rule (Git): this push writes the default branch, main or master. Main moves only by pull request "
-    "(rule git-main-only-by-pr, decision plain-push-asks). Approving the prompt lets this one push through; it is not a grant."
+    "(rule git-main-only-by-pr, decision guard-remedy-not-to-owner). "
+    "Remedy: push the lane's own branch by name, `git push origin HEAD:<lane-branch>`, and merge it by "
+    "pull request with the merge tool. "
+    + guard_core.COMPLY_TAIL
 )
-PUSH_STRAY_REASON = (
-    "Rule (Git): this push writes a branch name other than the one this branch tracks (its upstream), "
-    "so it may land on a stray branch, and no such branch exists on the remote yet (rule push-stray-branch, "
-    "decision plain-push-asks). Name the destination: `git push origin HEAD:<branch>`. "
-    "Approving the prompt lets this one push through; it is not a grant."
+# The same refusal in a repo that does not use the merge tool: it has no pull request flow, so the remedy is a branch.
+PUSH_MAIN_BRANCH_REASON = (
+    "Rule (Git): this push writes the default branch, main or master "
+    "(decision guard-remedy-not-to-owner, a guard never asks the owner). "
+    + PUSH_BRANCH_REMEDY
+    + guard_core.COMPLY_TAIL
 )
 PUSH_ALL_REASON = (
     "Rule (Git): this push sends every branch, and it may update the default branch on the remote: the "
@@ -1672,9 +1819,22 @@ PUSH_AGENT_REASON = (
     "claude/agent-<hex> or worktree-agent-<hex>), not a lane branch (decision plain-push-asks). "
     "Remedy: push the lane's own branch by name: `git push origin HEAD:<lane-branch>`."
 )
+# The reason of a forced push that may rewrite the default branch, or whose target git cannot read. The name
+# keeps "ASK" because hooks/mutate_guard.py anchors its mutants on it.
 PUSH_ASK_REASON = (
-    "Rule (Git): this forced push may rewrite the default branch, or its target is unreadable. "
-    "The click in this prompt is the grant."
+    "Rule (Git): this forced push may overwrite the history of the default branch, or its target is "
+    "unreadable. A retry would force the same branch again. "
+    "Remedy: push the lane's own branch by name, `git push origin HEAD:<lane-branch>`, and open a pull request "
+    "(decision guard-remedy-not-to-owner, a guard never asks the owner). "
+    + guard_core.COMPLY_TAIL
+)
+# The same refusal in a repo that does not use the merge tool: the branch is named in the report.
+PUSH_ASK_BRANCH_REASON = (
+    "Rule (Git): this forced push may overwrite the history of the default branch, or its target is "
+    "unreadable. A retry would force the same branch again "
+    "(decision guard-remedy-not-to-owner, a guard never asks the owner). "
+    + PUSH_BRANCH_REMEDY
+    + guard_core.COMPLY_TAIL
 )
 
 # The installer swaps the next line for `INSTALL_ID = "<id>"` at copy time; guard.py compares the

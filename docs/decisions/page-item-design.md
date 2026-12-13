@@ -4,7 +4,7 @@
 
 An item write whose picture the page would refuse, or would draw as a thin strip, is refused at write, with the page's own sentence. The owner never sees it (decision `questions-go-to-owner`, skill `waiting-page`, "Add a design").
 
-- Guard rule `page-item-design` (`hooks/guard.py`, `page_design_hit`) judges an `ArtifactData` write of this repo's waiting page. It judges a `set`, or an `update` that carries both `options` and `designs`, when its data carries a picture: a `designs` list, or an option with `design` (`question_form.design_writes`, the one home of "carries a picture"). A write with no picture never starts node.
+- Guard rule `page-item-design` (`hooks/guard_pages.py`, `page_design_hit`) judges an `ArtifactData` write of this repo's waiting page. It judges a `set`, or an `update` that carries both `options` and `designs`, when its data carries a picture: a `designs` list, or an option with `design` (`question_form.design_writes`, the one home of "carries a picture"). A write with no picture never starts node.
 - It runs `skills/waiting-page/check_designs.mjs --page <file> --item <json>` once per judged item, through `skills/waiting-page/page_check.py` `run_check_designs`, the one home that starts node (decision `page-check-at-export`).
   - The checker loads the published page in headless Chromium at 390 px wide, with a stub database that holds the item, and the answers when the caller passes `--answers` (the guard passes none). It then asks the page's own code. `pictureProblem(item)` gives the sentence. The page's `MIN_PIC` gives the floor.
   - It measures every option card picture, ranked cards too: the `.opic .dfitwrap` of the card that holds the option's input, read with `getBoundingClientRect`.
@@ -16,7 +16,7 @@ An item write whose picture the page would refuse, or would draw as a thin strip
   - A design the page does not hold passes: the page warns in its frame, so the floor does not read it.
   - An option with a design but no card on the page, or no picture box in its card, is unknown, never a pass.
   - It prints `{"problem": string|null}` and exits 0 pass, 1 miss, 3 unknown. It caps itself at 20 s.
-- Batch budget: the pictured items of one call share one deadline, `PAGE_ITEM_DESIGN_BATCH_SECONDS` (45 s, under the 60 s hook timeout). One run is capped at 25 s and never outlasts what is left of the deadline. When the budget is spent, the rest of the items are allowed with one `noted` line.
+- Batch budget: the pictured items of one call share one deadline, `PAGE_ITEM_DESIGN_BATCH_SECONDS` (45 s, under the `command-hook-timeout` row). One run is capped at 25 s and never outlasts what is left of the deadline. When the budget is spent, the rest of the items are allowed with one `noted` line.
 - The file it loads is the one the last allowed publish stamped. `page_stale_hit` writes the absolute path of an allowed current publish to `<git common dir>/waiting-page-published` (`stale_pages.write_published`, beside `write_stamp`, both through `write_common_file`). A refused publish leaves the stamp.
 - Miss: it denies. The reason is the page's sentence, then the fix: republish the design, then write the item again. It names no forbidden target.
 - Unknown (no node, no Playwright or Chromium, no stamp, the stamped file gone, a run past its cap): it allows and logs one `noted` line under `page-item-design`. The rule fails open.

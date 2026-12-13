@@ -490,7 +490,7 @@ class MoveTests(StaleCase):
     def test_disable_line_names_its_code_and_no_other(self):
         rows = [
             ("- refusal list in `hooks/lib.mjs` <!-- ste-disable-line STALE001 -->", False),
-            ("- refusal list in `hooks/lib.mjs` <!-- ste-disable-line STE001 -->", True),
+            ("- refusal list in `hooks/lib.mjs` <!-- ste-disable-line STE011 -->", True),
             ("- refusal list in `hooks/lib.mjs`", True),
         ]
         text, lines = rows_text(rows)
@@ -531,6 +531,104 @@ class MoveTests(StaleCase):
             git(repo, "rm", "-q", "hooks/guard.py")
             commit(repo)
         self.assert_passes(self.make_range(base_files(notes), change))
+
+
+GENERATED = "docs/catalog.md"  # a generated page that the range deleted off the tree
+
+
+class IgnoredPathTests(StaleCase):
+    """A deleted path that the head .gitignore lists exactly is no stale cite: the page left the tree on purpose, and its
+    ignore line is the record (decision records-index-at-merge; ruling 111c, Dec 4, 2026, and "exactly yes, please fix it",
+    15:13 CST Dec 12, 2026). A pattern in .gitignore excuses nothing, nor does a missing .gitignore."""
+
+    def ignored_range(self, ignore_text):
+        """A range that deletes GENERATED and commits a note that cites it. The head .gitignore is `ignore_text`, or the
+        file is removed when `ignore_text` is None."""
+        def change(repo):
+            git(repo, "rm", "-q", GENERATED)
+            if ignore_text is None:
+                git(repo, "rm", "-q", ".gitignore")
+            else:
+                write(repo, ".gitignore", ignore_text)
+            write(repo, NOTES, "# Notes\n\n- page in `%s`\n" % GENERATED)
+            commit(repo)
+        return self.make_range(base_files(extra={GENERATED: "# Catalog\n", ".gitignore": "node_modules/\n"}), change)
+
+    def test_a_deleted_page_that_gitignore_lists_exactly_is_no_stale_cite(self):
+        self.assert_passes(self.ignored_range("node_modules/\n%s\n" % GENERATED))
+
+    def test_a_deleted_page_that_gitignore_does_not_list_is_still_flagged(self):
+        self.assert_flags(self.ignored_range("node_modules/\n"), [(NOTES, 3, "STALE001")])
+
+    def test_a_pattern_in_gitignore_excuses_nothing(self):
+        for pattern in ("docs/", "docs/*.md", "*.md", "docs/catalog*"):
+            with self.subTest(pattern=pattern):
+                self.assert_flags(self.ignored_range("%s\n" % pattern), [(NOTES, 3, "STALE001")])
+
+    def test_a_missing_gitignore_excuses_nothing(self):
+        self.assert_flags(self.ignored_range(None), [(NOTES, 3, "STALE001")])
+
+    def test_tree_check_excuses_a_generated_page_only_when_the_revision_ignore_file_lists_it_exactly(self):
+        """--tree reads the same rule at its revision. Each row cites the paths in order from line 3; `dead` names the
+        cites (by index) that must still print STALE003."""
+        # No row lists `docs/` or `*.md`: either would ignore the NOTES page, and `git add -A` would not track it.
+        rows = (
+            ("a generated page the ignore file lists exactly is no dead cite", ["docs/records.md"], "docs/records.md\n", ()),
+            ("a concept page the ignore file lists exactly is no dead cite", ["docs/concepts/x.md"], "docs/concepts/x.md\n", ()),
+            ("a generated page the ignore file does not list is a dead cite", ["docs/records.md"], "node_modules/\n", (0,)),
+            ("a misspelt page the ignore file lists exactly is a dead cite", ["docs/recrds.md"], "docs/recrds.md\n", (0,)),
+            ("paths the ignore file lists that no generator writes are dead cites",
+             ["docs/node_modules/x.md", "docs/logs/a.md"], "docs/node_modules/x.md\ndocs/logs/a.md\n", (0, 1)),
+            ("a glob line that matches the page excuses nothing", ["docs/records.md"], "docs/*.md\n", (0,)),
+            ("a prefix glob that matches the page excuses nothing", ["docs/records.md"], "docs/rec*\n", (0,)),
+            ("a bare name that matches the page excuses nothing", ["docs/records.md"], "records.md\n", (0,)),
+            ("a revision with no ignore file excuses nothing", ["docs/records.md"], None, (0,)),
+            ("an empty ignore file excuses nothing", ["docs/records.md"], "", (0,)),
+        )
+        for label, cites, ignore_text, dead in rows:
+            with self.subTest(label):
+                notes = "# Notes\n\n" + "".join("- `%s`\n" % cite for cite in cites)
+                rng = self.tree(notes, extra=None if ignore_text is None else {".gitignore": ignore_text})
+                if dead:
+                    self.assert_tree_flags(rng, [(NOTES, 3 + i, "STALE003") for i in dead])
+                else:
+                    self.assert_tree_passes(rng)
+
+    def test_tree_check_reads_the_ignore_file_at_its_revision_not_the_working_copy(self):
+        """The base's ignore file lists the page and the head commit drops that line. --tree at the base reads the base's
+        listing, and --tree at HEAD reads HEAD's, so an uncommitted edit to the working copy moves neither verdict."""
+        def change(repo):
+            write(repo, ".gitignore", "node_modules/\n")
+            commit(repo)
+        rng = self.make_range(base_files("# Notes\n\n- the index is in `docs/records.md`\n",
+                                         extra={".gitignore": "docs/records.md\n"}), change)
+        with self.subTest("--tree at the base reads the base's listing"):  # the working copy holds HEAD's text
+            self.assert_tree_passes(rng, rev=rng.base)
+        write(rng.repo, ".gitignore", "docs/records.md\n")  # uncommitted: lists the page, HEAD does not
+        with self.subTest("--tree at HEAD ignores an uncommitted listing"):
+            self.assert_tree_flags(rng, [(NOTES, 3, "STALE003")])
+
+    def test_range_check_reads_the_head_ignore_file_not_an_uncommitted_working_copy(self):
+        """The range reads the ignore file that its head commits. An uncommitted edit to the working copy moves no verdict."""
+        with self.subTest("HEAD lists the deleted page, the working copy does not"):
+            rng = self.ignored_range("node_modules/\n%s\n" % GENERATED)
+            write(rng.repo, ".gitignore", "node_modules/\n")
+            self.assert_passes(rng)
+        with self.subTest("HEAD does not list the deleted page, the working copy does"):
+            rng = self.ignored_range("node_modules/\n")
+            write(rng.repo, ".gitignore", "node_modules/\n%s\n" % GENERATED)
+            self.assert_flags(rng, [(NOTES, 3, "STALE001")])
+
+    def test_a_listed_generated_page_that_the_range_renamed_is_still_reported_with_its_new_home(self):
+        """Only a deleted page is excused. A rename keeps its new home, even when the head ignore file lists the old path."""
+        def change(repo):
+            move(repo, GENERATED, "docs/index.md")
+            write(repo, ".gitignore", "node_modules/\n%s\n" % GENERATED)
+            write(repo, NOTES, "# Notes\n\n- page in `%s`\n" % GENERATED)
+            commit(repo)
+        rng = self.make_range(base_files(extra={GENERATED: "# Catalog\n", ".gitignore": "node_modules/\n"}), change)
+        found = self.assert_flags(rng, [(NOTES, 3, "STALE001")])
+        self.assertIn("docs/index.md", found[0][3])
 
 
 class ScanTests(StaleCase):
@@ -866,10 +964,11 @@ class ReadAtHeadTests(StaleCase):
 
 
 class UnknownTests(StaleCase):
-    """A base a shallow clone cannot resolve is unknown, not a finding: the check exits 0 and says so. A base that
+    """A base a shallow clone cannot resolve is unknown, not a finding: the check run alone exits 0 and says so. A base that
     does not resolve in a full clone is a read that could not run (UnreadableReadTests), except a root commit's
     parent (HEAD~1, HEAD^1): a first push to the default branch reads that range by design (actions/ste-lint/run.sh),
-    so it exits 0 as on main. The root commit's cases sit here for that reason."""
+    so it exits 0 as on main. The root commit's cases sit here for that reason. The step reads the same base as
+    unknown and exits non-zero, with fail=false too (decision ci-unknown-is-red; test_action.py)."""
 
     def test_an_unresolvable_base_in_a_depth_one_clone_prints_unknown_and_exits_zero(self):
         def change(repo):
@@ -882,7 +981,7 @@ class UnknownTests(StaleCase):
         self.assertTrue(unknown_lines(out), out)
         self.assertIn("fetch-depth", out, "the shallow clone's unknown line does not name fetch-depth\n" + out)
 
-    def test_step_with_an_unresolvable_base_exits_zero(self):
+    def test_step_with_an_unresolvable_base_fails_closed(self):
         def change(repo):
             move(repo, "hooks/lib.mjs", MOVED)
             commit(repo)
@@ -890,11 +989,13 @@ class UnknownTests(StaleCase):
         # A base with no shared history: origin/main resolves, but the three-dot range has no merge base.
         orphan = git(rng.repo, "commit-tree", EMPTY_TREE, "-m", "unrelated")
         git(rng.repo, "update-ref", "refs/remotes/origin/main", orphan)
-        done = subprocess.run([sys.executable, STEP, "main"], cwd=rng.repo, env=direct_step_env(rng, "true"),
-                              capture_output=True, text=True, encoding="utf-8", errors="replace")
-        out = done.stdout + done.stderr
-        self.assertEqual(done.returncode, 0, out)
-        self.assertIn("stale-cites: unknown", out)
+        for fail in ("true", "false"):
+            with self.subTest(fail=fail):
+                done = subprocess.run([sys.executable, STEP, "main"], cwd=rng.repo, env=direct_step_env(rng, fail),
+                                      capture_output=True, text=True, encoding="utf-8", errors="replace")
+                out = done.stdout + done.stderr
+                self.assertNotEqual(done.returncode, 0, "an unreadable base must fail the step (fail=%s)\n%s" % (fail, out))
+                self.assertIn("ste-lint: unknown", out)
 
     def root_repo(self):
         """A full clone whose one commit is the root. Its base, HEAD~1, names nothing."""
@@ -1093,19 +1194,183 @@ class ResolveTests(StaleCase):
                 self.assertEqual(self.stale.resolves(rev), expected, "%s does not resolve as pinned" % rev)
 
 
+def pinned_set():
+    """The files bin/ste-changed pins: hooks/pin_files.py reads LINT_ENTRIES and LINT_HAND from that source and walks the imports,
+    the one home of the walk. Imported here, not at the top, so an old commit without the module fails on an assert."""
+    hooks = os.path.join(ROOT, "hooks")
+    if hooks not in sys.path:
+        sys.path.insert(0, hooks)
+    import pin_files  # noqa: E402  the one home of the pinned set (hooks/pin_files.py)
+    return set(pin_files.from_source(os.path.join(ROOT, "bin", "ste-changed"), ROOT))
+
+
 class PinTests(unittest.TestCase):
-    """bin/ste-changed LINT_FILES is the pin check's list of files the step runs. It must name each one."""
+    """The files bin/ste-changed pins for the step must name each one the pin check imports."""
 
     def test_lint_files_holds_every_repo_file_the_check_imports(self):
-        listed = tuple_named(os.path.join(ROOT, "bin", "ste-changed"), "LINT_FILES")
+        listed = pinned_set()
         needed = repo_modules_imported(MODULE) + paths_loaded_by_path(MODULE) + ["lint/stale_cites.py"]
-        self.assertEqual([f for f in needed if f not in listed], [], "bin/ste-changed LINT_FILES lacks these")
+        self.assertEqual([f for f in needed if f not in listed], [], "bin/ste-changed's pinned set lacks these")
 
     def test_the_py_facts_file_stale_cites_loads_by_path_is_in_lint_files(self):
         self.assertIn("skills/plain-english-map/scripts/lib/py-facts.py", paths_loaded_by_path(MODULE))  # scope
-        listed = tuple_named(os.path.join(ROOT, "bin", "ste-changed"), "LINT_FILES")
+        listed = pinned_set()
         self.assertIn("skills/plain-english-map/scripts/lib/py-facts.py", listed,
-                      "bin/ste-changed LINT_FILES lacks the py-facts file stale_cites loads by path")
+                      "bin/ste-changed's pinned set lacks the py-facts file stale_cites loads by path")
+
+
+# The pin check in bin/ste-changed hashes the files in LINT_FILES. A module the linter imports that the list leaves out
+# drifts no CI pin of ste-lint, so a lane that adds an import ships unpinned. These cases run the command on a fixture
+# repo, a copy of this tree at a pinned commit, and read what it reports for one change. None reads the list, so the
+# list can move to a derived form, with one home for the import walk, without these cases moving.
+PIN_ENTRIES = ("lint/ste_lint.py", "lint/layout.py")  # where the linter's import walk starts, as actions/ste-lint/test_action.py starts it
+PIN_FOLDERS = ("bin", "hooks", "lint", "actions/ste-lint", "actions/zizmor",
+               "skills/plain-english-map/scripts/lib")  # what the command and its linter run from, py-facts.py among them
+PIN_STEP_ENV = ("STE_CHANGED_PIN_NOTE", "TREE_CITES", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GITHUB_STEP_SUMMARY")  # each changes the verdict, the repo, or a file the step writes
+PIN_TIMEOUT = 300  # a hang guard, far above one run
+
+
+def linter_closure(root, entries=PIN_ENTRIES):
+    """The lint/ and hooks/ files that `entries` import, at any depth, with the entries. Read with the stdlib's modulefinder:
+    a second reading of the imports the walk reads, so these cases never import the walk, which moves in the fix."""
+    from modulefinder import ModuleFinder
+    folders = [os.path.join(root, "lint"), os.path.join(root, "hooks")]
+    finder = ModuleFinder(path=folders)
+    for entry in entries:
+        finder.run_script(os.path.join(root, *entry.split("/")))
+    found = set(entries)
+    for module in finder.modules.values():
+        where = getattr(module, "__file__", None)
+        if where and os.path.dirname(os.path.abspath(where)) in folders:
+            found.add(os.path.relpath(os.path.abspath(where), root).replace(os.sep, "/"))
+    return sorted(found)
+
+
+def pin_repo(name, edit=None):
+    """A fixture repo under RUN_FOLDER: PIN_FOLDERS of this tree, with `edit(root)` applied first, committed as the pinned
+    tree. Then a commit adds .github/workflows/checks.yml, which pins that tree's ste-lint. Branch main is that commit.
+    Returns (repo, pinned sha)."""
+    repo = tempfile.mkdtemp(prefix=name + "-", dir=RUN_FOLDER)
+    tracked_tree.copy_tracked(repo, *PIN_FOLDERS)
+    if edit:
+        edit(repo)
+    git(repo, "init", "-q", "-b", "main")
+    commit(repo)
+    pinned = git(repo, "rev-parse", "HEAD")
+    write(repo, ".github/workflows/checks.yml", "jobs:\n  checks:\n    steps:\n"
+          "      - uses: swlshiv/claude-settings/actions/ste-lint@%s\n" % pinned)
+    commit(repo)
+    git(repo, "update-ref", "refs/remotes/origin/main", "main")  # the step diffs against origin/main; the fixture has no origin
+    return repo, pinned
+
+
+def change_commit(repo, rel):
+    """A commit on main that adds one newline to `rel`, so that file's bytes differ and nothing else does. Returns its sha."""
+    git(repo, "checkout", "-q", "main")
+    with open(os.path.join(repo, *rel.split("/")), "a", encoding="utf-8", newline="") as f:
+        f.write("\n")
+    commit(repo)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def run_pin(repo):
+    """bin/ste-changed main, run from the fixture's root with the step's env stripped: (exit code, output)."""
+    env = {k: v for k, v in os.environ.items() if k not in PIN_STEP_ENV}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    done = subprocess.run([sys.executable, os.path.join(repo, "bin", "ste-changed"), "main"], cwd=repo, env=env,
+                          capture_output=True, text=True, timeout=PIN_TIMEOUT)
+    return done.returncode, done.stdout + done.stderr
+
+
+def pin_drifted(rc, out, pinned):
+    """True when the command reports drift on CI's pin of ste-lint at `pinned`: exit 3, and that pin's line."""
+    return rc == 3 and any(line.startswith("ste-changed: CI pins ste-lint at %s" % pinned[:7]) for line in out.splitlines())
+
+
+class PinnedSetTests(unittest.TestCase):
+    """The files the pin check hashes include each module the linter imports, with no hand edit, and each data file the
+    step reads. A red case names the cause it fails on; a control passes on the product as it stands and holds the harness honest."""
+
+    def test_a_module_the_linter_imports_drifts_the_pin_with_no_hand_edit(self):
+        def add_sibling(root):
+            write(root, "lint/probe_sibling.py", "PROBE = 1\n")
+            with open(os.path.join(root, "lint", "ste_lint.py"), encoding="utf-8", newline="") as f:
+                text = f.read()
+            write(root, "lint/ste_lint.py", text.replace("import layout  # noqa: E402",
+                                                         "import probe_sibling  # noqa: E402\nimport layout  # noqa: E402", 1))
+        repo, pinned = pin_repo("sibling", add_sibling)
+        self.assertIn("lint/probe_sibling.py", linter_closure(repo),
+                      "scope: the fixture's lint/ste_lint.py does not import lint/probe_sibling.py")
+        change_commit(repo, "lint/probe_sibling.py")
+        rc, out = run_pin(repo)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "lint/probe_sibling.py, which lint/ste_lint.py imports, drifts no CI pin of ste-lint "
+                        "(bin/ste-changed exit %d):\n%s" % (rc, out))
+
+    def test_a_module_the_linter_does_not_import_drifts_no_pin(self):
+        def add_unrelated(root):
+            write(root, "lint/probe_unrelated.py", "PROBE = 2\n")
+        repo, _ = pin_repo("unrelated", add_unrelated)
+        self.assertNotIn("lint/probe_unrelated.py", linter_closure(repo),
+                         "scope: the fixture's linter imports lint/probe_unrelated.py")
+        change_commit(repo, "lint/probe_unrelated.py")
+        rc, out = run_pin(repo)
+        self.assertEqual(rc, 0, "a module no linter file imports drifts a pin, or the lint fails (exit %d):\n%s" % (rc, out))
+
+    def test_a_listed_linter_file_drifts_the_pin(self):
+        repo, pinned = pin_repo("listed")
+        change_commit(repo, "lint/ste_lint.py")
+        rc, out = run_pin(repo)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "lint/ste_lint.py, a listed file, drifts no CI pin of ste-lint (exit %d):\n%s" % (rc, out))
+
+    def test_an_import_dropped_from_the_source_list_still_drifts_the_pin(self):
+        def drop_entry(root):
+            with open(os.path.join(root, "bin", "ste-changed"), encoding="utf-8", newline="") as f:
+                text = f.read()
+            # The entry is the last item of LINT_ENTRIES, or the first of a pair in a hand list (the form an older commit's
+            # bin/ste-changed holds; bin/red-run runs this case against it). Either way the regex leaves a tuple:
+            # ("lint/ste_lint.py", ) has one item and stays a tuple.
+            text, n = re.subn(r'"lint/layout\.py",?\s*', "", text)
+            self.assertEqual(n, 1, "scope: bin/ste-changed's source list does not name lint/layout.py exactly once")
+            write(root, "bin/ste-changed", text)
+        repo, pinned = pin_repo("dropped", drop_entry)
+        self.assertIn("lint/layout.py", linter_closure(repo, ("lint/ste_lint.py",)),
+                      "scope: lint/ste_lint.py does not reach lint/layout.py through its imports")
+        change_commit(repo, "lint/layout.py")
+        rc, out = run_pin(repo)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "lint/layout.py, which lint/ste_lint.py imports, drifts no CI pin once the source list drops it "
+                        "(bin/ste-changed exit %d):\n%s" % (rc, out))
+
+    def test_every_module_the_linter_imports_drifts_the_pin(self):
+        repo, pinned = pin_repo("closure")
+        closure = linter_closure(repo)
+        self.assertGreater(len(closure), len(PIN_ENTRIES), "scope: the linter imports no module past its entries")
+        unpinned = []
+        for rel in closure:
+            change_commit(repo, rel)
+            rc, out = run_pin(repo)
+            if not pin_drifted(rc, out, pinned):
+                unpinned.append(rel)
+        self.assertEqual(unpinned, [], "bin/ste-changed does not pin these modules the linter imports: "
+                                       "a change to each drifts no CI pin of ste-lint")
+
+    def test_the_layout_data_file_the_linter_reads_drifts_the_pin(self):
+        repo, pinned = pin_repo("layout-data")
+        change_commit(repo, "lint/layout.json")
+        rc, out = run_pin(repo)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "lint/layout.json, the data file lint/layout.py reads, drifts no CI pin of ste-lint "
+                        "(bin/ste-changed exit %d):\n%s" % (rc, out))
+
+    def test_the_limits_data_file_the_step_reads_drifts_the_pin(self):
+        repo, pinned = pin_repo("limits-data")
+        change_commit(repo, "hooks/limits.json")
+        rc, out = run_pin(repo)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "hooks/limits.json, which hooks/limits.py reads for the step's stale-cites script, drifts no CI pin "
+                        "of ste-lint (bin/ste-changed exit %d):\n%s" % (rc, out))
 
 
 class CostTests(StaleCase):
@@ -1330,6 +1595,13 @@ class CostTests(StaleCase):
         rc, out, subs = self.run_tree_traced(rng)
         self.assertEqual(collections.Counter(subs), collections.Counter(["rev-parse", "ls-tree", "cat-file"]), subs)
         self.assertEqual(rc, 1, out)
+
+    def test_a_tree_run_with_a_listed_generated_cite_starts_no_git_process_past_the_one_cat_file(self):
+        """The excused generated page reads its ignore file through the run's cat-file, so no git process starts for it."""
+        rng = self.tree("# Notes\n\n- see `docs/records.md`\n", extra={".gitignore": "docs/records.md\n"})
+        rc, out, subs = self.run_tree_traced(rng)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(collections.Counter(subs), collections.Counter(["rev-parse", "ls-tree", "cat-file"]), subs)
 
     def test_a_tree_run_writes_no_file_in_the_repo_or_next_to_the_script(self):
         rng = self.tree("# Notes\n\n- see `hooks/gone.py`\n")
@@ -1821,6 +2093,24 @@ class ReportTests(StaleCase):
                          "the anchor line gives a touched or untouched verdict\n" + out)
         self.assertEqual(rc, 0, out)
 
+    def test_an_edit_past_word_forty_of_a_long_anchor_is_still_reported(self):
+        # The anchor's prose is over forty words, and the edit sits past word forty: the report compares whole sentences.
+        filler = " ".join(["Each check-in waits on the run and reads its status."] * 5)  # fifty words
+        base_claude = filler + " Main moves only by pull request. <!-- rule:git-main-only-by-pr -->\n"
+        head_claude = filler + " Main moves only by a reviewed pull request. <!-- rule:git-main-only-by-pr -->\n"
+        mech = mechanisms({"git-main-only-by-pr": {"kind": "guard", "ref": "main-moves-by-pull-request"}})
+
+        def change(repo):
+            write(repo, CLAUDE, head_claude)
+            commit(repo)
+        rng = self.make_range(base_files(extra={CLAUDE: base_claude, MECH: mech}), change)
+        self.assertEqual(touched(rng), {CLAUDE}, "scope: only CLAUDE.md changed")
+        self.assertGreater(len(filler.split()), 40, "scope: the edit must sit past word 40 of the anchor's prose")
+        rc, out = self.run_check(rng)
+        self.assertTrue(slug_lines(out, "git-main-only-by-pr"),
+                        "an edit past word 40 of a long anchor is not reported\n" + out)
+        self.assertEqual(rc, 0, out)
+
     def test_code_change_lists_each_decision_whose_home_names_the_file(self):
         extra = decisions(("guard-home-first", "hooks/guard.py"), ("guard-home-second", "hooks/guard.py"))
 
@@ -2297,7 +2587,7 @@ class TreeTests(StaleCase):
 
 
 ROUTE_ROWS = "hooks/route_rows.json"  # a route id is a row of this file at head
-PREMISE_HOME = os.path.join(ROOT, "hooks", "precompact_handoff.py")  # PREMISE_KINDS is read here, never copied
+PREMISE_HOME = os.path.join(ROOT, "hooks", "swlshiv_precompaction.py")  # PREMISE_KINDS is read here, never copied
 FIXTURE = os.path.join(HERE, "route_claims_labelled.json")
 LABELS = ("STALE", "PARTLY_STALE", "HALF", "TRUE", "HISTORY", "UNKNOWN")
 
@@ -2936,6 +3226,252 @@ class CitedExcerptTests(unittest.TestCase):
     def test_a_cite_that_names_no_backing_path_gives_none(self):
         shown = self.stale.cited_excerpt("read the top of the file", self.TEXT)
         self.assertIsNone(shown, "a read cite with no backing path gives %r, want None" % (shown,))
+
+    def test_a_cited_row_is_whole_when_no_row_limit_is_given(self):
+        # Control: a row limit is opt-in. A caller that sets none still gets each cited row whole.
+        long_row = "a = " + "1" * 500
+        shown = self.stale.cited_excerpt("read src/widget.py:1", long_row + "\n")
+        self.assertEqual(shown, "1: " + long_row, "a cited row of %d characters is not whole with no row limit given" % len(long_row))
+
+    # A `read` cite that names a symbol and gives no line number starts at that symbol: its def, its class, or its module-level
+    # assignment. A file head shows none of a symbol that sits past the first 40 rows.
+    DEEP = "".join("x%d = %d\n" % (n, n) for n in range(60)) + "\n\ndef deep():\n    return 1\n"  # `def deep` sits past the first 40 rows
+    DEEP_LONG = DEEP + "".join("    v%d = 1\n" % n for n in range(80))  # the same def, with a body past the default limit
+
+    def test_a_read_cite_naming_a_function_starts_at_its_def(self):
+        shown = self.stale.cited_excerpt("read lint/widget.py deep", self.DEEP)
+        self.assertEqual(shown.split("\n")[0], "63: def deep():",
+                         "a read cite naming a function starts at %r, not at its def" % shown.split("\n")[0])
+
+    def test_a_read_path_colon_name_cite_starts_at_its_def(self):
+        shown = self.stale.cited_excerpt("read lint/widget.py::deep", self.DEEP)
+        self.assertEqual(shown.split("\n")[0], "63: def deep():",
+                         "a read path::name cite starts at %r, not at its def" % shown.split("\n")[0])
+
+    def test_a_read_cite_naming_a_module_constant_starts_at_its_assignment(self):
+        text = "".join("x%d = %d\n" % (n, n) for n in range(60)) + "\nOTHER_CHECKOUT_GIT_VERBS = (\n    'add',\n    'rm',\n)\n"  # line 62
+        shown = self.stale.cited_excerpt("read lint/widget.py OTHER_CHECKOUT_GIT_VERBS", text)
+        self.assertEqual(shown.split("\n")[0], "62: OTHER_CHECKOUT_GIT_VERBS = (",
+                         "a read cite naming a constant starts at %r, not at its assignment" % shown.split("\n")[0])
+
+    def test_a_read_cite_naming_a_class_starts_at_the_class(self):
+        text = "".join("y%d = 1\n" % n for n in range(50)) + "class Widget:\n    def render(self):\n        return 1\n"  # class at line 51
+        shown = self.stale.cited_excerpt("read lint/widget.py Widget", text)
+        self.assertEqual(shown.split("\n")[0], "51: class Widget:",
+                         "a read cite naming a class starts at %r, not at the class" % shown.split("\n")[0])
+
+    def test_a_read_cite_naming_a_method_starts_at_the_method(self):
+        text = "".join("y%d = 1\n" % n for n in range(50)) + "class Widget:\n    def render(self):\n        return 1\n"  # method at line 52
+        shown = self.stale.cited_excerpt("read lint/widget.py render", text)
+        self.assertEqual(shown.split("\n")[0], "52:     def render(self):",
+                         "a read cite naming a method starts at %r, not at the method" % shown.split("\n")[0])
+
+    def test_a_read_cite_naming_no_symbol_shows_the_file_head(self):
+        # Control: a name the file does not bind falls back to the top of the file.
+        shown = self.stale.cited_excerpt("read lint/widget.py missing_name", self.DEEP)
+        self.assertEqual(shown.split("\n")[0], "1: x0 = 0",
+                         "a read cite naming no symbol starts at %r, not at the file head" % shown.split("\n")[0])
+
+    def test_a_read_line_range_past_line_40_gives_those_lines(self):
+        # Control: a line number in the cite wins, so a symbol is never looked up for it.
+        shown = self.stale.cited_excerpt("read lint/widget.py:63-64", self.DEEP)
+        self.assertEqual(shown, "63: def deep():\n64:     return 1", "a read line range past line 40 does not give those two lines")
+
+    def test_a_test_cite_past_line_40_starts_at_its_def(self):
+        # Control: the test form starts at the def of its name, also when that def sits past the first 40 rows.
+        shown = self.stale.cited_excerpt("test lint/widget.py::deep", self.DEEP)
+        self.assertEqual(shown.split("\n")[0], "63: def deep():",
+                         "a test cite past line 40 starts at %r, not at its def" % shown.split("\n")[0])
+
+    def test_a_test_cite_to_a_def_at_line_11_shows_limit_rows_from_it(self):
+        # The window runs limit rows from the def, wherever the def sits. Here the def is near the top of the file.
+        text = "".join("x%d = %d\n" % (n, n) for n in range(10)) + "def near():\n" + "".join("    v%d = 1\n" % n for n in range(80))
+        rows = self.stale.cited_excerpt("test lint/widget.py::near", text).split("\n")
+        self.assertEqual(rows[0], "11: def near():", "a test cite to a def at line 11 starts at %r, not at its def" % rows[0])
+        self.assertEqual(rows[-1], "50:     v38 = 1",
+                         "a test cite to a def at line 11 ends at %r, want line 50 (40 rows from the def)" % rows[-1])
+
+    def test_a_test_cite_to_a_def_at_line_63_shows_limit_rows_from_it(self):
+        # The same claim for a def past the first 40 rows: the window still runs limit rows from the def.
+        text = "".join("x%d = %d\n" % (n, n) for n in range(62)) + "def deep():\n" + "".join("    v%d = 1\n" % n for n in range(137))
+        rows = self.stale.cited_excerpt("test lint/widget.py::deep", text).split("\n")
+        self.assertEqual(rows[0], "63: def deep():", "a test cite to a def at line 63 starts at %r, not at its def" % rows[0])
+        self.assertEqual(rows[-1], "102:     v38 = 1",
+                         "a test cite to a def at line 63 ends at %r, want line 102 (40 rows from the def)" % rows[-1])
+
+    def test_a_test_cite_to_a_def_five_lines_before_the_end_shows_those_five(self):
+        # The window stops at the file end, so a def near the end shows only the rows that exist.
+        text = "".join("x%d = %d\n" % (n, n) for n in range(195)) + "def tail():\n" + "".join("    v%d = 1\n" % n for n in range(3)) + "    return 1"
+        shown = self.stale.cited_excerpt("test lint/widget.py::tail", text)
+        self.assertEqual(shown.split("\n"), ["196: def tail():", "197:     v0 = 1", "198:     v1 = 1", "199:     v2 = 1", "200:     return 1"],
+                         "a test cite to a def five lines before the end shows %d rows, want the five from it" % len(shown.split("\n")))
+
+    def test_a_read_symbol_excerpt_is_capped_at_the_default_limit_from_its_def(self):
+        shown = self.stale.cited_excerpt("read lint/widget.py deep", self.DEEP_LONG)
+        self.assertEqual(shown.split("\n")[0], "63: def deep():",
+                         "a read cite naming a function starts at %r, not at its def" % shown.split("\n")[0])
+        self.assertEqual(len(shown.split("\n")), 40, "a read symbol excerpt is not the default limit of 40 rows")
+
+    def test_a_read_symbol_near_the_end_of_the_file_stops_at_the_end(self):
+        text = "".join("x%d = %d\n" % (n, n) for n in range(43)) + "def near():\n    return 1"  # no final newline: 45 lines
+        shown = self.stale.cited_excerpt("read lint/widget.py near", text)
+        self.assertEqual(shown, "44: def near():\n45:     return 1",
+                         "a read symbol near the end of the file gives %r, not its two rows" % shown)
+
+    def test_a_string_with_a_comment_opener_naming_the_def_is_not_the_start(self):
+        # A scanner that reads text finds the first `def deep` in the string. The ast finds the real def.
+        text = 'NOTE = "# def deep(): moved below"\n' + "".join("x%d = %d\n" % (n, n) for n in range(50)) + "\ndef deep():\n    return 1\n"
+        shown = self.stale.cited_excerpt("read lint/widget.py deep", text)
+        self.assertEqual(shown.split("\n")[0], "53: def deep():",
+                         "a read cite starts at %r, which is a string that names the def, not the def" % shown.split("\n")[0])
+
+    def test_a_multi_line_string_naming_the_def_is_not_the_start(self):
+        text = 'HELP = """\ndef deep():\n"""\n' + "".join("x%d = %d\n" % (n, n) for n in range(50)) + "\ndef deep():\n    return 1\n"
+        shown = self.stale.cited_excerpt("read lint/widget.py deep", text)
+        self.assertEqual(shown.split("\n")[0], "55: def deep():",
+                         "a read cite starts at %r, which is a multi-line string that names the def, not the def" % shown.split("\n")[0])
+
+    def test_a_lone_quote_in_a_comment_before_the_def_is_not_the_start(self):
+        text = "# don't move deep() below the filler\n" + "".join("x%d = %d\n" % (n, n) for n in range(50)) + "\ndef deep():\n    return 1\n"
+        shown = self.stale.cited_excerpt("read lint/widget.py deep", text)
+        self.assertEqual(shown.split("\n")[0], "53: def deep():",
+                         "a read cite starts at %r, not at the def after a lone quote in a comment" % shown.split("\n")[0])
+
+    def two_path_excerpt(self, cite, texts):
+        # A cite that names two paths takes a {path: text} mapping. A call that raises instead (the one-text shape) fails the
+        # case with a message that names the missing shape.
+        try:
+            return self.stale.cited_excerpt(cite, texts)
+        except (AttributeError, TypeError) as exc:
+            self.fail("cited_excerpt takes one file's text, so a cite naming two paths cannot show both: %s" % exc)
+
+    def test_a_cite_naming_two_paths_shows_each_symbol_under_its_own_path(self):
+        # cited_excerpt(cite, {path: text}) gives one block per path, each opened by a "== path" row, then that path's numbered
+        # rows, capped at the default limit of 40. A str text still means the one file the cite's first path names.
+        alpha = "".join("a%d = %d\n" % (n, n) for n in range(60)) + "\n\ndef alpha():\n" + "".join("    a%d = 1\n" % n for n in range(60))
+        beta = "".join("b%d = %d\n" % (n, n) for n in range(60)) + "\n\ndef beta():\n" + "".join("    b%d = 1\n" % n for n in range(60))
+        shown = self.two_path_excerpt("read lint/a.py alpha, lint/b.py beta", {"lint/a.py": alpha, "lint/b.py": beta})
+        self.assertIn("== lint/a.py", shown, "a cite naming two paths has no block for lint/a.py")
+        self.assertIn("== lint/b.py", shown, "a cite naming two paths has no block for lint/b.py")
+        self.assertIn("63: def alpha():", shown, "a cite naming two paths does not show alpha's def")
+        self.assertIn("63: def beta():", shown, "a cite naming two paths does not show beta's def")
+        self.assertLess(shown.index("== lint/a.py"), shown.index("63: def alpha():"), "alpha is not under its own path lint/a.py")
+        self.assertLess(shown.index("63: def alpha():"), shown.index("== lint/b.py"), "alpha is under the block of lint/b.py")
+        self.assertLess(shown.index("== lint/b.py"), shown.index("63: def beta():"), "beta is not under its own path lint/b.py")
+        block_a = shown[shown.index("== lint/a.py"):shown.index("== lint/b.py")].split("\n")[1:]
+        self.assertLessEqual(len([row for row in block_a if row.strip()]), 40, "the lint/a.py block is over the per-path cap of 40 rows")
+
+    # FILL_ROWS are rows 1 to 60, so a def placed after them sits past the first 40 rows. BODY_ROWS is 60 rows of a def body.
+    FILL_ROWS = "".join("x%d = %d\n" % (n, n) for n in range(60))
+    BODY_ROWS = "".join("    v%d = 1\n" % n for n in range(60))
+
+    def test_two_names_after_one_path_each_show_their_definition(self):
+        # One path and two names, the second def more than 40 rows below the first: the excerpt shows both defs.
+        text = self.FILL_ROWS + "\n\ndef alpha():\n" + self.BODY_ROWS + "\n\ndef beta():\n    return 2\n"
+        shown = self.stale.cited_excerpt("read lint/mod.py alpha, beta", text)
+        self.assertIn("63: def alpha():", shown, "a cite naming alpha and beta does not show alpha's def")
+        self.assertIn("126: def beta():", shown, "a cite naming alpha and beta does not show beta's def")
+
+    def test_a_line_range_after_a_second_path_does_not_move_the_first_paths_window(self):
+        # The cite's first path starts at its name. The line range after the second path belongs to that second path.
+        text = self.FILL_ROWS + "\n\ndef alpha():\n" + self.BODY_ROWS
+        shown = self.stale.cited_excerpt("read lint/a.py alpha, lint/b.py:3-4", text)
+        self.assertEqual(shown.split("\n")[0], "63: def alpha():",
+                         "a line range after a second path moved the first path's window to %r, not to alpha's def"
+                         % shown.split("\n")[0])
+
+    def test_a_dotted_name_starts_at_the_method_of_that_class(self):
+        # Guard.check names one method. Another class's check comes first in the file, and the file head is not the start.
+        text = ("class Other:\n    def check(self):\n        return 0\n\n\n" + self.FILL_ROWS
+                + "\n\nclass Guard:\n    def check(self):\n        return 1\n")
+        shown = self.stale.cited_excerpt("read lint/mod.py Guard.check", text)
+        self.assertEqual(shown.split("\n")[0], "69:     def check(self):",
+                         "a dotted name starts at %r, not at the method Guard.check" % shown.split("\n")[0])
+
+    def test_a_name_followed_by_prose_words_is_not_a_symbol(self):
+        # The rule: a name followed by more lower-case prose words is not a symbol, so the excerpt starts at the file head.
+        # The file defines read, and the cite's prose uses that word, so a scan that takes the word as a symbol starts at def read.
+        text = "import os\n\n\ndef read(path):\n    return open(path).read()\n"
+        shown = self.stale.cited_excerpt("read lint/widget.py read the refusal text", text)
+        self.assertEqual(shown.split("\n")[0], "1: import os",
+                         "a word followed by lower-case prose is read as a symbol: the excerpt starts at %r" % shown.split("\n")[0])
+
+    def test_a_non_python_read_cite_naming_a_heading_gives_the_file_head(self):
+        # Control: a file that is not Python has no def to find, so the cite gives the top of the file, with no error.
+        text = "intro line\n\nmore text\n\n# Heading\nrow\n"
+        shown = self.stale.cited_excerpt("read docs/notes.md Heading", text)
+        self.assertEqual(shown.split("\n")[0], "1: intro line",
+                         "a non-Python read cite starts at %r, not at the file head" % shown.split("\n")[0])
+
+    def test_a_name_defined_twice_shows_the_earliest_definition(self):
+        # Control: the same method name in two classes. The first def in the file is the one the excerpt starts at.
+        text = "class A:\n    def render(self):\n        return 1\n\n\nclass B:\n    def render(self):\n        return 2\n"
+        shown = self.stale.cited_excerpt("read lint/widget.py render", text)
+        self.assertEqual(shown.split("\n")[0], "2:     def render(self):",
+                         "a name defined twice starts at %r, not at the earliest def" % shown.split("\n")[0])
+
+    # The fixture for the cases below: one def or constant per name, with FILL_ROWS between two of them, so a window of
+    # 20 rows from one name never reaches another name's rows.
+    def apart(self, *blocks):
+        return "".join(block + self.FILL_ROWS for block in blocks)
+
+    def name_fixture(self):
+        return self.apart("def alpha():\n    return 1\n", "def beta():\n    return 2\n", "def read(path):\n    return path\n",
+                          "def test():\n    return 3\n", "def the():\n    return 4\n", "def Then():\n    return 5\n",
+                          "ALPHA = 6\n", "class Guard:\n    def check(self):\n        return 7\n")
+
+    def test_a_second_read_of_one_path_shows_its_name_and_not_the_verb(self):
+        # Two reads of one path. The second `read` is a verb, and beta is the name of the second cite.
+        shown = self.stale.cited_excerpt("read pkg/mod.py alpha; read pkg/mod.py beta", self.name_fixture())
+        self.assertIn("def alpha():", shown, "the first read of pkg/mod.py does not show alpha's def")
+        self.assertIn("def beta():", shown, "the second read of pkg/mod.py gives no rows: beta's def is not in the excerpt")
+        self.assertNotIn("def read(", shown, "the verb `read` of the second cite is taken as a name of pkg/mod.py: def read shows")
+
+    def test_a_read_verb_after_a_comma_is_not_a_name(self):
+        shown = self.stale.cited_excerpt("read pkg/mod.py alpha, read", self.name_fixture())
+        self.assertIn("def alpha():", shown, "alpha's def is not in the excerpt of `read pkg/mod.py alpha, read`")
+        self.assertNotIn("def read(", shown, "the verb `read` after a comma is taken as a name: def read shows")
+
+    def test_a_test_verb_after_a_comma_is_not_a_name(self):
+        shown = self.stale.cited_excerpt("read pkg/mod.py alpha, test", self.name_fixture())
+        self.assertIn("def alpha():", shown, "alpha's def is not in the excerpt of `read pkg/mod.py alpha, test`")
+        self.assertNotIn("def test(", shown, "the verb `test` after a comma is taken as a name: def test shows")
+
+    def test_a_capitalised_word_after_a_sentence_end_is_not_a_name(self):
+        # `Then...` ends the cite. The word after a name's sentence end is prose, so it is not a name.
+        shown = self.stale.cited_excerpt("read pkg/mod.py alpha. Then...", self.name_fixture())
+        self.assertIn("def alpha():", shown, "alpha's def is not in the excerpt of `read pkg/mod.py alpha. Then...`")
+        self.assertNotIn("def Then(", shown, "the word Then after a sentence end is taken as a name: def Then shows")
+
+    def test_a_word_after_a_comma_before_capitalised_prose_is_not_a_name(self):
+        # `the` is followed by a capitalised word, so the lower-case prose check does not stop it. It is still prose.
+        shown = self.stale.cited_excerpt("read pkg/mod.py alpha, the Bash route's denial", self.name_fixture())
+        self.assertIn("def alpha():", shown, "alpha's def is not in the excerpt of `read pkg/mod.py alpha, the Bash route's denial`")
+        self.assertNotIn("def the(", shown, "the word `the` before prose is taken as a name: def the shows")
+
+    def test_a_constant_then_a_name_both_show_control(self):
+        # Control: a capitalised constant is a name, and the name after it is a name too.
+        shown = self.stale.cited_excerpt("read pkg/mod.py ALPHA, beta", self.name_fixture())
+        self.assertIn("ALPHA = 6", shown, "the constant ALPHA is not in the excerpt of `read pkg/mod.py ALPHA, beta`")
+        self.assertIn("def beta():", shown, "beta, the name after ALPHA, is not in the excerpt")
+
+    def test_a_dotted_name_starts_at_its_method_control(self):
+        # Control: Guard.check starts at the method, not at the class line or the file head.
+        shown = self.stale.cited_excerpt("read pkg/mod.py Guard.check", self.name_fixture())
+        self.assertEqual(shown.split("\n")[0].split(": ", 1)[1], "    def check(self):",
+                         "Guard.check starts at %r, not at the method" % shown.split("\n")[0])
+
+    def test_a_lower_case_word_after_a_sentence_end_stays_prose_control(self):
+        # Control: the lower-case `the` after `Then` keeps Then out of the names.
+        shown = self.stale.cited_excerpt("read pkg/mod.py alpha. Then the guard runs", self.name_fixture())
+        self.assertIn("def alpha():", shown, "alpha's def is not in the excerpt of `read pkg/mod.py alpha. Then the guard runs`")
+        self.assertNotIn("def Then(", shown, "Then, followed by lower-case prose, is taken as a name: def Then shows")
+
+    def test_a_lower_case_word_after_a_comma_stays_prose_control(self):
+        # Control: `the` is followed by lower-case prose, so it is not a name.
+        shown = self.stale.cited_excerpt("read pkg/mod.py alpha, the second route's denial", self.name_fixture())
+        self.assertIn("def alpha():", shown, "alpha's def is not in the excerpt of `read pkg/mod.py alpha, the second route's denial`")
+        self.assertNotIn("def the(", shown, "`the`, followed by lower-case prose, is taken as a name: def the shows")
 
 
 CONFIG = "hooks/config.py"  # the Python file the value cites name
@@ -3782,6 +4318,88 @@ class NameCiteTests(StaleCase):
         subs = [command.split()[0] for command in commands]
         self.assertEqual(sorted(subs), ["cat-file", "diff", "log", "merge-base", "rev-parse"], subs)
         self.assertEqual(subs.count("log"), 1, subs)
+
+
+class AnchorSentenceTests(unittest.TestCase):
+    """anchor_sentences is the reader a brief's pointer `rule:<id>` resolves through (plan L3, the pointer resolver).
+    A pointer names the prose before its anchor, read from the text it is given, so an edit at the home reaches every
+    brief that points there. Each case is in-memory text: no repo, no temp folder."""
+
+    BUDGET_WORDS = 40  # the most words one pointer resolves to; the plan names no number, so this one is the test-author's pick
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stale = load_module_under_test()
+
+    def test_a_pointer_resolves_to_the_prose_before_its_anchor(self):
+        text = "Each brief points at its home.\n\nRead the home sentence first. <!-- rule:home-rule -->\n"
+        found = self.stale.anchor_sentences(text)
+        self.assertIn("home-rule", found, "the pointer home-rule is not read from its anchor line")
+        self.assertEqual(found["home-rule"], "Read the home sentence first.", "the pointer home-rule names other prose")
+
+    def test_a_pointer_whose_text_changed_returns_the_new_text(self):
+        before = "Old wording of the rule. <!-- rule:home-rule -->\n"
+        after = "New wording of the rule. <!-- rule:home-rule -->\n"
+        self.assertEqual(self.stale.anchor_sentences(before)["home-rule"], "Old wording of the rule.",
+                         "scope: the reader does not read the prose it is given")
+        self.assertIn("home-rule", self.stale.anchor_sentences(after), "the anchor is missing from the edited text")
+        self.assertEqual(self.stale.anchor_sentences(after)["home-rule"], "New wording of the rule.",
+                         "the pointer home-rule still reads the old wording")
+
+    def test_an_anchor_inside_a_code_span_is_a_mention_and_does_not_resolve(self):
+        text = "Write `<!-- rule:home-rule -->` to cite the rule.\n\nThe real prose. <!-- rule:other-rule -->\n"
+        found = self.stale.anchor_sentences(text)
+        self.assertIn("other-rule", found, "scope: the real anchor other-rule is not read")
+        self.assertNotIn("home-rule", found, "the mention of home-rule in a code span is read as an anchor")
+
+    def test_empty_text_names_no_pointer(self):
+        self.assertEqual(self.stale.anchor_sentences(""), {}, "an empty text names a pointer")
+
+    def test_a_pointer_to_a_renamed_anchor_raises_the_named_error(self):
+        renamed = "Read the home sentence first. <!-- rule:new-name -->\n"  # the anchor old-name was renamed to new-name
+        found = self.stale.anchor_sentences(renamed)
+        self.assertIn("new-name", found, "scope: the renamed anchor new-name is not read")
+        raised = None
+        try:
+            _ = found["old-name"]  # the brief's lookup of the old pointer
+        except Exception as exc:  # whatever the lookup raises; the assert below names it
+            raised = exc
+        self.assertIsInstance(raised, self.stale.Unknown,
+                              "a pointer to a renamed anchor did not raise the named error; it raised %r" % (raised,))
+        self.assertIn("old-name", str(raised), "the named error does not name the pointer old-name")
+
+    def test_a_whole_paragraph_anchor_is_cut_to_the_budget(self):
+        sentence = "Read the home paragraph, then the brief, before any spawn."  # ten words
+        text = " ".join([sentence] * 15) + " <!-- rule:long-rule -->\n"  # a full-size paragraph: 150 words
+        found = self.stale.anchor_sentences(text)
+        self.assertIn("long-rule", found, "scope: the anchor long-rule is not read")
+        words = len(found["long-rule"].split())
+        self.assertEqual(words, self.BUDGET_WORDS,
+                         "the pointer long-rule resolves to %d words; the budget is %d" % (words, self.BUDGET_WORDS))
+
+    def test_a_pointer_of_forty_words_stays_whole(self):
+        sentence = "Read the home paragraph, then the brief, before any spawn."  # ten words
+        prose = " ".join([sentence] * 4)  # exactly the budget: forty words
+        found = self.stale.anchor_sentences(prose + " <!-- rule:short-rule -->\n")
+        self.assertIn("short-rule", found, "scope: the anchor short-rule is not read")
+        self.assertEqual(len(prose.split()), self.BUDGET_WORDS, "scope: the fixture prose is not the budget long")
+        self.assertEqual(found["short-rule"], prose,
+                         "a pointer of %d words was cut: it resolves to %r" % (self.BUDGET_WORDS, found["short-rule"]))
+
+
+class RuleAuditAnchorHomeTests(unittest.TestCase):
+    """rule_audit is the one home of anchor_sentences, beside ANCHOR_RE, the anchor both the rule audit and the pointers
+    read. stale_cites uses that function, not a copy of it. Each case is in-memory text: no repo, no temp folder."""
+
+    def test_rule_audit_is_the_one_home_of_anchor_sentences(self):
+        import rule_audit  # the one home of the anchor reader (lint/rule_audit.py)
+        stale = load_module_under_test()
+        home = getattr(rule_audit, "anchor_sentences", None)
+        self.assertIsNotNone(home, "rule_audit has no anchor_sentences: the anchor reader has no home beside ANCHOR_RE")
+        self.assertIs(stale.anchor_sentences, home, "stale_cites keeps its own anchor reader: two readers of one anchor")
+        found = home("Read the home sentence first. <!-- rule:home-rule -->\n")
+        self.assertEqual(found.get("home-rule"), "Read the home sentence first.",
+                         "rule_audit's reader gives other prose for the anchor home-rule: %r" % (found,))
 
 
 if __name__ == "__main__":

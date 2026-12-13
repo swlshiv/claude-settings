@@ -1,0 +1,1 @@
+- reads-docstring-omits-unsettled: The _Reads docstring in lint/hook_catalog.py (lines 910 to 913) omits the unsettled state. Decision hook-catalog-page. Seen: 2026-12-01 x1

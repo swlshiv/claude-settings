@@ -1,0 +1,1 @@
+- no-row-pins-except-exception: hooks/git_reads.py `_common_dir_from_files` ends in `except Exception: return None`, so git decides. A non-UTF-8 or unreadable `.git` file, or a non-UTF-8 commondir, lands there, and no row in tests/guard/s43887-common-dir-by-file.py writes one. Seen: 2026-12-05 x1

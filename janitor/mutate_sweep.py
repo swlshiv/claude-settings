@@ -56,8 +56,10 @@ import functools
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
@@ -249,21 +251,29 @@ MUTATIONS = [
      '        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}',
      "test_refusal_unreadable_subject_is_kept",
      "posix"),
-    # decide_worktree reads "unreadable" three times over (dirty, live, pushed), each one its own
-    # `is None` guard. hooks/test_guard.py's blind-git fixture makes EVERY git read None at once,
-    # so dropping one guard alone is masked by the next. This mutant drops all three together, the
-    # only way to make this protection (an unreadable subject KEEPS, never reaps) absent under that
-    # fixture. The lock is not a git read any more (parse_worktree_list reads it once per pass), so
-    # it is not one of the three.
+    # decide_worktree reads "unreadable" four times over: dirty, the git-ignored entries, live and
+    # pushed. Dirty, live and pushed each have their own `is None` guard here. The fourth keep sits in
+    # `_ignored_keep`, another function, so one anchor cannot reach it; this row filters its result at
+    # the one call site instead. `_ignored_keep` returns the unreadable keep only for `lines is None`,
+    # so that is the only result dropped, and its ignored-kept keeps stay. hooks/test_guard.py's
+    # blind-git fixture makes EVERY git read None at once, so dropping one guard alone is masked by the
+    # next. This mutant drops all four together, the only way to make this protection (an unreadable
+    # subject KEEPS, never reaps) absent under that fixture. The lock is not a git read any more
+    # (parse_worktree_list reads it once per pass), so it is not one of the four.
     # only_on="posix": test_refusal_unreadable_subject_worktree's blind-git PATH stand-in is never
     # reached by a list-form subprocess call on Windows, so this suite's case is skipped there and
     # cannot prove this mutant.
-    ("refusal: no unreadable worktree subject keeps any more (all three reads)",
+    ("refusal: no unreadable worktree subject keeps any more (all four reads)",
      "sweep",
      '    if dirty is None:\n'
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
      '    if dirty:\n'
      '        return {"path": path, "action": "keep", "reason": "dirty"}\n'
+     '    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays\n'
+     '    # (decided 12:24 CST Nov 30, 2026). Every route that removes a tree judges through this function.\n'
+     '    kept_ignored = _ignored_keep(where, path)\n'
+     '    if kept_ignored:\n'
+     '        return kept_ignored\n'
      '    # The lock comes from the entry `parse_worktree_list` read once for the pass, not a fresh\n'
      '    # `worktree list` per tree (measured: one of the reads that made a sweep outrun its 25 s).\n'
      '    # `remove_worktree` still has git refuse a locked tree.\n'
@@ -278,7 +288,8 @@ MUTATIONS = [
      '                        and _own_lock_ready(where, path, batch, lock_idle))\n'
      '            if not own_lock:\n'
      '                return {"path": path, "action": "keep", "reason": "locked: %s" % holder}\n'
-     '    live = git_reads.worktree_live_session(path)\n'
+     '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
+     '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if live is None:\n'
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
      '    if live:\n'
@@ -290,6 +301,11 @@ MUTATIONS = [
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
      '    if dirty:\n'
      '        return {"path": path, "action": "keep", "reason": "dirty"}\n'
+     '    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays\n'
+     '    # (decided 12:24 CST Nov 30, 2026). Every route that removes a tree judges through this function.\n'
+     '    kept_ignored = _ignored_keep(where, path)\n'
+     '    if kept_ignored and kept_ignored["reason"] != "unreadable-subject":\n'
+     '        return kept_ignored\n'
      '    # The lock comes from the entry `parse_worktree_list` read once for the pass, not a fresh\n'
      '    # `worktree list` per tree (measured: one of the reads that made a sweep outrun its 25 s).\n'
      '    # `remove_worktree` still has git refuse a locked tree.\n'
@@ -304,7 +320,8 @@ MUTATIONS = [
      '                        and _own_lock_ready(where, path, batch, lock_idle))\n'
      '            if not own_lock:\n'
      '                return {"path": path, "action": "keep", "reason": "locked: %s" % holder}\n'
-     '    live = git_reads.worktree_live_session(path)\n'
+     '    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.\n'
+     '    live = git_reads.worktree_live_session(path, absent_is_out=True)\n'
      '    if False:\n'
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
      '    if live:\n'
@@ -314,6 +331,24 @@ MUTATIONS = [
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}',
      "test_refusal_unreadable_subject_worktree",
      "posix"),
+    # The opt-in that lets a removed record folder stand in no tree (StaleCwdRecordTests). Ignoring it leaves
+    # the absent folder unreadable for the removal verdict, which then keeps a clean merged tree. The deleted-cwd
+    # case is the one that must die.
+    ("liveness: worktree_live_session ignores the absent_is_out opt-in for a removed record folder",
+     "git_reads",
+     '            if under is None and absent_is_out and target_identity is not None and _folder_is_gone(cwd_resolved):\n'
+     '                under = False\n',
+     '            if False:\n'
+     '                under = False\n',
+     "test_clean_merged_tree_is_reaped_beside_a_record_whose_folder_is_gone"),
+    # The default of the opt-in. Defaulting it to True lets the husk read, the husk verdict and the branch-cut
+    # holder reads, which pass no flag, read a removed record's folder as out and act. The killer is the case that
+    # reads a flagless call beside such a record and expects unknown.
+    ("liveness: worktree_live_session defaults the absent_is_out opt-in to True",
+     "git_reads",
+     'def worktree_live_session(target: str, absent_is_out: bool = False):',
+     'def worktree_live_session(target: str, absent_is_out: bool = True):',
+     "test_a_read_with_no_flag_beside_a_gone_record_answers_unknown"),
     # only_on="linux": AgentEndDeadHostLockTests is skipped off Linux (the live lock's start ticks are
     # read from /proc), so this suite's case cannot prove this mutant on Windows or macOS.
     # The finish gate on a live-form lock whose host is dead (decision when-a-worktree-may-be-removed,
@@ -673,6 +708,26 @@ MUTATIONS = [
      'AGENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")',
      'AGENT_ID = re.compile(r"^.{1,64}$")',
      "test_an_unsafe_or_unknown_agent_id_names_nothing"),
+    ("agent-end reap: the queue is not rotated past the cursor, so each run restarts at git's top",
+     "agent_end_reap",
+     '    queue = resume_after_cursor(queue, read_cursor(root))',
+     '    queue = resume_after_cursor(queue, None)',
+     "test_second_run_starts_past_first_runs_trees"),
+    ("agent-end reap: the cursor is never written, so a run leaves none for the next",
+     "agent_end_reap",
+     '        write_cursor(root, last_kept)',
+     '        pass',
+     "test_a_run_writes_at_most_one_cursor_file_of_bounded_size"),
+    ("agent-end reap: a run that removed every tree it judged still rewrites the cursor, to a gone tree",
+     "agent_end_reap",
+     '            rows.append(decision)\n            if decision["action"] != "reap" or decision.get("error"):  # a failed removal leaves the tree on disk\n                last_kept = _tree_key(entry["path"])',
+     '            rows.append(decision)\n            last_kept = _tree_key(entry["path"])',
+     "test_a_run_that_removed_every_tree_it_judged_resumes_past_them"),
+    ("agent-end reap: a failed removal does not move the cursor (the error is no longer read as kept)",
+     "agent_end_reap",
+     '            if decision["action"] != "reap" or decision.get("error"):  # a failed removal leaves the tree on disk',
+     '            if decision["action"] != "reap":  # a failed removal leaves the tree on disk',
+     "test_a_run_whose_removals_failed_leaves_a_cursor_past_them"),
     # only_on="linux": the proving case is in AgentEndDeadHostLockTests, skipped off Linux (/proc).
     # `_restore_cut_short` reads the finish proof for a locked tree: a cut-short removal under a dead
     # host's lock is written back only when the agent is proven finished. Passing False reads every
@@ -708,6 +763,33 @@ MUTATIONS = [
      '    if False:\n'
      '        return {**base, "action": "keep", "reason": "not-current-user"}',
      "test_owner_mismatch_is_kept"),
+    # The listener's dirty, process and own-pid checks, and a failed dirty read (decide_listener in janitor/sweep.py).
+    # Each mutant is killed by the case that keeps the listener for exactly that reason.
+    ("listener dirty: a checkout with uncommitted work no longer keeps its listener",
+     "sweep",
+     '    if dirty:\n        return {**base, "action": "keep", "reason": "dirty"}',
+     '    if False:\n        return {**base, "action": "keep", "reason": "dirty"}',
+     "test_orphaned_listener_is_kept_for_uncommitted_work_beside_such_a_record"),
+    ("listener process: another process inside the checkout no longer keeps its listener",
+     "sweep",
+     '    if others:\n        return {**base, "action": "keep", "reason": process_inside_reason(others)}',
+     '    if False:\n        return {**base, "action": "keep", "reason": process_inside_reason(others)}',
+     "test_orphaned_listener_is_kept_for_a_process_inside_beside_such_a_record"),
+    ("listener own pid: the listener's own process counts as a process inside its checkout",
+     "sweep",
+     '    others = _pids_but_listener(inside, pid)\n',
+     '    others = list(inside)\n',
+     "test_orphaned_listener_is_reaped_beside_such_a_record_when_its_checkout_is_clean"),
+    ("listener descendant: a process under the listener counts as a process inside its checkout",
+     "sweep",
+     ' and not _descends_from(p, listener_pid)]',
+     ']',
+     "test_orphaned_listener_is_reaped_beside_its_own_descendant_when_its_checkout_is_clean"),
+    ("listener failed read: a failed dirty read of the checkout reads as clean",
+     "sweep",
+     '    dirty = read_dirty(entry["checkout"])\n    if dirty is None:\n',
+     '    dirty = bool(read_dirty(entry["checkout"]))\n    if False:\n',
+     "test_orphaned_listener_is_kept_unreadable_when_the_dirty_read_returns_none"),
 
     ("dead-rooted: a script missing from a live directory is judged dead, and reaps",
      "sweep",
@@ -808,6 +890,35 @@ MUTATIONS = [
      'test_is_link_sees_a_junction_and_a_symlink_and_not_a_real_folder',
      "windows"),
 
+    # ---- junction husk unlink: git leaves the folder a junction sat in (step sweep-unlinks-junction-husk) ----
+    ('junction husk unlink: remove_worktree skips clearing the folder git leaves',
+     "sweep",
+     '        leftover = clear_tree_leftover(path)\n',
+     '        leftover = None\n',
+     'test_on_windows_a_removed_tree_holding_an_ignored_junction_leaves_its_target_intact',
+     "windows"),
+
+    ('junction husk unlink: an unreadable entry is judged an outside link',
+     "sweep",
+     '    except (OSError, ValueError):\n        return False\n\n\ndef _is_throwaway_ignored',
+     '    except (OSError, ValueError):\n        return True\n\n\ndef _is_throwaway_ignored',
+     'test_an_unreadable_entry_is_not_an_outside_link',
+     "windows"),
+
+    ('junction husk unlink: a failed leftover clear is recorded as an error',
+     "sweep",
+     '            decision["leftover"] = leftover\n',
+     '            decision["error"] = leftover\n',
+     'test_a_failed_leftover_clear_is_recorded_as_leftover_and_never_as_error',
+     "windows"),
+
+    ('junction husk unlink: a junction is not seen as a link, only a symlink is',
+     "sweep",
+     'or (getattr(st, "st_reparse_tag", 0) == MOUNT_POINT_TAG)\n',
+     'or (False)\n',
+     'test_a_junction_with_a_plain_name_to_an_outside_path_is_removed_and_its_target_intact',
+     "windows"),
+
     # ---- build folders reaped at agent end (decisions/build-dirs-reaped-at-agent-end.md) ----
     ('build dirs: a link named as a build folder is renamed',
      'sweep',
@@ -843,12 +954,16 @@ MUTATIONS = [
      '    if False:\n        return "live-session", None\n    edited = ',
      'test_a_live_session_inside_the_worktree_keeps_everything'),
 
+    # Linux only. On macOS the shared process table is on (sweep.table_is_shared), so the re-read before a
+    # removal (agent_end_reap.py, the table_is_shared branch) repeats this check on a fresh read and still
+    # keeps the folder: the mutant is equivalent there and survives. Where sharing is off, this is the only
+    # read, and this case kills the mutant.
     ('build dirs: a live build run from another tree\'s root loses its folder',
      'agent_end_reap',
      '    if any(sweep._cwd_under_checkout(c, path) for c in cwds):\n        return "process-in-worktree"',
      '    if False:\n        return "process-in-worktree"',
      'test_a_live_build_with_its_cwd_at_the_worktree_root_keeps_every_build_folder',
-     "posix"),
+     "linux"),
 
     ('build dirs: an uncommitted edit under 30 minutes old no longer keeps the folders',
      'agent_end_reap',
@@ -856,12 +971,20 @@ MUTATIONS = [
      '    if False:\n        return "recently-edited',
      'test_an_uncommitted_edit_newer_than_30_minutes_keeps_the_build_folders'),
 
+    # The re-read before a removal runs only where the shared table is on (macOS), so its case reads darwin.
     ('build dirs: the build pass uses no fresh process read',
+     'agent_end_reap',
+     '            again = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))',
+     '            again = []',
+     'test_a_build_started_during_the_hook_keeps_its_build_folders_on_macos',
+     "posix"),
+    # The first read is the only process read where sharing is off (Linux). Its case runs on this platform.
+    ('build dirs: the first process read is skipped where sharing is off',
      'agent_end_reap',
      '    cwds = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))',
      '    cwds = []',
      'test_a_build_started_during_the_hook_keeps_its_build_folders',
-     "posix"),
+     "linux"),
 
     ('build dirs: an unreadable stat or a spent deadline in the edit read reaps',
      'agent_end_reap',
@@ -941,10 +1064,57 @@ MUTATIONS = [
 
     ('build dirs: the janitor deletes a trash name with a process inside',
      'sweep',
-     '    if inside:\n        return False, "process-inside: pid %s" % ", ".join(str(p) for p in sorted(inside))\n    return True, "leftover trash"',
+     '    if inside:\n        return False, process_inside_reason(inside)\n    return True, "leftover trash"',
      '    return True, "leftover trash"',
      'test_the_janitor_deletes_a_leftover_trash_name_and_keeps_one_with_a_live_process',
      "posix"),
+
+    # The trash sweep's dirty check and its failed read (trash_verdict in janitor/sweep.py). A trash name holding
+    # tracked or staged work must keep; a failed read of that work must keep too.
+    ('build dirs trash dirty: the janitor deletes a trash name that holds moved tracked work',
+     'sweep',
+     '    if dirty:\n        return False, "dirty"',
+     '    if False:\n        return False, "dirty"',
+     'test_trash_folder_is_kept_for_uncommitted_work_beside_such_a_record'),
+    ('build dirs trash failed read: a failed dirty read of a trash name reads as clean',
+     'sweep',
+     '    if dirty is None or live is None or inside is None:\n        return False, "unreadable-subject"\n    if dirty:',
+     '    if live is None or inside is None:\n        return False, "unreadable-subject"\n    if dirty:',
+     'test_trash_folder_is_kept_unreadable_when_the_dirty_read_returns_none'),
+
+    # The trash sweep's nested-repo walk (has_nested_git) and the status-line placement (_own_trash_lines).
+    ('build dirs trash nested git: has_nested_git never finds a .git, so a nested repo reads clean',
+     'sweep',
+     '            return True\n    return None if unreadable else False',
+     '            pass\n    return None if unreadable else False',
+     'test_trash_folder_is_kept_for_a_nested_repo_with_uncommitted_work_beside_such_a_record'),
+    ('build dirs trash nested git: has_nested_git never finds a bare repo, so a bare repo reads clean',
+     'sweep',
+     '".git" in filenames\n                or ("HEAD" in filenames and "objects" in dirnames and "refs" in dirnames)):',
+     '".git" in filenames):',
+     'test_trash_folder_is_kept_as_dirty_for_a_bare_repo_directory_inside_it_beside_such_a_record'),
+    ('build dirs trash nested git: the walk follows a symlink out of the folder',
+     'sweep',
+     'os.walk(path, followlinks=False, onerror=unreadable.append)',
+     'os.walk(path, followlinks=True, onerror=unreadable.append)',
+     'test_trash_folder_with_a_link_to_an_outside_repo_is_deleted_beside_such_a_record',
+     "posix"),
+    ('build dirs trash nested git: an unreadable folder in the walk reads as clean',
+     'sweep',
+     '    return None if unreadable else False',
+     '    return False',
+     'test_trash_folder_is_kept_unreadable_when_a_folder_under_it_cannot_be_read',
+     "posix"),
+    ('build dirs trash lines: a deletion at the original name that a sibling holds counts for this folder',
+     'sweep',
+     '        if not any(os.path.lexists(os.path.join(parent, n, rel)) for n in siblings):\n            mine.append(line)',
+     '        if True:\n            mine.append(line)',
+     'test_a_trash_folder_is_judged_on_its_own_lines_beside_a_sibling_from_the_same_name'),
+    ('build dirs trash lines: a line that cannot be placed is skipped instead of kept',
+     'sweep',
+     '        text = line[3:]\n',
+     '        text = line[3:]\n        if text.startswith(\'"\') or " -> " in text:\n            continue\n',
+     'test_trash_folder_is_kept_for_a_quoted_path_it_cannot_place_beside_such_a_record'),
 
     ('build dirs: the hook deletes in its own process before it returns',
      'agent_end_reap',
@@ -986,8 +1156,10 @@ MUTATIONS = [
     # only_on="posix": the sleep fixture is POSIX only.
     ("husks: a process inside no longer keeps the husk",
      "sweep",
-     '    if inside:\n        return {"path": path, "action": "keep", "reason": "process-inside',
-     '    if False:\n        return {"path": path, "action": "keep", "reason": "process-inside',
+     '    if inside:\n        return {"path": path, "action": "keep", "reason": process_inside_reason(inside)}\n'
+     '    return {"path": path, "action": "husk"',
+     '    if False:\n        return {"path": path, "action": "keep", "reason": process_inside_reason(inside)}\n'
+     '    return {"path": path, "action": "husk"',
      "test_a_process_inside_keeps_the_husk",
      "posix"),
 
@@ -995,11 +1167,11 @@ MUTATIONS = [
     ("pre-check: a process sitting inside the worktree no longer keeps it",
      "sweep",
      '    if inside:\n'
-     '        return {"path": path, "action": "keep",\n'
-     '                "reason": "process-inside: pid %s" % ", ".join(str(p) for p in sorted(inside))}',
+     '        return {"path": path, "action": "keep", "reason": process_inside_reason(inside)}\n'
+     '    if host_lock:\n',
      '    if False:\n'
-     '        return {"path": path, "action": "keep",\n'
-     '                "reason": "process-inside: pid %s" % ", ".join(str(p) for p in sorted(inside))}',
+     '        return {"path": path, "action": "keep", "reason": process_inside_reason(inside)}\n'
+     '    if host_lock:\n',
      "test_a_process_inside_the_worktree_keeps_it_and_names_the_pid"),
 
     # ---- the stale agent lock (a dead or reused pid frees a clean, fully pushed worktree) ----
@@ -1080,8 +1252,8 @@ MUTATIONS = [
      "test_strict_removes_a_detached_merged_tree_and_keeps_a_detached_unmerged_one"),
     ("strict: sweep_repo defaults to the permissive person's rules",
      "sweep",
-     '               attended: bool = False):',
-     '               attended: bool = True):',
+     '               attended: bool = False, own_lock_rule: bool = True):',
+     '               attended: bool = True, own_lock_rule: bool = True):',
      "test_the_attended_flag_reaches_the_sweep"),
     ("strict: the check applies to a person's run too",
      "sweep",
@@ -1157,8 +1329,8 @@ MUTATIONS = [
      "test_strict_removes_a_merged_tree_idle_2_hours"),
     ("strict: sweep_repo drops the flag before it judges a worktree",
      "sweep",
-     'return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast")',
-     'return decide_worktree(root, entry, agent_rule=agent_rule, batch=batch, fast=mode == "fast")',
+     'return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast", own_lock_rule)',
+     'return decide_worktree(root, entry, agent_rule=agent_rule, batch=batch, fast=mode == "fast", own_lock_rule=own_lock_rule)',
      "test_the_attended_flag_reaches_the_sweep"),
     ("strict: main drops the flag before it sweeps",
      "sweep",
@@ -1206,9 +1378,11 @@ MUTATIONS = [
     ("stale lock: a lock reason of another form counts as stale",
      "sweep",
      '    if not found:\n'
-     '        return False',
+     '        return False\n'
+     '    pid, start = int(found.group(1)), found.group(2)',
      '    if not found:\n'
-     '        return True',
+     '        return True\n'
+     '    pid, start = int(found.group(1)), found.group(2)',
      "test_other_lock_reason_keeps"),
     ("stale lock: the decision no longer asks for an unlock",
      "sweep",
@@ -1300,6 +1474,47 @@ MUTATIONS = [
      '            return _uid_is_mine(row[1] if row else "")',
      '            return _uid_is_mine(str(os.getuid()))',
      "test_one_ps_table_answers_command_orphan_owner_and_pid_list_on_macos",
+     "posix"),
+    # One process-table read per run (OneLsofPerRunTests): the shared cwd table, the fresh read a
+    # removal takes first, and one open-files read for the leftover folders. Each anchor is unique.
+    ("one read: the shared cwd table is read again on every judgement",
+     "sweep",
+     '        if "table" not in share:',
+     '        if True:',
+     "test_one_agent_end_reap_reads_the_process_table_once_for_three_kept_trees",
+     "posix"),
+    ("one read: a removal skips its fresh process read before it is removed",
+     "sweep",
+     '    with fresh_process_reads():\n        return processes_in(path)',
+     '    return processes_in(path)',
+     "test_a_tree_the_run_removes_gets_a_fresh_read_before_its_removal",
+     "posix"),
+    ("one read: leftover temp folders read open files once per folder",
+     "sweep",
+     '        table = _open_files_under(waiting)',
+     '        table = (lambda reads: None if None in reads else [row for read in reads for row in read])([_open_files_under([p]) for p in waiting])',
+     "test_leftover_temp_reads_the_process_table_and_open_files_once_for_three_candidates",
+     "posix"),
+    ("one read: the batch open-files read drops its holders",
+     "sweep",
+     '            holders = None if table is None else [pid for pid, name in table if _cwd_under_checkout(name, path)]',
+     '            holders = None if table is None else []',
+     "test_a_holder_in_the_batch_read_keeps_its_folder_and_leaves_the_other_a_candidate",
+     "posix"),
+    # The two rules that hide each other: an open-files read that exits 1 with a message and lists
+    # nothing is unknown (an existing folder reaches it only through this rule), and a folder that does
+    # not exist stays out of the batch read (else its failed read makes every folder of the batch unknown).
+    ("open files: an exit 1 with a message and no listing reads as clear",
+     "sweep",
+     '    if answer.returncode == 1 and answer.stderr.strip() and not answer.stdout.strip():\n        return None',
+     '    if False:\n        return None',
+     "test_an_unreadable_folder_is_kept_and_never_a_candidate",
+     "posix"),
+    ("open files: a folder that does not exist is sent to the batch read",
+     "sweep",
+     '        elif sys.platform == "darwin" and not os.path.exists(path):',
+     '        elif False:',
+     "test_a_missing_folder_in_the_batch_leaves_a_clear_folder_a_candidate",
      "posix"),
     # The parallel preview (ParallelPreviewTests). only_on="posix" on all but "all at once": a
     # Windows preview stays serial (PREVIEW_THREADS), so no test can see these there.
@@ -1441,6 +1656,21 @@ MUTATIONS = [
      '-(idle[e["path"]] or 0)',
      '(idle[e["path"]] or 0)',
      "test_the_oldest_idle_tree_is_judged_first"),
+    ("oldest first: equal idles come back in input order, no path tie-break",
+     "sweep",
+     ', -(idle[e["path"]] or 0), e["path"]))',
+     ', -(idle[e["path"]] or 0)))',
+     "test_equal_idle_trees_come_back_in_path_order_for_every_input_order"),
+    ("oldest first: the clock is read per tree, not once per pass",
+     "sweep",
+     'worktree_idle_seconds(e["path"], now))',
+     'worktree_idle_seconds(e["path"], time.time()))',
+     "test_trees_less_than_a_second_apart_come_back_in_one_order"),
+    ("oldest first: an unreadable idle no longer sorts last",
+     "sweep",
+     'key=lambda e: (idle[e["path"]] is None, ',
+     'key=lambda e: (',
+     "test_an_unreadable_idle_sorts_last_past_a_fresh_tree_with_a_smaller_path"),
     ("deadline budget: NaN is no deadline, so every tree is judged",
      "sweep",
      '    _DEADLINE = None if n is None else _now() + (\n',
@@ -1461,6 +1691,11 @@ MUTATIONS = [
      'min(JUDGE_BUDGET_SECONDS, n - DEADLINE_TAIL_SECONDS))',
      'n - DEADLINE_TAIL_SECONDS)',
      "test_a_25_second_deadline_gives_a_12_second_budget"),
+    ("ignored-kept: a name that only contains a package folder name is judged by substring (substring match)",
+     "sweep",
+     "        elif name in parts:\n            return True",
+     "        elif name in entry:\n            return True",
+     "test_a_node_modules_lookalike_in_a_folder_keeps_its_tree"),
 ]
 
 
@@ -1564,10 +1799,15 @@ def run_suite(suite_path: str, config_dir: str, only=None):
     next line. `mutate_shared.staged_suite` reads them to know whether stage 1 ran the required case."""
     env = dict(os.environ)
     env["CLAUDE_CONFIG_DIR"] = config_dir
-    result = _nowindow.run(
-        # text=True keeps the default decoding: the child inherits env, so both sides share one encoding.
-        [sys.executable, suite_path] + (["-k", only] if only else []), capture_output=True, text=True, env=env, timeout=3600,  # interim stopgap, owner 12:11 CST Nov 10, decision ci-job-caps, ends with step time-pinned-tests-go
-    )
+    started = time.monotonic()
+    try:
+        result = _nowindow.run(
+            # text=True keeps the default decoding: the child inherits env, so both sides share one encoding.
+            [sys.executable, suite_path] + (["-k", only] if only else []), capture_output=True, text=True, env=env, timeout=3600,  # interim stopgap, owner 12:11 CST Nov 10, decision ci-job-caps, ends with step time-pinned-tests-go
+        )
+    except subprocess.TimeoutExpired:
+        # A suite past its cap is its mutant's verdict, a timeout: the caller scores it and runs on.
+        return mutate_shared.timed_out_run(time.monotonic() - started)
     lines = (result.stdout + result.stderr).splitlines()
     red = [line for line in lines if "FAIL" in line]
     ran = [line for line in lines if CASE_LINE.match(line)]

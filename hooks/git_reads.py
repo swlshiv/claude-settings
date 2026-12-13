@@ -11,24 +11,83 @@ library only, plus `_nowindow` and `shared_names`, and it imports no guard modul
 import calendar
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 try:
-    import _nowindow  # the one home of a no-window child start; a flat hooks/ file, not a guard-set member
-except ImportError:  # install-hooks-whole: the guard set lands whole, the helper beside it a moment later; the guard still judges
+    import _nowindow  # the one home of a no-window child start; a flat hooks/ file, also a guard-set member (the install lists name it)
+except ImportError:  # install-hooks-whole: the install lists land the helper with the guard; a failed landing or an older install can lack it, and the guard still judges
     _nowindow = subprocess
+# A timeout ends git's whole process tree (a git child can keep the pipe open on Windows). Plain subprocess.run takes no `tree`, so the fallback passes none.
+_TREE = {} if _nowindow is subprocess else {"tree": True}
 
 from shared_names import config_dir  # noqa: E402  the one home, shared with the config watch
 
 
-def _git(where: str, *args):
+def _git(where: str, *args, stdin=None, timeout=10, env=None):  # time-pinned-ok: a hang guard on one git read; the default is the 10 s the body hard-coded on main, only now a parameter
+    """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `timeout` is the
+    seconds the read may run; a read that runs longer is None. `env` is the child's environment; None inherits ours."""
+    extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
+    if env is not None:
+        extra["env"] = env
     try:
         return _nowindow.run(
-            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=10
+            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra
         )
     except Exception:
         return None
+
+
+# Flags that keep the fetch to tracking refs only: no tags, no FETCH_HEAD, no background gc. All three need git 2.29.
+_FETCH_QUIET_FLAGS = ("--no-tags", "--no-write-fetch-head", "--no-auto-maintenance")
+_GIT_USAGE_EXIT = 129
+
+
+def fetch_remote(where: str, remote: str, timeout: int = 10, prune: bool = False) -> bool:
+    """True when `git fetch --quiet <remote>` ran in `where` and succeeded: the remote's tracking refs now match the
+    remote. The fetch writes tracking refs only (no tags, no FETCH_HEAD, no gc). A git older than 2.29 refuses those
+    flags with a usage error, and the fetch then runs once more without them. A prompt is switched off, so a remote that
+    wants a login fails at once, not at the timeout. `prune` also deletes the tracking refs of branches the remote no
+    longer has (`--prune`), for a caller that must not trust a ref the remote dropped. A refused, failed or timed-out
+    fetch is False."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    for flags in (_FETCH_QUIET_FLAGS, ()):
+        try:
+            done = _nowindow.run(
+                ["git", "-C", where, "fetch", "--quiet", *(("--prune",) if prune else ()), *flags, remote], capture_output=True, encoding="utf-8",
+                errors="replace", timeout=timeout, env=env, **_TREE,
+            )
+        except Exception:
+            return False
+        if done.returncode != _GIT_USAGE_EXIT:
+            return done.returncode == 0
+    return False
+
+
+def ls_remote_heads(where: str, remote: str):
+    """The branch-head shas of `remote`'s live branches (`git ls-remote --heads <remote>`), read in `where`; the clone
+    need not hold them. None when the read failed or timed out, so a caller can tell an empty remote from no answer. A
+    prompt is switched off, as in `fetch_remote`. The read takes `_git`'s timeout."""
+    done = _git(where, "ls-remote", "--heads", remote, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    if done is None or done.returncode != 0:
+        return None
+    return [fields[0] for fields in (line.split() for line in done.stdout.splitlines()) if len(fields) == 2]
+
+
+def held_commits(where: str, shas):
+    """The shas of `shas` that the clone in `where` holds as commits, in order (one `git cat-file --batch-check`).
+    A failed read gives none."""
+    if not shas:
+        return []
+    done = _git(where, "cat-file", "--batch-check", stdin="".join(sha + "\n" for sha in shas))
+    if done is None or done.returncode != 0:
+        return []
+    held = []
+    for sha, line in zip(shas, done.stdout.splitlines()):
+        if line.split()[1:2] == ["commit"]:
+            held.append(sha)
+    return held
 
 
 def is_worktree(where: str):
@@ -55,9 +114,194 @@ def is_worktree(where: str):
     return own != common
 
 
+# The common-directory answers of ONE guard call, keyed by the resolved start path. None means off: the janitor, the
+# merge tool and the lints import this file too, run long, and delete worktrees, so they never memoize. Only the guard's
+# `main()` turns it on (`memo_common_dir`), for its own one-call process, so a cwd or clone change between calls
+# cannot serve a stale value.
+_common_dir_memo = None
+
+
+def memo_common_dir():
+    """Turn on the per-process memo of `_common_dir` answers. The guard's `main()` calls it once per hook process."""
+    global _common_dir_memo
+    if _common_dir_memo is None:
+        _common_dir_memo = {}
+
+
 def _common_dir(where: str):
+    """`_read_common_dir` through the guard's per-call memo, when the guard turned it on. Only a read that answered is
+    kept, so a git that failed once is asked again."""
+    memo = _common_dir_memo
+    if memo is None or not where:
+        return _read_common_dir(where)
+    try:
+        key = os.path.normcase(os.path.realpath(where))
+    except Exception:
+        return _read_common_dir(where)
+    if key not in memo:
+        found = _read_common_dir(where)
+        if not found:
+            return found
+        memo[key] = found
+    return memo[key]
+
+
+# Git environment variables that move the git directory, the tree or the common directory. With one set, the files below
+# are not the answer, so the reader asks git. GIT_CEILING_DIRECTORIES stops git's search above a folder, and
+# GIT_OBJECT_DIRECTORY moves the object store that git checks, so with either set git can refuse what the files accept.
+_GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES", "GIT_OBJECT_DIRECTORY")
+# Config keys that make a checkout's layout something the files do not give: core.bare true (a bare clone), core.worktree
+# set (a tree elsewhere), extensions.worktreeConfig true (a per-worktree config that can set either), and
+# extensions.refstorage set to anything but files (reftable keeps HEAD out of its HEAD file, which holds a stub).
+# Section -> key.
+_CONFIG_NOT_BY_FILE = {"core": ("bare", "worktree"), "extensions": ("worktreeconfig", "refstorage")}
+_CONFIG_TRUE = ("", "true", "yes", "on", "1")  # a key with no `=` is true in git config
+
+
+def _first_line(path: str) -> str:
+    with open(path, encoding="utf-8") as handle:
+        return handle.readline(4096).strip()
+
+
+def _section_header(line: str):
+    """Split a config header line into (lowercased section name, the text after its `]`), or None when the header is
+    malformed (no closing `]`, or no section name, as in `[ ]` and `[`). A `]` inside a quoted subsection does not close it."""
+    in_quote = False
+    index = 1
+    while index < len(line):
+        char = line[index]
+        if in_quote and char == "\\":
+            index += 1
+        elif char == '"':
+            in_quote = not in_quote
+        elif char == "]" and not in_quote:
+            names = line[1:index].split(None, 1)
+            if not names:
+                return None
+            return names[0].lower(), line[index + 1:].strip()
+        index += 1
+    return None
+
+
+def _config_keys(path: str, missing_ok: bool = False):
+    """The set of layout keys the config file PATH sets: "bare" when core.bare is true, "worktree" for any core.worktree,
+    "worktreeconfig" when extensions.worktreeConfig is true, "refstorage" when extensions.refstorage is not files. A
+    `bare = false` line, which `git init` writes, is not one.
+    A key written after the `]` of a header line (`[core] bare = true`) counts as on its own line.
+    None when the file cannot be read or has a malformed section header; a file that is not there reads as empty when
+    MISSING_OK. One file read, no git."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read(1 << 20).splitlines()
+    except FileNotFoundError:
+        return set() if missing_ok else None
+    except (OSError, UnicodeDecodeError):
+        return None
+    found = set()
+    section = ""
+    for line in lines:
+        line = line.strip()
+        if line.startswith("["):
+            header = _section_header(line)
+            if header is None:
+                return None  # git refuses this config: the files do not answer
+            section, line = header
+        key, _equals, value = line.partition("=")
+        key = key.strip().lower()
+        if key in _CONFIG_NOT_BY_FILE.get(section, ()):
+            word = value.split("#")[0].split(";")[0].strip().strip('"').lower()
+            if key == "worktree" or (word != "files" if key == "refstorage" else word in _CONFIG_TRUE):
+                found.add(key)
+    return found
+
+
+def _config_names_other_layout(common: str, git_dir: str) -> bool:
+    """True when the files do not give the layout: COMMON's config sets core.bare true or core.worktree, or cannot be read;
+    or it sets extensions.worktreeConfig true and the checkout's own `config.worktree` (GIT_DIR/config.worktree: a linked
+    worktree's gitdir, or the common directory for the primary) sets core.bare true or core.worktree, or cannot be read.
+    A missing `config.worktree` is an empty one."""
+    keys = _config_keys(os.path.join(common, "config"))
+    if keys is None or keys & {"bare", "worktree"}:
+        return True
+    if "worktreeconfig" in keys:
+        own = _config_keys(os.path.join(git_dir, "config.worktree"), missing_ok=True)
+        return own is None or bool(own & {"bare", "worktree"})
+    return False
+
+
+def _is_hex_id(text: str) -> bool:
+    """True when TEXT is a full object id: 40 (sha1) or 64 (sha256) lowercase hex digits."""
+    return len(text) in (40, 64) and all(char in "0123456789abcdef" for char in text)
+
+
+def _head_ok(git_dir: str) -> bool:
+    """True when GIT_DIR/HEAD is what git accepts as a HEAD: `ref: <name>`, or a full hex object id (a detached HEAD)."""
+    try:
+        head = _first_line(os.path.join(git_dir, "HEAD"))
+    except (OSError, UnicodeDecodeError):
+        return False
+    return head.startswith("ref: ") or _is_hex_id(head)
+
+
+def _is_git_dir(path: str) -> bool:
+    """True when PATH holds what makes a folder a git directory: a valid HEAD file (`_head_ok`), an `objects` folder and a
+    `refs` folder. A stub `.git` folder with only a config, or with an empty HEAD, is not one."""
+    return _head_ok(path) and os.path.isdir(os.path.join(path, "objects")) and os.path.isdir(os.path.join(path, "refs"))
+
+
+def _common_dir_from_files(where: str):
+    """The realpath'd git common directory of the checkout that holds `where`, read from files alone, or None when the
+    files do not answer and git must be asked (the caller falls back; None here is never "no repo"). No git is spawned.
+
+    The checkout top is the nearest folder at or above `where` with a `.git` entry. A `.git` folder is the git
+    directory; a `.git` file names it as `gitdir: <path>` (relative to the top, or a drive form), and that directory's
+    `commondir` file names the common one, relative to it (no file: the git directory is its own common one). The
+    common directory must be a real git directory (`_is_git_dir`). A stub `.git` folder, a folder that is itself a git
+    directory (a bare repository) and any layout the files do not give fall back to git. Kept apart from
+    guard_checkout._git_common_dir: that one reads a known checkout root for the guard, checks no config, and answers ''
+    where this answers None. It predates this reader and stays."""
+    if any(os.environ.get(name) for name in _GIT_LOCATION_ENV) or not os.path.isdir(where):
+        return None
+    try:
+        folder = os.path.realpath(where)
+        if ".git" in folder.replace("\\", "/").split("/"):
+            return None  # inside a git directory: git has no toplevel there
+        while not os.path.exists(os.path.join(folder, ".git")):
+            if _is_git_dir(folder):
+                return None  # a bare repository, or inside one: the outer .git is not its answer
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                return None  # no checkout above: a bare repository or no repository, git tells which
+            folder = parent
+        dot = os.path.join(folder, ".git")
+        if os.path.isdir(dot):
+            git_dir = dot
+        else:
+            first = _first_line(dot)
+            if not first.startswith("gitdir: "):
+                return None  # git wants `gitdir:` and a space; `gitdir:<path>` is not a gitfile
+            git_dir = os.path.join(folder, first[len("gitdir: "):].strip())
+        if not os.path.isdir(git_dir) or not _head_ok(git_dir):
+            return None  # a linked worktree's admin folder with no valid HEAD: git refuses it
+        common = git_dir
+        try:
+            common = os.path.join(git_dir, _first_line(os.path.join(git_dir, "commondir")))
+        except FileNotFoundError:
+            pass  # no commondir: the git directory is its own common one
+        except OSError:
+            return None  # a commondir that cannot be read (a folder, no access): git decides
+        common = os.path.realpath(common)
+        if not _is_git_dir(common) or _config_names_other_layout(common, os.path.realpath(git_dir)):
+            return None
+        return common
+    except Exception:
+        return None  # any failure reading the files falls back to git; a raise here would fail the guard open
+
+
+def _read_common_dir(where: str):
     """Return the absolute, realpath'd git COMMON directory for `where`, or None when it could
-    not be read. `git rev-parse --show-toplevel` answers `where` itself when `where` sits inside
+    not be read. The checkout's files give it with no git start (`_common_dir_from_files`). Where they do not, git
+    answers: `git rev-parse --show-toplevel` answers `where` itself when `where` sits inside
     an ordinary checkout, but it answers the WORKTREE's own path when `where` sits inside a
     linked worktree. `git rev-parse --git-common-dir` names the ONE `.git` directory every
     worktree of a clone shares. Two `_git` calls, on purpose: the toplevel, then
@@ -66,6 +310,9 @@ def _common_dir(where: str):
     The one read `primary_checkout` and `git_common_dir` both build on, so the two never drift
     apart (CLAUDE.md, "building-allow-list-is-the-constant").
     """
+    by_file = _common_dir_from_files(where)
+    if by_file:
+        return by_file
     top = _git(where, "rev-parse", "--show-toplevel")
     if top is None or top.returncode != 0:
         return None
@@ -126,14 +373,86 @@ def _has_git_above(where: str) -> bool:
         folder = parent
 
 
+# A branch name git refuses (control or space characters, ~ ^ : ? * [ \, "..", "@{", "//", a leading or trailing "/" or ".",
+# a ".lock" end, a component that starts with "."): a HEAD that names one is not a branch to read from a file.
+_BAD_BRANCH_NAME = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|^[/.]|[/.]$|/\.|\.lock(/|$)|^@$")
+_HEAD_UNREAD = object()  # `_head_branch` found no HEAD it can read as git does
+
+
+def _head_branch(git_dir: str, common: str):
+    """The branch ref `refs/heads/<name>` that GIT_DIR/HEAD names, None for a detached HEAD (a full hex id), or
+    `_HEAD_UNREAD` for any other HEAD (a ref outside refs/heads, a stub, an odd file), where git must say. COMMON is the
+    common directory that holds the branch refs. A HEAD file of more than one line is unread: git lists no branch for it.
+    A branch whose loose ref file is itself a symref (`ref: ...`) is unread: git lists the branch it points at, and
+    following it by hand would copy git's resolution. Symrefs are always loose, so packed-refs needs no check."""
+    with open(os.path.join(git_dir, "HEAD"), encoding="utf-8") as handle:
+        text = handle.read(4097).strip()
+    if "\n" in text or len(text) > 4096:
+        return _HEAD_UNREAD
+    if _is_hex_id(text):
+        return None
+    name = text[len("ref: refs/heads/"):] if text.startswith("ref: refs/heads/") else ""
+    if not name or _BAD_BRANCH_NAME.search(name):
+        return _HEAD_UNREAD
+    try:
+        with open(os.path.join(common, "refs", "heads", *name.split("/")), encoding="utf-8") as handle:
+            if handle.read(4).startswith("ref:"):
+                return _HEAD_UNREAD
+    except FileNotFoundError:
+        pass  # packed or unborn: no loose file to be a symref
+    return "refs/heads/" + name
+
+
+def _linked_root(admin: str):
+    """The root of the linked worktree whose admin folder is ADMIN, from its `gitdir` file (the path of that worktree's
+    `.git` file), or None when the file does not give one as git reads it: empty, several lines, relative, or a path that
+    does not end in `/.git` (git then answers the cwd). Trailing whitespace and CRLF go, as git trims them."""
+    with open(os.path.join(admin, "gitdir"), encoding="utf-8") as handle:
+        text = handle.read(8192).rstrip()
+    root = text[:-len("/.git")] if text.endswith("/.git") else ""
+    return root if root and "\n" not in text and os.path.isabs(root) else None
+
+
+def _worktrees_from_files(where: str):
+    """`clone_worktrees` read from files alone, or None when the files do not give git's answer and git must be asked.
+    No git is spawned. The common directory comes from `_common_dir_from_files`, which already falls back for a git
+    location variable (`_GIT_LOCATION_ENV`), a bare repository and core.worktree. Here a common directory not named
+    `.git`, a reftable repository, and a `config.worktree` of any checkout that sets core.bare or core.worktree also
+    fall back, as does a linked worktree whose `gitdir` file or HEAD the files do not give. A prunable worktree (its
+    folder deleted) stays in the list, as in git's. Primary first, then the linked worktrees by name."""
+    try:
+        common = _common_dir_from_files(where)
+        if not common or os.path.basename(common) != ".git":
+            return None  # git names the primary as the common directory minus `/.git`
+        keys = _config_keys(os.path.join(common, "config"))
+        if keys is None or "refstorage" in keys:
+            return None
+        folder = os.path.join(common, "worktrees")
+        admins = [os.path.join(folder, name) for name in sorted(os.listdir(folder))] if os.path.isdir(folder) else []
+        if any(_config_names_other_layout(common, git_dir) for git_dir in [common] + admins):
+            return None
+        pairs = [(os.path.dirname(common), _head_branch(common, common))]
+        for admin in admins:
+            pairs.append((_linked_root(admin), _head_branch(admin, common)))
+        if any(root is None or branch is _HEAD_UNREAD for root, branch in pairs):
+            return None
+        return [(os.path.realpath(root), branch) for root, branch in pairs]
+    except Exception:
+        return None  # any failure reading the files falls back to git
+
+
 def clone_worktrees(where: str):
     """Return [(root, branch ref)] for every checkout of the clone that `where` sits in, the primary
     and each linked worktree, roots realpath'd. The ref is `refs/heads/<name>`, or None for a
     detached HEAD. [] when no `.git` sits at or above `where`, with no git call: there is no clone
-    to list. None when git gives no answer (no git, a git too old for `-z`) or lists nothing. One
-    `git worktree list` call. A bare entry has no tree and is left out."""
+    to list. The files give the list with no git start (`_worktrees_from_files`). Where they do not,
+    one `git worktree list` call answers, and None when git gives no answer (no git, a git too old
+    for `-z`) or lists nothing. A bare entry has no tree and is left out."""
     if not where or not os.path.isdir(where) or not _has_git_above(where):
         return []
+    by_file = _worktrees_from_files(where)
+    if by_file:
+        return by_file
     answer = _git(where, "worktree", "list", "--porcelain", "-z")
     if answer is None or answer.returncode != 0:
         return None
@@ -279,9 +598,11 @@ def origin_slug(url):
     follows the colon; a POSIX path with no scheme is the path itself."""
     if not isinstance(url, str):
         return None
-    url = url.strip()
+    url = url.strip().replace("\\", "/")  # a Windows path (`D:\\a\\owner\\name.git`) is a path, not an scp `host:path`
     if "://" in url:
         path = url.split("://", 1)[1].partition("/")[2]
+    elif len(url) > 2 and url[0].isalpha() and url[1] == ":" and url[2] == "/":  # a drive letter, not an scp host
+        path = url[2:]
     elif ":" in url.partition("/")[0]:
         path = url.partition(":")[2]
     else:
@@ -624,6 +945,10 @@ def _process_start_ms_windows(pid: int):
     A valid handle's `GetProcessTimes` creation FILETIME is UTC-anchored by definition, so no
     zone is assumed and `_process_start_ms` needs no `ps` zone override on Windows.
 
+    A valid handle is not proof of life: `GetExitCodeProcess` is read too, and any code but
+    STILL_ACTIVE (259) is a confirmed dead process (`None`), while a failed read of the code is
+    unreadable.
+
     Cost on the reference machine: 0.137 ms per call.
     """
     import ctypes
@@ -648,6 +973,13 @@ def _process_start_ms_windows(pid: int):
         )
         if not ok:
             return PROCESS_START_UNREADABLE
+        # An exited process stays openable while any handle to its pid is open, and GetProcessTimes still answers for it: only its
+        # exit code tells it is dead. STILL_ACTIVE (259) is live; a failed read of the code is unreadable, never dead.
+        code = ctypes.c_ulong()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return PROCESS_START_UNREADABLE
+        if code.value != 259:  # STILL_ACTIVE
+            return None
         value = (creation.dwHighDateTime << 32) | creation.dwLowDateTime
         return value // 10000 - 11644473600000
     finally:
@@ -772,7 +1104,22 @@ def _under_by_identity(cwd_resolved: str, target_identity):
     return None if unresolved else False
 
 
-def worktree_live_session(target: str):
+def _folder_is_gone(path: str) -> bool:
+    """True only when PATH is confirmed absent: `os.stat` says PATH is not there (FileNotFoundError,
+    NotADirectoryError) while its PARENT exists and is a folder. A missing parent reads as unknown, never
+    "gone": `os.stat` reports it the same way whether the folders were removed or a drive or mount is gone.
+    Every other error (permission, a symlink loop, an I/O or stale-handle fault) is unknown too."""
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        parent = os.path.dirname(path)
+        return parent != path and os.path.isdir(parent)
+    except Exception:
+        return False
+    return False
+
+
+def worktree_live_session(target: str, absent_is_out: bool = False):
     """True when a live session's cwd sits at or under TARGET. False when every session under
     TARGET is confirmed not live, or none has a cwd under TARGET at all. None when the session
     directory itself could not be read. None also when some session's cwd sits under TARGET,
@@ -783,7 +1130,12 @@ def worktree_live_session(target: str):
 
     A record with an unreadable liveness read is never dropped by `continue` as though it were
     confirmed dead. Doing so would fold "could not tell" back into "not live," the exact defect
-    this read exists to avoid."""
+    this read exists to avoid.
+
+    ABSENT_IS_OUT (off by default) reads a record whose cwd folder is confirmed gone (`_folder_is_gone`)
+    as not under TARGET, so a session that outlived its folder no longer keeps every tree. Only a caller
+    that also keeps a dirty, locked or unmerged tree may set it: the answer feeds a removal that cannot be
+    undone, and a moved folder reads the same way as a removed one. An unreadable TARGET stays None."""
     records = session_records()
     if records is None:
         return None
@@ -810,6 +1162,8 @@ def worktree_live_session(target: str):
             # The string spellings differ. Before concluding "not under," check whether they
             # are two spellings of the one physical location (see `_path_identity`).
             under = _under_by_identity(cwd_resolved, target_identity)
+            if under is None and absent_is_out and target_identity is not None and _folder_is_gone(cwd_resolved):
+                under = False
         if under is None:
             saw_unreadable = True
             continue

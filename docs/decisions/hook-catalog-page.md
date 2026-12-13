@@ -9,6 +9,7 @@
 - The label is the event, then ` matcher=<m>` and ` if=<c>` when present.
 - A changed command changes its key, so `--check` fails and names the new key until a person keys the reviewed summary to the new text.
 - The cell cap is in `catalog-cells-never-cut`, catalog cells are never cut.
+- Cost of `--check`, per run: one tip rev-parse; at most three git starts for each distinct store commit the pages record (a rev-parse, an ls-tree and a cat-file in `read_store_at_commit`), plus one rev-parse per store commit while the store ref does not resolve; at most one `git fetch` per process, when a store commit is missing; and, for each distinct records commit, one rev-parse (82 git starts in all for this repo's 28 pages, measured 2026-12-01 at about 25 s on Windows). Per page that reads a records commit, at most one cat-file batch of its record files not yet read this run, plus one ls-tree for each 20,000-character chunk of paths that batch does not find. It writes no file and starts no process that outlives it. layout.json is opened at most once per process, and the record folders and each record's text at a commit are read at most once per run, except that a read which failed is asked again on the next page.
 
 Kind: build
 Plan: docs/decisions/hook-catalog-page.md#the-ruling (all)

@@ -1,0 +1,1 @@
+- reply-unreadable-prefix-untested: hooks/decision_watch.py (~:669) puts `REPLY_UNREADABLE_ERROR` in `REPLY_ERROR_PREFIXES`, which merge/merge.py (~:4855) reads. No test names the tuple, so none fails if the constant leaves it; the nearest test (merge/test_merge.py ~:28966) builds the `REPLY_RESULT_ERROR` line instead (found in PR 3920 round 2). Seen: 2026-11-28 x1

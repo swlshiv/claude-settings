@@ -16,9 +16,14 @@ to `compliance_probes.py layout <root>`; a worktree, a subfolder and a symlinked
 LAYOUT_LINT_UNDER_TEST names the lint folder under test (default: the folder of this file), so the
 same cases run against another checkout to show them red there.
 """
+import builtins
+import contextlib
+import copy
 import importlib.util
+import inspect
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,10 +39,12 @@ sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run; its sweep is proved in test_find_copies.py)
 LONG = "a" * 33 + ".md"  # a slug over 32 characters
 EXTRAS = ".claude/layout-extras.json"
 UNKNOWN_LINE = "caution: unknown, the level could not be read"  # the first line of `layout.py caution` when the level is unread
+CAUTION_CAP = 1500  # the fixture stdout cap for `layout.py caution`: three facts fit, forty do not
 
 
 def load(name, path):
@@ -76,10 +83,36 @@ def assert_refused(test, rc, out):
     test.assertIn("claude-settings", said)
 
 
+ACCOUNT_ENV = "CLAUDE_CODE_ACCOUNT_UUID"  # the session's account UUID, read from the environment by the waiting page
+SESSION_UUID = "00000000-0000-4000-8000-000000000001"  # fake account UUIDs: this session's, and another account's
+OTHER_UUID = "00000000-0000-4000-8000-000000000002"
+HEX_UUID = "0000abcd-0000-4000-8000-00000000000c"  # a fake UUID with letters, so its case can be tried both ways
+
+
 class Tree(unittest.TestCase):
     def setUp(self):
         self.tree = tempfile.mkdtemp(prefix="layout_", dir=RUN_FOLDER)
         self.addCleanup(tracked_tree.rm_tree, self.tree)
+        env = mock.patch.dict(os.environ)  # the caller's account is never read: each case sets its own, and it is restored after
+        env.start()
+        self.addCleanup(env.stop)
+        for name in (ACCOUNT_ENV, "CLAUDE_CONFIG_DIR"):
+            os.environ.pop(name, None)
+
+    def set_session(self, uuid=SESSION_UUID, labels=None, raw=None):
+        """This session's account, set for the case: `uuid` in the environment (None for no UUID), and a config folder of
+        this run whose account-labels.json holds `labels` ({uuid: label}) as JSON, or `raw` as it is. Neither: no map."""
+        config = tempfile.mkdtemp(prefix="config_", dir=RUN_FOLDER)
+        self.addCleanup(tracked_tree.rm_tree, config)
+        self.config_dir = config
+        if labels is not None or raw is not None:
+            with open(os.path.join(config, "account-labels.json"), "w", encoding="utf-8") as handle:
+                handle.write(raw if raw is not None else json.dumps(labels))
+        os.environ["CLAUDE_CONFIG_DIR"] = config
+        if uuid is None:
+            os.environ.pop(ACCOUNT_ENV, None)
+        else:
+            os.environ[ACCOUNT_ENV] = uuid
 
     def put(self, rel, text="# Record\n"):
         path = os.path.join(self.tree, *rel.split("/"))
@@ -100,6 +133,7 @@ class LayoutFile(Tree):
         kinds = self.layout.kinds()
         want = {"claude-md": "CLAUDE.md", "agents-md": "AGENTS.md", "rules": ".claude/rules",
                 "decisions": "docs/decisions", "debts": "docs/debts", "debt-notes": "docs/debts/notes.md",
+                "notes": "docs/notes",
                 "plans": "docs/plans", "specs": "docs/specs", "records-index": "docs/records.md",
                 "todo": "docs/todo.md", "map": "docs/map", "scorecard": "docs/health/compliance.md", "design": "docs/design", "tokens": "tokens/tokens.json", "shots": "shots",
                 "waiting-data": "waiting"}
@@ -110,6 +144,21 @@ class LayoutFile(Tree):
         kinds = self.layout.kinds()
         self.assertIn("waiting-data", kinds, "no waiting-data kind in the layout")  # scope: the layout
         self.assertEqual(kinds["waiting-data"].get("set"), "waiting", "waiting-data is not set waiting")
+
+    def test_notes_is_a_folder_kind_outside_the_record_dirs(self):
+        # One file per note: each note is a file under this folder. No record reader reads the folder.
+        kinds = self.layout.kinds()
+        self.assertIn("notes", kinds, "the layout has no notes kind")  # scope: the layout
+        self.assertEqual(kinds["notes"]["path"], "docs/notes")
+        self.assertFalse(kinds["notes"]["path"].endswith(".md"), "notes is a file, not a folder")
+        self.assertFalse(kinds["notes"].get("record"), "notes is a record kind")
+        self.assertFalse(kinds["notes"].get("listed"), "notes is a listed kind")
+        self.assertEqual(self.layout.path(self.tree, "notes"), "docs/notes")  # a repo that has not rolled out
+        self.roll_out()
+        records = self.layout.folders(self.tree, "record")
+        self.assertNotIn("docs/notes", records)
+        self.assertFalse(any("docs/notes".startswith(folder + "/") for folder in records), records)
+        self.assertEqual(self.layout.path(self.tree, "debt-notes"), "docs/debts/notes.md")  # the frozen file keeps its place
 
     def test_rolled_out_repo_reads_docs(self):
         self.roll_out()
@@ -157,8 +206,8 @@ class LayoutFile(Tree):
         self.assertIn("notes/map", msg)  # the extras path that differs from it
 
     def test_extras_repeat_that_legacy_repos_keeps_is_still_accepted(self):
-        for url, path, want in (("https://github.com/shivinate7/home", "records", "docs/todo.md"),
-                                ("https://github.com/shivinate7/q_max", "specs/todo.md", "docs/todo.md")):
+        for url, path, want in (("https://github.com/swlshiv/home", "records", "docs/todo.md"),
+                                ("https://github.com/swlshiv/q_max", "specs/todo.md", "docs/todo.md")):
             with self.subTest(url=url):
                 self.setUp()
                 self.origin(url)
@@ -188,18 +237,18 @@ class LayoutFile(Tree):
         self.assertEqual(self.layout.path(self.tree, "todo"), "docs/todo.md")
 
     def test_a_repo_entry_keeps_its_todo_where_it_is(self):
-        for url in ("https://github.com/shivinate7/q_max", "git@github.com:shivinate7/q_max.git"):
+        for url in ("https://github.com/swlshiv/q_max", "git@github.com:swlshiv/q_max.git"):
             with self.subTest(url=url):
                 self.origin(url)
                 self.assertEqual(self.layout.path(self.tree, "todo"), "specs/todo.md")
                 self.assertEqual(self.layout.candidates(self.tree, "todo"), ("specs/todo.md", "docs/todo.md"))
 
     def test_a_repo_entry_holds_in_a_linked_worktree(self):
-        self.origin("https://github.com/shivinate7/q_max", worktree=True)
+        self.origin("https://github.com/swlshiv/q_max", worktree=True)
         self.assertEqual(self.layout.path(self.tree, "todo"), "specs/todo.md")
 
     def test_a_repo_entry_holds_after_roll_out_and_its_extras_may_repeat_it(self):
-        self.origin("https://github.com/shivinate7/home")
+        self.origin("https://github.com/swlshiv/home")
         self.roll_out({"todo": {"path": "records"}})  # the extras file of home repeats its task home
         self.assertEqual(self.layout.path(self.tree, "todo"), "records")
         self.assertEqual(self.layout.path(self.tree, "decisions"), "docs/decisions")
@@ -249,7 +298,7 @@ class LayoutFile(Tree):
         self.assertEqual(self.layout.path(self.tree, "todo"), "docs/todo.md")
 
     def test_an_extras_todo_that_differs_from_the_repo_entry_is_an_error(self):
-        for url in ("https://github.com/shivinate7/home", "https://github.com/shivinate7/degen"):
+        for url in ("https://github.com/swlshiv/home", "https://github.com/shivinate7/degen"):
             with self.subTest(url=url):
                 self.origin(url)
                 self.roll_out({"todo": {"path": "elsewhere"}})
@@ -277,6 +326,14 @@ class WaitingPage(Tree):
         super().setUp()
         self.layout = load("layout_under_test", os.path.join(LINT, "layout.py"))
 
+    def test_receipts_is_a_waiting_collection_and_the_export_keeps_one_no_longer_fetched(self):
+        """The export's keep list is the registry's six, receipts included: a collection the registry adds and the export
+        does not keep would lose its docs at the next run."""
+        export_page = load("export_page_under_test", os.path.join(REPO, "skills", "waiting-page", "export_page.py"))
+        self.assertIn("receipts", self.layout.WAITING_COLLECTIONS)
+        self.assertEqual(tuple(export_page.KEEP_UNFETCHED), tuple(self.layout.WAITING_COLLECTIONS),
+                         "export_page.KEEP_UNFETCHED is not WAITING_COLLECTIONS: an emptied collection could delete files")
+
     def test_key_set_returns_the_url(self):
         self.put(EXTRAS, json.dumps({"kinds": {}, "waiting-page": self.URL}))
         self.assertEqual(self.layout.waiting_page(self.tree), self.URL)
@@ -303,7 +360,7 @@ class WaitingPage(Tree):
 
     def test_the_real_repo_prints_its_current_page(self):
         code, out = run([os.path.join(LINT, "layout.py"), "waiting-page", REPO], REPO)
-        self.assertEqual((code, out.strip()), (0, "https://claude.ai/artifact/RddcgXbB6SvTrFZHPmsvFx"))
+        self.assertEqual((code, out.strip()), (0, "https://claude.ai/artifact/D3iWB5L77HWMPCnZh6vFVo"))
 
     def set_page(self, value):
         self.put(EXTRAS, json.dumps({"kinds": {}, "waiting-page": value}))
@@ -401,10 +458,12 @@ class GitTree(Tree):
     """The git steps of a fixture repo: one home for the cases that build one (WaitingCopy, DefaultBranchPage)."""
 
     def git(self, *args, input=None, env=None):
-        """One git step of the fixture repo. Commit signing is off for the run (lint/_test_git.py)."""
+        """One git step of the fixture repo. Commit signing is off for the run (lint/_test_git.py). Bytes in and out, so
+        Windows text mode does not write each LF as CRLF."""
         done = subprocess.run(["git", "-C", self.tree, "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
-                              capture_output=True, text=True, input=input, env=env, timeout=30, check=True)
-        return done.stdout
+                              capture_output=True, input=None if input is None else input.encode("utf-8"), env=env,
+                              timeout=30, check=True)
+        return done.stdout.decode("utf-8")
 
     def record(self, branch, files):
         """A branch whose one commit holds `files` ({path: text}): refs/heads/<branch>, or the full ref when `branch`
@@ -545,7 +604,7 @@ class DefaultBranchPage(GitTree):
 
     def registry(self, url):
         """The extras file as main holds it: the page is the registry entry whose role is waiting-page."""
-        return json.dumps({"kinds": {}, "artifacts": [{"id": "queue", "url": url, "role": "waiting-page", "account": "current"}]})
+        return json.dumps({"kinds": {}, "artifacts": [{"id": "queue", "role": "waiting-page", "export": "waiting", "links": [{"account": "current", "url": url}]}]})
 
     def old_key(self, url):
         return json.dumps({"kinds": {}, "waiting-page": url})
@@ -680,7 +739,7 @@ class SetWaitingPage(Tree):
 
     def test_no_key_writes_it_and_returns_true(self):
         self.put(EXTRAS, json.dumps({"kinds": {}, "visibility": "public"}))
-        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL))
+        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL, "current"))
         found = json.loads(self.read_bytes())
         self.assertEqual(found["waiting-page"], self.URL)
         self.assertEqual(found["visibility"], "public")
@@ -688,7 +747,7 @@ class SetWaitingPage(Tree):
 
     def test_missing_extras_file_is_created_with_the_key(self):
         self.assertFalse(os.path.exists(self.extras))
-        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL))
+        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL, "current"))
         found = json.loads(self.read_bytes())
         self.assertLessEqual(set(found), {"kinds", "waiting-page"}, found)  # no other key is written
         self.assertEqual(found["waiting-page"], self.URL)
@@ -696,27 +755,27 @@ class SetWaitingPage(Tree):
         self.assertFalse(self.layout.rolled_out(self.tree))
 
     def test_second_call_writes_nothing(self):
-        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL))
+        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL, "current"))
         before = self.read_bytes()
-        self.assertFalse(self.layout.set_waiting_page(self.tree, self.OTHER))
+        self.assertFalse(self.layout.set_waiting_page(self.tree, self.OTHER, "current"))
         self.assertEqual(self.read_bytes(), before)
         self.assertEqual(self.layout.waiting_page(self.tree), self.URL)
 
     def test_key_already_set_returns_false_and_file_is_byte_identical(self):
         self.put(EXTRAS, '{"kinds": {}, "waiting-page": "%s"}\n' % self.URL)  # hand-formatted, never re-dumped
         before = self.read_bytes()
-        self.assertFalse(self.layout.set_waiting_page(self.tree, self.OTHER))
+        self.assertFalse(self.layout.set_waiting_page(self.tree, self.OTHER, "current"))
         self.assertEqual(self.read_bytes(), before)
 
     def test_rolled_out_mark_is_kept(self):
         self.put(EXTRAS, json.dumps({"kinds": {}, "rolled-out": True}))
-        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL))
+        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL, "current"))
         self.assertIs(json.loads(self.read_bytes())["rolled-out"], True)
         self.assertTrue(self.layout.rolled_out(self.tree))
 
     def test_a_repo_with_no_mark_is_not_marked_rolled_out(self):
         self.put(EXTRAS, json.dumps({"kinds": {}}))
-        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL))
+        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL, "current"))
         self.assertNotIn("rolled-out", json.loads(self.read_bytes()))
         self.assertFalse(self.layout.rolled_out(self.tree))
 
@@ -726,7 +785,7 @@ class SetWaitingPage(Tree):
                 if os.path.exists(self.extras):
                     os.remove(self.extras)
                 with self.assertRaises(self.layout.LayoutError):
-                    self.layout.set_waiting_page(self.tree, bad)
+                    self.layout.set_waiting_page(self.tree, bad, "current")
                 self.assertFalse(os.path.exists(self.extras))
 
     def test_a_real_artifact_link_in_either_form_is_accepted(self):
@@ -734,22 +793,53 @@ class SetWaitingPage(Tree):
             with self.subTest(url=url):
                 if os.path.exists(self.extras):
                     os.remove(self.extras)
-                self.assertTrue(self.layout.set_waiting_page(self.tree, url))
+                self.assertTrue(self.layout.set_waiting_page(self.tree, url, "current"))
                 self.assertEqual(self.layout.waiting_page(self.tree), url)
 
     def test_a_null_key_counts_as_unset_and_is_written(self):
         self.put(EXTRAS, json.dumps({"kinds": {}, "waiting-page": None, "visibility": "public"}))
-        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL))
+        self.assertTrue(self.layout.set_waiting_page(self.tree, self.URL, "current"))
         found = json.loads(self.read_bytes())
         self.assertEqual(found["waiting-page"], self.URL)
         self.assertEqual(found["visibility"], "public")
         self.assertEqual(self.layout.waiting_page(self.tree), self.URL)
 
-    def cli(self, url=None, root=None, cwd=None):
-        """The CLI, `set-waiting-page <root> <url>`, run from `cwd`. The default cwd is a subfolder of the
+    def cli(self, url=None, root=None, cwd=None, account="current"):
+        """The CLI, `set-waiting-page <root> <url> <label>`, run from `cwd`. The default cwd is a subfolder of the
         tree, so a run that writes into its working folder shows up there as a stray file."""
-        return run([os.path.join(LINT, "layout.py"), "set-waiting-page", root or self.tree, url or self.URL],
+        return run([os.path.join(LINT, "layout.py"), "set-waiting-page", root or self.tree, url or self.URL, account],
                    cwd or self.sub)
+
+    def test_set_page_has_no_default_account_label(self):
+        """The account label is a required argument: a call with no label is a TypeError, and writes nothing."""
+        with self.assertRaises(TypeError, msg="set_waiting_page(root, url) took no account label: the call did not raise TypeError"):
+            self.layout.set_waiting_page(self.tree, self.URL)
+        self.assertFalse(os.path.exists(self.extras), "set_waiting_page wrote the extras file with no account label")
+
+    def test_cli_with_no_label_exits_2_when_no_account_resolves(self):
+        """`set-waiting-page <root> <url>` with no label, and no account this session resolves (no UUID, no map, a map
+        that does not name the UUID, an empty, malformed or list map, a label that is not a plain one, an email, or a
+        padded label): exit 2, a line that names the label, no traceback, and no file."""
+        states = (
+            ("no UUID in the environment", dict(uuid=None, labels={SESSION_UUID: "outlook"})),
+            ("no map in the config folder", dict()),
+            ("a map that does not name the UUID", dict(labels={OTHER_UUID: "outlook"})),
+            ("an empty map", dict(labels={})),
+            ("a malformed map", dict(raw="{not json")),
+            ("a map that is a list", dict(raw="[]")),
+            ("a label that is not a string", dict(labels={SESSION_UUID: 7})),
+            ("a label that is an email", dict(labels={SESSION_UUID: "someone@example.com"})),
+            ("an empty label", dict(labels={SESSION_UUID: ""})),
+            ("a label with a space at its end", dict(labels={SESSION_UUID: "outlook "})),
+        )
+        for name, session in states:
+            with self.subTest(state=name):
+                self.set_session(**session)
+                code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.URL], self.sub)
+                self.assertEqual(code, 2, "%s: the CLI exited %d with no account label, not 2: %s" % (name, code, out))
+                self.assertIn("label", out, "%s: the refusal does not name the label: %s" % (name, out))
+                self.assertNotIn("Traceback", out, "%s: the refusal printed a traceback: %s" % (name, out))
+                self.assertFalse(os.path.exists(self.extras), "%s: the CLI wrote the extras file with no account label" % name)
 
     def test_cli_writes_the_key_and_exits_0(self):
         code, out = self.cli()
@@ -763,9 +853,13 @@ class SetWaitingPage(Tree):
         self.assertFalse(os.path.exists(os.path.join(self.sub, ".claude")), "the subfolder got a .claude folder")
 
     def test_the_old_form_with_no_root_is_refused_and_writes_nowhere(self):
-        code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.URL], self.sub)
-        self.assertNotEqual(code, 0, out)
-        self.assertFalse(os.path.exists(os.path.join(self.sub, ".claude")), "the old form wrote into the working folder")
+        """The old form, `set-waiting-page <url> <label>`, is refused by its page check: the label is read as the page link.
+        This session's account is resolved, so no missing account is the cause, and nothing is written in the working folder."""
+        self.set_session(labels={SESSION_UUID: "work"})
+        code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.URL, "current"], self.sub)
+        self.assertEqual(code, 2, out)
+        self.assertIn("artifact link", out, "the old form was not refused by its page check: %s" % out)
+        self.assertEqual(os.listdir(self.sub), [], "the old form wrote into the working folder")
         self.assertFalse(os.path.exists(self.extras))
 
     def test_cli_second_run_exits_1_prints_the_existing_url_and_writes_nothing(self):
@@ -803,10 +897,13 @@ class SetWaitingPage(Tree):
 
 class Registry(Tree):
     """The artifacts registry: each claude.ai artifact a repo holds is one entry under "artifacts" in its extras file.
-    The waiting page is the entry whose role is "waiting-page". The old "waiting-page" key stays a fallback after it."""
+    An entry's claude.ai links are a list, one {account, url} per account label; a session opens the link of its own
+    account. Each entry has its git export path, required. The waiting page is the
+    entry whose role is "waiting-page". The old "waiting-page" key stays a fallback after it."""
     PAGE = "https://claude.ai/artifact/page01"
     OLD = "https://claude.ai/artifact/old001"
     QUEUE = "https://claude.ai/code/artifact/queue02"
+    OTHER = "https://claude.ai/artifact/outlook3"
 
     def setUp(self):
         super().setUp()
@@ -819,23 +916,54 @@ class Registry(Tree):
         self.put(EXTRAS, json.dumps(data))
 
     def page_entry(self, **changes):
-        return dict({"id": "page01", "url": self.PAGE, "role": "waiting-page", "account": "work"}, **changes)
+        return dict({"id": "page01", "role": "waiting-page", "export": "waiting",
+                     "links": [{"account": "work", "url": self.PAGE}]}, **changes)
 
     def queue_entry(self, **changes):
-        return dict({"id": "queue02", "url": self.QUEUE, "role": "queue-page", "account": "work",
-                     "collections": ["items"]}, **changes)
+        return dict({"id": "queue02", "role": "queue-page", "export": "artifacts/queue02",
+                     "links": [{"account": "work", "url": self.QUEUE}], "collections": ["items"]}, **changes)
 
     def external_entry(self, entry_id="ext001", **changes):
         """An artifact the repo holds and does not export (`export` false): a page in an account this one cannot read."""
-        return dict({"id": entry_id, "url": "https://claude.ai/artifact/" + entry_id, "role": "page",
-                     "account": "other-account", "export": False}, **changes)
+        return dict({"id": entry_id, "role": "page", "export": False,
+                     "links": [{"account": "other-account", "url": "https://claude.ai/artifact/" + entry_id}]}, **changes)
 
     def read_registry(self, what):
         """layout.artifacts() of the fixture repo. A refusal fails the case with its cause, never as a crash."""
+        return self.call(self.layout.artifacts, self.tree, what=what)
+
+    def call(self, fn, *args, what=None, **kwargs):
+        """fn(*args) of the layout. A refusal fails the case with its cause, never as a crash."""
         try:
-            return self.artifacts()
+            return fn(*args, **kwargs)
         except self.layout.LayoutError as err:
-            self.fail("%s was refused: %s" % (what, err))
+            self.fail("%s was refused: %s" % (what or fn.__name__, err))
+
+    def waiting(self, **kwargs):
+        """layout.waiting_page(root) of the fixture repo, with the keyword `account` when given."""
+        return self.call(self.layout.waiting_page, self.tree, **kwargs)
+
+    def stored(self, entry_id):
+        """The entry `entry_id` as the extras file holds it, read back from disk."""
+        with open(os.path.join(self.tree, *EXTRAS.split("/")), encoding="utf-8") as handle:
+            data = json.load(handle)
+        return next(e for e in data["artifacts"] if e["id"] == entry_id)
+
+    def assertTakes(self, fn, name):
+        """`fn` reads the keyword `name`. Without it the call is a TypeError, so the case states the absence as a failure."""
+        self.assertIn(name, inspect.signature(fn).parameters, "%s takes no %s argument" % (fn.__name__, name))
+
+    def assertLinkShapeReads(self):
+        """Control, in a repo of its own: a valid entry with links reads and its links come back as written. A registry
+        that reads only the old entry-level url fails here first, with that cause."""
+        tree = tempfile.mkdtemp(prefix="links_", dir=RUN_FOLDER)
+        self.addCleanup(tracked_tree.rm_tree, tree)
+        path = os.path.join(tree, *EXTRAS.split("/"))
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"kinds": {}, "artifacts": [self.page_entry()]}, handle)
+        found = self.call(self.layout.artifacts, tree, what="a valid entry with links")
+        self.assertEqual(found[0].get("links"), [{"account": "work", "url": self.PAGE}], "a valid entry's links were not read back")
 
     def artifacts(self):
         self.assertTrue(hasattr(self.layout, "artifacts"), "layout.artifacts(root) is absent: the artifacts registry is not read")
@@ -843,44 +971,115 @@ class Registry(Tree):
 
     def assertReported(self, entry_id, cause):
         """layout.artifacts() refuses the registry, and its message names the entry by id."""
+        self.assertLinkShapeReads()
         with self.assertRaises(self.layout.LayoutError, msg="%s was not reported" % cause) as caught:
             self.artifacts()
         self.assertIn(entry_id, str(caught.exception), "the report for %s does not name entry %s" % (cause, entry_id))
 
+    def assertLinksRefused(self, entry, cause):
+        """`entry` alone in the registry is refused, and the message names its entry and the links remedy."""
+        self.registry([entry])
+        with self.assertRaises(self.layout.LayoutError, msg="%s was not refused" % cause) as caught:
+            self.artifacts()
+        message = str(caught.exception)
+        self.assertIn(entry["id"], message, "the refusal of %s does not name entry %s" % (cause, entry["id"]))
+        self.assertIn("links", message, "the refusal of %s does not name links, the remedy" % cause)
+
     def test_artifacts_reads_each_registry_entry_in_order(self):
         self.registry([self.page_entry(), self.queue_entry()])
-        found = self.artifacts()
+        found = self.read_registry("two registry entries")
         self.assertEqual([e["id"] for e in found], ["page01", "queue02"], "the registry entries were not read in order")
         self.assertEqual([e["role"] for e in found], ["waiting-page", "queue-page"], "an entry's role was not read")
-        self.assertEqual([e["url"] for e in found], [self.PAGE, self.QUEUE], "an entry's url was not read")
+        self.assertEqual([e["links"] for e in found], [[{"account": "work", "url": self.PAGE}],
+                                                      [{"account": "work", "url": self.QUEUE}]],
+                         "an entry's links were not read")
 
     def test_a_repo_with_no_extras_file_has_no_artifacts(self):
         self.assertEqual(self.artifacts(), [], "a repo with no extras file was given registry entries")
 
-    def test_the_waiting_page_is_the_waiting_page_role_entry(self):
-        self.registry([self.queue_entry(), self.page_entry()])
-        self.assertEqual(self.layout.waiting_page(self.tree), self.PAGE, "the waiting-page role entry was not read as the page")
-
-    def test_the_waiting_page_role_entry_beats_the_old_key(self):
-        self.registry([self.page_entry()], key=self.OLD)
-        self.assertEqual(self.layout.waiting_page(self.tree), self.PAGE, "the old key won over the waiting-page role entry")
-
-    def test_the_old_key_is_the_fallback_when_no_role_entry_is_set(self):
-        self.registry([self.queue_entry()], key=self.OLD)
-        self.assertEqual(self.layout.waiting_page(self.tree), self.OLD, "the old key was not read as the fallback page")
-
-    def test_a_queue_page_entry_is_not_the_waiting_page(self):
+    def test_set_waiting_page_writes_the_old_key_and_keeps_the_registry(self):
         self.registry([self.queue_entry()])
-        self.assertEqual(self.layout.waiting_page(self.tree), "unknown", "a queue-page entry was read as the waiting page")
+        self.assertTrue(self.call(self.layout.set_waiting_page, self.tree, self.OLD, "current"), "set_waiting_page did not write the key")
+        with open(os.path.join(self.tree, *EXTRAS.split("/")), encoding="utf-8") as handle:
+            data = json.load(handle)
+        self.assertEqual(data.get("waiting-page"), self.OLD, "set_waiting_page did not write the old key")
+        self.assertEqual(data.get("artifacts"), [self.queue_entry()], "set_waiting_page dropped the registry")
 
-    def test_a_waiting_page_role_entry_whose_url_is_not_an_artifact_link_is_an_error(self):
-        self.registry([self.page_entry(url="https://example.com/x")])
-        with self.assertRaises(self.layout.LayoutError, msg="a role entry that is not an artifact link was not an error"):
-            self.layout.waiting_page(self.tree)
+    def test_each_entry_carries_its_links_and_no_entry_level_url_or_account(self):
+        self.registry([self.page_entry()])
+        found = self.read_registry("an entry with links")
+        self.assertEqual(found[0]["links"], [{"account": "work", "url": self.PAGE}], "the entry's links were not read as a list")
+        self.assertNotIn("url", found[0], "the result still carries a url, not links")
+        self.assertNotIn("account", found[0], "the result still carries an account, not links")
 
-    def test_an_email_as_account_is_reported_by_its_entry(self):
-        self.registry([self.page_entry(account="someone@example.com")])
-        self.assertReported("page01", "an email as account")
+    def test_an_entry_with_links_for_two_accounts_reads_both_in_order(self):
+        """Two account labels, one link each; the second link is in the code form of the same artifact URL shape."""
+        code = "https://claude.ai/code/artifact/outlook3"
+        self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
+                                              {"account": "outlook", "url": code}])])
+        found = self.read_registry("an entry with two accounts' links")
+        self.assertEqual(found[0]["links"], [{"account": "work", "url": self.PAGE}, {"account": "outlook", "url": code}],
+                         "the two links were not read in order, in the code form too")
+
+    def test_links_may_be_empty(self):
+        self.registry([self.queue_entry(links=[])])
+        found = self.read_registry("an entry with links []")
+        self.assertEqual(found[0]["links"], [], "an entry with no links was not read with links []")
+
+    def test_an_entry_level_url_is_refused_and_names_the_entry_and_the_links_remedy(self):
+        self.registry([self.page_entry(url=self.PAGE)])
+        with self.assertRaises(self.layout.LayoutError, msg="an entry-level url was not refused") as caught:
+            self.artifacts()
+        self.assertIn("page01", str(caught.exception), "the refusal of an entry-level url does not name its entry")
+        self.assertIn("links", str(caught.exception), "the refusal of an entry-level url does not give the links remedy")
+
+    def test_an_entry_level_account_is_refused_and_names_the_entry_and_the_links_remedy(self):
+        self.registry([self.page_entry(account="work")])
+        with self.assertRaises(self.layout.LayoutError, msg="an entry-level account was not refused") as caught:
+            self.artifacts()
+        self.assertIn("page01", str(caught.exception), "the refusal of an entry-level account does not name its entry")
+        self.assertIn("links", str(caught.exception), "the refusal of an entry-level account does not give the links remedy")
+
+    def test_links_that_are_not_a_list_of_objects_are_refused_and_named(self):
+        for value in ({"account": "work", "url": self.PAGE}, "work"):
+            with self.subTest(links=value):
+                self.assertLinksRefused(self.page_entry(links=value), "links that is not a list of objects")
+
+    def test_a_link_url_that_is_not_an_artifact_link_with_an_id_is_refused_and_named(self):
+        for url in ("https://example.com/x", "https://claude.ai/artifact/", "claude.ai/artifact/page01", ""):
+            with self.subTest(url=url):
+                self.assertLinksRefused(self.page_entry(links=[{"account": "work", "url": url}]), "a link url %r" % url)
+
+    def test_a_link_url_with_text_after_its_id_is_refused_and_named(self):
+        """A link is the claude.ai artifact link of one id, the same rule as set_waiting_page's ARTIFACT_URL fullmatch: no
+        path after the id, no space, no `@`. The control reads the /code/artifact/ form, which stays accepted."""
+        self.registry([self.page_entry(links=[{"account": "work", "url": "https://claude.ai/code/artifact/abc123"}])])
+        self.assertEqual([e["id"] for e in self.read_registry("the /code/artifact/ form of a link")], ["page01"],
+                         "the /code/artifact/ form of a link was refused")
+        for url in ("https://claude.ai/artifact/AbC123/extra", "https://claude.ai/artifact/abc def", "https://claude.ai/artifact/abc@x"):
+            with self.subTest(url=url):
+                self.assertLinksRefused(self.page_entry(links=[{"account": "work", "url": url}]),
+                                        "a link url %r with text after its id" % url)
+
+    def test_a_link_account_that_is_an_email_or_empty_is_refused_and_named(self):
+        for account in ("someone@example.com", ""):
+            with self.subTest(account=account):
+                self.assertLinksRefused(self.page_entry(links=[{"account": account, "url": self.PAGE}]),
+                                        "a link account %r" % account)
+
+    def test_a_link_with_no_account_or_no_url_is_refused_and_named(self):
+        for link in ({"url": self.PAGE}, {"account": "work"}):
+            with self.subTest(link=link):
+                self.assertLinksRefused(self.page_entry(links=[link]), "a link missing a key: %r" % link)
+
+    def test_two_links_for_one_account_are_refused_and_named(self):
+        self.assertLinksRefused(self.page_entry(links=[{"account": "work", "url": self.PAGE},
+                                                       {"account": "work", "url": self.OTHER}]),
+                                "two links for one account")
+
+    def test_an_email_as_a_link_account_is_reported_by_its_entry(self):
+        self.registry([self.page_entry(links=[{"account": "someone@example.com", "url": self.PAGE}])])
+        self.assertReported("page01", "an email as a link account")
 
     def test_a_duplicate_id_is_reported_by_its_entry(self):
         self.registry([self.page_entry(), self.queue_entry(id="page01")])
@@ -888,21 +1087,39 @@ class Registry(Tree):
 
     def test_an_id_over_32_characters_is_reported_by_its_entry(self):
         long_id = "a" * 33
-        self.registry([self.page_entry(id=long_id, url="https://claude.ai/artifact/" + long_id)])
+        self.registry([self.page_entry(id=long_id, links=[{"account": "work", "url": "https://claude.ai/artifact/" + long_id}])])
         self.assertReported(long_id, "an id of 33 characters")
 
     def test_an_id_of_32_characters_is_accepted(self):
         long_id = "b" * 32
-        self.registry([self.page_entry(id=long_id, url="https://claude.ai/artifact/" + long_id)])
-        self.assertEqual([e["id"] for e in self.artifacts()], [long_id], "an id of 32 characters was refused")
+        self.registry([self.page_entry(id=long_id, links=[{"account": "work", "url": "https://claude.ai/artifact/" + long_id}])])
+        self.assertEqual([e["id"] for e in self.read_registry("an id of 32 characters")], [long_id],
+                         "an id of 32 characters was refused")
 
-    def test_set_waiting_page_writes_the_old_key_and_keeps_the_registry(self):
-        self.registry([self.queue_entry()])
-        self.assertTrue(self.layout.set_waiting_page(self.tree, self.OLD), "set_waiting_page did not write the key")
-        with open(os.path.join(self.tree, *EXTRAS.split("/")), encoding="utf-8") as handle:
-            data = json.load(handle)
-        self.assertEqual(data.get("waiting-page"), self.OLD, "set_waiting_page did not write the old key")
-        self.assertEqual(data.get("artifacts"), [self.queue_entry()], "set_waiting_page dropped the registry")
+    def test_an_entry_with_no_export_key_is_refused_and_names_export(self):
+        """The git export path of each entry is required, and `false` holds it. An entry with no export key is refused,
+        and the refusal names the entry."""
+        for entry in (self.queue_entry(), self.page_entry()):
+            entry = dict(entry)
+            del entry["export"]
+            with self.subTest(entry=entry["id"]):
+                self.assertLinkShapeReads()
+                self.registry([entry])
+                with self.assertRaises(self.layout.LayoutError, msg="an entry with no export key was not refused") as caught:
+                    self.artifacts()
+                self.assertIn(entry["id"], str(caught.exception), "the refusal does not name entry %s" % entry["id"])
+                self.assertIn("export", str(caught.exception), "the refusal does not name the missing export")
+
+    def test_an_export_outside_the_repo_is_refused_and_names_the_entry(self):
+        self.registry([self.queue_entry(export="../outside")])
+        self.assertReported("queue02", "an export path outside the repo")
+
+    def test_a_full_registry_of_nine_reads_in_order_and_the_waiting_page_stays_readable(self):
+        ids = ["ext%03d" % n for n in range(1, 9)]
+        self.registry([self.page_entry()] + [self.external_entry(i) for i in ids])
+        found = self.read_registry("a registry of nine entries, eight with export false")
+        self.assertEqual([e["id"] for e in found], ["page01"] + ids, "the nine registry entries were not read in order")
+        self.assertEqual(self.waiting(), self.PAGE, "the waiting page was not read beside the export false entries")
 
     def test_an_export_false_entry_is_read_with_no_export_path(self):
         self.registry([self.external_entry()])
@@ -910,27 +1127,18 @@ class Registry(Tree):
         self.assertEqual([e["id"] for e in found], ["ext001"], "the export false entry was not read")
         self.assertFalse(found[0].get("export"), "the export false entry was given an export path")
 
-    def test_a_full_registry_of_nine_reads_in_order_and_the_waiting_page_stays_readable(self):
-        ids = ["ext%03d" % n for n in range(1, 9)]
-        self.registry([self.page_entry()] + [self.external_entry(i) for i in ids])
-        found = self.read_registry("a registry of nine entries, eight with export false")
-        self.assertEqual([e["id"] for e in found], ["page01"] + ids, "the nine registry entries were not read in order")
-        try:
-            page = self.layout.waiting_page(self.tree)
-        except self.layout.LayoutError as err:
-            self.fail("the waiting page was refused beside the export false entries: %s" % err)
-        self.assertEqual(page, self.PAGE, "the waiting page was not read beside the export false entries")
-
-    def test_an_export_false_entry_still_refuses_a_bad_url_and_an_email_as_account(self):
-        """Control: export false skips only the collections and the export path. The other checks still refuse."""
-        for label, changes in (("a url that is not an artifact link", {"url": "https://example.com/x"}),
-                               ("an email as account", {"account": "someone@example.com"})):
+    def test_an_export_false_entry_still_refuses_a_bad_link_and_an_email_as_account(self):
+        """Control: export false skips only the collections and the export path. The link checks still refuse."""
+        for label, links in (("a link url that is not an artifact link",
+                              [{"account": "other-account", "url": "https://example.com/x"}]),
+                             ("an email as a link account",
+                              [{"account": "someone@example.com", "url": "https://claude.ai/artifact/ext001"}])):
             with self.subTest(check=label):
-                self.registry([self.external_entry(**changes)])
-                self.assertReported("ext001", label)
+                self.assertLinksRefused(self.external_entry(links=links), label)
 
     def test_an_export_that_is_true_or_empty_is_still_refused_and_names_its_entry(self):
         """Control: export is false or a path. True and an empty value stay refused, and the refusal names the entry."""
+        self.assertLinkShapeReads()
         for value in (True, ""):
             with self.subTest(export=value):
                 self.registry([self.external_entry(export=value, collections=["items"])])
@@ -939,10 +1147,13 @@ class Registry(Tree):
                 self.assertIn("export", str(caught.exception), "the refusal of export %r does not name export" % (value,))
                 self.assertIn("ext001", str(caught.exception), "the refusal of export %r does not name its entry" % (value,))
 
-    def test_an_entry_with_no_export_key_still_needs_collections(self):
-        """Control: export false is opt-in. An entry with neither collections nor export is still refused."""
-        self.registry([{"id": "ext001", "url": "https://claude.ai/artifact/ext001", "role": "page", "account": "other-account"}])
-        with self.assertRaises(self.layout.LayoutError, msg="an entry with no collections and no export was not refused") as caught:
+    def test_an_entry_with_its_export_but_no_collections_still_needs_collections(self):
+        """Control: an entry with a path and no collections is still refused for its collections. Its export path is given,
+        since the path is required, so the collections are the refusal left."""
+        self.assertLinkShapeReads()
+        self.registry([{"id": "ext001", "role": "page", "export": "artifacts/ext001",
+                        "links": [{"account": "other-account", "url": "https://claude.ai/artifact/ext001"}]}])
+        with self.assertRaises(self.layout.LayoutError, msg="an entry with no collections was not refused") as caught:
             self.artifacts()
         self.assertIn("collections", str(caught.exception), "the refusal does not name the missing collections")
         self.assertIn("ext001", str(caught.exception), "the refusal does not name its entry")
@@ -954,29 +1165,297 @@ class Registry(Tree):
         self.assertEqual([e["id"] for e in found], ["queue02"], "the page-only entry was not read")
         self.assertEqual(found[0]["collections"], [], "the page-only entry was not read with no collections")
 
-    def test_a_page_only_entry_exports_to_its_artifact_folder(self):
-        self.registry([self.queue_entry(collections=[])])
-        found = self.read_registry("a page-only entry with collections []")
-        self.assertEqual(found[0]["export"], "artifacts/queue02", "a page-only entry does not export to artifacts/<id>")
-
     def test_a_waiting_page_entry_with_empty_collections_is_still_refused_and_named(self):
-        """Control: the waiting page exports its five collections, so an empty list on its role is refused, not read."""
+        """Control: the waiting page exports its six collections, so an empty list on its role is refused, not read."""
         self.registry([self.page_entry(collections=[])])
         self.assertReported("page01", "a waiting-page entry with collections []")
 
     def test_an_export_path_entry_keeps_its_path(self):
         """Control: an entry with a path exports to that path, as it does today."""
         self.registry([self.queue_entry(export="artifacts/custom")])
-        found = self.artifacts()
+        found = self.read_registry("an entry with an export path")
         self.assertEqual(len(found), 1, "the entry with a path was not read")
         self.assertEqual(found[0]["export"], "artifacts/custom", "an entry's export path was not kept")
 
     def test_a_waiting_page_entry_with_export_false_is_refused_and_named(self):
         """The waiting page is always exported to the waiting-data folder, so export false on its role is refused, not held."""
+        self.assertLinkShapeReads()
         self.registry([self.page_entry(export=False)])
         with self.assertRaises(self.layout.LayoutError, msg="a waiting-page entry with export false was accepted") as caught:
             self.artifacts()
         self.assertIn("page01", str(caught.exception), "the refusal of a waiting-page entry with export false does not name its entry")
+
+    def test_the_waiting_page_is_the_waiting_page_role_entry(self):
+        self.registry([self.queue_entry(), self.page_entry()])
+        self.assertEqual(self.waiting(), self.PAGE, "the waiting-page role entry was not read as the page")
+
+    def test_the_waiting_page_role_entry_beats_the_old_key(self):
+        self.registry([self.page_entry()], key=self.OLD)
+        self.assertEqual(self.waiting(), self.PAGE, "the old key won over the waiting-page role entry")
+
+    def test_the_old_key_is_the_fallback_when_no_role_entry_is_set(self):
+        self.registry([self.queue_entry()], key=self.OLD)
+        self.assertEqual(self.waiting(), self.OLD, "the old key was not read as the fallback page")
+
+    def test_a_queue_page_entry_is_not_the_waiting_page(self):
+        self.registry([self.queue_entry()])
+        self.assertEqual(self.waiting(), "unknown", "a queue-page entry was read as the waiting page")
+
+    def test_a_page_link_that_is_not_an_artifact_link_is_an_error(self):
+        self.assertLinkShapeReads()
+        self.registry([self.page_entry(links=[{"account": "work", "url": "https://example.com/x"}])])
+        with self.assertRaises(self.layout.LayoutError, msg="a waiting-page link that is not an artifact link was not an error"):
+            self.layout.waiting_page(self.tree)
+
+    def test_page_reads_the_link_of_the_account_asked_for(self):
+        self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
+                                              {"account": "outlook", "url": self.OTHER}])])
+        self.assertTakes(self.layout.waiting_page, "account")
+        self.assertEqual(self.waiting(account="outlook"), self.OTHER, "the link of the account asked for was not read")
+
+    def test_page_without_an_account_reads_the_session_accounts_link_else_the_first(self):
+        """With no account asked for, the page reads this session's own link: the one of the account its UUID maps to
+        in account-labels.json. With no UUID, no map, or a map that is not usable, the first link, and no raise."""
+        self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
+                                              {"account": "outlook", "url": self.OTHER}])])
+        states = (
+            ("no UUID in the environment", dict(uuid=None, labels={SESSION_UUID: "outlook"}), self.PAGE),
+            ("no map in the config folder", dict(), self.PAGE),
+            ("a map that does not name the UUID", dict(labels={OTHER_UUID: "outlook"}), self.PAGE),
+            ("a malformed map", dict(raw="{not json"), self.PAGE),
+            ("a map that is a list", dict(raw="[]"), self.PAGE),
+            ("the UUID mapped to the second account", dict(labels={SESSION_UUID: "outlook"}), self.OTHER),
+        )
+        for name, session, want in states:
+            with self.subTest(state=name):
+                self.set_session(**session)
+                try:
+                    got = self.layout.waiting_page(self.tree)
+                except Exception as err:  # a raise is a failure with its cause, never an error
+                    self.fail("%s: waiting_page raised %r" % (name, err))
+                self.assertEqual(got, want, "%s: the page did not read the link it should" % name)
+
+    def test_cli_with_no_label_writes_the_session_accounts_link_and_exits_0(self):
+        """`set-waiting-page <root> <url>` with no label writes the link of the account this session's UUID maps to,
+        and exits 0: the same write as the CLI with that label."""
+        self.registry([self.page_entry(links=[])])
+        self.set_session(labels={SESSION_UUID: "outlook"})
+        code, out = run([os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.OTHER], self.tree)
+        self.assertEqual(code, 0, "the CLI with no label and a mapped session did not exit 0: %s" % out)
+        self.assertEqual(self.stored("page01")["links"], [{"account": "outlook", "url": self.OTHER}],
+                         "the link was not written as the session's account")
+
+    def test_cli_never_writes_a_uuid_shaped_label_into_the_extras_file(self):
+        """A UUID-shaped account label never reaches the tracked extras file. set-waiting-page refuses it with exit 2 and
+        leaves the file as it was: when the map names this session by one, when account-label recorded one first, and
+        when it is given as the label."""
+        extras = os.path.join(self.tree, *EXTRAS.split("/"))
+        account_label = [os.path.join(LINT, "layout.py"), "account-label", HEX_UUID]
+
+        def page_cli(*label):
+            return [os.path.join(LINT, "layout.py"), "set-waiting-page", self.tree, self.OTHER, *label]
+
+        states = (
+            ("a map that names this session by a UUID-shaped label", dict(labels={SESSION_UUID: HEX_UUID}), None, page_cli()),
+            ("account-label recorded a UUID, then set-waiting-page with no label", dict(), account_label, page_cli()),
+            ("a UUID-shaped label given to set-waiting-page", dict(), None, page_cli(HEX_UUID)),
+        )
+        for name, session, prepare, command in states:
+            with self.subTest(state=name):
+                self.registry([self.page_entry(links=[])])
+                self.set_session(**session)
+                if prepare is not None:
+                    run(prepare, self.tree)
+                with open(extras, "rb") as handle:
+                    before = handle.read()
+                code, out = run(command, self.tree)
+                self.assertEqual(code, 2, "%s: exit %d, not 2: %s" % (name, code, out))
+                with open(extras, "rb") as handle:
+                    self.assertEqual(handle.read(), before, "%s: the tracked extras file changed" % name)
+
+    def test_page_for_an_account_with_no_link_reads_the_first_link(self):
+        self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
+                                              {"account": "outlook", "url": self.OTHER}])])
+        self.assertTakes(self.layout.waiting_page, "account")
+        self.assertEqual(self.waiting(account="gmail"), self.PAGE, "an account with no link did not read the first link")
+
+    def test_page_with_no_link_at_all_is_unknown(self):
+        self.registry([self.page_entry(links=[])])
+        self.assertEqual(self.waiting(), "unknown", "a waiting-page entry with no link was read as a page")
+
+    def test_is_page_url_is_true_for_any_link_of_the_waiting_entry(self):
+        self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
+                                              {"account": "outlook", "url": self.OTHER}])])
+        for url in (self.PAGE, self.OTHER, self.OTHER.replace("/artifact/", "/code/artifact/")):
+            with self.subTest(url=url):
+                self.assertTrue(self.call(self.layout.is_waiting_page_url, self.tree, url),
+                                "a link of the waiting entry is not the waiting page: %s" % url)
+
+    def test_is_page_url_is_false_for_a_link_of_another_entry(self):
+        self.registry([self.page_entry(), self.queue_entry()])
+        self.assertFalse(self.call(self.layout.is_waiting_page_url, self.tree, self.QUEUE),
+                         "a link of the queue entry was read as the waiting page")
+
+    def test_set_page_adds_the_named_accounts_link_and_keeps_the_others(self):
+        self.registry([self.page_entry()])
+        self.assertTakes(self.layout.set_waiting_page, "account")
+        self.assertTrue(self.call(self.layout.set_waiting_page, self.tree, self.OTHER, account="outlook"),
+                        "a new account link on the waiting page was not written")
+        stored = self.stored("page01")
+        self.assertEqual(stored["links"], [{"account": "outlook", "url": self.OTHER}, {"account": "work", "url": self.PAGE}],
+                         "the new account's link was not put first, ahead of the others")
+        self.assertNotIn("url", stored, "set_waiting_page wrote an entry-level url")
+        self.assertNotIn("account", stored, "set_waiting_page wrote an entry-level account")
+
+    def test_the_link_set_last_is_the_page_read_with_no_account(self):
+        self.registry([self.page_entry()])
+        self.assertTakes(self.layout.set_waiting_page, "account")
+        self.assertTrue(self.call(self.layout.set_waiting_page, self.tree, self.OTHER, account="outlook"),
+                        "a new account link on the waiting page was not written")
+        self.assertEqual(sorted(self.stored("page01")["links"], key=lambda link: link["account"]),
+                         [{"account": "outlook", "url": self.OTHER}, {"account": "work", "url": self.PAGE}],
+                         "the second account's link was not stored beside the first")
+        self.assertEqual(self.waiting(), self.OTHER,
+                         "with no account the page did not read the account's link that was set last")
+
+    def test_set_page_with_the_current_label_writes_the_current_account(self):
+        self.registry([self.page_entry(links=[])])
+        self.assertTrue(self.call(self.layout.set_waiting_page, self.tree, self.OTHER, "current"), "the link was not written")
+        self.assertEqual(self.stored("page01")["links"], [{"account": "current", "url": self.OTHER}],
+                         "with no account the link was not written as the current account")
+
+    def test_set_page_updates_only_the_named_accounts_link(self):
+        self.registry([self.page_entry(links=[{"account": "work", "url": self.PAGE},
+                                              {"account": "outlook", "url": self.OLD}])])
+        self.assertTakes(self.layout.set_waiting_page, "account")
+        self.assertTrue(self.call(self.layout.set_waiting_page, self.tree, self.OTHER, account="outlook"),
+                        "the outlook link was not changed to the new artifact")
+        self.assertEqual(self.stored("page01")["links"], [{"account": "work", "url": self.PAGE},
+                                                          {"account": "outlook", "url": self.OTHER}],
+                         "the other account's link changed, or the named one did not")
+
+    def test_set_page_for_the_same_artifact_on_that_account_is_false_and_writes_nothing(self):
+        self.registry([self.page_entry()])
+        self.assertTakes(self.layout.set_waiting_page, "account")
+        extras = os.path.join(self.tree, *EXTRAS.split("/"))
+        with open(extras, "rb") as handle:
+            before = handle.read()
+        code_form = self.PAGE.replace("/artifact/", "/code/artifact/")
+        self.assertFalse(self.call(self.layout.set_waiting_page, self.tree, code_form, account="work"),
+                         "the same artifact on the same account was counted as a change")
+        with open(extras, "rb") as handle:
+            self.assertEqual(handle.read(), before, "the same artifact on the same account rewrote the extras file")
+
+    def test_set_page_refuses_an_email_as_account_and_writes_nothing(self):
+        self.registry([self.page_entry()])
+        self.assertTakes(self.layout.set_waiting_page, "account")
+        extras = os.path.join(self.tree, *EXTRAS.split("/"))
+        with open(extras, "rb") as handle:
+            before = handle.read()
+        with self.assertRaises(self.layout.LayoutError, msg="an email as the account of a waiting-page link was accepted"):
+            self.layout.set_waiting_page(self.tree, self.OTHER, account="someone@example.com")
+        with open(extras, "rb") as handle:
+            self.assertEqual(handle.read(), before, "a refused account still rewrote the extras file")
+
+
+class AccountLabel(Tree):
+    """`layout.py account-label <label>` records this session's account: its UUID (CLAUDE_CODE_ACCOUNT_UUID) maps to the
+    label in account-labels.json under CLAUDE_CONFIG_DIR. Other entries stay; a label for the same UUID is replaced. The
+    map is never written in the working folder."""
+
+    def map_path(self):
+        return os.path.join(self.config_dir, "account-labels.json")
+
+    def snapshot(self):
+        """The map's bytes, "a folder" when the map's path is a folder, or None when there is no map."""
+        if os.path.isdir(self.map_path()):
+            return "a folder"
+        if not os.path.exists(self.map_path()):
+            return None
+        with open(self.map_path(), "rb") as handle:
+            return handle.read()
+
+    def read_map(self):
+        with open(self.map_path(), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def verb(self, label):
+        """The CLI, `account-label <label>`, run from this case's working folder."""
+        return run([os.path.join(LINT, "layout.py"), "account-label", label], self.tree)
+
+    def test_account_label_writes_this_sessions_uuid_under_its_label_and_exits_0(self):
+        self.set_session()
+        code, out = self.verb("work")
+        self.assertEqual(code, 0, "the CLI with a session UUID did not exit 0: %s" % out)
+        self.assertEqual(self.read_map(), {SESSION_UUID: "work"}, "the UUID was not written under its label")
+        self.assertFalse(os.path.exists(os.path.join(self.tree, "account-labels.json")), "the map was written in the working folder")
+
+    def test_account_label_keeps_the_other_accounts_entries(self):
+        self.set_session(labels={OTHER_UUID: "outlook"})
+        code, out = self.verb("work")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.read_map(), {OTHER_UUID: "outlook", SESSION_UUID: "work"},
+                         "the other account's entry was lost, or this session's UUID was not added beside it")
+
+    def test_account_label_replaces_a_changed_label_for_the_same_uuid(self):
+        self.set_session(labels={SESSION_UUID: "outlook"})
+        code, out = self.verb("work")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.read_map(), {SESSION_UUID: "work"}, "the label for this session's UUID was not replaced")
+
+    def test_account_label_with_no_env_value_exits_2_and_writes_no_file(self):
+        for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
+            with self.subTest(state=name):
+                self.set_session(uuid=None, labels=labels)
+                before = self.snapshot()
+                code, out = self.verb("work")
+                self.assertEqual(code, 2, "%s: exit %d with no CLAUDE_CODE_ACCOUNT_UUID, not 2: %s" % (name, code, out))
+                self.assertNotIn("Traceback", out, "%s: the refusal printed a traceback: %s" % (name, out))
+                self.assertEqual(self.snapshot(), before, "%s: the map changed with no account UUID" % name)
+
+    def test_account_label_refuses_an_email_or_an_invalid_label_and_writes_nothing(self):
+        for label in ("someone@example.com", "", " work", "work "):
+            for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
+                with self.subTest(label=label, state=name):
+                    self.set_session(labels=labels)
+                    before = self.snapshot()
+                    code, out = self.verb(label)
+                    self.assertEqual(code, 2, "label %r, %s: exit %d, not 2: %s" % (label, name, code, out))
+                    self.assertNotIn("Traceback", out, "label %r, %s: the refusal printed a traceback: %s" % (label, name, out))
+                    self.assertEqual(self.snapshot(), before, "label %r, %s: the map changed" % (label, name))
+
+    def test_account_label_refuses_a_uuid_shaped_label_and_writes_nothing(self):
+        """A label that is an account UUID is refused, in either case: the map names an account by its label, and a UUID
+        there would reach the tracked extras file through set-waiting-page with no label."""
+        for label in (HEX_UUID, HEX_UUID.upper()):
+            for name, labels in (("no map", None), ("a map that holds another account", {OTHER_UUID: "outlook"})):
+                with self.subTest(label=label, state=name):
+                    self.set_session(labels=labels)
+                    before = self.snapshot()
+                    code, out = self.verb(label)
+                    self.assertEqual(code, 2, "label %r, %s: exit %d, not 2: %s" % (label, name, code, out))
+                    self.assertNotIn("Traceback", out, "label %r, %s: the refusal printed a traceback: %s" % (label, name, out))
+                    self.assertEqual(self.snapshot(), before, "label %r, %s: the map changed" % (label, name))
+
+    def test_account_label_refuses_an_unusable_map_and_leaves_the_config_folder_as_it_was(self):
+        """A map that is no JSON object (bad JSON, a list, or a folder where the map should be) is refused: exit 2, no
+        traceback, and the config folder is left as it was, so no other account's entry and no temporary file is lost."""
+        states = (
+            ("a malformed map", dict(raw="{not json"), False),
+            ("a map that is a list", dict(raw="[]"), False),
+            ("a folder where the map should be", dict(), True),
+        )
+        for name, session, folder in states:
+            with self.subTest(state=name):
+                self.set_session(**session)
+                if folder:
+                    os.makedirs(self.map_path())
+                before = (self.snapshot(), sorted(os.listdir(self.config_dir)))
+                code, out = self.verb("work")
+                self.assertEqual(code, 2, "%s: exit %d, not 2: %s" % (name, code, out))
+                self.assertNotIn("Traceback", out, "%s: the refusal printed a traceback: %s" % (name, out))
+                self.assertEqual((self.snapshot(), sorted(os.listdir(self.config_dir))), before,
+                                 "%s: the config folder changed" % name)
 
 
 class WaitingPageBranding(Tree):
@@ -1043,7 +1522,8 @@ class PageWriterKey(Tree):
 
     def test_null_empty_or_not_a_string_is_none(self):
         # Catches: a key holding no session id read as a writer id, so a send to any id would pass the Stop check.
-        for bad in (None, "", 5, ["session_013NEJL1nAsHBKJTpeHV1sJN"], {"id": "session_013NEJL1nAsHBKJTpeHV1sJN"}):
+        for bad in (None, "", 5, ["session_013NEJL1nAsHBKJTpeHV1sJN"], {"id": "session_013NEJL1nAsHBKJTpeHV1sJN"},
+                    "null", "NULL"):
             with self.subTest(bad=bad):
                 self.put(EXTRAS, json.dumps({"kinds": {}, "page-writer": bad}))
                 self.assertIsNone(self.layout.page_writer_key(self.tree), "a key that holds no session id has a writer")
@@ -1075,6 +1555,22 @@ class PageWriterKey(Tree):
     def test_a_normal_session_id_still_reads(self):
         # Catches: the blank, padded and alias rules refusing a normal session id, so a real writer is lost.
         for sid in ("session_01ABC", self.SESSION):
+            with self.subTest(sid=sid):
+                self.put(EXTRAS, json.dumps({"kinds": {}, "page-writer": sid}))
+                self.assertEqual(self.layout.page_writer_key(self.tree), sid)
+
+    def test_na_strings_are_none(self):
+        # Catches: the page writer set to N/A read as a session id, so the Stop check names a session "none" that
+        # does not exist.
+        for na in ("none", "None", "N/A", "n/a"):
+            with self.subTest(na=na):
+                self.put(EXTRAS, json.dumps({"kinds": {}, "page-writer": na}))
+                self.assertTrue(os.path.isfile(os.path.join(self.tree, *EXTRAS.split("/"))), "scope: the checkout holds the extras file")
+                self.assertIsNone(self.layout.page_writer_key(self.tree), "the page writer %r is N/A, not a session id" % na)
+
+    def test_a_session_id_with_none_in_it_still_reads(self):
+        # Catches: a substring match on "none" that drops a real session id containing those letters.
+        for sid in ("session_none1ABC", "session_013NoneXYZ"):
             with self.subTest(sid=sid):
                 self.put(EXTRAS, json.dumps({"kinds": {}, "page-writer": sid}))
                 self.assertEqual(self.layout.page_writer_key(self.tree), sid)
@@ -1245,6 +1741,63 @@ class RepoKindAndCaution(Tree):
         self.assertIn(found["level"], ("public", "private-solo"))
 
 
+class CautionCap(Tree):
+    """`layout.py caution` fits its level's facts and acts to the stdout cap (hooks/hook_text.py fit), under the cap of
+    the fixture tree's limits file (testing/capped_tree.py). The fixture tree holds sibling copies of lint/ and hooks/, so
+    layout's route to hooks/ is the repo's own. Control: a level of three facts prints whole under the same cap."""
+
+    def setUp(self):
+        super().setUp()
+        self.fixture = capped_tree.make_tree(RUN_FOLDER, [capped_tree.stdout_row(CAUTION_CAP)], self.addCleanup)
+        capped_tree.install(self.fixture, self.addCleanup)
+        with open(os.path.join(self.fixture, "lint", "layout.json"), encoding="utf-8") as handle:
+            self.layout_data = json.load(handle)
+        self.put(EXTRAS, json.dumps({"kinds": {}, "visibility": "private"}))  # the private visibility names the private-solo level
+        self.loads = 0
+
+    def acts(self):
+        return self.layout_data["cautions"]["private-solo"]["acts"]
+
+    def describe(self, facts):
+        """The text `layout.py caution` prints for this tree's repo, with the private-solo level holding `facts`."""
+        data = copy.deepcopy(self.layout_data)
+        data["cautions"]["private-solo"]["facts"] = facts
+        with open(os.path.join(self.fixture, "lint", "layout.json"), "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        self.loads += 1  # a fresh module each time, so no read is memoised from the last layout file
+        module = capped_tree.load(self.fixture, "lint/layout.py", "layout_capped_%d" % self.loads)
+        return module.describe_caution(self.tree)
+
+    def test_many_facts_are_cut_to_the_cap_and_the_text_ends_with_the_more_line(self):
+        facts = ["fixture fact %03d: %s" % (number, "y" * 110) for number in range(40)]
+        self.assertGreater(sum(len(fact) for fact in facts), CAUTION_CAP,
+                           "scope: the fixture facts alone are under the cap, so no cut is due")
+        out = self.describe(facts)
+        lines = out.splitlines()
+        total = len(facts) + len(self.acts())
+        self.assertLessEqual(len(out), CAUTION_CAP,
+                             "layout.py caution prints %d characters, over the stdout cap of %d" % (len(out), CAUTION_CAP))
+        self.assertEqual(lines[0], "caution: private-solo", "the level's head line is not first")
+        kept = [line[len("fact: "):] for line in lines if line.startswith("fact: ")]
+        self.assertTrue(kept, "layout.py caution prints no fact at all")
+        self.assertEqual(kept, facts[:len(kept)], "the kept facts are not the first facts, in order")
+        self.assertLess(len(kept), len(facts), "the cap left out no fact")
+        # The cut list ends with its total: "showing K of N" says how many facts and acts show, and of how many.
+        found = re.search(r"^showing (\d+) of (\d+)", lines[-1])
+        self.assertIsNotNone(found, "the text does not end with the showing line: %r" % lines[-1])
+        kept_items = sum(1 for line in lines if line.startswith(("fact: ", "act: ")))
+        self.assertEqual(kept_items, int(found.group(1)), "the showing line does not count the facts and acts kept")
+        self.assertEqual(int(found.group(2)), total, "the showing line does not give the total of facts and acts")
+
+    def test_three_facts_print_whole_under_the_same_cap(self):
+        facts = ["short fact %d" % number for number in range(3)]
+        whole = "\n".join(["caution: private-solo"] + ["fact: " + fact for fact in facts]
+                          + ["act: " + act for act in self.acts()])
+        self.assertLess(len(whole), CAUTION_CAP, "scope: three fixture facts with the level's acts are not under the cap")
+        self.assertEqual(self.describe(facts), whole,
+                         "control: a three-fact caution level does not print whole under the cap")
+
+
 class Readers(Tree):
     """Each reader finds the records of a fixture repo under docs/, and of one at the legacy root."""
 
@@ -1363,6 +1916,7 @@ class ConstantCheck(Tree):
         tracked_tree.copy_tracked(self.tree, "lint", "actions")  # the lint readers, the actions and the stamp examples
         os.makedirs(os.path.join(self.tree, "hooks"))  # the check parses hooks/ text and imports none of it
         shutil.copyfile(os.path.join(REPO, "hooks", "guard.py"), os.path.join(self.tree, "hooks", "guard.py"))
+        shutil.copyfile(os.path.join(REPO, "hooks", "guard_cite.py"), os.path.join(self.tree, "hooks", "guard_cite.py"))  # RECORD_LAYOUT_FILE
         shutil.copyfile(os.path.join(REPO, "hooks", "git_reads.py"), os.path.join(self.tree, "hooks", "git_reads.py"))
         for name in ("layout.py", "layout.json", "check_layout.py"):  # the files under test, from LINT
             shutil.copyfile(os.path.join(LINT, name), os.path.join(self.tree, "lint", name))
@@ -1457,7 +2011,7 @@ class ConstantCheck(Tree):
         self.assertEqual((rc, out), (0, ""))
 
     def test_guard_literal_that_drifts_is_red(self):
-        self.edit("hooks/guard.py", 'RECORD_LAYOUT_FILE = os.path.join("lint", "layout.json")',
+        self.edit("hooks/guard_cite.py", 'RECORD_LAYOUT_FILE = os.path.join("lint", "layout.json")',
                   'RECORD_LAYOUT_FILE = os.path.join("lint", "check_record_slugs.py")')
         self.assert_red("RECORD_LAYOUT_FILE")
 
@@ -1522,7 +2076,7 @@ class Identity(Tree):
         """A tree with the layout, the guard and the layout reader, and no actions/: a child repo, or ~/.claude with `installed`."""
         for name in ("layout.py", "layout.json"):
             self.copy(os.path.join(LINT, name), "lint/" + name)
-        self.copy(os.path.join(REPO, "hooks", "guard.py"), "hooks/guard.py")
+        self.copy(os.path.join(REPO, "hooks", "guard_cite.py"), "hooks/guard_cite.py")
         if installed:
             self.copy(os.path.join(LINT, "check_layout.py"), "lint/check_layout.py")
 
@@ -1657,6 +2211,193 @@ class MockupHomes(Tree):
 
     def test_the_design_folder_itself_is_refused(self):
         self.refuses("docs/design")
+
+
+class ProtectedPaths(Tree):
+    """The "protected-paths" key of a repo's extras file: a list of {path, why}. A trailing slash names a folder, and any
+    other path names one file. protected_paths(root) reads the list, [] when the file or the key is absent, and raises
+    LayoutError, naming the key and the entry, for a shape it cannot read. A missing accessor fails by name."""
+
+    def setUp(self):
+        super().setUp()
+        self.layout = load("layout_under_test", os.path.join(LINT, "layout.py"))
+
+    def fn(self):
+        found = getattr(self.layout, "protected_paths", None)
+        if found is None:
+            self.fail("lint/layout.py has no protected_paths yet")
+        return found
+
+    def keyed(self, value):
+        self.put(EXTRAS, json.dumps({"kinds": {}, "protected-paths": value}))
+
+    def refused(self, names=None):
+        """protected_paths() refuses the extras file. Its message names the key, and `names` when given."""
+        with self.assertRaises(self.layout.LayoutError, msg="protected_paths did not refuse the extras file") as caught:
+            self.fn()(self.tree)
+        message = str(caught.exception)
+        self.assertIn("protected-paths", message, "the refusal does not name the key: %s" % message)
+        if names is not None:
+            self.assertIn(names, message, "the refusal does not name the entry %r: %s" % (names, message))
+
+    def test_a_repo_with_no_extras_file_has_no_protected_paths(self):
+        self.assertEqual(self.fn()(self.tree), [], "a repo with no extras file has protected paths")
+
+    def test_a_repo_with_no_key_has_no_protected_paths(self):
+        self.put(EXTRAS, json.dumps({"kinds": {}}))
+        self.assertEqual(self.fn()(self.tree), [], "a repo with no protected-paths key has protected paths")
+
+    def test_an_empty_list_has_no_protected_paths(self):
+        self.keyed([])
+        self.assertEqual(self.fn()(self.tree), [], "an empty protected-paths list has protected paths")
+
+    def test_entries_are_read_in_order_with_their_path_and_why(self):
+        self.keyed([{"path": "fixtures/", "why": "generated"}, {"path": "docs/CHANGELOG.md", "why": "released"}])
+        found = self.fn()(self.tree)
+        self.assertEqual([(e["path"], e["why"]) for e in found], [("fixtures/", "generated"), ("docs/CHANGELOG.md", "released")],
+                         "the entries were not read in order, with their path and why")
+
+    def test_a_file_path_without_a_trailing_slash_is_read_as_given(self):
+        self.keyed([{"path": "docs/CHANGELOG.md", "why": "released"}])
+        self.assertEqual([e["path"] for e in self.fn()(self.tree)], ["docs/CHANGELOG.md"],
+                         "a file path without a trailing slash was not read as given")
+
+    def test_a_non_list_is_refused_naming_the_key(self):
+        self.keyed("fixtures/")
+        self.refused()
+
+    def test_a_non_object_entry_is_refused_naming_the_entry(self):
+        self.keyed(["fixtures/"])
+        self.refused("fixtures/")
+
+    def test_an_entry_with_no_path_is_refused(self):
+        self.keyed([{"why": "generated"}])
+        self.refused()
+
+    def test_an_entry_with_no_why_is_refused_naming_its_path(self):
+        self.keyed([{"path": "fixtures/"}])
+        self.refused("fixtures/")
+
+    def test_an_entry_with_an_empty_why_is_refused_naming_its_path(self):
+        self.keyed([{"path": "fixtures/", "why": ""}])
+        self.refused("fixtures/")
+
+    def test_a_leading_slash_path_is_refused(self):
+        self.keyed([{"path": "/fixtures/", "why": "generated"}])
+        self.refused("/fixtures/")
+
+    def test_a_dotdot_path_is_refused(self):
+        self.keyed([{"path": "../fixtures/", "why": "generated"}])
+        self.refused("../fixtures/")
+
+    def test_a_dotdot_segment_inside_the_path_is_refused(self):
+        self.keyed([{"path": "fixtures/../src/", "why": "generated"}])
+        self.refused("fixtures/../src/")
+
+    def keyed_alone(self, value):
+        """An extras file that holds the protected-paths key and no "kinds" beside it."""
+        self.put(EXTRAS, json.dumps({"protected-paths": value}))
+
+    def test_a_file_holding_only_the_protected_list_is_read(self):
+        self.keyed_alone([{"path": "fixtures/", "why": "generated"}])
+        try:
+            found = self.fn()(self.tree)
+        except self.layout.LayoutError as err:
+            self.fail("protected_paths refused an extras file that holds only the protected-paths key: %s" % err)
+        self.assertEqual([(e["path"], e["why"]) for e in found], [("fixtures/", "generated")],
+                         "a file holding only the protected-paths key did not read its entry")
+
+    def test_a_file_holding_only_an_empty_protected_list_has_no_protected_paths(self):
+        self.keyed_alone([])
+        try:
+            found = self.fn()(self.tree)
+        except self.layout.LayoutError as err:
+            self.fail("protected_paths refused an extras file that holds only an empty protected-paths list: %s" % err)
+        self.assertEqual(found, [], "a file holding only an empty protected-paths list has protected paths")
+
+
+class LayoutReadCost(Tree):
+    """The reads of layout.json: one process reads the file once and answers from its memo, and a change to the file is
+    seen. Each case reads a copy of layout.py and layout.json in its own folder, so the repo's file is never written.
+    The change and copy cases guard the memo: a memo must still see an edited file and must not share its dict."""
+
+    def setUp(self):
+        super().setUp()
+        self.lint = os.path.join(self.tree, "lint")
+        os.makedirs(self.lint)
+        for name in ("layout.py", "layout.json"):
+            shutil.copy(os.path.join(LINT, name), os.path.join(self.lint, name))
+        self.path = os.path.join(self.lint, "layout.json")
+        self.mtime = os.stat(self.path).st_mtime_ns
+        self.mod = load("layout_read_cost", os.path.join(self.lint, "layout.py"))
+
+    @contextlib.contextmanager
+    def counting(self):
+        """Yields a list with one entry per open of this copy's layout.json made through the module's `open`."""
+        real, seen = builtins.open, []
+        want = os.path.normcase(os.path.realpath(self.path))  # the module's LAYOUT_PATH is a realpath, so compare realpaths
+
+        def opener(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and os.path.normcase(os.path.realpath(os.fsdecode(file))) == want:
+                seen.append(file)
+            return real(file, *args, **kwargs)
+
+        with mock.patch.object(self.mod, "open", opener, create=True):
+            yield seen
+
+    def stored(self):
+        with builtins.open(self.path, "rb") as handle:
+            return handle.read()
+
+    def rewrite(self, data, mtime_ns):
+        """Writes the bytes `data` to this copy's layout.json, then sets its mtime to `mtime_ns`."""
+        with builtins.open(self.path, "wb") as handle:
+            handle.write(data)
+        os.utime(self.path, ns=(mtime_ns, mtime_ns))
+
+    def test_a_thousand_reads_open_the_layout_file_at_most_once(self):
+        with self.counting() as direct:
+            self.mod.open(self.path).close()
+        self.assertEqual(len(direct), 1, "scope: the counter did not see a direct open of this copy's layout.json")
+        with self.counting() as seen:
+            for _ in range(1000):
+                self.mod.layout()
+        self.assertGreaterEqual(len(seen), 1, "scope: the counter saw no read by layout(), so the count below proves nothing")
+        self.assertLessEqual(len(seen), 1, "1000 layout() calls opened layout.json %d times, want at most 1" % len(seen))
+
+    def test_an_edit_at_the_same_size_with_a_new_mtime_is_seen(self):
+        self.assertEqual(self.mod.layout()["extras"], EXTRAS, "scope: the copy does not hold the repo's extras path")
+        other = EXTRAS.replace("extras", "EXTRAS")  # the same length, so only the mtime tells the two reads apart
+        data = self.stored().replace(('"%s"' % EXTRAS).encode(), ('"%s"' % other).encode())
+        self.assertEqual(len(data), len(self.stored()), "scope: the edit changed the size")
+        self.rewrite(data, self.mtime + 2 * 10 ** 9)
+        self.assertEqual(self.mod.layout()["extras"], other, "an edit at the same size with a new mtime was not seen")
+
+    def test_an_edit_at_a_new_size_with_the_old_mtime_is_seen(self):
+        self.assertEqual(self.mod.layout()["extras"], EXTRAS, "scope: the copy does not hold the repo's extras path")
+        moved = ".claude/extras-moved.json"
+        data = self.stored().replace(('"%s"' % EXTRAS).encode(), ('"%s"' % moved).encode())
+        self.assertNotEqual(len(data), len(self.stored()), "scope: the edit did not change the size")
+        self.rewrite(data, self.mtime)
+        self.assertEqual(os.stat(self.path).st_mtime_ns, self.mtime, "scope: the rewrite did not keep the old mtime")
+        self.assertEqual(self.mod.layout()["extras"], moved, "an edit at a new size with the old mtime was not seen")
+
+    def test_reset_makes_the_next_read_open_the_file_again(self):
+        reset = getattr(self.mod, "_reset", None)
+        self.assertTrue(callable(reset), "layout._reset is not defined, so nothing clears the read memo")
+        self.mod.layout()
+        reset()
+        with self.counting() as seen:
+            self.mod.layout()
+        self.assertEqual(len(seen), 1, "after _reset the next layout() opened layout.json %d times, want 1" % len(seen))
+
+    def test_an_edit_to_the_dict_layout_returns_leaves_the_next_read_unchanged(self):
+        snapshot = copy.deepcopy(self.mod.layout())
+        self.assertEqual(snapshot["kinds"]["decisions"]["path"], "docs/decisions", "scope: the nested key is not in the file")
+        got = self.mod.layout()
+        got["extras"] = "mutated"
+        got["kinds"]["decisions"]["path"] = "mutated"
+        self.assertEqual(self.mod.layout(), snapshot, "an edit to the dict layout() returned changed the next read")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 # section 17973
 FAMILY = "octopus-push"
+import override as _oct_override  # the offer line's one home (hooks/override.py)
 OCT_RULE = "octopus-push"
 OCT_TARGET_WORD = "octopus"                       # the forbidden target, as a remedy would name it
 OCT_THREE = os.path.join(ROOT, "oct-three")       # topic: a commit, a merge of x and y (three parents), a commit
@@ -17,10 +18,14 @@ def _oct_branch(where, name, rel, text):
     _cmk_commit(where, rel, text, "change on " + name)
 
 
-def _oct_merge(where, into, names):
-    """Merge `names` into branch `into` as one merge commit. --no-ff keeps a fast-forward from hiding it."""
+def _oct_merge(where, into, names, message=None):
+    """Merge `names` into branch `into` as one merge commit. --no-ff keeps a fast-forward from hiding it. `message`, when
+    given, is the merge commit's whole message (one string, its paragraphs joined by blank lines)."""
     _cmk_run(where, "checkout", "-q", into)
-    _cmk_run(where, "merge", "-q", "--no-ff", "--no-edit", *names)
+    if message is None:
+        _cmk_run(where, "merge", "-q", "--no-ff", "--no-edit", *names)
+    else:
+        _cmk_run(where, "merge", "-q", "--no-ff", "-m", message, *names)
 
 
 def _oct_parents(where, rng):
@@ -93,8 +98,8 @@ def _build_octopus_push():
     _cmk_commit(OCT_MAIN, "m.txt", "m\n", "main one, unpushed")
     _oct_merge(OCT_MAIN, "main", ["x", "y"])
     _oct_must(OCT_MAIN, "origin/main..HEAD", [3], "the unpushed three-parent merge on main")
-    # push-main reads the remote's URL, and a local bare path is no network remote, so the ask would go silent.
-    # Give origin the network URL that the push-main fixtures use (PUSHREMOTE). The guard never contacts it, and
+    # force-push reads the remote's URL, and a local bare path is no network remote, so the refusal would go silent.
+    # Give origin the network URL that the default-branch fixtures use (PUSHREMOTE). The guard never contacts it, and
     # the tracking refs above stay as they are.
     _cmk_run(OCT_MAIN, "config", "remote.origin.url", PUSHREMOTE)
 
@@ -172,8 +177,10 @@ def oct_allow(name, command, cwd):
     sh("octopus-push: %s is allowed" % name, command, "allow", cwd=cwd)
 
 
-# A push is refused when a commit it would send is a merge of more than two parents, whatever the refspec.
-oct_refuse("a push of a three-parent merge in the range", VCS + " push", OCT_THREE)
+# A push is refused when a commit it would send is a merge of more than two parents, whatever the refspec. Its fetch of
+# origin succeeds, so the refusal does not tell the user to fetch: the fetch step shows only when a fetch failed.
+sh("octopus-push: a push of a three-parent merge in the range is refused", VCS + " push", "deny", OCT_RULE, cwd=OCT_THREE,
+   lacks="`git fetch <remote>` and push again")
 oct_refuse("a push by an explicit refspec of a three-parent merge in the range",
            VCS + " push origin HEAD:refs/heads/topic", OCT_THREE)
 oct_refuse("a push of a four-parent merge in the range", VCS + " push", OCT_FOUR)
@@ -187,10 +194,11 @@ oct_allow("a push of a range with no merge", VCS + " push", OCT_PLAIN)
 oct_allow("a push of a clean commit, with a three-parent merge already on the remote", VCS + " push", OCT_REMOTE)
 oct_allow("a push with nothing unpushed, its three-parent merge already on the remote", VCS + " push", OCT_EMPTY)
 
-# Main is out of scope. The push-main ask is queued, not raised, so a deny from this rule would win over it:
-# this case fails if a builder's rule forgets the main exemption.
-sh("octopus-push: a push of main with a three-parent merge keeps its push-main ask",
-   VCS + " push origin main", "ask", PUSH_MAIN_RULE, cwd=OCT_MAIN)
+# Main is out of scope. The force-push refusal is its own rule's, so this rule's deny must not replace it:
+# this case fails if a builder's rule forgets the main exemption. (Decision `guard-remedy-not-to-owner`:
+# a push to main is denied, not asked.)
+sh("octopus-push: a push of main with a three-parent merge is denied by force-push",
+   VCS + " push origin main", "deny", PUSH_MAIN_RULE, cwd=OCT_MAIN)
 
 # A false alarm: the range is what the push adds to the remote. An octopus already on a remote ref is not sent,
 # so a merge that brings it in, or a new branch cut from it, passes. A new octopus above those is still refused.
@@ -215,21 +223,39 @@ oct_allow("a dry run, -n, of a push with a three-parent merge in the range",
           VCS + " push -n origin topic", OCT_THREE)
 
 
+def octopus_remedy_fault(reason):
+    """What is wrong with an octopus-push refusal, or "" when it is right. The refusal ends with the override line that
+    refuse() appends, read here from override.offer and not copied. That line names the rule id, so it may carry the
+    target word; the remedy is the text after `Remedy:` and before that line, and it names the two-parent form and never
+    the forbidden target (git-remedy-never-names-target). Text before the line may name the rule by its id only."""
+    offer = _oct_override.offer(OCT_RULE).strip()
+    if not reason.rstrip().endswith(offer):
+        return "the refusal does not end with its override line: ..%s" % reason.rstrip()[-60:]
+    head = reason.rstrip()[:-len(offer)].lower()
+    remedy = head.partition("remedy:")[2]
+    if "two-parent" not in remedy:
+        return "the remedy does not name the two-parent form: %s" % remedy[:90]
+    if OCT_TARGET_WORD in remedy:
+        return "the remedy names the forbidden target %r: %s" % (OCT_TARGET_WORD, remedy[:90])
+    if OCT_TARGET_WORD in head.replace(OCT_RULE, ""):
+        return "the text before the override line names the forbidden target %r, outside the rule id" % OCT_TARGET_WORD
+    return ""
+
+
+# The offer line names the rule id, so the id's own word may ride in it. Decision owner-override, option 91a, approved
+# that offer text. The tail check in octopus_remedy_fault holds the line to exactly that text.
 def octopus_remedy_case():
     """The octopus-push refusal names the two-parent form in its remedy, and never the forbidden target
-    (git-remedy-never-names-target). The rule's name sits in the reason's header, so the target word is read
-    only after the `Remedy:` label, in lower case."""
+    (git-remedy-never-names-target)."""
     got, reason = decide({
         "raw": None, "tool": "Bash", "cwd": OCT_THREE, "session": None,
         "env_path": None, "tool_input": {"command": VCS + " push"},
     })
     if got != "deny":
         return False, "expected deny, got %s" % got
-    remedy = reason.lower().partition("remedy:")[2]
-    if "two-parent" not in remedy:
-        return False, "the remedy does not name the two-parent form: %s" % reason[:90]
-    if OCT_TARGET_WORD in remedy:
-        return False, "the remedy names the forbidden target %r: %s" % (OCT_TARGET_WORD, remedy[:90])
+    fault = octopus_remedy_fault(reason)
+    if fault:
+        return False, fault
     leak = names_the_target(reason, OCT_RULE)
     if leak:
         return False, "the reason names the forbidden target %r" % leak

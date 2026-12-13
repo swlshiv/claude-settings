@@ -1,0 +1,1 @@
+- mail-git-no-tree-kill-windows: mail take, read and send use plain git() with no tree kill, so on Windows a timed-out fetch or push can leave its ssh child alive (Windows read, Dec 2). Seen: 2026-12-02 x1

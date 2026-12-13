@@ -1,0 +1,1 @@
+- head-check-unknown-marks-ready: PR 4238 (the draft-skip change), review F3 (pre-existing): `head_check_red` in merge/merge.py returns None for any read that is not red. So `draft_step` marks a draft ready on "unknown (...)" and "pending: ..." reads. Probed on the head. Nothing merges, since the merge still needs proof. Seen: 2026-12-03 x1

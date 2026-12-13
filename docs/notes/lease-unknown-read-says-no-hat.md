@@ -1,0 +1,1 @@
+- lease-unknown-read-says-no-hat: From PR 4256. `_lease_proves` in hooks/guard_merge.py returns False on any failed lease read (lease.Unknown). So an unknown read counts as not the holder. Decision `lease` holds the lease rules. Seen: 2026-12-04 x1

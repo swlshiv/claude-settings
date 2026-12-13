@@ -1,0 +1,1 @@
+- brief-discard-workflow-unread: a Workflow `agent()` prompt held in a variable is not read, so its discard order passes silently (hooks/guard_brief.py `_brief_spawns`). Decision: brief-destructive-git. Seen: 2026-12-08 x1

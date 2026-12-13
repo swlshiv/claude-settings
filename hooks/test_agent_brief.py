@@ -6,24 +6,52 @@ Run it from the repository root:
 
     python hooks/test_agent_brief.py
 
+A name prefix after the file runs only the cases whose name starts with it:
+
+    python hooks/test_agent_brief.py cut
+
 Contract (the hook's own docstring). On each agent start
 the hook prints one JSON object on stdout and exits 0:
     {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": "<text>"}}
 - additionalContext holds the standing rules: a scope line that follows `agent_type` from the hook
   input (builder, test-author, reviewer, Explore, record-writer, designer, design-reviewer, refuter), the general scope
   line for any other or missing type, and fewer than 20 lines in all. Each scope line is pinned in full.
+  The two standing git lines are pinned in full, and they are the same for every type. One bans git stash, with no
+  worktree condition. The other bans git reset with one of the discard flags in RESET_DISCARD_FLAGS (guard_shared_tree),
+  git checkout of a path and git restore, only outside the agent's own worktree: a folder under .claude/worktrees
+  (guard.agent_owned_worktree). The guard allows those discarding acts in such a worktree. In a hand-made worktree it
+  refuses a whole-tree discard and allows a checkout or restore of named files. The main checkout refuses them all
+  (decision agent-worktree-discard-is-noted). A plain, soft or mixed reset is not named.
 - The push line, the commit-trailer line and the record-path line appear for builder,
   test-author, record-writer, designer and any other type; never for reviewer, Explore, Plan,
   claude-code-guide, design-reviewer or refuter, which only read.
 - The staged-diff line holds `git diff --cached --stat`. It appears once for each type that
   commits (builder, test-author, record-writer, designer and any other type) and never for a
   read-only type. Decision lanes-start-in-tool-worktrees.
+- The commit-evidence line (`Commit the test evidence ...`) appears once, word for word, in the brief of each writer
+  role: builder, test-author, record-writer and designer, and of a general or missing type, which the hook treats
+  as a writer. No read-only type gets it.
+- The code-reading line appears once in the brief of each read-only role that reads code to decide: Plan, Explore and the
+  refuter. It holds how code is read (a fetch of origin, `git show`, `git grep`, origin/stable, the head's diff against
+  origin/main, the SHA read, and that the cwd may be behind). No other type gets it, and the hook starts no git to print it.
 - A plugin-namespaced type (`my-plugin:builder`) gets the scope of its bare name. The match ignores
   case: `Builder` and `explore` get the scope and the line set of their role.
 - When the payload's cwd holds a .github/stamp.json whose cite.form is set, one brief line
   carries the form of every kind, in kind order. A cite.pattern with no cite.form adds no line.
-- Junk or empty stdin, or an internal error: no output on stdout, exit 0, and at most one stderr
-  line that starts `agent_brief:`. The hook fails open.
+- Each note rule that check_record_slugs.AGENT_FORM_RULES holds reaches every type's context, rendered
+  with the note folder and the old notes file from lint/layout.py. The note form sits on one line, and the
+  old notes file line says it takes deletes only. A changed or added rule in that list reaches the brief
+  with no edit to the hook.
+- A notes list past the enforced cap of additionalContext (hooks/limits.json, cut by hooks/hook_text.py fit) keeps the
+  standing rules whole and first and the first notes in order, and ends with a "showing K of N" line and a pointer. A brief
+  under the cap is not cut.
+- The brief holds one `Local time: ...` line, the line `local_time.py --agent` prints for the same clock, so the
+  SubagentStart event starts this hook alone. The clock is pinned by LOCAL_TIME_NOW (TIME_ENV). A local_time that fails
+  on import drops that line only: the brief still prints, exit 0.
+- Junk or empty stdin, or a guard_core that fails on import: the time line alone on stdout (the line
+  `local_time.py --agent` prints for the same clock), exit 0, and at most one stderr line that starts
+  `agent_brief:`. An internal error that also fails the time line: no stdout, exit 0, one stderr line.
+  The hook fails open.
 
 Interface (Claude Code hooks reference, SubagentStart): stdin is one JSON object with
 `hook_event_name` "SubagentStart", `agent_id`, and `agent_type`.
@@ -33,6 +61,7 @@ Override the module under test with the env var AGENT_BRIEF_UNDER_TEST.
 import json
 import os
 import importlib.util
+import re
 import shutil
 import subprocess
 import sys
@@ -43,7 +72,13 @@ HOOK = os.environ.get("AGENT_BRIEF_UNDER_TEST") or os.path.join(HERE, "agent_bri
 sys.path.insert(0, HERE)
 import guard  # noqa: E402  the one reader of agent frontmatter keys (guard.frontmatter_keys), not a copy of it here
 import guard_core  # noqa: E402  the one home of the refuter role's name (REFUTER_ROLE), read below and never typed here
+import guard_shared_tree  # noqa: E402  the one home of the discard flags (RESET_DISCARD_FLAGS), read below and never typed here
 from tool_lists_test import tokens, unread_list  # noqa: E402  the one reader of tool lists (hooks/tool_lists_test.py)
+import hook_text  # noqa: E402  the one cutter of hook text (hooks/hook_text.py): the brief's size and more line are checked against it
+import limits  # noqa: E402  the one reader of the caps (hooks/limits.py field_cap), so the cap is never a literal here
+sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # appended: a module already in sys.modules wins
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 
 CWD = "/tmp/agent-brief-test"
 MISSING = object()  # payload() leaves agent_type out of the JSON when this is passed
@@ -69,17 +104,32 @@ SCOPE_LINE = {
 GENERAL_LINE = ("- Scope: do only what your brief names. A builder never edits tests; "
                 "a test-author never edits product code; a reviewer and Explore never edit; "
                 "a record-writer edits Markdown only.")
-STASH_LINE = "- Never run git stash, git reset, git checkout <path>, or git restore."
+
+
+def standing_git_lines(flags):
+    """The two standing git lines for the discard flags `flags`. The stash ban holds for every type. The reset ban,
+    with a checkout of a path and a restore, holds only outside the agent's own worktree, a folder under .claude/worktrees."""
+    return [
+        "- Never run git stash.",
+        "- Outside your own agent worktree (a folder under .claude/worktrees), never run git reset with one of the flags %s, git checkout of a path, or git restore." % "/".join(flags),
+    ]
+
+
+STASH_LINE, RESET_LINE = standing_git_lines(guard_shared_tree.RESET_DISCARD_FLAGS)  # the flags come from the constant, never typed here
 STAGED_KEY = "git diff --cached --stat"  # the stable fragment of the staged-diff line; the wording may change
 # Non-scope lines in hook order, after the scope line. Builder, test-author, record-writer, designer and any
 # unknown type commit and push; reviewer, Explore, Plan, claude-code-guide and design-reviewer do not, so they
 # get the shorter set. The staged-diff line is not in this list: line_set_check(staged=True) leaves it out.
+# The report line, pinned in full: a report is succinct and kept to the big rocks, and the brief may name a size.
+REPORT_LINE = ("- Keep the report succinct and to the big rocks; the brief may name a size for it. "
+               "Order: Done, Deviations, Input Needed, Next.")
 WRITER_RULES = [
     "Standing rules for this agent:",
     STASH_LINE,
+    RESET_LINE,
     "- Push only with: git push origin HEAD:<branch>.",
     "- Make no gh call unless your brief names it.",
-    "- Report in 25 lines or fewer unless the brief sets a cap. Order: Done, Deviations, Input Needed, Next.",
+    REPORT_LINE,
     "- End each commit message with: Co-Authored-By: <model> <noreply@anthropic.com>",
     "- Name no record path in a commit message. The only exception is the Drops-lines: trailer.",
     "- Before you end, stop each server you started, by the $! from the same call or through the harness.",
@@ -87,12 +137,30 @@ WRITER_RULES = [
 READER_RULES = [
     "Standing rules for this agent:",
     STASH_LINE,
+    RESET_LINE,
     "- Make no gh call unless your brief names it.",
-    "- Report in 25 lines or fewer unless the brief sets a cap. Order: Done, Deviations, Input Needed, Next.",
+    REPORT_LINE,
 ]
+# The commit-evidence line goes to every writer: the four writer roles, and a general or missing type, which the hook
+# treats as a writer. Its place in the brief is not pinned here: line_set_check leaves it out, and the commit-evidence
+# cases below pin its text and its readers.
+COMMIT_EVIDENCE_LINE = ("- Commit the test evidence your work made this round (a test-result bundle) in your worktree. "
+                        "Never leave it untracked there. If your scope does not cover the file, report its path instead.")
+EVIDENCE_KEYS = ("Commit the test evidence", "Never leave it untracked")  # stable fragments: a line of any wording that holds one counts
+# (label, agent type) for each writer. A missing type is MISSING: payload() then leaves agent_type out of the JSON.
+EVIDENCE_WRITERS = [
+    ("builder", "builder"),
+    ("test-author", "test-author"),
+    ("record-writer", "record-writer"),
+    ("designer", "designer"),
+    ("a general (unknown) type", "some-new-agent"),
+    ("a missing agent type", MISSING),
+]
+EVIDENCE_NONWRITERS = ["reviewer", "Explore", "Plan", "claude-code-guide", "design-reviewer", REFUTER]
 PUSH_KEY = "Push only with"
 TRAILER_KEY = "End each commit message with"
 RECORD_KEY = "Name no record path"
+TIME_KEY = "Local time: "  # the start of the time line local_time prints; the line-set and cut cases skip it, its own cases pin it
 INJECT_ERROR = (  # runs the hook with json.loads and json.dumps raising, to force an internal error
     "import json, runpy, sys\n"
     "def boom(*args, **kwargs):\n"
@@ -106,13 +174,13 @@ INJECT_ERROR = (  # runs the hook with json.loads and json.dumps raising, to for
 CASES = []
 
 
-def payload(agent_type=MISSING):
+def payload(agent_type=MISSING, cwd=CWD):
     """One SubagentStart payload, shaped as the docs: session_id, transcript_path, cwd,
     permission_mode, hook_event_name, agent_id, agent_type. `agent_type` MISSING drops the key."""
     body = {
         "session_id": "abc123",
-        "transcript_path": CWD + "/transcript.jsonl",
-        "cwd": CWD,
+        "transcript_path": cwd + "/transcript.jsonl",
+        "cwd": cwd,
         "permission_mode": "default",
         "hook_event_name": "SubagentStart",
         "agent_id": "a1b2c3",
@@ -122,12 +190,17 @@ def payload(agent_type=MISSING):
     return json.dumps(body)
 
 
-def run(stdin_text):
+def child_env(extra_env):
+    """The environment for a child run: the caller's, plus `extra_env` (None keeps the caller's as it is)."""
+    return None if extra_env is None else dict(os.environ, **extra_env)
+
+
+def run(stdin_text, extra_env=None):
     """Return (rc, stdout, stderr) for one run of the hook, or None when the hook file is absent."""
     if not os.path.exists(HOOK):
         return None
     result = subprocess.run([sys.executable, HOOK], input=stdin_text, capture_output=True,
-                            encoding="utf-8", timeout=30)
+                            encoding="utf-8", timeout=30, env=child_env(extra_env))
     return result.returncode, result.stdout, result.stderr
 
 
@@ -155,15 +228,45 @@ def context_of(out):
     return text, None
 
 
-def context_for(stdin_text):
+def context_for(stdin_text, extra_env=None):
     """Run the hook and return (additionalContext, None), or (None, problem)."""
-    got = run(stdin_text)
+    got = run(stdin_text, extra_env)
     if got is None:
         return None, "the hook file is missing: %s" % HOOK
     rc, out, err = got
     if rc != 0:
         return None, "exit %d: %s" % (rc, err.strip()[:120])
     return context_of(out)
+
+
+RUN_FOLDER = None  # made on the first request of the run, so an import leaks no folder (test-temp-standard)
+
+
+def repo_tree(extras=None, config=None):
+    """A repo-shaped folder in this run's folder: its layout extras file when `extras` is text, its .github/stamp.json
+    when `config` is a dict. The hook reads both through the payload's cwd. main() removes the run folder."""
+    global RUN_FOLDER
+    if RUN_FOLDER is None:
+        RUN_FOLDER = _test_temp.run_folder()
+    root = tempfile.mkdtemp(prefix="brief-tree-", dir=RUN_FOLDER)
+    if extras is not None:
+        write_under(root, ".claude/layout-extras.json", extras)
+    if config is not None:
+        write_under(root, ".github/stamp.json", json.dumps(config))
+    return root
+
+
+def write_under(root, rel, text):
+    """Write `text` to `rel` under `root`, making its folders."""
+    path = os.path.join(root, *rel.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def brief_in(root, agent_type="builder"):
+    """Run the hook with `root` as the payload's cwd. Return (additionalContext, None), or (None, problem)."""
+    return context_for(payload(agent_type, cwd=root))
 
 
 def has_line(text, *parts):
@@ -247,14 +350,15 @@ def dispatch(case):
     if case["kind"] == "custom":
         return case["fn"]()
     if case["kind"] == "bad":
-        got = run(case["stdin"])
+        got = run(case["stdin"], TIME_ENV)  # pinned: the fail-open path reads the clock for its time line
         if got is None:
             return "the hook file is missing: %s" % HOOK
         rc, out, err = got
         if rc != 0:
             return "exit %d: %s" % (rc, err.strip()[:120])
-        if out.strip():
-            return "expected no stdout, got %s" % out.strip()[:120]
+        problem = time_alone_problem(out)
+        if problem:
+            return problem
         err_lines = err.strip().splitlines() if err.strip() else []
         if len(err_lines) > 1:
             return "want at most one stderr line, got %d" % len(err_lines)
@@ -272,14 +376,17 @@ def dispatch(case):
 
 # RULES: each standing rule is in the context. The rule lines are the same for every type.
 RULES = [
-    ("rule: no git stash, git reset, git checkout <path>, or git restore",
-     ("Never run", "git stash", "git reset", "git checkout <path>", "git restore")),
+    ("rule: never git stash, with no worktree condition",
+     ("Never run git stash.",)),
+    ("rule: outside the agent's own worktree (a folder under .claude/worktrees), never git reset with a discard flag, git checkout of a path, or git restore",
+     ("Outside your own agent worktree (a folder under .claude/worktrees), never run git reset with one of the flags",
+      "/".join(guard_shared_tree.RESET_DISCARD_FLAGS), "git checkout of a path", "git restore")),
     ("rule: push only with git push origin HEAD:<branch>",
      ("Push only with", "git push origin HEAD:<branch>")),
     ("rule: no gh call unless the brief names it",
      ("Make no gh call", "unless your brief names it")),
-    ("rule: report cap of 25 lines, then the label order Done, Deviations, Input Needed, Next",
-     ("25 lines or fewer", "Done,", "Deviations,", "Input Needed,", "Next.")),
+    ("rule: report is succinct and kept to the big rocks, a brief may name a size, then the label order Done, Deviations, Input Needed, Next",
+     ("Keep the report succinct and to the big rocks", "the brief may name a size", "Done,", "Deviations,", "Input Needed,", "Next.")),
     ("rule: each commit message ends with the Co-Authored-By trailer",
      ("End each commit message with", "Co-Authored-By: <model> <noreply@anthropic.com>")),
     ("rule: no record path in a commit message, except the Drops-lines trailer",
@@ -289,17 +396,73 @@ for _label, _parts in RULES:
     add(_label, "context", payload("builder"), rule_check(_parts))
 
 
-def line_set_check(expected, staged=False):
+# The code-reading line: one line for the read-only roles that read code to decide (Plan, Explore, refuter). Its wording
+# and place are the hook's. A test pins the parts it must hold, in any order, and that it is the one line with
+# CODE_READ_KEY. The reviewer, design-reviewer and claude-code-guide get none (their own rules name the ref they read),
+# and neither does any writer.
+CODE_READ_KEY = "git grep"  # a stable fragment: a line of any wording that holds it is the code-reading line
+CODE_READ_PARTS = ("git fetch origin", "origin/main", "git show", "git grep", "origin/stable",
+                   "git diff origin/main...", "sha", "behind")  # lower case: the line is lower-cased before the test
+CODE_READ_ROLES = ["Explore", "Plan", REFUTER]
+CODE_READ_NONROLES = ["reviewer", "design-reviewer", "claude-code-guide"]
+
+
+def code_read_lines(text):
+    """The lines of the brief that hold the code-reading key, whatever their wording."""
+    return [line for line in text.split("\n") if CODE_READ_KEY in line]
+
+
+def code_read_problem(text, want):
+    """None when the brief holds the code-reading line as `want` says: exactly one line that holds every part of
+    CODE_READ_PARTS when `want` is True, and no such line when it is False."""
+    lines = code_read_lines(text)
+    if not want:
+        return ("a role that reads no code for a decision gets a code-reading line: %r" % lines[0][:90]) if lines else None
+    if len(lines) != 1:
+        return "want one code-reading line, got %d" % len(lines)
+    low = lines[0].lower()
+    missing = [part for part in CODE_READ_PARTS if part not in low]
+    if missing:
+        return "the code-reading line lacks %r: %r" % (missing[0], lines[0][:120])
+    return None
+
+
+def code_read_without_git_check():
+    """Scope first: the PATH the case sets holds no git. Then the Explore brief still holds the code-reading line, so the
+    hook makes no git call at agent start, and it stays fail-open and cheap."""
+    kept = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and not shutil.which("git", path=p)]
+    path = os.pathsep.join(kept)
+    if shutil.which("git", path=path):
+        return "scope: git is still on the PATH the case sets, so the case tests nothing"
+    text, problem = context_for(payload("Explore"), extra_env={"PATH": path})
+    if problem:
+        return problem
+    return code_read_problem(text, True)
+
+
+def line_set_check(expected, staged=False, code_read=None):
     """Build a check: the non-scope lines equal `expected`, in order. With `staged`, the staged-diff line is
-    left out first: its place in the brief is not pinned here, and staged_check pins that it appears once."""
+    left out first: its place in the brief is not pinned here, and staged_check pins that it appears once.
+    With `code_read` (True or False), the code-reading line is checked by code_read_problem and left out of the set."""
     def check(text):
+        if code_read is not None:
+            problem = code_read_problem(text, code_read)
+            if problem:
+                return problem
         rules = [line for line in text.split("\n") if not line.startswith("- Scope")]
         if staged:
             rules = [line for line in rules if STAGED_KEY not in line]
+        rules = [line for line in rules if not any(key in line for key in EVIDENCE_KEYS)]  # its own cases: commit evidence
+        rules = [line for line in rules if TIME_KEY not in line]  # its own cases: the local time line
+        rules = [line for line in rules if CODE_READ_KEY not in line]  # its own check: code_read_problem
+        noted = rendered_rules()  # the note rules have their own cases below, so a line that holds one is left out here
+        rules = [line for line in rules if not any(rule in line for rule in noted)]
         if rules == expected:
             return None
         if len(rules) != len(expected):
-            return "%d non-scope lines, want %d" % (len(rules), len(expected))
+            missing = [want for want in expected if want not in rules]  # names the first pinned line the context lacks
+            named = "; no line is %r" % missing[0][:90] if missing else ""
+            return "%d non-scope lines, want %d%s" % (len(rules), len(expected), named)
         for got, want in zip(rules, expected):
             if got != want:
                 return "line is %r, want %r" % (got[:90], want[:90])
@@ -308,37 +471,208 @@ def line_set_check(expected, staged=False):
 
 
 for _t in ["builder", "test-author", "record-writer", "designer"]:
-    add("line set: %s gets the writer set" % _t, "context", payload(_t),
-        line_set_check(WRITER_RULES, staged=True))
-add("line set: a general (unknown) type gets the writer set", "context",
-    payload("some-new-agent"), line_set_check(WRITER_RULES, staged=True))
-add("line set: a missing agent type gets the writer set", "context", payload(),
-    line_set_check(WRITER_RULES, staged=True))
-for _t in ["reviewer", "Explore", "Plan", "claude-code-guide", "design-reviewer"]:
-    add("line set: %s gets the five-line set" % _t, "context", payload(_t),
-        line_set_check(READER_RULES))
-# The refuter is read-only, so it gets the five-line set: no push, trailer, record-path or staged-diff line
-# (decision plan-refuter). Failure class: a read-only role given the writer set.
-add("line set: refuter gets the five-line set", "context", payload(REFUTER), line_set_check(READER_RULES))
+    add("line set: %s gets the writer set, and no code-reading line" % _t, "context", payload(_t),
+        line_set_check(WRITER_RULES, staged=True, code_read=False))
+add("line set: a general (unknown) type gets the writer set, and no code-reading line", "context",
+    payload("some-new-agent"), line_set_check(WRITER_RULES, staged=True, code_read=False))
+add("line set: a missing agent type gets the writer set, and no code-reading line", "context", payload(),
+    line_set_check(WRITER_RULES, staged=True, code_read=False))
+for _t in CODE_READ_NONROLES:
+    add("line set: %s gets the six-line set, and no code-reading line" % _t, "context", payload(_t),
+        line_set_check(READER_RULES, code_read=False))
+# The read-only roles that read code to decide get the six-line set and the one code-reading line (decision plan-refuter
+# names the refuter). Failure class: a read-only role given the writer set, or a role that reads code with no line about it.
+for _t in CODE_READ_ROLES:
+    add("line set: %s gets the six-line set and the one code-reading line" % _t, "context", payload(_t),
+        line_set_check(READER_RULES, code_read=True))
 # Plugin-prefixed read-only types take the reader set too (the prefix split must reach them).
-for _t in ["my-plugin:reviewer", "ns:Explore"]:
-    add("line set: plugin-prefixed %s gets the five-line set" % _t, "context", payload(_t),
-        line_set_check(READER_RULES))
+add("line set: plugin-prefixed my-plugin:reviewer gets the six-line set, and no code-reading line", "context",
+    payload("my-plugin:reviewer"), line_set_check(READER_RULES, code_read=False))
+add("line set: plugin-prefixed ns:Explore gets the six-line set and the one code-reading line", "context",
+    payload("ns:Explore"), line_set_check(READER_RULES, code_read=True))
+# The code-reading line prints with no git on PATH: the hook makes no git call at agent start.
+add("code-reading line: an Explore brief holds it with no git on PATH, so the hook starts no git", "custom",
+    fn=code_read_without_git_check)
+
+
+# COMMIT EVIDENCE: a writer commits the test evidence its work made in its own worktree and never leaves it untracked
+# there. The line goes to every writer once per brief. A read-only role never commits, so it never gets the line.
+def evidence_lines(text):
+    """The lines of the brief that hold a commit-evidence fragment, whatever their wording."""
+    return [line for line in text.split("\n") if any(key in line for key in EVIDENCE_KEYS)]
+
+
+def evidence_word_check(agent_type):
+    """Build a check: the brief for `agent_type` holds COMMIT_EVIDENCE_LINE word for word, as one whole line."""
+    def check():
+        text, problem = context_for(payload(agent_type))
+        if problem:
+            return problem
+        if COMMIT_EVIDENCE_LINE not in text.split("\n"):
+            return "no line is the commit-evidence line %r" % COMMIT_EVIDENCE_LINE[:90]
+        return None
+    return check
+
+
+def evidence_once_check(agent_type):
+    """Build a check: exactly one line of the brief holds a commit-evidence fragment, so the line is not repeated."""
+    def check():
+        text, problem = context_for(payload(agent_type))
+        if problem:
+            return problem
+        hits = evidence_lines(text)
+        if len(hits) != 1:
+            return "want one line that holds a commit-evidence fragment, got %d" % len(hits)
+        return None
+    return check
+
+
+def evidence_absent_check(agent_type):
+    """Build a check: no line of the brief holds a commit-evidence fragment. Used for each role that never commits."""
+    def check():
+        text, problem = context_for(payload(agent_type))
+        if problem:
+            return problem
+        hits = evidence_lines(text)
+        if hits:
+            return "a role that never commits gets a commit-evidence line: %r" % hits[0][:90]
+        return None
+    return check
+
+
+def standing_rules_check():
+    """Every role still gets the standing rules line, whether or not it gets the commit-evidence line."""
+    for agent_type in TYPES + ["Plan", "claude-code-guide", "some-new-agent", MISSING]:
+        text, problem = context_for(payload(agent_type))
+        if problem:
+            return problem
+        if WRITER_RULES[0] not in text.split("\n"):
+            return "agent type %r holds no %r line" % (agent_type, WRITER_RULES[0])
+    return None
+
+
+for _name, _t in EVIDENCE_WRITERS:
+    add("commit evidence: %s gets the line word for word" % _name, "custom", fn=evidence_word_check(_t))
+for _name, _t in EVIDENCE_WRITERS:
+    add("commit evidence: %s gets the line once per brief" % _name, "custom", fn=evidence_once_check(_t))
+for _t in EVIDENCE_NONWRITERS:
+    add("commit evidence control: %s gets no commit-evidence line" % _t, "custom", fn=evidence_absent_check(_t))
+add("commit evidence control: every role still gets the standing rules line", "custom", fn=standing_rules_check)
+
+
+def git_line_check(want):
+    """Build a check: the standing git line `want` is in the context exactly, for every agent type."""
+    def check():
+        for agent_type in TYPES + ["Plan", MISSING]:
+            text, problem = context_for(payload(agent_type))
+            if problem:
+                return problem
+            lines = text.split("\n")
+            if want not in lines:
+                held = [line[:90] for line in lines if "Never run" in line or "Outside your own agent worktree" in line]
+                return "agent type %r holds %r, want %r" % (agent_type, held, want)
+        return None
+    return check
+
+
+add("rules: the standing stash line is exactly %r for every agent type" % STASH_LINE, "custom",
+    fn=git_line_check(STASH_LINE))
+add("rules: the standing reset line is exactly %r for every agent type" % RESET_LINE, "custom",
+    fn=git_line_check(RESET_LINE))
 
 
 def stash_check():
-    """The stash line is exact, for every agent type."""
+    """No line of any agent type's context names git stash except the pinned stash line, so the stash ban has no
+    worktree condition."""
     for agent_type in TYPES + ["Plan", MISSING]:
         text, problem = context_for(payload(agent_type))
         if problem:
             return problem
-        if STASH_LINE not in text.split("\n"):
-            return "agent type %r lacks the exact stash line" % (agent_type,)
+        for line in text.split("\n"):
+            if "git stash" in line and line != STASH_LINE:
+                return "agent type %r holds a git stash line other than %r: %r" % (agent_type, STASH_LINE, line[:90])
     return None
 
 
-add("rules: the stash line is exactly 'Never run git stash, git reset, git checkout <path>, "
-    "or git restore' for every agent type", "custom", fn=stash_check)
+add("rules: the stash ban has no worktree condition: no other line names git stash", "custom", fn=stash_check)
+
+
+RESET_VERB = re.compile(r"\breset\b", re.IGNORECASE)  # every use of the verb, bare or with a flag
+RESET_SENTENCE = "- Outside your own agent worktree (a folder under .claude/worktrees),"  # the one sentence that may hold the reset verb
+
+
+def discard_flag_after(line, pos):
+    """The discard flag that appears in `line` after position `pos`, or None when none does."""
+    for flag in guard_shared_tree.RESET_DISCARD_FLAGS:
+        if re.search(re.escape(flag) + r"(?![\w-])", line[pos:]):
+            return flag
+    return None
+
+
+def reset_check():
+    """Every agent type's context holds the reset verb only in the sentence that starts with RESET_SENTENCE, and a
+    discard flag follows it in that sentence. No line bans a bare reset."""
+    for agent_type in TYPES + ["Plan", MISSING]:
+        text, problem = context_for(payload(agent_type))
+        if problem:
+            return problem
+        hits = [(line, hit) for line in text.split("\n") for hit in RESET_VERB.finditer(line)]
+        if not hits:
+            return "agent type %r holds no reset verb: the standing line %r is missing" % (agent_type, RESET_LINE)
+        for line, hit in hits:
+            if not line.startswith(RESET_SENTENCE):
+                return "agent type %r holds the reset verb outside the sentence %r: %r" % (
+                    agent_type, RESET_SENTENCE, line[:90])
+            if discard_flag_after(line, hit.end()) is None:
+                return "agent type %r holds a reset verb with no discard flag after it: %r" % (agent_type, line[:90])
+    return None
+
+
+add("rules: the reset verb holds only in the outside-worktree sentence, with a discard flag after it",
+    "custom", fn=reset_check)
+
+# A stand-in flag set. A context rebuilt with it must name it, which only holds when the hook reads the constant.
+PATCHED_FLAGS = ("--patched-flag",)
+
+
+def load_hook_fresh():
+    """The hook module, loaded again from HOOK, so it reads RESET_DISCARD_FLAGS as it is now. Returns
+    (module, None), or (None, problem) when the hook does not load."""
+    try:
+        spec = importlib.util.spec_from_file_location("agent_brief_fresh", HOOK)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod, None
+    except (Exception, SystemExit) as e:
+        return None, "the hook does not load: %s" % (e,)
+
+
+def patched_flags_check():
+    """With RESET_DISCARD_FLAGS patched, a context rebuilt for every agent type names the patched reset line, not the real one."""
+    want = standing_git_lines(PATCHED_FLAGS)[1]
+    saved = guard_shared_tree.RESET_DISCARD_FLAGS
+    guard_shared_tree.RESET_DISCARD_FLAGS = PATCHED_FLAGS
+    try:
+        hook, problem = load_hook_fresh()
+        if problem:
+            return problem
+        for agent_type in TYPES + ["Plan", None]:
+            try:
+                got = hook.build(agent_type)
+            except Exception as e:
+                return "building the context for agent type %r raised: %s" % (agent_type, e)
+            lines = got.split("\n")
+            if want not in lines:
+                return "with the constant patched, agent type %r lacks the line %r" % (agent_type, want)
+            if RESET_LINE in lines:
+                return "with the constant patched, agent type %r still names the real line %r" % (agent_type, RESET_LINE)
+        return None
+    finally:
+        guard_shared_tree.RESET_DISCARD_FLAGS = saved
+
+
+add("rules: with RESET_DISCARD_FLAGS patched, a rebuilt context names the patched flags for every type",
+    "custom", fn=patched_flags_check)
 
 
 def length_check():
@@ -388,7 +722,7 @@ add("general: %d odd-input rows each get the general scope line" % len(GENERAL_C
 # Explore scope, so it gets none of the push, trailer and record-path lines.
 add("case: Builder gets the builder scope line", "context", payload("Builder"), scope_check("builder"))
 add("case: explore gets the Explore scope line", "context", payload("explore"), scope_check("Explore"))
-add("case: explore gets the five-line set", "context", payload("explore"), line_set_check(READER_RULES))
+add("case: explore gets the six-line set", "context", payload("explore"), line_set_check(READER_RULES))
 
 # The push, trailer and record-path lines are for the write-capable types and the general
 # case, and never for reviewer or Explore.
@@ -454,10 +788,10 @@ HOOK_RUNNER = (
 )
 
 
-def run_hook_after(prelude, stdin_text):
+def run_hook_after(prelude, stdin_text, extra_env=None):
     """Run the hook in a child that runs `prelude` first, then the hook file as __main__."""
     return subprocess.run([sys.executable, "-c", prelude + HOOK_RUNNER, HOOK], input=stdin_text,
-                          capture_output=True, encoding="utf-8", timeout=30)
+                          capture_output=True, encoding="utf-8", timeout=30, env=child_env(extra_env))
 
 
 def last_stderr_line(result):
@@ -467,16 +801,17 @@ def last_stderr_line(result):
 
 def guard_core_fails_check():
     """A guard_core that fails on import: the hook fails open, as its docstring says. Exit 0, no traceback,
-    no stdout, and one stderr line that starts `agent_brief:`."""
+    the time line alone on stdout (TIME_ENV pins its clock), and one stderr line that starts `agent_brief:`."""
     if not os.path.exists(HOOK):
         return "the hook file is missing: %s" % HOOK
-    result = run_hook_after(BROKEN_GUARD_CORE, payload("builder"))
+    result = run_hook_after(BROKEN_GUARD_CORE, payload("builder"), TIME_ENV)
     if result.returncode != 0:
         return "exit %d when guard_core fails on import, want 0: %s" % (result.returncode, last_stderr_line(result))
     if "Traceback" in result.stderr:
         return "stderr holds a traceback when guard_core fails on import, want one agent_brief: line"
-    if result.stdout.strip():
-        return "expected no stdout, got %s" % result.stdout.strip()[:120]
+    problem = time_alone_problem(result.stdout)
+    if problem:
+        return problem
     err = result.stderr.strip().split("\n") if result.stderr.strip() else []
     if len(err) != 1:
         return "want one stderr line, got %d" % len(err)
@@ -485,13 +820,13 @@ def guard_core_fails_check():
     return None
 
 
-add("error: a guard_core that fails on import gives no stdout, one agent_brief: stderr line, exit 0", "custom",
+add("error: a guard_core that fails on import gives the time line alone, one agent_brief: stderr line, exit 0", "custom",
     fn=guard_core_fails_check)
 
 
 def guard_core_control_check():
     """The control for the case above: with guard_core working, the same child runner gives the refuter the
-    five-line read-only set. Green here and red above means the broken import is the cause, not the runner."""
+    six-line read-only set. Green here and red above means the broken import is the cause, not the runner."""
     if not os.path.exists(HOOK):
         return "the hook file is missing: %s" % HOOK
     result = run_hook_after("", payload(REFUTER))
@@ -503,11 +838,69 @@ def guard_core_control_check():
     return line_set_check(READER_RULES)(text)
 
 
-add("control: with guard_core working, the refuter gets the five-line set through the same runner", "custom",
+add("control: with guard_core working, the refuter gets the six-line set through the same runner", "custom",
     fn=guard_core_control_check)
 
-# SILENT: junk or empty stdin gives no stdout, exit 0, and at most one stderr line that starts
-# `agent_brief:`.
+# SHARED-TREE FAILS ON IMPORT: the hook imports guard_shared_tree in its own try block, so a failed import drops only
+# the reset line. A None entry in sys.modules makes the import raise ImportError, as a module that fails to load does.
+BROKEN_SHARED_TREE = "import sys\nsys.modules['guard_shared_tree'] = None\n"
+
+
+def shared_tree_fails_check():
+    """A guard_shared_tree that fails on import: the hook still prints the scope line and every other standing line,
+    the stash line included, and prints no reset line. Exit 0, one JSON object on stdout."""
+    if not os.path.exists(HOOK):
+        return "the hook file is missing: %s" % HOOK
+    result = run_hook_after(BROKEN_SHARED_TREE, payload("builder"))
+    if result.returncode != 0:
+        return "exit %d when guard_shared_tree fails on import, want 0: %s" % (result.returncode, last_stderr_line(result))
+    if not result.stdout.strip():
+        return "with guard_shared_tree failing on import, the hook prints no context: every standing line is dropped"
+    text, problem = context_of(result.stdout)
+    if problem:
+        return problem
+    scope = scope_check("builder")(text)
+    if scope:
+        return "with guard_shared_tree failing on import, %s" % scope
+    lines = text.split("\n")
+    for want in WRITER_RULES:
+        if want != RESET_LINE and want not in lines:
+            return "with guard_shared_tree failing on import, no line is %r" % want[:90]
+    for line in lines:
+        if RESET_VERB.search(line):
+            return "with guard_shared_tree failing on import, a line still names the reset verb: %r" % line[:90]
+    return None
+
+
+add("error: a guard_shared_tree that fails on import keeps the stash line and every other standing line, and no reset line",
+    "custom", fn=shared_tree_fails_check)
+
+
+def shared_tree_control_check():
+    """The control for the case above: with guard_shared_tree working, the same child runner gives the builder the
+    stash line and a reset line. Green here and red above means the broken import is the cause, not the runner.
+    The reset line is found by its verb: its wording is pinned by the rules cases, not here."""
+    if not os.path.exists(HOOK):
+        return "the hook file is missing: %s" % HOOK
+    result = run_hook_after("", payload("builder"))
+    if result.returncode != 0:
+        return "exit %d with guard_shared_tree working, want 0: %s" % (result.returncode, last_stderr_line(result))
+    text, problem = context_of(result.stdout)
+    if problem:
+        return problem
+    lines = text.split("\n")
+    if STASH_LINE not in lines:
+        return "with guard_shared_tree working, no line is %r" % STASH_LINE[:90]
+    if not any(RESET_VERB.search(line) for line in lines):
+        return "with guard_shared_tree working, no line names the reset verb"
+    return None
+
+
+add("control: with guard_shared_tree working, the builder gets the stash line and a reset line through the same runner",
+    "custom", fn=shared_tree_control_check)
+
+# TIME ALONE ON BAD INPUT: junk or empty stdin makes the brief fail open. It prints the time line alone, exit 0, and at
+# most one stderr line that starts `agent_brief:`. The clock is pinned by TIME_ENV (see dispatch).
 BAD_CASES = [
     ("empty stdin", ""),
     ("whitespace-only stdin", "  \n"),
@@ -516,14 +909,14 @@ BAD_CASES = [
     ("non-text bytes on stdin", "\x00\x01 junk {"),
 ]
 for _name, _stdin in BAD_CASES:
-    add("bad input: %s gives no stdout, exit 0, at most one agent_brief: stderr line" % _name,
+    add("bad input: %s gives the time line alone, exit 0, at most one agent_brief: stderr line" % _name,
         "bad", _stdin)
 
 # CITE FORM: the brief names the repo's record cite form. The hook reads `.github/stamp.json`
 # under the payload's `cwd`, so the form comes from the repo, not from the hook's text. The
 # fixture has three kinds (D, F, Q). The form is per kind: one brief line gives every kind's form,
 # in kind order, because a single {prefix} filled from kinds[0] would name only D.
-CITE_STAMP = {
+CITE_CONFIG = {
     "kinds": [
         {"id": "decision", "folder": "decisions", "prefix": "D", "idTemplate": "{prefix}{n}"},
         {"id": "finding", "folder": "findings", "prefix": "F", "idTemplate": "{prefix}{n}"},
@@ -534,26 +927,17 @@ CITE_STAMP = {
 }
 
 
-def brief_for_stamp(stamp):
-    """Run the hook in a repo whose .github/stamp.json holds `stamp`. Return (text, problem)."""
-    root = tempfile.mkdtemp(prefix="agent-brief-cite-")
-    try:
-        os.makedirs(os.path.join(root, ".github"))
-        with open(os.path.join(root, ".github", "stamp.json"), "w", encoding="utf-8") as fh:
-            json.dump(stamp, fh)
-        body = json.loads(payload("builder"))
-        body["cwd"] = root
-        return context_for(json.dumps(body))
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+def brief_for_config(config):
+    """Run the hook in a repo whose .github/stamp.json holds `config`. Return (text, problem)."""
+    return brief_in(repo_tree(config=config))
 
 
 def cite_form_check():
     """A repo whose stamp.json carries cite.form gets one brief line that carries every kind's form."""
-    text, problem = brief_for_stamp(CITE_STAMP)
+    text, problem = brief_for_config(CITE_CONFIG)
     if problem:
         return problem
-    forms = ["%s‹slug›" % letter for letter in ("D", "F", "Q")]  # spelled as escapes
+    forms =["%s‹slug›" % letter for letter in ("D", "F", "Q")]  # spelled as escapes
     if not has_line(text, *forms):
         return "no one brief line carries the form of each kind (D, F, Q) from the repo's stamp.json"
     if len(text.split("\n")) >= 20:
@@ -563,9 +947,9 @@ def cite_form_check():
 
 def cite_form_absent_check():
     """A stamp.json with cite.pattern and no cite.form adds no cite line: no form is derived."""
-    stamp = json.loads(json.dumps(CITE_STAMP))
-    del stamp["cite"]["form"]
-    text, problem = brief_for_stamp(stamp)
+    config = json.loads(json.dumps(CITE_CONFIG))
+    del config["cite"]["form"]
+    text, problem = brief_for_config(config)
     if problem:
         return problem
     if "‹slug›" in text or "Cite a record in this repo" in text:
@@ -817,18 +1201,494 @@ add("refuter: guard_core.REFUTER_ROLE names the role, the one home the refuter c
 add("refuter: agent_brief's READ_ONLY set holds the refuter role", "custom", fn=refuter_read_only_check)
 
 
+# NOTE RULES: the brief gives every agent the rules that check_record_slugs.AGENT_FORM_RULES holds, one list that the
+# check prints and the brief reads. An entry holds {folder} (the note folder, with its slash) and {old} (the old notes
+# file). Both come from the layout of the payload's cwd, read as the hook reads it. NOTE_FORM and NOTE_FILE are the spec's own
+# words, pinned here. The stand-in cases run the hook with a changed and an added list, so a rule that the list changes
+# must reach the brief, and the note form that the list dropped must leave it.
+LINT_DIR = os.path.join(REPO_ROOT, "lint")
+NOTE_RULES_NAME = "AGENT_FORM_RULES"  # the list's name in check_record_slugs.py
+NOTE_FORM = "- <slug>: <text>"  # the form a note line takes (decision notes-merge-union)
+NOTE_FILE = "<slug>.md"  # a note file, named by its slug
+CHANGED_RULE = "SENTINEL rule changed in the list: the note folder is {folder}"  # a stand-in value, not a note rule
+EXTRA_RULE = "SENTINEL rule added to the list: the old notes file {old} takes deletes only"  # added, with no edit
+
+
+def layout_paths(cwd):
+    """(note folder with its slash, old notes file, None) from the layout of `cwd`, the repo the payload names, or
+    (None, None, problem). The hook fills its rules from that same layout."""
+    sys.path.append(LINT_DIR)
+    try:
+        import layout  # noqa: E402  the one home of where records live (lint/layout.py)
+        return layout.path(cwd, "notes") + "/", layout.path(cwd, "debt-notes"), None
+    except Exception as exc:  # a layout that does not read is a red case, never a crash at import
+        return None, None, "lint/layout.py does not read: %s" % exc
+
+
+def load_note_rules():
+    """(the list's entries, None) from check_record_slugs, or (None, problem). A missing list is a red case."""
+    sys.path.append(LINT_DIR)
+    try:
+        module = importlib.import_module("check_record_slugs")
+    except Exception as exc:
+        return None, "check_record_slugs does not load: %s" % exc
+    rules = getattr(module, NOTE_RULES_NAME, None)
+    if rules is None:
+        return None, "check_record_slugs has no %s list, the one home of the note rules" % NOTE_RULES_NAME
+    if not isinstance(rules, (tuple, list)) or not all(isinstance(r, str) and r.strip() for r in rules):
+        return None, "%s is not a list of text entries" % NOTE_RULES_NAME
+    return list(rules), None
+
+
+FOLDER, OLD_NOTES, LAYOUT_PROBLEM = layout_paths(CWD)
+NOTE_RULES, RULES_PROBLEM = load_note_rules()
+
+
+def render(template):
+    """A rule as the brief shows it: the note folder and the old notes file of the payload's cwd, filled in."""
+    return template.replace("{folder}", FOLDER).replace("{old}", OLD_NOTES)
+
+
+def rendered_rules():
+    """The list's rules as the brief renders them, or none while the list or the layout does not read."""
+    if LAYOUT_PROBLEM or RULES_PROBLEM:
+        return []
+    return [render(rule) for rule in NOTE_RULES]
+
+
+def same_line(text, *parts):
+    """True when one line of text holds every part, in any order."""
+    return any(all(part in line for part in parts) for line in text.split("\n"))
+
+
+def stand_in_prelude(rules):
+    """Source that puts a stand-in check_record_slugs, whose list holds `rules`, in sys.modules before the hook runs."""
+    return ("import sys, types\n"
+            "_stand_in = types.ModuleType('check_record_slugs')\n"
+            "_stand_in.%s = %r\n"
+            "sys.modules['check_record_slugs'] = _stand_in\n" % (NOTE_RULES_NAME, tuple(rules)))
+
+
+def stand_in_context(rules, agent_type="builder", extra_env=None):
+    """(additionalContext, None) from the hook run with a stand-in check_record_slugs, or (None, problem)."""
+    if not os.path.exists(HOOK):
+        return None, "the hook file is missing: %s" % HOOK
+    result = run_hook_after(stand_in_prelude(rules), payload(agent_type), extra_env)
+    if result.returncode != 0:
+        return None, "exit %d with a stand-in check_record_slugs: %s" % (result.returncode, last_stderr_line(result))
+    return context_of(result.stdout)
+
+
+def note_form_check(agent_type):
+    """Build a check: the brief for `agent_type` has its scope line, and one line holds the note file in the note
+    folder and the note form."""
+    def check():
+        if LAYOUT_PROBLEM:
+            return LAYOUT_PROBLEM
+        text, problem = context_for(payload(agent_type))
+        if problem:
+            return problem
+        scope = scope_check(agent_type if isinstance(agent_type, str) else "general")(text)  # scope before the subject
+        if scope:
+            return scope
+        if not same_line(text, FOLDER + NOTE_FILE, NOTE_FORM):
+            return "no line of the brief holds both %r and %r" % (FOLDER + NOTE_FILE, NOTE_FORM)
+        return None
+    return check
+
+
+def old_notes_check():
+    """The brief's old notes file line names the old notes file and says it takes deletes only, on one line."""
+    if LAYOUT_PROBLEM:
+        return LAYOUT_PROBLEM
+    text, problem = context_for(payload("builder"))
+    if problem:
+        return problem
+    if not same_line(text, OLD_NOTES, "deletes only"):
+        return "no line of the brief holds both %r and 'deletes only'" % OLD_NOTES
+    return None
+
+
+def list_reaches_brief_check():
+    """The builder's brief carries every rule that the list holds, rendered: the list is the source of the text."""
+    if LAYOUT_PROBLEM:
+        return LAYOUT_PROBLEM
+    if RULES_PROBLEM:
+        return RULES_PROBLEM
+    text, problem = context_for(payload("builder"))
+    if problem:
+        return problem
+    for rule in rendered_rules():
+        if rule not in text:
+            return "the brief lacks a rule the list holds: %r" % rule[:90]
+    return None
+
+
+def changed_rule_check():
+    """A changed rule in the list reaches the brief, and the note form that the list dropped leaves it: the brief
+    reads the list, and holds no copy of the text."""
+    if LAYOUT_PROBLEM:
+        return LAYOUT_PROBLEM
+    text, problem = stand_in_context([CHANGED_RULE])
+    if problem:
+        return problem
+    if render(CHANGED_RULE) not in text:
+        return "the changed rule is not in the brief: the brief does not read check_record_slugs.%s" % NOTE_RULES_NAME
+    if same_line(text, FOLDER + NOTE_FILE, NOTE_FORM):
+        return "the brief still holds the note form after the list dropped it: the line is copied, not read"
+    return None
+
+
+def new_rule_check():
+    """A rule added to the list reaches the brief with no edit to the hook."""
+    if LAYOUT_PROBLEM:
+        return LAYOUT_PROBLEM
+    text, problem = stand_in_context([CHANGED_RULE, EXTRA_RULE])
+    if problem:
+        return problem
+    for template in (CHANGED_RULE, EXTRA_RULE):
+        if render(template) not in text:
+            return "a rule of the list is not in the brief: %r" % render(template)[:90]
+    return None
+
+
+def empty_list_check():
+    """Control, green on the old code: an empty list still gives the builder its scope line through the same runner."""
+    text, problem = stand_in_context([])
+    if problem:
+        return problem
+    return scope_check("builder")(text)
+
+
+for _t in TYPES + ["Plan", MISSING]:
+    add("note form: %s gets the note form on one line" % (_t if isinstance(_t, str) else "a missing type"),
+        "custom", fn=note_form_check(_t))
+add("note form: the old notes file line names its path and says it takes deletes only", "custom",
+    fn=old_notes_check)
+add("source: the builder's brief carries every rule that check_record_slugs.%s holds" % NOTE_RULES_NAME,
+    "custom", fn=list_reaches_brief_check)
+add("source: a changed rule in the list reaches the brief, and the note form it replaces is gone", "custom",
+    fn=changed_rule_check)
+add("source: a rule added to the list reaches the brief with no edit", "custom", fn=new_rule_check)
+add("source control: an empty list keeps the builder's scope line through the same runner", "custom",
+    fn=empty_list_check)
+
+
+# CWD LAYOUT: the hook fills the note rules from the layout of the payload's cwd, not from this checkout. A cwd with
+# no extras file gets the legacy old-notes path. A cwd whose layout does not read gets no note line at all.
+NO_EXTRAS_OLD_NOTES = "debts/notes.md"  # the old notes file of a repo with no extras file (the legacy path)
+CHECKOUT_OLD_NOTES = "docs/debts/notes.md"  # this checkout's old notes file: a cwd's brief never names it
+UNREADABLE_EXTRAS = '{"rolled-out": true, "kinds": {"notes": {"path": "docs/elsewhere"}}}\n'  # moves a layout kind
+
+
+def note_lines(text):
+    """The lines of the brief that carry a note rule: the note form, the note file name, or the old-file rule."""
+    return [line for line in text.split("\n") if NOTE_FORM in line or NOTE_FILE in line or "deletes only" in line]
+
+
+def no_extras_old_file_check():
+    """A cwd with no extras file: the brief names the old notes file at debts/notes.md, and never this checkout's
+    docs/debts/notes.md."""
+    text, problem = brief_in(repo_tree())
+    if problem:
+        return problem
+    scope = scope_check("builder")(text)  # scope before the subject
+    if scope:
+        return scope
+    if not same_line(text, "file " + NO_EXTRAS_OLD_NOTES + " takes", "deletes only"):
+        return "no line of the brief holds 'file %s takes' and 'deletes only'" % NO_EXTRAS_OLD_NOTES
+    if CHECKOUT_OLD_NOTES in text:
+        return "the brief names %s, this checkout's old notes file, not the cwd's" % CHECKOUT_OLD_NOTES
+    return None
+
+
+def unreadable_layout_check():
+    """A cwd whose extras file makes layout.kinds() raise: the brief gets no note line. The fixture is shown to make
+    layout.kinds() raise first, so the case cannot pass on a fixture that reads fine."""
+    root = repo_tree(extras=UNREADABLE_EXTRAS)
+    sys.path.append(LINT_DIR)
+    import layout  # noqa: E402  the one home of where records live (lint/layout.py)
+    try:
+        layout.kinds(root)
+    except layout.LayoutError:
+        pass
+    else:
+        return "the fixture does not make layout.kinds raise, so the case would prove nothing"
+    text, problem = brief_in(root)
+    if problem:
+        return problem
+    scope = scope_check("builder")(text)  # scope before the subject
+    if scope:
+        return scope
+    lines = note_lines(text)
+    if lines:
+        return "a cwd whose layout does not read gets %d note line(s), want none: %r" % (len(lines), lines[0][:90])
+    return None
+
+
+add("cwd layout: a cwd with no extras file gets the legacy old notes path, not this checkout's", "custom",
+    fn=no_extras_old_file_check)
+add("cwd layout: a cwd whose layout does not read gets no note line", "custom", fn=unreadable_layout_check)
+
+
+# NOTE RULES UNREAD: a check_record_slugs that will not import. The hook fails open for the note rules alone: the brief
+# still goes out with its scope and no note line, and one stderr line says the rules were not read.
+BROKEN_NOTE_LIST = "import sys\nsys.modules['check_record_slugs'] = None\n"  # an import of the name raises ImportError
+
+
+def note_rules_unread_check():
+    """A check_record_slugs that will not import: the hook exits 0, prints the brief with its scope and no note line,
+    and its one stderr line starts `agent_brief: note rules not read`."""
+    if not os.path.exists(HOOK):
+        return "the hook file is missing: %s" % HOOK
+    result = run_hook_after(BROKEN_NOTE_LIST, payload("builder"))
+    if result.returncode != 0:
+        return "exit %d when check_record_slugs will not import, want 0: %s" % (result.returncode,
+                                                                                 last_stderr_line(result))
+    text, problem = context_of(result.stdout)
+    if problem:
+        return "the brief did not go out when check_record_slugs will not import: %s" % problem
+    scope = scope_check("builder")(text)  # scope before the subject
+    if scope:
+        return scope
+    lines = note_lines(text)
+    if lines:
+        return "a brief whose note rules did not read holds %d note line(s), want none: %r" % (len(lines), lines[0][:90])
+    err = result.stderr.strip().splitlines() if result.stderr.strip() else []
+    if len(err) != 1:
+        return "want one stderr line, got %d" % len(err)
+    if not err[0].startswith("agent_brief: note rules not read"):
+        return "stderr line is %r, want it to start 'agent_brief: note rules not read'" % err[0][:120]
+    return None
+
+
+add("note rules unread: a check_record_slugs that will not import leaves the brief out with no note line",
+    "custom", fn=note_rules_unread_check)
+
+
+# HOOK TEXT CAP: additionalContext goes through hook_text.fit, so a notes list past the enforced cap is cut. The standing
+# rules stay whole and first, the first notes stay in order, and the brief ends with a "showing K of N" line and a pointer.
+CUT_RULES = ["SENTINEL cut rule %04d, a note line that the cut may drop" % i for i in range(220)]  # past the cap
+SHORT_RULES = ["SENTINEL short rule %d, kept whole" % i for i in range(3)]  # under the cap
+SHOWING_LINE = re.compile(r"^showing (\d+) of (\d+)\b.*?: (.*?)\]?$")  # the shown count, the total and the pointer, when a line is one
+
+
+def cut_check():
+    """A notes list past the cap: the brief is no larger than the cap, its first line is the standing rules, its
+    standing lines are whole, its last line is hook_text's showing line with a pointer, the notes it keeps are the first,
+    and the time line survives the cut once, word for word."""
+    text, problem = stand_in_context(CUT_RULES, extra_env=TIME_ENV)
+    if problem:
+        return problem
+    scope = scope_check("builder")(text)  # scope before the subject
+    if scope:
+        return scope
+    lines = without_time(text.split("\n"))  # the time line has its own check at the end
+    if lines[0] != WRITER_RULES[0]:
+        return "the first line is %r, want %r" % (lines[0][:90], WRITER_RULES[0])
+    cap = limits.field_cap("additionalContext")
+    if cap is None:
+        return "limits.field_cap('additionalContext') is None: no enforced row caps the brief"
+    size = hook_text._size(text)
+    if size > cap:
+        return "the brief is %d characters, over the cap of %d, and is not cut" % (size, cap)
+    have = set(lines)
+    for rule in WRITER_RULES:
+        if rule not in have:
+            return "the cut drops a standing line: %r" % rule[:90]
+    found = SHOWING_LINE.search(lines[-1])
+    if not found:
+        return "the last line is not a 'showing K of N' line: %r" % lines[-1][:90]
+    shown, total, pointer = int(found.group(1)), int(found.group(2)), found.group(3)
+    if not pointer.strip():
+        return "the showing line names no pointer: %r" % lines[-1][:90]
+    if lines[-1] != hook_text._total(shown, total, pointer):
+        return "the showing line is not hook_text's form: %r" % lines[-1][:90]
+    kept = [rule for rule in CUT_RULES if "- " + rule in have]
+    if not kept:
+        return "the cut keeps no note"
+    if kept != CUT_RULES[:len(kept)]:
+        return "the notes kept are not the first ones, in order"
+    if len(kept) != shown or total != len(CUT_RULES):
+        return "the brief keeps %d notes and says showing %d of %d, want showing %d of %d" % (
+            len(kept), shown, total, len(kept), len(CUT_RULES))
+    want, problem = reference_line()
+    if problem:
+        return problem
+    got = time_lines(text)
+    if len(got) != 1:
+        return "the cut brief holds %d time lines, want 1" % len(got)
+    if got[0] != want:
+        return "the cut brief's time line is %r, want %r" % (got[0][:120], want[:120])
+    return None
+
+
+def short_check():
+    """Control, green on the old code: a short notes list stays whole, every rule in order, the last line the last rule,
+    and no showing line."""
+    text, problem = stand_in_context(SHORT_RULES)
+    if problem:
+        return problem
+    scope = scope_check("builder")(text)  # scope before the subject
+    if scope:
+        return scope
+    lines = without_time(text.split("\n"))  # the time line has its own cases
+    if any(SHOWING_LINE.search(line) for line in lines):
+        return "a short notes list holds a showing line"
+    for rule in SHORT_RULES:
+        if "- " + rule not in lines:
+            return "a short notes list lacks its rule %r" % rule[:90]
+    if lines[-1] != "- " + SHORT_RULES[-1]:
+        return "a short brief does not end with its last rule: %r" % lines[-1][:90]
+    return None
+
+
+add("cut: a notes list past the enforced cap keeps the standing rules first, the first notes, and a showing K of N line with a pointer",
+    "custom", fn=cut_check)
+add("cut control: a short notes list stays whole, with every rule and no showing line", "custom", fn=short_check)
+
+
+# LOCAL TIME: the brief carries the line that `local_time.py --agent` prints, so the SubagentStart event runs this hook
+# alone. TIME_ENV pins the clock to a July instant, so the line reads CDT: a build that reads the real clock (December)
+# cannot match the reference. The reference comes from local_time.py itself, never from a copy of its text here.
+TIME_ENV = {"LOCAL_TIME_NOW": "2026-07-15T18:23:00+00:00"}
+TIME_START = "Local time: 2026-07-15 13:23 CDT (UTC-05:00)"  # the reference must open with the pinned Central time
+LOCAL_TIME = os.path.join(HERE, "local_time.py")
+
+
+def local_time_line(agent_type=MISSING):
+    """The additionalContext that `local_time.py --agent` prints under TIME_ENV, as (text, None) or (None, problem)."""
+    if not os.path.exists(LOCAL_TIME):
+        return None, "the local_time file is missing: %s" % LOCAL_TIME
+    done = subprocess.run([sys.executable, LOCAL_TIME, "--agent"], input=payload(agent_type), capture_output=True,
+                          encoding="utf-8", timeout=30, env=child_env(TIME_ENV))
+    if done.returncode != 0:
+        return None, "local_time.py --agent exit %d: %s" % (done.returncode, done.stderr.strip()[:120])
+    return context_of(done.stdout)
+
+
+def reference_line():
+    """The line `local_time.py --agent` prints under TIME_ENV, as (text, None) or (None, problem). It is one line that
+    opens with the pinned time, so an empty or wrong reference cannot pass for the line."""
+    ref, problem = local_time_line()
+    if problem:
+        return None, problem
+    if "\n" in ref or not ref.startswith(TIME_KEY):
+        return None, "local_time.py --agent is not one %r line: %r" % (TIME_KEY, ref[:90])
+    if not ref.startswith(TIME_START):
+        return None, "local_time.py --agent reads %r for the pinned clock, want it to open %r" % (ref[:90], TIME_START)
+    return ref, None
+
+
+def time_alone_problem(stdout):
+    """None when stdout is the one documented JSON line that holds the time line alone: the text `local_time.py --agent`
+    prints for the pinned clock, word for word. The brief's fail-open path prints that line alone."""
+    ref, problem = reference_line()
+    if problem:
+        return problem
+    text, problem = context_of(stdout)
+    if problem:
+        return problem
+    if text != ref:
+        return "stdout holds %r, want the time line alone: %r" % (text[:120], ref[:120])
+    return None
+
+
+def time_lines(text):
+    """The lines of the brief that hold the time-line start."""
+    return [line for line in text.split("\n") if TIME_KEY in line]
+
+
+def without_time(lines):
+    return [line for line in lines if TIME_KEY not in line]
+
+
+def time_line_check(agent_type):
+    """Build a check: the brief for `agent_type`, run under TIME_ENV, holds the reference line once, word for word."""
+    def check():
+        want, problem = reference_line()
+        if problem:
+            return problem
+        text, problem = context_for(payload(agent_type), TIME_ENV)
+        if problem:
+            return problem
+        got = time_lines(text)
+        if len(got) != 1:
+            return "want one time line, got %d" % len(got)
+        if got[0] != want:
+            return "time line is %r, want %r" % (got[0][:120], want[:120])
+        return None
+    return check
+
+
+for _label, _t in [("a builder", "builder"), ("a reviewer", "reviewer"), ("a missing agent type", MISSING)]:
+    add("local time: %s holds the line local_time.py --agent prints for the same clock, once" % _label,
+        "custom", fn=time_line_check(_t))
+
+
+# LOCAL TIME FAILS ON IMPORT: the time line comes from local_time, so its failure drops that line and nothing else. The
+# stand-in check_record_slugs stops the note rules from importing local_time too (lint/check_record_slugs.py imports it),
+# so the one stderr line the case allows is the time part's own.
+BROKEN_LOCAL_TIME = "import sys\nsys.modules['local_time'] = None\n"
+
+
+def local_time_fails_check():
+    """A local_time that fails on import: exit 0, one JSON object on stdout that holds the scope line and every standing
+    line, no time line, and at most one stderr line that starts `agent_brief:`."""
+    if not os.path.exists(HOOK):
+        return "the hook file is missing: %s" % HOOK
+    result = run_hook_after(BROKEN_LOCAL_TIME + stand_in_prelude(()), payload("builder"))
+    if result.returncode != 0:
+        return "exit %d when local_time fails on import, want 0: %s" % (result.returncode, last_stderr_line(result))
+    if "Traceback" in result.stderr:
+        return "stderr holds a traceback when local_time fails on import, want one agent_brief: line"
+    text, problem = context_of(result.stdout)
+    if problem:
+        return "with local_time failing on import, %s" % problem
+    scope = scope_check("builder")(text)
+    if scope:
+        return "with local_time failing on import, %s" % scope
+    lines = text.split("\n")
+    for want in WRITER_RULES:
+        if want not in lines:
+            return "with local_time failing on import, no line is %r" % want[:90]
+    if time_lines(text):
+        return "with local_time failing on import, the brief still holds a time line: %r" % time_lines(text)[0][:90]
+    err = result.stderr.strip().split("\n") if result.stderr.strip() else []
+    if len(err) > 1:
+        return "want at most one stderr line, got %d" % len(err)
+    if err and not err[0].startswith("agent_brief:"):
+        return "stderr line is %r, want it to start 'agent_brief:'" % err[0][:120]
+    return None
+
+
+add("local time error: a local_time that fails on import leaves the brief, its standing lines and exit 0, with no time line",
+    "custom", fn=local_time_fails_check)
+
+
 def main():
+    try:
+        return run_cases(sys.argv[1] if len(sys.argv) > 1 else "")  # a name prefix runs its cases; none runs all
+    finally:
+        if RUN_FOLDER is not None:
+            shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
+
+
+def run_cases(prefix=""):
+    cases = [case for case in CASES if case["name"].startswith(prefix)]
+    if case_runner_test.no_cases_exit(cases, "test_agent_brief"):
+        return 1
     failed = 0
-    for case in CASES:
+    for case in cases:
         note = dispatch(case)
         failed += 0 if note is None else 1
         print("%s  %s  %s" % ("PASS" if note is None else "FAIL", case["name"],
                               "" if note is None else "(%s)" % note))
     print()
     if failed:
-        print("test_agent_brief FAIL: %d of %d cases wrong" % (failed, len(CASES)))
+        print("test_agent_brief FAIL: %d of %d cases wrong" % (failed, len(cases)))
         return 1
-    print("test_agent_brief PASS: %d of %d cases right" % (len(CASES), len(CASES)))
+    print("test_agent_brief PASS: %d of %d cases right" % (len(cases), len(cases)))
     return 0
 
 

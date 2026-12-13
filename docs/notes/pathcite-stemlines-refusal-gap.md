@@ -1,0 +1,1 @@
+- pathcite-stemlines-refusal-gap: no test covers the loadConfig refusals for pathCite (actions/stamp/stamp.mjs:77, :81) or cite.stemLines (:122-135). The config refusals the suite asserts cover only regenerate and unclaimed (actions/stamp/test_stamp.mjs:958, :1888-1904). Seen: 2026-12-04 x1

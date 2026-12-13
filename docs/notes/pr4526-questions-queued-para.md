@@ -1,0 +1,1 @@
+- pr4526-questions-queued-para: PR 4526 (queued-send count): the "Queued sends: built" paragraph in docs/decisions/questions-go-to-owner.md:8 describes only _queued_to in lint/report_guard.py:1921. It omits the feedback_guard route. Seen: 2026-12-10 x1

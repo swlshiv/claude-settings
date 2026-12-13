@@ -1,0 +1,1 @@
+- none-body-crashes-replaced: replaced_names (merge/merge.py:8926) calls info["body"].replace, so a None body crashes open_named (:6163), close_replaced (:6173, :6481) and lane_lint (:4690). The real host gives d.get("body") or "" (:1601), so only a fake host gives None. Seen: 2026-12-04 x1

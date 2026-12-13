@@ -1,0 +1,1 @@
+- red-run-none-body-only: Commit 60e0b57691 (PR 4304's "STE lint probe" commit) carries `Red-run: none`. Its reason says the three checks were red on Windows, but the commit cites no red run. The red run sits only in the PR body, so the record cannot show which red run counts. Source: PR 4304 round 1 review, 2026-12-04. Seen: 2026-12-04 x1

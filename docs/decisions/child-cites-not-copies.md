@@ -12,7 +12,7 @@ Incident: on 2026-11-01, from 19:19 to 21:34 CST, the owner rewrote the merge gr
 
 ## The check
 
-Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions.
+Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions. The action runs four steps, in order: `restates` (step 1), `aligned` (step 2, on `pull_request` runs), `facts` (step 3) and `supersede` (step 4, on the caller's checkout; a probe exit 1 fails the job). Step 4 is the probe of decision `compliance-defined`, where a claude-settings rule wins over a child repo's text.
 
 - It reads every rule file the child keeps: `CLAUDE.md` files, `.claude/**/*.md`, `docs/rules/**/*.md`, each shared rule file (`rule_audit.RULE_FILES`) and the layout's rules folder, in the same paragraph and list-item units as probe group `supersede`. It never reads a fenced code block. A rule file it cannot read, or a layout it cannot read, makes the group unknown (exit 2), never clear.
 - It reads the record text from the decisions folder of the claude-settings checkout it runs from, found through `lint/layout.py`. It keeps no copy (`building-allow-list-is-the-constant`).

@@ -1,0 +1,1 @@
+- brake-chain-first-hit-only: A lone `&` chain and `bash -c` text read the first hit only in the heavy-command read, so a later heavy part of such a call is not named by the refusal. Unmeasured; no incident. Seen from the ci-job remedy review. Seen: 2026-12-07 x1

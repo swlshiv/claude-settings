@@ -22,7 +22,7 @@ for its rows, and the file is read at its rev through git, never from the workin
 
 The model is stubbed. A `claude` executable is the first entry on the child's PATH. It records each prompt under the
 case folder and answers from a table in the test, and decision_watch.invoke_model parses that answer for real.
-No case starts a model. Each case's HOME, TMPDIR and config folders sit inside the case folder.
+No case starts a model. Each case's HOME, TMPDIR and config folders sit inside the case folder, and on Windows so do TEMP and TMP.
 
 Each case asserts its scope first: the script printed its verdict line, or made its judge calls, before any negative
 assert (no file, no log, no extra call) is read. Each failure message names one cause.
@@ -50,6 +50,7 @@ sys.path.insert(0, os.path.join(ROOT, "hooks"))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 import stale_cites  # noqa: E402  backing_path and cite_kind: the one home of a cite (lint/stale_cites.py)
 sys.path.insert(0, os.path.join(ROOT, "testing"))
 import tracked_tree  # noqa: E402  removes a fixture tree, read-only git objects included (testing/tracked_tree.py)
@@ -160,9 +161,9 @@ def write_stub(case, answers):
     bin_dir, calls = os.path.join(case, "bin"), os.path.join(case, "calls")
     os.makedirs(bin_dir)
     os.makedirs(calls)
-    path = os.path.join(bin_dir, "claude")
-    write(path, STUB.replace("@PYTHON@", sys.executable).replace("@CALLS@", repr(calls)).replace("@ANSWERS@", repr(answers)))
-    os.chmod(path, 0o755)
+    # On Windows the helper reads only a python line of the form /usr/bin/env python3; its .cmd twin starts this run's python either way.
+    shebang = "/usr/bin/env python3" if os.name == "nt" else sys.executable
+    _test_standin.write_standin(bin_dir, "claude", STUB.replace("@PYTHON@", shebang).replace("@CALLS@", repr(calls)).replace("@ANSWERS@", repr(answers)))
     return bin_dir
 
 
@@ -170,9 +171,13 @@ def child_env(case, bin_dir):
     """The child's whole environment: the stub first, then git's folder. HOME, TMPDIR and the config folder sit in the case."""
     for name in ("home", "tmp", "config"):
         os.makedirs(os.path.join(case, name), exist_ok=True)
-    return {"PATH": os.pathsep.join([bin_dir, os.path.dirname(shutil.which("git"))]), "LANG": "C.UTF-8",
-            "PYTHONDONTWRITEBYTECODE": "1", "HOME": os.path.join(case, "home"),
-            "TMPDIR": os.path.join(case, "tmp"), "CLAUDE_CONFIG_DIR": os.path.join(case, "config")}
+    env = {"PATH": os.pathsep.join([bin_dir, os.path.dirname(shutil.which("git"))]), "LANG": "C.UTF-8",
+           "PYTHONDONTWRITEBYTECODE": "1", "HOME": os.path.join(case, "home"),
+           "TMPDIR": os.path.join(case, "tmp"), "CLAUDE_CONFIG_DIR": os.path.join(case, "config")}
+    if os.name == "nt":
+        # Windows starts no child without SystemRoot. decision_watch copies SystemRoot, TEMP and TMP from this env into the judge's.
+        env.update({"SystemRoot": os.environ["SystemRoot"], "TEMP": os.path.join(case, "tmp"), "TMP": os.path.join(case, "tmp")})
+    return env
 
 
 @contextlib.contextmanager
@@ -222,14 +227,17 @@ class Base(unittest.TestCase):
 class ControlTests(Base):
     """Green on the old code. They prove the fixture, the stub and the homes the other cases rely on."""
 
-    def test_labelled_file_has_the_six_labels_distinct_texts_and_readable_revs(self):
+    def test_labelled_file_has_the_six_labels_distinct_texts_and_well_formed_revs(self):
         rows = labelled_rows()
         self.assertEqual(sorted({r["label"] for r in rows}), sorted(LABELS), "the labels in the file are not the six the score maps")
         self.assertEqual(len({" ".join(r["text"].split()) for r in rows}), len(rows),
                          "two rows share a text once whitespace is collapsed, so a text cannot key a model answer")
-        missing = [rev for rev in {r["rev"] for r in rows}
-                   if subprocess.run(["git", "cat-file", "-e", rev + "^{commit}"], cwd=ROOT, capture_output=True).returncode]
-        self.assertEqual(missing, [], "the labelled revs are not in this clone, so the file cannot be read at them")
+        bad = [r["file"] + ":" + r["line"] for r in rows if r.get("rev") and not re.fullmatch(r"[0-9a-f]{40}", r["rev"])]
+        self.assertEqual(bad, [], "a labelled row's rev is not a 40-hex commit id")
+        repo, rows_at_fixture = labelled_fixture()
+        unreadable = [r["file"] + ":" + r["line"] for r in rows_at_fixture if r.get("rev") and
+                      " ".join((fixture_text_at(repo, r) or "").split()) != " ".join(r["text"].split())]
+        self.assertEqual(unreadable, [], "the fixture tree does not hold a row's text at its line, so a judge call cannot read it")
 
     def test_labelled_file_has_its_pinned_row_count(self):
         self.assertEqual(len(labelled_rows()), 38, "the labelled file's row count moved: pin it here if the change is on purpose")
@@ -444,6 +452,46 @@ def labelled_rows():
         return json.load(f)
 
 
+_FIXTURE = []
+
+
+def labelled_fixture():
+    """(repo, rows) for the labelled file, built here so no case reads a clone's history. One commit per distinct rev in
+    the file holds each of that rev's files with the row's text at its first line; a row's rev is swapped for its
+    commit's sha. Built once per run. -> (repo path, rows)."""
+    if _FIXTURE:
+        return _FIXTURE[0]
+    rows = labelled_rows()
+    revs = list(dict.fromkeys(r["rev"] for r in rows if r.get("rev")))
+    commits = []
+    for rev in revs:
+        files = {}
+        for r in rows:
+            if r.get("rev") != rev:
+                continue
+            first, _, last = str(r["line"]).strip().partition("-")
+            lines = files.setdefault(r["file"], {})
+            span = int(last or first) - int(first) + 1
+            parts = r["text"].split("\n")
+            parts = parts[:span - 1] + ["\n".join(parts[span - 1:])] if len(parts) > span else parts + [""] * (span - len(parts))
+            lines.update({int(first) + i: part.replace("\n", " ") for i, part in enumerate(parts)})
+        commits.append({path: doc(lines) for path, lines in files.items()})
+    repo, shas = make_repo(tempfile.mkdtemp(prefix="labelled-", dir=RUN_FOLDER), commits)
+    by_rev = dict(zip(revs, shas))
+    fixture_rows = [dict(r, rev=by_rev[r["rev"]]) if r.get("rev") else dict(r) for r in rows]
+    _FIXTURE.append((repo, fixture_rows))
+    return _FIXTURE[0]
+
+
+def fixture_text_at(repo, r):
+    """The text at the row's first line in the row's file at its rev, read through git. None when absent."""
+    first, _, last = str(r["line"]).strip().partition("-")
+    first, last = int(first), int(last or first)
+    shown = subprocess.run(["git", "show", r["rev"] + ":" + r["file"]], cwd=repo, capture_output=True, text=True)
+    lines = shown.stdout.split("\n") if shown.returncode == 0 else []
+    return " ".join(x.strip() for x in lines[first - 1:last]) if last <= len(lines) else None
+
+
 def scored_rows(rows):
     """The rows the score counts: a holds or stale-family label, with a rev. The rest are skipped."""
     return [r for r in rows if r["label"] in HOLDS_LABELS + FLAGGED_LABELS and r.get("rev")]
@@ -452,7 +500,8 @@ def scored_rows(rows):
 def full_file_run(case, answer_for):
     """Run the script on the whole labelled file, each row answered by answer_for(row). -> Run."""
     answers = {" ".join(r["text"].split()): answer_for(r) for r in labelled_rows()}
-    return judge(case, ROOT, answers, labelled=LABELLED)
+    repo, fixture_rows = labelled_fixture()
+    return judge(case, repo, answers, rows=fixture_rows)
 
 
 class FullFileTests(Base):

@@ -1,0 +1,1 @@
+- draft-step-label-sync-lag: In PR 4071 (K18 type labels), draft_step in merge/merge.py syncs type labels after the push. But the PR's file list comes from the read taken before the push. If GitHub's file list lags a push, the --ready sync can miss a label until --confirm syncs it. Unmeasured; not reproduced. Seen: 2026-11-29 x1

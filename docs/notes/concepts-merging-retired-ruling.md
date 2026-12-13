@@ -1,0 +1,1 @@
+- concepts-merging-retired-ruling: After PR 4049 lands, `docs/concepts/merging.md` lines 13 and 157 still list ruling `own-923-c-ready-lanes-bring-main-in` as governing merging, and PR 4049 deletes that ruling (owner ruling, 02:30 CST, Nov 29). Regenerate the page after PR 4049 lands. Seen: 2026-11-29 x1

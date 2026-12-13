@@ -23,11 +23,17 @@ with open(os.path.join(PQ_REPO, ".claude", "layout-extras.json"), "w", encoding=
 # no port word and no press word.
 OJ_GOAL = "Goal: keep the CI checks fast, and keep every check"
 OJ_STAKE = "Problem (risk): a wrong pick here changes what the guard lets through, so it needs your word"
-OJ_BASED = "Based on (read): the stamp check runs in the lint job today"
+# A read premise names its path:line (decision premise-format). OJ_READ_AT is the one home of that cite.
+OJ_READ_AT = ".github/workflows/checks.yml:190"
+OJ_BASED = "Based on (read): the stamp check runs in the lint job today (%s)" % OJ_READ_AT
 OJ_FORM = "\n".join((OJ_GOAL, OJ_STAKE, OJ_BASED))
 # The Departs from line a question carries (rule question-departs, its cases in that section). A port item
 # carries it too, so the port rule's own no-line cases build their item without it (pq_item's default).
 QD_LINE = "Departs from: lint/stamp.py:run_stamp — the stamp check moves to the lint job"
+# The Waiting on line a decision carries after its Departs from line (rule question-form). with_stake adds it.
+OJ_WAIT = "Waiting on: nothing stopped; the lane acts next."
+PQ_OPTIONS = [{"key": "a", "label": "Keep the port as it is", "gain": "No change.", "lose": "The gap stays."},
+              {"key": "b", "label": "Port it", "gain": "The screen matches.", "lose": "A new change to review."}]
 
 
 def with_stake(item, departs=True):
@@ -35,7 +41,7 @@ def with_stake(item, departs=True):
     is False, and a gain and a lose on each option that lacks one. An item with no context, or no options,
     stays as it is."""
     if isinstance(item.get("context"), str):
-        lines = [OJ_FORM] + ([QD_LINE] if departs else [])
+        lines = [OJ_FORM] + ([QD_LINE] if departs else []) + [OJ_WAIT]
         item["context"] = "\n".join(lines) + "\n" + item["context"]
     if isinstance(item.get("options"), list):
         item["options"] = [dict({"gain": "g", "lose": "l"}, **o) if isinstance(o, dict) else o
@@ -64,8 +70,10 @@ def with_shown(data):
 
 
 def pq_item(departs=False, **over):
-    item = {"id": "suspense-cards", "kind": "decision", "status": "open", "title": PQ_TITLE,
+    item = {"id": "suspense-cards", "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "title": PQ_TITLE,
             "context": PQ_CTX, "holds": PQ_HOLDS}
+    if item.get("kind") == "decision":
+        item.update({"options": [dict(o) for o in PQ_OPTIONS], "recommended": "a", "why": "A keeps the port as it is."})
     item.update(over)
     return with_stake({k: v for k, v in item.items() if v is not None}, departs=departs)
 
@@ -100,7 +108,7 @@ for _body in ("Departs from: none", "Departs from: the approval flow — adds a 
 pq("a port found by its words, with no port flag, and Departs from none is denied", "deny",
    pq_item(context=PQ_CTX + "\nDeparts from: none", holds=None))
 pq("an update that marks a port with Departs from none is denied", "deny",
-   {"port": True, "kind": "decision", "context": OJ_FORM + "\n" + PQ_CTX + "\nDeparts from: none"},
+   {"port": True, "kind": "decision", "context": OJ_FORM + "\n" + PQ_CTX + "\nDeparts from: none\n" + OJ_WAIT},
    action="update")
 pq("a task about a port with Departs from none is denied", "deny",
    pq_item(kind="task", context=PQ_CTX + "\nDeparts from: none", holds=None))
@@ -143,8 +151,9 @@ pq("an update that adds holds on a port is denied", "deny", {"port": True, "hold
    action="update")
 pq("an update that changes a status only is allowed", "allow", {"status": "closed"},
    action="update")
+# Placed by rank plus a non-blank rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6).
 pq("an update that carries no port fields is allowed on today's item", "allow",
-   {"rank": 3}, action="update")
+   {"rank": 3, "rankWhy": "Blocks the release."}, action="update")
 add("port question: a batch with today's item among the sets is denied", "deny", "port-question",
     tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},
@@ -164,6 +173,91 @@ add("port question: file_path data with today's item is denied", "deny", "port-q
     doc_id="suspense-cards", file_path=PQ_FILE_BAD)
 add("port question: file_path data that departs is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO,
     url=PQ_URL, action="set", collection="items", doc_id="suspense-cards", file_path=PQ_FILE_GOOD)
+
+# A copy install with the install's lint/ and skills/ beside its hooks/. question_form.py finds lint/layout.py
+# and skills/waiting-page/page.html from its own folder, which from guard.d/<id>/ holds neither. The waiting-page
+# rules then raise, and the guard allows the write it should refuse. The control is the flat deny above.
+QF_COPY = os.path.join(ROOT, "qfcopy")
+QF_COPY_GUARD = os.path.join(QF_COPY, "hooks", "guard.py")
+lazy_fixture([QF_COPY], lambda: guard_d_copy_build(QF_COPY, "qfcopy", with_lint=True))
+add("port question: a copy install with lint/ beside it denies a batch with today's item", "deny", "port-question",
+    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch", guard=QF_COPY_GUARD,
+    writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},
+            {"op": "set", "collection": "items", "doc_id": "suspense-cards", "data": pq_item()}])
+add("port question: a copy install with lint/ beside it allows a plain call (control)", "allow",
+    cwd=NOGIT, guard=QF_COPY_GUARD, command="ls")
+# A module that a copy install loads from hooks/guard.d/<id>/ finds the install's lint/ from there (decision
+# install-hooks-whole, item 13). Each module below looks for lint/ beside its own folder, which holds none in the
+# copy. The probe is a child python run with sys.path = [guard.d/<id>, hooks]. Scope first: the module must load
+# from the copy. The control also puts the copy's lint/ on the path, so a red comes only from the module's lookup.
+COPY_LINT_PROBE = r'''
+import json, sys, types
+set_dir, module, trigger, hooks = sys.argv[1:5]
+sys.path[:0] = [set_dir, hooks] + sys.argv[5:]
+sys.modules["guard"] = types.ModuleType("guard")  # decision_watch imports guard; the case is the lookup, not the guard
+error = None
+try:
+    __import__(module)
+    if trigger:
+        exec(trigger, {"mod": sys.modules[module]})
+except Exception as exc:
+    error = "%s: %s" % (type(exc).__name__, exc)
+where = lambda name: getattr(sys.modules.get(name), "__file__", None)
+print(json.dumps({"module": where(module), "helper": where("_transcript"), "error": error}))
+'''
+
+
+def copy_lint_case(module, trigger, control=False):
+    """A (label, check) pair: `module` loaded from the copy's guard.d folder finds the install's lint/ helper
+    (_transcript) once `trigger` runs. The control also puts the copy's lint/ on the path, and it reads the helper."""
+    def check():
+        materialize(QF_COPY)
+        set_dir = os.path.join(QF_COPY, "hooks", "guard.d", STREAM_COPY_ID)
+        lint = os.path.join(QF_COPY, "lint")
+        argv = [sys.executable, "-I", "-B", "-c", COPY_LINT_PROBE, set_dir, module, trigger,
+                os.path.join(QF_COPY, "hooks")] + ([lint] if control else [])
+        env = {k: v for k, v in os.environ.items() if k not in ("GUARD_UNDER_TEST", "PYTHONPATH")}
+        run = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=120)
+        lines = run.stdout.strip().splitlines()
+        if run.returncode != 0 or not lines:
+            return False, "the probe did not run for %s: %s" % (module, run.stderr.strip()[-160:])
+        got = json.loads(lines[-1])
+        if got["module"] is not None and not os.path.realpath(got["module"]).startswith(
+                os.path.realpath(set_dir) + os.sep):
+            return False, "%s did not load from the guard.d copy: %r" % (module, got["module"])
+        if got["error"]:
+            return False, "%s, loaded from the guard.d copy, does not find lint/: %s" % (module, got["error"])
+        if got["module"] is None:
+            return False, "%s did not load at all, and the probe named no error" % module
+        if not os.path.realpath(got["helper"] or "").startswith(os.path.realpath(lint) + os.sep):
+            return False, "%s found its lint/ helper at %r, not the install's lint/" % (module, got["helper"])
+        return True, "%s, loaded from the guard.d copy, finds the install's lint/" % module
+    return check
+
+
+for _module, _trigger in (("override", "mod._text_of({})"), ("feedback_guard", ""),
+                          ("ruling_home", "mod._ensure_transcript_helpers()"), ("decision_watch", "")):
+    LOG_CHECKS_EXTRA.append(("port question: %s, loaded from a guard.d copy, finds the install's lint/" % _module,
+                             copy_lint_case(_module, _trigger)))
+    LOG_CHECKS_EXTRA.append(("port question: %s, loaded from a guard.d copy, finds lint/ when it is on the path (control)"
+                             % _module, copy_lint_case(_module, _trigger, control=True)))
+# A copy whose question_form.py will not import refuses a port item as guard-crash (decision install-hooks-whole):
+# the guard reaches question_form only inside each waiting-page check, which then raises, so the copy must refuse.
+BROKEN_MODULE = 'raise ImportError("this copy of the module was replaced by the case")\n'
+QF_BROKEN = os.path.join(ROOT, "qfbroken")
+
+
+def broken_qf_build():
+    guard_d_copy_build(QF_BROKEN, "qfbroken", with_lint=True)
+    write(os.path.join(QF_BROKEN, "hooks", "guard.d", STREAM_COPY_ID, "question_form.py"), BROKEN_MODULE)
+
+
+lazy_fixture([QF_BROKEN], broken_qf_build)
+add("port question: a copy whose question_form.py will not import refuses a port item as guard-crash",
+    "deny", "guard-crash", carries=("guard-crash", "run install.sh", "No override lifts"), tool="ArtifactData", cwd=PQ_REPO,
+    url=PQ_URL, action="set", collection="items", doc_id="suspense-cards", data=pq_item(),
+    guard=os.path.join(QF_BROKEN, "hooks", "guard.py"),
+    crash=True)   # the refusal logs its guard-crash row, which decide reads as a crash unless the case declares it
 add("port question: an unreadable file_path fails open", "allow", tool="ArtifactData", cwd=PQ_REPO,
     url=PQ_URL, action="set", collection="items", doc_id="suspense-cards",
     file_path=os.path.join(ROOT, "pq", "missing.json"))
@@ -187,7 +281,7 @@ def port_get_logs_nothing_case():
     env.pop("CLAUDE_CODE_REMOTE", None)
     env["CLAUDE_CONFIG_DIR"] = LOGDIR
     run = subprocess.run(
-        [sys.executable, GUARD],
+        guard_start(GUARD),
         input=json.dumps({"tool_name": "ArtifactData", "cwd": PQ_REPO,
                           "tool_input": {"action": "get", "url": PQ_URL, "collection": "items",
                                          "doc_id": "suspense-cards"}}),

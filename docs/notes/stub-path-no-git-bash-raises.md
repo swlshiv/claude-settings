@@ -1,0 +1,1 @@
+- stub-path-no-git-bash-raises: on a Windows PC with no Git Bash, every `stub_path` or `stub_pipx` call in `lint/test_ci_job.py` raises at setup, because `write_standin` finds no shell for a `#!/bin/sh` stand-in (`interpreter_of` in `lint/_test_standin.py`); loud, and not written down. Seen: 2026-12-06 x1

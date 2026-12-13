@@ -28,6 +28,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come from the run folder (lint/_test_temp.py)
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 import guard  # noqa: E402
 import install_schtasks  # noqa: E402
@@ -36,7 +37,7 @@ VCS = "g" + "it"
 IDENT = ["-c", "user.email=install-cases@example.invalid", "-c", "user.name=install-cases"]
 NS = "{%s}" % install_schtasks.TASK_XML_NAMESPACE
 
-ROOT = tempfile.mkdtemp(prefix="install_schtasks_cases_")
+ROOT = tempfile.mkdtemp(prefix="install_schtasks_cases_", dir=_test_temp.run_folder())
 
 
 def run_vcs(where, *args):

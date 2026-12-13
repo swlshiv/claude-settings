@@ -17,19 +17,29 @@ Also asserts the tree-cites input: off by default, passed to the step as TREE_CI
 Also asserts an uncommitted or untracked markdown file is linted or fails bin/ste-changed, never a plain PASS, a file .gitignore
 matches is not linted, and a clean tree still passes. A non-ASCII untracked name is linted by its own name, a run with no merge
 base names it, and an uncommitted removal that a tracked doc cites fails bin/ste-changed as the committed removal fails the step.
-Also asserts a push whose HEAD is a root commit exits 0 with an unknown stale-cites line, a Markdown file that is untracked and cites
+Also asserts a push whose HEAD is a root commit exits non-zero with one ste-lint unknown line, a Markdown file that is untracked and cites
 an uncommitted removal is named unknown and never PASS, a held .git/index.lock prints one ste-lint unknown line that names the lock,
 a name with a space is linted, and a run with no merge base writes unknown to the step summary, not "No markdown changed".
-Also asserts a stat-only change (a touched tracked file, the same bytes) still fails on a committed STE001, and an untracked
+Also asserts a stat-only change (a touched tracked file, the same bytes) still fails on a committed STE013, and an untracked
 markdown file that .ste-lint-exclude matches is not named unknown. A dirty tree whose snapshot fails is named unknown, never
 PASS, and a clean tree with a held index lock lints as main does, touched or not.
 Also asserts a root push's missing HEAD~1 is named by an ste-lint unknown line, not "no markdown changed"; a .ste-lint-exclude
 line git rejects as a pathspec is unknown, never "no markdown changed"; and a .git/index that is gone or a directory is one
-ste-lint unknown line, exit 0, and no PASS.
+ste-lint unknown line, exit 1, and no PASS.
+Also asserts the exit codes of the step's own reads (decision ci-unknown-is-red: a check that cannot read its input fails). An
+unknown read exits 1 with fail=false too, and scope all's ls-files read is checked before its list is used. fail=false mutes
+findings only, judged per stale-cites run (range, and --tree when tree-cites is on): a run that exits non-zero is zeroed only
+when its last line is `stale-cites: FAIL`. A shallow clone deepens once (git fetch --unshallow origin) before an unknown read,
+a full clone never fetches, and a linter that exits non-zero or prints bad JSON fails the step.
 Also asserts the pin note (STE_CHANGED_PIN_NOTE=1, set by ci-job on its ste-lint step): a drifted pin with a
 passing lint exits 0 with the drift on stderr, a failing lint still exits 1, and ci-job's ste-lint step reads PASS
-with `pin note` on its line, and that line holds the drift line's marker and its whole text. Without --lint (`--step`, as merge's ready checks run it), a drifted pin still FAILs."""
-import ast, atexit, contextlib, os, re, shutil, subprocess, sys, tempfile, time, uuid
+with `pin note` on its line, and that line holds the drift line's marker and its whole text. Without --lint (`--step`, as merge's ready checks run it), a drifted pin still FAILs.
+Also asserts that every temp file and folder the step makes (its mktemp calls, logged by a shim) is gone when it exits, on
+each way it ends: lint pass and fail, the no-file returns, the unknown read, scope all's audit, and a set -e failure."""
+import atexit, contextlib, errno, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
+
+# A diagnostic print of a non-ASCII name crashed on a cp1252 console (Windows). Print UTF-8, escape what it cannot show.
+sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
@@ -43,13 +53,19 @@ from pin_note import ENV as PIN_NOTE_ENV, MARKER as PIN_NOTE_MARKER  # noqa: E40
 # Stdlib only: the step's `run: |` block is the lines after "      run: |", indented 8 spaces.
 text = open(os.path.join(HERE, "action.yml")).read()
 block = text.split("      run: |\n", 1)[1]
-script = "\n".join(re.sub(r"^ {8}", "", l) for l in block.split("\n")).replace("${{ github.action_path }}", HERE)
+
+
+def step_script(action_dir):
+    """The step's `run:` block, with ${{ github.action_path }} set to action_dir, the folder that holds run.sh."""
+    return "\n".join(re.sub(r"^ {8}", "", l) for l in block.split("\n")).replace("${{ github.action_path }}", action_dir)
+
 
 # /bin/bash is 3.2 on macOS: the script must survive empty arrays under set -u there.
 # Windows: a bare "bash" can resolve to WSL's System32 copy, which cannot run this script.
 BASH = "/bin/bash" if os.path.exists("/bin/bash") else (
     r"C:\Program Files\Git\bin\bash.exe" if os.path.exists(r"C:\Program Files\Git\bin\bash.exe") else "bash")
-LONG = " ".join(["word"] * 40) + " end."
+# The fixture's one finding: STE013, a double negative with no autofix. Length is no finding (no sentence budget).
+BAD = "This step is not unsafe."
 BASE_FILES = {"a.md": "# T\n\nShort line.\n"}
 STEP_ENV = ("EVENT_NAME", "BASE_REF", "DEFAULT_BRANCH", "REF_NAME", "SCOPE", "FAIL", "PATHS_GLOB",
             "EXCLUDE", "CHANGED_PATHS_GLOB", "DECISIONS_DIR", "STE_EXCLUDE_FILE", "TREE_CITES", PIN_NOTE_ENV)
@@ -84,12 +100,13 @@ def git(cwd, *a):
 def write(work, name, content, mode="w"):
     path = os.path.join(work, name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, mode, newline="\n") as f:
+    # UTF-8 on every OS: the step reads fixtures as UTF-8. A locale encoding (cp1252 on Windows) wrote é as a lone 0xE9.
+    with open(path, mode, encoding="utf-8", newline="\n") as f:
         f.write(content)
 
 
 def default_change(work):
-    write(work, "a.md", "\n" + LONG + "\n", "a")
+    write(work, "a.md", "\n" + BAD + "\n", "a")
     git(work, "commit", "-qam", "long")
 
 
@@ -119,28 +136,170 @@ def make_repo(d, base, change, on_main=False):
     return work
 
 
-def run_step(d, work, env):
-    """Run the step script from a file, not `bash -c`: Windows argv quoting mangles its heredocs."""
+def run_step(d, work, env, action_dir=HERE):
+    """Run the step script from a file, not `bash -c`: Windows argv quoting mangles its heredocs. The script's run.sh
+    is the one in action_dir."""
     path = os.path.join(d, "step.sh")
     with open(path, "w", newline="\n") as f:
-        f.write(script)
-    p = subprocess.run([BASH, path.replace("\\", "/")], cwd=work, env=env, capture_output=True, text=True)
+        f.write(step_script(action_dir))
+    # The step prints its file names as the bytes git holds, which need not be UTF-8: decode with surrogateescape so they survive.
+    p = subprocess.run([BASH, path.replace("\\", "/")], cwd=work, env=env, capture_output=True, encoding="utf-8",
+                       errors="surrogateescape")
     return p.returncode, p.stdout + p.stderr
 
 
-def run(scope, fail="true", base=BASE_FILES, change=default_change, on_main=False, after=None, **over):
+def step_env(d, scope, fail, **over):
+    """The step's env for a pull request into main. Its temp files go to the case folder d, which the case removes.
+    The caller's copies of the step's own names are stripped, so a case sees only the values it sets."""
+    env = {k: v for k, v in os.environ.items() if k not in STEP_ENV}
+    env.update(TMPDIR=d, EVENT_NAME="pull_request", BASE_REF="main", DEFAULT_BRANCH="main",
+               REF_NAME="topic", SCOPE=scope, FAIL=fail, PATHS_GLOB="**/*.md", EXCLUDE="",
+               CHANGED_PATHS_GLOB="*.md", DECISIONS_DIR="", GITHUB_STEP_SUMMARY=os.path.join(d, "sum"))
+    env.update(over)
+    if scope is None:  # SCOPE unset: the step's first read of it is a `set -u` abort, not a scope
+        del env["SCOPE"]
+    return env
+
+
+# Stub helpers for the exit-code cases. Each (stdout, stderr, exit code) is one run of lint/stale_cites.py, and each
+# (stdout, exit code) one run of lint/ste_lint.py. A stub names itself on stderr, so a case proves the helper ran.
+STALE_PASS = ("stale-cites: PASS\n", "", 0)
+STALE_FAIL = ("a.md:5: STALE001 names a path the range removed\nstale-cites: FAIL, 1 finding(s)\n", "", 1)
+STALE_UNKNOWN_2 = ("stale-cites: UNKNOWN, .ste-lint-exclude cannot be read\n", "", 2)
+STALE_UNKNOWN_1 = ("stale-cites: UNKNOWN, a read could not be made\n", "", 1)
+STALE_TRACEBACK = ("", "Traceback (most recent call last):\n  File \"stale_cites.py\", line 1, in <module>\n"
+                       "RuntimeError: stub crashed\n", 1)
+# The four stale-cites runs fail=false is judged on: (name, stub run, whether fail=false zeroes its exit).
+STALE_RUNS = (
+    ("exit 2 with 'stale-cites: UNKNOWN'", STALE_UNKNOWN_2, False),
+    ("exit 1 whose last line is 'stale-cites: UNKNOWN, ...'", STALE_UNKNOWN_1, False),
+    ("exit 1 with no verdict line (a traceback)", STALE_TRACEBACK, False),
+    ("exit 1 with 'stale-cites: FAIL, 1 finding(s)'", STALE_FAIL, True),
+)
+LINT_OK = (json.dumps({"files": 1, "findings": [], "summary": {"error": 0, "warning": 0}}), 0)
+LINT_STE = (json.dumps({"files": 1, "summary": {"error": 1, "warning": 0},
+                        "findings": [{"path": "a.md", "line": 5, "code": "STE001", "message": "Long sentence.",
+                                      "severity": "error"}]}), 0)
+LINT_EXIT3 = (LINT_OK[0], 3)  # valid findings JSON, then exit 3: only the exit code can fail the job
+LINT_GARBAGE = ("this is not json\n", 0)
+
+
+def stale_stub(range_run, tree_run):
+    """A lint/stale_cites.py stand-in: --range answers with range_run, --tree with tree_run, each (stdout, stderr, exit)."""
+    return ("import sys\n"
+            "out, err, code = %r if sys.argv[1] == '--range' else %r\n"
+            "sys.stdout.write(out)\n"
+            "sys.stderr.write(err)\n"
+            "sys.exit(code)\n") % (range_run, tree_run)
+
+
+def linter_stub(stdout, code):
+    """A lint/ste_lint.py stand-in: writes stdout, the JSON the step reads, and exits with code."""
+    return ("import sys\n"
+            "sys.stderr.write('ste_lint stub ran\\n')\n"
+            "sys.stdout.write(%r)\n"
+            "sys.exit(%d)\n") % (stdout, code)
+
+
+def stub_tree(d, linter=LINT_OK, stale=(STALE_PASS, STALE_PASS), real_stale=False):
+    """A scratch tree <d>/tree with a copy of this folder's run.sh at actions/ste-lint, where the step looks for its
+    helpers, and lint/ beside it. Both helpers are stubs, except that real_stale keeps the real lint/stale_cites.py
+    and the modules it imports. Returns the action folder."""
+    tree = os.path.join(d, "tree")
+    action = os.path.join(tree, "actions", "ste-lint")
+    os.makedirs(action)
+    shutil.copy2(os.path.join(HERE, "run.sh"), os.path.join(action, "run.sh"))
+    if real_stale:
+        tracked_tree.copy_tracked(tree, "lint", "hooks")
+    else:
+        write(tree, "lint/stale_cites.py", stale_stub(*stale))
+    write(tree, "lint/ste_lint.py", linter_stub(*linter))  # after copy_tracked, which copies the real linter too
+    return action
+
+
+def trace_commands(path):
+    """The git commands a run started, from its GIT_TRACE file: the args after `built-in: git`, one per line."""
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return [line.split("built-in: git ", 1)[1].strip() for line in f if "built-in: git " in line]
+
+
+def shallow_of(d, work, branch):
+    """A shallow clone of `branch` (see shallow_clone.make), after the commits of `work` are pushed to it. Returns the
+    clone's path and git's error text, "" when the clone was made."""
+    git(work, "push", "-q", "origin", "HEAD:" + branch)
+    dest = os.path.join(d, "shallow")
+    return dest, shallow_clone.make(os.path.join(d, "r.git"), dest, branch, branch=branch)
+
+
+# The temp files the step makes. macOS mktemp with no template ignores TMPDIR, so the step's files would land in the
+# system temp folder, outside the case folder. The shim is a `mktemp` first on PATH: it runs the real one, with a
+# template in the case folder when the step gives none, and logs each path it creates. The case then sees every file
+# the step made, and a red run leaves nothing outside the run folder.
+REAL_MKTEMP = shutil.which("mktemp")
+
+
+def mktemp_shim(d, env):
+    """Put the logging mktemp first on PATH in env, for the case folder d. The shim logs to d/mktemp.log."""
+    shim, script_tmp = os.path.join(d, "shim"), os.path.join(d, "script-tmp")
+    os.makedirs(shim)
+    os.makedirs(script_tmp)
+    path = os.path.join(shim, "mktemp")
+    with open(path, "w", newline="\n") as f:
+        f.write(("#!/bin/sh\n"
+                 "case \"$*\" in *XXXX*) ;; *) set -- \"$@\" %s ;; esac\n"
+                 "p=$(%s \"$@\"); rc=$?\n"
+                 "[ \"$rc\" -eq 0 ] || exit \"$rc\"\n"
+                 "printf \"%%s\\n\" \"$p\" >> %s\n"
+                 "printf \"%%s\\n\" \"$p\"\n") % (
+                    shlex.quote(os.path.join(script_tmp, "tmp.XXXXXXXX")), shlex.quote(REAL_MKTEMP),
+                    shlex.quote(os.path.join(d, "mktemp.log"))))
+    os.chmod(path, 0o755)
+    env["PATH"] = shim + os.pathsep + env.get("PATH", os.defpath)
+
+
+def temp_report(d):
+    """What the step left in the case folder d, read after the step exits and before the folder is removed: each logged
+    path still there, and anything else in the folder the step's temp files went to. `logged` is every path the shim logged."""
+    script_tmp = os.path.join(d, "script-tmp")
+    try:
+        with open(os.path.join(d, "mktemp.log"), encoding="utf-8") as f:
+            logged = [l.rstrip("\n") for l in f if l.strip()]
+    except FileNotFoundError:
+        logged = []
+    left = {p for p in logged if os.path.lexists(p)}
+    left |= {os.path.join(script_tmp, n) for n in os.listdir(script_tmp)}
+    return {"logged": logged, "left": sorted(left)}
+
+
+def run(scope, fail="true", base=BASE_FILES, change=default_change, on_main=False, after=None, stubs=None,
+        shallow=False, trace=None, temps=None, **over):
     """Build a bare remote, commit `base` on main, branch to topic (or stay on main when
     on_main), apply `change(work)`, then run the step script. `after(work)`, when given, runs last: after the fetch,
-    just before the step. `over` overrides env vars."""
+    just before the step, and in the shallow clone when `shallow` is set. `over` overrides env vars. `stubs`, the
+    keyword arguments of stub_tree, runs the step from a tree of stub helpers. `trace`, a list, receives the git commands
+    the step started (trace_commands). `temps`, a dict, receives what the step's mktemp calls logged and left (mktemp_shim,
+    temp_report). Returns (exit code, output)."""
     with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:  # test-temp-standard: the run folder, never the system temp
         work = make_repo(d, base, change, on_main)
+        if shallow:
+            work, error = shallow_of(d, work, "main" if on_main else "topic")
+            if error:
+                return 127, "the shallow clone was not made: %s" % error
         if after:
             after(work)
-        env = dict(os.environ, EVENT_NAME="pull_request", BASE_REF="main", DEFAULT_BRANCH="main",
-                   REF_NAME="topic", SCOPE=scope, FAIL=fail, PATHS_GLOB="**/*.md", EXCLUDE="",
-                   CHANGED_PATHS_GLOB="*.md", DECISIONS_DIR="", GITHUB_STEP_SUMMARY=os.path.join(d, "sum"))
-        env.update(over)
-        return run_step(d, work, env)
+        env = step_env(d, scope, fail, **over)
+        if trace is not None:
+            env["GIT_TRACE"] = os.path.join(d, "git-trace.txt")
+        if temps is not None:
+            mktemp_shim(d, env)
+        rc, out = run_step(d, work, env, HERE if stubs is None else stub_tree(d, **stubs))
+        if trace is not None:
+            trace.extend(trace_commands(env["GIT_TRACE"]))
+        if temps is not None:
+            temps.update(temp_report(d))  # before the folder is removed: the step's files are in it on every OS
+        return rc, out
 
 
 def run_command(work, extra=None, sub=None):
@@ -152,7 +311,7 @@ def run_command(work, extra=None, sub=None):
     env = {k: v for k, v in os.environ.items() if k not in STEP_ENV}
     env.update(extra or {})
     p = subprocess.run([sys.executable, CMD, "main"], cwd=os.path.join(work, sub) if sub else work, env=env,
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     return p.returncode, p.stdout + p.stderr
 
 
@@ -202,11 +361,11 @@ def check(name, ok, out):
 
 rc, out = run("changed")
 check("changed: exit 1", rc == 1, out)
-check("changed: log line", "a.md:5: STE001 " in out, out)
-check("changed: ::error annotation", "::error file=a.md,line=5::STE001 " in out, out)
+check("changed: log line", "a.md:5: STE013 " in out, out)
+check("changed: ::error annotation", "::error file=a.md,line=5::STE013 " in out, out)
 check("changed: verdict", "ste-lint: FAIL, 1 error(s)" in out, out)
 rc, out = run("changed", "false")
-check("fail=false: exit 0, PASS verdict, finding logged", rc == 0 and "ste-lint: PASS" in out and "a.md:5: STE001" in out, out)
+check("fail=false: exit 0, PASS verdict, finding logged", rc == 0 and "ste-lint: PASS" in out and "a.md:5: STE013" in out, out)
 
 
 # A contraction, a Latin abbreviation, a nominalization, a phrasal verb, a condition after its instruction
@@ -224,10 +383,10 @@ check("advisory only: exit 0, PASS verdict, no error counted", rc == 0 and "ste-
 check("advisory only: the finding is logged and annotated as a warning, never an error",
       "a.md:5: STE008 " in out and "::warning file=a.md,line=5::STE008 " in out and "::error" not in out, out)
 rc, out = run("all")
-check("all: exit 0, finding logged", rc == 0 and "a.md:5: STE001" in out and "::error file=a.md,line=5::" in out, out)
+check("all: exit 0, finding logged", rc == 0 and "a.md:5: STE013" in out and "::error file=a.md,line=5::" in out, out)
 
 
-# This step fails on STE001, STE011 and STE013 on changed lines. STE001 is above.
+# This step fails on STE011 and STE013 on changed lines. The fixture above is STE013.
 for code, line in (("STE011", "In conclusion, the plan works."), ("STE013", "This step is not unsafe.")):
     def kept_change(work, line=line):
         write(work, "a.md", "\n" + line + "\n", "a")
@@ -251,23 +410,23 @@ check("changed UI file: a five-word button is not a finding", "STE020" not in ou
 
 # Fail only on the lines the diff added: a long line already on main does not fail (the job summary lists it).
 def touch_elsewhere(work):
-    write(work, "a.md", "# T\n\n" + LONG + "\n\nAnother short line.\n")
+    write(work, "a.md", "# T\n\n" + BAD + "\n\nAnother short line.\n")
     git(work, "commit", "-qam", "touch")
 
 
-rc, out = run("changed", base={"a.md": "# T\n\n" + LONG + "\n"}, change=touch_elsewhere)
+rc, out = run("changed", base={"a.md": "# T\n\n" + BAD + "\n"}, change=touch_elsewhere)
 check("unchanged line: a finding there never fails the check",
-      rc == 0 and "ste-lint: PASS, 0 error(s)" in out and "STE001" not in out, out)
+      rc == 0 and "ste-lint: PASS, 0 error(s)" in out and "STE013" not in out, out)
 
 
 # A one-line hunk prints "+3" with no ",1" count. It must still count as one added line.
 def replace_line(work):
-    write(work, "a.md", "# T\n\n" + LONG + "\n")
+    write(work, "a.md", "# T\n\n" + BAD + "\n")
     git(work, "commit", "-qam", "replace")
 
 
 rc, out = run("changed", change=replace_line)
-check("one-line hunk with no count: linted", rc == 1 and "a.md:3: STE001" in out, out)
+check("one-line hunk with no count: linted", rc == 1 and "a.md:3: STE013" in out, out)
 
 
 # A pull request diffs origin/base...HEAD, wider than the last commit: an earlier commit's
@@ -279,24 +438,24 @@ def two_commits(work):
 
 
 rc, out = run("changed", change=two_commits)
-check("pull request: an earlier commit of the branch is linted", rc == 1 and "a.md:5: STE001" in out, out)
+check("pull request: an earlier commit of the branch is linted", rc == 1 and "a.md:5: STE013" in out, out)
 # A push to the default branch has no other side: HEAD~1..HEAD only, so the earlier commit is skipped.
 rc, out = run("changed", change=two_commits, on_main=True, BASE_REF="", REF_NAME="main", EVENT_NAME="push")
-check("push to default branch: only the last commit is linted", rc == 0 and "STE001" not in out, out)
+check("push to default branch: only the last commit is linted", rc == 0 and "STE013" not in out, out)
 
 
 # The action's `exclude` input keeps working (a pinned caller passes it): comma- or newline-separated
 # pathspecs, each dropping its file, added to the target's .ste-lint-exclude patterns.
 def three_files(work):
     write(work, "a.md", "# A\n\nShort line.\n")
-    write(work, "b.md", "# B\n\n" + LONG + "\n")
-    write(work, "c.md", "# C\n\n" + LONG + "\n")
+    write(work, "b.md", "# B\n\n" + BAD + "\n")
+    write(work, "c.md", "# C\n\n" + BAD + "\n")
     git(work, "add", "."); git(work, "commit", "-qm", "three")
 
 
 rc, out = run("changed", base={"a.md": "# A\n"}, change=three_files, EXCLUDE="b.md,c.md")
 check("exclude input: comma-separated patterns each drop their file",
-      rc == 0 and "1 file(s) in scope, 2 excluded" in out and "STE001" not in out, out)
+      rc == 0 and "1 file(s) in scope, 2 excluded" in out and "STE013" not in out, out)
 check("exclude input: action.yml declares it, default empty, and hands it to the step as EXCLUDE",
       re.search(r'^  exclude:\n(?:    .*\n)*?    default: ""', text, re.M) is not None
       and "EXCLUDE: ${{ inputs.exclude }}" in text, "action.yml lacks the exclude input or its EXCLUDE mapping")
@@ -309,38 +468,38 @@ NEON = ".claude/skills/neon*/**"
 
 def neon_change(work):
     write(work, "a.md", "# A\n\nShort line.\n")
-    write(work, ".claude/skills/neon-x/a.md", "# N\n\n" + LONG + "\n")
+    write(work, ".claude/skills/neon-x/a.md", "# N\n\n" + BAD + "\n")
     git(work, "add", "."); git(work, "commit", "-qm", "neon")
 
 
 def neon_gen_change(work):
-    write(work, "gen/x.md", "# G\n\n" + LONG + "\n")
+    write(work, "gen/x.md", "# G\n\n" + BAD + "\n")
     neon_change(work)
 
 
 rc, out = run("changed", base={"a.md": "# A\n"}, change=neon_change, EXCLUDE=NEON)
 check("exclude input, no .ste-lint-exclude: the neon pattern drops the neon file, a.md stays",
-      rc == 0 and "1 file(s) in scope, 1 excluded" in out and "STE001" not in out, out)
+      rc == 0 and "1 file(s) in scope, 1 excluded" in out and "STE013" not in out, out)
 rc, out = run("changed", base={"a.md": "# A\n", ".ste-lint-exclude": "gen/**\n"}, change=neon_gen_change, EXCLUDE=NEON)
 check("exclude input with .ste-lint-exclude: the input's pattern and the file's pattern both apply",
-      rc == 0 and "1 file(s) in scope, 2 excluded" in out and "STE001" not in out, out)
+      rc == 0 and "1 file(s) in scope, 2 excluded" in out and "STE013" not in out, out)
 
 
 # '%' in an annotation property is escaped as %25, or the runner decodes the path wrongly.
 def pct_file(work):
-    write(work, "50%.md", "# T\n\n" + LONG + "\n")
+    write(work, "50%.md", "# T\n\n" + BAD + "\n")
     git(work, "add", "."); git(work, "commit", "-qm", "pct")
 
 
 rc, out = run("changed", change=pct_file)
-check("annotation escapes % in the file property", "::error file=50%25.md,line=3::STE001 " in out, out)
+check("annotation escapes % in the file property", "::error file=50%25.md,line=3::STE013 " in out, out)
 
 
 # bin/ste-changed <base> lints the files the checks job lints for the same diff, and gives the same
 # header, files, findings, verdict and exit code. Each case runs the step and the command on one repo,
 # so the expected scope is the step's own output, never a copy of its rules.
 def skill_change(work):
-    write(work, ".claude/skills/x/SKILL.md", "\n" + LONG + "\n", "a")
+    write(work, ".claude/skills/x/SKILL.md", "\n" + BAD + "\n", "a")
     git(work, "commit", "-qam", "skill")
 
 
@@ -360,8 +519,8 @@ def clean_change(work):
 
 
 (s_rc, s_out), (c_rc, c_out) = run_pair(clean_change, base={
-    "old.md": "# Old\n\n" + LONG + "\n",
-    ".claude/skills/y/SKILL.md": "# Y\n\n" + LONG + "\n",
+    "old.md": "# Old\n\n" + BAD + "\n",
+    ".claude/skills/y/SKILL.md": "# Y\n\n" + BAD + "\n",
     ".claude/skills/x/SKILL.md": "# Skill\n"})
 s, c = parts(s_out), parts(c_out)
 check("unchanged: the step lints only the changed clean file, exit 0",
@@ -377,9 +536,9 @@ EXCLUDED = exclude_patterns()[0].replace("**", "probe.md")
 
 
 def skipped_change(work):
-    write(work, EXCLUDED, "# P\n\n" + LONG + "\n", "w")
-    write(work, "notes.txt", LONG + "\n", "w")
-    write(work, ".claude/skills/x/SKILL.md", "# Skill\n\n" + LONG + "\n", "w")
+    write(work, EXCLUDED, "# P\n\n" + BAD + "\n", "w")
+    write(work, "notes.txt", BAD + "\n", "w")
+    write(work, ".claude/skills/x/SKILL.md", "# Skill\n\n" + BAD + "\n", "w")
     os.remove(os.path.join(work, "gone.md"))
     git(work, "add", "-A"); git(work, "commit", "-qm", "mixed")
 
@@ -397,7 +556,7 @@ check("skipped: the command skips them too, with the same header, files, finding
 # No .ste-lint-exclude in the target: nothing is excluded. This repo's file lists skills/impeccable/**, so
 # a changed file there must be linted by the step and by the command.
 def no_file_change(work):
-    write(work, EXCLUDED, "# P\n\n" + LONG + "\n", "w")
+    write(work, EXCLUDED, "# P\n\n" + BAD + "\n", "w")
     git(work, "add", "-A"); git(work, "commit", "-qm", "probe")
 
 
@@ -413,8 +572,8 @@ check("no target file: the command lints it too, same header, files, findings, v
 # A target repo's own .ste-lint-exclude: the paths it lists are skipped by the step and by the command.
 # Its patterns are not this repo's, so this case fails if the command reads this repo's file instead.
 def target_exclude_change(work):
-    write(work, "a.md", "# A\n\n" + LONG + "\n", "w")
-    write(work, "gen/x.md", "# G\n\n" + LONG + "\n", "w")
+    write(work, "a.md", "# A\n\n" + BAD + "\n", "w")
+    write(work, "gen/x.md", "# G\n\n" + BAD + "\n", "w")
     git(work, "add", "-A"); git(work, "commit", "-qm", "gen")
 
 
@@ -459,7 +618,7 @@ SUB_BASE = {"a.md": "# A\n", "sub/keep.txt": "x\n"}
 
 def root_and_sub_change(work):
     default_change(work)
-    write(work, "sub/b.md", "# B\n\n" + LONG + "\n")
+    write(work, "sub/b.md", "# B\n\n" + BAD + "\n")
     git(work, "add", "."); git(work, "commit", "-qm", "sub")
 
 
@@ -478,8 +637,8 @@ for label, change, files in [("a changed root file", default_change, ["a.md"]),
 # '**/' matches zero directories in the exclude, as in the include: a root file is excluded, a nested one too.
 def decisions_change(work):
     write(work, "a.md", "# A\n\nShort line.\n", "w")
-    write(work, "decisions/x.md", "# X\n\n" + LONG + "\n", "w")
-    write(work, "sub/decisions/y.md", "# Y\n\n" + LONG + "\n", "w")
+    write(work, "decisions/x.md", "# X\n\n" + BAD + "\n", "w")
+    write(work, "sub/decisions/y.md", "# Y\n\n" + BAD + "\n", "w")
     git(work, "add", "-A"); git(work, "commit", "-qm", "decisions")
 
 
@@ -495,7 +654,7 @@ check("double-star exclude: the command excludes them too, same header, files, f
 # Exit-code parity on three diffs: a failing finding, a finding only on an unchanged line, no change.
 for label, change, base, want in [
         ("a finding on a changed line", default_change, BASE_FILES, 1),
-        ("a finding only on an unchanged line", touch_elsewhere, {"a.md": "# T\n\n" + LONG + "\n"}, 0),
+        ("a finding only on an unchanged line", touch_elsewhere, {"a.md": "# T\n\n" + BAD + "\n"}, 0),
         ("advisory findings only", advisory_change, BASE_FILES, 0),
         ("nothing changed", lambda work: None, BASE_FILES, 0)]:
     (s_rc, s_out), (c_rc, c_out) = run_pair(change, base=base)
@@ -512,7 +671,7 @@ UNCOMMITTED_BASE = {"draft-note.md": "# Draft\n\nShort line.\n", "data.txt": "x\
 
 
 def edit_draft(work):
-    write(work, "draft-note.md", "# Draft\n\n" + LONG + "\n", "w")  # a markdown edit, not committed
+    write(work, "draft-note.md", "# Draft\n\n" + BAD + "\n", "w")  # a markdown edit, not committed
 
 
 def edit_data(work):
@@ -520,15 +679,15 @@ def edit_data(work):
 
 
 def edit_new(work):
-    write(work, "new-note.md", "# New\n\n" + LONG + "\n", "w")  # a new markdown file, never git-added
+    write(work, "new-note.md", "# New\n\n" + BAD + "\n", "w")  # a new markdown file, never git-added
 
 
 def edit_ignored(work):
-    write(work, "ignored-note.md", "# Ignored\n\n" + LONG + "\n", "w")  # a new markdown file .gitignore matches
+    write(work, "ignored-note.md", "# Ignored\n\n" + BAD + "\n", "w")  # a new markdown file .gitignore matches
 
 
 def git_read(cwd, *a):
-    return subprocess.run(["git", "-C", cwd, *a], capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-C", cwd, *a], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
 
 
 def uncommitted_run(change, base=UNCOMMITTED_BASE):
@@ -567,9 +726,9 @@ check("ignored control: a markdown file .gitignore matches is not linted, plain 
 
 
 # Another git process holds .git/index.lock (an agent's `git add`) while the tree is dirty. The step must not go silent:
-# one ste-lint line says unknown and names the lock, and the exit is 0, as in the no-merge-base case (decision
-# stale-cites-at-merge, rule verification-report-unknown-reads). Empty output is the bug. The lock is set in the change, so
-# the scope fact is read there (P7).
+# one ste-lint line says unknown and names the lock, and the exit is 1, with fail=false too (decision ci-unknown-is-red:
+# a check that cannot read its input fails). Empty output is the bug. The lock is set in the change, so the scope fact
+# is read there (P7).
 lock = {}
 
 
@@ -602,8 +761,12 @@ def edit_data_locked(work):
 at_base, status, rc, out = uncommitted_run(edit_data_locked)
 check("index lock scope: the lock is held, data.txt is modified and HEAD is origin/main",
       lock.get("held") is True and at_base and " M data.txt" in status, status)
-check("index lock: exits 0, as the no-merge-base case does", rc == 0, out)
+check("index lock: exits 1, since the read is unknown", rc == 1, out)
 check("index lock: one ste-lint line says unknown and names index.lock",
+      any(l.startswith("ste-lint:") and "unknown" in l and "index.lock" in l for l in out.splitlines()), out)
+rc, out = run("changed", "false", base=UNCOMMITTED_BASE, change=edit_data_locked)
+check("index lock, fail=false: exits 1, since fail=false mutes findings only", rc == 1, out)
+check("index lock, fail=false: one ste-lint line says unknown and names index.lock",
       any(l.startswith("ste-lint:") and "unknown" in l and "index.lock" in l for l in out.splitlines()), out)
 
 
@@ -680,29 +843,128 @@ check("ASCII untracked control: clean-note.md is listed, exits 0 and PASSes",
       "clean-note.md" in parts(out)["files"] and rc == 0 and "ste-lint: PASS" in out, out)
 
 
+# A tracked file whose name holds a 0xE9 byte, which is not UTF-8 (a Latin-1 "é"). The changed-line map read such a name with
+# errors="replace", so it became U+FFFD, never matched the name the linter reported, and an in-hunk error went report-only:
+# the step passed. The name must round-trip: the in-hunk STE013 fails the step, and the ::error line keeps the name's bytes.
+# On POSIX a str with a lone surrogate (U+DCE9) encodes to the raw byte. Windows cannot run this case: NTFS names are UTF-16,
+# Python refuses the raw byte in a bytes path, and bash hands the linter U+00E9 in place of the byte, so the file is never found.
+# APFS refuses the raw byte outright (errno 92, Illegal byte sequence). latin1_name_refusal probes each file system, so the case
+# skips with the reason where the name cannot be held, and runs wherever it can.
+LATIN1_NAME = "caf\udce9.md"
+LATIN1_BYTES = b"caf\xe9.md"
+
+
+def latin1_change(work):
+    write(work, LATIN1_NAME, "# C\n\n" + BAD + "\n", "w")
+    git(work, "add", "."); git(work, "commit", "-qm", "latin-1 name")
+
+
+def make_file(path):
+    open(path, "w").close()
+
+
+def latin1_name_refusal(make=make_file):
+    """Why this file system does not keep the 0xE9 name, or None when it does. The probe makes the raw bytes in a scratch folder
+    under the run folder, lists them back, and asks bash to find the name, since the step's argv comes through bash. `make` writes
+    the file; a test passes its own to inject an error. Only a name refusal is a reason: an OSError with another errno, or a
+    ValueError that is not a codec error, raises."""
+    with scratch("latin1-probe") as d:
+        try:
+            # os.path.join decodes bytes as UTF-8 on Windows, so it raises on the 0xE9 byte before make runs. Join by hand.
+            make(os.fsencode(d) + os.fsencode(os.sep) + LATIN1_BYTES)
+            names = os.listdir(os.fsencode(d))
+        except OSError as e:
+            if e.errno != errno.EILSEQ:
+                raise
+            return "the file system refuses the 0xE9 name (errno %s, %s)" % (e.errno, e.strerror)
+        except UnicodeError as e:
+            return "the path codec refuses the 0xE9 name (%s)" % type(e).__name__
+        if names != [LATIN1_BYTES]:
+            return "the file system lists the name back as %r" % (names,)
+        try:
+            found = subprocess.run([BASH, "-c", 'test -f "$1"', "probe", os.path.join(d, LATIN1_NAME)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        except UnicodeError as e:
+            return "the path codec refuses the name as a bash argument (%s)" % type(e).__name__
+        return None if found else "bash does not find the name"
+
+
+def raising(err):
+    def make(path):
+        raise err
+    return make
+
+
+# The probe's filter, injected: another OSError and a non-codec ValueError raise, an EILSEQ and a codec error are reasons.
+try:
+    latin1_name_refusal(raising(OSError(errno.EACCES, "Permission denied")))
+    got = "no error"
+except OSError as e:
+    got = e.errno
+check("latin-1 probe: a permission error (EACCES) raises, never a skip", got == errno.EACCES, str(got))
+reason = latin1_name_refusal(raising(OSError(errno.EILSEQ, "Illegal byte sequence")))
+check("latin-1 probe: EILSEQ is a reason that names the file system",
+      reason is not None and reason.startswith("the file system refuses"), str(reason))
+reason = latin1_name_refusal(raising(UnicodeEncodeError("utf-8", "x", 0, 1, "surrogates not allowed")))
+check("latin-1 probe: a path codec error is a reason that names the path codec",
+      reason is not None and reason.startswith("the path codec refuses"), str(reason))
+try:
+    latin1_name_refusal(raising(ValueError("embedded null byte")))
+    got = "no error"
+except ValueError as e:
+    got = str(e)
+check("latin-1 probe: a ValueError that is not a codec error raises, never a skip", got == "embedded null byte", got)
+
+
+refusal = latin1_name_refusal()
+if refusal and sys.platform.startswith("linux"):
+    # Linux CI is the proof of this case: a refusal there fails the check, since a skip would hide the one run that proves it.
+    check("latin-1 name: Linux holds the 0xE9 name, so the case must run here", False, refusal)
+elif refusal:
+    print("skip - latin-1 name: %s; the Linux CI run is the proof" % refusal)
+else:
+    rc, out = run("changed", base=BASE_FILES, change=latin1_change)
+    check("latin-1 name: exit 1 on the in-hunk STE013 in the 0xE9-named file", rc == 1, out)
+    check("latin-1 name: the verdict is ste-lint: FAIL", "ste-lint: FAIL" in out, out)
+    check("latin-1 name: the ::error line keeps the name's 0xE9 byte",
+          "::error file=%s,line=3::STE013 " % LATIN1_NAME in out, out)
+
+
 # A name with a space. git ends the `+++ b/` header of such a name with a tab, so the changed-line map read a name with
-# that tab, no finding landed on a changed line, and the step passed. The name is linted by its own name, and a 42-word
+# that tab, no finding landed on a changed line, and the step passed. The name is linted by its own name, and a
 # sentence in it fails. `space.md` is the control: the same sentence under a name with no space.
-LONG42 = " ".join(["word"] * 41) + " end."  # 42 words, over the STE001 limit of 40
 
 
-def long_sentence(name):
+def bad_sentence(name):
     def change(work):
-        write(work, name, "# S\n\n" + LONG42 + "\n", "w")
+        write(work, name, "# S\n\n" + BAD + "\n", "w")
         git(work, "commit", "-qam", "long")
     return change
 
 
-rc, out = run("changed", base={"sp ace.md": "# S\n\nShort line.\n"}, change=long_sentence("sp ace.md"))
+rc, out = run("changed", base={"sp ace.md": "# S\n\nShort line.\n"}, change=bad_sentence("sp ace.md"))
 check("space in name: sp ace.md is in scope", "sp ace.md" in parts(out)["files"], out)
-check("space in name: exits 1 on the 42-word sentence", rc == 1, out)
-check("space in name: STE001 names sp ace.md:3", "sp ace.md:3: STE001 " in out, out)
-rc, out = run("changed", base={"space.md": "# S\n\nShort line.\n"}, change=long_sentence("space.md"))
+check("space in name: exits 1 on the sentence", rc == 1, out)
+check("space in name: STE013 names sp ace.md:3", "sp ace.md:3: STE013 " in out, out)
+rc, out = run("changed", base={"space.md": "# S\n\nShort line.\n"}, change=bad_sentence("space.md"))
 check("space control: space.md with the same sentence exits 1 and names space.md:3",
-      rc == 1 and "space.md:3: STE001 " in out, out)
+      rc == 1 and "space.md:3: STE013 " in out, out)
 
 
-# A stat-only change: a tracked file is touched, so its mtime moves and its content does not. The committed STE001 in the PR
+# Length is no finding: there is no sentence budget. A committed 41-word and a 200-word sentence pass the step. The file
+# is in scope first, so the pass reads the file and does not skip it.
+def long_lines(work):
+    write(work, "long.md", "# L\n\n" + " ".join(["word"] * 41) + " end.\n\n" + " ".join(["word"] * 200) + " end.\n")
+    git(work, "add", "."); git(work, "commit", "-qm", "long lines")
+
+
+rc, out = run("changed", base={"a.md": "# T\n\nShort line.\n"}, change=long_lines)
+check("length: long.md is in scope", "long.md" in parts(out)["files"], out)
+check("length: a 41-word and a 200-word sentence pass the step",
+      rc == 0 and "ste-lint: PASS, 0 error(s)" in out and "STE013" not in out, out)
+
+
+# A stat-only change: a tracked file is touched, so its mtime moves and its content does not. The committed STE013 in the PR
 # range is still a finding. The stat refresh is not an unknown read: the step lints the range and exits 1, as main does.
 # The touch is the change's last act, since a commit refreshes the index first. The scope facts read no index (P7).
 STAT_BASE = {**UNCOMMITTED_BASE, "long-note.md": "# S\n\nShort line.\n"}
@@ -710,7 +972,7 @@ stat = {}
 
 
 def stat_only(work):
-    long_sentence("long-note.md")(work)  # committed: a STE001 error in the PR range
+    bad_sentence("long-note.md")(work)  # committed: a STE013 error in the PR range
     path = os.path.join(work, "data.txt")
     before = touch_same_bytes(work, "data.txt")  # touch: the mtime moves, the content does not
     with open(path, encoding="utf-8") as f:
@@ -722,26 +984,26 @@ def stat_only(work):
 rc, out = run("changed", base=STAT_BASE, change=stat_only)
 check("stat-only scope: long-note.md is committed, data.txt has a new mtime and its committed bytes",
       stat.get("committed") and stat.get("moved") and stat.get("same"), str(stat))
-check("stat-only: exits 1 on the committed STE001, as main does", rc == 1, out)
-check("stat-only: the log names long-note.md:3 STE001", "long-note.md:3: STE001 " in out, out)
+check("stat-only: exits 1 on the committed STE013, as main does", rc == 1, out)
+check("stat-only: the log names long-note.md:3 STE013", "long-note.md:3: STE013 " in out, out)
 check("stat-only: no ste-lint unknown line, so the stat refresh did not stop the read",
       "ste-lint: unknown" not in out, out)
-rc, out = run("changed", base=STAT_BASE, change=long_sentence("long-note.md"))
-check("stat-only control: the same committed STE001 with no touch exits 1 and names long-note.md:3",
-      rc == 1 and "long-note.md:3: STE001 " in out, out)
+rc, out = run("changed", base=STAT_BASE, change=bad_sentence("long-note.md"))
+check("stat-only control: the same committed STE013 with no touch exits 1 and names long-note.md:3",
+      rc == 1 and "long-note.md:3: STE013 " in out, out)
 
 
 # A dirty tree whose snapshot fails. The step reads the working tree with `git stash create`, and exit 1 with no output
 # can also be a real failure, not only "no local changes". A tracked FIFO, which git cannot read ("unsupported file type"),
 # makes the snapshot fail on a dirty tree. The step must say unknown and exit 0, and never print PASS or "stale-cites: PASS",
-# since the uncommitted STE001 in a.md is not read. A FIFO is a POSIX file type, so a platform with no os.mkfifo prints SKIP.
+# since the uncommitted STE013 in a.md is not read. A FIFO is a POSIX file type, so a platform with no os.mkfifo prints SKIP.
 # The scope facts are read in the change, before the step runs (P7).
 UNREADABLE_BASE = {"a.md": "# T\n\nShort line.\n", "data.txt": "x\n"}
 unreadable = {}
 
 
 def unreadable_dirty(work):
-    write(work, "a.md", "# T\n\n" + LONG + "\n", "w")  # a markdown edit, not committed: the tree is dirty
+    write(work, "a.md", "# T\n\n" + BAD + "\n", "w")  # a markdown edit, not committed: the tree is dirty
     path = os.path.join(work, "data.txt")
     os.remove(path)
     os.mkfifo(path)  # a tracked file git cannot read: the snapshot fails
@@ -762,11 +1024,13 @@ else:
           str(unreadable))
     check("unreadable dirty scope: the snapshot names data.txt as unsupported", unreadable.get("snapshot_cause") is True,
           str(unreadable))
-    check("unreadable dirty: exits 0, as the other unknown reads do", rc == 0, out)
+    check("unreadable dirty: exits 1, since the snapshot failed and the read is unknown", rc == 1, out)
     check("unreadable dirty: one ste-lint line says unknown",
           any(l.startswith("ste-lint: unknown") for l in out.splitlines()), out)
     check("unreadable dirty: no ste-lint PASS verdict", "ste-lint: PASS" not in out, out)
     check("unreadable dirty: no stale-cites PASS line", "stale-cites: PASS" not in out, out)
+    rc, out = run("changed", "false", base=UNREADABLE_BASE, change=unreadable_dirty)
+    check("unreadable dirty, fail=false: exits 1, since fail=false mutes findings only", rc == 1, out)
 
 
 # A clean tree with .git/index.lock held. Touching a tracked file moves its mtime and keeps its bytes: git's content check
@@ -777,7 +1041,7 @@ clean_lock = {}
 
 
 def touched_clean_locked(work):
-    long_sentence("long-note.md")(work)  # committed: a STE001 error in the PR range
+    bad_sentence("long-note.md")(work)  # committed: a STE013 error in the PR range
     touch_same_bytes(work, "data.txt")  # touch: the mtime moves, the content does not
     clean_lock["held"] = hold_index_lock(work)  # the lock first, so no scope read below can refresh the index
     clean_lock["clean"] = content_clean(work)
@@ -789,13 +1053,13 @@ check("clean lock scope: git's content check reads the touched tree as clean", c
       str(clean_lock))
 check("clean lock scope: long-note.md is committed in the range", clean_lock.get("in_range") is True, str(clean_lock))
 check("clean lock scope: the index lock is held", clean_lock.get("held") is True, str(clean_lock))
-check("clean lock: exits 1 on the committed STE001, as main does", rc == 1, out)
-check("clean lock: the log names long-note.md:3 STE001", "long-note.md:3: STE001 " in out, out)
+check("clean lock: exits 1 on the committed STE013, as main does", rc == 1, out)
+check("clean lock: the log names long-note.md:3 STE013", "long-note.md:3: STE013 " in out, out)
 check("clean lock: no ste-lint unknown line", "ste-lint: unknown" not in out, out)
 
 
 def clean_locked(work):
-    long_sentence("long-note.md")(work)  # committed: a STE001 error in the PR range, and no tracked file is touched
+    bad_sentence("long-note.md")(work)  # committed: a STE013 error in the PR range, and no tracked file is touched
     clean_lock["control_held"] = hold_index_lock(work)
     clean_lock["control_clean"] = content_clean(work)
 
@@ -804,8 +1068,8 @@ rc, out = run("changed", base=STAT_BASE, change=clean_locked)
 check("clean lock control scope: git's content check reads the tree as clean", clean_lock.get("control_clean") is True,
       str(clean_lock))
 check("clean lock control scope: the index lock is held", clean_lock.get("control_held") is True, str(clean_lock))
-check("clean lock control: exits 1 on the committed STE001, as main does",
-      rc == 1 and "long-note.md:3: STE001 " in out, out)
+check("clean lock control: exits 1 on the committed STE013, as main does",
+      rc == 1 and "long-note.md:3: STE013 " in out, out)
 check("clean lock control: no ste-lint unknown line", "ste-lint: unknown" not in out, out)
 
 
@@ -817,7 +1081,7 @@ excl = {}
 
 
 def untracked_gen(work):
-    write(work, "gen/x.md", "# G\n\n" + LONG42 + "\n", "w")  # untracked, never git-added, matched by gen/**
+    write(work, "gen/x.md", "# G\n\n" + BAD + "\n", "w")  # untracked, never git-added, matched by gen/**
     excl["untracked"] = git_read(work, "ls-files", "--others", "--exclude-standard").split()
     excl["tracked"] = git_read(work, "ls-files").split()
 
@@ -834,10 +1098,9 @@ check("untracked excluded control: with no exclude entry, gen/x.md is named unkn
       any(l.startswith("stale-cites: unknown,") and "gen/x.md" in l for l in out.splitlines()), out)
 
 
-# No merge base. The topic branch starts a history of its own, so origin/main and HEAD share no commit. The
-# unknown-base rule (decision stale-cites-at-merge, docs/decisions/stale-cites-at-merge.md: a base that does not resolve
-# is unknown, not a finding, and the check exits 0; rule verification-report-unknown-reads) holds here too: the command
-# exits 0 and names the missing merge base as unknown. It must not print nothing and exit 1, as it does today.
+# No merge base. The topic branch starts a history of its own, so origin/main and HEAD share no commit. The read is
+# unknown, so the command and the step exit 1 and name the missing merge base, with fail=false too (decision
+# ci-unknown-is-red). A repo that is not shallow never fetches to look for the base: the step's one deepen is for clones.
 def unrelated_change(work):
     git(work, "checkout", "-q", "--orphan", "unrelated")
     git(work, "rm", "-q", "-r", "--cached", ".")  # the index only: the files stay on disk, untracked
@@ -851,17 +1114,26 @@ with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:  # test-temp-standard: th
     has_base = subprocess.run(["git", "merge-base", "origin/main", "HEAD"], cwd=work, capture_output=True).returncode == 0
     rc, out = run_command(work)
 check("no merge base scope: origin/main and HEAD share no commit", not has_base, str(has_base))
-check("no merge base (decision stale-cites-at-merge, an unknown base exits 0): the command exits 0", rc == 0, out)
-check("no merge base (decision stale-cites-at-merge, an unknown base exits 0): the output names the missing merge base",
+check("no merge base: the command exits 1, since the read is unknown", rc == 1, out)
+check("no merge base: the output names the missing merge base",
       re.search(r"merge[ -]base", out, re.I) is not None, out)
-check("no merge base (decision stale-cites-at-merge, an unknown base exits 0): the output says the result is unknown",
+check("no merge base: the output says the result is unknown",
       "unknown" in out, out)
+calls = []
+rc, out = run("changed", change=unrelated_change, trace=calls)
+check("no merge base, the step: exits 1", rc == 1, out)
+check("no merge base, the step: one ste-lint line says unknown and names the merge base",
+      any(l.startswith("ste-lint: unknown") and re.search(r"merge[ -]base", l, re.I) for l in out.splitlines()), out)
+check("no merge base, full clone: the step never runs git fetch --unshallow", not any(
+    c.startswith("fetch --unshallow") for c in calls), str(calls))
+rc, out = run("changed", "false", change=unrelated_change)
+check("no merge base, the step, fail=false: exits 1", rc == 1, out)
 
 
-# A push to the default branch whose HEAD is a root commit has no HEAD~1. The step diffs HEAD~1..HEAD, and the stale-cites
-# check reads that base as unknown: decision stale-cites-at-merge exits 0 for `<head>~1` of a root commit, as main does. The
-# output must say `stale-cites: unknown,` in lower case; `stale-cites: UNKNOWN,` with exit 2 is the bug. The tree is
-# clean and HEAD has no parent, both read inside the change (P7). The control has a second commit, so HEAD~1 exists.
+# A push to the default branch whose HEAD is a root commit has no HEAD~1. The step diffs HEAD~1..HEAD, so the read is
+# unknown and the step exits 1 with fail=false too (decision ci-unknown-is-red). The stale-cites check reads that base as
+# unknown and exits 0 on its own, so its line stays in lower case; `stale-cites: UNKNOWN,` with exit 2 is the bug. The tree
+# is clean and HEAD has no parent, both read inside the change (P7). The control has a second commit, so HEAD~1 exists.
 root = {}
 
 
@@ -876,13 +1148,20 @@ def second_commit(work):
     git(work, "commit", "-qm", "second")
 
 
-rc, out = run("changed", on_main=True, change=root_commit, EVENT_NAME="push", BASE_REF="", REF_NAME="main")
+calls = []
+rc, out = run("changed", on_main=True, change=root_commit, EVENT_NAME="push", BASE_REF="", REF_NAME="main", trace=calls)
 check("root push scope: HEAD has no parent and the tree is clean",
       len(root.get("parents", [])) == 1 and root.get("status") == "", str(root))
-check("root push: exits 0, as main does (an unknown base, decision stale-cites-at-merge)", rc == 0, out)
+check("root push: exits 1, since HEAD~1 was never read (decision ci-unknown-is-red)", rc == 1, out)
 check("root push: the output says `stale-cites: unknown,` in lower case", "stale-cites: unknown," in out, out)
 check("root push: no `no markdown changed` line, since HEAD~1 was never read", "no markdown changed" not in out, out)
 check("root push: an ste-lint unknown line names the missing HEAD~1",
+      any(l.startswith("ste-lint: unknown") and "HEAD~1" in l for l in out.splitlines()), out)
+check("root push, full clone: the step never runs git fetch --unshallow", not any(
+    c.startswith("fetch --unshallow") for c in calls), str(calls))
+rc, out = run("changed", "false", on_main=True, change=root_commit, EVENT_NAME="push", BASE_REF="", REF_NAME="main")
+check("root push, fail=false: exits 1, since fail=false mutes findings only", rc == 1, out)
+check("root push, fail=false: an ste-lint unknown line names the missing HEAD~1",
       any(l.startswith("ste-lint: unknown") and "HEAD~1" in l for l in out.splitlines()), out)
 rc, out = run("changed", on_main=True, change=second_commit, EVENT_NAME="push", BASE_REF="", REF_NAME="main")
 check("root push control: with HEAD~1 present, exits 0 and says `stale-cites: PASS`",
@@ -893,15 +1172,15 @@ check("root push control: with HEAD~1 present, no ste-lint unknown line",
 
 # A changed-file read that git refuses. A .ste-lint-exclude line git rejects as a pathspec, such as ../gen/*.md (a path outside
 # the repo), fails the diff that lists the changed files. That read printed "no markdown changed" with exit 0: a false green for
-# files nobody read. The step must print one ste-lint unknown line, exit 0, and never "no markdown changed" or PASS. The valid
-# exclude line is the control: the same committed STE001 fails as main does. git's rejection is read in the change (P7).
+# files nobody read. The step must print one ste-lint unknown line, exit 1, and never "no markdown changed" or PASS. The valid
+# exclude line is the control: the same committed STE013 fails as main does. git's rejection is read in the change (P7).
 BAD_PATHSPEC_BASE = {"a.md": "# T\n\nShort line.\n", "long-note.md": "# S\n\nShort line.\n",
                      ".ste-lint-exclude": "../gen/*.md\n"}
 bad_pathspec = {}
 
 
 def bad_pathspec_change(work):
-    long_sentence("long-note.md")(work)  # committed: a STE001 error in the PR range
+    bad_sentence("long-note.md")(work)  # committed: a STE013 error in the PR range
     p = subprocess.run(["git", "-C", work, "diff", "--name-only", "origin/main...HEAD", "--", "*.md",
                         ":(exclude,glob)../gen/*.md"], capture_output=True, text=True)
     bad_pathspec.update(rc=p.returncode, err=p.stderr)
@@ -910,20 +1189,23 @@ def bad_pathspec_change(work):
 rc, out = run("changed", base=BAD_PATHSPEC_BASE, change=bad_pathspec_change)
 check("bad pathspec scope: git rejects the exclude line, exit non-zero, naming the path outside the repository",
       bad_pathspec.get("rc", 0) != 0 and "outside repository" in bad_pathspec.get("err", ""), str(bad_pathspec))
-check("bad pathspec: exits 0, as an unknown read does", rc == 0, out)
+check("bad pathspec: exits 1, since the read is unknown", rc == 1, out)
 check("bad pathspec: one ste-lint line says unknown",
       any(l.startswith("ste-lint: unknown") for l in out.splitlines()), out)
 check("bad pathspec: no `no markdown changed` line, since the changed files were not read",
       "no markdown changed" not in out, out)
 check("bad pathspec: no ste-lint PASS verdict", "ste-lint: PASS" not in out, out)
-rc, out = run("changed", base={**BAD_PATHSPEC_BASE, ".ste-lint-exclude": "gen/**\n"}, change=long_sentence("long-note.md"))
-check("bad pathspec control: a valid exclude line lints long-note.md and exits 1 on its STE001",
-      rc == 1 and "long-note.md:3: STE001 " in out, out)
+rc, out = run("changed", "false", base=BAD_PATHSPEC_BASE, change=bad_pathspec_change)
+check("bad pathspec, fail=false: exits 1, since fail=false mutes findings only", rc == 1, out)
+rc, out = run("changed", base={**BAD_PATHSPEC_BASE, ".ste-lint-exclude": "gen/**\n"}, change=bad_sentence("long-note.md"))
+check("bad pathspec control: a valid exclude line lints long-note.md and exits 1 on its STE013",
+      rc == 1 and "long-note.md:3: STE013 " in out, out)
 
 
 # The content check of the tracked files cannot run (run.sh, the DIFF_RC branch). The copy of .git/index fails when the index
-# is gone or is a directory, so the working tree was not read. The step must print one ste-lint unknown line, exit 0, and print
-# no PASS, though a Markdown edit is uncommitted. The index is replaced after the fetch and just before the step (P7).
+# is gone or is a directory, so the working tree was not read. The step must print one ste-lint unknown line, exit 1, and print
+# no PASS, though a Markdown edit is uncommitted, with fail=false too. The index is replaced after the fetch and just before
+# the step (P7).
 index_state = {}
 
 
@@ -944,12 +1226,14 @@ for how in ("missing", "dir"):
     check("index %s scope: .git/index was a file, is now %s, and draft-note.md is modified" % (how, how),
           index_state.get("was_file") is True and index_state.get("now") == how and index_state.get("dirty") is True,
           str(index_state))
-    check("index %s: exits 0, as an unknown read does" % how, rc == 0, out)
+    check("index %s: exits 1, since the read is unknown" % how, rc == 1, out)
     check("index %s: exactly one ste-lint line says unknown" % how,
           sum(l.startswith("ste-lint: unknown") for l in out.splitlines()) == 1, out)
     check("index %s: no PASS line, from ste-lint or stale-cites" % how,
           "ste-lint: PASS" not in out and "stale-cites: PASS" not in out, out)
     check("index %s: no `no markdown changed` line" % how, "no markdown changed" not in out, out)
+    rc, out = run("changed", "false", base=UNCOMMITTED_BASE, change=edit_draft, after=index_replaced(how))
+    check("index %s, fail=false: exits 1, since fail=false mutes findings only" % how, rc == 1, out)
 
 
 # The step summary of a run with no merge base. It must say unknown, not "No markdown changed": nothing was read.
@@ -1005,36 +1289,15 @@ for scope in ("all", "changed"):
 # The pin check. A scratch claude-settings clone holds the command, its imports and LINT_FILES, so the
 # command's ROOT is that clone. History: A, then C changes the lint, then D changes only README.md (HEAD).
 # E, off D on a side branch, changes the lint again: a pin this copy does not hold.
-src = open(CMD, encoding="utf-8").read()
-m = re.search(r"^LINT_FILES = (\([^)]*\))", src, re.M)
-check("the command names the files the step runs (LINT_FILES)", bool(m), "")
-LINT_FILES = ast.literal_eval(m.group(1)) if m else ()
+import pin_files  # noqa: E402  the one home of the pinned set: LINT_ENTRIES and LINT_HAND read from the command's source (hooks/pin_files.py)
+try:
+    LINT_FILES, read_err = tuple(pin_files.from_source(CMD, ROOT)), ""
+except (OSError, SyntaxError, ValueError) as e:
+    LINT_FILES, read_err = (), repr(e)
+check("the command names the files the step runs (LINT_FILES)", bool(LINT_FILES), read_err)
 # The linter's imports, followed at any depth through lint/ and hooks/ (the folders its sys.path reaches).
 # The pin check hashes only LINT_FILES, so every file these imports reach must be listed there.
-IMPORT_DIRS = ("lint", "hooks")
-
-
-def repo_imports(rel):
-    """The lint/ and hooks/ files that the module at `rel` imports, as repo-relative paths."""
-    tree = ast.parse(open(os.path.join(ROOT, rel), encoding="utf-8").read())
-    mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-    mods |= {n.module.split(".")[0] for n in ast.walk(tree)
-             if isinstance(n, ast.ImportFrom) and n.module and not n.level}
-    return sorted("%s/%s.py" % (d, m) for m in mods for d in IMPORT_DIRS
-                  if os.path.exists(os.path.join(ROOT, d, m + ".py")))
-
-
-def import_closure(entry):
-    seen, todo = set(), [entry]
-    while todo:
-        rel = todo.pop()
-        if rel not in seen:
-            seen.add(rel)
-            todo.extend(repo_imports(rel))
-    return seen
-
-
-reached = set().union(*(import_closure(e) for e in ("lint/ste_lint.py", "lint/layout.py")))
+reached = pin_files.import_closure(ROOT, ("lint/ste_lint.py", "lint/layout.py"))
 for rel in sorted(reached):
     check("LINT_FILES holds %s, which the linter imports" % rel, rel in LINT_FILES,
           "%s is imported by the linter (lint/ and hooks/ at any depth), and LINT_FILES in bin/ste-changed omits it" % rel)
@@ -1198,9 +1461,11 @@ check("pin note, failing lint: exit 1, never masked as a note", rc == 1, out)
 
 # ci-job's ste-lint step (bin/ci-job runs bin/ste-changed in place) in a child whose CI pins ste-lint. The job runs from
 # the scratch clone's own bin/ci-job, so the step's ste-changed and its pin check are that clone's too.
-def ci_job_case(change, pin="A", step=False):
+def ci_job_case(change, pin="A", step=False, home=None, knob=True):
     """`bin/ci-job l --lint --base origin/main` in a child repo whose CI pins ste-lint at `pin`. With `step`, the child's
     ste-lint step is named in its workflow and run as `--step NAME`, with no --lint, as merge's ready checks run it.
+    With `home`, the child's HOME is that folder and XDG_CACHE_HOME is unset. CI_JOB_NO_CACHE is set, so the job's rerun
+    cache saves nothing, unless `knob` is False: the control, which leaves it unset, so the cache saves under that folder.
     Returns (rc, stdout, the job's verdict log, {label: sha}, the step's name, or "" without `step`). The log is read
     before the run folder is removed."""
     with scratch("cijob") as d:
@@ -1216,6 +1481,15 @@ def ci_job_case(change, pin="A", step=False):
         log, tmp = os.path.join(d, "verdict.log"), os.path.join(d, "tmp")
         os.makedirs(tmp)
         env = {k: v for k, v in os.environ.items() if k not in STEP_ENV + ("CLAUDE_CONFIG_DIR",)}
+        if home:  # the caller's cache knobs are stripped first, so only the run's own settings decide where the cache saves
+            env.pop("XDG_CACHE_HOME", None)
+            env.pop("CI_JOB_NO_CACHE", None)
+            env["HOME"] = home
+            env["LOCALAPPDATA"] = os.path.join(home, ".cache")  # bin/ci-job reads LOCALAPPDATA on Windows: keep its cache here too
+        if knob:  # the suite's env: the rerun cache stays out of the real pass folder, in every case
+            env["CI_JOB_NO_CACHE"] = "1"
+        else:  # the control: the knob unset, so the rerun cache saves
+            env.pop("CI_JOB_NO_CACHE", None)
         env.update(VERDICT_LOG=log, TMPDIR=tmp)  # the job's logs and step scripts stay in this run's folder
         mode = ["--step", name] if step else ["--lint"]
         p = subprocess.run([sys.executable, os.path.join(cs, "bin", "ci-job"), "l", "--workflow",
@@ -1265,6 +1539,25 @@ check("ci-job --step, drifted pin: the job exits 1", rc == 1, stdout)
 rc, stdout, log, shas, name = ci_job_case(short_change, pin="C", step=True)
 check("ci-job --step, no drift: the named step reads PASS and the job exits 0",
       rc == 0 and step_line(stdout).startswith("PASS "), stdout)
+
+# The rerun cache (bin/ci-job) saves a passing step under XDG_CACHE_HOME or, with it unset, ~/.cache/claude-settings/ci-job-pass.
+# A run of this suite must leave that folder alone: ci_job_case sets CI_JOB_NO_CACHE. The control runs with that knob unset and
+# HOME at a fresh folder, and must save a pass there. So an empty folder after the suite run means the cache was off, not that
+# no pass was there to save.
+control_home = tempfile.mkdtemp(prefix="home-", dir=RUN_FOLDER)
+rc, stdout, log, shas, _ = ci_job_case(short_change, home=control_home, knob=False)
+control_folder = os.path.join(control_home, ".cache", "claude-settings", "ci-job-pass")
+control_saved = sorted(os.listdir(control_folder)) if os.path.isdir(control_folder) else []
+check("ci-job rerun cache, knob unset (control): scope, the lint passed, so a pass was there to save", "ste-lint: PASS" in log, log)
+check("ci-job rerun cache, knob unset (control): a pass is saved under the control's HOME, so the check below can see a save",
+      control_saved != [], "saved under %s: none\n%s" % (control_folder, stdout))
+home = tempfile.mkdtemp(prefix="home-", dir=RUN_FOLDER)
+rc, stdout, log, shas, _ = ci_job_case(short_change, home=home)
+saved_folder = os.path.join(home, ".cache", "claude-settings", "ci-job-pass")
+saved = sorted(os.listdir(saved_folder)) if os.path.isdir(saved_folder) else []
+check("ci-job rerun cache, suite run: scope, the lint passed, so a pass was there to save", "ste-lint: PASS" in log, log)
+check("ci-job rerun cache, suite run: no pass is saved in the default pass folder under the suite's HOME",
+      saved == [], "saved under %s: %r\n%s" % (saved_folder, saved, stdout))
 
 # The zizmor pin. The check reads `<owner>/claude-settings/actions/zizmor@<sha>` pins in the same workflows and compares
 # actions/zizmor/run.sh at each pinned commit with this copy's, with the same verdict lines, each naming its action.
@@ -1372,6 +1665,7 @@ def install_case(mode, pointer=None, mkdirs=()):
                  "is_file": os.path.isfile(installed), "is_link": os.path.islink(installed),
                  "real": os.path.realpath(installed), "live": os.path.realpath(clone + "-live"),
                  "actions": os.path.exists(os.path.join(cfg, "actions")),
+                 "in_generation": os.path.realpath(installed).startswith(os.path.realpath(os.path.join(cfg, "installs")) + os.sep),
                  "pointer": open(md, encoding="utf-8").read().split("\n")[0] if os.path.exists(md) else ""}
         for rel in mkdirs:
             os.makedirs(os.path.join(home, rel))
@@ -1404,7 +1698,9 @@ def one_line_no_traceback(r):
 
 
 with scratch("sweep") as root:
-    own, old, new = (os.path.join(root, "%d-%s" % (n, uuid.uuid4().hex)) for n in (1, 2, 3))
+    reaped = subprocess.Popen([sys.executable, "-c", "pass"])  # its pid is dead once it has ended: the old folder is named for it
+    reaped.wait(timeout=60)
+    own, old, new = (os.path.join(root, "%d-%s" % (n, uuid.uuid4().hex)) for n in (1, reaped.pid, 3))
     for folder in (own, old, new):
         os.makedirs(folder)
     two_days_ago = time.time() - 2 * 24 * 60 * 60
@@ -1417,8 +1713,8 @@ if os.name == "nt":
     print("skip - installed copy: install.sh does not run on Windows")
 else:
     r = install_case("cloud")
-    check("installed copy, cloud: install.sh exits 0 and copies bin/ste-changed, with no actions/ beside it",
-          r["install_rc"] == 0 and r["is_file"] and not r["is_link"] and not r["actions"], shown(r))
+    check("installed copy, cloud: install.sh exits 0 and lands bin/ste-changed inside its own install generation, with no actions/ beside it",
+          r["install_rc"] == 0 and r["is_file"] and r["in_generation"] and not r["actions"], shown(r))
     check("installed copy, cloud: the global CLAUDE.md names the checkout", r["pointer"] == "@~/claude-settings/CLAUDE.md",
           r["pointer"])
     check("installed copy, cloud: a drifted pin exits 3 with the pin message read from the checkout the pointer names",
@@ -1453,13 +1749,17 @@ def action_yml():
         return f.read()
 
 
+def input_block(name):
+    """The lines of input `name` in action.yml, up to the next input or the runs block. Empty when it is not declared."""
+    head = action_yml().split("\n  %s:\n" % name, 1)
+    if len(head) < 2:
+        return ""
+    return re.split(r"\n  [\w-]+:\n|\nruns:", head[1], maxsplit=1)[0]
+
+
 def tree_cites_default():
     """The default of the tree-cites input, read from action.yml. None when the input is not declared."""
-    head = action_yml().split("\n  tree-cites:\n", 1)
-    if len(head) < 2:
-        return None
-    block = re.split(r"\n  [\w-]+:\n|\nruns:", head[1], 1)[0]
-    found = re.search(r'default: "([^"]*)"', block)
+    found = re.search(r'default: "([^"]*)"', input_block("tree-cites"))
     return found.group(1) if found else None
 
 
@@ -1479,5 +1779,239 @@ check("tree-cites on, fail=false: the finding prints and the step exits 0",
 rc, out = run("all", base=STALE_TREE_BASE, change=edit_a, TREE_CITES="true")
 check("tree-cites on, scope all: the step checks the whole tree",
       rc == 1 and "docs/old.md:3: STALE003 " in out, out)
+
+
+# The step's exit codes (decision ci-unknown-is-red: a check that cannot read its input fails, never passes). A helper's
+# verdict is judged here through the stubs above, so each case sets one run's exit code and output.
+def stub_printed(stub_run, out):
+    """True when a stub's stdout and stderr both appear in the step's output: the stub ran, and the step printed it."""
+    return "".join(stub_run[:2]).strip() in out
+
+
+def unknown_lines(out):
+    """The ste-lint lines that say unknown."""
+    return [l for l in out.splitlines() if l.startswith("ste-lint: unknown")]
+
+
+# Scope all reads git ls-files before its list is used. A pathspec git refuses is an unknown read, never "no markdown
+# changed". The glob that lists a.md is the control.
+for fail in ("true", "false"):
+    rc, out = run("all", fail, PATHS_GLOB="../*.md")
+    check("scope all, fail=%s: git ls-files refuses the glob, so the step exits 1 with one ste-lint unknown line" % fail,
+          rc == 1 and len(unknown_lines(out)) == 1, out)
+    check("scope all, fail=%s: no `no markdown changed` line, since no file was read" % fail,
+          "no markdown changed" not in out, out)
+rc, out = run("all", PATHS_GLOB="**/*.md")
+check("scope all control: the glob that lists a.md lints it, exits 0 and names no unknown read",
+      rc == 0 and "a.md:5: STE013" in out and not unknown_lines(out), out)
+
+# fail=false mutes findings only. Each stale-cites run is judged alone: a run that exits non-zero is zeroed only when its
+# last line is `stale-cites: FAIL`, so an unknown read in either run stays red.
+for name, stale_run, zero in STALE_RUNS:
+    rc, out = run("changed", "false", stubs={"stale": (stale_run, STALE_PASS)})
+    check("range stale-cites %s, fail=false: the step exits %s" % (name, "0" if zero else "non-zero"),
+          stub_printed(stale_run, out) and ((rc == 0) if zero else (rc != 0)), out)
+rc, out = run("changed", "true", stubs={"stale": (STALE_FAIL, STALE_PASS)})
+check("range stale-cites FAIL, fail=true: the step exits 1 on the finding",
+      rc == 1 and stub_printed(STALE_FAIL, out), out)
+
+
+def code_change(work):
+    write(work, "x.py", "X = 1\n", "w")
+    git(work, "add", "-A"); git(work, "commit", "-qm", "code")
+
+
+rc, out = run("changed", "false", change=code_change, stubs={"stale": (STALE_UNKNOWN_2, STALE_PASS)})
+check("code-only change, range stale-cites UNKNOWN, fail=false: no markdown changed, and the step exits non-zero",
+      rc != 0 and "no markdown changed" in out and stub_printed(STALE_UNKNOWN_2, out), out)
+
+
+def unreadable_exclude(work):
+    default_change(work)
+    os.makedirs(os.path.join(work, ".ste-lint-exclude"))  # a directory: lint/stale_cites.py cannot read it as the file
+
+
+rc, out = run("changed", "false", change=unreadable_exclude, stubs={"real_stale": True})
+check("real stale-cites on an unreadable .ste-lint-exclude, fail=false: the step exits non-zero",
+      rc != 0 and "stale-cites: UNKNOWN, .ste-lint-exclude cannot be read" in out, out)
+
+rc, out = run("changed", "false", stubs={"linter": LINT_STE})
+check("ste-lint findings, fail=false: the findings print, the verdict is PASS and the step exits 0",
+      rc == 0 and "ste_lint stub ran" in out and "ste-lint: PASS" in out and "a.md:5: STE001" in out, out)
+
+for scope in ("changed", "all"):
+    for name, tree_run, zero in STALE_RUNS:
+        rc, out = run(scope, "false", TREE_CITES="true", stubs={"stale": (STALE_PASS, tree_run)})
+        check("tree-cites, scope %s, fail=false, --tree %s: the step exits %s" % (scope, name, "0" if zero else "non-zero"),
+              stub_printed(tree_run, out) and ((rc == 0) if zero else (rc != 0)), out)
+for name, range_run, tree_run in (("range UNKNOWN, --tree FAIL", STALE_UNKNOWN_2, STALE_FAIL),
+                                  ("range FAIL, --tree UNKNOWN", STALE_FAIL, STALE_UNKNOWN_2)):
+    rc, out = run("changed", "false", TREE_CITES="true", stubs={"stale": (range_run, tree_run)})
+    check("tree-cites, fail=false, %s: the step exits non-zero, so one run's findings never hide the other's unknown read"
+          % name, stub_printed(range_run, out) and stub_printed(tree_run, out) and rc != 0, out)
+
+# set -e. A linter that exits non-zero, or prints what the split and audit scripts cannot read, fails the step in both
+# scopes, with fail true or false. Each case proves the linter ran first.
+for scope in ("changed", "all"):
+    for fail in ("true", "false"):
+        for label, linter in (("exits 3 after valid JSON", LINT_EXIT3), ("prints non-JSON", LINT_GARBAGE)):
+            rc, out = run(scope, fail, stubs={"linter": linter})
+            check("linter %s, scope %s, fail=%s: the step exits non-zero with no PASS verdict" % (label, scope, fail),
+                  "ste_lint stub ran" in out and rc != 0 and "ste-lint: PASS" not in out, out)
+
+# A stale-cites read that cannot run, with the real helper and the real base, so fail=false is the only change.
+STALE_CITES = os.path.join(ROOT, "lint", "stale_cites.py")
+STALE_UNKNOWN_BASE = {"a.md": "# T\n\nShort line.\n", "old.md": "# Old\n", "docs/keep.md": "# Keep\n"}
+
+
+def old_removed(work):
+    git(work, "rm", "-q", "old.md")
+    git(work, "commit", "-qm", "remove old.md")
+
+
+with scratch("stale-unknown") as d:
+    work = make_repo(d, STALE_UNKNOWN_BASE, old_removed)
+    blob = git_read(work, "rev-parse", "HEAD:docs/keep.md").strip()
+    loose = os.path.join(work, ".git", "objects", blob[:2], blob[2:])
+    was_loose = os.path.isfile(loose)
+    if was_loose:
+        os.chmod(loose, 0o644)  # Windows: git makes its loose objects read-only
+        os.remove(loose)
+    stale = subprocess.run([sys.executable, STALE_CITES, "--range", "origin/main...HEAD"], cwd=work,
+                           capture_output=True, text=True, env=dict(os.environ, EXCLUDE=""))
+    rc_on, out_on = run_step(d, work, step_env(d, "changed", "true"))
+    rc_off, out_off = run_step(d, work, step_env(d, "changed", "false"))
+check("stale-cites unknown fixture: the loose object of docs/keep.md was in the store and is now gone",
+      was_loose and not os.path.exists(loose), "loose object: %s" % loose)
+check("stale-cites unknown fixture: stale-cites exits 2 and says UNKNOWN on this range",
+      stale.returncode == 2 and "stale-cites: UNKNOWN" in stale.stdout, stale.stdout + stale.stderr)
+check("stale-cites unknown, fail=true: the step exits non-zero and says UNKNOWN", rc_on != 0 and "stale-cites: UNKNOWN" in out_on,
+      out_on)
+check("stale-cites unknown, fail=false: the step exits non-zero, since the read did not run",
+      rc_off != 0 and "stale-cites: UNKNOWN" in out_off, out_off)
+
+# action.yml: 'false' opts out of findings only, and an unread input or a crash still fails.
+fail_block = input_block("fail")
+check("action.yml fail input: 'false' opts out of findings only, a failed read still fails, and 'never fails' is gone",
+      "findings only" in fail_block and "still fails" in fail_block and "never fails" not in fail_block, fail_block)
+
+
+# Shallow clones. The step deepens once (git fetch --unshallow origin) when a read fails in a shallow clone, then reads
+# again. Each case reads its clone's facts before the step, so the cut history is the defect, not the fixture (P7).
+clone_facts = {}
+
+
+def record_clone_of(pin):
+    def after(work):
+        clone_facts.clear()
+        clone_facts.update(shallow_clone.facts(work, pin))
+    return after
+
+
+calls = []
+rc, out = run("changed", shallow=True, after=record_clone_of("origin/main"), trace=calls)
+check("shallow pull request scope: the clone is shallow, origin/main is present, and its merge base with HEAD is cut",
+      clone_facts.get("shallow") is True and clone_facts.get("pin_present") is True and clone_facts.get("ancestor_rc") == 1,
+      str(clone_facts))
+check("shallow pull request: the topic commit's finding fails the step after the deepen",
+      rc == 1 and "a.md:5: STE013 " in out and not unknown_lines(out), out)
+check("shallow pull request: the step runs git fetch --unshallow exactly once",
+      sum(c.startswith("fetch --unshallow") for c in calls) == 1, str(calls))
+rc, out = run("changed")
+check("shallow pull request, full clone control: the same change fails on its finding and names no unknown read",
+      rc == 1 and "a.md:5: STE013 " in out and not unknown_lines(out), out)
+
+calls = []
+push = dict(on_main=True, EVENT_NAME="push", BASE_REF="", REF_NAME="main")
+rc, out = run("changed", shallow=True, after=record_clone_of("HEAD~1"), trace=calls, **push)
+check("shallow push scope: the clone is shallow and HEAD~1 is cut from it",
+      clone_facts.get("shallow") is True and clone_facts.get("pin_present") is False, str(clone_facts))
+check("shallow push to main: the finding on the pushed commit fails the step after the deepen",
+      rc == 1 and "a.md:5: STE013 " in out and not unknown_lines(out), out)
+check("shallow push to main: the step runs git fetch --unshallow exactly once",
+      sum(c.startswith("fetch --unshallow") for c in calls) == 1, str(calls))
+rc, out = run("changed", **push)
+check("shallow push, full clone control: the same push fails on its finding and names no unknown read",
+      rc == 1 and "a.md:5: STE013 " in out and not unknown_lines(out), out)
+
+
+def orphan_other(work):
+    """Branch `other` on origin with history unrelated to main, then the topic commit on top of main."""
+    git(work, "checkout", "-q", "--orphan", "other")
+    git(work, "rm", "-rqf", ".")
+    write(work, "o.md", "# O\n")
+    git(work, "add", "o.md"); git(work, "commit", "-qm", "other: unrelated root")
+    git(work, "push", "-q", "origin", "other")
+    git(work, "checkout", "-q", "topic")
+    default_change(work)
+
+
+orphan_clone = {}
+
+
+def record_no_base(work):
+    """Whether the clone has a merge base with origin/other before the step: it must not, or the deepen is not tested."""
+    orphan_clone["no_base"] = subprocess.run(["git", "-C", work, "merge-base", "origin/other", "HEAD"],
+                                             capture_output=True).returncode != 0
+
+
+calls = []
+rc, out = run("changed", shallow=True, BASE_REF="other", change=orphan_other, after=record_no_base, trace=calls)
+check("shallow orphan base scope: the clone has no merge base with origin/other", orphan_clone.get("no_base") is True,
+      str(orphan_clone))
+check("shallow orphan base: the deepen does not join the histories, so the step exits 1 with one unknown line",
+      rc == 1 and len(unknown_lines(out)) == 1, out)
+check("shallow orphan base: git fetch --unshallow runs exactly once, not again after the second read fails",
+      sum(c.startswith("fetch --unshallow") for c in calls) == 1, str(calls))
+
+# Temp files: every path the step makes is gone when it exits, however it ends. Each case checks, in order, that the run
+# reached the exit it names (the green control: rc and a marker line), that the shim logged at least one path (a case
+# that logs none fails, so the check cannot pass empty), and that no logged path or other file in the step's temp folder
+# is left. The shim is a POSIX shell script. checks.yml runs this suite on ubuntu-latest alone, and
+# lint/test_windows_split.py gives it no Windows shard, so the cases skip on Windows.
+def temp_case(label, rc_want, marker, scope, fail="true", **kw):
+    temps = {}
+    rc, out = run(scope, fail, temps=temps, **kw)
+    check("%s: exit %d, and %r in the output" % (label, rc_want, marker),
+          rc == rc_want and marker in out, out)
+    check("%s: the step logged a temp path" % label, bool(temps["logged"]), out)
+    check("%s: no temp file or folder is left after exit" % label, not temps["left"],
+          "left after exit: " + ", ".join(temps["left"]))
+
+
+def clean_md(work):
+    write(work, "b.md", "# B\n\nShort line.\n")
+    git(work, "add", "."); git(work, "commit", "-qm", "clean")
+
+
+def non_md(work):
+    write(work, "notes.txt", BAD + "\n")
+    git(work, "add", "."); git(work, "commit", "-qm", "notes")
+
+
+if os.name == "nt":
+    print("skip - temp files: the shim is a POSIX shell script, and this suite does not run on Windows in CI")
+else:
+    temp_case("temp: lint pass", 0, "ste-lint: PASS", "changed", change=clean_md)
+    temp_case("temp: lint fail, three files", 1, "ste-lint: FAIL", "changed", base={"a.md": "# A\n"},
+              change=three_files)
+    temp_case("temp: lint fail, fail=false", 0, "ste-lint: PASS", "changed", "false", change=default_change)
+    temp_case("temp: no markdown changed, exit at the no-file return", 0, "ste-lint: no markdown changed", "changed",
+              change=non_md)
+    temp_case("temp: no markdown changed, stale-cites FAIL, exit at the no-file return", 1, "stale-cites: FAIL",
+              "changed", change=non_md, stubs={"stale": (STALE_FAIL, STALE_PASS)})
+    temp_case("temp: unknown read, index missing, exit at the no-file return", 1, "ste-lint: unknown", "changed",
+              base=UNCOMMITTED_BASE, change=edit_draft, after=index_replaced("missing"))
+    temp_case("temp: scope all, report-only audit", 0, "report only", "all", change=default_change)
+    temp_case("temp: scope all, tree-cites stale-cites FAIL, exit at the audit", 1, "stale-cites: FAIL", "all",
+              TREE_CITES="true", stubs={"stale": (STALE_PASS, STALE_FAIL)})
+    temp_case("temp: linter exits 3 under set -e", 3, "ste_lint stub ran", "changed", change=default_change,
+              stubs={"linter": LINT_EXIT3})
+    # SCOPE unset: `set -u` aborts the step after its first mktemp, so the exit trap must remove that folder and keep
+    # the status 1. On bash 3.2 (macOS, /bin/bash here) the trap reads status 0 after such an abort, so run.sh's FINISHED
+    # check in the trap is what turns it into exit 1. Without that check this case goes red on exit 0. bash 5 on Linux
+    # CI keeps the status 1 with or without the check, so CI cannot catch its removal: this case runs on macOS.
+    temp_case("temp: SCOPE unset, set -u abort, exit 1 and the trap removes the folder", 1, "SCOPE: unbound variable",
+              None, change=default_change)
 
 sys.exit(1 if failed else 0)

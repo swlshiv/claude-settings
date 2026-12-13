@@ -1,6 +1,6 @@
 # session-board
 
-A mod. It adds two commands. `/board` shows the local sessions and agents and what each one is doing. `/safe-stop` checks that a session has no running work before you stop it. It also refuses a question box while the session's own work runs. It draws nothing else. It calls no model.
+A mod. It adds three commands. `/board` shows the local sessions and agents and what each one is doing. `/brake` shows and sets the usage brake lines. `/safe-stop` checks that a session has no running work before you stop it. It also refuses a question box while the session's own work runs. It draws nothing else. It calls no model.
 
 ## /board
 
@@ -77,7 +77,7 @@ The python call runs with `-I` and with the config folder as its working directo
 - The order of hooks in the desktop app. The mod clears a permission ask after the tool call returns. This assumes that the host runs the permission check inside the tool call. A headless run did not confirm it.
 - Whether the pane draws well in the desktop app. Only a terminal or the app can show it. Headless runs cannot.
 - Whether `$.process` works in the desktop app. The API says "CLI only". If it fails there, branch, readiness, and the `claude agents` seed are missing. The board then shows store entries alone, and no session is ready.
-- Whether the app and the terminal share one store. Same config folder should do it.
+- Whether the app and the terminal share one store. Same config folder should do it. Unmeasured; the brake's saved lines depend on it.
 - Whether a prompt sent from a command starts a turn in the desktop app (`/safe-stop`).
 - The time of the git call in the biggest repo. In the q_max clone, one run took 0.11 s with a warm cache. That is one run on one machine. The real per-turn cost is not measured.
 - Context percent reads 0 in a headless `-p` run.
@@ -99,7 +99,7 @@ Checked: the session id in `claude agents --json` equals the id the mod writes. 
 
 ## Try in the desktop app
 
-1. Install: `/plugin install session-board --marketplace shivinate7/claude-settings`, then restart the session.
+1. Install: `/plugin install session-board --marketplace swlshiv/claude-settings`, then restart the session.
 2. Run `/board`. Check that the pane draws, that rows open, and that a session without the mod shows "no detail".
 3. Start a long turn in a second session. Check that its row reads "working", then "waiting" at the end.
 4. Trigger a permission prompt. Check that the row reads "permission".
@@ -120,3 +120,16 @@ AskUserQuestion is refused while an agent, a background command or a workflow of
 - The refusal says to ask in the reply, send the question to the waiting page's writer in the same turn, and keep working.
 - An unreadable agent list lets the box through, and the debug log and `guard.log` say unknown.
 - Each refusal writes one `guard.log` line through `hooks/guard_core.py`, rule `question-box-while-work`.
+
+## The usage brake
+
+The four lines below are the defaults. `/brake` shows the last `seven_day` reading, its reset time, the level in force, the next line and the lines in force (`/board text` shows the same, once a reading exists). `/brake 88 90 92 95` saves four ascending numbers in the store key `brake-levels`; only the person can run it. Each session reads that key at its next `session.measure` reading, so a save reaches every session on the machine, and a missing, bad or out-of-order value gives the defaults. A session at 88% to 92% can still edit that store file: no guard sits on it (decision `usage-brake`, "Saved lines").
+
+On a subscription account, the level is the all-models `seven_day` window of the session's own `session.measure` event. `five_hour`, a per-model window and `spend_limit` set no level. An account with no `seven_day` window never brakes. The rows live in one table, `BRAKE_LEVELS` in `hooks/lib.mjs`, and each row adds to the rows under it.
+
+- At 88%, `Workflow` is refused.
+- At 90%, session starts are refused too. Every `Agent` and `Task` spawn still passes.
+- At 92%, a new-work `Agent` or `Task` spawn is refused too. A reviewer, a refuter, an Explore agent, or a brief that opens with `Round 2 of 3`, `Round 3 of 3` or `Fix check` still passes, so open work can land. The session also gets one `/safe-stop` prompt per crossing. The store key `brake:<id>` keeps it from repeating after a reload, and clears at the first reading under 92%.
+- At 95%, a hard stop: every call is refused, except in the main session: one `git push`, `git status`, `git add` or `git commit` line, and a write to the session's own handoff file. A command that chains a second one is refused. Outside quotes, `;`, `|`, `&`, a backtick, `$(`, a line break and a `<` or `>` redirect chain. A fd duplicate such as `2>&1` or `>&2` does not. Inside double quotes, only a backtick and `$(` chain; single quotes hide everything. So at 95%, a heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused: commit with a plain `-m` instead. The full list, with comments and escapes, is in `chainsCommands` (`hooks/lib.mjs`) and decision `usage-brake`. An agent's call is refused whatever it is. The typed override lifts it.
+- Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start (a second with `python` when `python3` fails). Nothing starts while nothing is refused, except the python the 92% prompt runs once per crossing.
+- Not known: whether a refusal reaches workflow agents and engine forks. One Haiku run saw it reach an Explore agent. See decision `usage-brake`.

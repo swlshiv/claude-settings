@@ -1,0 +1,1 @@
+- hat-lease-glossary-name: hooks/guard_merge.py:2241 and :3125 still say "hat lease" while the session roles decision (`session-tiers`) says "role lease"; a builder should reword both in a later code PR. Seen: 2026-12-05 x1

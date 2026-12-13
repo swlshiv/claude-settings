@@ -1,0 +1,1 @@
+- step-6c4-renames-refusal-rule: step 6c4 (a roadmap step) changes the rule name that a later refusal carries, for a call that both refuse. Home: decision pipe-hides-git-failure. Seen: 2026-11-29 x1

@@ -1,16 +1,29 @@
 #!/usr/bin/env python3
-"""At Stop, a model (Haiku) judges the final reply against nine rules. It runs on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table or a GitHub search total, and never refuses. A finding comes back as a note on the next turn and writes one guard.log line.
+"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
 
 It is a command hook, not a `type: prompt` hook, because a prompt hook cannot exit on a field
 in code. This hook does: `stop_hook_active` true means this Stop is already a rewrite, so it
 exits 0 at once and never calls the model.
 
-The model call is `decision_watch.invoke_model`, the one home for it: Haiku at effort xhigh,
+The model call is `decision_watch.invoke_model`, the one home for it: the model and effort of this judge's row in the model table (decision agent-model-cap),
 `--safe-mode`, no tools, and an empty config dir and scratch cwd, so the child cannot fire this
-hook again. This file passes its own accepted answer, `{"ok": true|false}`.
+hook again. This file passes its own accepted answer, `{"ok": true|false}`; any other key rides along unchecked. A Stop that sends only the two newer rules accepts an answer with no `ok`, since
+it reads none; the prompt with the older rules still needs `ok`.
 
-Sampling: the judge runs on Stop n of a session (counting only Stops that carry a reply) when (n - 1) % 5 == 0. A skipped Stop returns
-at once with no model call and no output. The count is a file per session under the state folder.
+The answer has two fields. `ok` and `reason` judge the older rules, and only that `reason` is ever printed in the note.
+`new_rules` is a list of {"rule": <id>, "reason": <text>}, one item per finding on a newer rule (roles-findings-are-debts-or-notes,
+parallelism-keep-going, both CLAUDE.md anchors). Each valid item is one guard.log line and is never printed. An item that is
+not a dict, or whose rule is not a newer rule's id, is ignored, and a `new_rules` that is not a list is ignored; neither
+changes the older verdict.
+
+Sampling: the older rules run on Stop n of a session (counting only Stops that carry a reply) when (n - 1) % 5 == 0, or when
+a trigger below holds. Every other Stop with a reply still makes its one model call, with a prompt that holds only the two
+newer rules (roles-findings-are-debts-or-notes, parallelism-keep-going), and its `ok` and `reason` are not read. A Stop makes one call whichever prompt it sends,
+never two. An empty reply makes no call. The count is a file per session under the state folder.
+
+Log only: a finding on a newer rule appends one guard.log line and prints no note, whichever prompt the Stop sent, so the owner reads the log before the
+rules interrupt a turn. Cost: one model call per Stop, one log append per finding, no new process beyond that call, no timer.
+The log's named reader is the owner at his review.
 
 Input Needed: a reply with an Input Needed item is judged on every Stop, besides the sample, so
 each handed-off step is checked for its reason and the check. It is also checked for a pick that can
@@ -36,18 +49,27 @@ match: it cannot see a count worded with no digit or count word, and a quote pas
 clip may be dropped from the prompt. The prompt tells the model not to flag a count read from REST. A
 search that only finds candidates is exempt only when the reply says REST confirms each one; a search
 count with no REST confirmation is flagged. Cost: no new process start, no new file; the match is one regex
-over the reply and runs before the model module loads, and only a Stop that holds the trigger words
-reaches the model beyond the one-in-five sample.
+over the reply and runs before the model module loads; a Stop that holds the trigger words sends the older
+rules' prompt, and every other Stop sends the two newer rules' prompt.
 
-A finding writes one line to guard.log through `guard_core.record` (decision `noted`; rule = the
-first judged rule id the reason names, else `reply-judge`; matched = `stop=<n> <reason>`). The
-advisor reads these at each cull. guard_core loads on a finding, and on a judged Stop whose Why yours line
-cites a route id a row holds (route_match.surface reads it). A failed write is swallowed.
+State claim: a reply that, outside quoted text, matches STATE_CLAIM ("no stored <word>", "cannot say anything true",
+"says nothing true"; `has_state_claim`) is judged on every Stop too, so the model can check that the reply cites a read
+that backs a claim of tool, check or store state (rule verification-report-unknown-reads). Code finds the phrase; the
+model decides. Cost: no new model call and no new process; the match is one regex over the reply, outside quoted text, and
+on a hit the Stop sends the older rules' prompt instead of the two newer rules' prompt. Hit rate: unmeasured.
+
+A finding writes one line to guard.log through `guard_core.record` (decision `noted`; for the older reason, rule =
+the first older rule id it names, else the first newer rule id it names, else `reply-judge`; for a `new_rules` item, rule = its id; matched = `duration_ms=<n> duration_api_ms=<n> stop=<n> <reason>`, the two durations being the model call's own, in milliseconds, at the front so the log's cut at its end keeps them). The
+advisor reads the older rules' lines at each cull; the owner reads the two newer rules' lines at his review.
+Every Stop with a reply imports decision_watch, which imports guard, which loads guard_core and the rule families. So a
+finding's write adds no load. route_match loads on a judged Stop whose Why yours line cites a route id a row holds. A failed
+write is swallowed.
 
 Fail open. Any model error, timeout or odd answer prints one line on stderr, exits 0, and
-refuses nothing. A finding never refuses: the hook runs async, and a finding prints
+refuses nothing. A finding never refuses: the hook runs async, and a finding on an older rule prints
 `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": NOTE}}` on stdout, which the
-session reads as a note on the next turn.
+session reads as a note on the next turn. A finding on a newer rule prints nothing. An older `reason` that names a newer
+rule's id is logged and not printed, so no newer rule's text reaches the note.
 """
 import hashlib
 import json
@@ -55,10 +77,11 @@ import os
 import re
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN  # noqa: E402  stdlib only; the one home of the gh logins
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_REPO  # noqa: E402  stdlib only; the one home of the gh logins
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 # The widening words come from question_form.WIDENS_TEXT, the one home. If the import fails, the prompt
 # keeps its sentence without the quoted words, one stderr line says so, and the hook still runs.
@@ -72,7 +95,9 @@ WIDENS_LABEL_SENTENCE = ("Also flag an option that widens a shared tool offered 
                          + (", the words \"%s\". " % WIDENS_TEXT if WIDENS_TEXT else ". "))
 
 OK_SHAPE = {"ok": (True, False)}
-MODEL_TIMEOUT = 20  # the Stop entry allows 25
+# The newer-rules-only prompt reads no `ok`, so an answer that leaves it out still counts: its `new_rules` items are
+# the finding. The older prompt keeps OK_SHAPE and still needs `ok`.
+OK_SHAPE_NEW_ONLY = {"ok": (True, False, None)}
 SAMPLE_EVERY = 5  # the judge runs on Stops 1, 6, 11 of a session
 COUNT_SUB = "reply-judge"  # <config dir>/state/reply-judge/<sha256 of session_id>.count
 LEAD = re.compile(r"^[\s>]*(?:\*\*)?\s*")
@@ -87,11 +112,55 @@ COUNT_WORD = r"(?:\d|\b(?:none|zero|no)\b)"  # a digit, or a word that says ther
 SEARCH_TOTAL = re.compile(r"total_count|totalCount|issueCount|\bsearch/\w"
                           r"|" + SEARCH_WORD + r".{0,120}" + COUNT_WORD
                           + r"|" + COUNT_WORD + r".{0,120}" + SEARCH_WORD, re.I | re.S)
+# A cost ranking (rule style-measure-before-priority): code finds the ranking words, the model judges whether the
+# ranking names its measure. "most of the time" and "top priority" name no cost, so they never match.
+COST_NOUN = r"(?:cost|spend|drain|sink|driver|bottleneck)s?"
+COST_RANK = re.compile(r"\b(?:costs|spends|eats|burns|takes)\s+the\s+most\b"
+                       r"|\b(?:biggest|largest|main|dominant|top)\s+" + COST_NOUN + r"\b"
+                       r"|\bmost\s+expensive\b|\bcostliest\b"
+                       r"|\b(?:bulk|most)\s+of\s+the\s+(?:cost|spend|tokens|money)s?\b", re.I)
+QUOTED_TEXT = re.compile(r'"[^"\n]*"|“[^”\n]*”')
+# A claim about main (rule verification-report-unknown-reads): code finds the phrase, the model judges whether the
+# reply cites a read of origin/main. A hit only runs the judge.
+MAIN_CLAIM = re.compile(r"\bmain['’]s\s+own\b|\bsame\s+as\s+main\b|\bmatch(?:es|ed)?\s+main\b"
+                        r"|\b(?:no|not)\s+worse\s+than\s+main\b|\bno\s+regression\b", re.I)
+# A claim that tool, check or store state is a fact (rule verification-report-unknown-reads): code finds the shape, the
+# model judges whether the reply itself cites a read that backs it. "no stored" needs the "no", so a
+# "stored login check" result never matches.
+STATE_CLAIM = re.compile(r"\bno\s+stored\s+\w+|\bcan(?:['’]?t|not)\s+say\s+anything\s+true\b"
+                         r"|\bsays?\s+nothing\s+true\b", re.I)
+# Markdown bold, italics, code and a closing bracket or quote may follow the end mark of a sentence.
+CLOSERS = "*_~`)]}\"' "
+SENTENCE_BREAK = re.compile(r"(?<=[.!?])[*_~`)\]}\"']*\s+|\n")
+
+
+def has_cost_rank(reply):
+    """True when a sentence of the reply that is not a question and not quoted text ranks a cost. A question
+    wrapped in bold or parentheses is still a question."""
+    unquoted = QUOTED_TEXT.sub("", reply)
+    return any(COST_RANK.search(s) and not s.rstrip(CLOSERS + "\t").endswith("?")
+               for s in SENTENCE_BREAK.split(unquoted))
+
+
+def has_main_claim(reply):
+    """True when the reply, outside quoted text, uses a phrase that says a change matches main."""
+    return bool(MAIN_CLAIM.search(QUOTED_TEXT.sub("", reply)))
+
+
+def has_state_claim(reply):
+    """True when the reply, outside quoted text, states tool, check or store state as fact by a known phrase."""
+    return bool(STATE_CLAIM.search(QUOTED_TEXT.sub("", reply)))
+
+
 JUDGED_RULES = ("output-start-with-point", "style-cut-narration",
                 "output-never-paste-passing-output", "output-never-hand-off-doable-step",
                 "style-table-gold-column", "questions-go-to-owner",
                 "style-limits-kept-silently", "style-question-form",
-                "verification-counts-from-rest")
+                "verification-counts-from-rest", "style-measure-before-priority",
+                "verification-report-unknown-reads",
+                "roles-findings-are-debts-or-notes", "parallelism-keep-going")
+NEW_RULES = JUDGED_RULES[-2:]  # CLAUDE.md anchors, judged on every Stop; a finding is a log line and no note
+OLDER_RULES = JUDGED_RULES[:-2]
 JUDGE_RULE = "reply-judge"  # the guard.log rule when the reason names none of JUDGED_RULES
 REPLY_MAX = 12000  # the prompt rides stdin, so no argv cap; the clip bounds cost and latency only (unmeasured)
 
@@ -101,8 +170,7 @@ GH_SWITCH_SENTENCE = ("A block that hands the owner a gh command starts, after a
                       "and switches to %s only for a repo %s cannot reach; flag a block with no such switch. "
                       % (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_DEFAULT_LOGIN))
 
-INSTRUCTIONS = (
-    "Judge the final reply below against nine rules. "
+INSTRUCTIONS_OLDER = (
     "output-start-with-point: the first sentence is the point, not a preamble. "
     "style-cut-narration: cut narration and recaps; narration means lines like \"I will now...\" or \"Let me...\"; "
     "a Done/Deviations/Input Needed/Next report is never narration. "
@@ -120,7 +188,8 @@ INSTRUCTIONS = (
     "style-table-gold-column: a table that compares options, tools or runs carries a column for the gold standard or target, "
     "what good looks like; flag a comparison table with no such column, and never flag a table that only lists facts. "
     "questions-go-to-owner: flag an Input Needed item whose pick can be undone, such as now or later, "
-    "a branch, a draft, a file edit or a folder move; the session takes that pick and names it under Done. "
+    "a branch, a draft, a file edit or a folder move; before the session takes that pick, it asks the consultant "
+    "when one is reachable, else a refuter, then takes the pick and names it under Done. "
     "Never flag a pick that cannot be undone, such as a merge, a deploy, a delete with no copy, spend or a message to a person. "
     "Never flag a pick that changes the owner's goal: what to build, a product's scope, or what the owner wants. "
     "Never flag work in another repo. "
@@ -149,6 +218,10 @@ INSTRUCTIONS = (
     "style-question-form: flag a reply whose recommended option widens what a shared tool accepts, "
     "such as a second accepted form, an allow-list entry or a per-repo exception. "
     + WIDENS_LABEL_SENTENCE +
+    "Widening means a shared tool is made so that the differing form of a repo other than " + SETTINGS_REPO + " passes. "
+    "Never flag a change to the shared tool that every repo gets alike, with no repo named as its reason. "
+    "Also never flag a change that names only " + SETTINGS_REPO + ", the tool's home, as where it applies, "
+    "unless it lets the differing form of a repo other than " + SETTINGS_REPO + " pass. "
     "Never flag an option where the repo changes to match the shared format. "
     "Judge only options the reply offers the owner to pick; never flag a reply that describes the rule itself. "
     "verification-counts-from-rest: flag a reply that names a search's total, such as total_count or a search result total, "
@@ -159,9 +232,54 @@ INSTRUCTIONS = (
     "the fix is to read the count or state from REST and confirm each candidate with REST. "
     "Never flag a count read from REST. "
     "Never flag a reply that says a search total was not used or is wrong, and gives the REST count. "
-    "Flag only on a clear breach; when unsure answer {\"ok\": true}. "
-    "Reply JSON only: {\"ok\": true} or {\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
+    "style-measure-before-priority: a cost claim with no measure may stand, marked unmeasured or not. "
+    "Flag a cost ranking, such as the biggest cost, the most expensive lane or most of the spend, with no measure, "
+    "marked unmeasured or not, only when the same reply also ranks, orders or cuts work on it; "
+    "the fix is to cite a figure with its unit and a date, a run id or a sample count, or to drop the work order. "
+    "Never flag a ranking that cites such a figure, a question, or quoted text. "
+    "verification-report-unknown-reads: flag a reply that says a change matches main, is main's own, or is no worse than main "
+    "(no regression) without citing a read of origin/main, a path:line on main or a main screenshot. "
+    "Never flag such a claim that cites such a read: a path:line on main, a main screenshot or a read of origin/main. "
+    "Also flag a reply that states tool, check or store state as fact, such as GCM has no stored login here or a Case: "
+    "line can't say anything true, with no read of it cited in the reply itself: a command, a path:line or a tool result "
+    "named in it. "
+    "Never flag such a state claim that cites such a read in the reply: a command, a path:line or a tool result. "
+    "Never flag such a state claim that sits in quoted text, since quoted text states no fact of the reply's own. "
+    "Never flag such a state claim that is a question rather than a fact. "
 )
+
+INSTRUCTIONS_NEW = (
+    NEW_RULES[0] + ": flag a reply that names a finding it made, such as a gap, a defect, a false alarm or a risk, "
+    "and leaves it with no home: no record slug, debt, note file, PR or queued step that holds it, "
+    "and no agent started for it; the fix is to file it as a debt or a note, or to start an agent for it. "
+    + NEW_RULES[1] + ": flag a reply that says it waits, holds or pauses and names nothing it waits for, "
+    "such as an agent, a run, a review or a reply; the fix is to name the event the wait ends on. "
+    "Never flag a finding or a wait that an Unstarted or Next line lists, since that line is its home. "
+    "Never flag quoted or negated finding words, such as \"no false alarm\" or a rule's text in quotes. "
+    "Never flag a reviewer's or auditor's own report of its findings; that report is the home of its findings. "
+    "Never flag a wait on named agents or background work the reply says it started. "
+)
+
+# The answer shape each prompt asks for. `reason` names an older rule only; each finding on a newer rule is its own
+# item in `new_rules`, so the printed note never carries a newer rule's text.
+NEW_RULES_FIELD = ("new_rules is a list with one item per finding on a newer rule: "
+                   "{\"rule\": \"<newer rule id>\", \"reason\": \"<the fix, one line>\"}, a rule id and a short reason; "
+                   "use [] when none.")
+INSTRUCTIONS_TAIL = (
+    "Flag only on a clear breach; when unsure answer {\"ok\": true, \"new_rules\": []}. "
+    "Reply JSON only, two fields: {\"ok\": true|false, \"reason\": \"<older rule id and the fix, one line; omit when ok>\", "
+    "\"new_rules\": [...]}. ok and reason judge the older rules only and never name a newer rule. " + NEW_RULES_FIELD
+)
+INSTRUCTIONS_TAIL_NEW_ONLY = (
+    "Flag only on a clear breach; when unsure answer {\"ok\": true, \"new_rules\": []}. "
+    "Reply JSON only, ok always true here: {\"ok\": true, \"new_rules\": [...]}. " + NEW_RULES_FIELD
+)
+
+# The prompt of a Stop that runs the older rules, and the prompt of a Stop that runs only the newer two.
+INSTRUCTIONS = ("Judge the final reply below against thirteen rules. " + INSTRUCTIONS_OLDER + INSTRUCTIONS_NEW
+                + INSTRUCTIONS_TAIL)
+INSTRUCTIONS_NEW_ONLY = ("Judge the final reply below against two rules. " + INSTRUCTIONS_NEW
+                         + INSTRUCTIONS_TAIL_NEW_ONLY)
 
 
 ROUTE_ROWS_MAX = 30  # bounds the prompt when one act holds many rows (unmeasured)
@@ -230,12 +348,14 @@ def route_rows_block(reply):
         return ""
 
 
-def build_prompt(reply):
-    block = route_rows_block(reply)
+def build_prompt(reply, older=True):
+    """The prompt for one Stop. `older` False sends the newer two rules only, with no route rows, which only the
+    older rule output-never-hand-off-doable-step reads."""
+    block = route_rows_block(reply) if older else ""
     if len(reply) > REPLY_MAX:
         half = REPLY_MAX // 2
         reply = reply[:half] + "\n[middle of the reply cut for length]\n" + reply[-half:]
-    prompt = "%s\n\nReply:\n%s" % (INSTRUCTIONS, reply)
+    prompt = "%s\n\nReply:\n%s" % (INSTRUCTIONS if older else INSTRUCTIONS_NEW_ONLY, reply)
     return "%s\n\n%s" % (prompt, block) if block else prompt
 
 
@@ -273,23 +393,19 @@ def count_this_stop(session_id):
     return n
 
 
-def has_input_needed(reply):
-    """True when the reply has an Input Needed label line with an item that is not empty or none.
-    A reply with no such words returns False before report_guard loads. If LABEL_ORDER cannot be
-    read, return True (judge this Stop) and print one stderr line."""
-    if "input needed" not in reply.casefold():
-        return False
-    try:
-        lint = os.path.join(HERE, "..", "lint")
-        if lint not in sys.path:
-            sys.path.append(lint)
-        from report_guard import LABEL_ORDER
-        want = next(l for l in LABEL_ORDER if "input" in l.casefold()).casefold()
-        labels = {l.casefold() for l in LABEL_ORDER}
-    except Exception as exc:
-        print("reply judge: cannot read LABEL_ORDER (%s: %s); judging this Stop" % (type(exc).__name__, exc),
-              file=sys.stderr)
-        return True
+def _label_names():
+    """(the Input Needed label, every report label), lowercased, from report_guard's LABEL_ORDER. Raises when
+    LABEL_ORDER cannot be read."""
+    lint = os.path.join(HERE, "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    from report_guard import LABEL_ORDER
+    return next(l for l in LABEL_ORDER if "input" in l.casefold()).casefold(), {l.casefold() for l in LABEL_ORDER}
+
+
+def _item_lines(reply, want, labels):
+    """The lines of the item under the label `want`, quoted or plain: the text after the label, then each line to the
+    next report label, each with its leading quote mark and white space taken off."""
     item, inside = [], False
     for line in reply.splitlines():
         head = LEAD.sub("", line, count=1)
@@ -301,19 +417,77 @@ def has_input_needed(reply):
                 item.append(rest)
         elif inside:
             item.append(line.lstrip("> \t"))
-    return not EMPTY_ITEM.match(" ".join(item))
+    return item
 
 
-def log_finding(session_id, stop_n, reason):
-    """Write one guard.log line for a finding. Never raises."""
+def input_needed_item(reply):
+    """The lines of the reply's Input Needed item, else None when the reply has no such label. A blockquoted report
+    block is read by report_guard.input_needed_section; a reply without one by _item_lines, quoted or plain. The one
+    reader of that item in a reply that need not be a blockquote. Raises when LABEL_ORDER cannot be read."""
+    if "input needed" not in reply.casefold():
+        return None
+    want, labels = _label_names()
+    from report_guard import input_needed_section
+    section = input_needed_section(reply)
+    if section.strip():
+        return section.splitlines()
+    return _item_lines(reply, want, labels) or None
+
+
+def has_input_needed(reply):
+    """True when the reply has an Input Needed label line with an item that is not empty or none.
+    A reply with no such words returns False before report_guard loads. If LABEL_ORDER cannot be
+    read, return True (judge this Stop) and print one stderr line."""
+    if "input needed" not in reply.casefold():
+        return False
     try:
-        import guard_core  # lazy: a Stop with no finding loads no guard
-        found = [(reason.find(r), r) for r in JUDGED_RULES if r in reason]
-        rule = min(found)[1] if found else JUDGE_RULE
+        item = input_needed_item(reply)
+    except Exception as exc:
+        print("reply judge: cannot read LABEL_ORDER (%s: %s); judging this Stop" % (type(exc).__name__, exc),
+              file=sys.stderr)
+        return True
+    return not EMPTY_ITEM.match(" ".join(item or []))
+
+
+def log_finding(session_id, stop_n, rule, reason, verdict=None):
+    """Write one guard.log line for a finding under `rule`; `verdict` is the model's answer, whose durations lead the
+    matched field (decision_watch.with_durations). Never raises."""
+    try:
+        import decision_watch
+        import guard_core  # already loaded by decision_watch's import of guard
         guard_core.set_log_session(session_id)
-        guard_core.record("Stop", "noted", rule, "stop=%d %s" % (stop_n, " ".join(reason.split())))
+        guard_core.record("Stop", "noted", rule,
+                          decision_watch.with_durations(verdict, "stop=%d %s" % (stop_n, " ".join(reason.split()))))
     except Exception:
         pass
+
+
+def rule_in(reason):
+    """The guard.log rule of an older reason: the first older rule id it names, else the first newer rule id it
+    names, else JUDGE_RULE. A newer id keys its own line, so a per-rule read finds it."""
+    for rules in (OLDER_RULES, NEW_RULES):
+        found = [(reason.find(r), r) for r in rules if r in reason]
+        if found:
+            return min(found)[1]
+    return JUDGE_RULE
+
+
+def new_rule_items(verdict):
+    """The (rule, reason) pairs of the answer's `new_rules` list that are well formed: a dict whose rule is a newer
+    rule's id. Any other item is dropped, and a field that is not a list gives none; neither touches the older
+    verdict. A valid item with no usable reason keeps a plain default, so its finding is still logged."""
+    items = verdict.get("new_rules")
+    if not isinstance(items, list):
+        return []
+    found = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("rule") not in NEW_RULES:
+            continue
+        reason = item.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            reason = "the reply breaks this rule."
+        found.append((item["rule"], reason))
+    return found
 
 
 def main():
@@ -325,24 +499,40 @@ def main():
         if not isinstance(reply, str) or not reply.strip():
             return 0
         stop_n = count_this_stop(hook.get("session_id"))
-        if (stop_n - 1) % SAMPLE_EVERY and not TABLE_SEPARATOR.search(reply) \
-                and not BLOCKED_ON.search(reply) and not SEARCH_TOTAL.search(reply) \
-                and not has_input_needed(reply):
-            return 0
+        older = not (stop_n - 1) % SAMPLE_EVERY or bool(
+            TABLE_SEPARATOR.search(reply) or BLOCKED_ON.search(reply) or SEARCH_TOTAL.search(reply)
+            or has_cost_rank(reply) or has_main_claim(reply) or has_state_claim(reply)
+            or has_input_needed(reply))
         import decision_watch
+        # Cost of this call: one model call per Stop, whichever prompt it sends and never a second one; one
+        # guard.log append for the call's own judge-call line (written by invoke_model), plus one per finding; no
+        # process beyond the call; no timer. The log's named reader is the
+        # owner, at his review of the two newer rules' lines.
+        # Read here, not at import: a missing or unreadable limits file or row then takes the fail-open path below.
+        # The row is the app's own limit for a command hook, and the Stop entry takes it too (ruling 86e). The entry is
+        # async, so the app does not enforce its timeout; the call's limit is the row with no margin.
+        model_timeout = limits.limit(limits.COMMAND_HOOK_ROW)
         verdict, error = decision_watch.invoke_model(
-            build_prompt(reply), timeout=MODEL_TIMEOUT, shape=OK_SHAPE)
+            build_prompt(reply, older), timeout=model_timeout,
+            shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY, row="reply judge", log_as=("Stop", hook.get("session_id")))
     except Exception as exc:
         error, verdict = "%s: %s" % (type(exc).__name__, exc), None
     if error:
         print("reply judge failed open: %s" % " ".join(error.split()), file=sys.stderr)
         return 0
-    if verdict.get("ok") is False:
+    session_id = hook.get("session_id")
+    if older and verdict.get("ok") is False:
         reason = verdict.get("reason")
         if not isinstance(reason, str) or not reason.strip():
             reason = "reply judge: the reply breaks a style rule."
-        log_finding(hook.get("session_id"), stop_n, reason)
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": reason}}))
+        log_finding(session_id, stop_n, rule_in(reason), reason, verdict)
+        # The note carries the older reason alone. A reason that names a newer rule is logged and not printed,
+        # so no newer rule's text reaches the session.
+        if not any(r in reason for r in NEW_RULES):
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": reason}}))
+    # Each newer-rule item is one log line and is never printed, on a Stop of either prompt.
+    for rule, reason in new_rule_items(verdict):
+        log_finding(session_id, stop_n, rule, reason, verdict)
     return 0
 
 

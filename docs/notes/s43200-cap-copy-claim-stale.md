@@ -1,0 +1,1 @@
+- s43200-cap-copy-claim-stale: From PR 4277. The header of tests/guard/s43200-ci-wait-cap.py (lines 19 and 20) says a `guard_tree` copy carries no data file. `guard_tree` now copies every data file beside the hooks (hooks/mutate_shared.py), so the header is stale. Decision `ci-wait-cap-guard` holds the CI wait cap. Seen: 2026-12-04 x1

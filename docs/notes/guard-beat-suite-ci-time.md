@@ -1,0 +1,1 @@
+- guard-beat-suite-ci-time: A local run of hooks/test_guard_beat.py took 744 s on PR 4069 (reap hardening). The CI step Guard progress beat suite (.github/workflows/checks.yml) has an 8-minute cap. Its 10 measured CI runs took 188-306 s. The new hangup cases add about 80-90 s. Watch the beat step's time on CI. Seen: 2026-11-29 x1

@@ -1,0 +1,1 @@
+- lanes-lint-ls-tree-asks-twice: docs/decisions/lanes-run-no-full-ci-job.md says the missing-tree stop costs "one `git ls-tree` of the head". `refuse_incomplete_tree` in merge/merge.py runs one ls-tree at each of its two calls in the lane lint: at the head, then at the merge commit. The cost sentence is stale. Found by the prose judge on PR 4144. Seen: 2026-12-02 x1

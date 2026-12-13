@@ -1,0 +1,1 @@
+- test-15i-no-sh-run-case: test 15i (worktree_agent_command_text_is_kept_byte_for_byte) checks text only; no case runs the prefixed command under sh for a comment-led or `set -e` original. The round 1 reviewer ran both by hand and they matched. Seen: 2026-11-29 x1. Home: decision `stall-watch`.

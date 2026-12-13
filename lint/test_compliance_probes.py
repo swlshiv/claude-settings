@@ -8,17 +8,28 @@ folder, a vendored screenshot script, a generated token file, a cited cap and an
 PROBES_UNDER_TEST names the script under test (default: the one beside this file).
 """
 import contextlib
+import http.server
 import importlib.util
 import io
 import json
 import os
 import re
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from unittest import mock
+
+try:
+    import resource  # POSIX only: the kernel's CPU limit for a child process (capped_run)
+except ImportError:  # Windows has no resource module: capped_run then keeps only its backstop
+    resource = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROBES = os.path.abspath(os.environ.get("PROBES_UNDER_TEST") or os.path.join(HERE, "compliance_probes.py"))
@@ -31,6 +42,14 @@ import rule_audit  # noqa: E402  the live anchors the supersede group reads; a c
 
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run)
 EXTRAS = layout.layout()["extras"]
+
+
+def git_bash_path():
+    """Git Bash from hooks/git_bash.py, the one home of that lookup, loaded by path so hooks/ never shadows a lint module."""
+    spec = importlib.util.spec_from_file_location("git_bash_under_test", os.path.join(os.path.dirname(HERE), "hooks", "git_bash.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.find_git_bash() or "bash"
 
 
 def load_probes():
@@ -52,6 +71,8 @@ class Repo:
         self.root = tempfile.mkdtemp(prefix="probes-", dir=RUN_FOLDER)
         test.addCleanup(shutil.rmtree, self.root, True)
         subprocess.run(["git", "init", "-q", self.root], check=True)
+        # No background gc or maintenance: a commit here can start one, and its lock file then shows in a case's listing.
+        self.git("config", "gc.auto", "0").git("config", "maintenance.auto", "false")
         if origin:
             bare = tempfile.mkdtemp(prefix="origin-", dir=RUN_FOLDER)
             test.addCleanup(shutil.rmtree, bare, True)
@@ -99,6 +120,22 @@ class Repo:
     def run(self, group):
         code, out, _ = self.probe(group)
         return code, out
+
+    def config(self, key):
+        """The value of `key` in this repo's own config (not a global one), "" when it is unset."""
+        done = subprocess.run(["git", "-C", self.root, "config", "--local", "--get", key], capture_output=True, text=True)
+        return done.stdout.strip()
+
+
+class FixtureRepo(unittest.TestCase):
+    """Every fixture repo turns off background gc and maintenance. A commit can start them, and their lock file then shows
+    in a case's listing of the repo: the load-caused false red of AlignedHead."""
+
+    def test_a_fixture_repo_turns_off_auto_gc_and_auto_maintenance(self):
+        repo = Repo(self)
+        self.assertEqual(repo.config("gc.auto"), "0", "the fixture repo's gc.auto is not 0: a commit can start a background gc")
+        self.assertEqual(repo.config("maintenance.auto"), "false",
+                         "the fixture repo's maintenance.auto is not false: a commit can start background maintenance")
 
 
 class Layout(unittest.TestCase):
@@ -352,7 +389,7 @@ class Design(unittest.TestCase):
 
     def test_shoot_config_matches_bin_shoot(self):
         with open(os.path.join(os.path.dirname(HERE), "bin", "shoot"), encoding="utf-8") as handle:
-            found = re.search(r"config: path\.join\(([^)]*)\)", handle.read())
+            found = re.search(r"config\s*[:=][^;\n]*?path\.join\(([^)]*)\)", handle.read())
         parts = re.findall(r'"([^"]+)"', found.group(1))
         code, out = Repo(self).write("a.tsx").write("/".join(parts), SHOOT).run("design")
         self.assertIn("screens named: pass", out)
@@ -1176,6 +1213,305 @@ class Ios(unittest.TestCase):
         self.assertEqual(set(compliance_probes.ACCOUNT_KEYS), keys)
 
 
+class Excel(unittest.TestCase):
+    """The excel group: a repo with an Excel or VBA file grades its kind and two shared actions, hidden-starts and excel-checks.
+    Each case reads its own group or item line. Scope comes first: a probe with no excel group prints usage, not a line, so a
+    case that checked only the exit code would pass on that old code's 2."""
+
+    BOOK = "finance/budget.xlsx"
+    KIND = ".claude/layout-extras.json"
+    REF = "c5c1778d89c5c1778d89c5c1778d89c5c1778d89"
+    PLAIN = "on: pull_request\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n"
+    WORKBOOKS = (".xlsx", ".xlsm", ".xlsb", ".xlam", ".xltx", ".xltm", ".xls", ".xla", ".xlt")  # in scope by name alone
+    VBA = (".bas", ".frm", ".cls")  # in scope only when the text opens like a VBA export
+    VBA_MODULE = 'Attribute VB_Name = "Module1"\n'
+
+    def uses(self, action):
+        """A workflow whose one step uses the shared `action`, pinned, with a trailing comment after the pin."""
+        return self.PLAIN + "      - uses: owner/claude-settings/actions/%s@%s  # v1\n" % (action, self.REF)
+
+    def used(self):
+        """Two workflows, each with one step that uses a shared action."""
+        return {".github/workflows/hidden.yml": self.uses("hidden-starts"), ".github/workflows/checks.yml": self.uses("excel-checks")}
+
+    def excel_repo(self, kind="excel", workflows=None):
+        """A repo with one tracked workbook, the extras file naming `kind` (None: no file), and `workflows` ({path: text})."""
+        repo = Repo(self).write(self.BOOK)
+        if kind is not None:
+            repo.write(self.KIND, json.dumps({"kind": kind}) + "\n")
+        for rel, text in (workflows or {}).items():
+            repo.write(rel, text)
+        return repo
+
+    def shipped(self):
+        """Every item passes: kind excel, and one workflow that uses each shared action."""
+        return self.excel_repo(workflows=self.used())
+
+    def put_bytes(self, repo, rel, data):
+        """`data` (bytes) staged at `rel`: the bytes a text write cannot hold, such as invalid UTF-8."""
+        full = os.path.join(repo.root, *rel.split("/"))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as handle:
+            handle.write(data)
+        return repo.git("add", "-f", rel)
+
+    def actions(self, *names):
+        """A shared-actions folder holding one folder per name, each with an action.yml."""
+        root = tempfile.mkdtemp(prefix="actions-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, root, True)
+        for name in names:
+            os.makedirs(os.path.join(root, name))
+            with open(os.path.join(root, name, "action.yml"), "w", encoding="utf-8") as handle:
+                handle.write("name: %s\n" % name)
+        return root
+
+    def both(self):
+        return self.actions("hidden-starts", "excel-checks")
+
+    def run_excel(self, root, actions):
+        """(exit code, stdout) of the excel group on `root`, with ACTIONS_DIR set to `actions` on a fresh probes module."""
+        probes = load_probes()
+        probes.ACTIONS_DIR = actions  # a fresh module per call: the patch reaches no other case
+        return in_process(root, "excel", probes)
+
+    def verdict(self, code, out, word, exit_code):
+        """The group line starts `excel: <word>`, and the exit code is `exit_code`."""
+        self.assertTrue(head(out).startswith("excel: "), "the probes print no excel group line:\n" + out)
+        self.assertTrue(head(out).startswith("excel: " + word), out)
+        self.assertEqual(code, exit_code, out)
+
+    def item(self, out, name):
+        """(grade, line) of item `name`. Scope first: the group judged an Excel repo and printed one line for the item."""
+        self.assertTrue(head(out).startswith("excel: ") and not head(out).startswith("excel: n/a"),
+                        "the group did not judge an Excel repo:\n" + out)
+        found = [raw for raw in out.splitlines() if raw.startswith("  %s:" % name)]
+        self.assertEqual(len(found), 1, "no single '%s' line in:\n%s" % (name, out))
+        match = re.match(r"^  %s: (\S+) - " % re.escape(name), found[0])
+        self.assertIsNotNone(match, found[0])
+        return match.group(1), found[0]
+
+    # Trigger: a tracked workbook or VBA file puts the repo in scope. Anything else is n/a, exit 0.
+
+    def assert_in_scope(self, repo):
+        """The group judges the repo: a group line, and not n/a. Scope first, so an absent group line fails here."""
+        code, out = self.run_excel(repo.root, self.actions())
+        self.assertTrue(head(out).startswith("excel: "), "no excel group line:\n" + out)
+        self.assertFalse(head(out).startswith("excel: n/a"), out)
+
+    def test_each_workbook_extension_puts_the_repo_in_scope_by_name(self):
+        for ext in self.WORKBOOKS:
+            with self.subTest(ext=ext):
+                self.assert_in_scope(Repo(self).write("src/file" + ext, ""))  # an empty workbook still counts by its name
+
+    def test_each_vba_extension_with_a_vba_marker_puts_the_repo_in_scope(self):
+        for ext, text in [(ext, self.VBA_MODULE) for ext in self.VBA] + [(".cls", "VERSION 1.0 CLASS\n")]:
+            with self.subTest(ext=ext, text=text):
+                self.assert_in_scope(Repo(self).write("src/file" + ext, text))
+
+    def test_a_vba_extension_without_a_vba_marker_is_na(self):
+        # .bas, .frm and .cls also name Basic and LaTeX files: a LaTeX class, or an empty module, is no Excel repo.
+        for rel, text in (("thesis/main.cls", "\\NeedsTeXFormat{LaTeX2e}\n"), ("vba/empty.bas", "")):
+            with self.subTest(rel=rel):
+                repo = Repo(self).write(rel, text)
+                code, out = self.run_excel(repo.root, self.actions())
+                self.verdict(code, out, "n/a", 0)
+
+    def test_a_repo_with_no_excel_file_is_na_and_exits_0(self):
+        repo = Repo(self).write("src/app.py")
+        code, out = self.run_excel(repo.root, self.actions())
+        self.verdict(code, out, "n/a", 0)
+
+    # Excel writes the system ANSI code page and may start a VBA export with a UTF-8 BOM, so the header is read as bytes.
+
+    def test_a_utf8_bom_before_the_vba_header_is_in_scope(self):
+        self.assert_in_scope(self.put_bytes(Repo(self), "src/bom.bas", b'\xef\xbb\xbfAttribute VB_Name = "M"\r\n'))
+
+    def test_a_cp1252_byte_in_a_bas_comment_is_in_scope(self):
+        self.assert_in_scope(self.put_bytes(Repo(self), "src/ansi.bas", b'Attribute VB_Name = "M"\r\n\' Caf\xe9\r\n'))
+
+    def test_a_cp1252_caption_in_a_frm_export_is_in_scope(self):
+        data = b'VERSION 5.00\r\nBegin VB.Form Form1\r\n   Caption = "Caf\xe9"\r\nEnd\r\n'
+        self.assert_in_scope(self.put_bytes(Repo(self), "src/form.frm", data))
+
+    def test_a_legacy_xla_or_xlt_is_in_scope_by_name(self):
+        for ext in (".xla", ".xlt"):
+            with self.subTest(ext=ext):
+                self.assert_in_scope(Repo(self).write("src/file" + ext, ""))
+
+    def test_a_deleted_tracked_bas_keeps_the_repo_in_scope_as_unknown(self):
+        # Tracked in git, then deleted from the work tree: it may be a VBA export, so the group is unknown, never n/a.
+        with self.subTest("the workbook, kind and actions all pass"):
+            repo = self.put_bytes(self.shipped(), "src/M.bas", b'Attribute VB_Name = "M"\r\n')
+            os.remove(os.path.join(repo.root, "src", "M.bas"))
+            code, out = self.run_excel(repo.root, self.both())
+            self.assertFalse(head(out).startswith("excel: n/a"), out)
+            self.assertEqual(self.item(out, "vba files")[0], "unknown", out)
+            self.assertEqual(self.item(out, "kind")[0], "pass", out)
+            self.verdict(code, out, "unknown", 2)
+        with self.subTest("no workbook and no extras"):
+            bare = self.put_bytes(Repo(self), "src/M.bas", b'Attribute VB_Name = "M"\r\n')
+            os.remove(os.path.join(bare.root, "src", "M.bas"))
+            code, out = self.run_excel(bare.root, self.actions())
+            self.assertFalse(head(out).startswith("excel: n/a"), out)
+            self.assertEqual(self.item(out, "vba files")[0], "unknown", out)
+
+    def test_an_untracked_workbook_is_not_in_scope(self):
+        repo = Repo(self).write("src/app.py")
+        path = os.path.join(repo.root, "finance", "budget.xlsx")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(b"PK\x03\x04 a workbook git has not seen")
+        code, out = self.run_excel(repo.root, self.actions())
+        self.verdict(code, out, "n/a", 0)
+
+    def test_the_real_checkout_is_na(self):
+        code, out = self.run_excel(os.path.dirname(HERE), self.actions())
+        self.verdict(code, out, "n/a", 0)
+
+    # The kind item: the extras file's top-level "kind". Read as JSON here, not through layout, which rejects a kind it does not know.
+
+    def test_kind_excel_passes(self):
+        code, out = self.run_excel(self.shipped().root, self.both())
+        self.assertEqual(self.item(out, "kind")[0], "pass", out)
+
+    def test_no_extras_file_or_another_kind_is_a_kind_gap(self):
+        for kind in (None, "ios"):
+            with self.subTest(kind=kind):
+                repo = self.excel_repo(kind=kind, workflows=self.used())
+                code, out = self.run_excel(repo.root, self.both())
+                self.assertEqual(self.item(out, "kind")[0], "gap", out)
+                self.verdict(code, out, "out", 1)
+
+    def test_an_untracked_extras_file_naming_excel_is_a_kind_gap(self):
+        repo = self.excel_repo(kind=None, workflows=self.used())
+        full = os.path.join(repo.root, *self.KIND.split("/"))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as handle:  # on disk, never git-added
+            handle.write(json.dumps({"kind": "excel"}) + "\n")
+        code, out = self.run_excel(repo.root, self.both())
+        grade, line = self.item(out, "kind")
+        self.assertEqual(grade, "gap", line)
+        self.assertIn("untracked", line)
+        self.verdict(code, out, "out", 1)
+
+    def test_extras_that_do_not_parse_are_unknown_never_pass(self):
+        for label, data in (("invalid JSON", b'{"kind": "excel"'), ("invalid UTF-8", b'{"kind": "exc\xffl"}')):
+            with self.subTest(label):
+                repo = self.put_bytes(self.shipped(), self.KIND, data)
+                code, out = self.run_excel(repo.root, self.both())
+                self.assertEqual(self.item(out, "kind")[0], "unknown", out)
+                self.verdict(code, out, "unknown", 2)
+
+    # The shared-action items: a workflow's uncommented text holds `/actions/<name>@`, and the action is in ACTIONS_DIR.
+
+    def test_an_absent_action_is_unknown_even_when_a_workflow_uses_it(self):
+        code, out = self.run_excel(self.shipped().root, self.actions("excel-checks"))
+        grade, line = self.item(out, "hidden-starts")
+        self.assertEqual(grade, "unknown", line)
+        self.assertIn("does not exist", line)
+        self.assertIn("hidden-starts", line)
+        self.verdict(code, out, "unknown", 2)
+
+    def test_each_action_is_graded_on_its_own_use(self):
+        repo = self.excel_repo(workflows={".github/workflows/hidden.yml": self.uses("hidden-starts")})
+        code, out = self.run_excel(repo.root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "pass", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "gap", out)
+        self.verdict(code, out, "out", 1)
+
+    def test_a_mention_only_in_a_yaml_comment_is_a_gap(self):
+        text = self.PLAIN + ("      # - uses: owner/claude-settings/actions/hidden-starts@%s\n"
+                             "      - run: make ci  # uses: owner/claude-settings/actions/excel-checks@%s\n") % (self.REF, self.REF)
+        code, out = self.run_excel(self.excel_repo(workflows={".github/workflows/ci.yml": text}).root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "gap", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "gap", out)
+        self.verdict(code, out, "out", 1)
+
+    def test_comment_openers_inside_strings_do_not_hide_a_use(self):
+        text = self.PLAIN + ("      - name: Don't skip the check\n"
+                             "      - run: |\n          echo \"step #3\"\n"
+                             "      - {name: \"step #4\", uses: owner/claude-settings/actions/hidden-starts@%s}\n"
+                             "      - uses: owner/claude-settings/actions/excel-checks@%s  # v1\n") % (self.REF, self.REF)
+        code, out = self.run_excel(self.excel_repo(workflows={".github/workflows/ci.yml": text}).root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "pass", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "pass", out)
+        self.verdict(code, out, "in shape", 0)
+
+    def test_an_action_path_quoted_in_a_run_line_is_a_gap(self):
+        text = self.PLAIN + ('      - run: echo "owner/claude-settings/actions/hidden-starts@v1"\n'
+                             '      - run: echo "owner/claude-settings/actions/excel-checks@v1"\n')
+        code, out = self.run_excel(self.excel_repo(workflows={".github/workflows/ci.yml": text}).root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "gap", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "gap", out)
+        self.verdict(code, out, "out", 1)
+
+    def test_a_yaml_workflow_that_uses_both_actions_is_in_shape(self):
+        text = self.PLAIN + ("      - uses: owner/claude-settings/actions/hidden-starts@%s  # v1\n"
+                             "      - uses: owner/claude-settings/actions/excel-checks@%s  # v1\n") % (self.REF, self.REF)
+        code, out = self.run_excel(self.excel_repo(workflows={".github/workflows/ci.yaml": text}).root, self.both())
+        for name in ("kind", "hidden-starts", "excel-checks"):
+            self.assertEqual(self.item(out, name)[0], "pass", out)
+        self.verdict(code, out, "in shape", 0)
+
+    def test_a_use_in_a_later_workflow_among_many_passes(self):
+        files = {".github/workflows/%d.yml" % n: self.PLAIN + "      - run: make ci\n" for n in range(1, 5)}
+        files[".github/workflows/5.yml"] = self.uses("hidden-starts")
+        files[".github/workflows/6.yml"] = self.uses("excel-checks")
+        code, out = self.run_excel(self.excel_repo(workflows=files).root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "pass", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "pass", out)
+        self.verdict(code, out, "in shape", 0)
+
+    def test_no_workflow_is_a_gap_for_each_action(self):
+        code, out = self.run_excel(self.excel_repo().root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "gap", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "gap", out)
+        self.verdict(code, out, "out", 1)
+
+    def test_an_unreadable_workflow_is_unknown_never_pass(self):
+        repo = self.put_bytes(self.excel_repo(), ".github/workflows/ci.yml",
+                              b"on: pull_request\njobs:\n  check:\n    steps:\n      - name: \xff\xfe\n")
+        code, out = self.run_excel(repo.root, self.both())
+        self.assertEqual(self.item(out, "hidden-starts")[0], "unknown", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "unknown", out)
+        self.verdict(code, out, "unknown", 2)
+
+    # The group score: any gap is out (1); else any unknown is unknown (2); only all-pass is in shape (0).
+
+    def test_every_item_passing_is_in_shape_exit_0(self):
+        code, out = self.run_excel(self.shipped().root, self.both())
+        for name in ("kind", "hidden-starts", "excel-checks"):
+            self.assertEqual(self.item(out, name)[0], "pass", out)
+        self.verdict(code, out, "in shape", 0)
+
+    def test_an_unknown_without_a_gap_is_unknown_exit_2_never_in_shape(self):
+        code, out = self.run_excel(self.shipped().root, self.actions("hidden-starts"))
+        self.assertEqual(self.item(out, "excel-checks")[0], "unknown", out)
+        self.verdict(code, out, "unknown", 2)
+        self.assertNotIn("in shape", out)
+
+    def test_a_gap_makes_the_group_out_exit_1(self):
+        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used()).root, self.both())
+        self.assertEqual(self.item(out, "kind")[0], "gap", out)
+        self.verdict(code, out, "out", 1)
+
+    def test_a_gap_beats_an_unknown(self):
+        code, out = self.run_excel(self.excel_repo(kind="ios", workflows=self.used()).root, self.actions("hidden-starts"))
+        self.assertEqual(self.item(out, "kind")[0], "gap", out)
+        self.assertEqual(self.item(out, "excel-checks")[0], "unknown", out)
+        self.verdict(code, out, "out", 1)
+
+    # Registration: the group is in GROUPS, and the usage line that main prints for a bad call lists it.
+
+    def test_excel_is_registered_in_groups(self):
+        self.assertIn("excel", load_probes().GROUPS)
+
+    def test_main_usage_line_lists_excel(self):
+        done = subprocess.run([sys.executable, PROBES], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertRegex(done.stderr, r"usage: .*\{[^}]*\bexcel\b[^}]*\}", done.stderr)
+
+
 class LaneCap(unittest.TestCase):
     def test_guessed_cap_in_a_brief_is_red(self):
         repo = Repo(self).write("briefs/b.md", "Run lanes one or two at a time.\n")
@@ -1630,27 +1966,55 @@ def minified_bundle(word, entries=6000, blobs=160, blob_size=125000):
     return '{"boxes":[%s],"blobs":[%s],"%s_note":1}' % (entry, ",".join([blob] * blobs), word)
 
 
+# The words group's cost is its CPU time, and a loaded host stretches wall time, not CPU time. So a case caps a child's
+# CPU seconds with the kernel's limit and reads what the limit did. The limit is set on POSIX only (CI runs this suite
+# on ubuntu only); on Windows only the wall limit applies. The limit is per process: a grandchild, such as the git the
+# probe runs, has its own CPU_CAP, so the CPU of the whole tree is not capped. That is a known limit.
+CPU_CAP = 30  # seconds of CPU per child: the linear probe takes about 4 s, the quadratic one minutes
+BACKSTOP = 900  # wall seconds, for a case that expects no stall
+# Wall seconds for the giant line. The CPU cap cannot see a stall that burns no CPU, so wall time must. A sleep of 5 ms
+# per name (12,000 names) takes 60 s or more, so the bound stays under 60 s. It stays far above the linear probe under
+# load, and below WORDS_DEADLINE, so the probe's own deadline never ends the run first.
+WALL_BOUND = 55
+
+
+def capped_run(argv, wall=BACKSTOP):
+    """The child's CompletedProcess, or None when it reached `wall` seconds. On POSIX the kernel stops it past CPU_CAP
+    seconds of CPU (see killed_by_cap); on Windows only `wall` applies."""
+    def cap():
+        resource.setrlimit(resource.RLIMIT_CPU, (CPU_CAP, CPU_CAP))
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=wall, preexec_fn=cap if resource else None)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def killed_by_cap(returncode):
+    """True when the kernel stopped the child at its CPU limit: SIGXCPU, or SIGKILL at the hard limit."""
+    return resource is not None and returncode in (-signal.SIGXCPU, -signal.SIGKILL)
+
+
 class WordsSpeed(unittest.TestCase):
     """The words group on a repo that holds one giant single-line data file, as banchi holds three of 36 to 42 MB under
     demo-assets/mirror/bundle/. check_glossary.code_problems checks the opt-out marker in its `hit()` for every name,
     and scans the whole line each time, so a one-line file costs its length times its names: minutes with no output."""
 
-    BOUND = 30  # seconds, generous: the fixture takes minutes on the quadratic scan and a few seconds once it is linear
     REL = "data/bundle.json"
 
     def test_a_giant_single_line_file_does_not_stall_the_probe(self):
         word = planted(one_word=True)
         repo = Repo(self).write("src/app.py", "def main():\n    return 1\n").write(self.REL, minified_bundle(word))
-        try:
-            done = subprocess.run([sys.executable, PROBES, "words", repo.root], capture_output=True, text=True, timeout=self.BOUND)
-        except subprocess.TimeoutExpired:
-            self.fail("the words group did not finish %s (a 20 MB line, 12,000 names) in %d s" % (self.REL, self.BOUND))
+        done = capped_run([sys.executable, PROBES, "words", repo.root], wall=WALL_BOUND)
+        if done is None:
+            self.fail("the words group did not finish %s (a 20 MB line, 12,000 names) in %d s of wall time" % (self.REL, WALL_BOUND))
+        if killed_by_cap(done.returncode):
+            self.fail("the words group used more than %d s of CPU on %s (a 20 MB line, 12,000 names)" % (CPU_CAP, self.REL))
         out = done.stdout
         reported = (word, self.REL, "1") in hits(out)
-        stopped = done.returncode == 2 and head(out).startswith("words: unknown")
-        declared = any(self.REL in line for line in out.splitlines() if not ITEM.match(line))  # a note line such as `unread:`
-        # Reading the file, stopping with an unknown, or saying it was skipped: never "in shape" with the word unread.
-        self.assertTrue(reported or stopped or declared, "the file was skipped and the group read it as clear:\n" + out)
+        # A note line such as `unread:`. Never the head: a deadline stop writes the file's name there, and that is no pass.
+        declared = any(self.REL in line for line in out.splitlines()[1:] if not ITEM.match(line))
+        # Reading the file, or saying it was skipped: never "in shape" with the word unread, and never a stop.
+        self.assertTrue(reported or declared, "the words group neither reported the planted word nor declared %s skipped:\n%s" % (self.REL, out))
         if reported:
             self.assertEqual((done.returncode, head(out)), (1, "words: out"), out)
 
@@ -1677,19 +2041,26 @@ class WordsSpeed(unittest.TestCase):
     def test_a_deadline_also_stops_the_probe_inside_one_giant_file(self):
         # Banchi's chunks hold about 100 times the names per byte of the fixture above, so a probe that fixes the line scan and
         # checks its deadline only between files still runs minutes inside one file. The stop must come from inside it.
+        # The child's clock moves 0.01 s per read, so the 0.5 s deadline passes after about 50 names on any host.
         repo = Repo(self).write("src/app.py", "def main():\n    return 1\n").write(self.REL, minified_bundle(planted(one_word=True)))
-        script = ("import importlib.util, sys\n"
+        script = ("import importlib.util, sys, types\n"
                   "spec = importlib.util.spec_from_file_location('probes_in_child', %r)\n"
                   "probes = importlib.util.module_from_spec(spec)\n"
                   "spec.loader.exec_module(probes)\n"
+                  "reads = [0]\n"
+                  "def monotonic():\n"
+                  "    reads[0] += 1\n"
+                  "    return reads[0] / 100\n"
+                  "probes.time = types.SimpleNamespace(monotonic=monotonic)\n"
                   "probes.WORDS_DEADLINE = 0.5\n"
                   "sys.exit(probes.main(['words', %r]))\n") % (PROBES, repo.root)
-        try:
-            done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=20)
-        except subprocess.TimeoutExpired:
-            self.fail("a deadline of 0.5 s did not stop the words group inside %s within 20 s" % self.REL)
-        self.assertEqual(done.returncode, 2, done.stdout)
-        self.assertRegex(head(done.stdout), r"^words: unknown - stopped at %s, \d+ of 2 read$" % re.escape(self.REL))
+        done = capped_run([sys.executable, "-c", script])
+        if done is None:
+            self.fail("the words group neither stopped at its deadline nor reached its CPU cap on %s" % self.REL)
+        if killed_by_cap(done.returncode):
+            self.fail("the words group used more than %d s of CPU, and its deadline did not stop it inside %s" % (CPU_CAP, self.REL))
+        self.assertEqual(done.returncode, 2, "the deadline did not end the words group with an unknown:\n" + done.stdout)
+        self.assertRegex(head(done.stdout), r"^words: unknown - stopped at %s, \d+ of 2 read$" % re.escape(self.REL), done.stdout)
 
     def test_the_default_deadline_leaves_a_normal_repo_alone(self):
         code, out = Repo(self).write("src/a.py", "def f():\n    return 1\n").run("words")
@@ -1798,6 +2169,26 @@ class Slugs(unittest.TestCase):
         self.assertIn("| slugs | out |", rows)
         self.assertEqual(len([r for r in rows.splitlines() if r.startswith("| slugs: ") and new in r]), 1, body)
         self.assertTrue(all(slug in notes and slug not in rows for slug in self.OLD[:3]), body)
+
+    def test_a_note_file_name_over_32_characters_is_out_of_shape(self):
+        # A note file is a slug too: the notes folder is read with the record folders.
+        repo, _ = self.child()
+        note = "%s/%s.md" % (layout.path(repo.root, "notes"), "n" * 33)
+        repo.branch("work").write(note).commit()
+        code, out = repo.run("slugs")
+        self.assertEqual(code, 1, out)
+        self.assertTrue(head(out).startswith("slugs: out"), out)
+        items = self.items(out)
+        self.assertEqual(len(items), 1, out)
+        self.assertIn(note, items[0])
+
+    def test_a_valid_note_file_and_the_notes_readme_read_in_shape(self):
+        repo, _ = self.child()
+        folder = layout.path(repo.root, "notes")
+        repo.branch("work").write("%s/%s.md" % (folder, "v" * 32)).write("%s/README.md" % folder).commit()
+        code, out = repo.run("slugs")
+        self.assertEqual((code, self.items(out)), (0, []), out)
+        self.assertTrue(head(out).startswith("slugs: in shape"), out)
 
     def test_registered_in_groups(self):
         self.assertIn("slugs", load_probes().GROUPS)
@@ -2328,6 +2719,10 @@ class Supersede(unittest.TestCase):
             "Unlike the old design, the new tabs hold one screen each.",
             "Use the make target instead of the shell script.",
             "> Solo: the request is a short list of edits with nothing to run in parallel.",
+            # A line that names a claude-settings record and an override or "instead of" describes the record, not a departure.
+            "Read the claude-settings record instead of copying it.",
+            "Guard `roadmap-one-writer` still refuses the push unless the owner's `override` lifts it, until claude-settings "
+            "debt `local-triage-tier-proof` lands.",
             "Our own gate holds in this repo only. <!-- rule:%s -->" % own)
         code, out = repo.run("supersede")
         self.assertEqual((code, out.splitlines()), (0, ["supersede: in shape - 1 file(s) read"]), out)
@@ -2623,7 +3018,28 @@ class Supersede(unittest.TestCase):
         paragraphs = ("Overriding the global rule on lane caps is how we run here.",
                       "We overrode the global rule on lane caps last week.",
                       "The designation isn't inherited by a later session.",
-                      "Tier assignments aren't inherited by sub-folders.")
+                      "Tier assignments aren't inherited by sub-folders.",
+                      "This repo overrides the claude-settings rule on line length.",
+                      "Unlike the shared rules, we merge without review.",
+                      # Cue-first forms: the cue comes before the shared rule, or a backtick or a comma sits between them.
+                      "The shared rule is overridden for this repo.",
+                      "The parent rule is overridden by this file.",
+                      "We override the `claude-settings` rule on models.",
+                      "Instead of the `claude-settings` rule, we push to main.",
+                      "Unlike `claude-settings`, we merge without review.",
+                      "The shared rule `lanecap` does not apply here.",
+                      "We override, for merges, the global rule on review.",
+                      "This repo overrides the review cap set by the shared rules.",
+                      "The global rules on lane caps and merges do not apply here.",
+                      "claude-settings' merge rule does not apply to this repo.",
+                      # A cue beside a named claude-settings decision, step, debt or record is a departure. Reading one is not
+                      # (the agreement case).
+                      "Unlike the claude-settings decision on reviews, we skip review.",
+                      "This repo overrides the claude-settings decision `review-cap` for solo work.",
+                      "Instead of the claude-settings decision `review-cap`, one review round runs here.",
+                      "claude-settings decision `x` does not apply to this repo.",
+                      "The claude-settings records do not apply here.",
+                      "This overrides claude-settings step `merge-reads-ruleset` for this repo.")
         first = self.starts(*paragraphs)
         code, out = self.child(*paragraphs).run("supersede")
         self.assertEqual((code, head(out)), (1, "supersede: out - %d line(s) to read in 1 file(s)" % len(paragraphs)), out)
@@ -2740,25 +3156,31 @@ class ProbesText(unittest.TestCase):
 
     def test_cite_probe_finds_each_id_form(self):
         # Each pattern is unescaped as a shell does in double quotes, then run through grep.
+        # The patterns travel in env vars, not argv: on Windows, argv reaches grep altered when it holds `\b`, `[` or `?`.
         row = next(line for line in self.text().splitlines() if line.startswith("| Speak plainly |"))
         first = row.split("finds numbered")[0]
         patterns = re.findall(r'-e "([^"]+)"', first)
         self.assertTrue(patterns, row)
-        args = ["grep", "-cE"] + [x for p in patterns for x in ("-e", re.sub(r'\\([`"$\\])', r"\1", p))]
+        names = ["CITE_PROBE_P%d" % i for i in range(len(patterns))]
+        env = dict(os.environ, **{name: re.sub(r'\\([`"$\\])', r"\1", p) for name, p in zip(names, patterns)})
+        script = "grep -cE " + " ".join('-e "$%s"' % name for name in names)
+        args = [git_bash_path(), "-c", script]
         for line in ("See D12.", "See D-570.", "Decision draft-until-reviewed holds.", "See D`one-layout-every-repo`.",
                      "See D `one-layout-every-repo`."):
-            done = subprocess.run(args, input=line + "\n", capture_output=True, text=True)
-            self.assertEqual(done.stdout.strip(), "1", line)
-        done = subprocess.run(args, input="Deploy `one-layout` today.\n", capture_output=True, text=True)
-        self.assertEqual(done.stdout.strip(), "0")
+            done = subprocess.run(args, input=line + "\n", capture_output=True, text=True, env=env)
+            self.assertEqual(done.stdout.strip(), "1", "%s %s" % (line, done.stderr))
+        done = subprocess.run(args, input="Deploy `one-layout` today.\n", capture_output=True, text=True, env=env)
+        self.assertEqual(done.stdout.strip(), "0", done.stderr)
 
 
 class Scorecard(unittest.TestCase):
     LINES = ("Layout: out - 1 folder (lint/compliance_probes.py layout)\n"
              "Design: in shape - one token file (lint/compliance_probes.py design)\n")
 
-    def run_card(self, repo, text):
-        done = subprocess.run([sys.executable, PROBES, "scorecard", repo.root], input=text, capture_output=True, text=True)
+    def run_card(self, repo, text, env=None):
+        # Bytes reach the pipe unchanged; a str is encoded by the locale codec, as the other cases expect.
+        done = subprocess.run([sys.executable, PROBES, "scorecard", repo.root], input=text, capture_output=True,
+                              text=not isinstance(text, bytes), env=env)
         path = os.path.join(repo.root, "docs", "health", "compliance.md")
         body = None
         if os.path.exists(path):
@@ -2870,6 +3292,17 @@ class Scorecard(unittest.TestCase):
         row = next(line for line in body.splitlines() if line.startswith("| STE lint on UI files |"))
         self.assertIn("| partial | in shape |", row)
         self.assertIn("known gap", row)
+
+    def test_utf8_stdin_keeps_an_em_dash_under_a_cp1252_locale(self):
+        # The probes write UTF-8, so the pipe holds UTF-8 bytes. PYTHONIOENCODING=cp1252 makes a text read of stdin
+        # decode them as cp1252, which turns the dash into mojibake on every platform.
+        env = dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp1252")
+        data = "Layout: out - a — b (src)\n".encode("utf-8")
+        code, body = self.run_card(Repo(self), data, env=env)
+        self.assertEqual(code, 0)
+        self.assertIsNotNone(body)
+        self.assertIn("| Layout | out | in shape | a — b | src |", body,
+                      "scorecard decoded its UTF-8 stdin in the cp1252 locale codec")
 
 
 def listing(folder):
@@ -3824,17 +4257,21 @@ class AlignedWrapped(AlignedSteps, unittest.TestCase):
         self.assert_clear(repo)
 
 
-# Step two runs one python line and reads no GitHub expression: the probe takes HEAD as the checked-out commit and the PR
-# body from the event file, so `bin/ci-job --lint` can run the step locally.
+# A probe step runs one python line and reads no GitHub expression: the probe takes the workspace and nothing else. Step two
+# (aligned) takes HEAD as the checked-out commit and the PR body from the event file, so `bin/ci-job --lint` can run it locally.
 ACTION_YML = os.path.join(os.path.dirname(HERE), "actions", "claude-md-cites", "action.yml")
-ALIGNED_STEP_RUN = re.compile(r'^python3 "\$\{\{ github\.action_path \}\}/\.\./\.\./lint/compliance_probes\.py" aligned '
-                              r'"\$GITHUB_WORKSPACE"$')
 
 
-def aligned_step(text):
-    """The blocks of the action's steps that run `aligned`, each as text from its `- name:` line."""
+def one_line_run(group):
+    """The one run line of the action's step that runs probe `group` on the workspace."""
+    return re.compile((r'^python3 "\$\{\{ github\.action_path \}\}/\.\./\.\./lint/compliance_probes\.py" %s '
+                       r'"\$GITHUB_WORKSPACE"$') % group)
+
+
+def probe_steps(text, group):
+    """The blocks of the action's steps that run probe `group`, each as text from its `- name:` line."""
     return [block for block in re.split(r"(?m)^    - name:", text)[1:]
-            if re.search(r"compliance_probes\.py[^\n]*\baligned\b", block)]
+            if re.search(r"compliance_probes\.py[^\n]*\b%s\b" % group, block)]
 
 
 class AlignedHead(AlignedSteps, unittest.TestCase):
@@ -3916,20 +4353,168 @@ class AlignedBody(AlignedSteps, unittest.TestCase):
         self.assert_clear(repo, body=None)
 
 
-class ClaudeMdCitesAction(unittest.TestCase):
-    """Step two of the claude-md-cites action, read as text: one `python3` line, no export, no command substitution, and
-    an env that holds no PR body."""
+# The lines mode (brief rules-pr-body-lines-known): `compliance_probes.py lines <root> --base <ref>` prints, one per line, the
+# `Rules checked: <record> — no change` lines that the aligned group demands for base..HEAD, and prints nothing when none is
+# owed. The cases reuse aligned's fixtures and run the CLI in a subprocess. On origin/main the CLI has no lines mode: it prints
+# its usage line and exits 2, which the success-path cases name in their first assert.
+LINES_CHECKED = ALIGNED_RULES_CHECKED  # the one line aligned demands for the record of aligned_record()
+ALIGNED_OTHER_CITE = "- Other rule: decision `%s` holds the other rule." % ALIGNED_OTHER
+TEMPLATE = os.path.join(CHECKOUT, ".github", "pull_request_template.md")  # the PR template a PR body starts from
+TEMPLATE_LINES = re.compile(r"compliance_probes\.py lines")  # the template names the lines command on one line
 
-    def step(self):
+
+def lines_run(root, base):
+    """(exit code, stdout, stderr) of `compliance_probes.py lines <root> --base <base>`. The PR variables are removed, so a
+    case never passes by reading the CI's base, head or body."""
+    env = dict(os.environ)
+    for key in ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH"):
+        env.pop(key, None)
+    # The probe writes UTF-8 on every platform (_force_utf8_streams), so decode UTF-8, not the locale (cp1252 on Windows).
+    done = subprocess.run([sys.executable, PROBES, "lines", root, "--base", base], env=env, capture_output=True,
+                          encoding="utf-8", errors="replace")
+    return done.returncode, done.stdout, done.stderr
+
+
+def two_units(first, second):
+    """A rule file of the filler units, with `first` and `second` as two units beside them. Returns its text."""
+    return "\n\n".join(list(ALIGNED_FILLER[:37]) + [first, second] + ALIGNED_FILLER[37:40]) + "\n"
+
+
+class AlignedLines(AlignedSteps, unittest.TestCase):
+    """The lines mode prints the owed lines and nothing else. Each case first checks the fixture's gap, or its clear, through
+    the aligned probe, which runs on origin/main."""
+
+    def preflight(self, repo):
+        """aligned refuses `repo` with an empty body: the fixture holds a gap that no body line clears."""
+        code, out, err = self.probe_pr(repo, body="")
+        self.assertEqual(code, 1, "fixture: aligned does not refuse this PR, so no line is owed: %s%s" % (out, err))
+
+    def printed(self, repo, base):
+        """The stdout of the lines mode on `repo`'s diff from `base`. The usage line and the exit code are asserted first, so
+        a CLI with no lines mode names that cause."""
+        code, out, err = lines_run(repo.root, base)
+        self.assertNotIn("usage:", out + err, "the CLI has no `lines` mode: it printed its usage line")
+        self.assertEqual(code, 0, "the lines mode exits %d, not 0: %s%s" % (code, out, err))
+        return out
+
+    def gap(self):
+        """A PR that changes the record of ALIGNED_ROUND and not its citing sentence: aligned owes one line."""
+        base, _ = self.cited()
+        repo = self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
+        self.preflight(repo)
+        return repo
+
+    def test_a_record_gap_prints_exactly_its_rules_checked_line(self):
+        repo = self.gap()
+        self.assertEqual(self.printed(repo, repo.base_sha).splitlines(), [LINES_CHECKED],
+                         "the lines mode does not print the one line aligned demands for this gap")
+
+    def test_the_printed_line_as_a_pr_body_clears_aligned_on_the_same_diff(self):  # round trip, one fixture repo
+        repo = self.gap()
+        out = self.printed(repo, repo.base_sha)
+        self.assertEqual(out.splitlines(), [LINES_CHECKED], "the lines mode does not print the line the round trip needs")
+        self.assert_clear(repo, body=out)
+
+    def test_a_citing_change_without_its_record_prints_the_record_line(self):
+        base, _ = self.cited()
+        changed, _ = unit_file(ALIGNED_CITE + " A second sentence.")
+        repo = self.pr(base, {"CLAUDE.md": changed})
+        self.preflight(repo)
+        self.assertEqual(self.printed(repo, repo.base_sha).splitlines(), [LINES_CHECKED],
+                         "the lines mode does not print the record's line for a citing change with no record change")
+
+    def test_a_gap_the_diff_closes_prints_nothing(self):  # green control in the same fixture shape
+        base, _ = self.cited()
+        changed, _ = unit_file(ALIGNED_CITE + " A second sentence.")
+        repo = self.pr(base, {"CLAUDE.md": changed, ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
+        self.assert_clear(repo)
+        self.assertEqual(self.printed(repo, repo.base_sha), "", "the lines mode prints a line that no gap owes")
+
+    def test_an_empty_diff_prints_nothing(self):
+        base, _ = self.cited()
+        repo = self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
+        self.assertEqual(self.printed(repo, commit_sha(repo.root, "HEAD")), "", "the lines mode prints a line for an empty diff")
+
+    def test_only_a_record_with_a_gap_prints_a_line(self):  # scope: the other record is moved and its sentence is not
+        base, _ = para_base(short_paragraph())
+        edited = short_paragraph()
+        edited[2] = ALIGNED_CITE_LINE_EDITED  # the sentence that cites ALIGNED_ROUND changes with its record
+        changed, _ = para_file(edited)
+        repo = self.pr(base, {"CLAUDE.md": changed, ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW),
+                              ALIGNED_OTHER_RECORD: aligned_record(ALIGNED_LINE38_NEW, home="other-home")})
+        self.preflight(repo)
+        self.assertEqual(self.printed(repo, repo.base_sha).splitlines(), [ALIGNED_OTHER_CHECKED],
+                         "the lines mode prints a line for a record whose citing sentence changed with it")
+
+    def test_a_record_cited_from_two_files_prints_one_line(self):
+        unit = unit_file(ALIGNED_CITE)[0]
+        base = {"CLAUDE.md": unit, "docs/rules/review.md": unit, ALIGNED_RECORD: aligned_record(ALIGNED_LINE38)}
+        repo = self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
+        self.preflight(repo)
+        self.assertEqual(self.printed(repo, repo.base_sha).splitlines(), [LINES_CHECKED],
+                         "the lines mode prints a record once per citing unit, not once per record")
+
+    def test_an_unreadable_base_exits_non_zero_and_names_it(self):
+        repo = self.gap()
+        code, out, err = lines_run(repo.root, "missing-base")
+        self.assertNotEqual(code, 0, "an unreadable base exits 0: %s%s" % (out, err))
+        self.assertIn("missing-base", out + err, "the output does not name the unreadable base: %s%s" % (out, err))
+        self.assertNotIn("Rules checked:", out, "an unreadable base prints lines a session would paste: %s" % out)
+
+
+class AlignedTemplate(AlignedSteps, unittest.TestCase):
+    """The PR template that a PR body starts from names the lines command on one line, and holds a live `Rules checked:`
+    stub. The stub is a placeholder, so an untouched one clears no record."""
+
+    def template(self):
+        with open(TEMPLATE, encoding="utf-8") as handle:
+            return handle.read()
+
+    def live(self):
+        """The template's lines outside its HTML comments: the lines a PR body keeps when its author leaves them in."""
+        return [line.strip() for line in re.sub(r"<!--.*?-->", "", self.template(), flags=re.S).splitlines()]
+
+    def test_the_template_names_the_lines_command_in_one_line(self):
+        named = [line for line in self.template().splitlines() if TEMPLATE_LINES.search(line)]
+        self.assertEqual(len(named), 1, "the PR template names `compliance_probes.py lines` on %d lines, not one" % len(named))
+
+    def test_the_template_holds_a_live_rules_checked_stub(self):
+        probes = load_probes()
+        stubs = [m.group(1) for m in map(probes.RULES_CHECKED.match, self.live()) if m]
+        self.assertTrue(stubs, "the PR template holds no live `Rules checked: <record> — no change` stub line")
+        self.assertTrue(all(stub.startswith("<") for stub in stubs), "the template's live stub names a real record: %s" % stubs)
+
+    def test_an_untouched_stub_clears_no_gap(self):  # green control: a body that holds the template clears nothing
+        base, where = self.cited()
+        repo = self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)})
+        self.assert_refused(repo, where, ALIGNED_ROUND, "Rules checked:", body=self.template())
+
+
+class ClaudeMdCitesAction(unittest.TestCase):
+    """The probe steps of the claude-md-cites action, read as text. Step two (aligned) is one `python3` line, with no export,
+    no command substitution, and an env that holds no PR body. The supersede step is one `python3` line on the workspace, with
+    no continue-on-error, so a probe exit 1 fails the job."""
+
+    def step(self, group="aligned"):
         with open(ACTION_YML, encoding="utf-8") as handle:
-            found = aligned_step(handle.read())
-        self.assertEqual(len(found), 1, "the action holds %d steps that run aligned, not one" % len(found))
+            found = probe_steps(handle.read(), group)
+        self.assertEqual(len(found), 1, "the action holds %d steps that run compliance_probes.py %s, not one" % (len(found), group))
         return found[0]
 
     def test_step_two_run_is_one_python_line(self):
         runs = re.findall(r"(?m)^      run:(.*)$", self.step())
         self.assertEqual(len(runs), 1, "step two has %d run lines, not one" % len(runs))
-        self.assertRegex(runs[0].strip(), ALIGNED_STEP_RUN, "step two's run is not the one python line: %r" % runs[0])
+        self.assertRegex(runs[0].strip(), one_line_run("aligned"), "step two's run is not the one python line: %r" % runs[0])
+
+    def test_a_supersede_step_runs_the_probe_on_the_workspace(self):
+        runs = re.findall(r"(?m)^      run:(.*)$", self.step("supersede"))
+        self.assertEqual(len(runs), 1, "the supersede step has %d run lines, not one" % len(runs))
+        self.assertRegex(runs[0].strip(), one_line_run("supersede"),
+                         "the supersede step's run is not the one python line on the workspace: %r" % runs[0])
+
+    def test_a_supersede_step_has_no_continue_on_error(self):
+        self.assertNotIn("continue-on-error", self.step("supersede"),
+                         "the supersede step has continue-on-error, so a probe exit 1 would not fail the job")
 
     def test_step_two_has_no_export(self):
         self.assertNotIn("export", self.step(), "step two still exports a variable")
@@ -3939,6 +4524,538 @@ class ClaudeMdCitesAction(unittest.TestCase):
 
     def test_step_two_env_holds_no_pull_request_body(self):
         self.assertNotIn("github.event.pull_request.body", self.step(), "step two's env reads the PR body from the event")
+
+
+# The facts group. A decision record may carry one `Facts:` line directly under its `State:` line. Its claims, split by
+# `;`, are `pr <N> open|merged` and `ref <name> present|absent`, and each is checked against a live value. The group reads
+# those values from the JSON file FACTS_FIXTURE names: "pr:<N>" and "ref:<name>" keys map to the live value. A key the file
+# lacks, a null value, or a file that cannot be read makes the group unknown. The group never reads a State line's prose.
+FACTS_FIXTURE = "FACTS_FIXTURE"
+FACTS_LIVE_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_REPO", "GITHUB_REPOSITORY", "GH_HOST", "FACTS_REPO")  # stripped per case
+FACTS_DEAD_PROXY = "http://127.0.0.1:9"  # nothing listens on this port, so a stray network call fails at once
+
+# Copies, so the cases pin the State prose of these two records as origin/main held them, before any Facts line.
+PRE_FIX_STABLE_BRANCH = """# The stable branch moves only to a green main commit
+
+## The ruling
+
+Owner approved the design with the refuter's changes, 2026-11-12 09:48 CST, relayed by the coordinator at 09:50 CST. Under R42 part 2, sessions and installers run from a branch named `stable` on origin. A workflow run moves it after a green push run of checks on main. The move is fast-forward only.
+
+State: target, not live. The mover is open pull request 2793. No `stable` branch is on origin yet.
+
+- Trigger: `workflow_run` on the checks workflow's completion, for a push run on main that ends in success.
+- Move: fast-forward `stable` to that run's head sha. A move that is not a fast-forward is refused. The job never force-pushes.
+- A red or cancelled push run leaves `stable` where it is.
+- Installers and the merge tool read `stable`. Their fallback is decision `stable-fallback-warn`.
+
+Why: a red main is never installed, because `stable` does not move onto it. Restart plan, entry R42 part 2.
+
+Alternative not taken: a last job in the checks workflow, on push to main, in place of a separate workflow file. Refuter, 2026-11-11 22:58 CST, simpler route (b). The design names the `workflow_run` trigger. The owner approved the design in the ruling above.
+
+Kind: process
+Home: docs/plans/restart-plan.md
+"""
+
+PRE_FIX_FALLBACK_WARN = """# Installers and the merge tool fall back to main when stable is missing
+
+## The ruling
+
+Orchestrator pick, not an owner ruling, recorded 2026-11-12 15:27 CST under R42 part 2. Installers and the merge tool run from `origin/stable` (decision `stable-branch`). When `origin/stable` is missing, they fall back to `origin/main` and print one WARN line.
+
+State: target, not live. Installers are open pull request 2819. The stable mover is open pull request 2793. Both are open drafts. The merge tool's code is `merge/launch.py`, which runs from `origin/main` today.
+
+- One WARN line per run, not one per call.
+- The owner may overturn this pick. It is not a ruling.
+
+Reason: a repo with no `stable` branch yet would otherwise fail to install or merge.
+
+Kind: process
+Home: docs/plans/restart-plan.md
+"""
+
+
+def decision(state, facts=None):
+    """A decision record: a title, a ruling paragraph, its State line, and a Facts line under that when `facts` is given."""
+    lines = ["# Fixture decision", "", "## The ruling", "", "Fixture ruling text that states no fact.", "", "State: %s" % state]
+    if facts is not None:
+        lines.append("Facts: %s" % facts)
+    return "\n".join(lines) + "\n"
+
+
+def with_facts(text, facts):
+    """`text` with a Facts line directly under each State line."""
+    out = []
+    for line in text.splitlines():
+        out.append(line)
+        if line.startswith("State:"):
+            out.append("Facts: %s" % facts)
+    return "\n".join(out) + "\n"
+
+
+def facts_repo(test, records):
+    """A child with each of `records` ({slug: text}) tracked in its decisions folder."""
+    repo = Repo(test)
+    for slug, text in records.items():
+        repo.write("%s/%s.md" % (kind_path("decisions"), slug), text)
+    return repo
+
+
+def facts_lines(slug, text):
+    """The `file:line` of each Facts line of record `slug`, as the probe names them, in line order."""
+    return ["%s/%s.md:%d" % (kind_path("decisions"), slug, number)
+            for number, line in enumerate(text.splitlines(), 1) if line.startswith("Facts:")]
+
+
+def facts_fixture(test, values):
+    """A fact file holding `values` ({"pr:2793": "merged", ...}), removed when the case ends. Returns its path."""
+    handle, path = tempfile.mkstemp(suffix=".json", dir=RUN_FOLDER)
+    with os.fdopen(handle, "w", encoding="utf-8") as out:
+        json.dump(values, out)
+    test.addCleanup(os.remove, path)
+    return path
+
+
+def run_facts(root, fixture=None, env=None):
+    """(exit code, stdout, stderr) of `compliance_probes.py facts <root>`, with the facts read from `fixture` (a path).
+    The caller's live-reader variables are stripped, so a case never reads a token of the caller's."""
+    run_env = dict(os.environ)
+    for key in FACTS_LIVE_ENV + (FACTS_FIXTURE,):
+        run_env.pop(key, None)
+    if fixture is not None:
+        run_env[FACTS_FIXTURE] = fixture
+    run_env.update(env or {})
+    done = subprocess.run([sys.executable, PROBES, "facts", root], env=run_env, capture_output=True, text=True)
+    return done.returncode, done.stdout, done.stderr
+
+
+def items_at(out, where):
+    """Every item line that names `where`, a file and line."""
+    pattern = re.compile(re.escape(where) + r"(?!\d)")
+    return [line for line in out.splitlines()[1:] if pattern.search(line)]
+
+
+GITHUB_API = "https://api.github.com"  # the probe's live reads; FactsLive sends them to a stub instead
+FACTS_LIVE_REPO = "owner/repo"
+REPO_PATH = "/repos/%s" % FACTS_LIVE_REPO
+REF_STABLE_PATH = "/repos/%s/git/ref/heads/stable" % FACTS_LIVE_REPO
+PULL_PATH = "/repos/%s/pulls/" % FACTS_LIVE_REPO
+
+
+class StubGitHub(http.server.BaseHTTPRequestHandler):
+    """A local stand-in for the GitHub API. Its `routes` map a request path to (status, body, mode): mode "json" sends the
+    body; "garbage" sends a line that is no HTTP status; "short" promises 100 bytes and sends 8."""
+
+    def do_GET(self):
+        status, body, mode = self.server.routes.get(self.path, (404, b"", "json"))
+        if mode == "garbage":
+            self.wfile.write(b"NOT AN HTTP STATUS LINE\r\n")
+        elif mode == "short":
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b'{"state"')
+        else:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass  # the output a case reads is the probe's, not the stub's
+
+
+def json_route(status, value):
+    return (status, json.dumps(value).encode("utf-8"), "json")
+
+
+def stub_github(test, routes):
+    """Start the stub on 127.0.0.1 with `routes`. Returns its base URL; the server stops when the case ends."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), StubGitHub)
+    server.routes = routes
+    test.addCleanup(server.server_close)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    test.addCleanup(server.shutdown)
+    return "http://127.0.0.1:%d" % server.server_address[1]
+
+
+class Facts(unittest.TestCase):
+    """Each claim of a record's Facts line is checked against its live value. A false, unreadable, malformed or misplaced
+    Facts line is named at its file and line. A record with no Facts line, or prose alone, is never checked."""
+
+    def assert_gap(self, repo, fixture, where, claim=None, live=None):
+        """The probe exits 1 and names the item at `where`, with `claim` and `live` in that item when they are given."""
+        code, out, err = run_facts(repo.root, fixture)
+        item = item_for(out, where)
+        self.assertIsNotNone(item, "the Facts line at %s is not named: %s%s" % (where, out, err))
+        if claim is not None:
+            self.assertIn(claim, item, "the item at %s does not name the claim: %s" % (where, item))
+        if live is not None:
+            self.assertIn(live, item, "the item at %s does not name the live value: %s" % (where, item))
+        self.assertEqual(code, 1, "the gap at %s exits with the wrong code: %s%s" % (where, out, err))
+        return out
+
+    def assert_unknown(self, repo, fixture=None, env=None):
+        """The probe exits 2 and says unknown. An unreadable fact is never a pass."""
+        code, out, err = run_facts(repo.root, fixture, env)
+        self.assertTrue(head(out).startswith("facts: unknown"), "the unreadable fact is not named unknown: %s%s" % (out, err))
+        self.assertEqual(code, 2, "an unknown group exits with the wrong code: %s%s" % (out, err))
+
+    def assert_clear(self, repo, fixture=None):
+        """The probe reads the records and clears them: in shape, exit 0."""
+        code, out, err = run_facts(repo.root, fixture)
+        self.assertTrue(head(out).startswith("facts: in shape"), "the records are refused or not read: %s%s" % (out, err))
+        self.assertEqual(code, 0, "the verdict is in shape but the exit is not 0: %s%s" % (out, err))
+        return out
+
+    def test_harness_control_an_existing_group_is_green_on_this_checkout(self):  # green control: lanecap, no facts involved
+        repo = Repo(self)
+        repo.write("README.md")
+        done = subprocess.run([sys.executable, PROBES, "lanecap", repo.root], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, "the existing lanecap group does not run green: %s%s" % (done.stdout, done.stderr))
+
+    def test_a_pr_claim_open_while_the_pr_is_merged_is_a_gap_naming_file_line_claim_and_live_value(self):
+        text = decision("Target, not live. The mover is open pull request 2793.", facts="pr 2793 open")
+        repo = facts_repo(self, {"stable-branch": text})
+        self.assert_gap(repo, facts_fixture(self, {"pr:2793": "merged"}), facts_lines("stable-branch", text)[0],
+                        claim="pr 2793 open", live="merged")
+
+    def test_a_ref_claim_absent_while_the_branch_is_present_is_a_gap(self):
+        text = decision("Target, not live. No `stable` branch is on origin yet.", facts="ref stable absent")
+        repo = facts_repo(self, {"stable-branch": text})
+        self.assert_gap(repo, facts_fixture(self, {"ref:stable": "present"}), facts_lines("stable-branch", text)[0],
+                        claim="ref stable absent", live="present")
+
+    def test_claims_that_are_all_true_are_in_shape(self):
+        text = decision("Target, not live.", facts="pr 2793 merged; ref stable present")
+        repo = facts_repo(self, {"stable-branch": text})
+        self.assert_clear(repo, facts_fixture(self, {"pr:2793": "merged", "ref:stable": "present"}))
+
+    def test_a_fact_the_fixture_lacks_is_unknown_never_0(self):
+        text = decision("Target, not live.", facts="pr 2793 merged")
+        self.assert_unknown(facts_repo(self, {"stable-branch": text}), facts_fixture(self, {}))
+
+    def test_a_fact_the_fixture_holds_as_null_is_unknown_never_0(self):
+        text = decision("Target, not live.", facts="pr 2793 merged")
+        self.assert_unknown(facts_repo(self, {"stable-branch": text}), facts_fixture(self, {"pr:2793": None}))
+
+    def test_a_fact_source_that_cannot_be_read_is_unknown_never_0(self):
+        text = decision("Target, not live.", facts="pr 2793 merged")
+        missing = os.path.join(RUN_FOLDER, "no-such-facts.json")
+        self.assert_unknown(facts_repo(self, {"stable-branch": text}), missing)
+
+    def test_no_fixture_and_no_token_is_unknown_without_a_network_call(self):
+        text = decision("Target, not live.", facts="pr 2793 merged")
+        gh_config = os.path.join(RUN_FOLDER, "no-gh-config")  # an empty gh config: no stored token to read
+        os.makedirs(gh_config, exist_ok=True)
+        env = {"GH_CONFIG_DIR": gh_config, "HTTPS_PROXY": FACTS_DEAD_PROXY, "https_proxy": FACTS_DEAD_PROXY,
+               "HTTP_PROXY": FACTS_DEAD_PROXY, "http_proxy": FACTS_DEAD_PROXY}
+        self.assert_unknown(facts_repo(self, {"stable-branch": text}), None, env)
+
+    def test_a_prose_only_state_with_no_facts_line_is_never_checked(self):
+        prose = "Target, not live. The mover is open pull request 2793."
+        twin = decision(prose, facts="pr 2793 open")  # scope first: a record with a false Facts line is read
+        repo = facts_repo(self, {"mover-twin": twin, "mover-prose": decision(prose)})
+        code, out, err = run_facts(repo.root, facts_fixture(self, {"pr:2793": "merged"}))
+        self.assertIsNotNone(item_for(out, facts_lines("mover-twin", twin)[0]),
+                             "the record with a Facts line is not read, so the case proves nothing: %s%s" % (out, err))
+        self.assertNotIn("mover-prose.md", out, "a record with no Facts line is checked: %s" % out)
+        self.assertEqual(code, 1, "the false twin should exit 1: %s%s" % (out, err))
+
+    def test_a_prose_only_state_alone_is_in_shape(self):
+        text = decision("Target, not live. The mover is open pull request 2793.")
+        self.assert_clear(facts_repo(self, {"mover-prose": text}), facts_fixture(self, {"pr:2793": "merged"}))
+
+    def test_past_tense_or_conditional_state_prose_with_a_true_facts_line_is_in_shape(self):
+        prose = "Target, not live. The mover was open pull request 2793 until it merged; the stable branch would follow it."
+        fixture = facts_fixture(self, {"pr:2793": "merged"})
+        scope = decision(prose, facts="pr 2793 open")  # scope first: the Facts line is read, so a false one is a gap
+        self.assert_gap(facts_repo(self, {"mover": scope}), fixture, facts_lines("mover", scope)[0], claim="pr 2793 open")
+        self.assert_clear(facts_repo(self, {"mover": decision(prose, facts="pr 2793 merged")}), fixture)
+
+    def assert_malformed(self, claim):
+        text = decision("Target, not live.", facts=claim)
+        repo = facts_repo(self, {"mover": text})
+        self.assert_gap(repo, facts_fixture(self, {"pr:12": "open", "ref:stable": "present"}), facts_lines("mover", text)[0],
+                        claim=claim)
+
+    def test_a_pr_number_that_is_not_a_number_is_a_gap(self):
+        self.assert_malformed("pr abc open")
+
+    def test_a_ref_state_other_than_present_or_absent_is_a_gap(self):
+        self.assert_malformed("ref stable maybe")
+
+    def test_a_pr_state_other_than_open_or_merged_is_a_gap(self):
+        self.assert_malformed("pr 12 closed")
+
+    def test_a_facts_line_with_a_line_between_it_and_state_is_a_gap(self):
+        text = "# Fixture decision\n\nState: Target, not live.\nA sentence between the two lines.\nFacts: pr 2793 merged\n"
+        repo = facts_repo(self, {"mover": text})
+        self.assert_gap(repo, facts_fixture(self, {"pr:2793": "merged"}), facts_lines("mover", text)[0])
+
+    def test_a_facts_line_above_its_state_line_is_a_gap(self):
+        text = "# Fixture decision\n\nFacts: pr 2793 merged\nState: Target, not live.\n"
+        repo = facts_repo(self, {"mover": text})
+        self.assert_gap(repo, facts_fixture(self, {"pr:2793": "merged"}), facts_lines("mover", text)[0])
+
+    def test_a_second_facts_line_is_a_gap_at_that_line(self):
+        text = decision("Target, not live.", facts="pr 2793 merged") + "Facts: pr 2793 merged\n"
+        repo = facts_repo(self, {"mover": text})
+        self.assert_gap(repo, facts_fixture(self, {"pr:2793": "merged"}), facts_lines("mover", text)[1])
+
+    def test_a_facts_line_with_no_state_line_is_a_gap(self):
+        text = "# Fixture decision\n\nFacts: pr 2793 merged\n"
+        repo = facts_repo(self, {"mover": text})
+        self.assert_gap(repo, facts_fixture(self, {"pr:2793": "merged"}), facts_lines("mover", text)[0])
+
+    def test_pre_fix_stable_branch_record_with_its_facts_line_is_red(self):
+        text = with_facts(PRE_FIX_STABLE_BRANCH, "pr 2793 open; ref stable absent")
+        repo = facts_repo(self, {"stable-branch": text})
+        fixture = facts_fixture(self, {"pr:2793": "merged", "pr:2819": "merged", "ref:stable": "present"})
+        where = facts_lines("stable-branch", text)[0]
+        out = self.assert_gap(repo, fixture, where, claim="pr 2793 open", live="merged")
+        self.assertTrue(any("ref stable absent" in line and "present" in line for line in items_at(out, where)),
+                        "the ref claim is not named with its live value: %s" % out)
+
+    def test_pre_fix_fallback_warn_record_with_its_facts_line_is_red(self):
+        text = with_facts(PRE_FIX_FALLBACK_WARN, "pr 2819 open; pr 2793 open")
+        repo = facts_repo(self, {"stable-fallback-warn": text})
+        fixture = facts_fixture(self, {"pr:2793": "merged", "pr:2819": "merged", "ref:stable": "present"})
+        where = facts_lines("stable-fallback-warn", text)[0]
+        out = self.assert_gap(repo, fixture, where, claim="pr 2819 open", live="merged")
+        self.assertTrue(any("pr 2793 open" in line and "merged" in line for line in items_at(out, where)),
+                        "the pr 2793 claim is not named with its live value: %s" % out)
+
+    def test_a_count_claim_is_a_gap_and_the_true_claim_beside_it_is_not_named(self):
+        text = decision("Target, not live.", facts="pr 2793 merged; 211 commits behind main")
+        repo = facts_repo(self, {"mover": text})
+        out = self.assert_gap(repo, facts_fixture(self, {"pr:2793": "merged"}), facts_lines("mover", text)[0],
+                              claim="211 commits behind main")
+        self.assertFalse(any("pr 2793 merged" in line for line in out.splitlines()[1:]),
+                         "the true claim is named as a gap: %s" % out)
+
+    def assert_near_miss_is_a_gap(self, line):
+        """A line that reads like a Facts line, directly under a State line, is a gap at its own line, even when its claim is
+        true: the fixture holds pr 1 open, so only the near miss can refuse the record."""
+        text = "# Fixture decision\n\n## The ruling\n\nFixture ruling text.\n\nState: Target, not live.\n%s\n" % line
+        number = text.splitlines().index(line) + 1
+        where = "%s/mover.md:%d" % (kind_path("decisions"), number)
+        self.assert_gap(facts_repo(self, {"mover": text}), facts_fixture(self, {"pr:1": "open"}), where)
+
+    def test_a_bold_facts_label_under_state_is_a_gap(self):
+        self.assert_near_miss_is_a_gap("**Facts:** pr 1 open")
+
+    def test_an_indented_facts_label_under_state_is_a_gap(self):
+        self.assert_near_miss_is_a_gap("  Facts: pr 1 open")
+
+    def test_a_lowercase_facts_label_under_state_is_a_gap(self):
+        self.assert_near_miss_is_a_gap("facts: pr 1 open")
+
+    def test_a_fenced_state_and_facts_pair_is_not_read_as_a_claim(self):
+        text = "\n".join(["# Fixture decision", "", "## The ruling", "", "A worked example follows.", "", "```",
+                         "State: target, not live.", "Facts: pr 2793 open", "```", ""])
+        self.assert_clear(facts_repo(self, {"example": text}), facts_fixture(self, {"pr:2793": "merged"}))
+
+    def test_a_fenced_facts_line_beside_a_real_one_is_not_a_second_line(self):
+        text = "\n".join(["# Fixture decision", "", "## The ruling", "", "A worked example follows.", "",
+                         "State: Target, not live.", "Facts: pr 2793 merged", "", "```", "Facts: pr 1 open", "```", ""])
+        self.assert_clear(facts_repo(self, {"mover": text}), facts_fixture(self, {"pr:2793": "merged", "pr:1": "open"}))
+
+    def test_a_dash_list_facts_label_under_state_is_a_gap(self):
+        self.assert_near_miss_is_a_gap("- Facts: pr 1 open")
+
+    def test_a_bold_dash_list_facts_label_under_state_is_a_gap(self):
+        self.assert_near_miss_is_a_gap("- **Facts:** pr 1 open")
+
+    def test_a_quoted_facts_label_under_state_is_a_gap(self):
+        self.assert_near_miss_is_a_gap("> Facts: pr 1 open")
+
+    def test_a_singular_fact_label_under_state_is_a_gap(self):
+        self.assert_near_miss_is_a_gap("Fact: pr 1 open")
+
+    def test_a_full_width_colon_facts_label_under_state_is_a_gap(self):
+        self.assert_near_miss_is_a_gap("Facts： pr 1 open")
+
+    def assert_line_after_facts_is_a_gap(self, following):
+        """The line after a Facts line must be blank or the end of the file. A line that is not blank is a gap naming it, and
+        its item says so in the word "blank": a claim cut off by a hard wrap is not a whole line."""
+        text = ("# Fixture decision\n\n## The ruling\n\nFixture ruling text.\n\nState: Target, not live.\n"
+                "Facts: pr 1 merged\n%s\n" % following)
+        where = "%s/mover.md:%d" % (kind_path("decisions"), len(text.splitlines()))  # the following line is the last one
+        repo = facts_repo(self, {"mover": text})
+        code, out, err = run_facts(repo.root, facts_fixture(self, {"pr:1": "merged", "pr:2": "merged"}))
+        item = item_for(out, where)
+        self.assertIsNotNone(item, "the line after the Facts line at %s is not named: %s%s" % (where, out, err))
+        self.assertIn("blank", item, "the item does not say the line after the Facts line must be blank: %s" % item)
+        self.assertEqual(code, 1, "the gap exits with the wrong code: %s%s" % (out, err))
+
+    def test_a_state_line_right_after_a_facts_line_is_a_gap(self):
+        self.assert_line_after_facts_is_a_gap("State: x")
+
+    def test_a_facts_line_right_after_a_facts_line_is_a_gap(self):
+        self.assert_line_after_facts_is_a_gap("Facts: pr 1 merged")
+
+    def test_a_hard_wrapped_facts_line_does_not_pass_with_its_second_line_unread(self):
+        self.assert_line_after_facts_is_a_gap("pr 2 merged")
+
+    def test_a_trailing_semicolon_is_a_gap_that_names_the_empty_claim(self):
+        text = decision("Target, not live.", facts="pr 1 merged;")
+        repo = facts_repo(self, {"mover": text})
+        where = facts_lines("mover", text)[0]
+        code, out, err = run_facts(repo.root, facts_fixture(self, {"pr:1": "merged"}))
+        item = item_for(out, where)
+        self.assertIsNotNone(item, "the trailing semicolon at %s is not named: %s%s" % (where, out, err))
+        self.assertIn("empty", item, "the item does not name the empty claim in words: %s" % item)
+        self.assertEqual(code, 1, "the gap exits with the wrong code: %s%s" % (out, err))
+
+    def test_a_true_facts_line_then_a_blank_line_and_a_bullet_list_is_in_shape(self):  # green control
+        text = ("# Fixture decision\n\n## The ruling\n\nFixture ruling text.\n\nState: Target, not live.\n"
+                "Facts: pr 1 merged\n\n- first bullet\n- second bullet\n")
+        self.assert_clear(facts_repo(self, {"mover": text}), facts_fixture(self, {"pr:1": "merged"}))
+
+    def test_the_checkouts_own_decision_records_hold_no_claims_and_are_in_shape(self):  # green control: the real records
+        code, out, err = run_facts(os.path.dirname(HERE), facts_fixture(self, {}))
+        self.assertTrue(head(out).startswith("facts: in shape"), "the real decision records are refused or not read: %s%s" % (out, err))
+        self.assertEqual(code, 0, "the real decision records exit with the wrong code: %s%s" % (out, err))
+
+    def test_no_decision_record_is_in_shape(self):  # empty state
+        repo = Repo(self)
+        repo.write("README.md")
+        self.assert_clear(repo, facts_fixture(self, {}))
+
+    def test_full_size_folder_names_only_its_one_false_claim(self):  # full size: 240 records, more than the 232 here
+        texts, values = {}, {}
+        for number in range(240):
+            pr = 1000 + number
+            claim = "pr %d open" % pr if number == 239 else "pr %d merged" % pr  # the false one is the last record
+            texts["record-%03d" % number] = decision("Target, not live.", facts=claim)
+            values["pr:%d" % pr] = "merged"
+        repo = facts_repo(self, texts)
+        where = facts_lines("record-239", texts["record-239"])[0]
+        code, out, err = run_facts(repo.root, facts_fixture(self, values))
+        self.assertIsNotNone(item_for(out, where), "the last record is not read: %s%s" % (out, err))
+        gaps = [line for line in out.splitlines()[1:] if kind_path("decisions") + "/" in line]
+        self.assertEqual(len(gaps), 1, "the folder names %d items, not its one false claim: %s" % (len(gaps), out))
+        self.assertEqual(code, 1, "the gap exits with the wrong code: %s%s" % (out, err))
+
+
+class FactsLive(unittest.TestCase):
+    """The live path of the facts group. Its GitHub reads go to a stub server, and any other URL is refused, so no case
+    reaches the network. An absent ref is trusted only when the repo itself reads; a status other than 200 or 404, a
+    timeout and a broken response are unknown, never a pass or a gap."""
+
+    def live(self, repo, routes=None, hang=False):
+        """(exit code, stdout) of the facts group on `repo`, run in this process. `hang`: every read times out."""
+        base = stub_github(self, routes or {})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # no proxy: the stub is local
+
+        def stubbed(request, timeout=None, **_):
+            url = request.full_url
+            if not url.startswith(GITHUB_API):
+                raise urllib.error.URLError("the facts cases reach the stub only, not %s" % url)
+            if hang:
+                raise socket.timeout("timed out")
+            fetch = urllib.request.Request(base + url[len(GITHUB_API):], headers=dict(request.header_items()))
+            return opener.open(fetch, timeout=timeout)
+
+        env = {"GITHUB_TOKEN": "test-token", "FACTS_REPO": FACTS_LIVE_REPO}
+        probes = load_probes()
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch.object(urllib.request, "urlopen", stubbed):
+            for key in (FACTS_FIXTURE, "GH_TOKEN", "GITHUB_REPOSITORY"):
+                os.environ.pop(key, None)
+            try:
+                with contextlib.redirect_stdout(out):
+                    code = probes.main(["facts", repo.root])
+            except Exception as err:  # a traceback is a red: the group must end as an unknown exit 2
+                self.fail("the probe raised %s, not an unknown exit: %s" % (type(err).__name__, err))
+        return code, out.getvalue()
+
+    def record(self, claim):
+        """A child with one record whose Facts line holds `claim`, and that line's `file:line`."""
+        text = decision("Target, not live.", facts=claim)
+        return facts_repo(self, {"stable-branch": text}), facts_lines("stable-branch", text)[0]
+
+    def assert_unknown(self, repo, routes, hang=False):
+        code, out = self.live(repo, routes, hang)
+        self.assertTrue(head(out).startswith("facts: unknown"), "the unreadable fact is not named unknown: %s" % out)
+        self.assertEqual(code, 2, "an unknown group exits with the wrong code: %s" % out)
+
+    def test_a_ref_404_with_the_repo_unreadable_is_unknown_not_absent(self):
+        repo, _ = self.record("ref stable absent")
+        self.assert_unknown(repo, {REF_STABLE_PATH: json_route(404, {}), REPO_PATH: json_route(404, {})})
+
+    def test_a_ref_present_claim_with_the_repo_unreadable_is_unknown(self):
+        repo, _ = self.record("ref stable present")
+        self.assert_unknown(repo, {REF_STABLE_PATH: json_route(404, {}), REPO_PATH: json_route(404, {})})
+
+    def test_a_ref_404_with_the_repo_readable_passes_an_absent_claim(self):  # green control
+        repo, _ = self.record("ref stable absent")
+        code, out = self.live(repo, {REF_STABLE_PATH: json_route(404, {}), REPO_PATH: json_route(200, {"name": "repo"})})
+        self.assertTrue(head(out).startswith("facts: in shape"), "the absent ref is refused: %s" % out)
+        self.assertEqual(code, 0, "the in-shape verdict exits %d: %s" % (code, out))
+
+    def test_a_ref_404_with_the_repo_readable_names_a_present_claim_as_absent(self):  # green control
+        repo, where = self.record("ref stable present")
+        code, out = self.live(repo, {REF_STABLE_PATH: json_route(404, {}), REPO_PATH: json_route(200, {"name": "repo"})})
+        item = item_for(out, where)
+        self.assertIsNotNone(item, "the present claim at %s is not named: %s" % (where, out))
+        self.assertIn("absent", item, "the item does not name the live value absent: %s" % item)
+        self.assertEqual(code, 1, "the gap exits with the wrong code: %s" % out)
+
+    def test_a_403_on_the_ref_is_unknown(self):  # green control
+        repo, _ = self.record("ref stable absent")
+        self.assert_unknown(repo, {REF_STABLE_PATH: json_route(403, {"message": "Forbidden"})})
+
+    def test_a_closed_unmerged_pr_is_a_gap_for_an_open_claim(self):  # green control
+        repo, where = self.record("pr 12 open")
+        code, out = self.live(repo, {PULL_PATH + "12": json_route(200, {"state": "closed", "merged": False})})
+        item = item_for(out, where)
+        self.assertIsNotNone(item, "the open claim at %s is not named: %s" % (where, out))
+        self.assertIn("closed", item, "the item does not name the live value closed: %s" % item)
+        self.assertEqual(code, 1, "the gap exits with the wrong code: %s" % out)
+
+    def test_a_closed_unmerged_pr_is_a_gap_for_a_merged_claim(self):  # green control
+        repo, where = self.record("pr 12 merged")
+        code, out = self.live(repo, {PULL_PATH + "12": json_route(200, {"state": "closed", "merged": False})})
+        item = item_for(out, where)
+        self.assertIsNotNone(item, "the merged claim at %s is not named: %s" % (where, out))
+        self.assertIn("closed", item, "the item does not name the live value closed: %s" % item)
+        self.assertEqual(code, 1, "the gap exits with the wrong code: %s" % out)
+
+    def test_a_merged_pr_passes_its_merged_claim(self):  # green control
+        repo, _ = self.record("pr 12 merged")
+        code, out = self.live(repo, {PULL_PATH + "12": json_route(200, {"state": "closed", "merged": True})})
+        self.assertTrue(head(out).startswith("facts: in shape"), "the merged claim is refused: %s" % out)
+        self.assertEqual(code, 0, "the in-shape verdict exits %d: %s" % (code, out))
+
+    def test_a_timeout_on_the_live_read_is_unknown(self):  # green control: the timeout is raised, not waited for
+        repo, _ = self.record("pr 12 merged")
+        self.assert_unknown(repo, {}, hang=True)
+
+    def test_a_bad_status_line_from_github_is_unknown_not_a_traceback(self):
+        repo, _ = self.record("ref stable absent")
+        self.assert_unknown(repo, {REF_STABLE_PATH: (200, b"", "garbage")})
+
+    def test_an_incomplete_body_from_github_is_unknown_not_a_traceback(self):
+        repo, _ = self.record("ref stable absent")
+        self.assert_unknown(repo, {REF_STABLE_PATH: (200, b"", "short")})
+
+
+class ScreenSuffixesOneHome(unittest.TestCase):
+    """SCREEN_SUFFIXES has one home, lint/ui_suffixes.py beside UI_SUFFIXES. compliance_probes reads that constant; it builds no copy of its own."""
+    def test_the_screen_suffixes_are_held_in_ui_suffixes(self):
+        import ui_suffixes
+        home = getattr(ui_suffixes, "SCREEN_SUFFIXES", None)
+        self.assertIsNotNone(home, "lint/ui_suffixes.py does not hold SCREEN_SUFFIXES, so the screen suffixes have no home beside UI_SUFFIXES")
+        self.assertEqual(home, set(ui_suffixes.UI_SUFFIXES) | {".swift", ".astro", ".svelte"}, "the screen suffixes in ui_suffixes.py are not the copy suffixes plus the three screen-only ones")
+
+    def test_compliance_probes_reads_the_one_home(self):
+        import ui_suffixes
+        import compliance_probes
+        home = getattr(ui_suffixes, "SCREEN_SUFFIXES", None)
+        self.assertIsNotNone(home, "lint/ui_suffixes.py does not hold SCREEN_SUFFIXES, so compliance_probes has no home to read")
+        self.assertIs(compliance_probes.SCREEN_SUFFIXES, home, "compliance_probes builds its own SCREEN_SUFFIXES instead of reading lint/ui_suffixes.py")
 
 
 def tearDownModule():

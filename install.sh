@@ -6,20 +6,24 @@
 #
 # What it does:
 #   ~/.claude/CLAUDE.md      -> one-line pointer: @<repo>/CLAUDE.md
-#   ~/.claude/agents/*.md    -> role definitions (builder, reviewer): local symlinks, cloud copies
-#   ~/.claude/lint/*         -> STE linter and report guard: local symlinks, cloud copies
-#   ~/.claude/hooks/*        -> PreToolUse guard + session-start line: local symlinks, cloud copies
-#   ~/.claude/skills/<name>  -> one whole-directory symlink per shipped skill, local; cloud copies
-#   ~/.claude/settings.json  -> local: symlink to <repo>/settings.json
+#   ~/.claude/agents/*.md    -> role definitions (builder, reviewer): local symlinks into the repo
+#   ~/.claude/lint/*         -> STE linter and report guard: local symlinks into the repo
+#   ~/.claude/hooks/*        -> PreToolUse guard + session-start line: local symlinks into the repo
+#   ~/.claude/skills/<name>  -> one whole-directory symlink per shipped skill, local
+#   ~/.claude/settings.json  -> local: regular file, written in place from <repo>/settings.json
 #                               cloud: generated copy of settings.json plus a SessionStart hook
 #                                      that re-runs this script, so every new cloud session pulls
 #                                      the latest files from GitHub.
+#   Cloud: every name above is a link through ~/.claude/.cs-current to the whole copied set of this run,
+#   ~/.claude/installs/<id> (see "cloud: one generation per run" below).
+#   Xcode DerivedData        -> macOS local only: one `defaults write` makes it Relative, a build folder
+#                               beside its workspace, so it goes with its checkout (see "Xcode DerivedData").
 set -u
 
 # install.ps1 is the Windows installer. Write nothing first.
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "install.sh does not run on Windows. Use install.ps1: powershell -ExecutionPolicy Bypass -File ./install.ps1"; exit 0;; esac
 
-REPO="shivinate7/claude-settings"
+REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
 RAW="https://raw.githubusercontent.com/${REPO}/${REF}"
 TARBALL="https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz"
@@ -36,11 +40,12 @@ log() { printf 'claude-settings: %s\n' "$*"; }
 # not host-agnostic. Trims trailing whitespace/newline and a trailing slash, drops a
 # trailing ".git", then requires the host to be exactly "github.com" and the remaining
 # path to be exactly "$REPO" (not merely to end with it). Matches:
-#   https://github.com/shivinate7/claude-settings.git   (and without .git)
-#   git@github.com:shivinate7/claude-settings.git       (and without .git)
-#   ssh://git@github.com:22/shivinate7/claude-settings.git
-# and rejects a different host (gitlab.com), extra leading path segments
-# (github.com/mirror/shivinate7/claude-settings), and anything with no recognizable
+#   https://github.com/swlshiv/claude-settings.git      (and without .git)
+#   git@github.com:swlshiv/claude-settings.git          (and without .git)
+#   ssh://git@github.com:22/swlshiv/claude-settings.git
+# and rejects the old owner's name (shivinate7), a different host (gitlab.com),
+# extra leading path segments
+# (github.com/mirror/swlshiv/claude-settings), and anything with no recognizable
 # host at all (a bare relative path, a file:// URL). Case is not folded: an origin
 # spelled "GITHUB.COM" is rejected too, the safe direction for a mismatch.
 origin_matches_repo() {
@@ -278,15 +283,15 @@ if [ -n "$SRC" ] && is_linked_worktree "$SRC"; then
   fi
 fi
 
-# put_file SRC DEST: build the file at "DEST.cs-new" in DEST's folder, then rename it over DEST, so
-# DEST is never absent or half-written (a guard hook reads it at any moment). In guard.py and
-# guard_*.py only, the whole placeholder line gets this run's id, the same stamp install.ps1 and its
-# post-merge hook write, so hooks/guard.py can tell a half-installed set from a whole one. No other
-# line is touched. STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh
-# cannot share that code); an optional CR before the line end is kept. A failure leaves DEST as it
-# was, is printed, and makes the run exit 1; the caller must not count the file as landed.
+# The id of this run, and the stamp it puts in the guard files: stage_file (cloud) replaces the whole placeholder
+# line in guard.py and guard_*.py with it, the same stamp install.ps1 and its post-merge hook write, so
+# hooks/guard.py can tell a half-installed set from a whole one. STAMP_PLACEHOLDER is the same literal as
+# $StampPlaceholder in install.ps1 (sh cannot share that code); an optional CR before the line end is kept.
 INSTALL_ID_VALUE="$(date +%Y%m%d%H%M%S)$$"
 STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
+# The launcher settings.json runs in place of guard.py. It is no guard module (no guard_ name), yet it carries the
+# stamp, so its landing logs the id. install.ps1 holds the same name ($LauncherName).
+LAUNCHER_NAME='launch_guard.py'
 STAMP_CR="$(printf '\r')"
 INSTALL_FAILED=0
 # mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s (the budget of Move-OverFile in install.ps1), because
@@ -297,18 +302,6 @@ mv_retry() {
     if [ "$n" -ge 25 ]; then printf '%s\n' "$mv_err" >&2; return 1; fi
     n=$((n + 1)); sleep 0.1
   done
-}
-put_file() {
-  t="$2.cs-new"
-  case "$1" in
-    */guard.py|*/guard_*.py)
-      sed "s/^$STAMP_PLACEHOLDER\($STAMP_CR\{0,1\}\)\$/INSTALL_ID = \"$INSTALL_ID_VALUE\"\1/" "$1" > "$t" ;;
-    *) cp "$1" "$t" ;;
-  esac && mv_retry "$t" "$2" && return 0
-  rm -f "$t"
-  log "could not replace $2; left as it was"
-  INSTALL_FAILED=1
-  return 1
 }
 
 # ---- one install at a time, one start line and one end line in the install log --------------------
@@ -410,6 +403,20 @@ cloud_git() {
   fi
 }
 
+# fetch_roadmap DIR [FETCH ARGS]: cloud only. Brings origin's roadmap branch into refs/remotes/origin/roadmap of the checkout DIR,
+# the ref the roadmap record is read from (hooks/override.py STEP_REF); the start hook never fetches it, so this refresh does,
+# beside the stable fetch. The session roster is not read from it: it comes from the hat lease records on origin
+# (refs/remotes/origin/lease/<hat>, fetched by hooks/session_start.sh and read by hooks/own_session.py lease_roster_rows).
+# One bounded fetch through cloud_git. A failed fetch keeps the old ref, logs one WARN and never fails the install.
+# A checkout with no origin url has nothing to fetch and logs nothing.
+fetch_roadmap() {
+  fr_dir="$1"; shift
+  [ -n "$(git -C "$fr_dir" config --get remote.origin.url 2>/dev/null)" ] || return 0
+  if ! cloud_git -C "$fr_dir" fetch -q "$@" origin "+refs/heads/roadmap:refs/remotes/origin/roadmap" 2>/dev/null; then
+    log "WARN: could not fetch roadmap into $fr_dir; its old refs/remotes/origin/roadmap stays, so a read of the record branch sees its old copy"
+  fi
+}
+
 # Resume: a clone this script made (marker set) follows the ref. A clone without the marker is a
 # person's own: this block never moves it, and the block below moves it only when clean and detached. The clone keeps its
 # main only when main holds a commit the fetched ref lacks, because moving main would drop that commit. Only this script
@@ -464,6 +471,7 @@ mirror_refresh() {
 }
 if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ "$(git -C "$SRC" config --get claude-settings.cloudMirror 2>/dev/null)" = true ]; then
   mirror_refresh "$SRC"
+  fetch_roadmap "$SRC" --depth 1   # the clone is shallow already; the roadmap branch shares no history with main
 fi
 
 # Origin has no $REF branch (stable): the rest of the run installs from main, with one WARN line naming $REF.
@@ -545,6 +553,9 @@ use_main_mirror() {
 if [ "$CLOUD" = 1 ] && [ -n "$SRC" ] && [ "$FROM_LIVE_PIN" != 1 ] && [ -e "$SRC/.git" ] \
    && [ "$(git -C "$SRC" config --get claude-settings.cloudMirror 2>/dev/null)" != true ]; then
   own_not_source=0
+  # The session roster's ref lives in this checkout, the one the session works in, whatever happens to it below (a branch,
+  # a dirty tree and a detached head all stay as they are; a fetch moves no file). A full clone, so no --depth.
+  fetch_roadmap "$SRC"
   if git -C "$SRC" symbolic-ref -q HEAD >/dev/null 2>&1; then
     # A clean branch checkout at the tip of origin/$REF already holds $REF's files: it stays the source, untouched.
     # The fetch runs only when the origin/$REF ref the checkout has is HEAD or an ancestor of it (a stale record still
@@ -793,7 +804,7 @@ retire_and_record() {
 # now is a person's own and gets backed up; once it exists, every local run after the first
 # treats a real file at a landed name as its own prior copy. Written once, at the end of a
 # successful local run, below. (The settings.json block also reads it, only to pick the
-# first-ever backup name settings.json.orig; it always backs up a plain file.)
+# first-ever backup name settings.json.orig.)
 COPY_MARKER="$CLAUDE_DIR/.claude-settings-installed"
 FIRST_LOCAL_RUN=1
 [ "$CLOUD" = 1 ] || [ ! -e "$COPY_MARKER" ] || FIRST_LOCAL_RUN=0
@@ -814,92 +825,49 @@ fi
 printf '%s\n' "$POINTER" > "$TARGET_MD"
 log "wrote $TARGET_MD -> $POINTER"
 
-# land_guard_set SRC_HOOKS DEST_HOOKS: copy mode, the guard files (install-hooks-whole).
-# A guard run sees the old set or the new set, never a mix. Step 1 writes every guard file, stamped
-# with this run's id, and shared_names.py, git_reads.py, question_form.py, own_session.py and precompact_handoff.py, which the guard imports, into DEST_HOOKS/guard.d/<id>/,
-# where no guard reads it yet. Step 2 replaces
-# DEST_HOOKS/guard.py: the one landing that switches, because a stamped guard.py loads guard.d/<its
-# id>/ (see the comment above INSTALL_ID in hooks/guard.py). Step 3 lands the flat guard_*.py, kept
-# beside it for tools that read them by path. The folder of the set before this one stays until the
-# next install; older ones go. A step 1 failure removes the new folder and lands nothing: the old
-# set stays whole and the run exits 1.
-land_guard_set() {
-  gdir="$2/guard.d/$INSTALL_ID_VALUE"
-  prev_id=$(sed -n 's/^INSTALL_ID = "\([^"]*\)".*/\1/p' "$2/guard.py" 2>/dev/null | head -n1)
-  mkdir -p "$gdir" || { log "could not make $gdir; the guard files stay as they were"; INSTALL_FAILED=1; return 1; }
-  for gf in "$1"/guard.py "$1"/guard_*.py "$1"/shared_names.py "$1"/git_reads.py "$1"/question_form.py "$1"/own_session.py "$1"/precompact_handoff.py; do
-    [ -f "$gf" ] || continue
-    put_file "$gf" "$gdir/$(basename "$gf")" || { rm -rf "$gdir"; log "the guard files stay as they were"; return 1; }
-  done
-  [ -f "$1/guard.py" ] && { put_file "$1/guard.py" "$2/guard.py" || { rm -rf "$gdir"; return 1; }; }
-  for gf in "$1"/guard_*.py; do [ -f "$gf" ] && put_file "$gf" "$2/$(basename "$gf")"; done
-  for gd in "$2"/guard.d/*; do
-    [ -d "$gd" ] || continue
-    case "$(basename "$gd")" in "$INSTALL_ID_VALUE"|"$prev_id") ;; *) rm -rf "$gd" ;; esac
-  done
-  return 0
-}
-
 # ---- ~/.claude/agents and ~/.claude/lint --------------------------------------------------------
 # agents/: one file per role (builder, reviewer). lint/: the STE linter and the report guard.
-# Local: per-file symlink. Cloud: copy.
+# Local: per-file symlink. Cloud: stage_dir copies into the generation and gen_link links.
 #
 # Both modes land only files git lists under "$SRC/$sub" (shipped, see above), and record each one in
 # the install manifest. A later run removes a recorded entry main no longer ships (retire_and_record,
 # after every folder landed), so "$DEST_DIR" does not keep the union of every file that has ever
 # existed. Nothing here prunes by looking at a dangling link: a link or copy is removed only when the
 # manifest recorded it and it still matches its record, so a person's own file or link is never touched.
-# A failed link or copy, or a failed guard set, marks the folder, and nothing under it is removed this run.
+# A failed link or copy marks the folder, and nothing under it is removed this run.
 land_dir() {
   sub="$1"
   DEST_DIR="$CLAUDE_DIR/$sub"
   mkdir -p "$DEST_DIR" || land_failed "$sub"
   LANDED=""
-  GUARD_SET=0; GUARD_OK=0
-  if [ "$CLOUD" = 1 ] && [ "$sub" = hooks ]; then
-    GUARD_SET=1
-    if land_guard_set "$SRC/hooks" "$DEST_DIR"; then GUARD_OK=1; else land_failed "$sub"; fi
-  fi
   for f in "$SRC/$sub"/*; do
     [ -f "$f" ] || continue
     # A file git does not list (retired, or ignored) is not landed.
     shipped "$sub/$(basename "$f")" || continue
-    # The guard files landed above, as one set.
-    case "$(basename "$f")" in
-      guard.py|guard_*.py)
-        if [ "$GUARD_SET" = 1 ]; then
-          [ "$GUARD_OK" = 1 ] || continue
-          LANDED="$LANDED $(basename "$f")"; note_landed "$sub" "$(basename "$f")" "$f"; continue
-        fi ;;
-    esac
     DEST="$DEST_DIR/$(basename "$f")"
     # A person's own folder at a file name is never replaced or removed: a failed landing for this folder.
     # (A first local run backs it up below, as it does any file of the person's.)
-    if [ -d "$DEST" ] && [ ! -L "$DEST" ] && ! { [ "$CLOUD" != 1 ] && [ "$FIRST_LOCAL_RUN" = 1 ]; }; then
+    if [ -d "$DEST" ] && [ ! -L "$DEST" ] && [ "$FIRST_LOCAL_RUN" != 1 ]; then
       log "kept $DEST: a folder of yours sits where the file $sub/$(basename "$f") lands; nothing under $sub is removed this run"
       land_failed "$sub"; continue
     fi
-    if [ "$CLOUD" = 1 ]; then
-      put_file "$f" "$DEST" || { land_failed "$sub"; continue; }
-    else
-      if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$f" ]; then
-        LANDED="$LANDED $(basename "$f")"; note_landed "$sub" "$(basename "$f")" "$f"; continue
-      fi
-      # A real file at DEST (not a symlink): on the first local install ever, it is a
-      # person's own file, backed up. After that, a real file here is this same
-      # installer's own earlier copy (`ln -sfn` fell back to copying it on a
-      # no-symlink-rights machine): replace it, no backup (D: copy-mode-overwrites-no-backup).
-      if [ -e "$DEST" ] && [ ! -L "$DEST" ]; then
-        if [ "$FIRST_LOCAL_RUN" = 1 ]; then
-          BAK="$DEST.bak.$(date +%Y%m%d%H%M%S)"
-          mv "$DEST" "$BAK"
-          log "existing $DEST moved to $BAK"
-        else
-          rm -f "$DEST"
-        fi
-      fi
-      ln -sfn "$f" "$DEST" || { land_failed "$sub"; continue; }
+    if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$f" ]; then
+      LANDED="$LANDED $(basename "$f")"; note_landed "$sub" "$(basename "$f")" "$f"; continue
     fi
+    # A real file at DEST (not a symlink): on the first local install ever, it is a
+    # person's own file, backed up. After that, a real file here is this same
+    # installer's own earlier copy (`ln -sfn` fell back to copying it on a
+    # no-symlink-rights machine): replace it, no backup (D: copy-mode-overwrites-no-backup).
+    if [ -e "$DEST" ] && [ ! -L "$DEST" ]; then
+      if [ "$FIRST_LOCAL_RUN" = 1 ]; then
+        BAK="$DEST.bak.$(date +%Y%m%d%H%M%S)"
+        mv "$DEST" "$BAK"
+        log "existing $DEST moved to $BAK"
+      else
+        rm -f "$DEST"
+      fi
+    fi
+    ln -sfn "$f" "$DEST" || { land_failed "$sub"; continue; }
     LANDED="$LANDED $(basename "$f")"
     note_landed "$sub" "$(basename "$f")" "$f"
   done
@@ -910,14 +878,16 @@ land_dir() {
 # one more skill, and cloud runs install at every resume and merge. They go to
 # "$CLAUDE_DIR/backups/skills/<name>.<time>". A backup is moved there, never deleted.
 SKILL_BAK_DIR="$CLAUDE_DIR/backups/skills"
-# What a cloud run last copied into skills/<name>, as a tree hash, kept outside skills/.
+# What an older cloud run last copied into skills/<name>, as a tree hash, kept outside skills/: gen_skill_copy reads it.
 SKILL_COPY_DIR="$CLAUDE_DIR/backups/skill-copies"
 
 # Print a hash of a directory tree: every file path and every file content.
 # It covers file names and contents only, so a mode, empty-folder or symlink-only change is replaced with no backup.
+# __pycache__ folders and *.pyc files are runtime files a script writes when it runs through the live link, not
+# part of the skill, so they stay out of the hash.
 tree_hash() {
   [ -d "$1" ] || return 1
-  ( cd "$1" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+  ( cd "$1" && find . -name __pycache__ -type d -prune -o -type f ! -name '*.pyc' -print | LC_ALL=C sort | while IFS= read -r f; do
       printf '%s ' "$f"; sha256_of < "$f"
     done ) | sha256_of
 }
@@ -926,12 +896,19 @@ sha256_of() {
 }
 
 # Move $1 to the skill backup folder as $2.<time>. A name that is taken gets the pid added.
+# With a third argument "copy" the folder is copied, not moved: it is the live generation's own skill, which a
+# running session still reads, so it must stay whole until the switch.
 backup_skill() {
   mkdir -p "$SKILL_BAK_DIR"
   BAK="$SKILL_BAK_DIR/$2.$(date +%Y%m%d%H%M%S)"
   [ ! -e "$BAK" ] || BAK="$BAK.$$"
-  mv "$1" "$BAK"
-  log "existing $1 moved to $BAK"
+  if [ "${3:-}" = copy ]; then
+    cp -r "$1" "$BAK" || { log "could not back up $1 to $BAK"; return 1; }
+    log "existing $1 copied to $BAK"
+  else
+    mv "$1" "$BAK"
+    log "existing $1 moved to $BAK"
+  fi
 }
 
 # An older installer left skills/<name>.bak.<time> folders. Move each out of skills/.
@@ -968,53 +945,413 @@ land_skills_dir() {
     # A folder with no file git lists (retired, or only ignored files) is not landed.
     shipped "skills/$name" || continue
     DEST="$DEST_DIR/$name"
-    if [ "$CLOUD" = 1 ]; then
-      # Our own earlier copy is replaced with no backup. It is ours when its tree hash is the
-      # one recorded at the last copy (the source may have changed since), or when it equals
-      # the source. Anything else is a hand edit or a person's skill: back it up.
-      if [ -e "$DEST" ] || [ -L "$DEST" ]; then
-        have=$(tree_hash "$DEST"); rec=$(cat "$SKILL_COPY_DIR/$name" 2>/dev/null)
-        if [ -n "$have" ] && { [ "$have" = "$rec" ] || [ "$have" = "$(tree_hash "$d")" ]; }; then
-          rm -rf "$DEST"
-        else
-          backup_skill "$DEST" "$name"
-        fi
-      fi
-      cp -r "$d" "$DEST" || { land_failed skills; continue; }
-      mkdir -p "$SKILL_COPY_DIR"
-      tree_hash "$DEST" > "$SKILL_COPY_DIR/$name"
-    else
-      if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$d" ]; then
-        LANDED="$LANDED $name"; note_landed skills "$name" "$d"; continue
-      fi
-      # A real directory at DEST (not a symlink): on the first local install ever, it is a
-      # person's own hand-made skill, backed up. After that, a real directory here is this
-      # same installer's own earlier copy, from a no-symlink-rights machine where `ln -sfn`
-      # fell back to copying it: replace it, no backup (D: copy-mode-overwrites-no-backup).
-      if [ -e "$DEST" ] && [ ! -L "$DEST" ]; then
-        if [ "$FIRST_LOCAL_RUN" = 1 ]; then
-          backup_skill "$DEST" "$name"
-        else
-          rm -rf "$DEST"
-        fi
-      fi
-      ln -sfn "$d" "$DEST" || { land_failed skills; continue; }
+    if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$d" ]; then
+      LANDED="$LANDED $name"; note_landed skills "$name" "$d"; continue
     fi
+    # A real directory at DEST (not a symlink): on the first local install ever, it is a
+    # person's own hand-made skill, backed up. After that, a real directory here is this
+    # same installer's own earlier copy, from a no-symlink-rights machine where `ln -sfn`
+    # fell back to copying it: replace it, no backup (D: copy-mode-overwrites-no-backup).
+    if [ -e "$DEST" ] && [ ! -L "$DEST" ]; then
+      if [ "$FIRST_LOCAL_RUN" = 1 ]; then
+        backup_skill "$DEST" "$name"
+      else
+        rm -rf "$DEST"
+      fi
+    fi
+    ln -sfn "$d" "$DEST" || { land_failed skills; continue; }
     LANDED="$LANDED $name"
     note_landed skills "$name" "$d"
   done
   [ -n "$LANDED" ] && log "skills in $DEST_DIR:$LANDED"
 }
+# ---- cloud: one generation per run (decision install-hooks-whole) ------------------------------------
+# A cloud run stages the whole shipped set, plus the generated settings.json, in one folder:
+# $CLAUDE_DIR/installs/<id>.tmp, renamed to installs/<id> when it is whole. Each landed file, each skill folder
+# and settings.json is then a link through $CLAUDE_DIR/.cs-current, and one rename of that link switches the
+# install to the new folder. The link targets name no generation, so a refresh makes links only for new names.
+# A copy that fails removes the stage and leaves the old generation whole: the run exits 1 and writes no record.
+# A generation retired more than an hour ago (its mtime, touched at the switch) is removed after a good switch,
+# never the current one.
+GEN_ROOT="$CLAUDE_DIR/installs"
+GEN_CUR="$CLAUDE_DIR/.cs-current"
+GEN_STAGE="$GEN_ROOT/$INSTALL_ID_VALUE.tmp"
+GEN_DIR="$GEN_ROOT/$INSTALL_ID_VALUE"
+GEN_LINKS=""     # one landed path per line, relative to $CLAUDE_DIR: what the links cover
+GEN_NEW=""       # the links this run made where nothing was: removed again when the switch fails
+GEN_ABORTED=0
+
+# gen_abort: the old generation stays live. Removes the stage and the folder this run named, then fails the run.
+gen_abort() {
+  rm -rf "$GEN_STAGE" "$GEN_DIR"
+  GEN_ABORTED=1
+  INSTALL_FAILED=1
+}
+
+# stage_file SRC DEST: DEST is in the stage, which no reader sees yet, so it is written in place. In guard.py and
+# guard_*.py and the launcher only, the whole placeholder line gets this run's id, the same stamp install.ps1 and its post-merge
+# hook write, so hooks/guard.py can tell a half-installed set from a whole one. No other line is touched.
+# STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
+# optional CR before the line end is kept.
+stage_file() {
+  case "$1" in
+    */guard.py|*/guard_*.py|*/"$LAUNCHER_NAME")
+      sed "s/^$STAMP_PLACEHOLDER\($STAMP_CR\{0,1\}\)\$/INSTALL_ID = \"$INSTALL_ID_VALUE\"\1/" "$1" > "$2" ;;
+    *) cp "$1" "$2" ;;
+  esac
+}
+
+# stage_guard_set SRC_HOOKS STAGE_HOOKS: the guard set goes in the generation's hooks/guard.d/<id>/: every guard
+# file (guard.py and guard_*.py), stamped, and each file hooks/guard-set.txt names (the one list of the guard set: the
+# modules which the guard imports or reads beside itself, and the tools a launcher in bin runs). hooks/guard.py finds
+# it by its own real path, so it is the set of its generation. A manifest with no entry fails the stage when a
+# guard.py is in the source: a set built from the globs alone would land a guard that cannot import. A source with
+# no manifest at all stages the guard files alone.
+stage_guard_set() {
+  sg_dir="$2/guard.d/$INSTALL_ID_VALUE"
+  sg_names=""
+  if [ -f "$1/guard-set.txt" ]; then
+    sg_names=$(tr -d '\r' < "$1/guard-set.txt" | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$')
+    if [ -z "$sg_names" ] && [ -f "$1/guard.py" ]; then
+      log "hooks/guard-set.txt names no file, so the guard set would be empty"
+      return 1
+    fi
+  fi
+  mkdir -p "$sg_dir" || return 1
+  for gf in "$1"/guard.py "$1"/guard_*.py; do
+    [ -f "$gf" ] || continue
+    stage_file "$gf" "$sg_dir/$(basename "$gf")" || return 1
+  done
+  for sg_name in $sg_names; do
+    [ -f "$1/$sg_name" ] || continue
+    stage_file "$1/$sg_name" "$sg_dir/$sg_name" || return 1
+  done
+}
+
+# stage_dir SUB: copy the files git lists directly under "$SRC/$SUB" into the stage and name each for a link.
+# A person's own folder at a file name is never replaced: the run exits 1, as it did before generations.
+stage_dir() {
+  sd_sub="$1"
+  # The live folder must be makeable too: the links go in it.
+  mkdir -p "$CLAUDE_DIR/$sd_sub" || land_failed "$sd_sub"
+  mkdir -p "$GEN_STAGE/$sd_sub" || { log "could not make $GEN_STAGE/$sd_sub; the old install stays as it was"; gen_abort; return 1; }
+  if [ "$sd_sub" = hooks ] && ! stage_guard_set "$SRC/hooks" "$GEN_STAGE/hooks"; then
+    log "could not stage the guard files; the old install stays as it was"; gen_abort; return 1
+  fi
+  for f in "$SRC/$sd_sub"/*; do
+    [ -f "$f" ] || continue
+    # A file git does not list (retired, or ignored) is not landed.
+    shipped "$sd_sub/$(basename "$f")" || continue
+    if [ -d "$CLAUDE_DIR/$sd_sub/$(basename "$f")" ] && [ ! -L "$CLAUDE_DIR/$sd_sub/$(basename "$f")" ]; then
+      log "kept $CLAUDE_DIR/$sd_sub/$(basename "$f"): a folder of yours sits where the file $sd_sub/$(basename "$f") lands; nothing under $sd_sub is removed this run"
+      land_failed "$sd_sub"; continue
+    fi
+    if ! stage_file "$f" "$GEN_STAGE/$sd_sub/$(basename "$f")"; then
+      log "could not copy $f into $GEN_STAGE; the old install stays as it was"; gen_abort; return 1
+    fi
+    GEN_LINKS="$GEN_LINKS$sd_sub/$(basename "$f")$NL"
+  done
+}
+
+# stage_skills_dir: each shipped skill is copied whole into the stage.
+stage_skills_dir() {
+  mkdir -p "$CLAUDE_DIR/skills" || land_failed skills
+  mkdir -p "$GEN_STAGE/skills" || { log "could not make $GEN_STAGE/skills; the old install stays as it was"; gen_abort; return 1; }
+  for d in "$SRC/skills"/*; do
+    [ -d "$d" ] || continue
+    name=$(basename "$d")
+    # A folder with no file git lists (retired, or only ignored files) is not landed.
+    shipped "skills/$name" || continue
+    if ! cp -r "$d" "$GEN_STAGE/skills/$name"; then
+      log "could not copy $d into $GEN_STAGE; the old install stays as it was"; gen_abort; return 1
+    fi
+    GEN_LINKS="$GEN_LINKS""skills/$name$NL"
+  done
+}
+
+# link_over_flag: the mv flag that renames a link over a link to a folder (the no-target-directory form): -T on
+# GNU, -h on BSD and macOS. It is found once by trying each flag on scratch links. Trying a flag on the real rename
+# would make a failed mv and then a second one, two renames over the live name where the switch must be one.
+# Prints nothing when neither flag works.
+LINK_OVER_FLAG=""
+link_over_flag() {
+  [ -z "$LINK_OVER_FLAG" ] || { printf '%s' "$LINK_OVER_FLAG"; return 0; }
+  lf_dir="$CLAUDE_DIR/.cs-mvprobe.$$"
+  rm -rf "$lf_dir"
+  if mkdir -p "$lf_dir/d" && ln -s d "$lf_dir/a"; then
+    for lf in -fT -fh; do
+      rm -f "$lf_dir/b" "$lf_dir/d/b"
+      ln -s d "$lf_dir/b" || break
+      if mv "$lf" "$lf_dir/b" "$lf_dir/a" 2>/dev/null && [ ! -e "$lf_dir/d/b" ] && [ ! -L "$lf_dir/b" ]; then
+        LINK_OVER_FLAG=$lf; break
+      fi
+    done
+  fi
+  rm -rf "$lf_dir"
+  printf '%s' "$LINK_OVER_FLAG"
+}
+
+# link_over TMP DEST: rename the link TMP over DEST in one step. DEST that is a link to a folder needs mv's
+# no-target-directory form (link_over_flag), or mv puts TMP inside that folder. The idiom of
+# point_at in merge/install_from_main.sh. Never ln -sfn: GNU ln -f removes DEST before it makes the link.
+link_over() {
+  if [ -L "$2" ]; then
+    lo_flag=$(link_over_flag)
+    [ -n "$lo_flag" ] || return 1
+    LINK_OVER_FLAG=$lo_flag
+    mv "$lo_flag" "$1" "$2" || return 1
+  else
+    mv -f "$1" "$2" || return 1
+  fi
+}
+
+# gen_skill_copy DEST NAME: a skill that is a real folder or an outside link here cannot take a link by rename. Our
+# own copy (its tree hash is the recorded one, or the source's) is removed, a hand edit or a person's skill is
+# backed up first. That skill has a short gap, once, and no other name has one.
+gen_skill_copy() {
+  have=$(tree_hash "$1"); rec=$(cat "$SKILL_COPY_DIR/$2" 2>/dev/null)
+  if [ -n "$have" ] && { [ "$have" = "$rec" ] || [ "$have" = "$(tree_hash "$SRC/skills/$2")" ]; }; then
+    rm -rf "$1"
+  else
+    backup_skill "$1" "$2"
+  fi
+  rm -f "$SKILL_COPY_DIR/$2"
+}
+
+# gen_link REL: make "$CLAUDE_DIR/REL" a link to "$GEN_CUR/REL", through a link at a temp name that a rename puts
+# in place. A link that already has that target stays as it is.
+gen_link() {
+  gl_dest="$CLAUDE_DIR/$1"; gl_to="$GEN_CUR/$1"
+  if [ -L "$gl_dest" ] && [ "$(readlink "$gl_dest")" = "$gl_to" ]; then return 0; fi
+  mkdir -p "$(dirname "$gl_dest")" || return 1
+  gl_had=0
+  if [ -e "$gl_dest" ] || [ -L "$gl_dest" ]; then gl_had=1; fi
+  case "$1" in
+    skills/*) if [ -d "$gl_dest" ]; then gen_skill_copy "$gl_dest" "${1#skills/}"; gl_had=0; fi ;;
+  esac
+  gl_tmp="$gl_dest.cs-new"
+  rm -f "$gl_tmp"
+  ln -s "$gl_to" "$gl_tmp" || return 1
+  link_over "$gl_tmp" "$gl_dest" || { rm -f "$gl_tmp"; return 1; }
+  [ "$gl_had" = 1 ] || GEN_NEW="$GEN_NEW$1$NL"
+}
+
+# gen_skill_backups: before the switch, each skill of the live generation that matches neither the tree hash this
+# installer recorded for it nor the shipped source is a hand edit: it is copied to backups/skills (the live folder
+# stays whole, a running session reads it). An unedited skill, or one whose source changed since, gets no backup.
+# A backup that fails fails the run, so no edit is lost.
+gen_skill_backups() {
+  while IFS= read -r gb_rel; do
+    case "$gb_rel" in skills/*) ;; *) continue ;; esac
+    gb_name=${gb_rel#skills/}; gb_live="$GEN_CUR/$gb_rel"
+    [ -d "$gb_live" ] || continue
+    gb_have=$(tree_hash "$gb_live")
+    [ "$gb_have" != "$(cat "$SKILL_COPY_DIR/$gb_name" 2>/dev/null)" ] || continue
+    [ "$gb_have" != "$(tree_hash "$GEN_DIR/$gb_rel")" ] || continue
+    backup_skill "$gb_live" "$gb_name" copy || return 1
+  done <<EOF
+$GEN_LINKS
+EOF
+}
+
+# gen_record_skills: after a good switch, record the tree hash of each skill this run shipped, the hash a later
+# refresh compares the live skill with.
+gen_record_skills() {
+  mkdir -p "$SKILL_COPY_DIR" || { log "WARN: could not make $SKILL_COPY_DIR; no skill tree hash recorded"; return 0; }
+  while IFS= read -r gr_rel; do
+    case "$gr_rel" in skills/*) ;; *) continue ;; esac
+    gr_rec="$SKILL_COPY_DIR/${gr_rel#skills/}"
+    tree_hash "$GEN_DIR/$gr_rel" > "$gr_rec.cs-new" && mv -f "$gr_rec.cs-new" "$gr_rec" ||
+      log "WARN: could not record the tree hash of $gr_rel; a later refresh may back it up as a hand edit"
+  done <<EOF
+$GEN_LINKS
+EOF
+  return 0
+}
+
+# gen_switch: one rename of the link .cs-current onto the new generation. A failure leaves it as it was.
+# The outgoing generation is touched first, so its age for gen_prune counts from this retirement, not from its
+# creation: a hook that started in it may still run for an hour.
+gen_switch() {
+  gs_to="installs/$INSTALL_ID_VALUE"; gs_tmp="$GEN_CUR.cs-new"
+  gs_old=$(readlink "$GEN_CUR" 2>/dev/null)
+  [ -z "$gs_old" ] || [ "$gs_old" = "$gs_to" ] || touch "$CLAUDE_DIR/$gs_old" 2>/dev/null ||
+    log "WARN: could not touch the outgoing generation $gs_old; gen_prune may remove it early"
+  rm -f "$gs_tmp"
+  ln -s "$gs_to" "$gs_tmp" || return 1
+  if [ -L "$GEN_CUR" ]; then
+    link_over "$gs_tmp" "$GEN_CUR" || { rm -f "$gs_tmp"; return 1; }
+  elif [ -e "$GEN_CUR" ]; then
+    rm -f "$gs_tmp"; return 1
+  else
+    mv "$gs_tmp" "$GEN_CUR" || { rm -f "$gs_tmp"; return 1; }
+  fi
+  [ "$(readlink "$GEN_CUR")" = "$gs_to" ] || return 1
+}
+
+# gen_links_all: a link for each staged path, settings.json last. The skills move out of skills/ their old backups first.
+gen_links_all() {
+  DEST_DIR="$CLAUDE_DIR/skills"; move_old_skill_baks
+  while IFS= read -r gla_rel; do
+    [ -n "$gla_rel" ] || continue
+    gen_link "$gla_rel" || { log "could not link $CLAUDE_DIR/$gla_rel"; return 1; }
+  done <<EOF
+$GEN_LINKS
+EOF
+  # hooks/guard.d: a link to the generation's guard sets, for a reader that goes by the flat path. A real folder
+  # from an older install stays as it is, because a rename cannot replace it; gen_prune ages its entries out.
+  if [ ! -d "$CLAUDE_DIR/hooks/guard.d" ] || [ -L "$CLAUDE_DIR/hooks/guard.d" ]; then
+    gen_link hooks/guard.d || { log "could not link $CLAUDE_DIR/hooks/guard.d"; return 1; }
+  fi
+  gen_link settings.json || { log "could not link $TARGET_JSON"; return 1; }
+}
+
+# gen_land: stage -> links -> switch, in that order; the first install has no .cs-current, so it switches before
+# its links. A failure before the switch removes the stage and the links this run made. The caller has staged
+# every folder and settings.json in $GEN_STAGE.
+gen_land() {
+  if ! mv "$GEN_STAGE" "$GEN_DIR"; then
+    log "could not rename $GEN_STAGE to $GEN_DIR; the old install stays as it was"; gen_abort; return 1
+  fi
+  if [ -L "$GEN_CUR" ]; then
+    if ! gen_skill_backups || ! gen_links_all || ! gen_switch; then
+      while IFS= read -r gl_rel; do
+        [ -n "$gl_rel" ] && rm -f "$CLAUDE_DIR/$gl_rel"
+      done <<EOF
+$GEN_NEW
+EOF
+      rm -f "$GEN_CUR.cs-new"
+      log "could not switch $GEN_CUR to $GEN_DIR; the old install stays live"
+      gen_abort; return 1
+    fi
+  else
+    if ! gen_switch; then
+      log "could not make the link $GEN_CUR; nothing is linked"; gen_abort; return 1
+    fi
+    gen_links_all || { INSTALL_FAILED=1; return 1; }
+  fi
+}
+
+# gen_prune: after a good switch, remove each generation, and each stage a killed run left, older than an hour
+# by its mtime. The age is the rule, never "keep the previous one": a CI wake runs up to 3300 s on the files it
+# started with. The current one stays. A real folder hooks/guard.d from an older install loses its entries older
+# than an hour the same way.
+gen_prune() {
+  gp_cur=$(readlink "$GEN_CUR")
+  find "$GEN_ROOT" -mindepth 1 -maxdepth 1 -mmin +60 2>/dev/null | while IFS= read -r gp; do
+    [ "installs/${gp##*/}" = "$gp_cur" ] || rm -rf "$gp"
+  done
+  if [ -d "$CLAUDE_DIR/hooks/guard.d" ] && [ ! -L "$CLAUDE_DIR/hooks/guard.d" ]; then
+    find "$CLAUDE_DIR/hooks/guard.d" -mindepth 1 -maxdepth 1 -mmin +60 -exec rm -rf {} + 2>/dev/null
+  fi
+  return 0
+}
+
+# gen_note_all: after the switch, record each linked path in the install manifest and log it by folder.
+gen_note_all() {
+  gn_sub=""; gn_list=""
+  while IFS= read -r gn_rel; do
+    [ -n "$gn_rel" ] || continue
+    gn_s=${gn_rel%/*}; gn_n=${gn_rel##*/}
+    if [ "$gn_s" != "$gn_sub" ]; then
+      [ -z "$gn_list" ] || log "$gn_sub in $CLAUDE_DIR/$gn_sub:$gn_list"
+      gn_sub=$gn_s; gn_list=""
+    fi
+    gn_list="$gn_list $gn_n"
+    note_landed "$gn_s" "$gn_n" "$GEN_CUR/$gn_rel"
+  done <<EOF
+$GEN_LINKS
+EOF
+  [ -z "$gn_list" ] || log "$gn_sub in $CLAUDE_DIR/$gn_sub:$gn_list"
+}
+
+# ---- ~/.claude/settings.json, cloud: generated into the stage ---------------------------------------
+TARGET_JSON="$CLAUDE_DIR/settings.json"
+
+# jq: true when a SessionStart entry fires for session source $s. A matcher of "", "*" or none fires for every
+# source; any other matcher is an anchored regex, as Claude Code reads it. A matcher that is no valid regex fires
+# for none. The one home of the rule: the cloud settings.json and the startup entries run below both use it.
+FIRES_JQ='def fires($s): (.matcher // "") as $m
+  | if $m == "" or $m == "*" then true else (try ($s | test("^(" + $m + ")$")) catch false) end;'
+
+# cloud_settings DEST: a real file (not a link into the clone) whose startup SessionStart entry is a hook that
+# refreshes ~/.claude by re-running install.sh from GitHub, written into the stage so the generation holds it. Claude Code runs the
+# entries of one event in parallel, so a repo entry that matches startup would run the snapshot's stale hooks
+# before the refresh replaced them. The generated file therefore drops those entries, and the
+# install runs them itself once the hooks are linked (see "cloud startup entries" below).
+# The refresh hook hands its stdin to install.sh, which reads the session source from it.
+# Locals get no refresh hook: the local install writes their settings.json in place, from the pin.
+# A file that cannot be written fails the stage: a generation with no settings.json never goes live.
+cloud_settings() {
+  cs_out="$1"
+  HOOK_CMD='i=$(cat); curl -fsSL '"${RAW}"'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud'
+  SRC_SHA=$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null) || SRC_SHA="no git"
+  if command -v jq >/dev/null 2>&1; then
+    # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json is a copy of the repo's, which holds only read-only merge modes and no --confirm or --role rule).
+    # Read from the source checkout, never from main: launch.py's fallback and --dev run the checkout's own merge.py, and
+    # the file landed in the same commit as that merge.py's role check. A checkout without the file gets no rules.
+    ALLOW_FILE="$SRC/merge/cloud_allow.json"
+    [ -f "$ALLOW_FILE" ] || ALLOW_FILE=/dev/null   # a source without the file adds no rules
+    if jq --arg cmd "$HOOK_CMD" --slurpfile extra "$ALLOW_FILE" \
+      "$FIRES_JQ"'.hooks.SessionStart = ([(.hooks.SessionStart // [])[] | select(fires("startup") | not)] + [{"matcher":"startup|resume","hooks":[{"type":"command","command":$cmd,"timeout":60}]}])
+       | .permissions.allow = ((.permissions.allow // []) + ($extra[0].permissions.allow // []))' \
+      "$SRC/settings.json" > "$cs_out"; then
+      n=$(jq -s '[.[0].permissions.allow[]?] | length' "$ALLOW_FILE" 2>/dev/null)
+      if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
+        log "wrote $TARGET_JSON (repo settings + cloud refresh hook + $n merge allow rules from $SRC at $SRC_SHA)"
+      else
+        log "WARNING: wrote $TARGET_JSON with no merge allow rules: $SRC at $SRC_SHA has no rules in merge/cloud_allow.json, so the auto-mode classifier judges each merge --confirm. Move $SRC to origin/$REF, then resume the session."
+      fi
+    else
+      rm -f "$cs_out"
+      log "WARNING: could not write $TARGET_JSON from $SRC/settings.json and merge/cloud_allow.json; the old install stays as it was"
+      return 1
+    fi
+  else
+    if cp "$SRC/settings.json" "$cs_out"; then
+      log "wrote $TARGET_JSON (jq missing, no refresh hook and no merge/cloud_allow.json rules added) from $SRC at $SRC_SHA"
+    else
+      rm -f "$cs_out"
+      log "WARNING: could not write $TARGET_JSON from $SRC/settings.json; the old install stays as it was"
+      return 1
+    fi
+  fi
+}
+
 # The set of directories landed above comes from landed-dirs.txt at the repo root, the single
 # source install.ps1 reads too (see the comment there). hooks/guard.py's CONFIG_FROZEN_DIRS is a
 # deliberately separate literal; see the comment beside it in hooks/guard.py for why.
 # lint/check_landed_dirs.py checks the two stay in agreement.
+if [ "$CLOUD" = 1 ] && ! mkdir -p "$GEN_STAGE"; then
+  log "could not make $GEN_STAGE; the old install stays as it was"
+  gen_abort
+fi
 while IFS= read -r sub || [ -n "$sub" ]; do
   sub=$(printf '%s' "$sub" | tr -d '\r' | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')
   [ -n "$sub" ] || continue
-  if [ "$sub" = "skills" ]; then land_skills_dir; else land_dir "$sub"; fi
+  if [ "$CLOUD" = 1 ]; then
+    [ "$GEN_ABORTED" = 1 ] && continue
+    if [ "$sub" = "skills" ]; then stage_skills_dir; else stage_dir "$sub"; fi
+  elif [ "$sub" = "skills" ]; then land_skills_dir; else land_dir "$sub"; fi
 done < "$SRC/landed-dirs.txt"
-retire_and_record
+# Cloud: the generation is whole only with its settings.json. Then links, then the switch, then what main no longer
+# ships is retired and the manifest written. A failed stage or switch has already removed the stage and failed the run.
+GEN_OK=0
+if [ "$CLOUD" = 1 ] && [ "$GEN_ABORTED" = 0 ]; then
+  if cloud_settings "$GEN_STAGE/settings.json"; then
+    gen_land && GEN_OK=1
+  else
+    gen_abort
+  fi
+fi
+if [ "$CLOUD" != 1 ]; then
+  retire_and_record
+elif [ "$GEN_OK" = 1 ]; then
+  gen_note_all
+  gen_record_skills
+  retire_and_record
+  [ "$INSTALL_FAILED" != 0 ] || gen_prune
+fi
 
 # A folder an earlier install landed and the repo has since moved: ux, now docs/design (decision
 # ux-house-rules). Local mode removes its dangling links into "$SRC/ux", the same test land_dir
@@ -1038,6 +1375,14 @@ if [ "$CLOUD" != 1 ] && [ -f "$SRC/package-lock.json" ]; then
   if command -v npm >/dev/null 2>&1; then
     if npm_out=$(cd "$SRC" && npm ci --ignore-scripts --no-audit --no-fund 2>&1); then
       log "npm ci ran in $SRC"
+      # The browser build that the pinned playwright wants, for bin/shoot. Once per install; playwright skips a build it holds.
+      # PLAYWRIGHT_BROWSERS_PATH, when set, passes through to it unchanged. Run from the clone root so npx finds this playwright.
+      if pw_out=$(cd "$SRC" && npx playwright install chromium-headless-shell 2>&1); then
+        log "playwright chromium-headless-shell installed for $SRC"
+      else
+        log "WARNING: npx playwright install chromium-headless-shell failed in $SRC; bin/shoot cannot run until it passes. Last lines of its output:"
+        printf '%s\n' "$pw_out" | tail -n 5 | while IFS= read -r l; do log "  $l"; done
+      fi
     else
       log "WARNING: npm ci failed in $SRC; the plain-english-map skill cannot load typescript until it passes. Last lines of its output:"
       printf '%s\n' "$npm_out" | tail -n 5 | while IFS= read -r l; do log "  $l"; done
@@ -1064,73 +1409,47 @@ if [ "$CLOUD" = 1 ] && ! command -v pipx >/dev/null 2>&1; then
   fi
 fi
 
-# ---- ~/.claude/settings.json ------------------------------------------------------------------
-TARGET_JSON="$CLAUDE_DIR/settings.json"
-
-# jq: true when a SessionStart entry fires for session source $s. A matcher of "", "*" or none fires for every
-# source; any other matcher is an anchored regex, as Claude Code reads it. A matcher that is no valid regex fires
-# for none. The one home of the rule: the cloud settings.json and the startup entries run below both use it.
-FIRES_JQ='def fires($s): (.matcher // "") as $m
-  | if $m == "" or $m == "*" then true else (try ($s | test("^(" + $m + ")$")) catch false) end;'
-
-if [ "$CLOUD" = 1 ]; then
-  # Cloud: generate a real file (not a symlink) whose startup SessionStart entry is a hook that
-  # refreshes ~/.claude by re-running install.sh from GitHub. Claude Code runs the entries of one
-  # event in parallel, so a repo entry that matches startup would run the snapshot's stale hooks
-  # before the refresh replaced them. The generated file therefore drops those entries, and the
-  # install runs them itself once the hooks are copied (see "cloud startup entries" below).
-  # The refresh hook hands its stdin to install.sh, which reads the session source from it.
-  # Locals get no refresh hook: their settings.json is a symlink into the clone.
-  HOOK_CMD='i=$(cat); curl -fsSL '"${RAW}"'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud'
-  SRC_SHA=$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null) || SRC_SHA="no git"
-  if command -v jq >/dev/null 2>&1; then
-    # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json links to the repo's, which has none).
-    # Read from the source checkout, never from main: launch.py's fallback and --dev run the checkout's own merge.py, and
-    # the file landed in the same commit as that merge.py's role check. A checkout without the file gets no rules.
-    ALLOW_FILE="$SRC/merge/cloud_allow.json"
-    [ -f "$ALLOW_FILE" ] || ALLOW_FILE=/dev/null   # a source without the file adds no rules
-    if jq --arg cmd "$HOOK_CMD" --slurpfile extra "$ALLOW_FILE" \
-      "$FIRES_JQ"'.hooks.SessionStart = ([(.hooks.SessionStart // [])[] | select(fires("startup") | not)] + [{"matcher":"startup|resume","hooks":[{"type":"command","command":$cmd,"timeout":60}]}])
-       | .permissions.allow = ((.permissions.allow // []) + ($extra[0].permissions.allow // []))' \
-      "$SRC/settings.json" > "$TARGET_JSON.tmp" && mv "$TARGET_JSON.tmp" "$TARGET_JSON"; then
-      n=$(jq -s '[.[0].permissions.allow[]?] | length' "$ALLOW_FILE" 2>/dev/null)
-      if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
-        log "wrote $TARGET_JSON (repo settings + cloud refresh hook + $n merge allow rules from $SRC at $SRC_SHA)"
-      else
-        log "WARNING: wrote $TARGET_JSON with no merge allow rules: $SRC at $SRC_SHA has no rules in merge/cloud_allow.json, so the auto-mode classifier judges each merge --confirm. Move $SRC to origin/$REF, then resume the session."
-      fi
-    else
-      rm -f "$TARGET_JSON.tmp"
-      log "WARNING: could not write $TARGET_JSON from $SRC/settings.json and merge/cloud_allow.json; any file from an earlier run stays"
-    fi
-  else
-    cp "$SRC/settings.json" "$TARGET_JSON"
-    log "wrote $TARGET_JSON (jq missing, no refresh hook and no merge/cloud_allow.json rules added) from $SRC at $SRC_SHA"
-  fi
-else
-  # Local: symlink, so `git pull` in the clone is the whole update.
-  if [ -L "$TARGET_JSON" ] && [ "$(readlink "$TARGET_JSON")" = "$SRC/settings.json" ]; then
-    log "$TARGET_JSON already links to $SRC/settings.json"
-  else
-    # A real file here (not a symlink): on the first local install ever, it is a person's
-    # own settings.json; after that, a real file may be this installer's own earlier copy
-    # (a no-symlink-rights machine where `ln -sfn` fell back to copying). Either way it is
-    # backed up, and only the newest settings.json.bak.<time>.<pid> stays. This is the one exception to
-    # D: copy-mode-overwrites-no-backup; skill and agent copies are still replaced with no backup.
-    if [ -e "$TARGET_JSON" ] && [ ! -L "$TARGET_JSON" ]; then
-      # The first-ever backup is settings.json.orig, kept for good (never overwritten, never
-      # pruned). Any other backup is settings.json.bak.<time>.<pid>, and only the newest stays.
+# ---- ~/.claude/settings.json, local ------------------------------------------------------------
+# Cloud wrote its settings.json into the generation (cloud_settings, above) and linked it with the rest.
+if [ "$CLOUD" != 1 ]; then
+  # Local: a regular file, written in place (same file, same inode), never a link. A running session
+  # re-reads an in-place edit within seconds but never sees a link swapped (owner go 02:05 CST Dec 4,
+  # fb-0205-1). A link an older install left is backed up like a file when its target holds an edit, then
+  # removed first, so the write never goes through it into the checkout. SETTINGS_SHA_FILE holds the hash of what this installer last wrote: a real file
+  # that differs from both that and the source was edited by a person or an app, so it is backed up
+  # first. The first-ever backup is settings.json.orig, kept for good (never overwritten, never
+  # pruned). Any other backup is settings.json.bak.<time>.<pid>, and only the newest stays. Skill and
+  # agent copies are still replaced with no backup (D: copy-mode-overwrites-no-backup).
+  SETTINGS_SHA_FILE="$CLAUDE_DIR/state/settings-last-write.sha256"
+  src_sha=$(sha256_of < "$SRC/settings.json")
+  # -f follows a link, so a link to a file is judged and backed up by its target's content: an app that wrote
+  # through the old link edited the target. A dangling link has nothing to back up.
+  if [ -f "$TARGET_JSON" ]; then
+    cur_sha=$(sha256_of < "$TARGET_JSON")
+    last_sha=$(cat "$SETTINGS_SHA_FILE" 2>/dev/null)
+    if [ "$cur_sha" != "$last_sha" ] && [ "$cur_sha" != "$src_sha" ]; then
       PRUNE=1; BAK="$TARGET_JSON.bak.$(date +%Y%m%d%H%M%S).$$"
       if [ "$FIRST_LOCAL_RUN" = 1 ] && [ ! -e "$TARGET_JSON.orig" ]; then PRUNE=0; BAK="$TARGET_JSON.orig"; fi
-      mv "$TARGET_JSON" "$BAK" || { log "ERROR: cannot move $TARGET_JSON to $BAK; nothing linked"; exit 1; }
+      cp "$TARGET_JSON" "$BAK" || { log "ERROR: cannot copy $TARGET_JSON to $BAK; nothing written"; exit 1; }
       if [ "$PRUNE" = 1 ]; then
         for old in "$TARGET_JSON".bak.*.*; do [ "$old" = "$BAK" ] || rm -f "$old"; done
       fi
-      log "existing $TARGET_JSON moved to $BAK; merge any keys you want into $SRC/settings.json"
+      log "existing $TARGET_JSON backed up to $BAK; merge any keys you want into $SRC/settings.json"
     fi
-    ln -sfn "$SRC/settings.json" "$TARGET_JSON"
-    log "linked $TARGET_JSON -> $SRC/settings.json"
   fi
+  if [ -L "$TARGET_JSON" ]; then
+    rm -f "$TARGET_JSON" || { log "ERROR: cannot remove the old link $TARGET_JSON; nothing written"; exit 1; }
+    log "removed the old link at $TARGET_JSON"
+  fi
+  if [ -f "$TARGET_JSON" ] && [ "$(sha256_of < "$TARGET_JSON")" = "$src_sha" ]; then
+    log "$TARGET_JSON already holds $SRC/settings.json"
+  else
+    cat "$SRC/settings.json" > "$TARGET_JSON" || { log "ERROR: cannot write $TARGET_JSON from $SRC/settings.json"; exit 1; }
+    log "wrote $TARGET_JSON in place from $SRC/settings.json"
+  fi
+  # If the record cannot be written, the next run backs the file up once more: the safe side.
+  { mkdir -p "$CLAUDE_DIR/state" && printf '%s\n' "$src_sha" > "$SETTINGS_SHA_FILE"; } 2>/dev/null \
+    || log "WARNING: cannot write $SETTINGS_SHA_FILE; the next install backs up settings.json as if it were edited"
 fi
 
 # ~/.claude/bin on PATH, once, in the rc file of the login shell. Cloud too: a cloud container
@@ -1256,6 +1575,50 @@ record_install() {
   fi
 }
 [ "$CLOUD" = 1 ] && [ "$INSTALL_FAILED" = 0 ] && [ -n "$SRC" ] && record_install
+
+# ---- Xcode DerivedData, macOS local ------------------------------------------------------------------
+# A relative IDECustomDerivedDataLocation puts each workspace's build folder beside it (<workspace folder>/
+# DerivedData/<name>/) instead of under ~/Library, so a checkout's build output is removed with the checkout.
+# Measured for the argument form only: `xcodebuild -showBuildSettings -IDECustomDerivedDataLocation=DerivedData`
+# moved BUILD_DIR from ~/Library/Developer/Xcode/DerivedData/<name>-<hash>/ to <project folder>/DerivedData/<name>/,
+# and an explicit -derivedDataPath still won. Unmeasured for the saved form this step writes (`defaults write`):
+# no safe probe exists, so that a saved value moves command-line builds the same way is expected, not shown.
+# Writes only a key that is absent: a value a person set is theirs. There is no undo and no opt-out here: a
+# `defaults delete` leaves the key absent, so the next run writes it again. Skips when $HOME is not the account's
+# own home, because cfprefsd serves the real user's domain whatever HOME says, so a test run with a temp HOME
+# would otherwise write the real prefs. A running Xcode keeps its old value until it restarts.
+if [ "$CLOUD" != 1 ] && [ "$(uname -s)" = Darwin ] && command -v defaults >/dev/null 2>&1; then
+  XC_DOMAIN=com.apple.dt.Xcode
+  XC_KEY=IDECustomDerivedDataLocation
+  XC_WANT=DerivedData
+  XC_ACCT_HOME=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')
+  if [ -z "$XC_ACCT_HOME" ] || [ "$XC_ACCT_HOME" != "$HOME" ]; then
+    log "Xcode DerivedData: HOME is not this account's home (or the account home is unreadable), so $XC_KEY is left alone"
+  else
+    # Measured on macOS: a missing key exits 1 with "Could not find key '<key>' in domain '<domain>'", a missing
+    # domain exits 1 with "Domain <name> does not exist". Only those two are a license to write; any other failed
+    # read (a corrupt plist, an unreadable domain) says nothing about the key. A localized `defaults` words these
+    # differently, so it takes the warn branch and never sets the key (unmeasured).
+    XC_CUR=$(defaults read "$XC_DOMAIN" "$XC_KEY" 2>&1) && XC_RC=0 || XC_RC=$?
+    case "$XC_RC:$XC_CUR" in
+      1:*"Could not find key '$XC_KEY' in domain '$XC_DOMAIN'"*|1:*"Domain $XC_DOMAIN does not exist"*) XC_ABSENT=1 ;;
+      *) XC_ABSENT=0 ;;
+    esac
+    if [ "$XC_RC" -eq 0 ]; then
+      if [ "$XC_CUR" = "$XC_WANT" ]; then
+        log "Xcode $XC_KEY is already $XC_WANT"
+      else
+        log "Xcode $XC_KEY is already set to $XC_CUR, so it is left as it is"
+      fi
+    elif [ "$XC_ABSENT" != 1 ]; then
+      log "WARNING: could not read Xcode $XC_KEY (defaults exit $XC_RC), so it is left alone"
+    elif defaults write "$XC_DOMAIN" "$XC_KEY" -string "$XC_WANT"; then
+      log "set Xcode $XC_KEY to $XC_WANT (Relative); a running Xcode picks it up after a restart"
+    else
+      log "WARNING: could not set Xcode $XC_KEY; Xcode keeps its default DerivedData folder"
+    fi
+  fi
+fi
 
 # Marks a local install has landed here, so the NEXT local run treats a real file/dir at a
 # landed name as its own earlier copy rather than a person's. See the comment above its

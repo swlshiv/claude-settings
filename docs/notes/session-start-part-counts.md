@@ -1,0 +1,1 @@
+- session-start-part-counts: hooks/session_start.sh sets ss_parts=3 (line 25) and gives each part the share ss_parts + 1 (lines 287 and 603). No check ties those typed counts to the number of fit callers, so a part added or dropped can leave a share wrong. Seen: 2026-12-03 x1

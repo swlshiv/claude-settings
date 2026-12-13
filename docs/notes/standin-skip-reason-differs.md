@@ -1,0 +1,1 @@
+- standin-skip-reason-differs: lint/test_ci_job.py skips PinnedHarness.test_a_pin_export_folder_names_the_ci_job_pid on Windows with `EXTENSIONLESS_STAND_IN_SKIP`, while three sibling git-stub cases skip with the reason "the git stub is a shell script"; one reason for the same fact would read cleaner. Seen: 2026-12-06 x1

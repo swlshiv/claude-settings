@@ -1,0 +1,1 @@
+- board-brake-py-untested: PR 4341 (session-board usage brake, `mods/session-board/hooks/lib.mjs`), review finding F5. `BRAKE_PY` runs the owner-override check and writes the guard.log line for a usage-brake refusal. No case in `mods/session-board/session-board.test.mjs` names it. Seen: 2026-12-05 x1

@@ -2,7 +2,7 @@
 # afterMerge helper (decision merge-reinstalls-from-main): move the pinned checkout <clone>-live,
 # a worktree of the clone on a detached HEAD, to origin's stable commit (the branch sessions install from;
 # it moves only to a main commit whose run is green), then run the install from it,
-# so the ~/.claude links point at stable and never at the caller's tree. Local main still
+# so the ~/.claude links, and the settings.json the install writes there, come from stable and never from the caller's tree. Local main still
 # fast-forwards to origin/main. With no origin/stable (missing, pruned or not fetchable), the pin goes to local
 # main and the run prints one WARN line naming stable; with CLAUDE_SETTINGS_REF=main (the recovery), to local main with no WARN. Makes the pinned checkout
 # when it is missing. install.sh and install.ps1 make it too, because they also run on their own.
@@ -17,7 +17,10 @@
 # renames the path is absent for a moment, and a guard load retries through that.
 # Without symlink rights the pinned checkout is switched in place (git switch --detach), which
 # writes the files one at a time (a live reader can see a mix there).
-# A settings.json that only reordered keys is restored from HEAD first and does not count as a change.
+# A settings.json that only reordered keys is restored from HEAD first and does not count as a change. One the app saved
+# with a changed key, as the pin's only tracked change, is saved as a new settings.json.bak copy (never over an earlier
+# one; settings.json.bak.2, .3 follow) and restored, and the run names each key (save_app_settings). Every copy moves
+# into each new pin tree before the old one is pruned. The app rewrites that linked file, and no session may write in the pin.
 # A pin with tracked changes is never moved, switched or removed, nor is an old tree with them: the
 # run prints one stderr line naming the pin and exits 1; the SessionStart hook writes that line to
 # the install log. A <clone>-live-<commit> tree whose only changes are missing tracked files (a git
@@ -34,7 +37,9 @@
 # ponytail: this lock code copies install.sh's, because install.sh runs on load and cannot be
 # sourced; one shared lock file is the one home. A shared lock script is the upgrade.
 # Every pinned worktree is locked, so the janitor sweep never removes it.
-fail() { echo "install not run: $1" >&2; exit 1; }
+# A run from a clone other than the one the live settings.json link names is refused before the lock; a dangling or
+# missing link does not refuse.
+fail() { [ -z "$saved_keys" ] || report_saved_settings; echo "install not run: $1" >&2; exit 1; }
 
 clone=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
 [ -n "$clone" ] || fail "no git clone found here; run merge/install_from_main.sh from inside the clone"
@@ -96,6 +101,61 @@ sys.exit(0 if json.load(sys.stdin) == json.load(open(sys.argv[1])) else 1)' "$1/
   return 0
 }
 
+# Frees DIR of a settings.json the app saved with a changed top-level key (a first-time prompt, /config). Only when
+# settings.json is DIR's one tracked change and parses as a JSON object (and so does the target commit's copy): the file
+# is copied to a new settings.json.bak copy beside it (the first free of settings.json.bak, .bak.2, .bak.3; no copy is
+# overwritten) and restored from HEAD. The keys that are added, changed or removed against the target commit are kept in
+# saved_keys, and report_saved_settings prints one line per key once the move has put the copy in the new pin. Key
+# order is ignored. Any other change, bad JSON, a failed copy or no python3 leaves DIR as it is, so the caller refuses.
+saved_keys=""; saved_name=""; saved_src=""
+save_app_settings() {
+  [ "$(git -C "$1" status --porcelain --untracked-files=no 2>/dev/null)" = " M settings.json" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  keys=$(git -C "$1" show "$commit:settings.json" 2>/dev/null | python3 -c '
+import json, sys
+want, have = json.load(sys.stdin), json.load(open(sys.argv[1]))
+if not isinstance(want, dict) or not isinstance(have, dict):
+    sys.exit(1)
+for k in sorted(set(want) | set(have)):
+    if k not in want: print("added\t" + k)
+    elif k not in have: print("removed\t" + k)
+    elif want[k] != have[k]: print("changed\t" + k)' "$1/settings.json" 2>/dev/null) || return 0
+  name=settings.json.bak; n=1
+  while [ -e "$1/$name" ]; do n=$((n + 1)); name="settings.json.bak.$n"; done
+  cp "$1/settings.json" "$1/$name" 2>/dev/null \
+    || { echo "install_from_main.sh: WARN: could not save a copy of the app's settings.json as $1/$name, so the file was left as it is" >&2; return 0; }
+  git -C "$1" checkout -q -- settings.json >/dev/null 2>&1 || return 0
+  saved_keys="$keys"; saved_name="$name"; saved_src=$(canon "$1")
+  return 0
+}
+
+# Copies every settings.json.bak* copy from the pin tree $1 into the new tree $2, keeping any copy that is already there.
+# It runs before the old tree can be pruned. A copy that cannot be carried stays in $1, and the run says where.
+carry_saved_settings() {
+  [ -n "$1" ] && [ "$(canon "$1")" != "$(canon "$2")" ] || return 0
+  for f in "$1"/settings.json.bak*; do
+    [ -f "$f" ] || continue
+    [ -e "$2/${f##*/}" ] || cp "$f" "$2/${f##*/}" 2>/dev/null \
+      || echo "install_from_main.sh: WARN: could not copy $f into $2; it stays in $1" >&2
+  done
+}
+
+# Prints one line per key save_app_settings found, once. The line names the copy's path only where the copy exists.
+report_saved_settings() {
+  [ -n "$saved_keys" ] || return 0
+  where="$pin/$saved_name"; [ -f "$where" ] || where="$saved_src/$saved_name"
+  short=$(git rev-parse --short "$commit" 2>/dev/null)
+  printf '%s\n' "$saved_keys" | while IFS="$(printf '\t')" read -r how key; do
+    [ -n "$key" ] || continue
+    if [ "$how" = removed ]; then
+      echo "install_from_main.sh: WARN: settings.json key \"$key\" is missing from the app's file but is in $short; the file was restored from $short and the app's copy is $where" >&2
+    else
+      echo "install_from_main.sh: WARN: settings.json key \"$key\" is $how against $short; the file was restored and the app's copy is $where; land the key on main by PR to keep it" >&2
+    fi
+  done
+  saved_keys=""
+}
+
 # Makes $pin a link to worktree $1 by one rename of the link. Returns 1 when no real link can be made.
 # The temp name is per run, so a run that died never leaves a name another run shares.
 point_at() {
@@ -144,6 +204,7 @@ prune_trees() {
 # Moves the pinned checkout to main's commit.
 move_pin() {
   restore_reordered_settings "$pin"
+  save_app_settings "$pin"
   if [ -n "$(git -C "$pin" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
     # Tracked changes in the pin are someone's work: move, switch and remove nothing.
     fail "the pinned checkout $pin has tracked changes, so it was not moved; commit or discard them there (git -C \"$pin\" status), then run merge/install_from_main.sh"
@@ -162,6 +223,7 @@ move_pin() {
     err=$(git worktree add -q --detach --lock --reason "$REASON" "$tree" "$commit" 2>&1) \
       || fail "cannot make the pinned checkout $tree: $err; fix that, then run merge/install_from_main.sh"
   fi
+  carry_saved_settings "$prev" "$tree"   # before the rename and the prune, so no copy is lost with the old tree
   if [ ! -L "$pin" ]; then
     # A plain directory (made by install.sh): rename it to <clone>-live-<its commit>, retrying while a reader holds a file.
     old=$(git -C "$pin" rev-parse --short=12 HEAD 2>/dev/null)
@@ -239,6 +301,33 @@ sync_main() {
   fi
 }
 
+# Refuses a run from a clone the live install does not name (a scratchpad clone must not repoint ~/.claude). Runs before
+# take_lock, so nothing moves. The live settings.json is a regular file now (the install writes it in place), and
+# a file cannot name a clone, so a successful run records its clone's git common dir in CLONE_RECORD (below, after the
+# install). A regular file is refused only when that record names a git dir that is not this clone's. An older
+# install's link is still read: it refuses only when the link's target folder is the root of a working git checkout
+# whose common dir is not this clone's. No record and no link (first install, a person's own file), a dangling link,
+# a non-git target (the cloud's installs/<id>), a broken worktree and a record whose clone is gone (a moved
+# clone's old pin) all proceed, so a reinstall recovers.
+CLONE_RECORD="$CLAUDE_DIR/state/settings-clone"
+refuse_other_clone() {
+  live="$CLAUDE_DIR/settings.json"
+  if [ -f "$live" ] && [ ! -L "$live" ]; then
+    r=$(cat "$CLONE_RECORD" 2>/dev/null); [ -n "$r" ] && [ -d "$r" ] || return 0
+    [ "$(canon "$r")" != "$(canon "$(common "$clone")")" ] || return 0
+    fail "the live install ($live) was written from another clone ($r), so this run would overwrite it; nothing was moved. Run merge/install_from_main.sh from that clone"
+  fi
+  [ -L "$live" ] || return 0
+  t=$(readlink "$live") && [ -n "$t" ] || return 0
+  case "$t" in /*) ;; *) t="$CLAUDE_DIR/$t" ;; esac
+  n=$(canon "${t%/*}"); [ -n "$n" ] || return 0
+  top=$(git -C "$n" rev-parse --show-toplevel 2>/dev/null) && [ "$(canon "$top")" = "$n" ] || return 0
+  a=$(canon "$(common "$n")"); [ -n "$a" ] || return 0
+  [ "$a" != "$(canon "$(common "$clone")")" ] || return 0
+  fail "the live install ($live) names another clone's pin, so this run would repoint it; nothing was moved. Run merge/install_from_main.sh from the clone that install names"
+}
+
+refuse_other_clone
 take_lock
 sync_main
 # Said after sync_main, so a refusal (which exits inside it) stays the one line it prints.
@@ -253,6 +342,7 @@ else
   { [ -n "$a" ] && [ "$a" = "$b" ]; } \
     || fail "$pin is not a worktree of this clone; move it aside, then run merge/install_from_main.sh"
   at_main "$pin" || move_pin
+  report_saved_settings
   git worktree lock --reason "$REASON" "$pin" >/dev/null 2>&1   # lock an unlocked pin; fails harmlessly when locked
 fi
 
@@ -271,3 +361,10 @@ case "$(uname)" in
     echo "Installing from $pin at $(git -C "$pin" rev-parse --short HEAD)"
     CLAUDE_SETTINGS_LOCK_TOKEN="$INSTALL_ID" bash "$pin/install.sh" ;;
 esac
+install_rc=$?
+# Only a run that installed names its clone; a failed one leaves the record as it was.
+if [ "$install_rc" -eq 0 ]; then
+  { mkdir -p "$CLAUDE_DIR/state" && canon "$(common "$clone")" > "$CLONE_RECORD"; } 2>/dev/null \
+    || echo "install_from_main.sh: WARN: could not write $CLONE_RECORD, so a run from another clone will not be refused" >&2
+fi
+exit "$install_rc"

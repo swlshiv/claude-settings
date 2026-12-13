@@ -1,0 +1,1 @@
+- anchor-cut-keeps-first-words: anchor_sentences keeps a paragraph's first words up to the budget, not the words nearest the anchor. No test pins which words survive the cut; the long fixture repeats one sentence. From PR 4329 (brief pointer resolver), round 1 nit F5. Seen: 2026-12-05 x1

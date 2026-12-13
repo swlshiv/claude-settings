@@ -1,0 +1,1 @@
+- session-end-keeps-dirty-untested: no test pins that the SessionEnd sweep keeps a dirty tree (it passes --deadline-seconds, which turns archive off; decision when-a-worktree-may-be-removed). Seen: 2026-12-02 x1

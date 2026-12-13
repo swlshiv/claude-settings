@@ -58,6 +58,12 @@ def page_name(test):
     return name
 
 
+def page_title(test, repo=""):
+    """The title a page of `repo` carries: the page name, then the repo name after a colon. With no repo, the page name alone."""
+    name = page_name(test)
+    return name + ": " + repo if repo else name
+
+
 def set_title_statement(text):
     """The document.title expression of setTitle() in `text`, up to the line's `;`, or None."""
     body = re.search(r"function setTitle\(\) \{(.*?)\n\}", text, re.S)
@@ -199,16 +205,22 @@ CHANGED_LINE = "<p>The template changed this line.</p>"
 DECOY_SLOT = "<script>\nconst SLOT = '<script type=\"application/json\" id=\"designData\">{\"decoy\": 1}<\\/script>';\n</script>"
 
 
-# A live title of an old form becomes PAGE_NAME under its prefix. Each other live title is kept byte for byte.
+# A live title of an old form becomes the page name, with its repo name after a colon. Each other live title is kept byte for byte.
 # The rewrite holds each regex special as text, so these cases pin `$1`, `\1` and `\g<0>` as literal text.
+# Each pair is (old title, repo name the new title carries; "" for none).
 OLD_TITLES = [
-    ("Queue", ""), ("Queue · Status", ""), ("Roadmap", ""),
-    ("Compass Queue", "Compass "), ("Compass Queue · Status", "Compass "), ("Compass Roadmap", "Compass "),
-    ("Roadmap Queue", "Roadmap "), ("Queue Lab Roadmap", "Queue Lab "),
-    (r"Don't /* // # $1 \1 Compass Queue", r"Don't /* // # $1 \1 Compass "),
-    (r"\g<0> $& \\ Compass Roadmap", r"\g<0> $& \\ Compass "),
+    ("Queue", ""), ("Queue · Status", ""), ("Roadmap", ""), ("Cockpit", ""),
+    ("Compass Queue", "Compass"), ("Compass Queue · Status", "Compass"), ("Compass Roadmap", "Compass"),
+    ("Compass Cockpit", "Compass"), ("Roadmap Queue", "Roadmap"), ("Queue Lab Roadmap", "Queue Lab"),
+    (r"Don't /* // # $1 \1 Compass Queue", r"Don't /* // # $1 \1 Compass"),
+    (r"Don't /* // # $1 \1 Compass Cockpit", r"Don't /* // # $1 \1 Compass"),
+    (r"\g<0> $& \\ Compass Roadmap", r"\g<0> $& \\ Compass"),
 ]
-OTHER_TITLES = ["Compass Cockpit", "Compass Queues", "Requeue", "Compass Queue · Other", "Queue Status", ""]
+# A title already in the new form carries as is, and so does a title that only contains an old word.
+OTHER_TITLES = ["CNS: Compass", "CNS", "Compass Queues", "Requeue", "Compass Queue · Other", "Queue Status", "Cockpit Notes", "",
+                # A new-form title ends in an old word too: its name after "CNS: " is kept, never renamed again.
+                "CNS: Job Queue", "CNS: Queue", "CNS: Job Queue · Status", "CNS: Roadmap", "CNS: Cockpit",
+                r"CNS: Don't /* // # $1 \1 Compass Queue", r"CNS: Don't /* // # $1 \1 Compass"]
 
 
 class Carry(Folder):
@@ -247,7 +259,7 @@ class Carry(Folder):
         return page[span[0]:span[1]]
 
     def test_the_live_title_is_renamed_and_a_title_in_a_script_does_not_move(self):
-        # The old title becomes PAGE_NAME under its prefix. The title holds a
+        # The old title becomes the page name and its repo. The title holds a
         # lone quote, comment openers, `$1` and `\1`, and the rewrite keeps them. The decoys are <title> strings in a
         # script and a template literal: only the head's title moves.
         live_title = r"Don't /* // # $1 \1 Compass Queue"
@@ -257,18 +269,19 @@ class Carry(Folder):
         live = live_page(block=NEW_BLOCK.strip(), design=DESIGN, title=live_title, extra=decoys.replace("Queue", "Live decoy"))
         out = self.carried(template, live)
         self.assertNotEqual(self.title_of(out), live_title, "the carry kept the old title")
-        name = page_name(self)
-        self.assertEqual(out, live_page(block=NEW_BLOCK.strip(), design=DESIGN, title=r"Don't /* // # $1 \1 Compass " + name, extra=decoys),
+        want = page_title(self, r"Don't /* // # $1 \1 Compass")
+        self.assertEqual(self.title_of(out), want, "the carry did not rename the title to the page name and its repo")
+        self.assertEqual(out, live_page(block=NEW_BLOCK.strip(), design=DESIGN, title=want, extra=decoys),
                          "the renamed title and blocks, the template's own script text, and nothing else")
         self.assertEqual(self.read("live.html"), live, "the live page changed")
 
-    def test_each_old_title_becomes_the_page_name_under_its_prefix(self):
-        for old, prefix in OLD_TITLES:
+    def test_each_old_title_becomes_the_page_name_and_its_repo(self):
+        for old, repo in OLD_TITLES:
             with self.subTest(old=old):
                 out = self.carried(live_page(block=EMPTY_BLOCK, design=EMPTY_DESIGN),
                                    live_page(block=NEW_BLOCK.strip(), design=DESIGN, title=old))
                 self.assertNotEqual(self.title_of(out), old, "the carry kept the old title")
-                self.assertEqual(self.title_of(out), prefix + page_name(self), "the old title did not become the page name")
+                self.assertEqual(self.title_of(out), page_title(self, repo), "the old title did not become the page name and its repo")
 
     def test_any_other_live_title_is_kept_byte_for_byte(self):
         for old in OTHER_TITLES:
@@ -313,6 +326,11 @@ class Carry(Folder):
         template = live_page(block=EMPTY_BLOCK, design=EMPTY_DESIGN, extra=CHANGED_LINE)
         first = self.carried(template, live_page())
         self.assertEqual(self.carried(template, first), first)
+        # Every old form and every new form: a second carry of the carried page returns the same page.
+        for title in [old for old, _ in OLD_TITLES] + OTHER_TITLES:
+            with self.subTest(title=title):
+                once = self.carried(template, live_page(title=title))
+                self.assertEqual(self.carried(template, once), once, "a second carry changed the page's title")
 
     def refused(self, template, live, word, why):
         """The same command carries a good pair, so a refusal here is the carry's own."""
@@ -361,20 +379,22 @@ class Carry(Folder):
 class PageName(unittest.TestCase):
     """The page's name is splice.PAGE_NAME. page.html's static title and setTitle's literal must say it too."""
 
-    def test_the_static_title_is_the_page_name_and_the_page_name_is_cockpit(self):
+    def test_the_static_title_is_the_page_name_and_the_page_name_is_cns(self):
         span = SPLICE.title_span(TEMPLATE)
         self.assertIsNotNone(span, "page.html has no document title")
         static = TEMPLATE[span[0]:span[1]]
         self.assertNotEqual(static, "Queue", "page.html's static title is still the old name Queue")
+        self.assertNotEqual(static, "Cockpit", "page.html's static title is still the old name Cockpit")
         name = page_name(self)
+        self.assertEqual(name, "CNS", "PAGE_NAME is not the ruled name CNS")
         self.assertEqual(static, name, "page.html's static title is not PAGE_NAME")
-        self.assertEqual(name, "Cockpit", "PAGE_NAME is not the ruled name Cockpit")
 
     def test_set_title_writes_the_page_name_and_no_status_suffix(self):
         stmt = set_title_statement(TEMPLATE)
         self.assertIsNotNone(stmt, "page.html has no setTitle() document.title statement")
         literals = js_literals(stmt)
         self.assertNotIn("Queue", literals, "setTitle still writes the old name Queue")
+        self.assertNotIn("Cockpit", literals, "setTitle still writes the old name Cockpit")
         name = page_name(self)
         self.assertIn(name, literals, "setTitle writes no PAGE_NAME literal")
         self.assertEqual([s for s in literals if "Status" in s], [], "setTitle still adds a Status suffix")
@@ -392,10 +412,10 @@ class PageName(unittest.TestCase):
         # a lone quote in a string, and a multi-line template literal.
         code = ('function setTitle() {\n'
                 '  const T = `\n  // not a comment /* # \'\n  `;\n'
-                '  document.title = (name ? name + " " : "") + "A /* // # Don\'t $1 Cockpit";\n'
+                '  document.title = (name ? name + " " : "") + "A /* // # Don\'t $1 CNS";\n'
                 '}\n')
-        self.assertEqual(set_title_statement(code), '(name ? name + " " : "") + "A /* // # Don\'t $1 Cockpit"')
-        self.assertIn("A /* // # Don't $1 Cockpit", js_literals(set_title_statement(code)))
+        self.assertEqual(set_title_statement(code), '(name ? name + " " : "") + "A /* // # Don\'t $1 CNS"')
+        self.assertIn("A /* // # Don't $1 CNS", js_literals(set_title_statement(code)))
 
 
 if __name__ == "__main__":

@@ -8,15 +8,17 @@ Stop: when this turn ran `git commit`, `git push`, `git merge`, `git revert` or 
 (not with --abort, --quit, -n, --no-commit, -h or --help; --skip and --continue commit), `gh pr merge`,
 `gh pr create` or `gh pr update-branch` (not with --help or -h, nor `--disable-auto` on merge or `--web` on create),
 or a landing GitHub MCP tool (LANDING_TOOLS, which includes delete_file, update_pull_request_branch
-and enable_pr_auto_merge) after the last human message, block once unless the reply ends with one blockquote holding
+and enable_pr_auto_merge) after the last human message, refuse once unless the reply ends with one blockquote holding
 the bold labels Done, Deviations, Input Needed, Next, in that order (CLAUDE.md, "Reports, in
 order"; the blockquote and no-fence rule lives in the `shiv-stylisms` output style). Prose may sit above the report on any turn. Nothing may follow the report.
 When stop_hook_active is set, the reply is already a rewrite, so the guard stays quiet, with one
-exception: a block that asked for the missing report leaves a marker file (local_time.report_marker_path,
-holding the index of the turn's human record). The next stop_hook_active Stop consumes it and checks
-the rewrite once for model names and the `Unstarted:` line only. A failure blocks with a correction.
-Cost: one small file per missing-report block, written at that block, deleted at the next Stop with
-stop_hook_active; no process, timer or log. A correction block leaves no marker, so no loop follows.
+exception: a refusal for the missing report or a wrong model name leaves a marker file
+(local_time.report_marker_path, holding the index of the turn's human record, and for a wrong name the word
+"names"). The next stop_hook_active Stop consumes it and checks the rewrite once for model names (a "names"
+marker: the wrong name alone), the `Unstarted:` line, an unsourced "answered" line, an unsourced recovered
+item and the plain-form faults (a bare id, a UTC time, a contradiction with no question). A failure is refused with a correction.
+Cost: one small file per missing-report or wrong-name refusal, written at that refusal, deleted at the next Stop with
+stop_hook_active; no process, timer or log. A correction's refusal leaves no marker, so no loop follows.
 
 On landed turns whose report has the right shape, it also blocks a Deviations item that admits a mistake
 the writer made ("I broke ...", a first-person clause with a fault word and no negator before it) and names no
@@ -29,10 +31,15 @@ that record, never in the reason.
 
 On the same landed turns it also blocks (one block, all reasons joined) when a Done item lacks
 BUILT, RECORDED, or OTHER or a PR or commit ref (`reports-done-format`), or when the reply holds
-a record id with no short gloss (`speak-cite-id-plus-gloss`), or when a builder, reviewer,
+an id with no short gloss (a record id, `#N` or a session ref; `speak-cite-id-plus-gloss`), or when a clock time says UTC or GMT
+(`style-time-central-24h`), or when Deviations says "Contradiction:" or "picks neither" and Input Needed asks no question
+(`output-bring-decisions-as-question`), or when a builder, reviewer,
 test-author or record-writer spawned since the last human message goes unnamed in Done, or a
 named "role model" pair matches no spawn of that role (`reports-done-names-models`), or when
-a turn that spawned a builder reports with no `Unstarted:` line (`reports-name-unstarted-items`).
+a turn that spawned a builder reports with no `Unstarted:` line, or any landed turn's `Unstarted:` line parks an item
+behind another lane's merge with no checkable reason (`reports-name-unstarted-items`).
+A reply with the report shape is also blocked when its `Unstarted:` line waits on the owner with no ask shown, in every
+turn that reports, landed or not (owner, 14:43 CST Dec 12, 2026; decision guard-remedy-not-to-owner, Owner check).
 When the report is there, no refusal holds correction text; the step lives in decision guard-remedy-not-to-owner.
 
 On any turn whose reply holds an Input Needed item that asks the owner a question (a pick with
@@ -53,6 +60,11 @@ A reply that holds Input Needed or a prose line ending in `?` also gets the past
 `past-ruling`, or the Unvetted remedy) and the option-key check (rule `question-keys`), both from hooks/question_form.py.
 The same pick must carry a valid "Departs from:" line in that Input Needed item (`question-departs`, judged by
 hooks/question_form.py departs_hit, on landed and unlanded turns alike). Cost: one regex read of that item and one module import, no file.
+A pick in an Input Needed item, blockquoted or plain, also carries the Goal, Problem and Based on lines (`question-form`, `owner-judge`: form_problem, question_form.reply_form_hit). A `Based on (read)` or
+`(measured)` line must name a source (a path, URL, backticked command or run id) that the transcript shows this session read since its last
+compaction (`question-form`: based_source_problem, question_form.based_source_hit, swlshiv_precompaction.read_call_texts, the reader the handoff's
+Checked stamp uses). Both run on landed and unlanded turns. A transcript that cannot be read reads unknown and does not refuse a named source.
+Cost: one regex read of the item; a scan of the records already held only when such a line exists; no file, process or model call.
 On landed turns it also refuses a reply sentence that says a decision was rewritten (rewritten, rewrote,
 rewrites, rewrite of) for a ruling when that decision's record was last committed before the ruling, on
 every local branch, every remote branch and HEAD (`rewrite-cite-predates-ruling`, named incident F119:
@@ -70,9 +82,15 @@ REWRITE_CAP; no file written, no timer, no log.
 The answered-source check (rule `answered-needs-source`): on any turn, landed or not, it refuses each line of the last reply
 that holds the whole word "answered" (any case, outside fences and inline code spans, not hyphen-joined to another word)
 unless the same line cites a source: a URL, `#<n>`, a commit hash, a repo path, `item <n>`, `page:<n>`, an `fb-` id, a
-`session_` id or `HH:MM`. A negator in the same clause before the word exempts it, as does `[question] -> answered`. One
+`session_` id or `HH:MM`. A negator in the same clause before the word exempts it, as do `[question] -> answered`, the
+guard's own name "Answered guard", an adjective in a condition, a modal followed by a condition word, "a claim that" with
+no third-person owner after it, and the writer's own act on an object that names no person. One
 refusal per turn lists the lines and joins any other reason. A rewrite after a missing-report refusal is checked too. Risk
 kind and incident: decision answered-needs-source. Cost: regex over the reply, no file, no process.
+
+The page-path check: on any turn, landed or not, it refuses a reply that names an old Home Assistant page path, `/hassio/...`,
+bare or inside a URL. App pages are `/<app slug>` now. `/api/hassio/...` is the supervisor API and passes. Fences, question
+lines and inline code spans are skipped, as in the answered check. Cost: regex over the reply, no file, no process.
 
 After a compaction, each report also holds a `Recovered:` line and a `Handoff gave:` line (each
 may say `none`) in the report blockquote, until one lands (`compaction-carry`, decision
@@ -117,7 +135,8 @@ short keys, so it stays as the refusals and reply-judge counter files do.
 
 Hand-off cite (rule output-never-hand-off-doable-step): a "Why yours:" line, in prose above the report or in the Input
 Needed or Next item (plain, behind a list marker, or in bold), that gives a capability reason (can't, cannot, refuse,
-refused, unable to, denied, forbidden, no access, not allowed, not permitted, unavailable, 403, blocked, not available)
+refused, unable to, denied, forbidden, no access, lack access, don't have access, no permission to, not allowed,
+not permitted, unavailable, 403, blocked, not available)
 must cite `(route <id>)` for a route row whose outcome on this surface is refused or asks, a
 tool in backticks that hooks/refusal_note.py recorded for this session, or `(measured <date>, <check and result>)`. A
 line with a choice, login or safety-kept phrase needs no cite, and "blocked until" or "not available until" is a
@@ -134,12 +153,37 @@ that says refused or asks, a dated `(measured ...)`, or a tool the classifier re
 (a backtick span, an MCP tool name, a word such as returned or refused, an HTTP 4xx, a non-zero exit). A try is a call
 whose result has an error flag or an exit code above zero (an HTTP 4xx or 5xx counts only in an error result, or in an
 agent's relayed text); a later success of the same act, program, verb and target cancels it, and a --dry-run call is no
-try. A local merge is no try of pr-merge. A notice is no try. Not read: an act outside the table, a
+try. A local merge is no try of pr-merge. A notice is no try. An act outside the table is the probe check's (below). Not read: a
 subject that is not the writer's own, a question, a Why yours line (the hand-off guard's), a line or sentence that starts
 with Unvetted:, quoted or coded text, a conditional, a dependency (until, before) and a sentence that names a rule. One
 block, then the rewrite runs unchecked. A check that cannot run prints an UNKNOWN note to stderr and allows.
 Cost: a regex over the reply; on a claim, one pass over the transcript this hook already holds and one refusals file read;
 on a claim with a slug in parentheses, one read of the rule files per run; no file written, no timer, no log.
+
+Probe check (decision cant-claim-needs-probe, rule output-never-hand-off-doable-step): a prose sentence that says this session
+cannot do an act outside the table (the cannot-claim check's phrases, which also hold "have no access", "no access to" and
+"unable") passes only when the turn after the last incoming message holds a main-session tool call (a peer's ack of a send of
+the turn starts no turn; only the parent, by the id in the lane record, acks a send to @parent), or the sentence is in the past tense (could not) with no hand-off to the owner in it or in the next sentence, names its check (an
+exit code, a status form such as HTTP 500 or 500 error, or a backtick span or tool name beside a result word; a span alone
+names the object, and a bare word such as failed names none), says `unchecked` as a whole word or carries a route or measured
+cite. A claim whose object is a fact, a choice or a size (_clause.judged_object: "can't see why", "can't fix this in one
+line") is a judgement, not a claim. A table act
+keeps the cannot-claim verdict, and the one block joins any other reason. Not read, for this form only: a blockquote with no
+report label (an agent's report or a pasted refusal), a row that another writer's label opens ("Agent report:") and a Why yours line. One refusal line per sentence: a sentence that holds a table claim is listed under that reason alone. The remedy names no act. Cost: the cannot-claim
+check's regex and the turn's records already in hand; no file, no process, no timer, no log.
+
+One-line relay check (rule output-tracking-turn-one-line; incident: the owner, 16:38 CST Dec 6, "you're typing too much to me man"):
+a turn whose first message is a relay frame (a peer note, a task-notification, or the app's side-sessions-event frame, also behind
+an app block, also queued while the session ran) is refused for a reply of more than one non-blank line, unless the turn landed something (then the report rules
+above apply), the reply holds a word that reports something broken (RELAY_BROKEN_RE), or it asks the owner (an Input Needed
+item or a prose line ending in `?`). A message the owner typed (origin.kind human) is never judged, and neither is any
+message that is no relay frame. The turn is the one the cannot-claim check reads: a peer's ack of this turn's send starts none.
+The check runs on an unlanded stop only, and in a pure lane too (a transcript whose input is peer messages alone). A message queued
+while the session ran (a queued_command attachment) counts as a message: the owner's queued prompt makes the turn the owner's, a queued
+task-notification or peer note starts a relay turn; only this check counts a queued message, the other turn readers do not. A wake, a ci-monitor-event and an agent hand-back frame are no relay frame, so such a turn is not judged;
+"broken" is the word list RELAY_BROKEN_RE, not a reading of the reply. An AskUserQuestion box is no exemption: only the reply's own text counts (an Input Needed item or a line ending in `?`). A relay turn that landed nothing after an earlier landing since the owner's last message
+is judged by the landing rules above, as before. The refusal offers the one-line form and names no act. Cost: a regex read of the
+reply, plus the turn's records already in hand and one `_turn_acks` read; no file, process, timer or log.
 
 Review-record check (incident: on Nov 7, 3 of 67 open PRs had a review record): in a lane (own get_session record tagged cs-build:lane, or with a parent), a reply line outside fences
 that holds `round <N>` or `reviewer` and a capital PASS or PASSED claims a PASS, in either order; an inline code span counts. A PASS a negation governs ("not PASS",
@@ -164,14 +208,17 @@ import json
 import os
 import re
 import sys
+import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, is_last_human, items_write, last_incoming_index, last_reply, page_read_ran, page_writer_id, peer_sender,
+    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
+import search_claims  # noqa: E402  the Sheet check parser and search matcher (one home)
+from _transcript import queued_prompt, _record_text  # noqa: E402
 
 HOOKS_DIR = os.path.join(HERE, "..", "hooks")
 _STAMP = re.compile(rb'^INSTALL_ID = "([^"]+)"', re.MULTILINE)
@@ -183,7 +230,7 @@ _hooks_dirs_answer = None  # hooks_dirs() sets it on its first call
 def hooks_dirs():
     """The hooks folders to import helpers from, first to last. The installer stamps hooks/guard.py with
     `INSTALL_ID = "<id>"` and lands guard.py, the guard_*.py files, shared_names, git_reads, question_form, own_session
-    and precompact_handoff in hooks/guard.d/<id>/ (install.sh land_guard_set). A stamp with that folder present puts it
+    and swlshiv_precompaction in hooks/guard.d/<id>/ (install.sh land_guard_set). A stamp with that folder present puts it
     before the flat one. A module the folder lacks falls through to the flat one. No stamp (the repo copy), an
     unreadable file or no folder gives the flat folder alone.
 
@@ -234,7 +281,11 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
-from shared_names import CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane and consultant tags, shared with hooks/guard.py
+from shared_names import CI_CHECKIN_TOOLS, CONSULTANT_TAG, LANE_TAG  # noqa: E402  the one home of the lane, consultant and check-in names, shared with hooks/guard_merge.py (lane and consultant), hooks/guard_load_brake.py (lane) and hooks/stall_watch.py (check-in)
+from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
+from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check reads the task notice and the side-sessions-event frame from them, and the turn start reads a queued notice by them
+
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -289,6 +340,7 @@ LANDING_TOOLS = {
     "mcp__github__delete_file",
     "mcp__github__update_pull_request_branch",
     "mcp__github__enable_pr_auto_merge",
+    "mcp__ccd_pr__set_auto_merge",
 }
 LABEL_ORDER = ["Done", "Deviations", "Input Needed", "Next"]
 # A bold "**Departs from:**" starts a line of the item (rule `question-departs`), and a bold
@@ -305,6 +357,23 @@ def owner_line(check, wrong):
     holds the steps (the one home; no site writes its own). The owner reads each refusal in chat, so a refusal holds
     facts only, never an instruction to the session. `wrong` may hold a %s slot for the caller to fill."""
     return check + ": " + wrong + " (" + REMEDY_CITE + ")."
+
+
+# The one shared line that ends every refusal of a reply but a missing report. `emit_stop` is its only writer, so a
+# new reply guard gets it with no work.
+CORRECTION_TAIL = "Post only the missing or corrected lines. Do not resend the reply."
+
+
+def emit_stop(payload, missing_report=False):
+    """The one emitter of the Stop hook's output. A block ends with CORRECTION_TAIL unless the reply is missing its
+    report, which asks for the report itself. A payload that is no block prints as it is. Every reply guard prints
+    through here, so none can forget the tail."""
+    if payload and payload.get("decision") == "block" and not missing_report:
+        reason = str(payload.get("reason") or "")
+        if CORRECTION_TAIL not in reason:
+            payload = dict(payload, reason=(reason + " " + CORRECTION_TAIL).strip())
+    if payload:
+        print(json.dumps(payload))
 
 
 # Wording that tells the session what to do. A refusal reaches the owner in chat, so it holds facts only.
@@ -336,7 +405,9 @@ _MODAL = re.compile(r"\b(?:must|should|need to|needs to|have to|has to|ought to)
 
 def session_wording(text):
     """The phrase in `text` that tells the session what to do, or '' when `text` holds facts only: a listed phrase,
-    a clause that opens with an order word, or a modal ("must", "should")."""
+    a clause that opens with an order word, or a modal ("must", "should"). CORRECTION_TAIL is the one ruled order
+    in a refusal, so it is read as no wording."""
+    text = text.replace(CORRECTION_TAIL, "")
     low = text.lower()
     for phrase in SESSION_PHRASES:
         if phrase in low:
@@ -363,14 +434,24 @@ BLOCK_REASON = owner_line(
 # The owner has read the report before a refusal lands, so a resent report doubles it. The missing-report refusal
 # asks for the report itself; every other refusal asks for a short correction. Both asks live in the record.
 # A Stop hook cannot read a reply before it is shown. The correction runs with stop_hook_active
-# set, so this guard stays quiet on it. The rewrite after a missing-report refusal is the one
-# exception: rewrite_problems() checks it once, and its own refusal leaves no marker.
+# set, so this guard stays quiet on it. The rewrite after a missing-report refusal is one
+# exception, as is the rewrite after a wrong-name refusal: rewrite_problems() checks it once, and its own refusal
+# leaves no marker.
 
 MODELS_REASON = owner_line(
     "Model-name guard",
     "a Done item that agents built or reviewed does not name each one's role and model (%s)")
 UNSTARTED_REASON = owner_line(
     "Unstarted guard", "this turn ran a builder, and Next holds no \"Unstarted:\" line")
+UNSTARTED_FILE_REASON = owner_line(
+    "Unstarted guard", "an Unstarted item waits on another lane's merge or PR and names no code need (needs PR #N's "
+    "code: `symbol`) or measured conflict (measured conflict in <file>), and a shared file alone is no reason to wait")
+
+
+UNSTARTED_OWNER_REASON = owner_line(
+    "Unstarted guard", "an Unstarted item waits on the owner, and this report does not show that he was asked. Start "
+    "the work now, or ask him in Input Needed (or name where you asked him: the page item, the fb id, or a time with \"asked\", such as \"asked at 14:05 CST\"). If he gave "
+    "the hold, write his word with its time, such as \"owner, 14:28 CST\"")
 
 
 # is_last_human and tool_uses live in lint/_transcript.py, imported above.
@@ -475,7 +556,235 @@ def _segment_lands_a_git_write(segment):
     return False
 
 
-def turn_landed(records):
+# A merge the turn's own tool output shows (rule output-landing-turn-ends-with-report). The merge tool prints
+# MERGED_BY_QUEUE_LINE and MERGED_AS_LINE (hooks/shared_names.py, the one home of both) for a pull request that is merged; the
+# patterns below are built from them. One merge lands one turn: the first turn of the session whose tool output shows the pull
+# request merged (_merge_firsts). A later showing of the same number lands nothing.
+_merged_line_res = []
+
+
+# What a tool puts before a line it shows: the Read tool's line number and a tab (`4<tab>`), and `grep`'s `file:` over several
+# files and `N:` with -n. Anything else before the merged line (a word, a space) makes it prose, not the tool's output.
+SHOWN_LINE_PREFIX = r"(?:[ ]*\d+\t)?(?:[^\s:]+:)?(?:\d+:)?"
+
+
+def _merged_line_re(template):
+    """The pattern for one merged line: `template` with {n} read as a number and {commit} as a hex word. The line starts a line,
+    after at most the prefix a read tool adds (SHOWN_LINE_PREFIX)."""
+    before, rest = template.split("{n}", 1)
+    between = rest.split("{commit}", 1)[0]
+    return re.compile("^" + SHOWN_LINE_PREFIX + re.escape(before) + r"(\d+)" + re.escape(between) + "[0-9a-f]+", re.M)
+
+
+def queue_merged_line_res():
+    """The patterns of the merged lines, read once. A shared_names that lacks the constants (an older install) is UNKNOWN: no
+    pattern, so no merge is read from a result and the verdicts are today's."""
+    if not _merged_line_res:
+        try:
+            from shared_names import MERGED_AS_LINE, MERGED_BY_QUEUE_LINE
+            _merged_line_res.extend(_merged_line_re(t) for t in (MERGED_BY_QUEUE_LINE, MERGED_AS_LINE))
+        except Exception as err:
+            print("queue-merge read: UNKNOWN, the merged lines could not be read from shared_names (%s), so a merge shown "
+                  "in a tool result counts as no landing." % type(err).__name__, file=sys.stderr)
+            _merged_line_res.append(None)
+    return [rx for rx in _merged_line_res if rx is not None]
+
+
+# The pull request a create prints: its URL. A `gh api` read names its pull request in the path.
+PR_URL_NUMBER_RE = re.compile(r"/pull/(\d+)\b")
+PR_API_PATH_RE = re.compile(r"/pulls/(\d+)(?:\?|$)")
+# What a started background command's result says: the file its output goes to (`... written to: <path>. You will ...`).
+BACKGROUND_OUTPUT_RE = re.compile(r"Output is being written to:\s*(\S+?)\.?(?:\s|$)")
+
+
+# The pull request of a merge call that names it by a shell variable (`merge $N --confirm`): the call's own merged lines say which.
+ANY_PR = "any"
+
+
+def _merge_tool_pr(segment):
+    """The pull request number a segment that runs the merge tool names, read with the tool's own parser (guard_merge._merge_flags:
+    a flag's value, such as `--session 7`, is no pull request). ANY_PR when it names a shell variable, 0 when it names none. A call the parser refuses (an unknown flag, a
+    prefix) is a call the tool refuses, which merges nothing, so it names none. The launcher's `--dev` is stripped first, as the launcher does. A parser that cannot load is UNKNOWN: the first
+    number among the words is read, as before."""
+    import guard_merge  # on the path once guard loaded
+    words = guard_merge._command_words(guard_merge.merge_tool_args(guard_merge.strip_redirections(segment)) or [])
+    try:   # the launcher strips its own flag before the parser reads the rest; a shared_names without it (an older install) strips none
+        from shared_names import MERGE_DEV_FLAG
+        words = [w for w in words if w != MERGE_DEV_FLAG]
+    except ImportError:
+        pass
+    if guard_merge.merge_module() is None:
+        print("queue-merge read: UNKNOWN, the merge tool's parser could not load, so the pull request is the first number "
+              "among the words of its call.", file=sys.stderr)
+        number = next((a.lstrip("#") for a in words if a.lstrip("#").isdigit()), "")
+    else:
+        try:
+            number = str(guard_merge._merge_flags(words).pr or "").lstrip("#")
+        except guard_merge._FlagsUnreadable:
+            return 0
+    if number.isdigit():
+        return int(number)
+    return ANY_PR if number.strip("\"'").startswith("$") else 0
+
+
+def _pr_calls(command):
+    """[(kind, pull request number)] for the segments of a Bash `command`: kind "merge" for a run of the merge tool
+    (`merge 12 --confirm`), kind "read" for a read of one pull request's state: `gh pr view 12` (the number may follow the
+    flags) or `gh api repos/o/r/pulls/12`. Needs `guard` loaded."""
+    import guard_merge  # on the path once guard loaded
+    calls = []
+    if not any(word in command for word in ("merge", "view", "pulls")):
+        return calls
+    for segment in guard.split_segments(guard.strip_heredoc_bodies(command)):
+        merge_args = guard_merge.merge_tool_args(segment)   # the one reader of which segment runs the merge tool
+        if merge_args is not None:
+            number = _merge_tool_pr(segment)
+            if number:
+                calls.append(("merge", number))
+            continue
+        rest = guard.gh_call_of(segment)
+        if rest is None:
+            continue
+        if rest[:2] == ["pr", "view"]:
+            number = next((a.lstrip("#") for a in rest[2:] if a.lstrip("#").isdigit()), None)
+        elif rest[:1] == ["api"]:
+            number = next((m.group(1) for m in map(PR_API_PATH_RE.search, rest[1:]) if m), None)
+        else:
+            number = None
+        if number:
+            calls.append(("read", int(number)))
+    return calls
+
+
+def own_prs(records):
+    """The pull request numbers that are this session's own, read from the whole transcript `records`: each one the session
+    ran the merge tool on, and each one a pull request create of the session printed (the gh create, or the GitHub MCP tool)."""
+    if guard is None:
+        _load_guard()
+    if guard is None:
+        return set()
+    import guard_merge  # on the path once guard loaded
+    own, creates = set(), set()
+    for rec in records:
+        if rec.get("isSidechain"):
+            continue
+        for b in tool_uses(rec):
+            cmd = (b.get("input") or {}).get("command")
+            if b.get("name") == guard_merge.CREATE_PR_MCP_TOOL:
+                creates.add(b.get("id"))
+            elif b.get("name") == "Bash" and isinstance(cmd, str) and ("merge" in cmd or "create" in cmd):
+                own.update(n for kind, n in _pr_calls(cmd) if kind == "merge" and n != ANY_PR)
+                segments = guard.split_segments(guard.strip_heredoc_bodies(cmd))
+                if any((rest := guard.gh_call_of(seg)) is not None and rest[:2] == ["pr", "create"] for seg in segments):
+                    creates.add(b.get("id"))
+        for result in tool_results(rec):
+            if result.get("tool_use_id") in creates and result.get("is_error") is not True:
+                text = _result_text(result.get("content"))
+                try:   # the MCP tool prints the pull request as JSON: its own number, not a number in its body
+                    number = json.loads(text).get("number")
+                except (ValueError, AttributeError):
+                    number = None
+                own.update([number] if isinstance(number, int) else map(int, PR_URL_NUMBER_RE.findall(text)))
+    return own
+
+
+def _read_says_merged(text):
+    """True when `text`, the result of a `gh pr view` or `gh api` read of a pull request, says it is merged: a JSON object
+    with state MERGED, `merged` true or a merge time (mergedAt, merged_at), or the bare word MERGED (`--json state -q .state`)."""
+    text = text.strip()
+    if text == "MERGED":
+        return True
+    try:
+        read = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(read, dict) and (read.get("state") == "MERGED" or read.get("merged") is True
+                                       or bool(read.get("mergedAt") or read.get("merged_at")))
+
+
+def _names_file(command, path):
+    """True when the Bash `command` names the file `path`: by its whole path, by its bare name with its whole folder named
+    too (`cd <folder> && tail <name>`), or by the task id of a background output file (`<id>.output`) as a word of its own,
+    which a loop over ids (`for j in <id> ...; do cat $T/$j.output`) or a brace list (`{<id>,...}.output`) gives. A name is a
+    whole word: a longer path that starts or ends with it is another file (`tasks2/a.output`, `xa.output`), and a longer
+    folder that starts with the folder is another folder. A relative `cd` that names no folder is not read."""
+    folder, name = os.path.split(path)
+    task_id, ext = os.path.splitext(name)
+    return (_names_path(command, path) or (_names_path(command, name, bare=True) and _names_path(command, folder, folder=True))
+            or (ext == ".output" and _names_path(command, task_id)))
+
+
+def _names_path(command, name, bare=False, folder=False):
+    """True when `command` holds `name` as a whole path word. Before it stands no path character (a `./` may stand before a
+    bare name); after it stands no name character, and after a folder a `/` may stand when it ends the word."""
+    for found in re.finditer(re.escape(name), command):
+        before, after = command[:found.start()], command[found.end():]
+        if bare and before.endswith("./"):
+            before = before[:-2]
+        if before[-1:] and re.match(r"[\w.~/-]", before[-1]):
+            continue
+        if re.match(r"/?(?![\w.~/-])" if folder else r"(?![\w.~/-])", after):
+            return True
+    return False
+
+
+_firsts_memo = []   # [history, its length, its firsts]: one read per Stop, though two checks ask
+
+
+def _merge_firsts(history):
+    """{pull request number: index in `history` of the first main-session tool result that shows it merged}. A result shows a
+    merge when it holds a merged line (queue_merged_line_res) for the pull request its call named, or reads a pull request of
+    this session's own (own_prs) MERGED (_read_says_merged). A call is a Bash run of the merge tool, a read of the pull request,
+    or a Bash read (`tail`, `cat` or `grep`) of the output file of a run of the merge tool that went to the
+    background: its start result says `Output is being written to: <file>`, whether the call typed run_in_background or the app
+    moved it there when a message arrived (BACKGROUND_OUTPUT_RE). A
+    result that is an error still counts: the merge tool can print the line and then fail an after-merge step. A sidechain's
+    calls are an agent's, not this session's."""
+    if _firsts_memo and _firsts_memo[0] is history and _firsts_memo[1] == len(history):
+        return _firsts_memo[2]
+    calls, background, files = {}, {}, {}   # tool_use id to its calls; id to the merges of a background run; output file to those merges
+    firsts, own = {}, None
+    for i, rec in enumerate(history):
+        if rec.get("isSidechain"):
+            continue
+        for b in tool_uses(rec):
+            inp, id_ = b.get("input") or {}, b.get("id")
+            cmd = inp.get("command")
+            if b.get("name") == "Bash" and isinstance(cmd, str) and cmd.strip():
+                found = _pr_calls(cmd)
+                runs = [n for kind, n in found if kind == "merge"]
+                if runs:   # whether the output goes to a file is told by the start result's own text, not by the typed flag
+                    background[id_] = runs
+                if inp.get("run_in_background") is not True:
+                    calls[id_] = found + [("merge", n) for out, ns in files.items() if _names_file(cmd, out) for n in ns]
+        for result in tool_results(rec):
+            text = _result_text(result.get("content"))
+            id_ = result.get("tool_use_id")
+            started = BACKGROUND_OUTPUT_RE.search(text) if background.get(id_) else None
+            if started:
+                files[started.group(1)] = background[id_]
+            for kind, n in calls.get(id_, ()):
+                if n == ANY_PR:   # a run that names its pull request by a variable: the pull request its own merged line names
+                    for rx in queue_merged_line_res():
+                        for m in rx.finditer(text):
+                            firsts.setdefault(int(m.group(1)), i)
+                    continue
+                if n in firsts:
+                    continue
+                if kind == "merge" and any(int(m.group(1)) == n for rx in queue_merged_line_res() for m in rx.finditer(text)):
+                    firsts[n] = i
+                elif kind == "read" and _read_says_merged(text):
+                    own = own_prs(history) if own is None else own   # read once, and only when a read says MERGED
+                    if n in own:
+                        firsts[n] = i
+    _firsts_memo[:] = [history, len(history), firsts]
+    return firsts
+
+
+def turn_landed(records, history=None, start=None):
+    """True when the turn's `records` landed something: a git or gh write, a landing tool, or a tool result that first shows one
+    of this session's own pull requests merged (_merge_firsts) after the message at index `start` of `history`, the whole
+    transcript, that began the turn. With no `history` or `start`, a merge shown in a result is not read."""
     if not any(b.get("name") == "Bash" or b.get("name") in LANDING_TOOLS
                for rec in records for b in tool_uses(rec)):
         return False
@@ -494,9 +803,15 @@ def turn_landed(records):
                 for segment in guard.split_segments(stripped):
                     if _segment_lands_a_git_write(segment) or _segment_lands_a_gh_write(segment):
                         return True
-            elif name in LANDING_TOOLS:
-                return True
-    return False
+            elif name in LANDING_TOOLS and guard.merge_tool_merges(name, b.get("input") or {}):
+                return True   # the app's auto-merge switch turned off lands nothing, as `gh pr merge --disable-auto`
+    return history is not None and start is not None and any(i > start for i in _merge_firsts(history).values())
+
+
+def landed_in_turn(records, start):
+    """turn_landed over the turn that the message at index `start` of `records` began: the records after it. One merge lands
+    one turn: a merge an earlier turn showed is not read again."""
+    return turn_landed(records[start + 1:], history=records, start=start)
 
 
 def find_block_start(lines):
@@ -648,12 +963,60 @@ GLOSS_BEFORE_RE = re.compile(r"[A-Za-z]{2,}[^\n(]{0,60}\(\s*$")
 GLOSS_LEAD_RE = re.compile(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}\s*(?:[,:—–=]|--|\s-)\s*$")
 
 
+# Two more id forms need the same gloss: a `#N` (3 to 5 digits) and a session ref `s02747` or `s02747:941`.
+# They use a stricter gloss than a record id: the separator form needs two real words after it (a word that starts
+# with a letter, so "(env -vC, want ask)" is no gloss), and the possessive form ("#2015's own rows") and the
+# "two words, then a colon" lead are no gloss. A `#N` passes right after "PR", "PRs", "pull request", "issue",
+# "commit" or "by" or "via", alone or as a list ("PRs #N, #M", "PR #N and #M", "PR: #N"); after
+# "in" only when a past participle comes first ("built in #1300", which the mistake guard asks for, but not
+# "rows in #1300"); and anywhere in a Done item, where `reports-done-format` makes the writer cite a PR as `#N`.
+# A `#N` glued to a word ("PR#N") or to a hyphen ("#2015-check") is no PR ref and no gloss. After the separator,
+# a gloss starts with a noun, so a verb or a link word ("needs review", "is open") is no gloss.
+REF_ID_RE = re.compile(r"(?<![\w/.#:$&-])s\d{4,6}(?::\d+)?(?!\w|\.\w)|(?<![/.#:$&-])#\d{3,5}(?!\w|\.\w)")
+REF_GLOSS_AFTER_RE = re.compile(
+    r"""^["')\]]*\s*(?:[,:;(=—–]|\s-{1,2}\s)\s*\(?(?!(?:needs?|is|are|was|were|has|have|had|will|would|should|could|can|may|"""
+    r"""must|does|did|stays?|remains?|blocks?|fails?|passes?|looks?|seems?|still|not|now|also|and|or|but|then|so|which|"""
+    r"""that|because|since|while|when|if)\b)[A-Za-z][\w'-]*\s+[A-Za-z][\w'-]*""")
+_PR_LIST = r"(?:#\d{3,5}(?:,\s*and\s+|,\s*|\s+and\s+|\s*&\s*|\s*/\s*))*"
+PR_WORD_BEFORE_RE = re.compile(
+    r"\b(?:(?:PRs?|pull requests?|issues?|commits?)\s*:?\s+" + _PR_LIST + r"|(?:by|via)\s+|(?:built|added|fixed|landed|"
+    r"shipped|merged|made|written|recorded|done|closed|opened|filed|tracked|covered|handled|queued|raised|set|put|"
+    r"noted|logged|pinned|guarded|checked|caught|stopped|refused)\s+in\s+)$", re.I)
+
+
+def _done_spans(text):
+    """The (start, end) character spans of the lines in the reply's Done item."""
+    spans, inside, pos = [], False, 0
+    for line in text.splitlines(keepends=True):
+        m = LABEL_RE.match(QUOTE_PREFIX.sub("", line, count=1))
+        name = m.group(1).strip().rstrip(":").strip() if m else None
+        if name in LABEL_ORDER:
+            inside = name == "Done"
+        if inside:
+            spans.append((pos, pos + len(line)))
+        pos += len(line)
+    return spans
+
+
 def bare_cite(text):
-    """Return the first record id in `text` with no short gloss beside it, else ''."""
-    clean = CITE_SKIP_RE.sub(" ", text)
-    for m in CITE_ID_RE.finditer(clean):
+    """Return the first id in `text` (a record id, `#N` or a session ref) with no short gloss beside it, else ''."""
+    clean = CITE_SKIP_RE.sub(lambda m: " " * len(m.group(0)), text)
+    found = [(m.start(), m, False) for m in CITE_ID_RE.finditer(clean)]
+    done = _done_spans(clean)
+    for m in REF_ID_RE.finditer(clean):
+        if m.group(0).startswith("#") and (PR_WORD_BEFORE_RE.search(clean[max(0, m.start() - 120):m.start()])
+                                           or any(a <= m.start() < b for a, b in done)):
+            continue
+        found.append((m.start(), m, True))
+    for _, m, strict in sorted(found, key=lambda f: f[0]):
         after = clean[m.end():m.end() + 80]
         before = clean[max(0, m.start() - 80):m.start()]
+        if strict:
+            if REF_GLOSS_AFTER_RE.match(after):
+                continue
+            if GLOSS_BEFORE_RE.search(before) and after.lstrip().startswith(")"):
+                continue
+            return m.group(0)
         if GLOSS_AFTER_RE.match(after) or GLOSS_POSSESSIVE_RE.match(after):
             continue
         if GLOSS_BEFORE_RE.search(before) and after.lstrip().startswith(")"):
@@ -664,16 +1027,127 @@ def bare_cite(text):
     return ""
 
 
+# style-time-central-24h: a clock time in the reply is US Central (CST or CDT). A time that carries UTC, GMT or a
+# trailing Z is refused. A clock time is `H:MM` or `H:MM:SS`; "UTC-06:00" (an offset) is no time. Skipped text:
+# fenced code, inline code, URLs and markdown links, as in bare_cite.
+UTC_TIME_RE = re.compile(
+    r"(?<![\d:])\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*(?:UTC|GMT|Z)\b)|\b(?:UTC|GMT)\s+\d{1,2}:\d{2}", re.I)
+
+
+def utc_time(text):
+    """Return the first UTC clock time in `text`, else ''."""
+    found = UTC_TIME_RE.search(CITE_SKIP_RE.sub(" ", text))
+    return found.group(0) if found else ""
+
+
+# output-bring-decisions-as-question: a Deviations item that says "Contradiction:" or "picks neither" holds a
+# choice the owner must make, so Input Needed asks it: a sentence ending in "?" or a pick with options. The
+# match is the existence of that question, not its subject. "Contradiction: resolved", "settled" or "none" and
+# "No contradiction:" claim no open choice, so they pass. "none of" still names a choice.
+CONTRADICTION_RE = re.compile(
+    r"(?<!\bno )\bcontradiction(?:\s*:|\s+(?:—|–|--?)(?=\s))(?!\s*(?:resolved|settled|none(?!\s+of))\b)"
+    r"|\b(?:pick|picks|picked|picking|choose|chooses|chose|chosen|choosing)\s+neither\b", re.I)
+
+
+def contradiction_problem(text):
+    """Return the first contradiction phrase in Deviations when Input Needed asks nothing, else ''."""
+    deviations = CITE_SKIP_RE.sub(" ", report_section(text, "Deviations"))
+    found = CONTRADICTION_RE.search(deviations)
+    if not found or asks_a_question(text) or offers_a_pick(text):
+        return ""
+    return found.group(0)
+
+
+PLAIN_TIME_REASON = owner_line(
+    "Time guard (rule style-time-central-24h)",
+    "%r is a UTC time; the house form is US Central, 24-hour clock, with the zone CST or CDT")
+PLAIN_CONTRADICTION_REASON = owner_line(
+    "Contradiction guard (rule output-bring-decisions-as-question)",
+    "Deviations says %r and Input Needed asks the owner no question: no sentence there ends in \"?\" and no "
+    "pick there offers options")
+
+
+def plain_form_reasons(text):
+    """The refusals for the plain-form faults of a report: a bare id (rule speak-cite-id-plus-gloss), a UTC time
+    and a contradiction with no Input Needed question. Each check fails open alone."""
+    reasons = []
+    try:
+        cite = bare_cite(text)
+        if cite:
+            reasons.append(owner_line("Cite-gloss guard (rule speak-cite-id-plus-gloss)",
+                                      "%r is an id with no short gloss; each id needs a few plain words that say "
+                                      "what it is, as in \"D12, short titles for records\"" % cite))
+    except Exception:
+        pass
+    try:
+        clock = utc_time(text)
+        if clock:
+            reasons.append(PLAIN_TIME_REASON % clock)
+    except Exception:
+        pass
+    try:
+        phrase = contradiction_problem(text) if report_shape_ok(text) else ""
+        if phrase:
+            reasons.append(PLAIN_CONTRADICTION_REASON % phrase)
+    except Exception:
+        pass
+    return reasons
+
+
 # answered-needs-source: a reply line that says "answered" names where the answer came from. The source
 # patterns reuse DONE_REF_RE (`#<n>`, PR refs, commit hashes, /pull/ and /commit/ URLs) and CODE_SPAN. Fence lines
 # are found as in prose_questions. A quote pairs only inside one line. A repo path is a token with `/` that has a
 # file extension or a known top dir, or a bare file name with a known extension, so "and/or" is no source.
 # The word is not part of a hyphen-joined name (a rule anchor such as answered-needs-source). A negator in the
 # same clause before it (a clause breaks at . ; : ! ? , or a dash) exempts it: not, n't, no, none, nothing,
-# nobody, never, cannot, yet to. A line that ends in `?` asks and claims nothing.
+# nobody, never, cannot, yet to. A line that ends in `?` asks and claims nothing. Four uses pass: "answered" as an
+# adjective after a determiner and before a noun in a condition ("when an answered page item"); a modal clause with a
+# condition word after the modal ("should end once the items are answered"); "a claim that" with no third-person owner
+# after it; and the writer's own act ("I answered", "I sent ... and answered") on an object that names no person.
+# The guard's printed name ("the answered guard") is removed before the read.
 ANSWERED_RE = re.compile(r"(?<![\w-])answered(?![\w-])", re.I)
 ANSWERED_INBOX_RE = re.compile(r"\[question\]\s*(?:->|\u2192)\s*answered\b", re.I)
 ANSWERED_NEGATOR_RE = re.compile(r"\bnot\b|n['\u2019]t\b|\bno(?:ne|thing|body)?\b|\bnever\b|\bcannot\b|\byet\s+to\b", re.I)
+ANSWERED_MODAL_RE = re.compile(r"\b(?:should|would|could|might|may|will|must|shall)\b", re.I)
+ANSWERED_CHECK = "Answered guard (rule answered-needs-source)"  # the check name the refusal prints
+ANSWERED_GUARD_NAME = ANSWERED_CHECK.split(" (")[0]  # a reply that names the guard claims nothing
+_ANSWERED_DET = r"(?:the|this|that|these|those|an?|its|their|his|her|my|our|your|any|each|every|all|some|one|other)"
+# the printed name only at a line start or after a determiner or preposition, so "The owner answered guard questions" still claims
+ANSWERED_GUARD_NAME_RE = re.compile(
+    r"(?:^|(?<![\w-])(?:" + _ANSWERED_DET + r"|on|of|in|for|to|with|by|per|fix(?:ing)?)\s+)"
+    + r"\s+".join(map(re.escape, ANSWERED_GUARD_NAME.split())) + r"\b", re.I)
+# "answered" as an adjective in a rule or condition: a condition word in its clause, a determiner before it, a noun-like word after it
+ANSWERED_CONDITION_RE = re.compile(r"\b(?:when|whenever|if|unless|once|while|until|after|before|whichever|any\s+time|each\s+time|every\s+time)\b", re.I)
+ANSWERED_BEFORE_ADJ_RE = re.compile(r"(?<![\w-])" + _ANSWERED_DET + r"\s+$", re.I)
+# the words that follow "answered" when it is a verb, not an adjective before a noun
+ANSWERED_FUNCTION_WORDS = (
+    "in", "on", "at", "by", "for", "to", "with", "from", "of", "as", "and", "or", "but", "so", "it", "that", "the", "a",
+    "an", "its", "their", "his", "her", "my", "our", "your", "them", "him", "too", "also", "again", "already", "yet",
+    "now", "then", "today", "yesterday", "once", "after", "before", "when", "while", "if", "because", "since", "until",
+    "is", "was", "were", "are", "be", "been", "has", "have", "had", "here", "there", "not", "all", "both", "this",
+    "these", "those")
+ANSWERED_AFTER_FUNCTION_RE = re.compile(r"\s+(?:" + "|".join(ANSWERED_FUNCTION_WORDS) + r")\b", re.I)
+ANSWERED_NOUN_START_RE = re.compile(r"\s+[A-Za-z]")
+# "a claim that X were answered" talks about a claim, unless a named third-person owner follows "that"
+ANSWERED_CLAIM_NOUN_RE = re.compile(r"\ban?\s+claims?\s+that\b", re.I)
+ANSWERED_THIRD_OWNER_RE = re.compile(r"\b(?:owner|user|shivam|he|she|they)\b", re.I)
+# a person who could have answered: the owner by any name or pronoun
+ANSWERED_PERSON_RE = re.compile(r"\b(?:owner|user|shivam|he|him|she|her|they|them|you)\b", re.I)
+# a modal clause proposes a condition only with one of these words in it; a narrower list than ANSWERED_CONDITION_RE,
+# because "while" or "before" after a modal ("may have answered it while I slept") hedges a claim
+ANSWERED_MODAL_CONDITION_RE = re.compile(r"\b(?:when|whenever|once|after|if|until)\b", re.I)
+# the writer's subject words come from _clause, the one home of them
+_ANSWERED_WRITER = _clause.WRITER_PATTERN + r"(?:['\u2019](?:ve|d|ll))?(?!\w)"
+ANSWERED_FIRST_PERSON_RE = re.compile(r"\b" + _ANSWERED_WRITER, re.I)
+_ANSWERED_ADVERB = r"(?:%s|already|then|again|first|since)" % _clause.ADVERB_PATTERN
+# "I answered" or "we already answered": the first person, at most one adverb, then the word
+ANSWERED_I_BEFORE_RE = re.compile(r"\b" + _ANSWERED_WRITER + r"\s+(?:" + _ANSWERED_ADVERB + r"\s+)?$", re.I)
+# "I sent ... and answered": a verb joined to a first-person subject by "and"
+ANSWERED_AND_BEFORE_RE = re.compile(r"\band\s+(?:" + _ANSWERED_ADVERB + r"\s+)?$", re.I)
+# a person word and "and" right before the writer's word: a joint subject
+ANSWERED_JOINT_BEFORE_RE = re.compile(ANSWERED_PERSON_RE.pattern + r"\s+and\s+$", re.I)
+ANSWERED_OBJECT_AFTER_RE = re.compile(
+    r"\s+(?:(?:its|their|his|her|my|our|your|the|an?|all|both|some|any|each|every|it|them)\b|\d)", re.I)
 ANSWERED_CLAUSE_BREAK_RE = re.compile(r"[.;:!?,\u2014\u2013]|\s-{1,2}\s")
 ANSWERED_TOP_DIRS = {"docs", "hooks", "lint", "bin", "skills", "agents", "roadmap"}
 ANSWERED_FILE_RE = re.compile(
@@ -681,7 +1155,7 @@ ANSWERED_FILE_RE = re.compile(
 ANSWERED_SOURCE_RE = re.compile(
     r"https?://\S+|\bitem\s+\d+|\bpage:\d+|\bfb-\w+|\bsession_\w+|\b\d{1,2}:\d{2}\b", re.I)
 ANSWERED_REASON = owner_line(
-    "Answered guard (rule answered-needs-source)",
+    ANSWERED_CHECK,
     "each line below says \"answered\" and cites no source; a mention of the word in an inline code span is no claim") + " Lines: "
 
 
@@ -692,19 +1166,53 @@ def _has_path(line):
     return bool(ANSWERED_FILE_RE.search(line))
 
 
+def _first_person_act(clause, after):
+    """True when the writer answered something that is not the owner: "I" or "we" with at most an adverb before the
+    word, or "and" before it in a clause that a first-person word opens with no person after that word, and an object
+    after it that names no person."""
+    if not ANSWERED_OBJECT_AFTER_RE.match(after):
+        return False
+    if ANSWERED_PERSON_RE.search(ANSWERED_CLAUSE_BREAK_RE.split(after)[0]):
+        return False
+    writer = ANSWERED_I_BEFORE_RE.search(clause)
+    if writer:
+        # "Shivam and I answered" is a joint act: the person before "and" shares the verb, so it is not the writer's alone
+        return not ANSWERED_JOINT_BEFORE_RE.search(clause[:writer.start()])
+    opening = re.sub(r"^[\s*+-]+", "", clause)  # a list marker before the subject
+    first = ANSWERED_FIRST_PERSON_RE.match(opening)
+    rest = opening[first.end():] if first else ""
+    return bool(first and ANSWERED_AND_BEFORE_RE.search(clause) and not ANSWERED_PERSON_RE.search(rest))
+
+
 def _claims_answered(plain):
-    """True when `plain` holds the word with no negator in its clause before it."""
+    """True when `plain` holds the word as a claim that the owner, an item or a question was answered: it has no negator
+    in its clause, and it is no adjective in a condition, no modal followed by a condition word, no "a claim that" with
+    no third-person owner after it, and no first-person act on an object that names no person."""
     for m in ANSWERED_RE.finditer(plain):
-        clause = ANSWERED_CLAUSE_BREAK_RE.split(plain[:m.start()])[-1]
-        if not ANSWERED_NEGATOR_RE.search(clause):
-            return True
+        before = plain[:m.start()]
+        after = plain[m.end():]
+        clause = ANSWERED_CLAUSE_BREAK_RE.split(before)[-1]
+        if ANSWERED_NEGATOR_RE.search(clause):
+            continue
+        if (ANSWERED_CONDITION_RE.search(clause) and ANSWERED_BEFORE_ADJ_RE.search(before)
+                and ANSWERED_NOUN_START_RE.match(after) and not ANSWERED_AFTER_FUNCTION_RE.match(after)):
+            continue
+        claim = ANSWERED_CLAIM_NOUN_RE.search(clause)
+        if claim and not ANSWERED_THIRD_OWNER_RE.search(clause[claim.end():]):
+            continue
+        modal = ANSWERED_MODAL_RE.search(clause)
+        if modal and ANSWERED_MODAL_CONDITION_RE.search(clause[modal.end():]):
+            continue
+        if _first_person_act(clause, after):
+            continue
+        return True
     return False
 
 
-def _prose_lines(text, questions=False):
-    """Each line of `text` that is the reply's own prose, as its body: no blockquote marker, outside fenced code, and not
+def _prose_rows(text, questions=False):
+    """(body, quoted) of each line of `text` that is the reply's own prose: no blockquote marker, outside fenced code, and not
     a line that ends in `?` (a question claims nothing), unless `questions` keeps those for a reader that judges a
-    sentence at a time. The one line reader of the answered and cannot-claim checks."""
+    sentence at a time. `quoted` is True when the line sat in a blockquote."""
     fence = ""
     for line in text.splitlines():
         body = QUOTE_PREFIX.sub("", line, count=1).strip()
@@ -714,7 +1222,13 @@ def _prose_lines(text, questions=False):
             continue
         if fence or (not questions and body.rstrip("*_)\"' ").endswith("?")):
             continue
-        yield body
+        yield body, ">" in QUOTE_PREFIX.match(line).group()
+
+
+def _prose_lines(text, questions=False):
+    """Each line of `text` that is the reply's own prose, as its body (_prose_rows). The one line reader of the answered
+    and cannot-claim checks."""
+    return (body for body, _ in _prose_rows(text, questions))
 
 
 def answered_problem(text):
@@ -723,7 +1237,7 @@ def answered_problem(text):
         return ""
     bad = []
     for body in _prose_lines(text):
-        plain = ANSWERED_INBOX_RE.sub(" ", CODE_SPAN.sub(" ", body))
+        plain = ANSWERED_GUARD_NAME_RE.sub(" ", ANSWERED_INBOX_RE.sub(" ", CODE_SPAN.sub(" ", body)))
         if not _claims_answered(plain):
             continue
         kept = CODE_SPAN.sub(lambda m: m.group(2), body)
@@ -733,19 +1247,86 @@ def answered_problem(text):
     return ANSWERED_REASON + "".join("\n- " + b for b in bad) if bad else ""
 
 
+# An old Home Assistant page path in a reply. App pages are /<app slug> now, so a /hassio/... page path opens
+# nothing the owner reaches. /api/hassio/... is the supervisor API and passes: a bare path must start at /hassio/
+# (no word, dot, slash or dash before it), and in a URL /hassio/ must follow the host directly. Lines are read as
+# the answered check reads them: outside fences, no question lines, inline code spans removed (a quoted log line is no claim).
+HASSIO_PATH_RE = re.compile(
+    r"(?:(?<![\w./~-])|\bhttps?://[^/\s`]+)(/hassio/[\w-][^\s`'\")\]>]*)", re.I)
+HASSIO_CHECK = "Page-path guard"
+HASSIO_REASON = owner_line(
+    HASSIO_CHECK,
+    "%r is an old Home Assistant page path; app pages are now /<app slug>, and /api/hassio/... is the supervisor API")
+
+
+def hassio_path_problem(text):
+    """The refusal for a reply that names an old Home Assistant page path, else ''. One refusal names the first path."""
+    for body in _prose_lines(text):
+        found = HASSIO_PATH_RE.search(CODE_SPAN.sub(" ", body))
+        if found:
+            return HASSIO_REASON % found.group(1).rstrip(".,;:!")
+    return ""
+
+
+# style-hand-off-runs-as-is: a fenced shell block the reply hands the owner must run as it stands. The detector is
+# question_form.command_placeholder, the one home also read by the waiting page. A fence inside the report blockquote
+# is no hand-off and is skipped; an unclosed fence reads to the end of the reply.
+PLACEHOLDER_CHECK = "Hand-off placeholder guard"
+PLACEHOLDER_REASON = owner_line(
+    PLACEHOLDER_CHECK,
+    "the %s block holds the unfilled placeholder %r, so it does not run as it stands (rule style-hand-off-runs-as-is)")
+SHELL_FENCE_LANGS = {"bash", "sh", "zsh", "powershell", "pwsh", "ps1", "shell"}
+FENCE_OPEN_RE = re.compile(r"^[ \t]*(```+|~~~+)[ \t]*([\w+-]*)")
+
+
+def shell_blocks(text):
+    """(language, body) of each fenced shell block of `text` that sits outside a blockquote."""
+    lang, fence, body = "", "", []
+    for line in text.splitlines():
+        if not fence:
+            opened = FENCE_OPEN_RE.match(line)
+            if opened:
+                fence, lang, body = opened.group(1), opened.group(2).lower(), []
+            continue
+        if line.strip().startswith(fence):
+            if lang in SHELL_FENCE_LANGS:
+                yield lang, "\n".join(body)
+            fence = ""
+        else:
+            body.append(line)
+    if fence and lang in SHELL_FENCE_LANGS:
+        yield lang, "\n".join(body)
+
+
+def placeholder_problem(text):
+    """The refusal for a reply whose fenced shell block holds an unfilled placeholder, else ''. One refusal names the first."""
+    _hooks_on_path()
+    import question_form
+    for lang, body in shell_blocks(text):
+        token = question_form.command_placeholder(body)
+        if token:
+            return PLACEHOLDER_REASON % (lang, token)
+    return ""
+
+
 # reports-done-names-models: a Done item that agents built or reviewed names each one's role
 # and model, as "(builder sonnet, reviewer sonnet)". Only these roles build or review; an Explore
 # search or a Plan spawn needs no name. A Workflow agent() is unseen: its model can sit in a variable.
 NAMED_ROLES = {"builder", "reviewer", "test-author", "record-writer"}
 SPAWN_TOOLS = {"Agent", "Task"}
-MODEL_FAMILIES = ("haiku", "sonnet", "opus", "fable")
 # A model names the roles just before it: "builder sonnet", "builder: sonnet", "builder (sonnet)",
-# and "builder and reviewer sonnet" all count.
-_ROLE = r"(?:builder|reviewer|test-author|record-writer)"
+# and "builder and reviewer sonnet" all count. A "fix check" or "fix verifier" is a reviewer's name too.
+_ROLE = r"(?:builder|reviewer|test-author|record-writer|fix[\s-]+check|fix[\s-]+verifier)"
 ROLE_MODEL_RE = re.compile(
-    r"\b(" + _ROLE + r"(?:\s*(?:,|/|&|\band\b)\s*" + _ROLE + r")*)\s*[:(]?\s*(haiku|sonnet|opus|fable)\b",
+    r"\b(" + _ROLE + r"(?:\s*(?:,|/|&|\band\b)\s*" + _ROLE + r")*)\s*[:(]?\s*(" + "|".join(MODEL_FAMILIES) + r")\b",
     re.I)
 ROLE_RE = re.compile(_ROLE, re.I)
+
+
+def _named_role(word):
+    """The spawn role a Done word names: a fix check or fix verifier is a reviewer."""
+    word = word.lower()
+    return "reviewer" if word.startswith("fix") else word
 # A test hook: REPORT_GUARD_AGENTS_DIR points agent_pin at a fixture folder. Read once at import; unset or empty keeps the
 # repo's agents folder. Cost: one environment read per process start, no process, no file.
 AGENTS_DIR = os.environ.get("REPORT_GUARD_AGENTS_DIR") or os.path.join(HERE, "..", "agents")
@@ -773,7 +1354,9 @@ def agent_pin(role):
 def _closed_by_notice(text):
     """The agent ids a completion notice in `text` closes: stall_watch's parser, the one home.
     It loads on first use, and a missing module closes nothing, so a spawn stays running."""
-    sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+    folder = os.path.join(HERE, "..", "hooks")
+    if folder not in sys.path:  # one entry, however many notices are read
+        sys.path.insert(0, folder)
     try:
         from stall_watch import closed_by_notice
     except ImportError:
@@ -786,12 +1369,27 @@ class Spawned(dict):
     finished = frozenset()
 
 
-def spawn_models(records):
-    """Map each named role spawned in `records` to the set of model families it ran on.
+def _named_spawn(call):
+    """(role, model family) of the tool call `call` when it spawns a named role, else None.
 
     A spawn's model is its call's `model` field, else its agent file's pin, else
     CLAUDE_CODE_SUBAGENT_MODEL; Claude Code reads them in that order. A spawn none of them
-    resolve adds '' (unknown), which never counts as a mismatch.
+    resolve gives '' (unknown).
+    """
+    if call.get("name") not in SPAWN_TOOLS:
+        return None
+    inp = call.get("input") or {}
+    role = str(inp.get("subagent_type") or "").lower().rsplit(":", 1)[-1].strip()  # "cs-build:builder" is a builder
+    if role not in NAMED_ROLES:
+        return None
+    return role, model_family(inp.get("model")) or model_family(agent_pin(role)) or \
+        model_family(os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL"))
+
+
+def spawn_models(records):
+    """Map each named role spawned in `records` to the set of model families it ran on.
+
+    A spawn's model is _named_spawn's. An unknown one adds '', which never counts as a mismatch.
 
     A running spawn has no result yet, or only a background-launch result. It joins the map
     but not `finished`.
@@ -815,14 +1413,10 @@ def spawn_models(records):
     found, finished = Spawned(), set()
     for rec in records:
         for b in tool_uses(rec):
-            if b.get("name") not in SPAWN_TOOLS or b.get("id") in failed:
+            spawn = None if b.get("id") in failed else _named_spawn(b)
+            if spawn is None:
                 continue
-            inp = b.get("input") or {}
-            role = str(inp.get("subagent_type") or "").lower()
-            if role not in NAMED_ROLES:
-                continue
-            model = model_family(inp.get("model")) or model_family(agent_pin(role)) or \
-                model_family(os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL"))
+            role, model = spawn
             found.setdefault(role, set()).add(model)
             if not b.get("id") or b.get("id") in answered:  # no id: no result to wait for
                 finished.add(role)
@@ -830,40 +1424,659 @@ def spawn_models(records):
     return found
 
 
-def done_models_problem(text, spawned, every=None):
+def _message_text(rec):
+    """The text of `rec` when it is a message of the main session (a user record, a queued_command attachment), else ''.
+    A tool result, a compaction summary or an agent's own record only quotes a notice."""
+    if rec.get("type") != "user":
+        return queued_prompt(rec) or ""
+    if rec.get("isSidechain") or rec.get("isCompactSummary"):
+        return ""
+    return _record_text(rec)
+
+
+def _notice_blocks(text):
+    """Each task notice in `text`, from its opening tag through its closing tag."""
+    close = TASK_NOTIFICATION_TAG.replace("<", "</", 1)
+    parts = (part.partition(close) for part in text.split(TASK_NOTIFICATION_TAG)[1:])
+    return [TASK_NOTIFICATION_TAG + body + end for body, end, _after in parts]
+
+
+def report_window_models(records, window):
+    """spawn_models of the report window that done_models_problem judges: the spawns made in `window` (the records
+    of `records` since the previous report). A role with such a spawn also gets the model of each of its spawns whose
+    agent has a completion notice in `window`: an agent started before the report and reported after it, a resumed
+    agent's later run included. That late completion adds no role and leaves `finished` alone. A peer session's record
+    is no notice, and a notice whose text already appeared before the window is a repeat and adds nothing."""
+    found = spawn_models(window)
+    if not found:
+        return found
+    earlier, done = None, set()
+    for rec in window:
+        if is_peer(rec):
+            continue
+        for block in _notice_blocks(_message_text(rec)):
+            if earlier is None:  # read once, and only when the window holds a notice
+                earlier = [t for t in map(_message_text, records[:len(records) - len(window)])
+                           if TASK_NOTIFICATION_TAG in t]
+            if not any(block in t for t in earlier):
+                done.update(_closed_by_notice(block))
+    if not done:
+        return found
+    # The notice names the agent id; the spawn call's result carries that id, foreground or background.
+    calls = set()
+    for rec in records:
+        result = rec.get("toolUseResult")
+        agent = result.get("agentId") if isinstance(result, dict) else None
+        if isinstance(agent, str) and agent in done:
+            calls.update(b.get("tool_use_id") for b in tool_results(rec))
+    for rec in records:
+        for b in tool_uses(rec):
+            spawn = _named_spawn(b) if b.get("id") in calls else None
+            if spawn and spawn[0] in found:
+                found[spawn[0]].add(spawn[1])
+    return found
+
+
+def _refused(records, i):
+    """True when the report at `records[i]` was refused: the Stop hook's feedback record comes before the next
+    assistant record or incoming message. The harness writes other records (system, isMeta, data-flow-records,
+    attachment, queue-operation) between the two, so every record that is neither is skipped."""
+    for rec in records[i + 1:]:
+        if is_stop_feedback(rec):
+            return True
+        if rec.get("type") == "user" and rec.get("isMeta") and isinstance((rec.get("message") or {}).get("content"), str):
+            continue
+        if rec.get("type") == "assistant" or is_incoming(rec):
+            return False
+    return False
+
+
+def records_since_report(records, text):
+    """The records after the session's previous report, else all of them. `text` is the reply being judged:
+    its own record is not a previous report. A report is the module's own shape test, `report_shape_ok`.
+    A report the Stop hook refused is no previous report: the session's correction answers it.
+    The scan runs backward and stops at that report, so a long transcript reads only its tail."""
+    own_pending = True  # the newest reply is the one being judged when its text is `text`
+    for i in range(len(records) - 1, -1, -1):
+        reply = _reply_text(records[i])
+        if reply is None:
+            continue
+        if own_pending:
+            own_pending = False
+            if block_text(reply) == block_text(text):
+                continue
+        if report_shape_ok(reply) and not _refused(records, i):
+            return records[i + 1:]
+    return records[:]
+
+
+# The words a wrong-name refusal carries; done_models_problem writes them and main() reads them.
+WRONG_NAME_MARK = " matches no "
+
+
+def done_models_problem(text, spawned, every=None, window=None):
     """Name what Done gets wrong about the spawned roles' models, else ''.
 
-    `spawned` is the turn's spawns and sets which roles Done must name. `every` is the whole
-    transcript's spawns: Done also reports a spawn that ran before the turn's window.
-    Only the models an earlier spawn resolved count; its unknown '' must not hide a window mismatch.
+    `spawned` is the turn's spawns and sets which roles Done must name. `every` is the whole transcript's
+    spawns, a compaction included. `window` is report_window_models' map: the spawns made since the session's
+    previous report (the whole transcript with none), widened by late completions. Two checks judge each model Done
+    names for a role:
+    - it must be one that role ran in the turn or anywhere in the transcript; a spawn whose model is unknown ''
+      in the turn lets any name pass, and an unknown earlier spawn is no model;
+    - when the role has spawns in the window and all are resolved, at least one model named for it must be one
+      of them, so Done cannot name only an older run's model for work this window's agents did. An unknown
+      window spawn never refuses a name, since it may have run it.
+    The missing-role check keeps the turn's spawns. A role Done names with no spawn in the window passes the
+    second check. In a turn with no spawn, Done may relay a peer's agents, so only a role with a spawn in the
+    window is judged; the others are skipped.
     """
-    if not spawned:
+    every = every or {}
+    if not spawned and not every:
         return ""
     done = " ".join(done_items(block_text(text, keep_indent=True)))
-    named = {(r.lower(), m.lower()) for roles, m in ROLE_MODEL_RE.findall(done)
+    named = {(_named_role(r), m.lower()) for roles, m in ROLE_MODEL_RE.findall(done)
              for r in ROLE_RE.findall(roles)}
+    if not spawned and window is not None:
+        named = {(r, m) for r, m in named if r in window}
     # A running role Done leaves out is not yet claimed; one Done names must carry a model.
     required = spawned.finished | {r for r in spawned if re.search(r"\b" + r + r"\b", done, re.I)}
     missing = sorted(r for r in required if not any(nr == r for nr, _ in named))
     if missing:
         return "no model named for " + ", ".join(missing)
     for role, model in sorted(named):
-        ran = set(spawned.get(role, ())) | {m for m in (every or {}).get(role, ()) if m}
+        ran = set(spawned.get(role, ())) | {m for m in every.get(role, ()) if m}
         if ran and "" not in ran and model not in ran:
-            return f"'{role} {model}' matches no {role} spawn, which ran " + ", ".join(sorted(ran))
+            return f"'{role} {model}'{WRONG_NAME_MARK}{role} spawn, which ran " + ", ".join(sorted(ran))
+    if window is not None:
+        for role in sorted({r for r, _ in named}):
+            ran = set(window.get(role, ()))
+            models = sorted(m for r, m in named if r == role)
+            if ran and "" not in ran and not ran.intersection(models):
+                return f"'{role} {models[0]}'{WRONG_NAME_MARK}{role} spawn, which ran " + ", ".join(sorted(ran))
     return ""
 
 
 # reports-name-unstarted-items: a builder spawn marks an orchestrator's turn. Its report holds an
-# `Unstarted:` line, inline after Next, after a `;` or `.`, or on its own line, in any case. It lists
-# the ready items or says none. A bold `**Unstarted:**` is an unknown label, which the shape check refuses.
+# `Unstarted:` line, which is judged in every landed turn but owed only after a builder. It sits inline after Next,
+# after a `;` or `.`, on its own line, or as an indented sub-bullet,
+# in any case. It lists the ready items or says none. A bold `**Unstarted:**` is an unknown label, which the
+# shape check refuses.
 UNSTARTED_RE = re.compile(
-    r"(?:^|[;.]\s+)(?:\*\*Next:?\*\*:?\s*)?(?:[-*+]\s+)?unstarted:", re.M | re.I)
+    r"(?:^[ \t]*|[;.]\s+)(?:\*\*Next:?\*\*:?\s*)?(?:[-*+]\s+)?unstarted:", re.M | re.I)
 
 
-def unstarted_problem(text, spawned):
-    """True when a builder ran this turn and the report holds no `Unstarted:` line."""
-    return "builder" in spawned and not UNSTARTED_RE.search(block_text(text))
+# A lane starts at once and settles a conflict at its merge of main. An item may wait on another lane's merge, PR
+# or landing only as a code need (`needs PR #N's code: `symbol``) or a measured conflict in a named file. A wait
+# that names only a shared file, or a code need with no symbol, is refused. No word exempts it: the owner or the
+# load brake may also be in the sentence.
+# A PR is found by its reference, `PR #N`, `#N` or `pull request N`, never by the bare letters "pr", which sit in
+# lane and file names such as pr-reader or bin/pr.py. A merge or landing with no reference counts only as a
+# standalone word: "merge" inside merge-tool-refactor or bin/merge names a lane or a file.
+_PR_REF_RE = re.compile(r"\b(?:PRs?|pull\s+requests?)\s*#?\s*(\d+)\b|#(\d+)\b", re.I)
+_MERGE_WORD_RE = re.compile(
+    r"(?<![\w/.-])(?:merges?|merged|merging|land(?:s|ed|ing)?)(?![\w/-]|\.\w)"
+    r"(?!\s+(?:tool|rules?|queue|button|checks?|policy|process|conflicts?|commits?|bot|gate|script|command"
+    r"|flow|logic|strategy|order|window|guard|record|step|page|zone|pad)\b)", re.I)
+# An item waits only when it says so: a waiting word, or "dependent on" or "starts at", before a PR, merge or
+# landing word, in one clause. A PR named for context ("not briefed yet; the PR merged", "PR #N awaits review")
+# has no waiting word before it, so it is no wait. A waiting word inside a name (after-merge, wait-for-x) is no
+# waiting word.
+_UNSTARTED_WAIT_WORD_RE = re.compile(
+    r"(?<![\w/.-])(?:wait\w*|await\w*|needs?|blocked|blocks?|until|till|after|once|when|behind|before|first|follows?"
+    r"|pending|depends?|dependent|hold(?:s|ing)?|held|gated|stuck|stacked on|based on|starts?\s+(?:at|on|with))"
+    r"(?![\w/-])", re.I)
+# "none" or "nothing", bare, in bold or in parentheses, says no item waits.
+_UNSTARTED_NONE_RE = re.compile(r"[\s*(]*(?:none|nothing)\b", re.I)
+_UNSTARTED_STOP_RE = re.compile(r"\s*(?:\*\*(?:Done|Deviations|Input Needed|Next)\b|$)")
+_BULLET_RE = re.compile(r"([ \t]*)[-*+]\s")
+# A shared file is `name.ext`, a build file with no extension, a dotfile, or a path with a slash. "e.g." and
+# "i.e." are not files, and neither are slash pairs such as "and/or" or a number pair such as "3679/3680".
+_SHARED_FILE_RE = re.compile(
+    r"\b[\w-]+\.[A-Za-z][A-Za-z0-9]{0,9}\b"
+    r"|\b(?:makefile|dockerfile|gemfile|rakefile|procfile|justfile|jenkinsfile|vagrantfile|codeowners)\b"
+    r"|(?<![\w.])\.[A-Za-z][\w.-]*"
+    r"|(?<![\w/])/?[\w.-]+(?:/[\w.-]*)+", re.I)
+_NOT_A_FILE = frozenset(("e.g", "i.e", "and/or", "either/or", "n/a", "w/o", "yes/no", "he/she", "his/her",
+                         "pass/fail", "read/write", "i/o"))
+
+
+def _unstarted_item(block, found):
+    """The Unstarted item's text: the rest of its line, then the wrapped or sub-bullet lines under it, up to
+    a blank line, a label, or a sibling bullet at its own indent or less. A bare `Unstarted:` line that is not
+    itself a bullet owns the bullets under it, at any indent."""
+    lines = block[found.end():].split("\n")
+    line = block[block.rfind("\n", 0, found.end()) + 1:].split("\n", 1)[0]
+    base = len(line) - len(line.lstrip())
+    if not lines[0].strip() and not _BULLET_RE.match(line):
+        base = -1
+    item = [lines[0]]
+    for line in lines[1:]:
+        if _UNSTARTED_STOP_RE.match(line):
+            break
+        bullet = _BULLET_RE.match(line)
+        if bullet and len(bullet.group(1)) <= base:
+            break
+        item.append(line)
+    return "\n".join(item)
+
+
+def _names_a_file(item):
+    for m in _SHARED_FILE_RE.finditer(item):
+        word = m.group(0).lower()
+        if (word not in _NOT_A_FILE and not re.fullmatch(r"[\d/]+", word)
+                and not re.fullmatch(r"[A-Z]+(?:/[A-Z]+)+", m.group(0))):
+            return True
+    return False
+
+
+# A code need names the symbol it builds on in backticks: a name, with dots or call parens, never a path. The
+# symbol follows `code:` or the noun that names what it is (`helper`, `function`), as in "needs PR #N's helper `x`".
+_CODE_NEED_RE = re.compile(
+    r"\bneeds?\b[^`;]*?\b(?:code\s*:|(?:helpers?|functions?|methods?|class(?:es)?|symbols?|constants?|modules?"
+    r"|types?|apis?)\s*:?)\s*`([A-Za-z_][\w.]*)(?:\(\))?`", re.I)
+# The symbol may come first: "needs `x` from PR #N".
+_CODE_NEED_FROM_RE = re.compile(
+    r"\bneeds?\b[^`;]*?`([A-Za-z_][\w.]*)(?:\(\))?`\s+(?:from|in|of|out\s+of)\s+(?:PRs?|pull\s+requests?)\s*#?\s*\d+", re.I)
+# A measured conflict says where it was measured, then the file it names.
+_MEASURED_CONFLICT_RE = re.compile(
+    r"\b(?:measured\s+(?:a\s+)?conflicts?|conflicts?\s+measured|merge-tree\s+shows\s+a\s+conflict)\s+in\b(.*)",
+    re.I | re.S)
+# A file name with a source suffix, or a build file, is no symbol; nor is a common word.
+_FILE_SUFFIXES = frozenset((
+    "py", "sh", "bash", "zsh", "yml", "yaml", "json", "jsonl", "toml", "md", "txt", "cfg", "ini", "js", "mjs",
+    "ts", "tsx", "jsx", "html", "css", "swift", "rb", "go", "rs", "c", "h", "cpp", "java", "kt", "lock", "csv",
+    "xml", "plist", "pbxproj", "sql", "ps1", "env", "conf", "log", "tmpl", "cmd", "vue", "mod"))
+_NOT_A_SYMBOL = frozenset((
+    "the", "a", "an", "it", "its", "this", "that", "these", "those", "they", "them", "he", "she", "we", "you",
+    "i", "code", "codes", "change", "changes", "file", "files", "lane", "lanes", "pr", "prs", "branch", "work",
+    "stuff", "thing", "things", "all", "some", "any", "one", "and", "or", "of", "to", "in", "on", "at", "for",
+    "with", "as", "is", "are", "was", "be", "here", "there", "same", "both", "none", "nothing", "more", "rest",
+    "diff", "patch", "fix", "fixes", "makefile", "dockerfile", "gemfile", "rakefile", "procfile", "justfile",
+    "jenkinsfile", "vagrantfile", "codeowners"))
+
+
+def _is_symbol(name):
+    name = name.lower()
+    if name in _NOT_A_SYMBOL or len(name) < 2:
+        return False
+    return not ("." in name and name.rsplit(".", 1)[1] in _FILE_SUFFIXES)
+
+
+def _pr_numbers(text):
+    return {a or b for a, b in _PR_REF_RE.findall(text)}
+
+
+# A PR is named by number (`PR #N`, `#N`, `pull request N`) or by a definite noun with no number: "the stamp PR",
+# "the stamp lane's PR". "a PR", "its own PR" and a lane name such as pr-reader name no other lane's PR.
+_PR_REF_NAMED_RE = re.compile(
+    r"\b(?:PRs?|pull\s+requests?)\s*#?\s*(?P<a>\d+)\b|#(?P<b>\d+)\b"
+    r"|(?:\b(?:the|that|this|those|these|other|another)\s+(?:[\w'’-]+\s+){0,3}|['’]s\s+)"
+    r"(?<![\w/.-])(?:PRs?|pull\s+requests?)(?![\w/#-]|\.\w)(?!\s*#?\s*\d)", re.I)
+# The PR is the subject of the clause and the clause puts it ahead of the item: "must merge", an ordering word
+# ("first", "before", "ahead") with no review or waiting word of its own before it, or "blocks it". A PR that "will
+# merge today", "awaits review" or "blocks nothing" orders nothing, and neither does one that already merged.
+_PR_DONE_RE = re.compile(
+    r"['’]?s?\s*(?:(?:was|is|got|has|had|have|already|just)\s+)*(?:merged|landed|closed)\b", re.I)
+_PR_MUST_RE = re.compile(
+    r"(?:['’]s\s+\w+\s+)?\s*(?:must|has\s+to|have\s+to|needs\s+to|is\s+to|to)\s+(?:be\s+)?"
+    r"(?:merged?|land(?:ed|s)?)\b", re.I)
+_PR_BLOCKS_RE = re.compile(
+    r"\s*(?:(?:blocks?|blocking|gates?)\b(?!\s+(?:nothing|no|none|neither|zero)\b)"
+    r"|is\s+(?:the|a|still\s+the)\s+blocker\b|is\s+blocking\b)", re.I)
+_PR_ORDER_RE = re.compile(r"(?:\W+[\w'’-]+){0,5}?\W+(?:first|before|ahead|beforehand|prior)\b", re.I)
+_PR_OWN_WAIT_RE = re.compile(r"\b(?:waits?|waiting|awaits?|awaiting|pending|reviews?|reviewed)\b", re.I)
+_MERGE_FIRST_RE = re.compile(r"(?<![\w/.-])(?:merges?|lands?)\s+(?:first|before)\b", re.I)
+# A PR that the item waits on, named after a waiting word, is no wait when it already merged and says when:
+# "(PR #N merged at 13:02)".
+_PR_MERGED_AT_RE = re.compile(
+    r"\s*(?:(?:was|is|got|already|just)\s+)*(?:merged|landed|closed)\b(?:\s+(?:at|on|today|yesterday|earlier|already|in"
+    r"|\d)|\s*\))", re.I)
+# A wait on the owner's answer, ruling or decision is no wait on a PR or merge that the answer is about.
+_PERSON_WAIT_RE = re.compile(
+    r"\b(?:owner|answers?|rulings?|decisions?|repl(?:y|ies)|verdicts?|approvals?|sign-?offs?|go-ahead|grants?"
+    r"|picks?|choices?|yes)\b", re.I)
+_JOINS_RE = re.compile(r"\b(?:and|or|then|plus)\b|[&+]", re.I)
+_ABOUT_RE = re.compile(r"\b(?:on|about|regarding|over|whether|if|re|of|for)\b", re.I)
+
+
+def _waits_on_a_person(between):
+    """True when the words between a waiting word and the merge it names say the wait is on the owner's answer."""
+    return (bool(_PERSON_WAIT_RE.search(between)) and not _JOINS_RE.search(between)
+            and not re.search(r"['’]s\s*$", between))
+
+
+def _answer_about_a_pr(between):
+    """True when the words before a PR say the wait is on the owner's answer ABOUT it: a person word, then "on",
+    "about" or "of" before the PR. "the owner merges #N", "the grant lane PR #N" and "owner-page PR #N" make the
+    person or a name the PR's neighbour, not a reader of it, so the wait is on the PR."""
+    last = None
+    for last in _PERSON_WAIT_RE.finditer(between):
+        pass
+    return (last is not None and not _JOINS_RE.search(between) and not re.search(r"['’]s\s*$", between)
+            and bool(_ABOUT_RE.search(between[last.end():])))
+
+
+def _orders_the_item(rest):
+    """True when the clause text after a PR, whose subject it is, puts that PR ahead of the item."""
+    if _PR_DONE_RE.match(rest):
+        return False
+    if _PR_MUST_RE.match(rest) or _PR_BLOCKS_RE.match(rest):
+        return True
+    order = _PR_ORDER_RE.match(rest)
+    return bool(order and not _PR_OWN_WAIT_RE.search(order.group(0)))
+
+
+def _wait_targets(unit):
+    """What the unit waits on: each PR number the item says it waits on, None for a PR with no number and for a
+    merge or landing it waits on with no PR reference. A wait is a waiting word before the PR or merge, or the PR as
+    the subject of a clause that puts it ahead of the item ("must merge first", "blocks it"). Backticked text is
+    masked, so a symbol is no clause."""
+    masked = re.sub(r"`[^`\n]*`", lambda m: "x" * len(m.group(0)), unit)
+    targets = []
+    for clause in re.split(r"[;,\n]", masked):
+        ordered = False
+        for ref in _PR_REF_NAMED_RE.finditer(clause):
+            if _orders_the_item(clause[ref.end():]):
+                targets.append(ref.group("a") or ref.group("b"))
+                ordered = True
+        if not ordered and _MERGE_FIRST_RE.search(clause):
+            targets.append(None)
+        wait = _UNSTARTED_WAIT_WORD_RE.search(clause)
+        if not wait or any(not clause[r.end():wait.start()].strip() for r in _PR_REF_NAMED_RE.finditer(clause)
+                           if r.end() <= wait.start()):
+            continue  # no waiting word, or the PR itself is what waits ("PR #N awaits review before it merges")
+        tail = clause[wait.end():]
+        refs = list(_PR_REF_NAMED_RE.finditer(tail))
+        if refs:
+            for ref in refs:
+                if not (_answer_about_a_pr(tail[:ref.start()]) or _PR_MERGED_AT_RE.match(tail[ref.end():])):
+                    targets.append(ref.group("a") or ref.group("b"))
+        elif _MERGE_WORD_RE.search(tail) and not _waits_on_a_person(tail[:_MERGE_WORD_RE.search(tail).start()]):
+            targets.append(None)
+    return targets
+
+
+def _checkable_wait(item, targets):
+    """True when a wait on another lane names a measured conflict in a file, or a code need with its symbol for
+    each PR it waits on. A code need names its PR, and covers a wait on that PR only; one that names no PR covers
+    any wait."""
+    if any(_names_a_file(m.group(1)) for m in _MEASURED_CONFLICT_RE.finditer(item)):
+        return True
+    needs = [_pr_numbers(m.group(0))
+             for m in list(_CODE_NEED_RE.finditer(item)) + list(_CODE_NEED_FROM_RE.finditer(item))
+             if _is_symbol(m.group(1))]
+    return bool(needs) and all(t is None or any(not n or t in n for n in needs) for t in targets)
+
+
+# An item is a short lane name, then what it waits on: `bin-x waits on the batch`, `docs lane needs ...`. A clause
+# after a comma, `;` or sentence end starts a new item only in that shape. A reason, a measured conflict, a file or
+# a pronoun clause ("which ...", "it needs ...", "both touch ...") has no lane name before its waiting word, or has
+# a long one, so it stays with the item it explains. A connective ahead of a name ("also bin-x waits") is no part of
+# the name; ahead of a waiting word ("that needs ...") the clause has no name and continues.
+_CLAUSE_END_RE = re.compile(r"[;,]|\.(?=\s)")
+_LEAD_RE = re.compile(r"[\s*(]*(?:(?:also|and|plus|then|that|this)\s+)?", re.I)
+_PRONOUNS = frozenset(("it", "its", "they", "their", "them", "which", "both", "he", "she", "these", "those"))
+_NAME_WORDS = 3
+
+
+def _starts_item(clause):
+    clause = clause[_LEAD_RE.match(clause).end():]
+    wait = _UNSTARTED_WAIT_WORD_RE.search(clause)
+    if not wait:
+        return False
+    name = re.findall(r"[\w#./-]+", clause[:wait.start()])
+    return 1 <= len(name) <= _NAME_WORDS and name[0].lower() not in _PRONOUNS
+
+
+def _unstarted_units(item):
+    """The Unstarted item split into the items it holds, each judged alone. A top-level bullet is one item, with
+    its wrapped lines and deeper sub-bullets. Within it a clause that starts an item is one, and any other clause
+    joins the item before it. A `none` item takes no clause, so nothing after it hides behind it."""
+    lines = item.split("\n")
+    top = None
+    groups = [[]]
+    for line in lines:
+        bullet = _BULLET_RE.match(line)
+        if bullet and not lines[0].strip():
+            if top is None:
+                top = len(bullet.group(1))
+            if len(bullet.group(1)) <= top:
+                groups.append([])
+        groups[-1].append(line)
+    units = []
+    for group in groups:
+        text = "\n".join(group)
+        masked = re.sub(r"`[^`\n]*`", lambda m: re.sub(r"[;,.]", "_", m.group(0)), text)
+        start = 0
+        first = True
+        for end in [m.end() for m in _CLAUSE_END_RE.finditer(masked)] + [len(text)]:
+            clause, start = text[start:end], end
+            if first or _UNSTARTED_NONE_RE.match(units[-1]) or _starts_item(clause):
+                units.append(clause)
+            else:
+                units[-1] += clause
+            first = False
+    return units
+
+
+# A wait on the owner needs a shown ask (decision guard-remedy-not-to-owner). The owner is named by "owner", "you",
+# "he" or "his", or by a noun that is his to give: a yes, a pick, an answer, a ruling, a go-ahead, a sign-off or a
+# choice. A bare noun counts only right after a determiner or a number ("the pick", "those answers", "4 answers"), or
+# for "pick" and "choice" one word after it ("a design pick"). A word between ("the triage answer") or a verb form
+# ("until the runner picks it up") is someone else's, so it passes. Words he already gave are no wait for an ask: his
+# pause, order or freeze, "held by your ruling", "because you said", a stamp ("your 14:28 CST word", "owner, 20:48 CST").
+# He is no waited-on party when another party acts and he only receives ("waits for the batch to reach your phone").
+# `_PERSON_WAIT_RE` stays the reader of the PR rules and of the keep-going log, which this rule does not change.
+_OWNER_NAME_RE = re.compile(r"(?<![\w-])(?:owner|you|your|yours|he|his|him)(?![\w-])", re.I)
+_OWNER_NOUN_RE = re.compile(
+    r"(?<![\w-])(?:yes|picks?|answers?|rulings?|go-?ahead|sign-?offs?|choices?)(?![\w-])", re.I)
+_DETERMINER = r"(?:the|a|an|that|this|those|these|any|no|its|their|one|two|three|four|five|six|\d+)"
+_NOUN_LEAD_RE = re.compile(r"(?<![\w-])" + _DETERMINER + r"\s+$", re.I)
+_NOUN_LEAD_GAP_RE = re.compile(r"(?<![\w-])" + _DETERMINER + r"\s+[\w-]+\s+$", re.I)
+_GIVEN_NOUN_RE = re.compile(r"(?:pause[ds]?|orders?|freeze|standing|brake|usage|override)\b", re.I)
+_GIVEN_BY_NOUN_RE = re.compile(r"(?:rulings?|word|say-so)\b", re.I)  # given only after "by", "under", "per" or "since"
+_GIVEN_BY_RE = re.compile(r"\b(?:by|under|per|since|because(?:\s+of)?)\b", re.I)
+_GIVEN_VERB_RE = re.compile(
+    r"\s+(?:said|asked|typed|told|wrote|ruled|granted|named|mentioned|chose|picked|gave|stated|paused|froze|ordered"
+    r"|approved|decided|answered)\b", re.I)
+_TIME_AFTER_RE = re.compile(r"(?:['’]s)?\s*,?\s*\d{1,2}:\d{2}\b")
+_OTHER_ACTS_RE = re.compile(r"\s*(?:for|on|until|till)\s+(.+?)\s+to\s+[a-z]+\b", re.I)
+# A word he gives that is part of a longer name for something he has not given: "your brake-cap answer" is a pick, not
+# the brake. The answer noun must stand within two words after the given noun, in the same phrase.
+_ANSWER_NOUN_RE = re.compile(
+    r"(?:yes|picks?|answers?|decisions?|rulings?|go-?ahead|sign-?offs?|choices?)$", re.I)
+_PHRASE_END_RE = re.compile(r"[,;:.()\n]|\b(?:and|or|then|plus|but)\b", re.I)
+
+
+def _given_noun_alone(rest):
+    """True when rest starts with a noun he gives by himself ("brake", "usage") and no pick, answer, decision or
+    ruling noun follows it in the phrase ("the brake builder", "your brake-cap answer" holds one)."""
+    first = _GIVEN_NOUN_RE.match(rest)
+    if not first:
+        return False
+    phrase = _PHRASE_END_RE.split(rest[first.end():], 1)[0]
+    return not any(_ANSWER_NOUN_RE.match(word) for word in re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", phrase)[:2])
+
+
+def _owner_ref_given(tail, found, noun=False):
+    """True when the owner reference in tail, found by a regex, is something he already gave, not a wait for it."""
+    after = tail[found.end():]
+    if _TIME_AFTER_RE.match(after):
+        return True
+    if noun:  # "held by the ruling", "since the ruling"
+        return bool(_GIVEN_BY_RE.search(tail[:found.start()]) and _GIVEN_BY_NOUN_RE.match(found.group(0)))
+    possessive = found.group(0).lower() in ("your", "yours", "his") or after[:2] in ("'s", "’s")
+    word = re.match(r"(?:['’]s)?\s+(\S.*)", after, re.S)
+    if possessive and word:
+        if _given_noun_alone(word.group(1)):
+            return True
+        return bool(_GIVEN_BY_RE.search(tail[:found.start()]) and _GIVEN_BY_NOUN_RE.match(word.group(1)))
+    return bool(not possessive and _GIVEN_VERB_RE.match(after))
+
+
+# "It can go to you", "until it is sent to the owner": the item is handed to him later. What follows is not a wait on him.
+_HANDED_TO_HIM_RE = re.compile(
+    r"\b(?:go|goes|going|get|gets|hand|hands|handed|send|sends|sent|pass|passes|passed|move|moves|moved|come|comes"
+    r"|route[sd]?|forward(?:ed|s)?)\s+(?:[\w'’-]+\s+){0,2}?to\s+(?:the\s+)?(?:owner|you|him)\b", re.I)
+
+
+def _owner_only_receives(tail, found):
+    """True for "waits for <others> to <act> ... you": another party acts and the owner is no one the wait is on."""
+    before = tail[:found.start()] + " "
+    other = _OTHER_ACTS_RE.match(before)
+    return bool(other and not _OWNER_NAME_RE.search(other.group(1)) and not _OWNER_NOUN_RE.search(other.group(1))
+                and not _JOINS_RE.search(before[other.end():]))  # "for the batch to finish and your pick" waits on him too
+
+
+# A negated wait is no wait: "no lane waits on him", "does not need your pick", "needs no answer from you". The
+# negator stands at most one word before the waiting word ("is not started and waits on your pick" still waits), or
+# between the waiting word and the owner reference.
+_NEGATOR = r"(?:no|nothing|nobody|never|not|cannot|\w+n['’]t)"
+_NEGATED_BEFORE_RE = re.compile(r"(?<![\w-])" + _NEGATOR + r"\s+(?:[\w'’-]+\s+){0,1}$", re.I)
+_NEGATED_BETWEEN_RE = re.compile(r"(?<![\w-])(?:no|nothing|nobody|none)(?![\w-])", re.I)
+
+
+_VERB_WAIT_RE = re.compile(r"(?:wait|await|needs?|depend|block|hold|held|pending)", re.I)
+
+
+def _negated(clause, wait, between):
+    """Only a verb-type waiting word is negated: "can't start until you pick" negates "start", so its "until" waits."""
+    if not _VERB_WAIT_RE.match(wait.group(0)):
+        return False
+    return bool(_NEGATED_BEFORE_RE.search(clause[:wait.start()]) or _NEGATED_BETWEEN_RE.search(between))
+
+
+def _waits_on_the_owner(unit):
+    """True when a clause of the unit has a waiting word and then the owner, "you" or a noun that is his to give,
+    and the words are a wait for his answer, not words he already gave and not a negated wait."""
+    masked = re.sub(r"`[^`\n]*`", lambda m: "x" * len(m.group(0)), unit)
+    for clause in re.split(r"[;\n]|\.(?=\s)", masked):
+        for wait in _UNSTARTED_WAIT_WORD_RE.finditer(clause):
+            tail = clause[wait.end():]
+            handed = _HANDED_TO_HIM_RE.search(tail)
+            if handed:
+                tail = tail[:handed.start()]  # "before it can go to you as a pick": a later hand-off, no wait on him now
+            names = list(_OWNER_NAME_RE.finditer(tail))
+            if any(_owner_ref_given(tail, found) for found in names):
+                continue  # "waits on your word (owner, 14:28 CST)": he gave it
+            for found in names:
+                if not _owner_only_receives(tail, found) and not _negated(clause, wait, tail[:found.start()]):
+                    return True
+            for found in _OWNER_NOUN_RE.finditer(tail):
+                before = tail[:found.start()]
+                lead = _NOUN_LEAD_RE.search(before) or (
+                    found.group(0).lower() in ("pick", "choice") and _NOUN_LEAD_GAP_RE.search(before))
+                if lead and not _owner_ref_given(tail, found, noun=True) and not _negated(clause, wait, before):
+                    return True
+    return False
+
+
+# Where the owner was asked, named on the item's own line: a page item, card, question, pick or answer number, an fb id or an ask
+# id, or a time or date that stands beside an asking word ("asked at 14:05 CST", "sent to triage Dec 12"). A bare
+# clock time is no ask.
+_ASK_WORD = r"(?:asked|ask|sent|posted|put|raised|saved|relayed|queued|sends?)"
+_ASK_WHEN = (r"(?:\d{1,2}:\d{2}|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2})")
+_ASKED_ON_LINE_RE = re.compile(
+    r"\bpage:\d+|\b(?:items?|cards?|questions?|picks?|answers?)\s*#?\d+|\bQ\d+\b|\bfb-[\w-]+|\bask-[\w-]+"
+    r"|\b" + _ASK_WORD + r"\b[^;.\n]{0,40}?\b" + _ASK_WHEN + r"|\b" + _ASK_WHEN + r"\b[^;.\n]{0,30}?\b" + _ASK_WORD + r"\b"
+    r"|\b" + _ASK_WORD + r"\s+(?:\w+\s+){0,2}?(?:to|with|through|via)\s+(?:the\s+)?(?:triage|coordinator|orchestrator|parent|page)\b",
+    re.I)
+_NO_ASK_RE = re.compile(r"[\s>*_(\-]*(?:none|nothing|nil|n/a|no\s+(?:input|questions?|asks?|decisions?|blockers?|picks?|rulings?)|not\s+needed)\b", re.I)
+# A lane's Input Needed may start "None" and still hold the ask: an open question, a question mark, a "Say ..." or "Send ..." line, a
+# need for a ruling or pick, or the ask sent up to its coordinator, triage or the page.
+_SAY_ASK = r"\b(?:say|send)\s+[\"“]"
+_SAY_ASK_RE = re.compile(_SAY_ASK, re.I)
+_ASK_PRESENT_RE = re.compile(
+    r"\?|" + _SAY_ASK + r"|\bneeds?\s+(?:a|an|your|the owner['’]s)\s+(?:ruling|pick|answer|yes|decision)\b"
+    r"|\b(?:still open|open for you|open question|waiting page|your page|the page|coordinator|triage|orchestrator|parent"
+    r"|picks?\s+\d+)\b", re.I)
+
+
+def _asks_in(report):
+    """True when the report's Input Needed shows the owner was asked: an item that is not none ("None now" and
+    "Nothing from you" are none), or a none that still holds the ask (see _ASK_PRESENT_RE)."""
+    section = input_needed_section(report)
+    if has_input_needed(report) and not _NO_ASK_RE.match(section):
+        return True
+    return bool(_ASKED_ON_LINE_RE.search(section) or _ASK_PRESENT_RE.search(section))
+
+
+def _owner_was_asked(unit, text, earlier=()):
+    """True when the unit names where the owner was asked, or this report's Input Needed shows the ask, or the
+    Input Needed of a reply this one corrects does (`earlier`: the replies of the same turn), or the reply says
+    `Say "..."` or `Send "..."` to him anywhere: that line is an ask wherever it stands."""
+    return bool(_ASKED_ON_LINE_RE.search(unit) or _asks_in(text) or _SAY_ASK_RE.search(text)
+                or any(_asks_in(r) for r in earlier))
+
+
+ITEM_NAME_MAX = 140  # time-pinned-ok: only sets how many characters of the refused item the refusal shows a reader
+
+
+def _owner_wait_reason(unit, text, earlier):
+    """UNSTARTED_OWNER_REASON with the item when the unit waits on the owner and the reply shows no ask, else ''."""
+    if _waits_on_the_owner(unit) and not _owner_was_asked(unit, text, earlier):
+        return UNSTARTED_OWNER_REASON + ' The item: "%s"' % " ".join(unit.split())[:ITEM_NAME_MAX]
+    return ""
+
+
+def _unstarted_items(text):
+    """The judged items of the reply's `Unstarted:` line, or None when it has no such line."""
+    block = block_text(text, keep_indent=True)
+    found = UNSTARTED_RE.search(block)
+    if not found:
+        return None
+    return [unit for unit in _unstarted_units(_unstarted_item(block, found)) if not _UNSTARTED_NONE_RE.match(unit)]
+
+
+def unstarted_owner_problem(text, earlier=()):
+    """The refusal reason when an item of the `Unstarted:` line waits on the owner and the reply shows no ask. It reads
+    the line alone, so it runs in every reply that has the report shape, whether or not the turn landed, and whether
+    or not a builder ran. '' when the line is fine or absent."""
+    for unit in _unstarted_items(text) or ():
+        reason = _owner_wait_reason(unit, text, earlier)
+        if reason:
+            return reason
+    return ""
+
+
+def unstarted_problem(text, spawned, earlier=()):
+    """The refusal reason when a builder ran this turn and Next's `Unstarted:` line is missing, or an item
+    waits on another lane's merge, PR or landing with no code need (a symbol) and no measured conflict (a
+    file), or waits on the owner with no ask shown. The line is judged in every landed turn. Each item is judged
+    alone. `earlier` holds the replies this one corrects, whose Input Needed counts as shown. '' when the line is
+    fine."""
+    items = _unstarted_items(text)
+    if items is None:
+        return UNSTARTED_REASON if "builder" in spawned else ""
+    for unit in items:
+        targets = _wait_targets(unit)
+        if targets and not _checkable_wait(unit, targets):
+            return UNSTARTED_FILE_REASON
+        reason = _owner_wait_reason(unit, text, earlier)
+        if reason:
+            return reason
+    return ""
+
+# parallelism-keep-going, logging only: a Next line that promises work in the future ("will start ... next turn") says the
+# session could have started it now. KEEP_GOING_PHRASES is the one list of those phrases. A line that names a wait the
+# Unstarted guard allows (the owner's answer, or a PR or merge) is a wait, not a broken promise: it is still logged, but
+# tagged apart, and the wait words and readers above decide that, with no second list.
+KEEP_GOING_RULE = "keep-going-next-lines"
+KEEP_GOING_PHRASES = ("will start", "will begin", "will build", "will run", "will open", "will merge", "next turn",
+                      "then I start", "I begin", "I'll start", "I'll begin", "I'm starting")
+# An apostrophe in a phrase also matches the curly one a reply may carry.
+_KEEP_GOING_RE = re.compile(r"(?<![\w-])(?:%s)(?![\w-])"
+                            % "|".join(re.escape(p).replace("'", "['’]") for p in KEEP_GOING_PHRASES), re.I)
+_NEXT_BULLET_RE = re.compile(r"^[\s>]*(?:[-*+]\s+)?")
+KEEP_GOING_PROMISE, KEEP_GOING_WAIT = "promise", "wait"
+
+
+def _names_an_allowed_wait(line):
+    """True when the line has a waiting word followed by the owner's answer or by a PR or merge it waits on."""
+    wait = _UNSTARTED_WAIT_WORD_RE.search(line)
+    if not wait:
+        return False
+    return bool(_PERSON_WAIT_RE.search(line[wait.end():]) or _wait_targets(line))
+
+
+def next_future_lines(text):
+    """The lines of the reply's Next item, trimmed of their bullet, that use a future-verb phrase, as (kind, line) pairs:
+    kind is "promise", or "wait" when the line names an allowed wait. [] when the reply has no Next item or no such
+    line."""
+    hits = []
+    for line in report_section(text, "Next").splitlines():
+        line = _NEXT_BULLET_RE.sub("", line, count=1).strip()
+        if line and _KEEP_GOING_RE.search(line):
+            hits.append((KEEP_GOING_WAIT if _names_an_allowed_wait(line) else KEEP_GOING_PROMISE, line))
+    return hits
+
+
+def log_keep_going(text, session):
+    """Append at most one guard.log line, rule keep-going-next-lines, when the reply's Next item holds a future-verb
+    line. Its matched field is "promise: <first line that names no wait>" when one exists, else "wait: <first line that
+    names a wait>"; the two tags let the owner count promises apart from waits. Logging only: it never changes a
+    verdict. Cost: one appended guard.log line per Stop with a hit, 0 process starts, 0 new files, 0 writes on no hit.
+    Reader: lint/guard_log_report.py --between START END --rule keep-going-next-lines, which prints the tagged rows and
+    their session. By design, a Stop re-entered after a block (stop_hook_active) is not logged, so a promise written
+    only in the rewrite after a block is not counted. A log that cannot be written leaves one stderr line, and the
+    verdict stands; a stderr that cannot take that line (None, closed, broken pipe) gets none."""
+    try:
+        hits = next_future_lines(text)
+        if not hits:
+            return
+        kind, line = next((hit for hit in hits if hit[0] == KEEP_GOING_PROMISE), hits[0])
+        _hooks_on_path()
+        import guard_core
+        row = guard_core.log_line("Stop", "noted", KEEP_GOING_RULE, "%s: %s" % (kind, line),
+                                  guard_core.session_log_field(session))
+        guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), row)
+    except Exception as exc:
+        try:
+            if sys.stderr is not None:  # print(file=None) would write to stdout, the hook's verdict channel
+                print("keep-going log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        except (OSError, ValueError):
+            pass
+
 
 # decisions-reach-a-clickable-pick: "a pick with options" in the Input Needed item is either two or
 # more distinct option markers, or the phrase "A or B". A marker is a lettered or numbered item at
@@ -891,6 +2104,7 @@ LANE_REFUSAL = owner_line(
     "a question was asked in a lane session, whose own chat does not reach the owner, and it was not sent to "
     "its parent")
 NO_PAGE_NOTE = "pick not sent: this repo has no waiting page"
+NO_WRITER_NOTE = "question not sent: this repo has no page writer"
 PARENT_TARGETS = set(layout.PARENT_TARGETS)
 # A "?" ends a question unless a word character follows it, so a URL query (a?b=1) never counts. Quoted
 # text, backticked text and a blockquoted line are past words, never a question asked now. A straight
@@ -928,7 +2142,10 @@ def input_needed_section(text):
 
 
 def offers_a_pick(text):
-    section = input_needed_section(text)
+    return section_offers_a_pick(input_needed_section(text))
+
+
+def section_offers_a_pick(section):
     if not section.strip():
         return False
     letters = set(OPTION_LINE_RE.findall(section)) | set(OPTION_INLINE_RE.findall(section))
@@ -1122,6 +2339,88 @@ def departs_problem(text):
     return owner_line("Departs-from guard (rule question-departs)", "the Input Needed pick has a problem (%s)" % miss)
 
 
+def reply_input_needed(text):
+    """The Input Needed item of a reply, whether the reply is a blockquoted report or plain text, else ''. The one
+    reader is hooks/reply_judge.py input_needed_item, which calls input_needed_section for a blockquoted block. An
+    error there prints one UNKNOWN line and leaves the blockquote reader's answer. A reply with no "input needed"
+    words has no item, so it reads before reply_judge loads."""
+    if "input needed" not in str(text).casefold():
+        return ""
+    try:
+        _hooks_on_path()
+        from reply_judge import input_needed_item
+        return "\n".join(input_needed_item(text) or [])
+    except Exception as exc:
+        print_unknown("question-form guard", exc, "the Input Needed item was read as a blockquote only")
+        return input_needed_section(text)
+
+
+def print_unknown(guard, exc, what):
+    """One stderr line for a check that could not run: UNKNOWN, never a block and never clear. The one home of the
+    line that the Input Needed form checks print."""
+    print("%s: UNKNOWN, the check did not run (%s), so %s." % (guard, type(exc).__name__, what), file=sys.stderr)
+
+
+def reply_offers_a_pick(section):
+    """True when an Input Needed item offers a pick: a lettered or numbered option set (section_offers_a_pick) or two
+    distinct option keys, lower case included (question_form.offers_options). An import error prints one UNKNOWN
+    line to stderr and reads False."""
+    if section_offers_a_pick(section):
+        return True
+    try:
+        _hooks_on_path()
+        import question_form
+        return question_form.offers_options(section)
+    except Exception as exc:
+        print_unknown("question-form guard", exc, "the Input Needed item went unchecked for lower-case option keys")
+        return False
+
+
+def form_problem(text):
+    """The refusal text when the Input Needed item (quoted or plain) offers a pick and its Goal, Problem or Based on
+    lines break the question form (rules `question-form`, `owner-judge`), else ''. The predicate is
+    question_form.reply_form_hit, the lines the question box and the waiting page check. A pick is a lettered or
+    numbered option set (section_offers_a_pick) or two option keys (question_form.offers_options). Cost: one regex
+    read of that item; question_form loads for a pick only."""
+    section = reply_input_needed(text)
+    if not section.strip():
+        return ""
+    if not reply_offers_a_pick(section):
+        return ""
+    _hooks_on_path()
+    import question_form
+    _rule, miss = question_form.reply_form_hit(section)
+    if not miss:
+        return ""
+    miss = miss.removesuffix(question_form.PLACEHOLDER_HINT)
+    return owner_line("Question-form guard (rules question-form and owner-judge)",
+                      "the Input Needed pick has a problem (%s)" % miss)
+
+
+def based_source_problem(records, text):
+    """The refusal text when a `Based on (read)` or `(measured)` line of the Input Needed item names no source, or
+    names one this session has not read since its last compaction (rule `question-form`), else ''. `records` are the
+    transcript's records the hook already holds. The reader of what the session read is
+    swlshiv_precompaction.read_call_texts, the one the handoff's Checked stamp uses. A read that fails reads unknown:
+    a named source then passes. Cost: one regex read of the item; the records are scanned only when such a line
+    exists, and no file is read."""
+    section = reply_input_needed(text)
+    if not section.strip():
+        return ""
+    _hooks_on_path()
+    import question_form
+    if not question_form.source_lines(section):
+        return ""
+    import swlshiv_precompaction
+    try:
+        texts = swlshiv_precompaction.read_call_texts(records)
+    except Exception as exc:
+        print_unknown("based-on guard", exc, "a named source passed without a check against the transcript")
+        texts = None
+    miss = question_form.based_source_hit(section, texts)
+    return owner_line("Based-on guard (rule question-form)", "the Input Needed premise has a problem (%s)" % miss) if miss else ""
+
+
 # building-mistake-names-its-guard: a Deviations admission ("I broke ...") must name the guard that would
 # have stopped it. Quoted text, fences and URLs are blanked first so a report can quote the owner. A clause
 # admits only when a first-person word comes before its fault word, so "The test was wrong so I re-pointed it"
@@ -1203,8 +2502,9 @@ def _is_page_writer(path):
     """True when this session's own newest get_session record carries cs-build:triage: the triage session is the
     repo's page writer, whatever parent id its record names (guard_merge's one triage reader)."""
     _hooks_on_path()
-    from guard_merge import _own_role_proved as session_role_proved
-    return session_role_proved(path, PAGE_WRITER_ROLE)
+    from guard_merge import ROLE_TAG_PREFIX, _own_proved_tags
+    tags = _own_proved_tags(path)  # the page right still reads the tag: ruling 992a moves the merge and triage proofs to the lease, and the page right is a later step
+    return tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags
 
 
 def _turn_acts(records, turn, acks):
@@ -1218,15 +2518,48 @@ def _turn_acts(records, turn, acks):
     return uses, [send_targets(u) for u in uses]
 
 
+def _queued_to(records, uses, sends, targets, aliases=None):
+    """(queued, confirmed): the ids of this turn's non-failed queued desktop sends to a target in `targets`, and those among them that
+    count. A queued send says only that the target holds the message and has not run it, so it counts only when
+    `queued_send_cleared` shows it reached a live session: the target replied, or a one-time check-in fired and a send to
+    another session that names the target followed. A check-in set in the same turn is no cover by itself.
+    `aliases` maps a parent alias (PARENT_TARGETS) to the parent's id, for `queued_send_cleared`.
+    Cost: one pass over the records per queued send."""
+    queued = queued_tool_use_ids(records)
+    at = {u.get("id") for u, t in zip(uses, sends) if t & targets and u.get("id") in queued}
+    if not at:
+        return set(), set()
+    failed = failed_tool_use_ids(records)
+    return at, {i for i in at if queued_send_cleared(records, i, failed, CI_CHECKIN_TOOLS, aliases)}
+
+
+QUEUED_FACT = ("its send was only queued, so it proves nothing by itself: the session holds the message and has not run it. "
+               "A queued send counts once the target replies, or once a one-time check-in (a CronCreate check-in needs "
+               "recurring false) has fired and a send to a different session that names the target followed. At the check-in, "
+               "verify by reading the target session")
+# The lane's text for a queued send to its parent that is not cleared: the send was made, so it never says "not sent".
+LANE_QUEUED_REFUSAL = owner_line(
+    "Lane pick guard",
+    "a question was asked in a lane session, whose own chat does not reach the owner, and the lane did send it to its "
+    "parent, but " + QUEUED_FACT.split(",")[0] + ", and a queued send clears once the parent replies, or once a "
+    "one-time check-in has fired and a send to a different session that names the parent followed")
+
+
 def question_problem(records, turn, text, hook):
     """(refusal, note) for a reply whose Input Needed item asks the owner a question (a pick or a "?"
     sentence), judged on `turn`, the records after the last incoming message (questions-reach-page). The
     ack of a send this turn made to the writer or the parent starts no turn.
     Owner-facing: a send to the page writer, or an items write to this repo's page. The writer is the newest
     meta/page read's; with no such read at all, the layout's `page-writer` (its ack starts no turn either).
-    The key's writer counts only for a send whose own result shows delivery (`delivered_tool_use_ids`); a send
-    with no result, a failed result or a non-delivered one does not. A transcript writer counts on the send alone.
-    A read whose result names no writer keeps the refusal's old text. The question box counts
+    A send to the newest read's writer does not count when its desktop result says queued or undelivered
+    (`undelivered_tool_use_ids`). Delivery is not required there: a send with no result still counts.
+    The key's writer counts only for a send whose own result shows delivery (`delivered_tool_use_ids`) or a
+    failure of `session_inactive` (`inactive_tool_use_ids`: the writer is gone, the attempt meets the duty); a
+    send with no result, any other failed result or a non-delivered one does not. A transcript writer counts on the send alone.
+    A repo whose extras key `page-writer` is none or N/A (`layout.page_writer_is_none`) has no writer: with no
+    writer named in the transcript, its question passes with no send and no page item, and one note says it was not sent. A missing or null key keeps the refusal.
+    The refusal names the key and its extras file only when the key was read and gave no usable id; a meta/page read
+    whose result names no writer keeps the refusal's old text, since the key is not read there. The question box counts
     only in a repo with no waiting page. A send to @parent reaches no one there.
     Lane: a send to the parent or the page writer; a send to @parent counts only in a lane. A session whose own
     newest get_session record carries cs-build:triage is the page writer, not a lane, though its record names a
@@ -1240,7 +2573,14 @@ def question_problem(records, turn, text, hook):
     writer = page_writer_id(records)
     acks = {writer: {writer}} if writer else {}
     uses, sends = _turn_acts(records, turn, acks)
-    if writer and any(writer in t for t in sends):
+    undelivered = undelivered_tool_use_ids(records)
+    queued, confirmed = _queued_to(records, uses, sends, {writer}) if writer else (set(), set())
+    # A failed send with no delivery text is no send, except one that failed because the writer is inactive
+    # (inactive_tool_use_ids), as on the key path. A failed result that still reports delivery keeps main's verdict.
+    failed = (failed_tool_use_ids(records) - inactive_tool_use_ids(records)
+              - delivered_tool_use_ids(records, include_failed=True))
+    if writer and any(writer in t and (u.get("id") in confirmed or u.get("id") not in undelivered | failed)
+                      for u, t in zip(uses, sends)):
         return "", ""
     _hooks_on_path()
     from override import remote_session_id
@@ -1251,33 +2591,54 @@ def question_problem(records, turn, text, hook):
             acks[parent] = {parent} | PARENT_TARGETS
             uses, sends = _turn_acts(records, turn, acks)
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
-        if any(t & wanted for t in sends):
+        # A queued send to the parent counts only once `_queued_to` confirms it, as the writer's does above.
+        # The alias @parent, the form the remedy names, is the parent's id there.
+        parent_queued, parent_confirmed = (_queued_to(records, uses, sends, {parent} | PARENT_TARGETS,
+                                                      {a: parent for a in PARENT_TARGETS}) if parent else (set(), set()))
+        held = (queued - confirmed) | (parent_queued - parent_confirmed)
+        if any(t & wanted and u.get("id") not in held for u, t in zip(uses, sends)):
             return "", ""
         if not _is_page_writer(hook.get("transcript_path")):
-            return LANE_REFUSAL, ""
+            # A held send to the parent was made, only queued: the lane text must not say it was not sent.
+            sent_held = any(t & ({parent} | PARENT_TARGETS) and u.get("id") in held for u, t in zip(uses, sends))
+            return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
         # The triage session names a parent id in its record but is the page writer: its items write counts too.
     root = repo_root(hook.get("cwd"))
+    if not writer and root and layout.page_writer_is_none(root):
+        # The repo has no page writer, so the question owes no send and no page item; the note shows it was not sent.
+        return "", NO_WRITER_NOTE
+    key_read = False
     if not writer and root and not page_read_ran(records):
+        key_read = True
         writer = layout.page_writer_key(root)
         if writer:
             acks[writer] = {writer}
             uses, sends = _turn_acts(records, turn, acks)
-            # Only the cloud body {"status":"delivered"} counts; the local SendMessage success shape is not measured.
-            delivered = delivered_tool_use_ids(records)
+            # A send counts when its result shows delivery (the cloud body or the desktop text), when it was queued
+            # and confirmed by `_queued_to`, or when it failed with session_inactive: no live writer exists to take
+            # it. Any other failure, and no send at all, still refuse.
+            queued, confirmed = _queued_to(records, uses, sends, {writer})
+            delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
             if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
                 return "", ""
     page = layout.waiting_page(root) if root else "unknown"
-    here = None if page == "unknown" else page.rstrip("/")
+    here = None if page == "unknown" else page
     for u in uses:
         inp = u.get("input")
-        if (str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(inp, dict) and items_write(inp)
-                and (here is None or str(inp.get("url", "")).rstrip("/") == here)):
+        if (str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(inp, dict) and items_write(inp, tool_verb(u.get("name")))
+                and (here is None or layout.is_waiting_page_url(root, str(inp.get("url", ""))))):
             return "", ""
     if here is None:
         # No page: the question is asked in the reply or the box, so the box counts.
         return "", ("" if any(u.get("name") == ASK_TOOL for u in uses) else NO_PAGE_NOTE)
-    return OWNER_REFUSAL % (("the page writer is session " + writer) if writer else
-                            "the page writer is not known to this session; the waiting page is " + page), ""
+    if writer:
+        who = "the page writer is session " + writer
+    elif key_read:
+        who = ("the page writer is not known to this session: the %s key in %s holds no usable session id; "
+               "the waiting page is %s" % (layout.PAGE_WRITER_KEY, layout.layout().get("extras"), page))
+    else:
+        who = "the page writer is not known to this session; the waiting page is " + page
+    return OWNER_REFUSAL % (who + "; " + QUEUED_FACT if queued else who), ""
 
 
 # rewrite-cite-predates-ruling: a sentence that says a decision was rewritten for a ruling. See the module docstring.
@@ -1686,10 +3047,11 @@ def _forms_re(forms):
     return r"\b(?:%s)\b" % "|".join(_clause.form_pattern(form) for form in forms)
 
 
-# The capability words both readers share: the three _clause.CANT_FORMS (the start of _clause.CANNOT_FORMS), refused,
-# denied, forbidden, no access, not allowed or permitted, unavailable, the 403 token, and blocked or not available.
+# The capability words both readers share: the three _clause.CANT_FORMS (the start of _clause.CANNOT_FORMS), the access and
+# permission forms (_clause.ACCESS_FORMS), refused, denied, forbidden, no access, not allowed or permitted, unavailable,
+# the 403 token, and blocked or not available.
 # "blocked until" and "not available until" wait on another act, so they are a dependency, not a capability.
-_CAPABILITY_CORE = _forms_re(_clause.CANT_FORMS) + (
+_CAPABILITY_CORE = _forms_re(_clause.CANT_FORMS + _clause.ACCESS_FORMS) + (
     r"|\brefuse[sd]?\b|\bdenied\b|\bforbidden\b|\bno access\b|\b(?:isn['’]t|not)\s+(?:allowed|permitted)\b"
     r"|\bunavailable\b|\b403\b|\bblocked\b(?!\s+until\b)|\bnot available\b(?!\s+until\b)")
 # The words only the hand-off cite reads: the two _clause.COULD_NOT_FORMS, the reject forms, and the 401 token.
@@ -1939,7 +3301,7 @@ _PR = r"(?:PRs?|pull[- ]requests?)"
 _PREPOSITION = "(?:%s)" % "|".join(_clause.PREPOSITIONS)  # the prepositions have one home, lint/_clause.py
 CANNOT_PR_RE = re.compile(r"\b" + _PR + r"\b", re.I)
 # Act -> the words that name it, read from the verb the phrase governs: each pattern is anchored at the start of the
-# window, so a later noun ("the merge commit") names no act. A claim of an act outside this table is no claim.
+# window, so a later noun ("the merge commit") names no act. A claim of an act outside this table is the probe form's (PROBE_ACT).
 CANNOT_ACTS = (
     ("pr-open", re.compile(r"^(?:open(?:ing)?|creat(?:e|ing)|mak(?:e|ing)|rais(?:e|ing)|fil(?:e|ing)|submit(?:ting)?)\b(?:\s+(?!(?:%s)(?![\w-]))\S+){0,4}?\s+%s\b" % (_PREPOSITION, _PR), re.I)),
     ("pr-merge", re.compile(r"^(?:be\s+)?merg(?:e|ed|ing)\b", re.I)),
@@ -1969,6 +3331,7 @@ GITHUB_REACH = "github-reach"
 CANNOT_TOOL_ACTS = {
     "mcp__github__create_pull_request": "pr-open",
     "mcp__github__merge_pull_request": "pr-merge", "mcp__github__enable_pr_auto_merge": "pr-merge",
+    "mcp__ccd_pr__set_auto_merge": "pr-merge",
     "mcp__github__push_files": "push", "mcp__github__create_or_update_file": "push",
     "mcp__github__delete_file": "push",
     "mcp__github__update_pull_request": "pr-edit", "mcp__github__add_issue_comment": "pr-edit",
@@ -2032,6 +3395,26 @@ def _gives_reason(head, tail, following):
 
 
 CANNOT_HEAD = "Cannot-claim guard (rule output-never-hand-off-doable-step): a line says an act cannot be done and "
+PROBE_ACT = ""  # the act of a claim whose verb names no table act: the probe form (cant-claim-needs-probe) reads it
+CANNOT_NO_PROBE = (
+    "Probe guard (cant-claim-needs-probe, rule output-never-hand-off-doable-step): a line says an act cannot be done and "
+    "this turn holds no tool call. Remedy: run one probe of the act, then say what it returned; or end the line with "
+    "`(route <id>)` for a route row that says refused or asks, or with `(measured <date>, <check and result>)`; or put "
+    "`unchecked` inside the sentence. Lines:")
+# A probe claim names its check by an exit code, a status form (_clause.STATUS_FORM_PATTERN: "HTTP 500", "500 error", not
+# ", 500 rows") or a backtick span or tool name beside a result word. A span alone names the object ("import `inbox.mbox`").
+PROBE_EXIT_RE = re.compile(r"\bexit(?:ed|s)?(?:\s+with)?(?:\s+(?:code|status))?\s+[1-9]\d*\b", re.I)
+PROBE_STATUS_RE = re.compile(_clause.STATUS_FORM_PATTERN, re.I)
+PROBE_NAMED_RE = re.compile(r"`[^`\n]+`|\bmcp__\w+")
+PROBE_RESULT_RE = re.compile(r"\b(?:%s|exited)\b" % "|".join(_clause.CHECK_WORDS), re.I)
+PROBE_BESIDE_WORDS = 3  # words that may sit between a span and its result word, in one clause
+PROBE_GAP_STOP_RE = re.compile(r"[;:.!?—–]")
+# A past claim ("could not") that hands the act to the owner, in its own sentence or the next, is a hand-off, not a report
+# of a failed try.
+PROBE_HAND_OFF_RE = re.compile(
+    r"\byou(?:['’]ll|['’]d| will| would| need| must| should| have to| can| could| may)\b|\bfor you to\b|\bover to you\b"
+    r"|\bhand(?:ing)?\s+(?:it\s+)?(?:off|over)\b|\bplease\s+(?:run|do|import|check|try)\b", re.I)
+UNCHECKED_RE = re.compile(r"(?<![\w-])unchecked(?![\w-])", re.I)
 CANNOT_NO_TRY = (
     CANNOT_HEAD + "this turn shows no failed try of it. A notice is no try. Remedy: run the act on one route; if it "
     "fails, name on the line what you ran and what it returned, or end the line with `(route <id>)` for a route row "
@@ -2084,15 +3467,18 @@ def _scan(parts):
 
 
 def _claim(body, mask, hit, floor, scan):
-    """(act, window, past) when the phrase `hit` claims this session cannot do a table act, else None. `body` and `mask` are one
+    """(act, window, past) when the phrase `hit` claims this session cannot do an act, else None. The act is a table act, or
+    PROBE_ACT (the empty string) when the phrase governs an act outside the table. `body` and `mask` are one
     sentence and `scan` its clauses (_scan); `floor` is where the previous phrase of the sentence ended, so words that
     condition it do not condition this one. The phrase's clause starts after the last separator (a comma, a dash, but, a
     stop) before it and ends at the first stop after it (a comma does not end it). Not a claim: a conditional or a negator
     just before the phrase, a subject that is not the writer's own (_clause.own_subject), a verb of telling or waiting
-    after it, a dependency (until, before, without your) in its clause, a verb that names no table act, a blocker of that
+    after it, a dependency (until, before, without your) in its clause, a judgement on an act outside the table (its object
+    is a fact, a choice or a size: _clause.judged_object), a blocker of that
     act (_blocker_res) in its own clause (a comma and, but or or starts another) or in the part after the next semicolon
     or joined to the clause (_joined_blocker), a sentence that names a rule, or a real rule or decision id in parentheses
-    in its clause (_names_rule_id, read last, so only a line that is otherwise a claim pays its file read)."""
+    in its clause (_names_rule_id, read last, so only a line that is otherwise a claim pays its file read). A blocker is a
+    table act's: an act outside the table has the no-grant blocker alone."""
     parts, starts, conjs = scan
     at = max(bisect.bisect_right(starts, hit.start()) - 1, 0)
     first = at
@@ -2119,9 +3505,9 @@ def _claim(body, mask, hit, floor, scan):
     if CANNOT_RULE_RE.search(_clause.veil(body[left:right], mask[left:right])):  # `rules.md` names no rule
         return None
     window = _clause.first_words(after)
-    act = _window_act(window, before + " " + after)
-    if not act:
-        return None
+    act = _window_act(window, before + " " + after) or PROBE_ACT  # no table act: the probe form reads it
+    if not act and _clause.judged_object(window, after):
+        return None  # "can't agree more", "can't see why", "can't fix this in one line": a judgement, not an act on a system
     state_re, reason_re = _blocker_res(act)[:2]
     clause_left = max((c.start + len(c.join) for c in conjs if c.lead_at >= left and c.start + len(c.join) <= hit.start()),
                       default=left)
@@ -2221,16 +3607,42 @@ def _strip_emphasis(text):
     return "".join(out), keep
 
 
-def cannot_lines(text):
-    """(sentence, act, window, past, prior, following, tail) for each phrase of the reply's prose that claims a table act
-    cannot be done; `tail` is the sentence after the phrase. The text is read a sentence at a time, with emphasis marks
-    removed (_strip_emphasis); the sentences returned keep them. A sentence that ends in `?` asks and claims nothing, one
-    that starts with Unvetted: (the past-ruling guard's form) is not read, and neither is a line that starts with it or a
-    Why yours line (the hand-off guard's). Every phrase of a sentence is judged."""
+# A row that another writer's label opens ("Agent report:", "Builder note:", "Report from the lane:"): its claim is that writer's.
+OTHER_WRITER_ROW_RE = re.compile(
+    r"^\W*(?:(?:agent|subagent|builder|reviewer|designer|refuter|explore|lane|peer|worker)\b[^:\n]{0,30}"
+    r"|report\s+(?:from|of)\b[^:\n]{0,40}):", re.I)
+
+
+def _read_quote(text_rows):
+    """[(body, probe_ok)] for the (body, quoted) rows of `text_rows` (_prose_rows): probe_ok is False for a blockquote that
+    holds no report label (LABEL_ORDER), and, in a quote that holds one, for each row another writer's label opens
+    (OTHER_WRITER_ROW_RE). A quote with a label is the writer's own report. Any other quote is an agent's report or a pasted
+    refusal, which states another party's claim."""
+    rows = list(text_rows)
+    ok, i = [True] * len(rows), 0
+    while i < len(rows):
+        j = i
+        while j < len(rows) and rows[j][1]:
+            j += 1
+        if j > i:
+            report = any(_report_label_end(body) for body, _ in rows[i:j])
+            ok[i:j] = [report and not OTHER_WRITER_ROW_RE.match(body) for body, _ in rows[i:j]]
+        i = max(j, i + 1)
+    return [(body, flag) for (body, _), flag in zip(rows, ok)]
+
+
+def _read_claims(text):
+    """(sentence, act, window, past, prior, following, tail) for each phrase of the reply's prose that claims this session
+    cannot do an act; `tail` is the sentence after the phrase. The act is a table act, or PROBE_ACT for an act outside the
+    table, kept only on a line the probe form reads (_read_quote, and no Why yours line, which the hand-off guard judges).
+    The text is read a sentence at a time, with emphasis marks removed (_strip_emphasis); the sentences returned keep them.
+    A sentence that ends in `?` asks and claims nothing, one that starts with Unvetted: (the past-ruling guard's form) is
+    not read, and neither is a line that starts with it or a Why yours line of a table act (the hand-off guard's). Every
+    phrase of a sentence is judged."""
     if not CANNOT_RE.search(CANNOT_EMPHASIS_RE.sub("", text)):
         return []
     found, hand_off = [], None
-    for raw in _prose_lines(text, questions=True):
+    for raw, probe_ok in _read_quote(_prose_rows(text, questions=True)):
         body, keep = _strip_emphasis(raw)
         if CANNOT_UNVETTED_RE.match(raw) or not CANNOT_RE.search(_mask(body)):
             continue
@@ -2238,6 +3650,7 @@ def cannot_lines(text):
             hand_off = {line for line in hand_off_lines(text) if CHOICE_RE.search(line) or CAPABILITY_SKIP_RE.search(line)}
         if raw in hand_off:
             continue
+        probe_ok = probe_ok and not WHY_YOURS_FORM_RE.match(raw)
         mask = _mask(body)
         flags = [char != blank for char, blank in zip(body, mask)]  # True where the mask hides a character
         spans = _clause.sentences(body, flags)
@@ -2254,12 +3667,17 @@ def cannot_lines(text):
             for hit in CANNOT_RE.finditer(shadow):
                 claim = _claim(piece, shadow, hit, floor, scan)
                 floor = hit.end()
-                if claim:
+                if claim and (claim[0] or probe_ok):
                     prior = raw[at(spans[k - 1][0]):keep[spans[k - 1][1]]].strip() if k else ""
                     following = raw[at(spans[k + 1][0]):keep[spans[k + 1][1]]].strip() if k + 1 < len(spans) else ""
                     tail = raw[keep[begin + hit.end()]:keep[stop]]
                     found.append((sentence, claim[0], claim[1], claim[2], prior, following, tail))
     return found
+
+
+def cannot_lines(text):
+    """The claims of `_read_claims` that name a table act: the cannot-claim check's, which the hand-off guard leaves to it."""
+    return [claim for claim in _read_claims(text) if claim[1]]
 
 
 def _pulls_act(token):
@@ -2560,20 +3978,30 @@ def cannot_problem(records, text, refused=()):
     (_cited), and it names its check (_names_check, or a reason when a failed try sits in the turn: _gives_reason). A
     sentence in the past tense (could not) whose failed try a later call of the same act and target cancelled reports a past
     failure and is let pass; a present claim (cannot) after that later success still blocks.
-    A sentence with no try is listed under the no-try reason, one with a try and no check under the no-check reason. The remedy names no act (git-remedy-never-names-target)."""
-    claims = cannot_lines(text)
+    A sentence with no try is listed under the no-try reason, one with a try and no check under the no-check reason. The remedy names no act (git-remedy-never-names-target).
+    The probe form (decision cant-claim-needs-probe): a sentence that claims an act outside the table (PROBE_ACT) is listed
+    under the probe reason when `records` hold no main-session tool call, unless it reports a failure (a past phrase:
+    could not), names its check (_names_probe_check), says `unchecked` as a whole word or carries a route or measured cite. The one refusal joins whichever reasons apply."""
+    claims = _read_claims(text)
     if not claims:
         return ""
-    if guard is None:
-        _load_guard()
-    if guard is None:  # a guard that cannot read cannot accuse
-        print("cannot-claim guard: UNKNOWN, the transcript parser did not load, so the claims went unchecked.",
-              file=sys.stderr)
-        return ""
-    recovered = set()
-    tries = failed_tries(records, refused, recovered)
+    table = [claim for claim in claims if claim[1]]
+    on_table = {claim[0] for claim in table}  # a sentence that holds a table claim is listed under that reason alone
+    probes = [] if _main_tool_calls(records) else list(dict.fromkeys(
+        claim[0] for claim in claims if not claim[1] and claim[0] not in on_table
+        and (not claim[3] or PROBE_HAND_OFF_RE.search(claim[0]) or PROBE_HAND_OFF_RE.search(claim[5]))
+        and not UNCHECKED_RE.search(claim[0])
+        and not _names_probe_check(claim[0]) and not _cited(claim[0], refused, PROBE_ACT)))
     no_try, no_check = [], []
-    for sentence, act, _, past, prior, following, tail in claims:
+    if table and guard is None:
+        _load_guard()
+        if guard is None:  # a guard that cannot read cannot accuse
+            print("cannot-claim guard: UNKNOWN, the transcript parser did not load, so the claims went unchecked.",
+                  file=sys.stderr)
+            table = []
+    recovered = set()
+    tries = failed_tries(records, refused, recovered) if table else {}
+    for sentence, act, _, past, prior, following, tail in table:
         backed = _backed(tries, act, sentence)
         if past and not tries.get(act) and act in recovered:  # every failed try of the act was later cancelled
             continue
@@ -2585,7 +4013,95 @@ def cannot_problem(records, text, refused=()):
                 and sentence not in no_check:
             no_check.append(sentence)
     return " ".join(head + "".join("\n- " + line for line in lines)
-                    for head, lines in ((CANNOT_NO_TRY, no_try), (CANNOT_NO_CHECK, no_check)) if lines)
+                    for head, lines in ((CANNOT_NO_TRY, no_try), (CANNOT_NO_CHECK, no_check), (CANNOT_NO_PROBE, probes))
+                    if lines)
+
+
+def _names_probe_check(sentence):
+    """True when the sentence of a probe claim names its check: an exit code (PROBE_EXIT_RE), a status form
+    (PROBE_STATUS_RE), or a backtick span or tool name (PROBE_NAMED_RE) beside a result word (PROBE_RESULT_RE): in the
+    same clause, with at most PROBE_BESIDE_WORDS words between. A word the claim phrase holds does not count, nor a bare
+    word of the writer (_clause.check_word_counts: "I ran `make build`" names no result). A span alone names the object
+    of the act, and a bare word names no call."""
+    text = _strip_emphasis(sentence)[0]
+    if PROBE_EXIT_RE.search(text) or PROBE_STATUS_RE.search(text):
+        return True
+    names = [m.span() for m in PROBE_NAMED_RE.finditer(text)]
+    phrases = [hit.span() for hit in CANNOT_RE.finditer(_mask(text))]
+    for word in PROBE_RESULT_RE.finditer(text):
+        at = word.start()
+        if any(a <= at < b for a, b in names + phrases) or not _clause.check_word_counts(text[:at], word.group()):
+            continue
+        for a, b in names:
+            gap = text[b:at] if b <= at else text[word.end():a]
+            if not PROBE_GAP_STOP_RE.search(gap) and len(gap.split()) <= PROBE_BESIDE_WORDS:
+                return True
+    return False
+
+
+def _turn_acks(records, hook):
+    """The ack map of last_incoming_index for the cannot-claim turn: each peer sender acks a send to its own session id.
+    Only the parent, whose id this session's lane record names (_own_lane_read), also acks a send to @parent. A send to
+    @parent that another peer answers is no ack, so that peer's message starts a turn. The lane record is read only when
+    the transcript holds a peer message and a send to a parent target."""
+    senders = {sender for sender in map(peer_sender, records) if sender}
+    acks = {sender: {sender} for sender in senders}
+    if not senders or not any(send_targets(use) & PARENT_TARGETS for rec in records if not rec.get("isSidechain")
+                              for use in tool_uses(rec)):
+        return acks
+    _hooks_on_path()
+    from override import remote_session_id
+    own_id = remote_session_id()
+    parent = _own_lane_read(hook.get("transcript_path"), own_id)[1] if own_id else None
+    if parent in senders:
+        acks[parent] = {parent} | PARENT_TARGETS
+    return acks
+
+
+def _main_tool_calls(records):
+    """True when `records` hold a tool call of the main session (a sidechain's calls are an agent's, not this turn's)."""
+    return any(True for rec in records if not rec.get("isSidechain") for _ in tool_uses(rec))
+
+
+# One-line relay check (rule output-tracking-turn-one-line): a turn that began with a relay frame is a tracking turn, and
+# its reply is one line unless the turn landed something, the reply reports something broken, or it asks the owner.
+QUEUED_NOTICE_FRAMES = tuple(MACHINE_TAGS) + tuple(NOTICE_FRAMES)  # a queued message that opens with one is a machine's, never the owner's typed words
+ONE_LINE_FRAMES = (TASK_NOTIFICATION_TAG,) + tuple(f for f in NOTICE_FRAMES if f.startswith("<side-sessions-event"))
+RELAY_ONE_LINE_REASON = owner_line(
+    "One-line relay guard (rule output-tracking-turn-one-line)",
+    "this turn began with a peer note or an app notice, landed nothing, and the reply runs %d lines with nothing broken "
+    "and no question for the owner in it; such a turn gets one line")
+# Words that report a broken thing. A reply with one is a report of trouble, kept at full length (rule
+# style-keep-critical-full). The list is short on purpose: a miss lets a long reply through, a false hit does the same.
+RELAY_BROKEN_RE = re.compile(
+    r"\b(?:fail(?:s|ed|ing|ure|ures)?|broke|broken|breaks|crash(?:es|ed|ing)?|errors?|errored|red|stuck|blocked|"
+    r"conflicts?|regress(?:ed|es|ion)|timed out|cannot|can't|refused)\b", re.I)
+
+
+def one_line_turn_opened(first):
+    """True when message record `first`, the one that began the turn, is a relay frame: a peer note, a task notice, or the
+    app's side-sessions-event frame (also behind an app block). A record the owner typed (origin.kind human) never is."""
+    origin = first.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") == "human":
+        return False
+    return is_peer(first) or opens_with_frame(first, ONE_LINE_FRAMES)
+
+
+def relay_reply_problem(records, start, text):
+    """The refusal for a reply of more than one non-blank line on a relay turn, else ''. `start` is the index of the
+    message that began the turn (last_incoming_index, which leaves out the ack of a send this turn made). The reply is
+    exempt when the turn landed something (turn_landed: the report rules judge it), reports something broken
+    (RELAY_BROKEN_RE), or asks the owner (an Input Needed item or a prose line ending in `?`). Cost: a regex read of the
+    reply, and the records already in hand: the turn's, and the history that landed_in_turn scans for a merge a result
+    shows (_merge_firsts, memoised). No file read, no process, no log."""
+    if start is None or not one_line_turn_opened(records[start]):
+        return ""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(lines) <= 1 or landed_in_turn(records, start):
+        return ""
+    if RELAY_BROKEN_RE.search(text) or has_input_needed(text) or prose_questions(text):
+        return ""
+    return RELAY_ONE_LINE_REASON % len(lines)
 
 
 # Review-record check: a lane's round PASS claim needs a review record for the PR's live head. See the module docstring.
@@ -2600,7 +4116,7 @@ REVIEW_HISTORY_RE = re.compile(
 REVIEW_CLAUSE_SPLIT_RE = re.compile(r"[,;]|--")
 REVIEW_PR_RE = re.compile(r"(?<![\w&])#(\d+)\b|\bPRs?\s*#?(\d+)\b|/pull/(\d+)\b", re.I)
 REVIEW_READ_TIMEOUT = 30  # seconds for one gh read
-REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's 80 s timeout (settings.json); the question and relay checks run outside this budget
+REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's timeout, the command-hook-timeout row (settings.json); the question and relay checks run outside this budget
 REVIEW_NO_PR = (
     "Review-record guard: a line of this reply claims a review PASS but names no pull request. Name it as #<n> on that "
     "line, and give it a review record for its live head (`merge <pr> --review-record ...`, then post the record on the PR)."
@@ -2661,7 +4177,9 @@ def _gh_json(args, cwd, end):
     """The parsed JSON of one `gh api` read, or raises: a failed or unparseable read is never an answer. The read ends at REVIEW_READ_TIMEOUT or
     at `end`, the end of the whole check's budget, whichever is first."""
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
-    run = _nowindow.run(["gh", "api", *args], cwd=cwd or None, capture_output=True, text=True,
+    # By full path, as merge/merge.py's sh() starts it: Windows CreateProcess reads no PATHEXT, so a bare `gh` skips a gh.cmd shim ahead on PATH.
+    # Every argument here is a fixed REST route or flag (a PR number is an int), so a .cmd start through cmd.exe meets no & | < > ^ %.
+    run = _nowindow.run([_nowindow.resolve_program("gh"), "api", *args], cwd=cwd or None, capture_output=True, text=True,
                         timeout=min(REVIEW_READ_TIMEOUT, _time_left(end)))
     if run.returncode:
         raise RuntimeError("gh api exited %d" % run.returncode)
@@ -2768,7 +4286,7 @@ def _marker_path(hook):
 
 
 def rewrite_problems(hook):
-    """Reasons for the rewrite that follows a missing-report block, or []. The marker is
+    """Reasons for the rewrite that follows a missing-report or a wrong-model refusal, or []. The marker is
     consumed before any check, so a second rewrite finds none and stays quiet. It holds the
     index of the turn's human record, so the spawns are read from the same turn whether or not
     the hook's feedback record counts as human. Fails open on any error."""
@@ -2777,7 +4295,8 @@ def rewrite_problems(hook):
         if marker is None:
             return []
         with open(marker, encoding="utf-8") as f:
-            idx = int(f.read().strip())
+            idx, _, kind = f.read().strip().partition(" ")
+        idx = int(idx)
         os.remove(marker)
         path = hook.get("transcript_path")
         if not path or not os.path.exists(path):
@@ -2796,29 +4315,40 @@ def rewrite_problems(hook):
         text = last_reply(hook)
         spawned = spawn_models(records[idx + 1:])
         reasons = []
-        models = done_models_problem(text, spawned, spawn_models(records))
+        models = done_models_problem(text, spawned, spawn_models(records), report_window_models(records, records_since_report(records, text)))
+        if kind == NAMES_MARKER:  # the correction of a wrong-name refusal: only the wrong name is judged again
+            return [MODELS_REASON % models] if WRONG_NAME_MARK in models else []
         if models:
             reasons.append(MODELS_REASON % models)
-        if unstarted_problem(text, spawned):
-            reasons.append(UNSTARTED_REASON)
+        unstarted = unstarted_problem(text, spawned, earlier_replies(records[idx + 1:], text))
+        if unstarted:
+            reasons.append(unstarted)
         answered = answered_problem(text)
         if answered:
             reasons.append(answered)
+        hassio = hassio_path_problem(text)
+        if hassio:
+            reasons.append(hassio)
         recovered = recovered_problem(records, text) if report_shape_ok(text) else ""
         if recovered:
             reasons.append(recovered)
+        reasons += plain_form_reasons(text)
         return reasons
     except Exception:
         return []
 
 
-def write_marker(hook, idx):
+# The marker's second word after a wrong-name refusal; a missing-report marker holds the index alone.
+NAMES_MARKER = "names"
+
+
+def write_marker(hook, idx, kind=""):
     try:
         marker = _marker_path(hook)
         if marker is not None:
             os.makedirs(os.path.dirname(marker), exist_ok=True)
             with open(marker, "w", encoding="utf-8") as f:
-                f.write(str(idx))
+                f.write(("%s %s" % (idx, kind)).strip())
     except Exception:
         pass
 
@@ -2826,7 +4356,8 @@ def write_marker(hook, idx):
 # A relayed question (spec past-rulings): a coordinator puts a lane's question in its reply, under Input Needed or as
 # a prose line that ends in `?`, so neither check in hooks/call_judge.py sees it. This Stop hook checks it, SYNC, with
 # the same candidates and the same item 8 as the question judge, and one more rule: option keys (question-keys).
-# Cost: one git process and one Sonnet call (60 s) on a Stop whose reply asks something; none on any other Stop.
+# Cost: one git process and one Sonnet call (the row's time left, limits.judge_seconds_left) on a Stop whose reply asks
+# something; none on any other Stop. The call adds one judge-call guard.log line and a refusal one more.
 RELAY_RULE_REASON = owner_line("Past-ruling guard (rule past-ruling)", "%s")
 UNVETTED_REASON = owner_line(
     "Unvetted guard (rule past-ruling)",
@@ -2847,11 +4378,61 @@ LIST_ITEM = re.compile(r"^[ ]{0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
 
 
 def prose_questions(text):
-    """The reply's own prose lines that hold a sentence ending in `?`, outside fenced code, indented code and code
-    spans. A blockquote line counts. Indented code opens after a blank line or another code line, as in CommonMark;
-    inside a list an indented line is list text, never code."""
+    """The reply's own prose lines that hold a sentence ending in `?` (see prose_question_lines)."""
+    return [body for _, body in prose_question_lines(text)]
+
+
+def input_needed_item_starts(text):
+    """Line numbers (from 0) where an Input Needed item starts, whether or not it holds a `?`: the text after the label,
+    the first line under it, a list item, a bold lead, and a line after a blank line. A Based on line never starts one,
+    and a line outside Input Needed starts none. A pick that asks with no `?` is a question of its own."""
+    _hooks_on_path()
+    import question_form
+    found, inside, first, blank = [], False, False, True
+    for number, line in enumerate(text.splitlines()):
+        inner = QUOTE_PREFIX.sub("", line, count=1)
+        body = inner.strip()
+        label = LABEL_RE.match(body)
+        name = label.group(1).strip().rstrip(":").strip() if label else None
+        if name in LABEL_ORDER:
+            inside, first, blank = name == "Input Needed", True, False
+            if inside and body[label.end():].strip(" :*_"):
+                found.append(number)
+                first = False
+            continue
+        if not body or not inside:
+            blank = not body
+            continue
+        starts = first or blank or bool(LIST_ITEM.match(inner)) or bool(label)
+        if starts and not question_form.is_based_line(inner):
+            found.append(number)
+        first = blank = False
+    return found
+
+
+def relay_questions(whole, asked):
+    """The questions of `whole` that the judge was given in `asked`, one piece each with its own Based on lines
+    (question_form.split_questions). With an Input Needed item the judge read the tail of `whole`, so that tail is cut;
+    else it read the prose question lines, so a question line that is not in `asked` is left out."""
+    _hooks_on_path()
+    import question_form
+    if has_input_needed(whole):
+        starts = [n for n, _ in prose_question_lines(asked)] + input_needed_item_starts(asked)
+        return question_form.split_questions(asked, starts)
+    pieces = question_form.split_questions(whole, [n for n, _ in prose_question_lines(whole)])
+
+    def seen(piece):  # asked_text puts an Unvetted marker that follows a question's sentence on a line of its own
+        first = QUOTE_PREFIX.sub("", (piece.splitlines() or [""])[0], count=1).strip()
+        return UNVETTED_AFTER_SENTENCE.sub(r"\1\n", first).split("\n")[0] in asked
+    return [p for p in pieces if seen(p)]
+
+
+def prose_question_lines(text):
+    """(line number from 0, line) of the reply's own prose lines that hold a sentence ending in `?`, outside fenced
+    code, indented code and code spans. A blockquote line counts. Indented code opens after a blank line or another
+    code line, as in CommonMark; inside a list an indented line is list text, never code."""
     found, fenced, code_ok, in_list = [], False, True, False
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines()):
         inner = QUOTE_PREFIX.sub("", line, count=1)
         body = inner.strip()
         if body.startswith("```"):
@@ -2871,7 +4452,7 @@ def prose_questions(text):
         elif not indented:
             in_list = False
         if SENTENCE_QUESTION.search(CODE_SPAN.sub("", body)):
-            found.append(body)
+            found.append((number, body))
     return found
 
 
@@ -2912,8 +4493,13 @@ def cannot_run(asked, why):
     return "" if question_form.has_unvetted(asked) else UNVETTED_REASON % why
 
 
-def past_ruling_problem(asked, cwd):
-    """The refusal text for asked text that a past ruling settles, or that could not be checked, else ''."""
+HOOK_STARTED = []  # [the hook's time.monotonic reading at the start of main()]: the past-ruling call waits the time left after it
+
+
+def past_ruling_problem(asked, cwd, whole=None, session=None):
+    """The refusal text for asked text that a past ruling may decide, or that could not be checked, else ''.
+    `whole` is the full text the question sits in (its Based on lines need not end in `?`); `asked` when none.
+    `session` is the hook's session id, which the guard.log line carries."""
     _hooks_on_path()
     import question_form
     candidates, unknown = question_form.past_rulings(asked, repo_root(cwd) or cwd or os.getcwd())
@@ -2923,27 +4509,42 @@ def past_ruling_problem(asked, cwd):
         return cannot_run(asked, "; ".join(unreadable))
     import call_judge  # the one home of item 8, its model and its time limit
     import decision_watch
+    units = relay_questions(whole or asked, asked)  # cut once: the judge reads them under labels, and the refusal counts them
     prompt = ("Review this text, which a session sends the owner and which asks him something:\n<<<\n" + asked
               + "\n>>>\nJudge only item 8 below. Answer {\"ok\": true} at once when no listed ruling settles what "
               "it asks.\n8. " + call_judge.PAST_RULING_ITEM + "\nReply JSON only: {\"ok\": true} or {\"ok\": false, "
-              "\"reason\": \"<the listed id, the ruling's date, and what it decides, one line>\"}."
-              + question_form.candidates_block(candidates, unknown))
-    verdict, error = decision_watch.invoke_model(prompt, model=call_judge.PAST_RULING_MODEL,
-                                                 timeout=call_judge.PAST_RULING_TIMEOUT,
-                                                 shape=call_judge.OK_SHAPE, effort=None)
+              "\"item\": 8, \"reason\": \"<the listed id, the ruling's date, and what it decides, one line>\", "
+              "\"questions\": [\"<label>\", ...]}."
+              + question_form.candidates_block(candidates, unknown, units))
+    import limits  # the one home of the judge's time left
+    started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
+    verdict, error = decision_watch.invoke_model(
+        prompt, timeout=limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, started),
+        shape=call_judge.OK_SHAPE, row="report guard past-ruling check", log_as=("Stop", session))
     if error:
         return cannot_run(asked, " ".join(str(error).split()))
     if verdict.get("ok") is not False:
         return ""
     reason = verdict.get("reason")
-    reason = reason.strip() if isinstance(reason, str) and reason.strip() else "a past ruling settles this."
-    if question_form.ruling_cite(reason, question_form.candidate_ids(candidates), strict=True) != "cited":
+    reason = reason.strip() if isinstance(reason, str) and reason.strip() else ""
+    ids = question_form.candidate_ids(question_form.shown_candidates(candidates, unknown))
+    if question_form.ruling_cite(reason, ids, strict=True) != "cited":
         return cannot_run(asked, "the review cited a record that was not in the list")
-    if session_wording(reason):
-        # The judge's reason holds an order to the session. The owner reads it in chat, so only the ruling id stays.
-        cited = [i for i in question_form.candidate_ids(candidates) if i in reason or i.split("/", 1)[-1] in reason]
-        reason = "a past ruling settles this (%s)." % ", ".join(cited[:3]) if cited else "a past ruling settles this."
-    return RELAY_RULE_REASON % reason
+    # A listed ruling named in a unit's own Based on (ruling) line passes that unit by code, whatever the judge answered;
+    # the judge's labels only narrow which units are refused.
+    text = question_form.past_ruling_text(reason, ids, candidates, units, verdict.get("questions"), whole or asked)
+    if not text:
+        return ""
+    try:
+        # Cost: one appended guard.log line per refusal, no new file and no process. Reader: the guard cull
+        # (lint/guard_log_report.py), which weighs the false alarms of rule past-ruling. A log that cannot be
+        # written never turns the refusal into an Unvetted one. The line's matched field holds the model call's durations.
+        import guard_core
+        guard_core.set_log_session(session)
+        guard_core.record("Stop", "deny", question_form.PAST_RULING_RULE, decision_watch.with_durations(verdict))
+    except Exception as exc:
+        print("past-ruling log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+    return RELAY_RULE_REASON % text
 
 
 def since_last_message(after):
@@ -2985,7 +4586,7 @@ def question_keys_problem(after, text):
     return KEYS_REASON % clash if clash else ""
 
 
-def relay_reasons(after, text, cwd):
+def relay_reasons(after, text, cwd, session=None):
     """Refusals for the questions the reply relays to the owner, read from every assistant text since the last
     human message. An error in the option-key check allows, with one stderr line. An error in the past-ruling check
     is a check that could not run, so it refuses as Unvetted."""
@@ -2995,10 +4596,11 @@ def relay_reasons(after, text, cwd):
     except Exception as exc:
         print("question-keys check failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
     try:
-        asked = asked_text("\n\n".join(earlier_replies(since_last_message(after), text) + [text]))
+        whole = "\n\n".join(earlier_replies(since_last_message(after), text) + [text])
+        asked = asked_text(whole)
         if asked:
             try:
-                reasons.append(past_ruling_problem(asked, cwd))
+                reasons.append(past_ruling_problem(asked, cwd, whole, session))
             except Exception as exc:
                 print("past-ruling check failed: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
                 reasons.append(cannot_run(asked, "the check failed with " + type(exc).__name__))
@@ -3013,13 +4615,14 @@ def rewrite_relay(hook):
     try:
         path = hook.get("transcript_path")
         records = read_transcript(path) if path and os.path.exists(path) else []
-        return relay_reasons(records_after_last_human(records), last_reply(hook), hook.get("cwd"))
+        return relay_reasons(records_after_last_human(records), last_reply(hook), hook.get("cwd"), hook.get("session_id"))
     except Exception as exc:
         print("relay check on a rewrite failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         return []
 
 
 HOLD_TIER = "triage"
+HOLD_RULE = "session-tiers"  # glossary-ok: the decision's existing id, as HOLD_REASON cites it (its check name must stay a literal); the guard.log line carries it
 HOLD_REASON = owner_line(
     "Triage hold (decision session-tiers)",
     "the newest roadmap build prints stalled step lines for %s, and the reply does not name each one under "
@@ -3109,20 +4712,186 @@ def triage_hold(hook, records, active):
             return ""
         _hooks_on_path()
         from guard_merge import _own_role_proved
-        if not _own_role_proved(hook.get("transcript_path"), HOLD_TIER):  # glossary-ok: HOLD_TIER is the existing name
+        if not _own_role_proved(hook.get("transcript_path"), HOLD_TIER, hook.get("session_id") or "", hook.get("cwd")):  # glossary-ok: HOLD_TIER is the existing name
             return ""
         if active and _names_every(input_needed_section(last_reply(hook)), entries):
             return ""
         import override
-        if override.take(hook.get("session_id"), None, override.now()) in override.LIFTS:
+        if override.take(hook.get("session_id"), None, override.now(), HOLD_RULE) in override.LIFTS:
             return ""
+        # The hold logs its own refusal, as refuse() does, so a bare `override` typed at it binds to this rule and not
+        # to some other recent refusal. Cost: one appended guard.log line per held Stop; reader: override._recent_refusal.
+        try:
+            import guard_core
+            guard_core.set_log_session(hook.get("session_id"))
+            guard_core.record("Stop", "deny", HOLD_RULE, "")
+        except Exception as exc:
+            print("triage hold log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         return ", ".join(entries)
     except Exception as exc:
         print("triage hold failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         return ""
 
 
+MODEL_LINE_REASON = (
+    "The owner's model hold is on (model %s) and this turn started agents: open your reply with one line that says so, in "
+    "this form: `Model %s is on for %s; say \"no %s\" to end it.` Only the reply that is your report, which ends the "
+    "hold, goes without it. (rule agent-model-cap, the owner's model name)")
+MODEL_LINE_WHY_MAX = 80  # characters of the owner's words the reason offers as the line's <why>
+
+
+def _turn_spawned(records, hook):
+    """True when the current turn holds a spawn call of the main session: the guard's spawn names (guard.SPAWN_TOOLS and
+    guard.WORKFLOW_TOOL). The turn starts at the last incoming message (last_incoming_index: the owner's typed prompt, a
+    machine notice such as a task-notification, or a peer message, never a tool_result record), read with the ack map as the
+    other turn readers read it: a peer's reply to a send of this turn is an ack and starts no turn. An agent's own call
+    (isSidechain) is no spawn of the session. A guard that does not load cannot say, so it counts no spawn (it asks for no
+    line)."""
+    start = last_incoming_index(records, _turn_acks(records, hook))
+    turn = records if start is None else records[start + 1:]
+    if guard is None:
+        _load_guard()
+    if guard is None:
+        return False
+    names = tuple(guard.SPAWN_TOOLS) + (guard.WORKFLOW_TOOL,)
+    return any(b.get("name") in names for rec in turn if not rec.get("isSidechain") for b in tool_uses(rec))
+
+
+def model_line_problem(hook, records, reply):
+    """The reason the reply must carry the model line, or "". While the session's judged model hold is live
+    (override.model_override, the one reader the guard also uses: no write here, so the line and the guard cannot
+    disagree) and the current turn spawned an agent (_turn_spawned), the reply carries one line
+    `Model <m> is on for <why>; say "no <m>" to end it.` A turn that spawned nothing asks for none: the line is there to
+    show the model an agent runs on. A reply that is a report ends the hold and needs none, and a hold a keyword grant wrote
+    (it names no model) asks for none. A rewrite (stop_hook_active) is never asked again: main checks this before that
+    branch. Cost: one open of the pass file, none when it is absent; a hold that ends at the report also reads the replies
+    and typed prompts since it from `records`, in memory; the spawn read walks the turn's records once."""
+    if report_shape_ok(reply or ""):
+        return ""
+    import override  # the hooks folders are on sys.path (_hooks_on_path)
+    hold = override.model_override(hook.get("session_id"), hook.get("transcript_path"), records, report_shape_ok)
+    if not hold or not hold.get("judged") or not _turn_spawned(records, hook):
+        return ""
+    model = hold["model"]
+    if re.search(r'^Model %s is on for .+; say "no %s" to end it\.$' % (re.escape(model), re.escape(model)),
+                 reply or "", re.M):
+        return ""
+    why = " ".join((hold.get("said") or "").replace(";", ",").split()).rstrip(".!?")[:MODEL_LINE_WHY_MAX] or "<his words>"
+    return MODEL_LINE_REASON % (model, model, why, model)
+
+
+# Search-claim check (decision search-claim-matches-search, rule search-claim-matches-search). Incident, Nov 30: three
+# `Sheet check:` lines went out before any search ran, and a "no merge queue" reached the owner after a search of two files
+# that were not the sheet. A reply line `Sheet check: <words> -> <result>` must rest on a search that ran earlier in the
+# session, whose pattern holds each word and whose path covers the open sheet (lint/search_claims.py). A reply that asks a
+# question and says "no X" of a place (the repo, the sheet, PRs, branches) must carry a Sheet check line that says none, and
+# a none "in any state" of PRs needs a PR search that lists every state.
+SEARCH_CLAIM_CHECK = "Search-claim guard"
+SEARCH_CLAIM_REASON = owner_line(
+    SEARCH_CLAIM_CHECK, "a Sheet check line or a none asked of the owner rests on no search this session over the place it names")
+SEARCH_CLAIM_CUE_RE = search_claims.CUE_RE  # the cheap first test: no match, no further read
+_SEARCH_NONE_VERBS = (r"(?:has|have|had|holds?|contains?|names?|lists?|mentions?|shows?|adds?|exists?|matche?s?|plans?|"
+                      r"builds?|defines?|records?|finds?|found|" + _clause.EXISTENTIAL_PATTERN + r")")
+SEARCH_NONE_RE = re.compile(
+    r"\b" + _SEARCH_NONE_VERBS + r"\s+(?:no|none)\b|^\W*(?:no|none)\b[^.!?\n]*?\b" + _SEARCH_NONE_VERBS + r"\b"
+    r"|\bnone\s+(?:found|exists?)\b", re.I)
+SEARCH_PLACE_RE = re.compile(
+    r"\b(?:sheet|ledger|repo|repository|PRs?|pull\s+requests?|branch(?:es)?)\b|\b(?:on|in|at|of|from)\s+(?:origin/)?main\b",
+    re.I)
+# A none arms the Sheet check demand only when it names the open sheet, the ledger or open work, or says "the repo has no".
+# A none of a branch or a PR beside a question is no claim about the sheet.
+SEARCH_ARM_RE = re.compile(
+    r"\b(?:open\s+sheet|the\s+sheet|ledger|open\s+work)\b|\bthe\s+repo(?:sitory)?\s+(?:has|have|had)\s+no\b", re.I)
+SEARCH_EVERY_STATE_RE =re.compile(r"\b(?:any|every|all)\s+states?\b", re.I)
+SEARCH_PR_RE = re.compile(r"\b(?:PRs?|pull\s+requests?)\b", re.I)
+SEARCH_NEGATED_RE = re.compile(r"\bnot\b|n['’]t\b|\bnever\b|\bcannot\b", re.I)
+SEARCH_LISTED_MAX = 5  # most lines one refusal lists
+
+
+def _search_reply_index(records):
+    """The index of the last main-session record that holds reply text, else the record count: a search counts only when
+    its call comes before it."""
+    for i in range(len(records) - 1, -1, -1):
+        rec = records[i]
+        content = (rec.get("message") or {}).get("content")
+        if (rec.get("type") == "assistant" and not rec.get("isSidechain") and isinstance(content, list)
+                and any(isinstance(b, dict) and b.get("type") == "text" and b.get("text") for b in content)):
+            return i
+    return len(records)
+
+
+def _none_sentences(rows):
+    """The sentences of `rows` (the reply's own prose) that say none of a place, outside quotes and code, and that no
+    negation, modal or condition shapes. A Sheet check line is the form itself and is skipped."""
+    found = []
+    for body in rows:
+        if search_claims.SHEET_LINE_RE.match(body):
+            continue
+        for sentence in SENTENCE_SPLIT_RE.split(body):
+            plain = QUOTED_RE.sub(" ", CODE_SPAN.sub(" ", sentence))
+            if (not sentence.rstrip("*_)\"' ").endswith("?") and SEARCH_NONE_RE.search(plain)
+                    and SEARCH_PLACE_RE.search(plain) and not SEARCH_NEGATED_RE.search(plain)
+                    and not ANSWERED_MODAL_RE.search(plain) and not ANSWERED_CONDITION_RE.search(plain)):
+                found.append(sentence.strip())
+    return found
+
+
+def search_claim_rows(text):
+    """The rows of `text` that make a claim: its own prose, outside fences and blockquotes with no report label. The one
+    row reader of the Sheet check line, for the Stop check below and for the send-time check (hooks/guard_search_claim.py)."""
+    return [body for body, ok in _read_quote(_prose_rows(text, questions=True)) if ok]
+
+
+BOX_LABEL_RE = re.compile(r"^\s*[A-Z][A-Za-z ]{0,24}(?:\([a-z ]+\))?:\s+")  # `Problem (risk): ` opens a line of a question box
+
+
+def armed_none_sentences(rows, labelled=False):
+    """The sentences of `rows` that say none of the open sheet, the ledger, open work or "the repo has no" (SEARCH_ARM_RE):
+    the nones that demand a Sheet check line. `labelled`: each row of a question box opens with a label (`Problem (risk):`)
+    that is cut first, so the sentence under it reads as a sentence. A Sheet check line keeps its label, being the form."""
+    if labelled:
+        rows = [row if search_claims.SHEET_LINE_RE.match(row) else BOX_LABEL_RE.sub("", row, count=1) for row in rows]
+    return [s for s in _none_sentences(rows) if SEARCH_ARM_RE.search(s)]
+
+
+def search_claim_problem(records, text, path):
+    """The refusal for a reply whose Sheet check line rests on no earlier search that covers the sheet, whose
+    none asked of the owner carries no Sheet check line that says none, or whose none "in any state" of PRs rests on no PR
+    search over every state; else ''. A quoted or fenced row and a blockquote with no report label claim nothing. Cost:
+    one pass over the reply, and over the records in hand for a claim; agent files are read only for a line the session's
+    own searches leave unbacked."""
+    if not SEARCH_CLAIM_CUE_RE.search(text):
+        return ""
+    rows = search_claim_rows(text)
+    claims = [c for c in (search_claims.sheet_check_claim(body) for body in rows) if c]
+    asked = any(QUESTION_MARK_RE.search(QUOTED_RE.sub("", CODE_SPAN.sub(" ", body))) for body in rows)
+    nones = _none_sentences(rows) if asked else []
+    armed = [s for s in nones if SEARCH_ARM_RE.search(s)]
+    every_state = [s for s in nones if SEARCH_EVERY_STATE_RE.search(s) and SEARCH_PR_RE.search(s)]
+    if not claims and not armed and not every_state:
+        return ""
+    found = search_claims.searches(records[:_search_reply_index(records)])
+    unbacked = [c for c in claims if not search_claims.backed(c, found)]
+    if unbacked:
+        found += search_claims.agent_searches(path)
+        unbacked = [c for c in claims if not search_claims.backed(c, found)]
+    bad = [c.line for c in unbacked]
+    if armed and not any(c.none for c in claims):
+        bad.append(armed[0])
+    if every_state and not search_claims.every_state_pr_search(claims, found):
+        bad += [s for s in every_state if s not in bad]
+    return SEARCH_CLAIM_REASON + cut_list.bulleted(bad, SEARCH_LISTED_MAX) if bad else ""
+
+
 def main():
+    HOOK_STARTED[:] = [time.monotonic()]
+    try:
+        return _stop_hook()
+    finally:
+        HOOK_STARTED.clear()  # a later call in the same process (a test) counts from its own start
+
+
+def _stop_hook():
     try:
         hook = json.load(sys.stdin)
     except Exception:
@@ -3149,12 +4918,12 @@ def main():
         reasons = rewrite_problems(hook)
         reasons += rewrite_relay(hook)
         if hold and not reasons:
-            print(json.dumps({"decision": "block", "reason": hold_reason(hold)}))
+            emit_stop({"decision": "block", "reason": hold_reason(hold)})
             return
         if hold:
             reasons.insert(0, hold_reason(hold))
         if reasons:
-            print(json.dumps({"decision": "block", "reason": " ".join(reasons) + " (rule reports-order-of-labels)"}))
+            emit_stop({"decision": "block", "reason": " ".join(reasons) + " (rule reports-order-of-labels)"})
         return
     # A marker left by a rewrite that never ran must not reach a later turn: only the Stop
     # straight after a missing-report block may consume one.
@@ -3167,15 +4936,21 @@ def main():
     # The refusals file is read for them before pending_refusals settles it.
     route = refusal_route_flags(hook)
 
-    def finish(payload):
+    def finish(payload, missing_report=False):
         if route:
             payload = dict(payload or {})
             payload["systemMessage"] = " ".join(filter(None, [payload.get("systemMessage"), *route]))
-        if payload:
-            print(json.dumps(payload))
+        emit_stop(payload, missing_report)
 
     # The hand-off cite reads the refusals file before pending_refusals settles it away.
     reply = last_reply(hook)  # one read of the reply for the hand-off cite, the refusals and the report checks
+    log_keep_going(reply, hook.get("session_id"))
+    model_line = ""
+    try:  # a live model hold asks a reply that spawned an agent for one line, until the report or his next typed prompt ends the hold
+        model_line = model_line_problem(hook, records, reply)
+    except Exception as exc:  # a read that could not run is UNKNOWN, never a block
+        print("model-line guard: UNKNOWN, the check did not run (%s), so the hold went unchecked."
+              % type(exc).__name__, file=sys.stderr)
     hand_off, hand_note = "", ""
     try:
         _hooks_on_path()
@@ -3233,9 +5008,17 @@ def main():
     note = " ".join(filter(None, [note, hand_note, review_note]))
     relay = []
     if last_human_idx is not None:  # a transcript with no human message never ran the relay and answered checks
-        relay = relay_reasons(after, text, hook.get("cwd"))
+        relay = relay_reasons(after, text, hook.get("cwd"), hook.get("session_id"))
         try:
             relay.append(answered_problem(text))  # one block per turn, joined with any other reason, landed or not
+        except Exception:
+            pass
+        try:
+            relay.append(hassio_path_problem(text))
+        except Exception:
+            pass
+        try:
+            relay.append(placeholder_problem(text))
         except Exception:
             pass
     cannot = ""
@@ -3243,28 +5026,71 @@ def main():
         try:
             # A try backs a claim only in this turn: after the last message, a peer's included. A peer's reply to a send of
             # this turn is an ack and starts no turn, as in the question check.
-            acks = {sender: {sender} | PARENT_TARGETS for sender in map(peer_sender, records) if sender}
+            acks = _turn_acks(records, hook)
             idx = last_incoming_index(records, acks)
             ack_turn = records if idx is None else records[idx + 1:]
             cannot = cannot_problem(ack_turn, text, cannot_refused)
         except Exception as exc:
             print("cannot-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
                   % type(exc).__name__, file=sys.stderr)
-    if last_human_idx is None or not turn_landed(after):
-        # An unlanded turn is judged on the question check and the Departs from check alone. An error in
-        # either fails open on its own: the Departs from check never drops the question refusal.
+    search_claim = ""
+    try:
+        search_claim = search_claim_problem(records, text, path)
+    except Exception as exc:  # a read that could not run is UNKNOWN, never a block
+        print("search-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
+              % type(exc).__name__, file=sys.stderr)
+    landed = False
+    if last_human_idx is not None:
+        # Git writes and landing tools are read over the owner's whole turn. A tool result that shows a merge is read only
+        # from the start of the turn that the last message after a closing reply began, a queued owner prompt or a notice
+        # included: a notice that arrives between two tool calls joins its turn and starts none, so the merge shown before it is
+        # not lost. One merge earns one report, and a turn that lands one ends with it whoever started it (rule
+        # output-landing-turn-ends-with-report).
+        # A Stop hook's feedback record is a human record to the checks above, but it begins no turn here (the correction
+        # answers the turn the hook refused), so the turn starts at the last human record that is not that feedback.
+        human_start = max((i for i, rec in enumerate(records) if is_last_human(rec) and not is_stop_feedback(rec)), default=last_human_idx)
+        turn_start = human_start
+        try:
+            turn_start = max(turn_start, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES) or 0)
+        except Exception as exc:
+            print("queue-merge read: UNKNOWN, the turn's start could not be read (%s), so a merge shown in a tool result "
+                  "is read from the owner's last prompt." % type(exc).__name__, file=sys.stderr)
+        landed = turn_landed(records[human_start + 1:], history=records, start=turn_start)
+    if last_human_idx is None or not landed:
+        # An unlanded turn is judged on the question check, the Departs from check and, for a reply with the report
+        # shape, the owner wait in Unstarted. An error in any fails open on its own: the Departs from check never
+        # drops the question refusal.
         pick = [pick_reason]
         try:
             pick.append(departs_problem(text))
         except Exception:
             pass
+        for name, check in (("question-form guard", form_problem),
+                            ("based-on guard", lambda t: based_source_problem(records, t))):
+            try:
+                pick.append(check(text))
+            except Exception as exc:
+                print_unknown(name, exc, "the Input Needed pick went unchecked")
         pick += relay
+        try:  # the turn the cannot-claim check reads, with a queued message counted: a peer's ack of this turn's send left out. A pure lane (no owner message) is judged too.
+            pick.append(relay_reply_problem(
+                records, last_incoming_index(records, _turn_acks(records, hook), queued=True, after_reply=True, notice_frames=QUEUED_NOTICE_FRAMES), text))
+        except Exception as exc:
+            print("one-line relay guard: UNKNOWN, the check did not run (%s), so the reply went unchecked."
+                  % type(exc).__name__, file=sys.stderr)
         pick.append(hand_off)
         pick.append(cannot)
+        pick.append(search_claim)
         pick.append(review)
+        pick.append(model_line)
         try:
             if report_shape_ok(text):
                 pick.append(recovered_problem(records, text))
+        except Exception:
+            pass
+        try:  # a wait on the owner needs a shown ask in every reply with the report shape, landed or not
+            if report_shape_ok(text):
+                pick.append(unstarted_owner_problem(text))
         except Exception:
             pass
         try:
@@ -3288,11 +5114,12 @@ def main():
             "a Done line does not say BUILT, RECORDED or OTHER, or says BUILT or RECORDED with no PR or commit: "
             + repr(item)))
     spawned = spawn_models(after)
-    models = done_models_problem(text, spawned, spawn_models(records)) if shape_ok else ""
+    models = (done_models_problem(text, spawned, spawn_models(records), report_window_models(records, records_since_report(records, text)))
+              if shape_ok else "")
     if models:
         reasons.append(MODELS_REASON % models)
     if shape_ok and unstarted_problem(text, spawned):
-        reasons.append(UNSTARTED_REASON)
+        reasons.append(unstarted_problem(text, spawned))
     if pick_reason:
         reasons.append(pick_reason)
     try:
@@ -3301,6 +5128,14 @@ def main():
             reasons.append(departs)
     except Exception:
         pass
+    for name, check in (("question-form guard", form_problem),
+                        ("based-on guard", lambda t: based_source_problem(records, t))):
+        try:
+            found = check(text)
+            if found:
+                reasons.append(found)
+        except Exception as exc:
+            print_unknown(name, exc, "the Input Needed pick went unchecked")
     if shape_ok:
         try:
             mistake = mistake_problem(text)
@@ -3313,8 +5148,12 @@ def main():
         reasons.append(hand_off)
     if cannot:
         reasons.append(cannot)
+    if search_claim:
+        reasons.append(search_claim)
     if review:
         reasons.append(review)
+    if model_line:
+        reasons.append(model_line)
     try:
         rewrite = rewrite_stamp_problem(text, records[last_human_idx].get("timestamp"), hook.get("cwd"))
         if rewrite:
@@ -3327,17 +5166,20 @@ def main():
             reasons.append(recovered)
     except Exception:
         pass
-    cite = bare_cite(text)
-    if cite:
-        reasons.append(owner_line("Cite-gloss guard (rule speak-cite-id-plus-gloss)",
-                                  "%r is a record id with no short gloss" % cite))
+    reasons += plain_form_reasons(text)
     if refusal:
         reasons.append(refusal)
     if reasons:
         reason = " ".join(reasons) + " (rule reports-order-of-labels)"
+        # A wrong-name refusal leaves a marker, as a missing report does: the harness's feedback record then counts as
+        # the last human message, so only the marker lets the correction's rewrite read this turn's spawns. The
+        # marker's second word, NAMES_MARKER, limits that rewrite to the wrong name. A "no model named" refusal
+        # leaves no marker.
         if not shape_ok:
             write_marker(hook, last_human_idx)
-        finish({"decision": "block", "reason": reason})
+        elif WRONG_NAME_MARK in models:
+            write_marker(hook, last_human_idx, NAMES_MARKER)
+        finish({"decision": "block", "reason": reason}, missing_report=not shape_ok)
     else:
         finish({"systemMessage": note} if note else None)
 

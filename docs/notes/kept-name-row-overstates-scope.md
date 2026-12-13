@@ -1,0 +1,1 @@
+- kept-name-row-overstates-scope: GLOSSARY.md:100 says `stamp` stays "in actions/stamp", but check_glossary.py:252 (`text in kept`) keeps that exact name in any code name or path, repo-wide, so the row overstates its limit. The tool's export is at actions/stamp/stamp.mjs:728, the cite that commit 0fd0b63b4c lacks for its "cannot rename" claim. Seen: 2026-12-04 x1

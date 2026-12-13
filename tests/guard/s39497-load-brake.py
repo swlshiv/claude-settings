@@ -1,19 +1,30 @@
 # section 39497
 FAMILY = "load-brake"
+import override as _lb_override  # the offer line's one home (hooks/override.py)
+import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, hooks/guard_load_brake.py)
 # The machine-load brake. On a start call only (Agent, Task, Workflow, mcp__ccd_session__start_session)
 # the guard reads the machine's load once: memory in use as a share of this machine's memory, and disk free on
-# the home drive in GB against the drive's size. CPU is not read (decision machine-load-brake): a 200 ms CPU
-# sample is noise, and memory and disk are what stall a machine. It counts no claude process and no running
+# the home drive (the root drive in a cloud session) in GB against the drive's size. CPU is judged on darwin only
+# (owner B1 a, 18:02 CST Dec 3 2026; the darwin scope, 18:03 CST): the 5-minute load average per CPU against the
+# limit in hooks/limits.json, row load-per-cpu-darwin (4.0, owner 23:48 CST Dec 9 2026). A 200 ms CPU tick sample is still never read
+# (decision machine-load-brake). It counts no claude process and no running
 # lane. A GB here is 2**30 bytes, as df -k and PowerShell 1GB give. The levels:
-#   busy  memory over 85%, or disk free under the smaller of 10% of the disk and 15 GB. An Agent or Task call
+#   busy  memory over 80%, or disk free under the smaller of 10% of the disk and 15 GB. An Agent or Task call
 #         passes busy only when run_in_background is absent or exactly false. Any other value (true, a string,
 #         null, a number) is refused. Any Workflow is refused. The refusal says to wait for the load to drop, or
 #         to make this an Agent call that leaves run_in_background out or sets it false. A disk reading
 #         names free disk space instead.
-#   full  memory over 95%, or disk free under the smaller of 5% of the disk and 5 GB. Every lane call is refused,
-#         an Agent or Task call too.
-# The refusal names the reading that tripped it, and never names the CPU. A read that fails, or a reading left
-# unread, counts as normal. An agent's own shell or file write reads once and is refused at full only
+#   full  memory over 90%, or disk free under the smaller of 5% of the disk and 5 GB. Every lane call is refused,
+#         an Agent or Task call too. In a cloud session a full disk or memory over 90% refuses a start (CLOUD, below).
+# The refusal names the reading that tripped it. A read that fails, or a reading left unread, counts as normal.
+# CPU CONTRACT (the names the CPU cases below pin). load_verdict(caller) in hooks/guard_load_brake.py returns a dict:
+# "cpu" is "over" or "ok", and "action" is the caller's word for an over CPU. Callers: "agent" (Agent, Task and Workflow
+# starts), "lint" (a background lint start), "ready-checks" (the ready checks of merge --ready), "combine", "compile-queue",
+# "sim-lease", "session-start". Actions:
+# "refuse", "wait", "merge alone". read_load() carries the CPU in its one reading: os.getloadavg index 1 (the
+# 5-minute value) divided by os.cpu_count(). The verdict judges that reading. Over is at or above the limit (4.0 Busy, 8.0 Full).
+# A platform with no row (win32, linux) reads CPU "ok". A reading dict with no CPU key counts as CPU normal, so every
+# reading-dict case stays green. The reading's key for the CPU is the builder's choice; no case pins its name. An agent's own shell or file write reads once and is refused at full only
 # (A RUNNING LANE, below). Every other tool reads no load. The read starts no child process, writes no file,
 # and sleeps for no wait.
 # Not pinned: start_session at busy.
@@ -24,20 +35,25 @@ FAMILY = "load-brake"
 #   read_load()    a function in guard.py, or in a guard_*.py module that guard.py imports. It takes
 #                  no argument and does every OS read. It returns a dict with the keys memory_pct
 #                  (percent of physical memory IN USE), disk_free_gb and disk_total_gb (GB FREE and GB
-#                  TOTAL on the home drive, never clamped to 0-100). It returns no cpu_pct key. A
+#                  TOTAL on the home drive (the root drive in a cloud session), never clamped to 0-100). It returns no
+#                  cpu_pct key. A
 #                  missing key or a None is an unread reading, which counts as normal. read_load may
 #                  raise: every reading then counts as normal. It returns no claude_procs, and a
 #                  claude_procs key in a reading changes nothing. A cpu_pct key in a stub reading changes
 #                  nothing either: a change that still reads the CPU refuses on those stubs and fails here.
 #                  The OS sources, all faked by THE FAKE HOST: darwin reads memory through sysctlbyname;
-#                  linux reads memory unread; both read the disk through shutil.disk_usage on the home
-#                  folder. Neither reads the CPU ticks, the load average, or waits.
+#                  linux reads memory from /proc/meminfo (MemTotal and MemAvailable); both read the disk through
+#                  shutil.disk_usage: the home folder, or "/"
+#                  in a cloud session. Neither reads the CPU ticks nor waits. The load average is read here
+#                  too, for the CPU key (see CPU CONTRACT above).
 # The judge must call it by its bare name, so the probe's patch (set on every guard module that
 # holds the name) is the function that runs. A function the probe cannot replace fails every case.
 # The reading of a call is one read_load() per start call, and none on any other call.
 # THE FAKE HOST. A case with a `fake` spec runs the real read_load under fakes, in the probe, and judges the
-# call on what it read. The fake sets sys.platform, ctypes.CDLL and ctypes.cdll, os.getloadavg (the load
-# average, which no reading uses), shutil.disk_usage, and the /proc/stat file (builtins.open and io.open).
+# call on what it read. The fake sets sys.platform, ctypes.CDLL and ctypes.cdll, os.getloadavg and os.cpu_count
+# (the load average and the CPU count: `load` is the 1-minute value, `load5` the 5-minute, `cpus` the count,
+# `no_loadavg` makes the read raise), shutil.disk_usage, and the /proc/stat file (builtins.open and io.open).
+# The fake counts what it served, as out["served"]: a case checks the load average was read before it judges it.
 # Each source is restored before the judge runs. Tick samples: a base sample, then one that adds the case's
 # busy share, so a reader that reads the ticks would see that share. `tick_reads` counts each read of them.
 # THE WAITS. Every time.sleep the probe makes is counted in `sleeps`, and nothing waits. On Windows the probe
@@ -52,6 +68,12 @@ from unittest import mock
 guard_path, side, spec = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 children = []
 sleeps = []
+disk_paths = []   # each path that shutil.disk_usage is asked for under THE FAKE HOST, in order
+
+
+def disk_read(path, usage):
+    disk_paths.append(str(path))
+    return usage
 time.sleep = lambda seconds: sleeps.append(seconds)   # counted, never waited on
 real_popen = subprocess.Popen
 in_popen = [0]
@@ -128,24 +150,52 @@ def under_fake(read, fake):
         if str(file) == "/proc/stat":
             user, system, idle, nice = sample("stat")
             return io.StringIO("cpu  %d %d %d %d 0 0 0 0 0 0\n" % (user, nice, system, idle))
+        if str(file) == "/proc/meminfo":
+            # MemAvailable leaves fake["memory"] percent of MemTotal in use. "unreadable" makes the read fail.
+            if fake.get("meminfo") == "unreadable":
+                raise OSError("fake: /proc/meminfo is unreadable")
+            total = 1000000
+            return io.StringIO("MemTotal: %d kB\nMemAvailable: %d kB\n" % (total, total - int(total * fake["memory"] / 100.0)))
         return real_open(file, *args, **kwargs)
 
     total, free = int(fake["disk_total_gb"] * GB), int(fake["disk_free_gb"] * GB)
     usage = types.SimpleNamespace(total=total, used=total - free, free=free)
-    load = fake["load"]
+    load, load5 = fake.get("load", 0.5), fake.get("load5", fake.get("load", 0.5))
+    real_cpus = os.cpu_count
+    served = {"loadavg": 0, "cpu_count": 0}
+
+    def loadavg():
+        served["loadavg"] += 1
+        if fake.get("no_loadavg"):
+            raise AttributeError("fake: this platform has no load average")
+        return (load, load5, load)
+
+    def cpu_count():
+        served["cpu_count"] += 1
+        return fake.get("cpus") or real_cpus()
     with mock.patch.object(sys, "platform", fake["platform"]), \
             mock.patch("ctypes.CDLL", cdll), \
             mock.patch("ctypes.cdll", types.SimpleNamespace(LoadLibrary=cdll)), \
-            mock.patch("os.getloadavg", lambda: (load, load, load), create=True), \
-            mock.patch("shutil.disk_usage", lambda path: usage), \
+            mock.patch("os.getloadavg", loadavg, create=True), \
+            mock.patch("os.cpu_count", cpu_count), \
+            mock.patch("shutil.disk_usage", lambda path: disk_read(path, usage)), \
             mock.patch("builtins.open", stat_open), mock.patch("io.open", stat_open):
         try:
             return read()
         finally:
             out["tick_reads"] = calls["ticks"] + calls["stat"]
+            out["served"] = served
 
 
 out = {"reads": 0}
+
+
+# `call`, run under the host the spec's `loaded` names (its load average and CPU count, served as the fake host
+# serves them), or as it stands when the spec names none.
+def loaded(call):
+    return under_fake(call, spec["loaded"]) if spec.get("loaded") else call()
+
+
 if sys.platform == "win32":
     # The Windows CPU tick read is GetSystemTimes: count each call the reader makes, then make the real one.
     import ctypes
@@ -157,6 +207,12 @@ if sys.platform == "win32":
         return real_times(*args)
     kernel.GetSystemTimes = counted_times
 try:
+    if spec.get("limits_file"):
+        # The case's limits file is the one the brake reads: limits.limits_path is patched before the guard loads, so
+        # an import-time read of the rows gets the case's rows too.
+        sys.path.insert(0, os.path.dirname(guard_path))
+        import limits as limits_module
+        limits_module.limits_path = lambda: spec["limits_file"]
     # The loader is named, so a GUARD_UNDER_TEST copy with a .bak suffix loads like guard.py does.
     loader = importlib.util.spec_from_file_location(
         "guard_under_test", guard_path,
@@ -188,6 +244,20 @@ try:
         subprocess.run([sys.executable, "-c", "pass"])
     elif spec["mode"] == "selfcheck_open":
         open(spec["spy"], encoding="utf-8").close()
+    elif spec["mode"] == "verdict":
+        # load_verdict(caller), called on the module that holds it, under THE FAKE HOST. A module with no such name
+        # leaves out["missing"] set, and the case reads that as no verdict.
+        holder = next((m for m in mods if hasattr(m, "load_verdict")), None)
+        out["missing"] = holder is None
+        if holder is not None:
+            out["verdict"] = under_fake(lambda: holder.load_verdict(spec["caller"]), spec["fake"])
+    elif spec["mode"] == "start":
+        # The SessionStart flag: start_check.flag_text on a startup payload, under THE FAKE HOST. guard is the module
+        # this probe loaded, so the flag reads the same brake the calls do.
+        sys.path.insert(0, os.path.dirname(guard_path))
+        sys.modules.setdefault("guard", g)
+        import start_check
+        out["flag"] = under_fake(lambda: start_check.flag_text({"source": "startup"}), spec["fake"])
     elif spec["mode"] == "reader":
         if not holders:
             out["missing"] = True
@@ -209,10 +279,11 @@ try:
                     raise OSError("fake read failure")
                 return dict(spec["reading"])
             put("read_load", read_load)
+        # floor_call reads floor_hit from guard_rule9, so put() patches that module's name as well as guard's own.
         if spec.get("patch_floor") == "deny":
-            g.floor_hit = lambda tool, tool_input: "haiku"
+            put("floor_hit", lambda tool, tool_input: "haiku")
         elif spec.get("patch_floor") == "read":
-            g.floor_hit = lambda tool, tool_input: g.read_load() and ""
+            put("floor_hit", lambda tool, tool_input: g.read_load() and "")
         try:
             if spec["mode"] == "hit":
                 # The brake's two functions, called direct on the call's own payload (the probe's stdin), so a
@@ -228,7 +299,7 @@ try:
                 direct = getattr(g, "lane_session_hit", None)
                 out["lane"] = None if direct is None else list(direct(body, body.get("tool_name")))
             else:
-                g.main()
+                loaded(g.main)
         except SystemExit:
             pass
     out["files"] = [p for p in listing() if p not in before]
@@ -236,6 +307,7 @@ except Exception as exc:
     out["probe_error"] = type(exc).__name__ + ": " + str(exc)[:200]
 out["sleeps"] = len(sleeps)
 out["children"] = children
+out["disk_paths"] = disk_paths
 with open(side, "w", encoding="utf-8") as handle:
     json.dump(out, handle, default=str)
 if out.get("probe_error"):
@@ -245,10 +317,13 @@ if out.get("probe_error"):
 LB_DIR = os.path.join(ROOT, "loadbrake")
 LB_TOOLS = (("Agent", "Agent"), ("Task", "Task"), ("Workflow", "Workflow"),
             ("start_session", "mcp__ccd_session__start_session"))
+# These cases test the load brake, so each Agent, Task and Workflow start names a Prior work line and passes that other rule
+# (rule spawn-searches-existing-builds). A named line passes without a search. The text matches the owner-judge default.
+LB_PRIOR_WORK = "Prior work: fixture default, no real build"
 LB_LANE_INPUT = {
-    "Agent": {"description": "d", "prompt": "x", "model": "sonnet"},
-    "Task": {"description": "d", "prompt": "x", "model": "sonnet"},
-    "Workflow": {"script": _flow("sonnet")},
+    "Agent": {"description": "d", "prompt": "x\n" + LB_PRIOR_WORK, "model": "sonnet"},
+    "Task": {"description": "d", "prompt": "x\n" + LB_PRIOR_WORK, "model": "sonnet"},
+    "Workflow": {"script": _flow("sonnet").replace("prompt: 'x'", "prompt: 'x\\n" + LB_PRIOR_WORK + "'")},
     "mcp__ccd_session__start_session": {"initiation": "user_asked", "prompt": "x", "model": "sonnet"},
 }
 LB_NORMAL = {"memory_pct": 40.0, "disk_free_gb": 500.0, "disk_total_gb": 926.0}
@@ -271,12 +346,15 @@ def lb_gb(free, total):
     return re.compile(re.escape("disk %.1f GB free of %.0f GB" % (free, total)))
 
 
-def lb_fake(platform, busy=10.0, load=0.5, memory=40, disk_total=926.0, disk_free=500.0):
+def lb_fake(platform, busy=10.0, load=0.5, memory=40, disk_total=926.0, disk_free=500.0, meminfo="read",
+            load5=None, cpus=15, no_loadavg=False):
     """A fake host for THE FAKE HOST: `busy` the CPU share the tick samples would show, `load` the 1-minute
-    load average, `memory` the percent in use, and the disk in GB. The defaults are a quiet host with room on
-    the disk."""
-    return {"platform": platform, "busy": busy, "load": load, "memory": memory,
-            "disk_total_gb": disk_total, "disk_free_gb": disk_free}
+    load average, `load5` the 5-minute one (`load` when None), `cpus` the CPU count, `memory` the percent in use,
+    and the disk in GB. `no_loadavg` makes the load average unreadable, as on Windows. The defaults are a quiet
+    host with room on the disk, and 15 CPUs, so a fixed load reads the same on every machine."""
+    return {"platform": platform, "busy": busy, "load": load, "load5": load if load5 is None else load5,
+            "cpus": cpus, "no_loadavg": no_loadavg, "memory": memory,
+            "disk_total_gb": disk_total, "disk_free_gb": disk_free, "meminfo": meminfo}
 
 
 def lb_reading(**changes):
@@ -303,7 +381,7 @@ LB_FOLDER = "folder"     # a transcript sentinel: the payload names a folder, so
 
 
 def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own_env=None, transcript=None,
-           spy=False):
+           spy=False, limits_rows=None, mode=None, clock=None):
     """One guard run in the probe. Returns (decision, reason, side): the decision the run printed,
     and what the probe saw (reads, children, files, had_reader, reading, opened, lane...). `agent` is the payload's
     agent_id, so the call is an agent's own; None leaves it out (the orchestrator's call). `remote` is the
@@ -320,6 +398,13 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
             os.makedirs(path)
         side_file = os.path.join(dirs["side"], "probe.json")
         spec = dict(spec, watch=[dirs["cfg"], dirs["tmp"]])
+        if limits_rows is not None:
+            # The case's own limits file, beside the run folders and outside the watched ones. The probe reads it in place
+            # of hooks/limits.json (limits_file). A str is written as it is: a limits file that does not parse (a broken file).
+            limits_file = os.path.join(run, "limits.json")
+            with open(limits_file, "w", encoding="utf-8") as handle:
+                handle.write(limits_rows if isinstance(limits_rows, str) else json.dumps({"rows": limits_rows}))
+            spec = dict(spec, limits_file=limits_file)
         if event:
             body = {"hook_event_name": event}
         else:
@@ -329,6 +414,14 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
                 for k, v in given.items()}}
         body["cwd"] = dirs["cwd"]
         body["session_id"] = "lb-" + os.path.basename(run)
+        if mode is not None:
+            # The owner's brake-mode file (decision machine-load-brake): <config dir>/state/brake-mode.json, seeded before the
+            # run. A str is written as it is (a corrupt file), any other value as JSON. The spy counts its opens (side["opened"]).
+            os.makedirs(os.path.join(dirs["cfg"], "state"))
+            mode_path = os.path.join(dirs["cfg"], "state", "brake-mode.json")
+            with open(mode_path, "w", encoding="utf-8") as handle:
+                handle.write(mode if isinstance(mode, str) else json.dumps(mode))
+            spec = dict(spec, spy=mode_path)
         if agent is not None:
             body["agent_id"], body["agent_type"] = agent, "general-purpose"
         if transcript is not None:
@@ -349,6 +442,9 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
         for name in ("TMPDIR", "TEMP", "TMP"):
             env[name] = dirs["tmp"]
         env["CLAUDE_CONFIG_DIR"] = dirs["cfg"]
+        env.pop("LOCAL_TIME_NOW", None)   # the clock home (hooks/local_time.py) reads the real time unless a case injects one
+        if clock is not None:
+            env["LOCAL_TIME_NOW"] = clock
         env.pop("CLAUDE_CODE_SESSION_ID", None)
         env.pop("CLAUDE_CODE_REMOTE", None)
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)   # this container sets one: only a case that names it has one
@@ -382,16 +478,20 @@ def lb_names(word, *numbers, percent=True):
 
 
 def lb_decision_check(tool, reading, want, names=(), background=None, tool_input=None, reads=1, lacks=(),
-                      fake=None, agent=None, remote=None, own_env=None, transcript=None, spy=False):
+                      fake=None, agent=None, remote=None, own_env=None, transcript=None, spy=False,
+                      disk_paths=None, disk_reads=None, loaded=None, limits_rows=None, mode=None, clock=None):
     """A start call under a forced reading, or under THE FAKE HOST when `fake` is given (then `reading`
     is unused and the real read_load runs). `background` is the call's run_in_background: True, False, or
     None to leave it out. `tool_input` replaces the whole input. `remote` is CLAUDE_CODE_REMOTE (see lb_run),
-    and `own_env`, `transcript` and `spy` are lb_run's."""
+    and `own_env`, `transcript` and `spy` are lb_run's. `loaded` is a fake host whose load average and CPU count
+    the judge runs under while `reading` is forced, so a judge that reads the load outside read_load meets it."""
     def check():
         given = lb_lane_input(tool, background) if tool_input is None else tool_input
         spec = {"mode": "judge", "fake": fake} if fake else {"mode": "judge", "reading": reading}
+        if loaded:
+            spec["loaded"] = loaded
         got, reason, side = lb_run(tool, spec, given, agent=agent, remote=remote, own_env=own_env,
-                                   transcript=transcript, spy=spy)
+                                   transcript=transcript, spy=spy, limits_rows=limits_rows, mode=mode, clock=clock)
         if got == "error":
             return False, reason
         called = side.get("reads")
@@ -402,6 +502,12 @@ def lb_decision_check(tool, reading, want, names=(), background=None, tool_input
             return False, "%s, want %s (the reader ran %s times): %s" % (got, want, called, reason[:80])
         if reads is not None and called != reads:
             return False, "%s as wanted, but the reader ran %s times, want %d" % (got, called, reads)
+        if disk_reads is not None and len(side.get("disk_paths", [])) != disk_reads:
+            return False, "the start read the disk %d time(s), want %d" % (len(side.get("disk_paths", [])), disk_reads)
+        if disk_paths is not None:
+            want_paths = disk_paths() if callable(disk_paths) else disk_paths
+            if side.get("disk_paths") != want_paths:
+                return False, "the disk reads %r, want %r" % (side.get("disk_paths"), want_paths)
         if got == "allow" and side["files"]:
             return False, "an allowed lane call wrote %d file(s)" % len(side["files"])
         for pattern in names:
@@ -588,7 +694,8 @@ if __name__ == "__main__":
 
 def lb_neutral_default_check():
     """decide() gives a start call a neutral load unless the case names one (`load`), so a case about
-    another rule never meets the host's load. A call that starts no lane runs the guard file itself."""
+    another rule never meets the host's load. A call that starts no lane runs the guard file itself. A Bash call
+    is not here: only a heavy shell command reads the CPU, and lb_neutral_shell_check holds that claim."""
     global GUARD
     folder = os.path.join(ROOT, "neutral-load")
     os.makedirs(folder, exist_ok=True)
@@ -603,11 +710,11 @@ def lb_neutral_default_check():
 
     real, GUARD = GUARD, stand_in
     try:
-        got = (judged("Agent"), judged("Agent", load=lb_reading(memory_pct=99.0)), judged("Bash"))
+        got = (judged("Agent"), judged("Agent", load=lb_reading(memory_pct=99.0)))
     finally:
         GUARD = real
-    want = ("allow", "deny", "deny")
-    return got == want, "a lane call, a lane call named busy, a Bash call: %s, want %s" % (got, want)
+    want = ("allow", "deny")
+    return got == want, "a start call, a start call named busy: %s, want %s" % (got, want)
 
 
 LB_CHECKS = []   # the checks that reach the real reader: the Windows slice runs these too
@@ -626,8 +733,50 @@ lb_add("probe control: a call to the patched read_load is counted", lb_probe_rea
 lb_add("neutral default: a lane call in another family's case meets a neutral load, not the host's",
        lb_neutral_default_check)
 
-LB_MEM_BUSY = lb_names("memory", "91.7", "91", "92")
+
+def lb_neutral_shell_check():
+    """On a platform with a CPU row, decide() runs a heavy shell command of another family's case under the neutral probe with
+    the neutral reading, so a host's busy CPU never refuses it (cpu_shell_hit reads the CPU). On a platform with no row the
+    brake reads no CPU, so the command runs the guard directly. The command is captured; the guard run itself is real."""
+    global _judged
+    folder = os.path.join(ROOT, "neutral-load")
+    os.makedirs(folder, exist_ok=True)
+    captured = []
+
+    def record(case, command, payload, env):
+        captured.append(command)
+        return real(case, command, payload, env)
+
+    real = _judged
+    case = {"raw": None, "tool": "Bash", "cwd": folder, "session": None, "env_path": None, "config": None,
+            "tool_input": {"command": "pytest -q"}}
+    _judged = record
+    try:
+        decide(case)
+    finally:
+        _judged = real
+    if not captured:
+        return False, "decide ran no guard call for a Bash case"
+    command = captured[0]
+    probed = command[1:3] == ["-c", LB_PROBE]
+    if cpu_limit() is None and cpu_full_limit() is None:
+        if probed:
+            return False, "a platform with no CPU row runs a heavy Bash call under the probe: %r" % command[:3]
+        return True, "no CPU row here: a heavy Bash call runs the guard directly, as the brake reads no CPU"
+    if not probed:
+        return False, "a heavy Bash call of another family's case runs the guard directly, not under the neutral probe: %r" % command[:3]
+    spec = json.loads(command[-1])
+    if spec.get("reading") != LB_NORMAL:
+        return False, "the neutral probe's reading is %r, want the neutral reading %r" % (spec.get("reading"), LB_NORMAL)
+    return True, "a heavy Bash call of another family's case runs under the neutral probe with the neutral reading"
+
+
+lb_add("neutral default: a heavy shell command of another family's case runs under the neutral reading, not the host's CPU",
+       lb_neutral_shell_check)
+
+LB_MEM_BUSY = lb_names("memory", "85.5", "85", "86")
 LB_MEM_FULL = lb_names("memory", "97.2", "97")
+LB_MEM99 = lb_names("memory", "99.0", "99")
 LB_MEM90 = lb_names("memory", "90.0", "90")
 LB_CPU_WORD = re.compile(r"cpu", re.I)   # a refusal that names the CPU at all
 
@@ -638,14 +787,14 @@ for _short, _tool in LB_SPAWNS:
         lb_add("%s, normal reading, %s: allowed" % (_short, _say),
                lb_decision_check(_tool, LB_NORMAL, "allow", background=_bg))
         if _bg is True:
-            lb_add("%s, memory 91.7%%, %s: busy, refused, names the reading, gives the wait or Agent-call remedy"
+            lb_add("%s, memory 85.5%%, %s: busy, refused, names the reading, gives the wait or Agent-call remedy"
                    % (_short, _say),
-                   lb_decision_check(_tool, lb_reading(memory_pct=91.7), "deny",
+                   lb_decision_check(_tool, lb_reading(memory_pct=85.5), "deny",
                                      LB_MEM_BUSY + (LB_REMEDY, LB_BUSY_CITE), background=_bg,
                                      lacks=(LB_FOREGROUND,)))
         else:
-            lb_add("%s, memory 91.7%%, %s: busy, allowed" % (_short, _say),
-                   lb_decision_check(_tool, lb_reading(memory_pct=91.7), "allow", background=_bg))
+            lb_add("%s, memory 85.5%%, %s: busy, allowed" % (_short, _say),
+                   lb_decision_check(_tool, lb_reading(memory_pct=85.5), "allow", background=_bg))
         lb_add("%s, memory 97.2%%, %s: full, refused, names the reading, says no new lane or agent starts"
                % (_short, _say),
                lb_decision_check(_tool, lb_reading(memory_pct=97.2), "deny", LB_MEM_FULL + (LB_NO_NEW,),
@@ -654,10 +803,10 @@ for _short, _tool in LB_SPAWNS:
                lb_decision_check(_tool, "raise", "allow", background=_bg))
 
 # Workflow is refused at busy. start_session at busy is not pinned.
-lb_add("Workflow, memory 91.7%: busy, refused, names the reading",
-       lb_decision_check("Workflow", lb_reading(memory_pct=91.7), "deny", LB_MEM_BUSY))
-lb_add("Workflow named, not scripted, memory 91.7%: busy, refused",
-       lb_decision_check("Workflow", lb_reading(memory_pct=91.7), "deny", tool_input={"name": "audit"}))
+lb_add("Workflow, memory 85.5%: busy, refused, names the reading",
+       lb_decision_check("Workflow", lb_reading(memory_pct=85.5), "deny", LB_MEM_BUSY))
+lb_add("Workflow named, not scripted, memory 85.5%: busy, refused",
+       lb_decision_check("Workflow", lb_reading(memory_pct=85.5), "deny", tool_input={"name": "audit"}))
 for _short, _tool in (("Workflow", "Workflow"), ("start_session", "mcp__ccd_session__start_session")):
     lb_add("%s, normal reading: allowed" % _short, lb_decision_check(_tool, LB_NORMAL, "allow"))
     lb_add("%s, memory 97.2%%: full, refused, names the reading" % _short,
@@ -705,10 +854,10 @@ lb_add("disk 100 GB, 12 GB free, run_in_background true: not busy, allowed",
                          fake=lb_fake("darwin", disk_total=100.0, disk_free=12.0)))
 lb_add("disk GB not clamped: a 926 GB disk with 119 GB free reads disk_total_gb 926 and disk_free_gb 119",
        lb_reader_fake(lb_fake("darwin", disk_total=926.0, disk_free=119.0), lb_gb_unclamped))
-# Memory 80% is under the 85% that memory alone needs, so it is not busy. The brake reads no CPU: the load average
-# and the CPU ticks change nothing here. The darwin fake host shows the real reader's memory is what counts.
-lb_add("Agent, darwin host at memory 80%, load 107 and CPU ticks 50% busy, run_in_background true: not busy, allowed",
-       lb_decision_check("Agent", None, "allow", background=True,
+# A 5-minute load of 107 on 15 CPUs is 7.1 per CPU, over the 4.0 Busy limit (owner, 23:48 CST Dec 9 2026), so an Agent
+# start is refused at any memory.
+lb_add("Agent, darwin host, 15 CPUs at 5-minute load 107 (7.1 per CPU), memory 80%, run_in_background true: refused, CPU over",
+       lb_decision_check("Agent", None, "deny", background=True,
                          fake=lb_fake("darwin", busy=50.0, load=107.0, memory=80)))
 lb_add("Agent, darwin host at memory 80%, load 1.0 and CPU ticks 90% busy, run_in_background true: not busy, allowed",
        lb_decision_check("Agent", None, "allow", background=True,
@@ -736,6 +885,352 @@ lb_add("CPU on linux: read_load makes no /proc/stat read on a host whose ticks w
        lb_reader_fake(lb_fake("linux", busy=90.0), lb_no_tick_check, side_check=True))
 lb_add("the reader returns no cpu_pct key on darwin", lb_reader_fake(lb_fake("darwin"), lb_no_cpu_key))
 lb_add("the reader returns no cpu_pct key on linux", lb_reader_fake(lb_fake("linux"), lb_no_cpu_key))
+
+
+# =========================================================================== CPU, one home
+# Owner B1 a (18:02 CST Dec 3 2026; the darwin scope, 18:03 CST): the one brake reads the 5-minute load average per CPU
+# and judges it against the darwin row of hooks/limits.json (load-per-cpu-darwin, 4.0 Busy, owner 23:48 CST Dec 9 2026).
+# Over is at or above the limit, as lanes-run-no-full-ci-job:29 and combine_train's `>=` read it. A platform with no row
+# (linux, win32) judges no CPU. The Full row (load-per-cpu-full-darwin, 8.0) is pinned in the CPU Full cases below.
+# The caller names and actions are the CPU CONTRACT in the header.
+LB_CPU_ROW = "load-per-cpu-darwin"
+LB_CPU_FULL_ROW = "load-per-cpu-full-darwin"
+LB_CPU_LIMIT = 4.0
+LB_CPU_FULL_LIMIT = 8.0
+LB_CALLER_ACTIONS = (("agent", "refuse"), ("lint", "wait"), ("ready-checks", "wait"), ("combine", "merge alone"),
+                   ("compile-queue", "wait"), ("sim-lease", "wait"))
+LB_CPU_OVER = lb_fake("darwin", load5=61.5)            # 4.1 per CPU on 15 CPUs
+LB_CPU_UNDER = lb_fake("darwin", load5=58.5)           # 3.9 per CPU
+LB_CPU_EDGE = lb_fake("darwin", load5=60.0)            # exactly 4.0 per CPU
+LB_CPU_ONE_MIN = lb_fake("darwin", load=76.5, load5=0.5)   # a high 1-minute load, a low 5-minute one
+LB_CPU_FULL_OVER = lb_fake("darwin", load5=121.5)      # 8.1 per CPU on 15 CPUs: over the Full row
+LB_CPU_FULL_UNDER = lb_fake("darwin", load5=118.5)     # 7.9 per CPU: under the Full row, over the Busy one
+LB_CPU_FIXTURE = 3.0   # a fixture limit row: 3.5 per CPU is over it, and under the real 4.0 it is not
+
+
+def lb_cpu_row(value, row_id=LB_CPU_ROW):
+    """A darwin CPU row for a case's limits file: every field set, so the file validates (limits.rows). `row_id` names the row:
+    the Busy row by default, or the Full row."""
+    return {"id": row_id, "value": value, "unit": "load per CPU", "imposer": "owner", "owner_picked": True,
+            "platform": "darwin", "source": "owner, 23:48 CST Dec 9 2026: a fixture row of this case",
+            "date": "2026-12-06", "source_kind": "owner-ruling"}
+
+
+def lb_limit_rows():
+    """The rows of hooks/limits.json as this checkout holds them."""
+    with open(os.path.join(os.path.dirname(GUARD), "limits.json"), encoding="utf-8") as handle:
+        return json.load(handle).get("rows", [])
+
+
+def lb_cpu_text(fake):
+    return "%.2f per CPU" % (fake["load5"] / float(fake["cpus"]))
+
+
+def lb_verdict(caller, fake, limits_rows=None):
+    """load_verdict(caller) under THE FAKE HOST, as (verdict, served, error). `served` is what the fake served, read in the
+    probe: the load-average reads and the CPU-count reads. It is empty when the probe failed."""
+    got, reason, side = lb_run(None, {"mode": "verdict", "caller": caller, "fake": fake}, tool_input={},
+                               limits_rows=limits_rows)
+    if got == "error":
+        return None, {}, reason
+    return side.get("verdict"), side.get("served") or {}, ""
+
+
+def lb_cpu_verdict_check(caller, fake, want, limits_rows=None, scope=True):
+    """load_verdict(caller)["cpu"] is `want` under the fake host. With `scope`, the platform has a row, so the verdict
+    branches on the load: the brake must first read the load average, and a verdict with no read fails on that cause."""
+    def check():
+        verdict, served, error = lb_verdict(caller, fake, limits_rows)
+        if error:
+            return False, error
+        if scope and not served.get("loadavg"):
+            return False, ("the brake read no load average at %s on %s, so no CPU verdict was made"
+                           % (lb_cpu_text(fake), fake["platform"]))
+        cpu = verdict.get("cpu") if isinstance(verdict, dict) else None
+        return cpu == want, "load_verdict(%r) gives cpu %r at %s, want %r" % (caller, cpu, lb_cpu_text(fake), want)
+    return check
+
+
+def lb_table_check():
+    """Over the CPU limit, each caller's action is the word the one table holds for it."""
+    wrong = []
+    for caller, want in LB_CALLER_ACTIONS:
+        verdict, served, error = lb_verdict(caller, LB_CPU_OVER)
+        if error:
+            return False, error
+        if not served.get("loadavg"):
+            return False, "the brake read no load average at %s, so the table is not read" % lb_cpu_text(LB_CPU_OVER)
+        action = verdict.get("action") if isinstance(verdict, dict) else None
+        if action != want:
+            wrong.append("%s gives %r, want %r" % (caller, action, want))
+    return not wrong, "over the CPU limit, the actions differ from the table: " + "; ".join(wrong)
+
+
+def lb_unlisted_wait_check():
+    """Over the CPU limit, a caller the table does not list gets the word "wait": the table holds the exceptions only, so a
+    new caller that starts heavy work waits for the load to fall instead of going unbraked."""
+    verdict, served, error = lb_verdict("unlisted-caller", LB_CPU_OVER)
+    if error:
+        return False, error
+    if not served.get("loadavg"):
+        return False, "the brake read no load average at %s, so the unlisted caller is not judged" % lb_cpu_text(LB_CPU_OVER)
+    action = verdict.get("action") if isinstance(verdict, dict) else None
+    return action == "wait", "an unlisted caller over the CPU limit gets action %r, want 'wait'" % action
+
+
+def lb_real_row_check(row_id=LB_CPU_ROW, value=LB_CPU_LIMIT):
+    """hooks/limits.json holds the darwin CPU row `row_id` at `value`: the one limit the CPU judge reads for that row."""
+    rows = [row for row in lb_limit_rows() if row.get("id") == row_id]
+    if not rows:
+        return False, "hooks/limits.json has no row %s" % row_id
+    row = rows[0]
+    return (row.get("value") == value and row.get("platform") == "darwin",
+            "row %s is value %r on platform %r, want %r on darwin" % (row_id, row.get("value"), row.get("platform"), value))
+
+
+def lb_real_full_row_check():
+    """hooks/limits.json holds the darwin CPU Full row at 8.0, the point a running agent's shell stops at."""
+    return lb_real_row_check(LB_CPU_FULL_ROW, LB_CPU_FULL_LIMIT)
+
+
+def lb_real_cite_check(row_id=LB_CPU_ROW):
+    """The darwin CPU row `row_id` is owner-picked, owner-ruling kind, dated 9 Dec 2026, names darwin, and cites the owner's
+    23:48 CST Dec 9 2026 ruling (the 4 and 8 picks)."""
+    rows = [row for row in lb_limit_rows() if row.get("id") == row_id]
+    if not rows:
+        return False, "hooks/limits.json has no row %s" % row_id
+    row, source, problems = rows[0], str(rows[0].get("source", "")), []
+    if row.get("source_kind") != "owner-ruling":
+        problems.append("source_kind is %r" % row.get("source_kind"))
+    if row.get("owner_picked") is not True:
+        problems.append("owner_picked is not true")
+    if row.get("date") != "2026-12-09":
+        problems.append("date is %r" % row.get("date"))
+    if row.get("imposer") != "owner":
+        problems.append("imposer is %r" % row.get("imposer"))
+    for text in ("23:48", "Dec 9", "darwin"):
+        if text not in source:
+            problems.append("source lacks %r" % text)
+    return not problems, "row %s: %s" % (row_id, "; ".join(problems) or "owner-picked, cited")
+
+
+def lb_real_full_cite_check():
+    """The darwin CPU Full row carries the same citation as the Busy row."""
+    return lb_real_cite_check(LB_CPU_FULL_ROW)
+
+
+def lb_start_check(fake, want_flag):
+    """The SessionStart flag at a startup under THE FAKE HOST. Today's flag reads memory and disk only (pinned here)."""
+    def check():
+        got, reason, side = lb_run(None, {"mode": "start", "fake": fake}, tool_input={})
+        if got == "error":
+            return False, reason
+        flag = side.get("flag") or ""
+        if want_flag:
+            return "machine is full" in flag, "the session start flag is %r, want a full-machine flag" % flag[:80]
+        return flag == "", "the session start flagged %r, want no flag" % flag[:80]
+    return check
+
+
+lb_add("darwin, 15 CPUs at 5-minute load 61.5 (4.1 per CPU): the agent's CPU verdict is over",
+       lb_cpu_verdict_check("agent", LB_CPU_OVER, "over"))
+lb_add("darwin, 15 CPUs at 5-minute load 58.5 (3.9 per CPU): the agent's CPU verdict is ok",
+       lb_cpu_verdict_check("agent", LB_CPU_UNDER, "ok"))
+lb_add("darwin, 15 CPUs at 5-minute load 60 (exactly 4.0 per CPU): over, since the limit is at or over",
+       lb_cpu_verdict_check("agent", LB_CPU_EDGE, "over"))
+lb_add("darwin, 1-minute load 76.5 and 5-minute load 0.5: the CPU verdict is ok, so the 1-minute load is not judged",
+       lb_cpu_verdict_check("agent", LB_CPU_ONE_MIN, "ok"))
+lb_add("the limit is read from the limits file: a row of 3.0 judges 3.5 per CPU (52.5 on 15) over",
+       lb_cpu_verdict_check("agent", lb_fake("darwin", load5=52.5), "over",
+                            limits_rows=[lb_cpu_row(LB_CPU_FIXTURE)]))
+lb_add("hooks/limits.json holds the darwin CPU row load-per-cpu-darwin at 4.0", lb_real_row_check)
+lb_add("hooks/limits.json holds the darwin CPU Full row load-per-cpu-full-darwin at 8.0", lb_real_full_row_check)
+lb_add("the darwin CPU row is owner-picked, owner-ruling kind, dated 9 Dec 2026 and cites owner 23:48 CST Dec 9, naming darwin",
+       lb_real_cite_check)
+lb_add("the darwin CPU Full row is owner-picked, owner-ruling kind, dated 9 Dec 2026 and cites owner 23:48 CST Dec 9, naming darwin",
+       lb_real_full_cite_check)
+lb_add("actions by caller from one table: over the CPU limit, agent refuses, lint and ready-checks wait, combine merges alone, "
+       "compile-queue and sim-lease wait", lb_table_check)
+lb_add("a caller the table does not list waits when the CPU is over (catch-all: the table lists only the exceptions)",
+       lb_unlisted_wait_check)
+
+
+# THE CALLER NAMES (decision machine-load-brake: the one table CPU_ACTIONS and the one line that says who reads the CPU). A
+# caller name is the string a judge or wait call passes as its caller. The names come from the parser (ast), so a name in a
+# comment, a docstring, a multi-line string or beside a lone quote is no caller. A caller passed as a variable is no literal.
+# The three rows session-start, agent and sim-lease are exempt from the two checks that need a literal caller in the code and
+# a line in the decision; every other row must have both.
+LB_CALLER_ARGS = {"judge_cpu": 1, "judge_reading": 1, "load_verdict": 0, "wait_for_cpu": 0}  # the index of the caller argument
+LB_CALLER_EXEMPT = ("session-start", "agent", "sim-lease")
+CPU_NO_ACTION_WORD = "none"   # the word a caller gets when the CPU is not over; session-start's word, always (CPU_ACTIONS)
+LB_WHO_READS = "Who reads the CPU today."  # the lead of the decision's line that names each reader
+
+
+def lb_cpu_literal_callers(source):
+    """(line, caller name) for each judge or wait call in `source` whose caller argument is a string literal, read by ast. Raises
+    SyntaxError for a source that does not parse."""
+    import ast
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        callee = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+        index = LB_CALLER_ARGS.get(callee)
+        if index is None:
+            continue
+        arg = node.args[index] if len(node.args) > index else next((k.value for k in node.keywords if k.arg == "caller"), None)
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            found.append((node.lineno, arg.value))
+    return found
+
+
+def lb_cpu_callers_in_tree(root):
+    """-> (callers, problems): (file, line, name) for each literal caller in the product code under `root` (.py files outside the
+    test folders and test files, and bin/ scripts that are Python), and each file that names a judge but does not parse."""
+    callers, problems = [], []
+    skip = {".git", ".claude", "node_modules", "tests", "testing", "docs"}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip]
+        for name in filenames:
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            if name.startswith("test_") or name.endswith("_test.py"):
+                continue
+            if not name.endswith(".py"):
+                # a bin/ script with no extension is product code when its first line is a Python interpreter line
+                if not (rel.startswith("bin/") and "." not in name):
+                    continue
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    if "python" not in handle.readline():
+                        continue
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+            if not any(word in text for word in LB_CALLER_ARGS):
+                continue
+            try:
+                found = lb_cpu_literal_callers(text)
+            except SyntaxError:
+                problems.append(rel)
+                continue
+            callers += [(rel, line, caller) for line, caller in found]
+    return callers, problems
+
+
+def lb_cpu_rows():
+    import guard_load_brake
+    return list(guard_load_brake.CPU_ACTIONS)
+
+
+def lb_caller_names_check():
+    """Every literal caller name in the code gets a word over the CPU limit: the table's word for a row, else the catch-all's
+    "wait" (lb_unlisted_wait_check). Only session-start gets "none". So no caller in the code goes unbraked, listed or not."""
+    callers, problems = lb_cpu_callers_in_tree(REPO)
+    if problems:
+        return False, "cannot parse, so no caller is read from: %s" % ", ".join(problems)
+    wrong = []
+    for name in sorted({c for _, _, c in callers}):
+        verdict, served, error = lb_verdict(name, LB_CPU_OVER)
+        if error:
+            return False, error
+        if not served.get("loadavg"):
+            return False, "the brake read no load average at %s, so the caller names are not judged" % lb_cpu_text(LB_CPU_OVER)
+        action = verdict.get("action") if isinstance(verdict, dict) else None
+        if (action == CPU_NO_ACTION_WORD) != (name == "session-start"):
+            wrong.append("%s gives %r" % (name, action))
+    return not wrong, "caller names that get the wrong word over the CPU limit: %s" % "; ".join(wrong)
+
+
+def lb_caller_used_check():
+    """Each row but session-start, agent and sim-lease is passed as a literal caller in the code. A row no call names is dead."""
+    callers, problems = lb_cpu_callers_in_tree(REPO)
+    if problems:
+        return False, "cannot parse, so no caller is read from: %s" % ", ".join(problems)
+    used = {c for _, _, c in callers}
+    dead = [r for r in lb_cpu_rows() if r not in LB_CALLER_EXEMPT and r not in used]
+    return not dead, "CPU_ACTIONS rows no code passes as a caller: %s" % ", ".join(dead)
+
+
+def lb_caller_documented_check():
+    """Each row but session-start, agent and sim-lease is named in the decision's "Who reads the CPU today." line, quoted or in
+    backticks: that line is the one list of who reads the CPU (docs/decisions/machine-load-brake.md)."""
+    with open(os.path.join(REPO, "docs", "decisions", "machine-load-brake.md"), encoding="utf-8") as handle:
+        lines = [line for line in handle if line.startswith("- **" + LB_WHO_READS)]
+    if len(lines) != 1:
+        return False, "the decision has %d 'Who reads the CPU today.' lines, want one" % len(lines)
+    line = lines[0]
+    missing = [r for r in lb_cpu_rows() if r not in LB_CALLER_EXEMPT and '"%s"' % r not in line and "`%s`" % r not in line]
+    return not missing, "the 'Who reads the CPU today.' line does not name: %s" % ", ".join(missing)
+
+
+def lb_caller_scanner_check():
+    """The caller scan reads the parser's view. A name in a comment, a docstring, a multi-line string, or in a string beside a
+    lone quote is no caller; the one real call is the only caller found."""
+    source = (
+        '# judge_cpu(0.1, "comment-row")\n'
+        'def f():\n'
+        '    """judge_cpu(0.1, "docstring-row")"""\n'
+        '    text = """\n'
+        'judge_cpu(0.1, "multiline-row")\n'
+        '"""\n'
+        '    note = "it\'s judge_cpu(0.1, \'lone-quote-row\')"\n'
+        '    return judge_cpu(0.1, "real-row")\n'
+    )
+    got = [name for _, name in lb_cpu_literal_callers(source)]
+    return got == ["real-row"], "the caller scan found %s, want only real-row" % got
+
+
+lb_add("every literal CPU caller name in the code is a CPU_ACTIONS row", lb_caller_names_check)
+lb_add("every CPU_ACTIONS row but session-start, agent and sim-lease is passed as a caller in the code", lb_caller_used_check)
+lb_add("every CPU_ACTIONS row but session-start, agent and sim-lease is named in the decision's 'Who reads the CPU today.' line",
+       lb_caller_documented_check)
+lb_add("the caller scan reads the parser's view: a comment, a docstring, a multi-line string and a lone quote name no caller",
+       lb_caller_scanner_check)
+for tool in ("Agent", "Task", "Workflow"):
+    lb_add("%s start on darwin at 4.1 per CPU (15 CPUs): refused, the CPU is over" % tool,
+           lb_decision_check(tool, None, "deny", background=True, fake=LB_CPU_OVER))
+lb_add("Agent start on darwin at 3.9 per CPU, run_in_background true: allowed, the CPU is under the limit",
+       lb_decision_check("Agent", None, "allow", background=True, fake=LB_CPU_UNDER))
+# A reading with no CPU key is CPU normal. The stub's reading decides the CPU here, so a judge that reads the load
+# average outside read_load (where the stub cannot reach it) refuses this allowed start.
+lb_add("a reading with no CPU key is CPU normal: a normal stub reading allows an Agent start while the host reads 107 on 15 darwin CPUs",
+       lb_decision_check("Agent", LB_NORMAL, "allow", background=True, loaded=lb_fake("darwin", load=107.0)))
+lb_add("linux, 15 CPUs at 5-minute load 61.5: CPU ok (no row, so no CPU judge)",
+       lb_cpu_verdict_check("agent", lb_fake("linux", load5=61.5), "ok", scope=False))
+lb_add("win32, 15 CPUs at 5-minute load 61.5: CPU ok (no row, so no CPU judge)",
+       lb_cpu_verdict_check("agent", lb_fake("win32", load5=61.5), "ok", scope=False))
+lb_add("linux, 15 CPUs at 5-minute load 61.5: an Agent start is allowed (only memory and disk judge)",
+       lb_decision_check("Agent", None, "allow", background=True, fake=lb_fake("linux", load5=61.5)))
+lb_add("linux, memory 97%: an Agent start is refused (memory still judges with no row)",
+       lb_decision_check("Agent", None, "deny", background=True, fake=lb_fake("linux", memory=97)))
+lb_add("darwin, no load average (as on Windows): CPU ok",
+       lb_cpu_verdict_check("agent", lb_fake("darwin", no_loadavg=True), "ok", scope=False))
+lb_add("darwin, no load average, memory 97%: an Agent start is refused (memory still judges)",
+       lb_decision_check("Agent", None, "deny", background=True, fake=lb_fake("darwin", no_loadavg=True, memory=97)))
+lb_add("darwin, no load average, 3 GB free on 926 GB: an Agent start is refused (disk still judges)",
+       lb_decision_check("Agent", None, "deny", background=True,
+                         fake=lb_fake("darwin", no_loadavg=True, disk_free=3.0)))
+lb_add("darwin, no load average, normal memory and disk: an Agent start is allowed",
+       lb_decision_check("Agent", None, "allow", background=True, fake=lb_fake("darwin", no_loadavg=True)))
+lb_add("SessionStart on darwin at 4.1 per CPU, memory normal: no flag (today's flag reads memory and disk only)",
+       lb_start_check(LB_CPU_OVER, False))
+lb_add("SessionStart on darwin at memory 97%: flagged as full (today's flag, pinned)",
+       lb_start_check(lb_fake("darwin", memory=97), True))
+# Memory and disk limits judge exactly as today: the boundaries are pinned on each side.
+lb_add("Workflow at memory 80.0%: not busy, allowed (busy is over 80%)",
+       lb_decision_check("Workflow", lb_reading(memory_pct=80.0), "allow"))
+lb_add("Workflow at memory 80.1%: busy, refused",
+       lb_decision_check("Workflow", lb_reading(memory_pct=80.1), "deny"))
+lb_add("Workflow on 926 GB with 15.0 GB free: not busy, allowed (busy disk is under 15 GB)",
+       lb_decision_check("Workflow", lb_reading(disk_free_gb=15.0, disk_total_gb=926.0), "allow"))
+lb_add("Workflow on 926 GB with 14.9 GB free: busy, refused",
+       lb_decision_check("Workflow", lb_reading(disk_free_gb=14.9, disk_total_gb=926.0), "deny"))
+lb_add("Agent at memory 90.1%: full, refused (full is over 90%)",
+       lb_decision_check("Agent", lb_reading(memory_pct=90.1), "deny"))
+lb_add("Agent on 926 GB with 4.9 GB free: full, refused (full disk is under 5 GB)",
+       lb_decision_check("Agent", lb_reading(disk_free_gb=4.9, disk_total_gb=926.0), "deny"))
+lb_add("Agent on 926 GB with 5.0 GB free: not full, allowed",
+       lb_decision_check("Agent", lb_reading(disk_free_gb=5.0, disk_total_gb=926.0), "allow"))
 
 
 # Memory 90% and 80% are the memory levels. The CPU never adds to a refusal, and a CPU reading never makes a busy
@@ -824,14 +1319,14 @@ for _tool, _given in LB_WRITES:
 lb_add("an agent's Bash, memory 97.2%: full, refused, names the reading",
        lb_decision_check("Bash", lb_reading(memory_pct=97.2), "deny", LB_MEM_FULL + (LB_STOP_AGENT,),
                          tool_input={"command": "echo hi"}, agent=LB_AGENT))
-lb_add("an agent's Bash, memory 91.7% and 9.4 GB free of 926 GB: busy, allowed, one read",
-       lb_decision_check("Bash", lb_reading(memory_pct=91.7, disk_free_gb=9.4, disk_total_gb=926.0), "allow",
+lb_add("an agent's Bash, memory 85.5% and 9.4 GB free of 926 GB: busy, allowed, one read",
+       lb_decision_check("Bash", lb_reading(memory_pct=85.5, disk_free_gb=9.4, disk_total_gb=926.0), "allow",
                          tool_input={"command": "echo hi"}, agent=LB_AGENT))
 lb_add("an agent's Bash, memory 90% and 8 GB free of 100 GB (8%): busy, not full, allowed, one read",
        lb_decision_check("Bash", lb_reading(memory_pct=90.0, disk_free_gb=8.0, disk_total_gb=100.0), "allow",
                          tool_input={"command": "echo hi"}, agent=LB_AGENT))
-lb_add("an agent's Write, memory 95.0% and 5.0 GB free of 100 GB: on the line, not over it, allowed",
-       lb_decision_check("Write", lb_reading(memory_pct=95.0, disk_free_gb=5.0, disk_total_gb=100.0), "allow",
+lb_add("an agent's Write, memory 90.0% and 5.0 GB free of 100 GB: on the line, not over it, allowed",
+       lb_decision_check("Write", lb_reading(memory_pct=90.0, disk_free_gb=5.0, disk_total_gb=100.0), "allow",
                          tool_input={"file_path": "{cwd}/notes.txt", "content": "a"}, agent=LB_AGENT))
 lb_add("the orchestrator's own Bash, full machine: never braked, no read",
        lb_no_read_check("Bash", {"command": "df -h"}))
@@ -841,43 +1336,443 @@ lb_add("an agent's Bash, a read that raises: allowed",
        lb_decision_check("Bash", "raise", "allow", tool_input={"command": "echo hi"}, agent=LB_AGENT))
 lb_add("an agent's Agent call, memory 97.2%: full, refused, one read, not two",
        lb_decision_check("Agent", lb_reading(memory_pct=97.2), "deny", LB_MEM_FULL, agent=LB_AGENT))
-lb_add("an agent's session tool that writes nothing reads no load under the worst reading",
-       lb_no_read_check("mcp__ccd_session__list_start_targets", {}, agent=LB_AGENT))
+# The agent's call is to a tool settings.json allows, so rule agent-no-mcp-tools (8c) does not refuse it before the
+# brake runs. A refusal there would end the case with the reader never reached.
+lb_add("an agent's read_artifact, a read the allow list covers and that writes nothing: "
+       "reads no load under the worst reading",
+       lb_no_read_check("mcp__claude-artifacts__read_artifact", {"slug": "load-brake-probe"}, agent=LB_AGENT))
 lb_add("a Bash call whose agent_id is malformed reads no load under the worst reading",
        lb_no_read_check("Bash", {"command": "echo hi"}, agent="not an id!"))
 
-# CLOUD. decision session-tiers: the load brake is local-only. With CLAUDE_CODE_REMOTE=true a start call is
-# allowed at busy and full. These run end to end, so an allowed call's file writes are checked too (nothing reaches
-# guard.log). The section below already holds an Agent with run_in_background true, a Workflow and the writes at full,
-# so those are not repeated here.
+# A HEAVY SHELL AT THE CPU BUSY LIMIT (owner, 23:48 CST Dec 9 2026; decision machine-load-brake). A heavy shell command (the
+# foreground heavy list: pytest, swift build or test, cargo, xcodebuild, make, and the installers) is refused while the
+# 5-minute load per CPU is at or over the Busy limit. It applies to a foreground call, a background call and an agent's
+# call alike. Recovery and tool commands are never refused here: the verdict wrapper's sweep, a compile-queue run (which
+# waits inside), merge, git, `ci-job --lint` and `ci-job --plan`, cheap-lints --diff and gh. A `ci-job <job>` run of a job's
+# suites is heavy and is refused at Busy. A platform with no CPU row is never refused here.
+# The remedy names `compile-queue run`, which waits for the CPU and then runs the command. The one exception is a `ci-job <job>`
+# run: its remedy is the CI push (the web runs the job) or the wait, and it names no compile-queue run (LB_CI_PUSH).
+LB_SHELL_CPU_OVER = LB_CPU_OVER
+LB_COMPILE_QUEUE = re.compile(re.escape("compile-queue run"))
+LB_CI_PUSH = re.compile(r"\b[Pp]ush\b.*\bCI\b.*\bweb\b")
+LB_WAIT_LOAD = re.compile(r"[Ww]ait for the load to drop")
+LB_SHELL_RULE = re.compile(r"^load-brake: ")
+LB_LOAD_SWEEP_CALL = "verdict " + _lb_brake.LOAD_SWEEP.replace("<repo>", "{cwd}")
+
+
+def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), scope=True, mode=None, clock=None,
+                  remote=None, opened=None, limits_rows=None):
+    """A `tool` call of `tool_input` under THE FAKE HOST `fake`, judged `want` (allow or deny). With `scope`, the platform has
+    a CPU row, so the verdict branches on the load: the load average must be read before the call is judged (served). A deny
+    must be the load-brake rule and name each of `names`, and no `lacks` pattern. The fake's child-process count is not read
+    here: an agent's call makes the guard's own checkout read, which is not the reader's."""
+    def check():
+        got, reason, side = lb_run(tool, {"mode": "judge", "fake": fake}, tool_input, agent=agent, remote=remote,
+                                   mode=mode, clock=clock, limits_rows=limits_rows)
+        if got == "error":
+            return False, reason
+        if scope and not side.get("served", {}).get("loadavg"):
+            return False, "the brake read no load average at %s, so %s is not judged" % (lb_cpu_text(fake), tool)
+        if opened is not None and side.get("opened", 0) != opened:
+            return False, "the brake opened the mode file %d time(s), want %d" % (side.get("opened", 0), opened)
+        if got != want:
+            return False, "%s at %s is %s, want %s: %s" % (tool, lb_cpu_text(fake), got, want, reason[:120])
+        if want == "deny" and not LB_SHELL_RULE.search(reason):
+            return False, "%s is refused, but not by load-brake: %s" % (tool, reason[:120])
+        for pattern in names:
+            if not pattern.search(reason):
+                return False, "the reason does not match %r: %s" % (pattern.pattern[:30], reason[:120])
+        for pattern in lacks:
+            if pattern.search(reason):
+                return False, "the reason matches %r, which it must not: %s" % (pattern.pattern[:30], reason[:120])
+        return True, "%s as wanted" % got
+    return check
+
+
+def lb_shell_check(command, want, fake, background=None, agent=None, names=(), lacks=(), scope=True):
+    """lb_call_check for a Bash call of `command`, with run_in_background set when `background` is given."""
+    tool_input = {"command": command}
+    if background is not None:
+        tool_input["run_in_background"] = background
+    return lb_call_check("Bash", tool_input, want, fake, agent=agent, names=names, lacks=lacks, scope=scope)
+
+
+for _command in ("swift test", "pytest -q", "swift build", "cargo test"):
+    lb_add("foreground %r at 4.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push" % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD), lacks=(LB_CI_PUSH,)))
+lb_add("background 'pytest -q' at 4.1 per CPU: refused by load-brake, names compile-queue run, no CI push",
+       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, background=True, names=(LB_COMPILE_QUEUE, LB_CPU_WORD),
+                      lacks=(LB_CI_PUSH,)))
+lb_add("an agent's 'pytest -q' at 4.1 per CPU: refused by load-brake, names compile-queue run, no CI push",
+       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, agent=LB_AGENT, names=(LB_COMPILE_QUEUE, LB_CPU_WORD),
+                      lacks=(LB_CI_PUSH,)))
+lb_add("foreground 'verdict pytest -q' at 4.1 per CPU: refused by load-brake, the verdict wrapper does not hide pytest, no CI push",
+       lb_shell_check("verdict pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,), lacks=(LB_CI_PUSH,)))
+for _command in (LB_LOAD_SWEEP_CALL, "compile-queue run -- pytest -q", "merge --help", "bin/ci-job checks --plan",
+                 "bin/cheap-lints --diff main", "git status", "gh pr view 1"):
+    lb_add("%r at 4.1 per CPU: allowed, a recovery or tool command is never refused here" % _command,
+           lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
+lb_add("an agent's 'bin/cheap-lints --diff main' at 4.1 per CPU: allowed",
+       lb_shell_check("bin/cheap-lints --diff main", "allow", LB_SHELL_CPU_OVER, agent=LB_AGENT))
+lb_add("'pytest -q' at 4.1 per CPU on linux (no CPU row): allowed, no load read",
+       lb_shell_check("pytest -q", "allow", lb_fake("linux", load5=61.5), scope=False))
+lb_add("'pytest -q' at 4.1 per CPU on win32 (no CPU row): allowed, no load read",
+       lb_shell_check("pytest -q", "allow", lb_fake("win32", load5=61.5), scope=False))
+lb_add("'pytest -q' at 3.9 per CPU (under the Busy limit): allowed",
+       lb_shell_check("pytest -q", "allow", LB_CPU_UNDER))
+lb_add("'pytest' named inside an echo string at 4.1 per CPU: allowed, a string is no command",
+       lb_shell_check('echo "run pytest"', "allow", LB_SHELL_CPU_OVER))
+lb_add("'pytest' after a # comment at 4.1 per CPU: allowed, a comment is no command",
+       lb_shell_check("echo hi # pytest -q", "allow", LB_SHELL_CPU_OVER))
+lb_add("'pytest' in a heredoc body at 4.1 per CPU: allowed, a body is no command",
+       lb_shell_check("cat <<'EOF'\npytest -q\nEOF", "allow", LB_SHELL_CPU_OVER))
+# CI JOB AND THE CPU BUSY LIMIT (owner, 23:48 CST Dec 9 2026, "every heavy command"). `ci-job <job>` runs a job's suites, so it is
+# heavy at Busy, and its remedy is the CI push (the web runs the job) or the wait, never compile-queue run (decision
+# machine-load-brake). `verdict` hides nothing, so `verdict bin/ci-job <job>` is the same run. `ci-job --lint` waits for the CPU
+# inside itself, and `ci-job --plan` runs nothing: both are allowed.
+LB_CI_JOB_NAMES = (LB_CI_PUSH, LB_WAIT_LOAD, LB_CPU_WORD)
+for _command in ("bin/ci-job checks", "bin/ci-job lane --pinned", "verdict bin/ci-job checks"):
+    lb_add("%r at 4.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run" % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
+lb_add("'bin/ci-job checks' in the background at 4.1 per CPU: refused by load-brake, names the CI push and the wait, "
+       "not compile-queue run",
+       lb_shell_check("bin/ci-job checks", "deny", LB_SHELL_CPU_OVER, background=True, names=LB_CI_JOB_NAMES,
+                      lacks=(LB_COMPILE_QUEUE,)))
+# A CHAIN OF HEAVY PARTS. The CI push is the remedy only when every heavy part of the call is a `ci-job <job>` run, in any
+# order. A local suite part (pytest, swift) anywhere in the chain gets compile-queue run instead. Both orders and both joiners
+# (&& and ;) are pinned, so the remedy cannot read the first heavy part alone.
+LB_CHAIN_LOCAL = ("bin/ci-job checks && pytest -q", "pytest -q && bin/ci-job checks",
+                  "bin/ci-job checks; swift test", "swift test; bin/ci-job checks")
+for _command in LB_CHAIN_LOCAL:
+    lb_add("%r at 4.1 per CPU: refused by load-brake, names compile-queue run and no CI push (a local suite part is in the chain)"
+           % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD), lacks=(LB_CI_PUSH,)))
+for _command in ("bin/ci-job checks && bin/ci-job lane --pinned", "bin/ci-job checks; bin/ci-job lane --pinned"):
+    lb_add("%r at 4.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run (every part is a ci-job run)"
+           % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
+# A LAUNCHED CI JOB (owner, 18:06 CST Dec 7 2026: follow what the repo does, not a word-anywhere match). The command word is
+# resolved through the command wrappers (verdict, env, time, nice, timeout), and an interpreter that runs a script (python3,
+# bash) is caught by the script check (CHECK_SCRIPT_TAIL). Those forms are refused at Busy with the CI push remedy. Exempt: the
+# --lint and --plan forms, and read-only parts (cat, grep, git log), so reading the file stays allowed. A chain with another
+# heavy part keeps the compile-queue remedy. `caffeinate`, `xargs` and `sh -c` are out of scope (the known gap `bash -c` has).
+LB_LAUNCHED_CI = ("python3 bin/ci-job checks", "python3 -I bin/ci-job checks", "bash bin/ci-job checks")
+for _command in LB_LAUNCHED_CI:
+    lb_add("%r at 4.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run (a launched ci-job run)"
+           % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
+lb_add("'python3 bin/ci-job x && pytest' at 4.1 per CPU: refused by load-brake, names compile-queue run and no CI push (a local part is in the chain)",
+       lb_shell_check("python3 bin/ci-job x && pytest", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD),
+                      lacks=(LB_CI_PUSH,)))
+for _command in ("python3 bin/ci-job --lint", "python3 bin/ci-job --plan", "python3 bin/ci-job checks --plan",
+                 "python3 -c 'print(1)'", "python3 script.py"):
+    lb_add("%r at 4.1 per CPU: allowed (a --lint or --plan form, or a launcher with no ci-job word)" % _command,
+           lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
+lb_add("'env X=1 bin/ci-job checks' at 4.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run "
+       "(a wrapper resolves to the ci-job run)",
+       lb_shell_check("env X=1 bin/ci-job checks", "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
+for _command in ("cat bin/ci-job", "grep -n x bin/ci-job", "git log -- bin/ci-job"):
+    lb_add("%r at 4.1 per CPU: allowed (a read-only or git command is never a ci-job run)" % _command,
+           lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
+for _command in ("bin/ci-job --lint", "bin/ci-job checks --lint", "bin/ci-job checks --plan"):
+    lb_add("%r at 4.1 per CPU: allowed (the lint waits inside, and a plan runs nothing)" % _command,
+           lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
+# A quote or a comment mark before the heavy command: the scanner reads the segments, so pytest after them is still heavy.
+lb_add("'echo \"# x\"; pytest -q' at 4.1 per CPU: refused by load-brake, a hash in quotes is no comment",
+       lb_shell_check('echo "# x"; pytest -q', "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,)))
+lb_add("'echo \"it\'s\"; pytest -q' at 4.1 per CPU: refused by load-brake, a lone quote in text is no string",
+       lb_shell_check('echo "it\'s"; pytest -q', "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,)))
+# The recovery controls of the merge and git kinds, the merge form that opens a ready pass and a plain git read.
+lb_add("'merge 4491 --ready' at 4.1 per CPU: allowed, the merge tool is recovery",
+       lb_shell_check("merge 4491 --ready", "allow", LB_SHELL_CPU_OVER))
+lb_add("'git rev-parse HEAD' at 4.1 per CPU: allowed, git is recovery",
+       lb_shell_check("git rev-parse HEAD", "allow", LB_SHELL_CPU_OVER))
+lb_add("'run pytest' inside a git commit message at 4.1 per CPU: allowed",
+       lb_shell_check('git commit -m "run pytest"', "allow", LB_SHELL_CPU_OVER))
+
+# CPU FULL (owner, 23:48 CST Dec 9 2026; decision machine-load-brake). At the Full limit (load-per-cpu-full-darwin, 8.0 per
+# CPU) a running agent's shell and file-write calls are refused, as at memory or disk Full. The orchestrator is never braked
+# here: its own calls are the recovery path. 121.5 on 15 CPUs is 8.1 per CPU; 118.5 is 7.9, over Busy but under Full.
+LB_CPU_FULL_AGENT_WRITES = (("Bash", {"command": "echo hi"}),
+                            ("Write", {"file_path": "{cwd}/notes.txt", "content": "a"}))
+for _tool, _given in LB_CPU_FULL_AGENT_WRITES:
+    lb_add("an agent's %s at 8.1 per CPU (15 CPUs): full, refused, names the CPU reading and tells the agent to stop" % _tool,
+           lb_call_check(_tool, _given, "deny", LB_CPU_FULL_OVER, agent=LB_AGENT, names=(LB_CPU_WORD, LB_STOP_AGENT)))
+    lb_add("the orchestrator's %s at 8.1 per CPU (15 CPUs): never braked, allowed" % _tool,
+           lb_call_check(_tool, _given, "allow", LB_CPU_FULL_OVER, scope=False))
+    lb_add("an agent's %s at 7.9 per CPU (15 CPUs): under Full, allowed" % _tool,
+           lb_call_check(_tool, _given, "allow", LB_CPU_FULL_UNDER, agent=LB_AGENT))
+
+# A LINT START AT THE FULL DISK. `merge --lane-lint` already refuses at a full disk inside the merge tool, before it makes
+# its lint tree (merge/test_lane_lint.py), so no guard case pins it here. A direct `bin/ci-job --lint` has no disk floor
+# anywhere, so a background one is refused by the brake at a full disk. The lint start reads disk and memory, never
+# the load average (decision machine-load-brake).
+LB_CI_LINT_BG = {"command": "bin/ci-job --lint", "run_in_background": True}
+LB_LANE_LINT_BG = {"command": "merge --lane-lint brake-reads-load-before-lint", "run_in_background": True}  # no time limit, so check-timeout passes the call
+# The offer line the refusal ends with, read from the constant the guard emits (override.offer), never copied here.
+LB_OVERRIDE_LINE = re.compile(re.escape(_lb_override.offer("load-brake")))
+LB_LOAD_RULE = re.compile(r"^load-brake: ")
+LB_LOAD_CITE = re.compile(r"machine-load-brake")
+LB_SWEEP = re.compile(r"sweep\.py")   # the disk refusal names the sweep that frees space
+lb_add("bin/ci-job --lint, background, 3.1 GB free of 926 GB: full, refused, names the disk, the sweep and the override line",
+       lb_decision_check("Bash", lb_reading(disk_free_gb=3.1, disk_total_gb=926.0), "deny",
+                         (LB_LOAD_RULE, LB_LOAD_CITE, LB_SWEEP, LB_OVERRIDE_LINE, lb_gb(3.1, 926)),
+                         tool_input=LB_CI_LINT_BG))
+lb_add("bin/ci-job --lint, background, normal reading: allowed, the reader runs once",
+       lb_decision_check("Bash", LB_NORMAL, "allow", tool_input=LB_CI_LINT_BG, reads=1))
+lb_add("merge --lane-lint, background, normal reading: allowed, the reader runs once",
+       lb_decision_check("Bash", LB_NORMAL, "allow", tool_input=LB_LANE_LINT_BG, reads=1))
+lb_add("a Bash call that is no lint start, 97.2% memory and 3.1 GB free of 926 GB: allowed, and the reader does not run",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2, disk_free_gb=3.1, disk_total_gb=926.0), "allow",
+                         tool_input={"command": "echo hi"}, reads=0))
+lb_add("a Bash call that quotes bin/ci-job --lint in an echo, at a full disk: allowed, and the reader does not run",
+       lb_decision_check("Bash", lb_reading(disk_free_gb=3.1, disk_total_gb=926.0), "allow",
+                         tool_input={"command": 'echo "bin/ci-job --lint"'}, reads=0))
+
+# A LINT START THAT NO run_in_background FLAG MARKS. A trailing `&` in a foreground call starts the lint in the background
+# all the same, and a lint wrapped in `bash -c`, `sh -c` or a subshell is still a lint start. The brake judges each at a
+# full disk, as it judges a plain background lint start, with one read. A `#` or an apostrophe inside quotes keeps its
+# own meaning, so the lint after it is still judged. A lint named only in a trailing comment is no start.
+LB_DISK_FULL = lb_reading(disk_free_gb=3.1, disk_total_gb=926.0)
+LB_LINT_FULL_NAMES = (LB_LOAD_RULE, LB_LOAD_CITE, LB_SWEEP, LB_OVERRIDE_LINE, lb_gb(3.1, 926))
+
+
+def lb_full_scope(reading, inner):
+    """An allow at a full disk means something only when the reading the case forces is full. Its free space must sit
+    under the full point, checked first, so a case whose reading drifts to a normal disk fails on its scope, not on the
+    allow."""
+    def check():
+        free, total = reading["disk_free_gb"], reading["disk_total_gb"]
+        point = lb_full_point(total)
+        if not free < point:
+            return False, "scope: %.2f GB free of %.0f GB is not under the full point %.2f GB" % (free, total, point)
+        return inner()
+    return check
+
+
+lb_add("foreground, bin/ci-job --lint & echo $!, full disk: refused, names the disk, the sweep and the override line",
+       lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_LINT_FULL_NAMES,
+                         tool_input={"command": "bin/ci-job --lint & echo $!"}))
+lb_add('bash -c "bin/ci-job --lint", background, full disk: refused, names the disk, the sweep and the override line',
+       lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_LINT_FULL_NAMES,
+                         tool_input={"command": 'bash -c "bin/ci-job --lint"', "run_in_background": True}))
+lb_add("sh -c 'merge --lane-lint 9', background, full disk: refused, names the disk, the sweep and the override line",
+       lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_LINT_FULL_NAMES,
+                         tool_input={"command": "sh -c 'merge --lane-lint 9'", "run_in_background": True}))  # no time limit, so check-timeout passes the call
+lb_add("(cd W && bin/ci-job --lint), background, full disk: refused, names the disk, the sweep and the override line",
+       lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_LINT_FULL_NAMES,
+                         tool_input={"command": "(cd W && bin/ci-job --lint)", "run_in_background": True}))
+lb_add('echo "#"; bin/ci-job --lint, background, full disk: refused, names the disk (a hash in quotes is no comment)',
+       lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_LINT_FULL_NAMES,
+                         tool_input={"command": 'echo "#"; bin/ci-job --lint', "run_in_background": True}))
+lb_add("echo \"it's\"; bin/ci-job --lint, background, full disk: refused, names the disk (a lone quote in text is no string)",
+       lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_LINT_FULL_NAMES,
+                         tool_input={"command": "echo \"it's\"; bin/ci-job --lint", "run_in_background": True}))
+lb_add("echo hi # bin/ci-job --lint, background, full disk: allowed, and the reader does not run",
+       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "allow",
+                                                     tool_input={"command": "echo hi # bin/ci-job --lint",
+                                                                 "run_in_background": True}, reads=0)))
+
+# THE ALLOW SIDE OF THE `&` GATE (decision machine-load-brake: "A foreground lint with no `&` is no start and reads
+# nothing."). A foreground lint at a full disk is allowed, and the reader does not run. A `>&` or `&&` cuts no
+# background list. `echo hi & ...` is refused by detached-launch, not by the brake, so its case pins only that the
+# brake does not refuse it. A foreground `merge --lane-lint` with a time limit is refused by check-timeout at any limit.
+# With no limit it is allowed (ruling own-896-897-glued-amp-b).
+lb_add("foreground, bin/ci-job --lint, full disk: allowed, and the reader does not run",
+       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "allow",
+                                                     tool_input={"command": "bin/ci-job --lint"}, reads=0)))
+lb_add("foreground, bin/ci-job --lint 2>&1, full disk: allowed, and the reader does not run",
+       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "allow",
+                                                     tool_input={"command": "bin/ci-job --lint 2>&1"}, reads=0)))
+lb_add("foreground, echo hi & bin/ci-job --lint, full disk: refused by detached-launch and not the load brake, the reader does not run",
+       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "deny", (re.compile(r"^detached-launch: "),),
+                                                     tool_input={"command": "echo hi & bin/ci-job --lint"}, reads=0,
+                                                     lacks=(LB_LOAD_RULE, LB_LOAD_CITE))))
+lb_add("foreground, bin/ci-job --lint && echo ok, full disk: allowed, and the reader does not run",
+       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "allow",
+                                                     tool_input={"command": "bin/ci-job --lint && echo ok"}, reads=0)))
+lb_add("foreground, merge --lane-lint 9, full disk: allowed (no time limit, so check-timeout passes it), the load brake does not refuse it, and the reader does not run",
+       lb_full_scope(LB_DISK_FULL, lb_decision_check("Bash", LB_DISK_FULL, "allow",
+                                                     tool_input={"command": "merge --lane-lint 9"}, reads=0)))
+
+# LINUX MEMORY (decision machine-load-brake). On Linux the
+# reader reads memory from /proc/meminfo, so memory over 90% refuses a background Agent start and a background lint start
+# (merge --lane-lint, bin/ci-job --lint), locally and in a cloud session. Memory at 50% allows both. An unreadable
+# meminfo is unread and counts as normal, and a full disk still refuses through it. The fake host serves the file.
+LB_MEM96 = lb_names("memory", "96.0", "96")
+LB_MEM_LINUX_NAMES = LB_MEM96 + (LB_LOAD_RULE, LB_LOAD_CITE, LB_OVERRIDE_LINE)
+LB_BRAKE_NAMES_DISK = (lb_gb(3.1, 926), LB_LOAD_CITE)
+lb_add("linux, local, Agent run_in_background true, memory 96%: full, refused, names the memory and the override line",
+       lb_decision_check("Agent", None, "deny", LB_MEM_LINUX_NAMES, background=True,
+                         fake=lb_fake("linux", memory=96.0)))
+lb_add("linux, local, merge --lane-lint background, memory 96%: full, refused, names the memory and the override line",
+       lb_decision_check("Bash", None, "deny", LB_MEM_LINUX_NAMES, tool_input=LB_LANE_LINT_BG,
+                         fake=lb_fake("linux", memory=96.0)))
+lb_add("linux, local, bin/ci-job --lint background, memory 96%: full, refused, names the memory and the override line",
+       lb_decision_check("Bash", None, "deny", LB_MEM_LINUX_NAMES, tool_input=LB_CI_LINT_BG,
+                         fake=lb_fake("linux", memory=96.0)))
+lb_add("linux, local, Agent run_in_background true, memory 50%: allowed",
+       lb_decision_check("Agent", None, "allow", background=True, fake=lb_fake("linux", memory=50.0)))
+lb_add("linux, local, merge --lane-lint background, memory 50%: allowed, the reader runs once",
+       lb_decision_check("Bash", None, "allow", tool_input=LB_LANE_LINT_BG, fake=lb_fake("linux", memory=50.0),
+                         reads=1))
+lb_add("linux, local, bin/ci-job --lint background, memory 50%: allowed, the reader runs once",
+       lb_decision_check("Bash", None, "allow", tool_input=LB_CI_LINT_BG, fake=lb_fake("linux", memory=50.0),
+                         reads=1))
+# Between busy and full: a lint start is judged on full only, so memory over 80% and up to 90% passes it.
+lb_add("linux, local, bin/ci-job --lint background, memory 90%: allowed, the reader runs once",
+       lb_decision_check("Bash", None, "allow", tool_input=LB_CI_LINT_BG, fake=lb_fake("linux", memory=90.0),
+                         reads=1))
+lb_add("foreground, bin/ci-job --lint & echo $!, linux, local, memory 96%: refused, names the memory and the override line",
+       lb_decision_check("Bash", None, "deny", LB_MEM_LINUX_NAMES, tool_input={"command": "bin/ci-job --lint & echo $!"},
+                         fake=lb_fake("linux", memory=96.0)))
+lb_add("linux, local, Agent run_in_background true, meminfo unreadable at 96%: unread, allowed",
+       lb_decision_check("Agent", None, "allow", background=True,
+                         fake=lb_fake("linux", memory=96.0, meminfo="unreadable")))
+lb_add("linux, local, Agent run_in_background true, meminfo unreadable and 3.1 GB free of 926 GB: the disk still refuses",
+       lb_decision_check("Agent", None, "deny", LB_BRAKE_NAMES_DISK, background=True,
+                         fake=lb_fake("linux", memory=96.0, meminfo="unreadable", disk_free=3.1, disk_total=926.0)))
+lb_add("linux, cloud, Agent run_in_background true, memory 96%: full, refused, names the memory",
+       lb_decision_check("Agent", None, "deny", LB_MEM_LINUX_NAMES, background=True, remote="true",
+                         fake=lb_fake("linux", memory=96.0)))
+lb_add("linux, cloud, merge --lane-lint background, memory 96%: full, refused, names the memory",
+       lb_decision_check("Bash", None, "deny", LB_MEM_LINUX_NAMES, tool_input=LB_LANE_LINT_BG, remote="true",
+                         fake=lb_fake("linux", memory=96.0)))
+lb_add("linux, cloud, bin/ci-job --lint background, memory 96%: full, refused, names the memory",
+       lb_decision_check("Bash", None, "deny", LB_MEM_LINUX_NAMES, tool_input=LB_CI_LINT_BG, remote="true",
+                         fake=lb_fake("linux", memory=96.0)))
+lb_add("linux, cloud, Agent run_in_background true, memory 50%: allowed, and the reader runs once (the disk read)",
+       lb_decision_check("Agent", None, "allow", background=True, remote="true",
+                         fake=lb_fake("linux", memory=50.0), reads=1))
+
+# CLOUD. With CLAUDE_CODE_REMOTE=true, a new Agent, Task or Workflow start is refused at a full disk (free space under
+# the full point, which each case reads from guard.py rather than copying) or at memory over 90%. A cloud lane that fills the disk makes its writes fail,
+# so the start is what gets stopped. Busy never brakes a cloud start. A running agent or lane is never stopped, and
+# reads no load. Allowed calls run end to end, so their file writes are checked too.
 LB_CLOUD = "true"
-CLOUD_VALUES = ((None, False), ("true", True), ("TRUE", False), ("True", False), ("1", False), ("", False),
+def lb_sweep_text():
+    """guard.LOAD_SWEEP, the whole sweep command a refusal must name. None when guard holds no such name."""
+    return getattr(_load_guard_module(), "LOAD_SWEEP", None)
+
+
+class LB_SWEEP_NAMED:
+    """A refusal's reason holds guard.LOAD_SWEEP whole, read at each check. A bare `sweep.py` does not match."""
+    pattern = "guard.LOAD_SWEEP"
+
+    def search(self, text):
+        sweep = lb_sweep_text()
+        return bool(sweep) and sweep in text
+
+
+LB_SWEEP = LB_SWEEP_NAMED()
+LB_WAIT = re.compile(r"wait", re.I)   # and it never tells the session to wait
+LB_CLOUD_STARTS = (("Agent", True, "run_in_background true"), ("Agent", None, "run_in_background left out"),
+                   ("Agent", False, "run_in_background false"), ("Task", True, "run_in_background true"),
+                   ("Task", None, "run_in_background left out"), ("Task", False, "run_in_background false"),
+                   ("Workflow", None, "no run_in_background field"))
+
+
+def lb_full_point(total):
+    """The full point of a disk of `total` GB, in GB: the smaller of LOAD_FULL_DISK_SHARE percent of it and
+    LOAD_FULL_DISK_GB. Read from guard.py at each call, so a changed constant moves every case with it."""
+    guard = _load_guard_module()
+    return min(total * guard.LOAD_FULL_DISK_SHARE / 100.0, guard.LOAD_FULL_DISK_GB)
+
+
+def lb_cloud_disk_check(tool, free, total, want, side, tool_input=None, background=None, memory=None, fake=False,
+                        reads=1, names=(), lacks=(), agent=None, disk_paths=None, disk_reads=None, remote=LB_CLOUD):
+    """A cloud call on a disk of `total` GB with `free` GB free. `side` is "under" or "above": where the free space
+    must sit against the full point. That is checked first, so a case whose numbers drift past the point fails on its
+    scope, not on the verdict. `memory` None leaves memory unread. `fake` runs the real reader on a linux host."""
+    def check():
+        point = lb_full_point(total)
+        where = "under" if free < point else "above"
+        if where != side:
+            return False, "scope: %.2f GB free of %.0f GB is %s the full point %.2f GB, the case wants %s" % (
+                free, total, where, point, side)
+        spec_fake = lb_fake("linux", disk_total=total, disk_free=free) if fake else None
+        reading = None if fake else dict(LB_NORMAL, memory_pct=memory, disk_free_gb=free, disk_total_gb=total)
+        return lb_decision_check(tool, reading, want, names=names, background=background, tool_input=tool_input,
+                                 reads=reads, lacks=lacks, fake=spec_fake, agent=agent, remote=remote,
+                                 disk_paths=disk_paths, disk_reads=disk_reads)()
+    return check
+
+
+CLOUD_VALUES =((None, False), ("true", True), ("TRUE", False), ("True", False), ("1", False), ("", False),
                 ("false", False), (" true", False))
 for _tool, _bg, _say in (("Agent", False, "run_in_background false"),
                          ("Agent", None, "run_in_background left out"),
                          ("Task", True, "run_in_background true"),
                          ("Task", False, "run_in_background false"),
                          ("Task", None, "run_in_background left out")):
-    lb_add("cloud: %s, memory 99%%, disk 1.0 GB free of 926 GB, %s: allowed, nothing written" % (_tool, _say),
-           lb_decision_check(_tool, LB_ALL_HIGH, "allow", background=_bg, reads=None, remote=LB_CLOUD))
+    lb_add("cloud: %s, memory 99%%, disk 500 GB free of 926 GB, %s: refused, names the memory (owner, 2026-11-19 "
+           "21:30 CST, confirmed 22:25 CST)" % (_tool, _say),
+           lb_decision_check(_tool, lb_reading(memory_pct=99.0), "deny", LB_MEM99, background=_bg, reads=None,
+                             remote=LB_CLOUD))
 lb_add("cloud: start_session, memory 99%, disk 1.0 GB free of 926 GB: allowed, nothing written",
        lb_decision_check("mcp__ccd_session__start_session", LB_ALL_HIGH, "allow", reads=None, remote=LB_CLOUD))
 for _tool in ("Agent", "Task"):
-    lb_add("cloud: %s, memory 91.7%%, run_in_background true: busy, allowed" % _tool,
-           lb_decision_check(_tool, lb_reading(memory_pct=91.7), "allow", background=True, reads=None,
+    lb_add("cloud: %s, memory 85.5%%, run_in_background true: busy, allowed" % _tool,
+           lb_decision_check(_tool, lb_reading(memory_pct=85.5), "allow", background=True, reads=None,
                              remote=LB_CLOUD))
 lb_add("cloud: an agent's Bash, memory 99%, disk 1.0 GB free of 926 GB: allowed, nothing written",
        lb_decision_check("Bash", LB_ALL_HIGH, "allow", tool_input={"command": "echo hi"}, agent=LB_AGENT,
                          reads=None, remote=LB_CLOUD))
-lb_add("cloud: an agent's Agent call, memory 97.2%: allowed",
-       lb_decision_check("Agent", lb_reading(memory_pct=97.2), "allow", agent=LB_AGENT, reads=None,
+# An agent's Agent call is a start call, not a running agent's write, so memory over 90% refuses it.
+lb_add("cloud: an agent's Agent call, memory 97.2%: refused, names the memory (owner, 2026-11-19 21:30 CST, confirmed "
+       "22:25 CST)",
+       lb_decision_check("Agent", lb_reading(memory_pct=97.2), "deny", LB_MEM_FULL, agent=LB_AGENT, reads=None,
                          remote=LB_CLOUD))
-lb_add("cloud: Agent, darwin host at memory 97.2%, run_in_background false, the real reader: allowed",
-       lb_decision_check("Agent", None, "allow", background=False, fake=lb_fake("darwin", memory=97.2), reads=None,
-                         remote=LB_CLOUD))
-lb_add("cloud: Agent, linux disk 3.1 GB free of 926 GB, run_in_background true, the real reader: allowed",
-       lb_decision_check("Agent", None, "allow", background=True, fake=lb_fake("linux", disk_free=3.1), reads=None,
-                         remote=LB_CLOUD))
+# A cloud reader takes the /proc/meminfo path on any reported platform (guard_load_brake.py's _read_memory tests is_cloud() before
+# the darwin arm), so this host reads meminfo, not the darwin counter. The fake serves both sources the same 97.2%, so
+# this case does not show which source was read. It pins that a cloud start at memory over 90% is refused.
+lb_add("cloud: Agent, a host that reports darwin reads /proc/meminfo, memory 97.2%, run_in_background false: refused, "
+       "names the memory "
+       "(owner, 2026-11-19 21:30 CST, confirmed 22:25 CST)",
+       lb_decision_check("Agent", None, "deny", LB_MEM_FULL, background=False, fake=lb_fake("darwin", memory=97.2),
+                         reads=None, remote=LB_CLOUD))
+# A cloud start at a full disk is refused. Memory is forced unread here, so the disk alone trips (a cloud host's memory
+# is read from /proc/meminfo; the cloud cases of that read are in the LINUX MEMORY block).
+# The refusal names the disk reading and the sweep command, and never tells the session to wait.
+for _tool, _bg, _say in LB_CLOUD_STARTS:
+    lb_add("cloud: %s, %s, memory unread, disk 4.0 GB free of 252 GB (under the full point): refused, names the disk "
+           "and sweep.py, never says wait" % (_tool, _say),
+           lb_cloud_disk_check(_tool, 4.0, 252.0, "deny", "under", background=_bg,
+                               names=(lb_gb(4.0, 252.0), LB_SWEEP), lacks=(LB_WAIT,)))
+lb_add("cloud: Agent, run_in_background left out, memory unread, disk 2.0 GB free of 60 GB (under the share point): "
+       "refused, names the disk and sweep.py, never says wait",
+       lb_cloud_disk_check("Agent", 2.0, 60.0, "deny", "under", names=(lb_gb(2.0, 60.0), LB_SWEEP),
+                           lacks=(LB_WAIT,)))
+lb_add("cloud: Agent, linux disk 3.1 GB free of 926 GB, run_in_background true, the real reader: refused, names the "
+       "disk and sweep.py, never says wait",
+       lb_cloud_disk_check("Agent", 3.1, 926.0, "deny", "under", background=True, fake=True,
+                           names=(lb_gb(3.1, 926.0), LB_SWEEP), lacks=(LB_WAIT,)))
+# The disk path. The probe records each path shutil.disk_usage is asked for. A cloud start reads the
+# root folder's drive, once. A local start reads the home folder's drive, once.
+lb_add("cloud: Agent, run_in_background true, disk 4.0 GB free of 252 GB, the real reader: the one disk read is \"/\"",
+       lb_cloud_disk_check("Agent", 4.0, 252.0, "deny", "under", background=True, fake=True, disk_paths=["/"],
+                           disk_reads=1, names=(lb_gb(4.0, 252.0), LB_SWEEP), lacks=(LB_WAIT,)))
+lb_add("cloud: Workflow, disk 4.0 GB free of 252 GB, the real reader: a start reads the disk once",
+       lb_cloud_disk_check("Workflow", 4.0, 252.0, "deny", "under", fake=True, disk_reads=1,
+                           names=(lb_gb(4.0, 252.0), LB_SWEEP), lacks=(LB_WAIT,)))
+lb_add("local: Agent, run_in_background true, disk 4.0 GB free of 252 GB, the real reader: the one disk read is "
+       "the home folder's drive",
+       lb_cloud_disk_check("Agent", 4.0, 252.0, "deny", "under", background=True, fake=True, remote=None,
+                           disk_paths=lambda: [os.path.expanduser("~")], disk_reads=1,
+                           names=(lb_gb(4.0, 252.0),)))
+# Above the full point a cloud start passes at busy when memory is unread. Memory over 90% refuses it (the cases above).
+# These do not pin the read.
+for _tool, _bg, _say in LB_CLOUD_STARTS:
+    lb_add("cloud: %s, %s, memory unread, disk 6.0 GB free of 252 GB (above the full point): allowed" % (_tool, _say),
+           lb_cloud_disk_check(_tool, 6.0, 252.0, "allow", "above", background=_bg, reads=None))
+lb_add("cloud: Agent, run_in_background true, memory unread, disk 10.0 GB free of 252 GB (busy, above the full point): "
+       "allowed", lb_cloud_disk_check("Agent", 10.0, 252.0, "allow", "above", background=True, reads=None))
+lb_add("cloud: Workflow, memory unread, disk 10.0 GB free of 252 GB (busy, above the full point): allowed",
+       lb_cloud_disk_check("Workflow", 10.0, 252.0, "allow", "above", reads=None))
+lb_add("cloud: Agent, memory unread, disk 500 GB free of 926 GB: allowed",
+       lb_cloud_disk_check("Agent", 500.0, 926.0, "allow", "above", reads=None))
+lb_add("cloud: Agent, memory unread, disk 3.5 GB free of 60 GB (above the share point of a small disk): allowed",
+       lb_cloud_disk_check("Agent", 3.5, 60.0, "allow", "above", reads=None))
 # Only the exact value "true" is cloud: the other values keep the local brake, so the refusal still stands.
 for _remote in ("1", "TRUE", ""):
     lb_add("CLAUDE_CODE_REMOTE=%r is local: Agent, memory 97.2%%, run_in_background false: full, refused" % _remote,
@@ -907,28 +1802,29 @@ def cloud_name_check():
 
 
 def cloud_one_home_check():
-    """guard.py's brake guard holds guard_core's is_cloud: the cloud check has one home."""
+    """guard_load_brake.py holds guard_core's is_cloud: the brake reads the one cloud check."""
     import importlib
-    guard = _load_guard_module()
+    _load_guard_module()  # a fresh load: guard's import chain binds guard_load_brake, the module read below
     core = importlib.import_module("guard_core")
     helper = getattr(core, "is_cloud", None)
     if not callable(helper):
         return False, "guard_core has no is_cloud: the cloud check has no one home yet"
-    got = getattr(guard, "is_cloud", None)
+    brake = importlib.import_module("guard_load_brake")
+    got = getattr(brake, "is_cloud", None)
     if got is not helper:
-        return False, "guard.py's brake guard does not hold guard_core.is_cloud (it holds %r)" % (got,)
-    return True, "guard.py holds guard_core.is_cloud"
+        return False, "guard_load_brake does not hold guard_core.is_cloud (it holds %r)" % (got,)
+    return True, "guard_load_brake holds guard_core.is_cloud"
 
 
 lb_add('cloud check: guard_core.is_cloud exists and is True only for exactly "true"', cloud_name_check)
-lb_add("cloud check: guard.py's brake guard holds guard_core.is_cloud, one home", cloud_one_home_check)
+lb_add("cloud check: guard_load_brake holds guard_core.is_cloud, one home", cloud_one_home_check)
 
 
-# A CLOUD SESSION. The brake is specific to local sessions: with CLAUDE_CODE_REMOTE "true" it skips every lane
-# start and every running-lane call, and reads no load, so the reader is never called. Only the exact value
-# "true" is a cloud session. Unset and "false" are local and keep the brake. Every label names CLAUDE_CODE_REMOTE,
-# so MUTATE_ONLY=CLAUDE_CODE_REMOTE runs this section alone.
-LB_FULL_READING = lb_reading(memory_pct=97.2)   # a full machine: memory over 95%
+# A CLOUD SESSION. With CLAUDE_CODE_REMOTE "true", a start call is refused at a full disk or at memory over 90%, and
+# reads the disk and memory once. A running agent or lane call skips the brake and reads no load. Only the exact value
+# "true" is a cloud session. Unset and "false" are local and keep the brake. Every label names CLAUDE_CODE_REMOTE, so
+# MUTATE_ONLY=CLAUDE_CODE_REMOTE runs this section alone.
+LB_FULL_READING = lb_reading(memory_pct=97.2)   # a full machine: memory over 90%
 
 
 def lb_hit_check(which, tool, reading, tool_input, remote=None, deny=None, reads=1, agent=None):
@@ -963,20 +1859,60 @@ def lb_hit_check(which, tool, reading, tool_input, remote=None, deny=None, reads
     return check
 
 
-# Cloud: the direct pairs are empty and the reader never runs.
-lb_add("CLAUDE_CODE_REMOTE=true, Agent run_in_background true, memory 97.2%: load_hit returns the empty pair, "
-       "the reader never runs",
-       lb_hit_check("load_hit", "Agent", LB_FULL_READING, lb_lane_input("Agent", True), remote="true", reads=0))
-lb_add("CLAUDE_CODE_REMOTE=true, Workflow, memory 97.2%: load_hit returns the empty pair, the reader never runs",
-       lb_hit_check("load_hit", "Workflow", LB_FULL_READING, lb_lane_input("Workflow"), remote="true", reads=0))
+# A foreground trailing `&` starts a lint the same way. The brake's own call (load_hit) refuses it at a full disk, so
+# the case does not depend on another rule that also refuses a detached merge.
+lb_add("foreground, merge --lane-lint 9 &, full disk: the brake's own call refuses, names the disk and the sweep, the "
+       "reader runs once",
+       lb_hit_check("load_hit", "Bash", LB_DISK_FULL, {"command": "merge --lane-lint 9 &"},
+                    deny=(lb_gb(3.1, 926), LB_SWEEP), reads=1))
+lb_add("foreground, merge --lane-lint 9 &, memory 96%: the brake's own call refuses, names the memory, the reader runs once",
+       lb_hit_check("load_hit", "Bash", lb_reading(memory_pct=96.0), {"command": "merge --lane-lint 9 &"},
+                    deny=LB_MEM96, reads=1))
+# A LINT START BEHIND A LAUNCHER. `python3 bin/merge --lane-lint N & echo $!` and `setsid bin/ci-job --lint & echo $!` run a
+# lint in the background as `bin/ci-job --lint & echo $!` does, so a full machine refuses each one, with one read. A
+# foreground call with no `&` starts no lint, so it reads nothing. The launcher is what each case varies.
+# `python3` reaches no other refusal, so its cases judge the whole guard. `setsid` is refused by detached-launch on its
+# own, so its cases judge the brake's own call (load_hit), as the `merge --lane-lint 9 &` cases above do.
+LB_PY_MERGE_BG = {"command": "python3 bin/merge --lane-lint 12 & echo $!"}   # no time limit, so check-timeout passes the call
+LB_SETSID_CI_BG = {"command": "setsid bin/ci-job --lint & echo $!"}
+lb_add("python3 bin/merge --lane-lint 12 & echo $!, full disk: refused, names the disk, the sweep and the override line",
+       lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_LINT_FULL_NAMES, tool_input=LB_PY_MERGE_BG))
+lb_add("linux, local, python3 bin/merge --lane-lint 12 & echo $!, memory 96%: full, refused, names the memory and the override line",
+       lb_decision_check("Bash", None, "deny", LB_MEM_LINUX_NAMES, tool_input=LB_PY_MERGE_BG,
+                         fake=lb_fake("linux", memory=96.0)))
+lb_add("setsid bin/ci-job --lint & echo $!, full disk: the brake's own call refuses, names the disk and the sweep, the reader runs once",
+       lb_hit_check("load_hit", "Bash", LB_DISK_FULL, LB_SETSID_CI_BG, deny=(lb_gb(3.1, 926), LB_SWEEP), reads=1))
+lb_add("setsid bin/ci-job --lint & echo $!, memory 96%: the brake's own call refuses, names the memory, the reader runs once",
+       lb_hit_check("load_hit", "Bash", lb_reading(memory_pct=96.0), LB_SETSID_CI_BG, deny=LB_MEM96, reads=1))
+# Green controls: python3 on a normal machine is allowed. reads=None, since a lint start may read once.
+lb_add("linux, local, python3 bin/merge --lane-lint 12 & echo $!, memory 50%: allowed (control)",
+       lb_decision_check("Bash", None, "allow", tool_input=LB_PY_MERGE_BG, fake=lb_fake("linux", memory=50.0),
+                         reads=None))
+lb_add("setsid bin/ci-job --lint, foreground with no &, full disk: the brake's own call returns the empty pair, the reader does not run",
+       lb_hit_check("load_hit", "Bash", LB_DISK_FULL, {"command": "setsid bin/ci-job --lint"}, reads=0))
+
+# Cloud: a start call reads the disk and memory once, and its pair is empty only at a disk that is not full and memory
+# not over 90%. A running agent's call reads nothing.
+lb_add("CLAUDE_CODE_REMOTE=true, Agent run_in_background true, memory 97.2%: load_hit refuses, names the memory, "
+       "the reader runs once (owner, 2026-11-19 21:30 CST, confirmed 22:25 CST)",
+       lb_hit_check("load_hit", "Agent", LB_FULL_READING, lb_lane_input("Agent", True), remote="true", reads=1,
+                    deny=LB_MEM_FULL))
+lb_add("CLAUDE_CODE_REMOTE=true, Workflow, memory 97.2%: load_hit refuses, names the memory, the reader runs once "
+       "(owner, 2026-11-19 21:30 CST, confirmed 22:25 CST)",
+       lb_hit_check("load_hit", "Workflow", LB_FULL_READING, lb_lane_input("Workflow"), remote="true", reads=1,
+                    deny=LB_MEM_FULL))
 lb_add("CLAUDE_CODE_REMOTE=true, an agent's Bash, memory 97.2%: running_agent_hit returns the empty pair, "
        "the reader never runs",
        lb_hit_check("running_agent_hit", "Bash", LB_FULL_READING, {"command": "echo hi"}, remote="true", reads=0,
                     agent=LB_AGENT))
-lb_add("CLAUDE_CODE_REMOTE=true, Agent run_in_background true, full reading: allowed, the reader never runs",
-       lb_no_read_check("Agent", lb_lane_input("Agent", True), remote="true"))
-lb_add("CLAUDE_CODE_REMOTE=true, Workflow, full reading: allowed, the reader never runs",
-       lb_no_read_check("Workflow", lb_lane_input("Workflow"), remote="true"))
+lb_add("CLAUDE_CODE_REMOTE=true, Agent run_in_background true, disk 1.0 GB free of 926 GB, memory 99%: refused, "
+       "names the disk and sweep.py, the reader runs once",
+       lb_decision_check("Agent", LB_ALL_HIGH, "deny", names=(lb_gb(1.0, 926.0), LB_SWEEP), lacks=(LB_WAIT,),
+                         tool_input=lb_lane_input("Agent", True), remote="true"))
+lb_add("CLAUDE_CODE_REMOTE=true, Workflow, disk 1.0 GB free of 926 GB, memory 99%: refused, names the disk and "
+       "sweep.py, the reader runs once",
+       lb_decision_check("Workflow", LB_ALL_HIGH, "deny", names=(lb_gb(1.0, 926.0), LB_SWEEP), lacks=(LB_WAIT,),
+                         remote="true"))
 for _tool, _given in LB_WRITES:   # the agent's Bash is the first of these
     lb_add("CLAUDE_CODE_REMOTE=true, an agent's %s, full reading: allowed, the reader never runs" % _tool,
            lb_no_read_check(_tool, _given, agent=LB_AGENT, remote="true"))
@@ -1064,10 +2000,46 @@ LB_LANE_REMEDY = (re.compile(r"end your turn", re.I), re.compile(r"send_message"
                   re.compile(re.escape("@parent")))
 LB_LANE_BASH = {"command": "echo hi"}
 LB_LANE_EDIT = {"file_path": "{cwd}/notes.txt", "old_string": "a", "new_string": "b"}
-LB_BUSY = lb_reading(memory_pct=91.7)                             # busy on memory: over 85%, not over 95%
+LB_BUSY = lb_reading(memory_pct=85.5)                             # busy on memory: over 80%, not over 90%
 LB_BUSY_EDIT = lb_reading(disk_free_gb=9.4, disk_total_gb=926.0)  # busy on disk: under 15 GB of 926
 LB_LONG = [line for n in range(200)                               # a 400-line transcript of other calls
            for line in (role_use("f%d" % n, "Bash", {"command": "ls"}), role_result("f%d" % n, "a.txt"))]
+
+
+# A LANE AT THE CPU LIMITS (owner, 23:48 CST Dec 9 2026). A lane's own call is judged as the lane's own record
+# says (LB_OWN, LB_LANE above). At CPU Full its shell and file write are refused as a running agent's are, and the refusal
+# tells the lane to end its turn and send the reading to its parent. At CPU Busy its heavy shell is refused like any caller's.
+# Its light calls are not braked by the CPU.
+def lb_lane_call_check(tool, tool_input, want, fake, names=(), scope=True):
+    """lb_call_check for a lane's own call (LB_OWN, with the lane's transcript LB_LANE) under THE FAKE HOST `fake`."""
+    def check():
+        got, reason, side = lb_run(tool, {"mode": "judge", "fake": fake}, tool_input, own_env=LB_OWN, transcript=LB_LANE)
+        if got == "error":
+            return False, reason
+        if scope and not side.get("served", {}).get("loadavg"):
+            return False, "the brake read no load average at %s, so the lane's %s is not judged" % (lb_cpu_text(fake), tool)
+        if got != want:
+            return False, "the lane's %s at %s is %s, want %s: %s" % (tool, lb_cpu_text(fake), got, want, reason[:120])
+        if want == "deny" and not LB_SHELL_RULE.search(reason):
+            return False, "the lane's %s is refused, but not by load-brake: %s" % (tool, reason[:120])
+        for pattern in names:
+            if not pattern.search(reason):
+                return False, "the lane's refusal does not match %r: %s" % (pattern.pattern[:30], reason[:120])
+        return True, "the lane's %s is %s as wanted" % (tool, got)
+    return check
+
+
+lb_add("a lane's Bash, 8.1 per CPU (15 CPUs): full, refused, names the CPU reading and tells the lane to end its turn",
+       lb_lane_call_check("Bash", LB_LANE_BASH, "deny", LB_CPU_FULL_OVER, names=(LB_CPU_WORD,) + LB_LANE_REMEDY))
+lb_add("a lane's Write, 8.1 per CPU (15 CPUs): full, refused, tells the lane to end its turn",
+       lb_lane_call_check("Write", {"file_path": "{cwd}/notes.txt", "content": "a"}, "deny", LB_CPU_FULL_OVER,
+                          names=(LB_CPU_WORD, LB_LANE_REMEDY[0])))
+lb_add("a lane's Bash, 7.9 per CPU (15 CPUs): under Full, allowed",
+       lb_lane_call_check("Bash", LB_LANE_BASH, "allow", LB_CPU_FULL_UNDER))
+lb_add("a lane's 'pytest -q', 4.1 per CPU (15 CPUs): heavy shell at Busy, refused by load-brake, names compile-queue run",
+       lb_lane_call_check("Bash", {"command": "pytest -q"}, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
+lb_add("a lane's 'pytest -q', 3.9 per CPU: under Busy, allowed",
+       lb_lane_call_check("Bash", {"command": "pytest -q"}, "allow", LB_CPU_UNDER))
 
 
 def lb_lane_direct_check(tool, tool_input, reading, names):
@@ -1187,13 +2159,13 @@ lb_add("a lane session's Bash, memory 97.2%: full, starts no child process and w
        lb_lane_refusal_quiet_check())
 
 # The busy reading lets a lane run, and the lane's one read is the reader's.
-lb_add("a lane session's Bash, memory 91.7%: busy, allowed, the reader runs once",
+lb_add("a lane session's Bash, memory 85.5%: busy, allowed, the reader runs once",
        lb_decision_check("Bash", LB_BUSY, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN, transcript=LB_LANE))
 lb_add("a lane session's Edit, 9.4 GB free of 926 GB: busy, allowed, the reader runs once",
        lb_decision_check("Edit", LB_BUSY_EDIT, "allow", tool_input=LB_LANE_EDIT, own_env=LB_OWN, transcript=LB_LANE))
 # An agent of a lane makes an agent's call, so it reads the load once, as an agent's write does, and the lane check never
 # reads it again. Both pin the cost of the new check on an agent's call, which must not add a second read.
-lb_add("a lane session's agent Bash (agent_id set), memory 91.7%: busy, allowed, the reader runs once",
+lb_add("a lane session's agent Bash (agent_id set), memory 85.5%: busy, allowed, the reader runs once",
        lb_decision_check("Bash", LB_BUSY, "allow", tool_input=LB_LANE_BASH, agent=LB_AGENT, own_env=LB_OWN,
                          transcript=LB_LANE))
 lb_add("a lane session's agent Bash (agent_id set), memory 97.2%: full, refused by the agent's stop, "
@@ -1293,6 +2265,245 @@ def shard_split_check():
 LOG_CHECKS_EXTRA.append(("GUARD_SHARD: the shards are disjoint and hold every case", shard_split_check))
 LOG_FAMILY["GUARD_SHARD: the shards are disjoint and hold every case"] = "misc"
 FIXTURELESS_CHECKS.add(shard_split_check)
+
+
+# The runner must fail a case whose printed reason leads with another rule. The check below runs this runner
+# in a child on the real section files plus one probe section. The probe's two cases name a stand-in guard (add's `guard`),
+# a script that prints `records-page-ready: x` for the wrong-rule probe and `records-page: x` for the control. The child
+# runs only the two probes (MUTATE_ONLY). The check runs that child once per GUARD_RULE_EXACT value: exact, unset and
+# report. It is a log check in every run, beside shard_split_check.
+RULE_EXACT_PROBE = "rule-exact probe"
+RULE_EXACT_WRONG = RULE_EXACT_PROBE + ": a reason that leads with records-page-ready fails a case that wants records-page"
+RULE_EXACT_CONTROL = RULE_EXACT_PROBE + " control: a reason that leads with records-page passes"
+# decide runs every judged case through the load-brake probe, which loads the guard and calls its main(), so the stand-in
+# has main() too, the shape hooks/guard.py has. A stand-in with only module-level code makes the probe exit 1, an error.
+RULE_EXACT_STAND_IN = (
+    "import json, sys\n"
+    "def main():\n"
+    "    command = str(json.loads(sys.stdin.read() or '{}').get('tool_input', {}).get('command', ''))\n"
+    "    reason = 'records-page: x' if 'right-rule' in command else 'records-page-ready: x'\n"
+    "    print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', 'permissionDecisionReason': reason}}))\n"
+    "if __name__ == '__main__':\n"
+    "    main()\n"
+)
+
+
+def rule_exact_probe_section(stand_in):
+    """The probe section the child loads: two Bash cases judged by the stand-in, one wrong, one right."""
+    return (
+        "# section 99990\n"
+        "FAMILY = \"misc\"\n"
+        "add(%r, \"deny\", \"records-page\", guard=%r, command=\"wrong-rule probe\")\n"
+        "add(%r, \"deny\", \"records-page\", guard=%r, command=\"right-rule probe\")\n"
+    ) % (RULE_EXACT_WRONG, stand_in, RULE_EXACT_CONTROL, stand_in)
+RULE_EXACT_LABEL = "GUARD_RULE_EXACT: exact fails a case whose reason leads with another rule, and passes the control"
+
+
+def rule_exact_selftest_check():
+    """Exact matching, read by one child run of the probe section for each GUARD_RULE_EXACT value: exact, the unset
+    default, and report. The wrong-rule probe must FAIL under exact and under the default, and must PASS under report,
+    which fails no rule check. The report must name the mismatch in all three runs, and the control must PASS in all
+    three. section_child_run strips every GUARD_ key from the environment and sets only the ones it is given, so the
+    default run has no GUARD_RULE_EXACT key at all. The stand-in must judge the wrong-rule probe deny, so a red names
+    the rule gap and nothing else."""
+    folder = tempfile.mkdtemp(dir=ROOT)
+    stand_in = os.path.join(folder, "rule-exact-stand-in.py")
+    with open(stand_in, "w", encoding="utf-8") as f:
+        f.write(RULE_EXACT_STAND_IN)
+    sections = os.path.join(folder, "sections")
+    os.mkdir(sections)
+    build_with_extra("s99990-rule-exact-probe.py", rule_exact_probe_section(stand_in))(sections)
+
+    def probe_run(rule_exact):
+        """The probe section's child with GUARD_RULE_EXACT set to rule_exact, or unset when it is None.
+        -> (lines, wrong, control, problem): the two probes' verdict lines, and problem "" when the child gave
+        one verdict per probe."""
+        extra = {"MUTATE_ONLY": RULE_EXACT_PROBE}
+        if rule_exact is not None:
+            extra["GUARD_RULE_EXACT"] = rule_exact
+        rc, out = section_child_run(sections, family="misc", extra_env=extra)
+        if rc is None:
+            return [], "", "", "the child run did not end within 300 s"
+        lines = out.splitlines()
+        wrong = [line for line in lines if line[:4] in ("PASS", "FAIL") and RULE_EXACT_WRONG in line]
+        control = [line for line in lines if line[:4] in ("PASS", "FAIL") and RULE_EXACT_CONTROL in line]
+        if len(wrong) != 1 or len(control) != 1:
+            return [], "", "", ("the child gave %d wrong-rule and %d control verdict lines, want 1 each; its last line: %s"
+                                % (len(wrong), len(control), (lines or [""])[-1][:100]))
+        return lines, wrong[0], control[0], ""
+
+    # (label, the GUARD_RULE_EXACT value or None for unset, whether the wrong-rule probe passes, the cause a red names)
+    modes = (
+        ("GUARD_RULE_EXACT=exact", "exact", False, "exact does not fail a reason that leads with another rule"),
+        ("GUARD_RULE_EXACT unset", None, False,
+         "the default does not match exactly, so a flipped default goes silent"),
+        ("GUARD_RULE_EXACT=report", "report", True, "report fails no rule check, so a rule mismatch fails no case"),
+    )
+    for label, rule_exact, wrong_passes, cause in modes:
+        lines, wrong, control, problem = probe_run(rule_exact)
+        if problem:
+            return False, "%s: %s" % (label, problem)
+        if "deny" not in wrong.split("(want")[0]:
+            return False, "%s: the stand-in did not judge the wrong-rule probe as deny: %s" % (label, wrong[:110])
+        mismatch = [line for line in lines if line.startswith("rule-mismatch") and RULE_EXACT_WRONG in line]
+        if not mismatch or "records-page-ready" not in mismatch[0]:
+            return False, ("%s: the report names no mismatch for the wrong-rule probe, so the detector is not in this run"
+                           % label)
+        if not control.startswith("PASS"):
+            return False, "%s: the control probe, whose reason leads with its own rule, did not pass: %s" % (
+                label, control[:110])
+        if wrong.startswith("PASS") != wrong_passes:
+            return False, "%s: the wrong-rule probe %s: %s" % (
+                label, "failed" if wrong_passes else "passed", cause)
+    return True, ("exact and the default fail the wrong-rule probe, report passes it, and each names the mismatch; "
+                  "the control passes in all three")
+
+
+LOG_CHECKS_EXTRA.append((RULE_EXACT_LABEL, rule_exact_selftest_check))
+LOG_FAMILY[RULE_EXACT_LABEL] = "misc"
+FIXTURELESS_CHECKS.add(rule_exact_selftest_check)
+
+
+# =========================================================================== MEMORY POINTS (owner 16:41 CST Dec 10 2026)
+# Memory is judged at two points in every brake mode: busy over 80% and full over 90% (owner, "I'd prefer 80% and 90%"; the
+# mode does not move them). Each point is a row of hooks/limits.json, `memory-busy` and `memory-full`, owner-cited, so the
+# brake reads its limit from the file and holds no copy. The cases pin each point under, at and over, and prove the brake
+# reads the row: a case's own limits file moves the point, and the judge follows it.
+LB_MEM_BUSY_OVER = lb_names("memory", "80.1", "80")
+LB_MEM_FULL_OVER = lb_names("memory", "90.1", "90")
+LB_WRITE = {"file_path": "{cwd}/notes.txt", "content": "a"}
+
+
+def lb_row_rows(row_id, value):
+    """The real limits rows with `row_id` set to `value`: the case's own limits file (lb_run's limits_rows)."""
+    return [dict(row, value=value) if row.get("id") == row_id else row for row in lb_limit_rows()]
+
+
+lb_add("Workflow at memory 79.9%: not busy, allowed (under the busy point, 80%)",
+       lb_decision_check("Workflow", lb_reading(memory_pct=79.9), "allow"))
+lb_add("an agent's Write at memory 89.9%: busy, not full, allowed (under the full point, 90%)",
+       lb_decision_check("Write", lb_reading(memory_pct=89.9), "allow", tool_input=LB_WRITE, agent=LB_AGENT))
+lb_add("an agent's Write at memory 90.1%: full, refused, names the memory",
+       lb_decision_check("Write", lb_reading(memory_pct=90.1), "deny", names=LB_MEM_FULL_OVER, tool_input=LB_WRITE,
+                         agent=LB_AGENT))
+lb_add("memory-busy row at 70: a Workflow at memory 70.1% is busy, refused, names the memory (the judge reads the row)",
+       lb_decision_check("Workflow", lb_reading(memory_pct=70.1), "deny", names=lb_names("memory", "70.1", "70"),
+                         limits_rows=lb_row_rows("memory-busy", 70.0)))
+lb_add("memory-busy row at 70: a Workflow at memory 70.0% is not over the point, allowed",
+       lb_decision_check("Workflow", lb_reading(memory_pct=70.0), "allow", limits_rows=lb_row_rows("memory-busy", 70.0)))
+lb_add("memory-busy row at 80 (the file's own value): a Workflow at memory 75.0% is not busy, allowed (control)",
+       lb_decision_check("Workflow", lb_reading(memory_pct=75.0), "allow", limits_rows=lb_row_rows("memory-busy", 80.0)))
+lb_add("memory-full row at 85: an agent's Write at memory 85.1% is full, refused, names the memory (the judge reads the row)",
+       lb_decision_check("Write", lb_reading(memory_pct=85.1), "deny", names=lb_names("memory", "85.1", "85"),
+                         tool_input=LB_WRITE, agent=LB_AGENT, limits_rows=lb_row_rows("memory-full", 85.0)))
+lb_add("memory-full row at 85: an agent's Write at memory 85.0% is not over the point, allowed",
+       lb_decision_check("Write", lb_reading(memory_pct=85.0), "allow", tool_input=LB_WRITE, agent=LB_AGENT,
+                         limits_rows=lb_row_rows("memory-full", 85.0)))
+
+
+# A BROKEN LIMITS FILE NEVER TURNS MEMORY OFF. When hooks/limits.json cannot be read, memory is still refused at its points (busy
+# over 80%, full over 90%: the last-known values), so a machine at 96% memory is refused at Full and one at 85.5% at Busy (busy and
+# not full: 91% would be full). A row that cannot be read is never read as "no point", which would let memory through (main refused
+# at 95 through a constant).
+LB_BROKEN_LIMITS = "{not json"
+lb_add("a broken limits file: an agent's Write at memory 96% is still refused as full, names the memory (a broken row never turns memory off)",
+       lb_decision_check("Write", lb_reading(memory_pct=96.0), "deny", names=lb_names("memory", "96.0", "96"),
+                         tool_input=LB_WRITE, agent=LB_AGENT, limits_rows=LB_BROKEN_LIMITS))
+lb_add("a broken limits file: a Workflow at memory 85.5% is still refused as busy, not full, names the memory (a broken row never turns memory off)",
+       lb_decision_check("Workflow", lb_reading(memory_pct=85.5), "deny", names=LB_MEM_BUSY, limits_rows=LB_BROKEN_LIMITS))
+
+
+# =========================================================================== BRAKE MODES (decision machine-load-brake, the modes)
+# The owner's mode is a file: <config dir>/state/brake-mode.json = {"mode": "light" | "normal" | "turbo", "until": ISO time or
+# null}. Light allows a third less CPU load than normal (factor 2/3 of the Busy and Full rows), turbo a quarter more (factor 1.25;
+# owner, 16:08 CST Dec 10 2026). Memory and disk never change (the MEMORY POINTS block). A missing, unreadable or corrupt file, an
+# expired `until` and a cloud session read normal. The clock is the injected LOCAL_TIME_NOW (hooks/local_time.py), so the
+# expiry cases do not read the real date. The cases below pin each mode's limits under, at and over, the reads of the mode file,
+# and the fallback and cloud rules. Each refusal names its mode ("mode light", "mode turbo"), never a bare CPU word.
+LB_CLOCK = "2099-01-01T00:00:00+00:00"        # the injected now: a year the real clock is not in
+LB_LIVE_UNTIL = "2100-01-01T00:00:00+00:00"   # later than LB_CLOCK: the mode is live
+LB_EXPIRED_UNTIL = "2098-12-31T00:00:00+00:00"  # earlier than LB_CLOCK, later than the real date: expired under LB_CLOCK only
+LB_MODE_LIGHT = re.compile(r"\bmode light\b", re.I)
+LB_MODE_TURBO = re.compile(r"\bmode turbo\b", re.I)
+LB_FACTOR_IDS = ("load-per-cpu-light-factor-darwin", "load-per-cpu-turbo-factor-darwin")
+LB_LIGHT_OVER_BUSY = lb_fake("darwin", load5=45.0)          # 3.0 per CPU on 15: over light Busy (2.667), under normal Busy (4.0)
+LB_LIGHT_UNDER_BUSY = lb_fake("darwin", load5=39.9)         # 2.66 per CPU: under light Busy
+LB_LIGHT_EDGE_OVER_BUSY = lb_fake("darwin", load5=40.05)    # 2.67 per CPU: over light Busy
+LB_LIGHT_AT_BUSY = lb_fake("darwin", load5=4.0 * 2 / 3, cpus=1)   # exactly 4.0 * 2/3 per CPU (one CPU): at light Busy
+LB_TURBO_OVER_NORMAL = lb_fake("darwin", load5=67.5)        # 4.5 per CPU: over normal Busy (4.0), under turbo Busy (5.0)
+LB_TURBO_UNDER_BUSY = lb_fake("darwin", load5=74.85)        # 4.99 per CPU: under turbo Busy
+LB_TURBO_AT_BUSY = lb_fake("darwin", load5=75.0)            # 5.0 per CPU: at turbo Busy, over it
+LB_LIGHT_OVER_FULL = lb_fake("darwin", load5=81.0)          # 5.4 per CPU: over light Full (5.333), under normal Full (8.0)
+LB_TURBO_OVER_NORMAL_FULL = lb_fake("darwin", load5=135.0)  # 9.0 per CPU: over normal Full (8.0), under turbo Full (10.0)
+LB_HEAVY = {"command": "pytest -q"}
+LB_ECHO = {"command": "echo hi"}
+
+
+def lb_mode(mode, until=None):
+    """The mode file a case seeds: `mode` and `until` (None: no end), as the owner's switch writes it."""
+    return {"mode": mode, "until": until, "id": "lb-owner", "at": LB_CLOCK}
+
+
+def lb_factor_missing_rows():
+    """The real limits rows without the two mode factor rows: the limits file of the fallback case."""
+    return [row for row in lb_limit_rows() if row.get("id") not in LB_FACTOR_IDS]
+
+
+lb_add("light, 3.0 per CPU, heavy pytest: refused, names the CPU and mode light (light Busy is 2.667)",
+       lb_call_check("Bash", LB_HEAVY, "deny", LB_LIGHT_OVER_BUSY, names=(LB_COMPILE_QUEUE, LB_CPU_WORD, LB_MODE_LIGHT),
+                     lacks=(LB_CI_PUSH,), mode=lb_mode("light"), clock=LB_CLOCK))
+lb_add("normal, 3.0 per CPU, heavy pytest: allowed (control: normal Busy is 4.0)",
+       lb_call_check("Bash", LB_HEAVY, "allow", LB_LIGHT_OVER_BUSY))
+lb_add("normal, 4.5 per CPU, heavy pytest: refused (control: over normal Busy, 4.0)",
+       lb_call_check("Bash", LB_HEAVY, "deny", LB_TURBO_OVER_NORMAL, names=(LB_CPU_WORD,)))
+lb_add("turbo, 4.5 per CPU, heavy pytest: allowed (turbo Busy is 5.0)",
+       lb_call_check("Bash", LB_HEAVY, "allow", LB_TURBO_OVER_NORMAL, mode=lb_mode("turbo"), clock=LB_CLOCK))
+lb_add("light, 2.66 per CPU, heavy pytest: allowed, under light Busy",
+       lb_call_check("Bash", LB_HEAVY, "allow", LB_LIGHT_UNDER_BUSY, mode=lb_mode("light"), clock=LB_CLOCK))
+lb_add("light, 2.67 per CPU, heavy pytest: refused, over light Busy by 0.003, names mode light",
+       lb_call_check("Bash", LB_HEAVY, "deny", LB_LIGHT_EDGE_OVER_BUSY, names=(LB_CPU_WORD, LB_MODE_LIGHT), lacks=(LB_CI_PUSH,),
+                     mode=lb_mode("light"), clock=LB_CLOCK))
+lb_add("light, 4.0 * 2/3 per CPU exactly, heavy pytest: refused, at the light Busy limit (at is over)",
+       lb_call_check("Bash", LB_HEAVY, "deny", LB_LIGHT_AT_BUSY, names=(LB_CPU_WORD, LB_MODE_LIGHT), lacks=(LB_CI_PUSH,),
+                     mode=lb_mode("light"), clock=LB_CLOCK))
+lb_add("turbo, 4.99 per CPU, heavy pytest: allowed, under turbo Busy",
+       lb_call_check("Bash", LB_HEAVY, "allow", LB_TURBO_UNDER_BUSY, mode=lb_mode("turbo"), clock=LB_CLOCK))
+lb_add("turbo, 5.0 per CPU, heavy pytest: refused, at turbo Busy (at is over), names mode turbo",
+       lb_call_check("Bash", LB_HEAVY, "deny", LB_TURBO_AT_BUSY, names=(LB_CPU_WORD, LB_MODE_TURBO), lacks=(LB_CI_PUSH,),
+                     mode=lb_mode("turbo"), clock=LB_CLOCK))
+for _tool, _given in LB_CPU_FULL_AGENT_WRITES:
+    lb_add("light, an agent's %s at 5.4 per CPU: full, refused, names the CPU and mode light, tells the agent to stop" % _tool,
+           lb_call_check(_tool, _given, "deny", LB_LIGHT_OVER_FULL, agent=LB_AGENT, names=(LB_CPU_WORD, LB_MODE_LIGHT, LB_STOP_AGENT),
+                         mode=lb_mode("light"), clock=LB_CLOCK))
+    lb_add("normal, an agent's %s at 5.4 per CPU: under normal Full (8.0), allowed (control)" % _tool,
+           lb_call_check(_tool, _given, "allow", LB_LIGHT_OVER_FULL, agent=LB_AGENT))
+    lb_add("turbo, an agent's %s at 9.0 per CPU: under turbo Full (10.0), allowed" % _tool,
+           lb_call_check(_tool, _given, "allow", LB_TURBO_OVER_NORMAL_FULL, agent=LB_AGENT, mode=lb_mode("turbo"), clock=LB_CLOCK))
+    lb_add("normal, an agent's %s at 9.0 per CPU: over normal Full (8.0), refused (control)" % _tool,
+           lb_call_check(_tool, _given, "deny", LB_TURBO_OVER_NORMAL_FULL, agent=LB_AGENT, names=(LB_CPU_WORD, LB_STOP_AGENT)))
+lb_add("one mode read per brake read: an agent's echo at 2.66 per CPU under light opens the mode file once, reads the load once",
+       lb_call_check("Bash", LB_ECHO, "allow", LB_LIGHT_UNDER_BUSY, agent=LB_AGENT, mode=lb_mode("light"), clock=LB_CLOCK, opened=1))
+lb_add("light, a live until (2100), 3.0 per CPU, heavy pytest: refused, names mode light",
+       lb_call_check("Bash", LB_HEAVY, "deny", LB_LIGHT_OVER_BUSY, names=(LB_CPU_WORD, LB_MODE_LIGHT), lacks=(LB_CI_PUSH,),
+                     mode=lb_mode("light", LB_LIVE_UNTIL), clock=LB_CLOCK))
+lb_add("light, an expired until (2098, expired at 2099), 3.0 per CPU, heavy pytest: allowed, the mode reads normal",
+       lb_call_check("Bash", LB_HEAVY, "allow", LB_LIGHT_OVER_BUSY, mode=lb_mode("light", LB_EXPIRED_UNTIL), clock=LB_CLOCK))
+lb_add("light, a corrupt mode file, 3.0 per CPU, heavy pytest: allowed, a corrupt file reads normal",
+       lb_call_check("Bash", LB_HEAVY, "allow", LB_LIGHT_OVER_BUSY, mode="{not json", clock=LB_CLOCK))
+lb_add("light, the light factor row missing, 4.5 per CPU, heavy pytest: refused at the normal Busy limit (never ok)",
+       lb_call_check("Bash", LB_HEAVY, "deny", LB_TURBO_OVER_NORMAL, names=(LB_CPU_WORD,), lacks=(LB_CI_PUSH,),
+                     mode=lb_mode("light"), clock=LB_CLOCK, limits_rows=lb_factor_missing_rows()))
+lb_add("turbo, a turbo file in a cloud session, 4.5 per CPU, heavy pytest: allowed, a cloud session reads no CPU and holds no heavy command",
+       lb_call_check("Bash", LB_HEAVY, "allow", LB_TURBO_OVER_NORMAL, scope=False, remote="true", mode=lb_mode("turbo"), clock=LB_CLOCK))
+lb_add("light, memory 90.1% (over the full point), an agent's Write: full, refused, the mode changes no memory point",
+       lb_decision_check("Write", lb_reading(memory_pct=90.1), "deny", names=LB_MEM_FULL_OVER, tool_input=LB_WRITE, agent=LB_AGENT,
+                         mode=lb_mode("light"), clock=LB_CLOCK))
+lb_add("turbo, memory 90.1% (over the full point), an agent's Write: full, refused, the mode changes no memory point",
+       lb_decision_check("Write", lb_reading(memory_pct=90.1), "deny", names=LB_MEM_FULL_OVER, tool_input=LB_WRITE, agent=LB_AGENT,
+                         mode=lb_mode("turbo"), clock=LB_CLOCK))
+lb_add("light, memory 85.5% (busy, not full), an agent's Write: allowed (control: busy does not stop an agent's write)",
+       lb_decision_check("Write", lb_reading(memory_pct=85.5), "allow", tool_input=LB_WRITE, agent=LB_AGENT,
+                         mode=lb_mode("light"), clock=LB_CLOCK))
 
 
 # =========================================================================== agent role model

@@ -1,0 +1,1 @@
+- builder-md-cites-layout-path: agents/builder.md line 21 cites the path docs/design/layout.md. The rule git-cite-by-id says cite by id, not by path. Drop the path. From PR 4328 (brief id lint), round 1 nit F2. Seen: 2026-12-05 x1

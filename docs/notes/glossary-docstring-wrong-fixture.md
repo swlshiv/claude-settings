@@ -1,0 +1,1 @@
+- glossary-docstring-wrong-fixture: the docstring at lint/test_check_glossary.py:763 says the kept `stamp` name sits in actions/stamp, but the fixture at :769 is actions/probe_call.mjs, so the case pins a repo-wide pass. Seen: 2026-12-04 x1

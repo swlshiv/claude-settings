@@ -1,0 +1,1 @@
+- missing-in-log-bare-dollar: bin/ci-job `missing_in_log` matches `command not found$` and `: not found$` with no `\r?`; latent today, since the shell writes LF into the verdict log and no CRLF writer prints those lines. Give it `\r?$` as `could_not_start()` has if a CRLF writer ever feeds it. Seen: 2026-12-06 x1

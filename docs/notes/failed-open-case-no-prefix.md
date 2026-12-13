@@ -1,0 +1,1 @@
+- failed-open-case-no-prefix: From PR 4264. The fail-open case in hooks/test_reply_judge.py (`case_model_failure_fails_open`) checks exit 0, empty stdout and one stderr line. It does not check the `reply judge failed open` prefix on that line. Decision `reply-judge-samples-never-refuses` holds the reply judge rules. Seen: 2026-12-04 x1

@@ -6,7 +6,7 @@
 #   Cloud setup script:  the paste block in the environment's settings fetches this file.
 set -u
 
-REPO="shivinate7/claude-settings"
+REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
 RAW="${CLAUDE_SETTINGS_RAW:-https://raw.githubusercontent.com/${REPO}/${REF}}"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"

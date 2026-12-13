@@ -32,8 +32,9 @@ import os
 import re
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import tree_export  # noqa: E402  the one home of the export manifest's name (hooks/tree_export.py, MANIFEST)
 
 MAX_BYTES = 1_000_000
 MIN_BYTES = 200  # a byte-equal file smaller than this is boilerplate, not a copy
@@ -46,11 +47,16 @@ SKIP_NAMES = re.compile(r"^(LICENSE|LICENCE|NOTICE|COPYING)(\..*)?$|^\.git(ignor
 TEMPLATE_DIRS = {"examples", "templates"}  # a parent file here is meant to be copied, so it is no copy
 OWN_FILES = {".github/pull_request_template.md"}  # each repo keeps its own, so the same path is no copy
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
-DEFAULT_PARENT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_PARENT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 
 def list_files(root):
-    """Tracked files when root is a git tree, else every file outside SKIP_DIRS."""
+    """Tracked files when root is a git tree, else every file outside SKIP_DIRS. The export manifest at the root is no file of the repo, so it is left out."""
+    files = _list_files(root)
+    return None if files is None else [rel for rel in files if rel != tree_export.MANIFEST]
+
+
+def _list_files(root):
     if os.path.exists(os.path.join(root, ".git")):
         proc = _nowindow.run(["git", "-C", root, "ls-files", "-z"], capture_output=True)
         if proc.returncode != 0:

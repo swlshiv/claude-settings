@@ -14,7 +14,9 @@ orchestration: which repositories, which branches, which order, the preview repo
 tombstone, and the 90-day purge.
 
 Preview is the default. The run fetches and prunes remote-tracking refs; no branch or worktree is
-deleted until `--confirm` is passed. The sweep never pushes to a remote. The one program it can
+deleted until `--confirm` is passed. The sweep pushes to a remote in one case: a full `--confirm` run with no deadline
+pushes a dirty tree's archive to `archive/<branch>` on its own origin before it removes that tree
+(`archive_dirty_tree`). The one program it can
 stop is an orphaned TCP listener inside a repository this sweep already covers, once every read on it is a confirmed "yes, reap": it is orphaned (a per-OS read);
 no live Claude session has a cwd in the same checkout (git_reads.py's own oracle); the current user
 owns it. An unreadable answer to any one of the three means KEEP. `--confirm` signals a reapable
@@ -53,26 +55,30 @@ tree entirely.
 import argparse
 import calendar
 import concurrent.futures
+import contextlib
 import hashlib
 import json
 import math
 import os
+import plistlib
 import re
 import shutil
 import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import git_reads  # noqa: E402  (the preview cache patches the reads where they live; no guard module loads)
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 try:
     import proc_env  # the one home of the exec-environment tag read (hooks/proc_env.py)
 except ImportError:  # a hook never dies for a missing helper; with no read, no pid is marked and nothing is stopped
@@ -257,9 +263,10 @@ def _optout_fields(data):
 
 def read_optout(root: str):
     """The one reader of `.claude/janitor.json`: its keys as a dict ({} when the file is absent),
-    or None when the file is unreadable or a key it holds is mis-shaped (`sweep` not a boolean,
-    `protectedPrefixes`, `huskNames` or `buildDirs` not a list of strings). `load_optout` and `find_husks`
-    both read through this."""
+    or None when the file is unreadable or a key it holds is mis-shaped (`sweep` or `noArchive` not a
+    boolean, `protectedPrefixes`, `huskNames` or `buildDirs` not a list of strings). The retired
+    `archiveDirtyPublic` key is not read, whatever it holds: every repository archives a dirty tree.
+    `load_optout` and `find_husks` both read through this."""
     path = os.path.join(root, OPTOUT_FILENAME)
     if not os.path.isfile(path):
         return {}
@@ -269,6 +276,8 @@ def read_optout(root: str):
     except Exception:
         return None
     if not isinstance(data, dict):
+        return None
+    if "noArchive" in data and not isinstance(data["noArchive"], bool):
         return None
     if "sweep" in data and not isinstance(data["sweep"], bool):
         return None
@@ -682,6 +691,7 @@ STRICT_UNMERGED_IDLE_SECONDS = 24 * 60 * 60
 
 def worktree_idle_seconds(path: str, now=None):
     """Seconds since the newest git activity in worktree PATH, or None when it cannot be read.
+    NOW is the clock in epoch seconds; None means the clock at the call.
     Activity is the newest mtime of the worktree's own admin files: index, HEAD, logs/HEAD under
     `.git/worktrees/<name>`. HEAD must exist; a missing index or log is skipped."""
     answer = git_reads._git(path, "rev-parse", "--absolute-git-dir")
@@ -903,7 +913,10 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     check. A process inside keeps it unless `host_child_stops` proves every one the agent's own by
     its marker (the id in the tree's basename): then it is `reap` with `stop_pids` for the caller
     to signal before the removal. With no process inside it is `reap` with `unlock` and
-    `host_lock` set."""
+    `host_lock` set. ENTRY["archive_dirty"] (absent by default; only a sweep run with no deadline sets it)
+    lets a dirty tree through every check above and below as if clean, then asks `_dirty_verdict`: a
+    tree that passes is `reap` with a `dirty_plan`, and `archive_dirty_tree` archives it before the
+    removal. With it absent, a dirty tree is kept as `dirty`."""
     lock_idle = None  # an agent lock's idle is read even when attended, and before any status
     if AGENT_LOCK_RE.match(entry.get("locked_reason") or ""):
         lock_idle = entry["idle"] if "idle" in entry else worktree_idle_seconds(entry["path"])
@@ -920,10 +933,22 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
         dirty = git_reads.porcelain(path)
     else:
         idle, path, dirty = _idle_then_dirty(entry, attended)
+    dirty_tree = bool(entry.get("archive_dirty") and dirty)
+    if dirty_tree:
+        dirty = []
+
+    def settle(decision):
+        return _dirty_verdict(where, entry, path, decision) if dirty_tree else decision
+
     if dirty is None:
         return {"path": path, "action": "keep", "reason": "unreadable-subject"}
     if dirty:
         return {"path": path, "action": "keep", "reason": "dirty"}
+    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays
+    # (decided 12:24 CST Nov 30, 2026). Every route that removes a tree judges through this function.
+    kept_ignored = _ignored_keep(where, path)
+    if kept_ignored:
+        return kept_ignored
     # The lock comes from the entry `parse_worktree_list` read once for the pass, not a fresh
     # `worktree list` per tree (measured: one of the reads that made a sweep outrun its 25 s).
     # `remove_worktree` still has git refuse a locked tree.
@@ -938,7 +963,8 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
                         and _own_lock_ready(where, path, batch, lock_idle))
             if not own_lock:
                 return {"path": path, "action": "keep", "reason": "locked: %s" % holder}
-    live = git_reads.worktree_live_session(path)
+    # This verdict has the dirty, locked and unmerged keeps, so a record whose folder is gone stands in no tree.
+    live = git_reads.worktree_live_session(path, absent_is_out=True)
     if live is None:
         return {"path": path, "action": "keep", "reason": "unreadable-subject"}
     if live:
@@ -979,27 +1005,26 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     # machine where many processes belong to another account. Same on POSIX and Windows: both
     # dispatch through `process_cwd`. Only the WHOLE enumeration failing (`processes_in`
     # returning `(None, None)`) means keep-everything.
-    inside, _unreadable = processes_in(path)
+    inside, _unreadable = processes_in_before_removal(path, recheck_inside=host_lock)
     if inside is None:
         return {"path": path, "action": "keep", "reason": "unreadable-subject"}
     if inside and host_lock:
         stops = host_child_stops(inside, int(AGENT_LOCK_RE.match(host_holder).group(1)), path,
                                  _own_chain_pids(), agent_tree_id(path))
         if stops is not None:
-            return {"path": path, "action": "reap", "stop_pids": stops, "unlock": True,
-                    "host_lock": True, "lock_reason": host_holder,
-                    "reason": "removable: finished agent's marked processes stopped, host lock lifted"}
+            return settle({"path": path, "action": "reap", "stop_pids": stops, "unlock": True,
+                           "host_lock": True, "lock_reason": host_holder,
+                           "reason": "removable: finished agent's marked processes stopped, host lock lifted"})
     if inside:
-        return {"path": path, "action": "keep",
-                "reason": "process-inside: pid %s" % ", ".join(str(p) for p in sorted(inside))}
+        return {"path": path, "action": "keep", "reason": process_inside_reason(inside)}
     if host_lock:
-        return {"path": path, "action": "reap", "unlock": True, "host_lock": True,
-                "lock_reason": host_holder, "reason": "removable: finished agent, host lock lifted"}
+        return settle({"path": path, "action": "reap", "unlock": True, "host_lock": True,
+                       "lock_reason": host_holder, "reason": "removable: finished agent, host lock lifted"})
     if stale_agent_lock or own_lock:
-        return {"path": path, "action": "reap",
-                "reason": "removable: " + ("stale agent lock" if stale_agent_lock else "own agent lock"),
-                "unlock": True, "lock_reason": holder}
-    return {"path": path, "action": "reap", "reason": "removable"}
+        return settle({"path": path, "action": "reap",
+                       "reason": "removable: " + ("stale agent lock" if stale_agent_lock else "own agent lock"),
+                       "unlock": True, "lock_reason": holder})
+    return settle({"path": path, "action": "reap", "reason": "removable"})
 
 
 # At agent end, ANOTHER finished agent's tree needs 30 minutes of quiet
@@ -1518,11 +1543,35 @@ def _process_running_windows(pid: int):
         kernel32.CloseHandle(handle)
 
 
+_PARENT_TABLE = []  # [] outside a `parent_table_once` scope; inside, [None] until the first read, then [{pid: parent}]
+
+
+@contextlib.contextmanager
+def parent_table_once():
+    """Within this scope the Windows parent read (`_parent_pid_windows`) walks the process table once, at its first read, and answers
+    every later read from that table: one climb of many pids costs one walk, not one per step. The table is a snapshot, so a pid that
+    exits mid-scope still answers; the callers already treat a reused parent number as unknown. Off Windows the scope changes nothing."""
+    previous = _PARENT_TABLE[:]
+    _PARENT_TABLE[:] = [None]
+    try:
+        yield
+    finally:
+        _PARENT_TABLE[:] = previous
+
+
 def _parent_pid_windows(pid: int):
     """One `Process32First`/`Process32Next` walk of a `CreateToolhelp32Snapshot(
     TH32CS_SNAPPROCESS)` table, the same table `_list_all_pids_windows` below walks for every
     pid at once. `None` when the pid is not found in the table at all (it exited between being
-    listed and being asked about here) or the snapshot itself could not be taken."""
+    listed and being asked about here) or the snapshot itself could not be taken.
+    Inside a `parent_table_once` scope the walk is made once and kept."""
+    if _PARENT_TABLE:
+        if _PARENT_TABLE[0] is None:
+            table = {}
+            for entry_pid, entry_ppid in _toolhelp_process_entries():
+                table.setdefault(entry_pid, entry_ppid)  # the first row of a pid wins, as the plain walk below returns it
+            _PARENT_TABLE[0] = table
+        return _PARENT_TABLE[0].get(pid)
     for entry_pid, entry_ppid in _toolhelp_process_entries():
         if entry_pid == pid:
             return entry_ppid
@@ -1812,10 +1861,12 @@ def decide_listener(entry: dict):
     "reap"|"keep", "reason"}. ENTRY is one of `find_swept_listeners`'s own results, already
     matched to a checkout this sweep covers.
 
-    Reapable only when ALL three of these answer a confirmed yes, in this order: orphaned; no
-    live Claude session has a cwd in the same checkout (git_reads.py's own tested oracle, reused
-    verbatim, never re-derived here); owned by the current user. Any `None` along the way
-    means keep, reported as `unreadable-subject`."""
+    Reapable only when ALL of these answer a confirmed yes, in this order: orphaned; the checkout
+    holds no uncommitted work; no process but the listener (or its own descendants) has a cwd in
+    it; no live Claude session has a cwd in the same checkout (git_reads.py's own tested oracle,
+    reused verbatim, never re-derived here); owned by the current user. Because the dirty and
+    process checks run first, a session record whose folder is gone reads as not in the checkout
+    (`absent_is_out`). Any `None` along the way means keep, reported as `unreadable-subject`."""
     pid = entry["pid"]
     base = dict(entry, command=process_command(pid))
 
@@ -1825,7 +1876,19 @@ def decide_listener(entry: dict):
     if not orphan:
         return {**base, "action": "keep", "reason": "not-orphaned"}
 
-    live = git_reads.worktree_live_session(entry["checkout"])
+    dirty = read_dirty(entry["checkout"])
+    if dirty is None:
+        return {**base, "action": "keep", "reason": "unreadable-subject"}
+    if dirty:
+        return {**base, "action": "keep", "reason": "dirty"}
+    inside, _unreadable = processes_in(entry["checkout"])
+    if inside is None:
+        return {**base, "action": "keep", "reason": "unreadable-subject"}
+    others = _pids_but_listener(inside, pid)
+    if others:
+        return {**base, "action": "keep", "reason": process_inside_reason(others)}
+
+    live = git_reads.worktree_live_session(entry["checkout"], absent_is_out=True)
     if live is None:
         return {**base, "action": "keep", "reason": "unreadable-subject"}
     if live:
@@ -2086,16 +2149,463 @@ def _on_windows():
     return sys.platform.startswith("win")
 
 
-def temp_tier(confirm):
-    """The Windows temp-folder step: removes the temp folder of a session idle over 24 hours (preview
-    without CONFIRM). Windows only. It stops at the sweep deadline. Returns the number of
-    failures: folders it could not remove or folders it could not read."""
-    if temp_sweep is None or not _on_windows():
+def temp_pass(confirm):
+    """The session temp-folder step: removes the temp folder of a session idle over 24 hours (preview
+    without CONFIRM), under the Windows temp root and the POSIX `claude-<uid>` root. Every OS. It
+    stops at the sweep deadline. Returns the number of failures: folders it could not remove or
+    folders it could not read."""
+    if temp_sweep is None:
         return 0
     print("")
     print("== session temp folders ==")
     temp_sweep.past_deadline = _past_deadline
     return temp_sweep.run(confirm)
+
+
+# A killed test or mutation run leaks its folder in the temp folder. Two kinds leak, and each name
+# carries its owner's pid: `mutate_guard_<pid>-<rand>` (the work folder of hooks/mutate_guard.py) and
+# `claude-settings-test-temp/<pid>-<32 hex>` (the run folder of lint/_test_temp.py). The hyphen after
+# the pid keeps the older pid-less `mutate_guard_<rand>` names from matching: those stay kept.
+LEFTOVER_TEMP_MIN_AGE = 60 * 60  # a folder this young may belong to a run still starting or ending
+LEFTOVER_TEMP_PATTERNS = (
+    (None, re.compile(r"mutate_guard_([0-9]+)-[0-9a-z_]+")),
+    ("claude-settings-test-temp", re.compile(r"([0-9]+)-[0-9a-f]{32}")),
+)
+
+
+def _owner_dead(pid: int) -> bool:
+    """True only when PID is proven gone. Any read that cannot tell means alive: a folder with an
+    unproven owner stays, and so does one whose pid a live process has since reused."""
+    if pid <= 0:  # os.kill(0, 0) signals a whole process group, never one process
+        return False
+    if sys.platform.startswith("win"):
+        return _process_running_windows(pid) is False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except Exception:
+        return False
+    return False
+
+
+def _open_file_holders(path: str):
+    """Pids with an open file at or under PATH, or `None` when that cannot be read. Linux reads each
+    `/proc/<pid>/fd`; macOS asks `lsof +D`. Windows has no read here, so its holders are cwd-only."""
+    if sys.platform.startswith("win"):
+        return []
+    if sys.platform.startswith("linux"):
+        pids = list_all_pids()
+        if pids is None:
+            return None
+        holders = []
+        for pid in pids:
+            fd_dir = "/proc/%d/fd" % pid
+            try:
+                links = [os.readlink(os.path.join(fd_dir, fd)) for fd in os.listdir(fd_dir)]
+            except OSError:
+                continue  # the process ended, or is not ours to read: out of scope, as in `processes_in`
+            if any(_cwd_under_checkout(link, path) for link in links if link.startswith(os.sep)):
+                holders.append(pid)
+        return holders
+    try:
+        answer = _nowindow.run(["lsof", "-Fp", "+D", path], capture_output=True, text=True, timeout=60)
+    except Exception:
+        return None
+    if answer.returncode not in (0, 1):
+        return None
+    return [int(line[1:]) for line in answer.stdout.splitlines() if line[1:].isdigit() and line[0] == "p"]
+
+
+def _open_files_under(roots):
+    """`[(pid, name)]` for every open file at or under each of ROOTS from ONE `lsof -Fpn +D A +D B ...`
+    (one `+D` per folder, so no folder outside the list is scanned), or `None` when that cannot be
+    read. macOS only: the caller reads other systems per folder. No open file is exit code 1 with
+    nothing printed, which is a clear read. Exit code 1 with a message on stderr and no open file
+    listed (a folder that went missing, a usage error, a warning) is not a clear read: it is `None`."""
+    argv = ["lsof", "-Fpn"]
+    for root in roots:
+        argv += ["+D", root]
+    try:
+        answer = _nowindow.run(argv, capture_output=True, text=True, timeout=60)
+    except Exception:
+        return None
+    if answer.returncode not in (0, 1):
+        return None
+    if answer.returncode == 1 and answer.stderr.strip() and not answer.stdout.strip():
+        return None
+    found = []
+    pid = None
+    for line in answer.stdout.splitlines():
+        if line.startswith("p"):
+            pid = int(line[1:]) if line[1:].isdigit() else None
+        elif line.startswith("n") and pid is not None:
+            found.append((pid, line[1:]))
+    return found
+
+
+def _busy_reason(inside, holders):
+    """A reason string when a live process has its cwd or an open file inside the folder, or when that
+    cannot be read; `None` when none does. INSIDE and HOLDERS are the two reads' pid lists (None: failed)."""
+    if inside is None:
+        return "the process list could not be read"
+    if holders is None:
+        return "the open files could not be read"
+    pids = sorted(set(inside) | set(holders))
+    if pids:
+        return "process %d is running inside it" % pids[0]
+    return None
+
+
+def _live_process_inside(path: str):
+    """A reason string when a live process has its cwd or an open file inside PATH, or when that
+    cannot be read; `None` when none does. Removing a folder under a running process breaks it, so
+    a read that fails keeps the folder."""
+    inside, _unreadable = processes_in(path)
+    return _busy_reason(inside, _open_file_holders(path) if inside is not None else [])
+
+
+def _busy_reasons(paths):
+    """`{path: reason or None}` for leftover candidates, with one cwd table and, on macOS, ONE
+    open-files read for all the folders (a read per folder cost a `lsof +D` start each)."""
+    answers = {}
+    waiting = []
+    for path in paths:
+        inside, _unreadable = processes_in(path)
+        if inside is None or inside:
+            answers[path] = _busy_reason(inside, [])
+        elif sys.platform == "darwin" and not os.path.exists(path):
+            answers[path] = None  # gone: no holder, and one such folder would make `lsof +D` fail for the whole batch
+        else:
+            waiting.append(path)
+    if waiting and sys.platform == "darwin":
+        table = _open_files_under(waiting)
+        if table is None and len(waiting) > 1:
+            # one unreadable folder fails the whole batch: judge each folder alone, so only that one stays unknown
+            for path in waiting:
+                answers.update(_busy_reasons([path]))
+            return answers
+        for path in waiting:
+            holders = None if table is None else [pid for pid, name in table if _cwd_under_checkout(name, path)]
+            answers[path] = _busy_reason([], holders)
+    else:
+        for path in waiting:
+            answers[path] = _busy_reason([], _open_file_holders(path))
+    return answers
+
+
+def find_leftover_temp(temp_root: str, now: float):
+    """One decision per folder that names an owner pid: reap when the owner is dead, the folder is
+    over LEFTOVER_TEMP_MIN_AGE old and no live process runs inside it, else keep. A link, a file and
+    any other name are never listed. One pass reads the cwd table once and the open files once."""
+    decisions = []
+    candidates = []  # decisions whose folder still needs the process read
+    for sub, pattern in LEFTOVER_TEMP_PATTERNS:
+        parent = temp_root if sub is None else os.path.join(temp_root, sub)
+        if sub is not None and is_link(parent):  # listdir would follow it out of the temp root
+            continue
+        try:
+            names = sorted(os.listdir(parent))
+        except OSError:
+            continue
+        for name in names:
+            found = pattern.fullmatch(name)
+            path = os.path.join(parent, name)
+            if not found or is_link(path):
+                continue
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue
+            if not stat.S_ISDIR(info.st_mode):
+                continue
+            age = now - info.st_mtime
+            pid = int(found.group(1))
+            if age <= LEFTOVER_TEMP_MIN_AGE:
+                action, reason = "keep", "under an hour old"
+            elif not _owner_dead(pid):
+                action, reason = "keep", "owner pid %d is alive" % pid
+            else:
+                action, reason = None, "owner pid %d is dead, idle %d min" % (pid, age // 60)
+            decision = {"path": path, "action": action, "reason": reason}
+            decisions.append(decision)
+            if action is None:
+                candidates.append(decision)
+    if candidates:
+        with shared_process_table():
+            busy = _busy_reasons([d["path"] for d in candidates])
+        for decision in candidates:
+            why = busy[decision["path"]]
+            decision["action"], decision["reason"] = ("keep", why) if why else ("reap", decision["reason"])
+    return decisions
+
+
+def leftover_temp_pass(confirm: bool):
+    """The leftover temp-folder step: removes each dead-owner folder over an hour old (preview
+    without CONFIRM). Returns the number of folders it could not remove."""
+    print("")
+    print("== leftover temp folders ==")
+    failures = 0
+    for decision in find_leftover_temp(tempfile.gettempdir(), time.time()):
+        if decision["action"] != "reap":
+            continue
+        if not confirm:
+            print("  WOULD reap %s (%s)" % (decision["path"], decision["reason"]))
+        elif _past_deadline():
+            print("  keep       %s (not reaped: deadline)" % decision["path"])
+        else:
+            with fresh_process_reads():  # a removal never rests on the pass's older read
+                busy = _live_process_inside(decision["path"])
+            if busy:
+                print("  keep       %s (not reaped: %s)" % (decision["path"], busy))
+                continue
+            try:
+                shutil.rmtree(decision["path"])
+                print("  REAPED     %s (%s)" % (decision["path"], decision["reason"]))
+            except OSError as err:
+                failures += 1
+                print("  FAILED     %s (%s)" % (decision["path"], err))
+    return failures
+
+
+# Xcode writes one folder per project under DerivedData, named for the project and holding an info.plist whose
+# `WorkspacePath` is the project it built. Once that project is gone the folder is regenerable build output
+# (decision gone-workspace-derived-data). A read that cannot tell keeps the folder.
+DERIVED_DATA_ENV = "JANITOR_DERIVED_DATA"
+DERIVED_DATA_IDLE_SECONDS = 60 * 60
+
+
+def derived_data_root() -> str:
+    """The folder whose subfolders the pass judges: the env override, else Xcode's own."""
+    given = os.environ.get(DERIVED_DATA_ENV)
+    if given:
+        return given
+    return os.path.join(os.path.expanduser("~"), "Library", "Developer", "Xcode", "DerivedData")
+
+
+def _derived_workspace(folder: str):
+    """`(workspace_path, None)`, or `(None, reason)` when the folder's info.plist does not name one."""
+    plist = os.path.join(folder, "info.plist")
+    try:
+        info = os.lstat(plist)
+    except FileNotFoundError:
+        return None, "no info.plist, so its workspace is unknown"
+    except OSError as err:
+        return None, "info.plist unreadable (%s), so its workspace is unknown" % type(err).__name__
+    if not stat.S_ISREG(info.st_mode):
+        return None, "info.plist is not a plain file, so its workspace is unknown"
+    try:
+        with open(plist, "rb") as handle:
+            data = plistlib.load(handle)
+    except Exception as err:  # a malformed plist raises many types; every one means unknown
+        return None, "info.plist unreadable (%s), so its workspace is unknown" % type(err).__name__
+    path = data.get("WorkspacePath") if isinstance(data, dict) else None
+    if not isinstance(path, str) or not os.path.isabs(path):
+        return None, "info.plist names no absolute WorkspacePath, so its workspace is unknown"
+    return path, None
+
+
+def _workspace_gone(path: str):
+    """`(gone, reason)`. Gone only when the path is plain (no NUL byte, no `..`), its first two components
+    exist (an unmounted `/Volumes/X` does not), no existing ancestor is a link whose target is missing (the
+    target may sit on an unmounted volume), and the first component that does not exist is absent. Any other
+    error is unknown. The path is never normalized, so `..` cannot hide a link."""
+    if "\x00" in path:
+        return False, "the workspace path holds a NUL byte, so its workspace is unknown"
+    # On Windows the drive (`C:` or a UNC share) leads the path, so the walk starts at drive + sep; on POSIX
+    # the drive is "" and the root is "/".
+    drive, rest = os.path.splitdrive(path)
+    root = drive + os.sep
+    parts = [p for p in rest.split(os.sep) if p]
+    if ".." in parts:
+        return False, "the workspace path holds .., so its workspace is unknown"
+    anchor = root + os.sep.join(parts[:2])
+    try:
+        os.stat(anchor)
+    except (FileNotFoundError, NotADirectoryError):
+        return False, "its volume %s is not mounted, so its workspace is unknown" % anchor
+    except OSError as err:
+        return False, "the volume read failed (%s), so its workspace is unknown" % type(err).__name__
+    here = root
+    for part in parts:
+        here = os.path.join(here, part)
+        try:
+            os.lstat(here)
+        except (FileNotFoundError, NotADirectoryError):
+            return True, "its workspace is gone"
+        except OSError as err:
+            return False, "the workspace read failed (%s), so its workspace is unknown" % type(err).__name__
+        # is_link also sees a Windows junction, which S_ISLNK does not.
+        if is_link(here):
+            try:
+                os.stat(here)
+            except (FileNotFoundError, NotADirectoryError):
+                return False, "%s is a link to a missing target, so its workspace is unknown" % here
+            except OSError as err:
+                return False, "the link read failed (%s), so its workspace is unknown" % type(err).__name__
+    return False, "its workspace still exists"
+
+
+def _derived_judge(folder: str, now: float):
+    """`{"action": "keep"|None, "reason", "unknown"}` from the reads that cost one stat or one plist read.
+    None means every cheap check passed, and the session and process reads still decide."""
+    if is_link(folder):
+        return {"action": "keep", "reason": "a link; never followed", "unknown": False}
+    workspace, why = _derived_workspace(folder)
+    if workspace is None:
+        return {"action": "keep", "reason": why, "unknown": True}
+    gone, why = _workspace_gone(workspace)
+    if not gone:
+        return {"action": "keep", "reason": why, "unknown": "unknown" in why}
+    try:
+        newest = max(os.lstat(folder).st_mtime, os.lstat(os.path.join(folder, "info.plist")).st_mtime)
+    except OSError:
+        return {"action": "keep", "reason": "the idle read failed, so its age is unknown", "unknown": True}
+    idle = now - newest
+    if idle < DERIVED_DATA_IDLE_SECONDS:
+        return {"action": "keep", "reason": "idle %d min, under an hour" % (max(idle, 0) // 60), "unknown": False}
+    return {"action": None, "reason": "workspace gone, idle %d min" % (idle // 60), "unknown": False}
+
+
+def _tree_bytes(path: str) -> int:
+    """Disk bytes under PATH from one walk that follows no link. An entry the walk cannot read adds nothing."""
+    total = 0
+    for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
+        for name in dirnames + filenames:
+            try:
+                info = os.lstat(os.path.join(dirpath, name))
+            except OSError:
+                continue
+            total += getattr(info, "st_blocks", 0) * 512 or info.st_size
+    return total
+
+
+def _human_bytes(count: float) -> str:
+    for unit in ("B", "KB", "MB"):
+        if count < 1024:
+            return "%d B" % count if unit == "B" else "%.1f %s" % (count, unit)
+        count /= 1024.0
+    return "%.1f GB" % count
+
+
+@contextlib.contextmanager
+def _session_records_once():
+    """Reads the session records on the first ask and answers every later ask from that read, so one pass
+    reads the folder once, not once per candidate. The preview cache (`_begin_preview_cache`) does the same
+    for a preview only."""
+    real = git_reads.session_records
+    held = []
+
+    def once():
+        if not held:
+            held.append(real())
+        return held[0]
+
+    git_reads.session_records = once
+    try:
+        yield
+    finally:
+        git_reads.session_records = real
+
+
+def find_derived_data(root: str, now: float):
+    """One decision per real subfolder of ROOT, or `None` when ROOT cannot be listed (a missing root is `[]`).
+    A file in ROOT is no folder and gets no row. One batch reads the processes inside the folders that pass
+    every cheap check."""
+    try:
+        names = sorted(os.listdir(root))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError:
+        return None
+    decisions = []
+    candidates = []
+    with _session_records_once():
+        for name in names:
+            path = os.path.join(root, name)
+            if not is_link(path):
+                try:
+                    if not stat.S_ISDIR(os.lstat(path).st_mode):
+                        continue
+                except OSError:
+                    continue
+            try:
+                judged = _derived_judge(path, now)
+            except (ValueError, OSError) as err:  # one folder's odd read keeps that folder, never the pass
+                judged = {"action": "keep", "unknown": True,
+                          "reason": "the read failed (%s), so its workspace is unknown" % type(err).__name__}
+            decision = {"path": path, "name": name, **judged}
+            decisions.append(decision)
+            if decision["action"] is None:
+                # absent_is_out: one record whose cwd folder is gone would otherwise keep every folder as
+                # unknown. The flag is allowed for a caller that also keeps dirty, locked or unmerged trees;
+                # nothing here is a worktree, and the process read below backs the answer.
+                live = git_reads.worktree_live_session(path, absent_is_out=True)
+                if live is None:
+                    decision.update(action="keep", reason="the session read failed, so its sessions are unknown",
+                                    unknown=True)
+                elif live:
+                    decision.update(action="keep", reason="a live session has its cwd inside")
+                else:
+                    candidates.append(decision)
+    if candidates:
+        with fresh_process_reads(), shared_process_table():  # a removal rests on a read taken now
+            busy = _busy_reasons([d["path"] for d in candidates])
+        for decision in candidates:
+            why = busy[decision["path"]]
+            if why:
+                decision.update(action="keep", reason=why, unknown="could not be read" in why)
+            else:
+                decision["action"] = "reap"
+    return decisions
+
+
+def derived_data_pass(confirm: bool) -> int:
+    """The Xcode DerivedData step: removes each folder whose workspace is gone and that nothing uses (preview
+    without CONFIRM). Prints a row per folder and one summary line. Returns the number of folders it could not
+    remove."""
+    decisions = find_derived_data(derived_data_root(), time.time())
+    if decisions is None:
+        print("")
+        print("== Xcode DerivedData ==")
+        print("  derived-data  UNKNOWN -- the root could not be listed; nothing removed")
+        return 0
+    if not decisions:
+        return 0
+    print("")
+    print("== Xcode DerivedData ==")
+    failures = 0
+    reaped = 0
+    total = 0
+    for d in decisions:
+        if d["action"] != "reap":
+            print("  derived-data  KEEP  %s  %s" % (d["name"], d["reason"]))
+            continue
+        if confirm and _past_deadline():
+            print("  derived-data  KEEP  %s  not removed: deadline" % d["name"])
+            continue
+        size = _tree_bytes(d["path"])
+        line = "  derived-data  REAP  %s  %s, %s" % (d["name"], d["reason"], _human_bytes(size))
+        if confirm:
+            try:
+                shutil.rmtree(d["path"])  # never follows a link inside
+            except OSError as err:
+                # Windows has no open-file read (`_open_file_holders`), so a file held open shows up only here,
+                # as a sharing violation. The folder is in use: keep it, it is not a failure.
+                if getattr(err, "winerror", None) == 32:
+                    print("  derived-data  KEEP  %s  a live process holds a file inside it" % d["name"])
+                    continue
+                failures += 1
+                print("%s  [ERROR: remove failed: %s]" % (line, err))
+                continue
+        print(line)
+        reaped += 1
+        total += size
+    unknown = sum(1 for d in decisions if d["action"] == "keep" and d["unknown"])
+    print("  derived-data: %d folder%s %s, %s; %d kept as unknown (no info.plist, or no workspace read)"
+          % (reaped, "" if reaped == 1 else "s", "reaped" if confirm else "to reap", _human_bytes(total),
+             unknown))
+    return failures
 
 
 # A Claude Code Bash call starts every command as `zsh -c 'source ~/.claude/shell-snapshots/...
@@ -2148,8 +2658,9 @@ def print_loose_processes_report(found, out=sys.stdout):
 # one `ps` call per pid, one `git worktree list` per worktree, one session-record read per
 # worktree. Measured on a real machine: 67 of 70 s. `_RUN` is a dict only while a PREVIEW runs
 # (`main` sets it, without --confirm and outside --tier1); every read below then happens once.
-# A run that acts is never cached: the re-check right before a delete must see the machine as it
-# is NOW. Direct callers (the tests, other scripts) see `_RUN is None` and read fresh.
+# A run that acts is never cached this way: the re-check right before a delete must see the machine
+# as it is NOW. It shares one cwd table instead (`shared_process_table`) and reads a fresh one
+# before each removal. Direct callers (the tests, other scripts) see `_RUN is None` and read fresh.
 _RUN = None
 _NO_TABLE = object()  # `_ps_row`: no table to read, so the caller runs its own per-pid read
 _WORKTREE_LIST_ARGS = ("worktree", "list", "--porcelain")
@@ -2256,8 +2767,58 @@ def _first_cwd_by_pid(table):
     return found
 
 
-def _all_cwds_macos():
-    return _memo("cwds", _read_all_cwds_macos)
+# A run that acts shares ONE cwd table (`shared_process_table`): every judgement reads it, and only
+# a removal (or a stop) takes a fresh read first, so a process that enters a folder after the first
+# read still keeps it. A table that failed stays failed for the run: every judgement then keeps.
+_CWD_SHARE = None  # {} while a run shares its table; its "table" key holds the read, None if it failed
+
+
+@contextlib.contextmanager
+def shared_process_table():
+    """Within the block, the cwd table is read once and shared (macOS). Nested blocks share the outer one."""
+    global _CWD_SHARE
+    with _RUN_LOCK:
+        outer = _CWD_SHARE is not None
+        if not outer:
+            _CWD_SHARE = {}
+    try:
+        yield
+    finally:
+        if not outer:
+            with _RUN_LOCK:
+                _CWD_SHARE = None
+
+
+def table_is_shared() -> bool:
+    """True when a judgement reads a shared cwd table, so a removal must take a fresh read first."""
+    return sys.platform == "darwin" and _RUN is None and _CWD_SHARE is not None
+
+
+@contextlib.contextmanager
+def fresh_process_reads():
+    """Within the block, every cwd read is its own, not the run's shared one: a removal's check, and
+    a settle loop that waits on a stopped process. The shared read stays as it was."""
+    global _CWD_SHARE
+    with _RUN_LOCK:
+        saved, _CWD_SHARE = _CWD_SHARE, None
+    try:
+        yield
+    finally:
+        with _RUN_LOCK:
+            _CWD_SHARE = saved
+
+
+def _all_cwds_macos(timeout=60):
+    """The cwd table: the run's shared read when one is active (`shared_process_table`), else one read."""
+    if _RUN is not None:
+        return _memo("cwds", _read_all_cwds_macos)
+    with _RUN_LOCK:
+        share = _CWD_SHARE
+        if share is None:
+            return _read_all_cwds_macos(timeout)
+        if "table" not in share:
+            share["table"] = _read_all_cwds_macos(timeout)
+        return share["table"]
 
 
 def _read_all_cwds_macos(timeout=60):
@@ -2282,6 +2843,19 @@ def _read_all_cwds_macos(timeout=60):
             table.append((pid, line[1:]))
     # A running machine always has processes; an empty table is a failed read, not "nobody".
     return table or None
+
+
+def processes_in_before_removal(path: str, recheck_inside: bool = False):
+    """`processes_in` for a judgement that may end in a removal. A run that shares its table judges
+    from the shared read; a clear answer (no process inside) is then read again fresh, because a
+    removal must not rest on an old read. A process found inside keeps the tree on the shared read
+    alone, unless RECHECK_INSIDE: the caller will stop those pids, so it needs them fresh too. A
+    failed read is `(None, None)` and keeps."""
+    inside, unreadable = processes_in(path)
+    if inside is None or (inside and not recheck_inside) or not table_is_shared():
+        return inside, unreadable
+    with fresh_process_reads():
+        return processes_in(path)
 
 
 def processes_in(path: str):
@@ -2311,6 +2885,36 @@ def processes_in(path: str):
         if _cwd_under_checkout(cwd, path):
             inside.append(pid)
     return inside, unreadable
+
+
+def read_dirty(where: str, pathspecs=()):
+    """The `git status --porcelain` lines of WHERE (limited to PATHSPECS), or None when they cannot be read (a read
+    that raises included)."""
+    try:
+        return git_reads.porcelain(where, pathspecs)
+    except Exception:
+        return None
+
+
+def process_inside_reason(pids) -> str:
+    return "process-inside: pid %s" % ", ".join(str(p) for p in sorted(pids))
+
+
+def _descends_from(pid: int, ancestor: int) -> bool:
+    """True when ANCESTOR is on PID's parent chain. A parent that cannot be read ends the climb: not a descendant."""
+    current = pid
+    for _ in range(MAX_CLIMB):
+        current = _parent_pid(current)
+        if current is None or current <= 0:
+            return False
+        if current == ancestor:
+            return True
+    return False
+
+
+def _pids_but_listener(inside, listener_pid: int):
+    """INSIDE without the listener and its own descendants: the processes that still keep the checkout."""
+    return [p for p in inside if p != listener_pid and not _descends_from(p, listener_pid)]
 
 
 # ------------------------------------------------------------------ acting on a reapable listener
@@ -2579,7 +3183,7 @@ def _restore_cut_short(where: str, entry: dict):
         return
     if git_reads.worktree_live_session(path) is not False:
         return
-    inside, _unreadable = processes_in(path)
+    inside, _unreadable = processes_in_before_removal(path)
     if inside != []:
         return
     git_reads._git(path, "checkout-index", "--all", "--quiet")  # the decide below reads the result
@@ -2634,6 +3238,44 @@ def unlock_for_removal(root: str, path: str, decision: dict):
     return True
 
 
+def clear_tree_leftover(path: str):
+    """Clear the folder `git worktree remove` left behind after it exited 0. None when the folder is gone, else
+    the reason it stays; nothing escapes as an exception. A folder that is itself a link is refused, and so is a
+    folder holding a real file anywhere: only links and empty folders are a leftover, a file may be the owner's.
+    The one delete is `shutil.rmtree`, which unlinks a junction or symlink inside and never follows it, as
+    `reap_husk` relies on, so no second link-safe deleter is built here."""
+    try:
+        if is_link(path):
+            return "the leftover folder is a link, not cleared: %s" % path
+        held = _first_real_file(path)
+        if held is not None:
+            return "the leftover folder holds a real file, not cleared: %s" % held
+        shutil.rmtree(path)
+    except OSError as exc:
+        return "the leftover folder was not cleared: %s" % exc
+    return None
+
+
+def _first_real_file(folder: str):
+    """The first entry under FOLDER that is neither a folder nor a link `shutil.rmtree` skips, else None. Only a
+    symlink or a junction is skipped: `shutil.rmtree` enters every other folder, a cloud placeholder or other reparse
+    folder included, so this walk enters it too. An entry that cannot be read counts as a real file."""
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            try:
+                st = os.lstat(entry.path)
+            except OSError:
+                return entry.path
+            if _is_symlink_or_junction(st):
+                continue
+            if not stat.S_ISDIR(st.st_mode):
+                return entry.path
+            found = _first_real_file(entry.path)
+            if found is not None:
+                return found
+    return None
+
+
 def relock_worktree(root: str, path: str, decision: dict):
     """Put back the lock `unlock_for_removal` took off, so the tree is no less guarded than before.
     True when git took it. `remove_worktree` keeps its own inline copy of this command: the relock
@@ -2644,6 +3286,12 @@ def relock_worktree(root: str, path: str, decision: dict):
 
 
 def remove_worktree(root: str, path: str, decision: dict):
+    if decision.get("force_dirty") and not dirty_tree_unchanged(root, path, decision):
+        decision.update(action="keep", reason="dirty: the tree changed after the archive" + (
+            "; the archive stays at %s" % decision["archive_ref"] if decision.get("archive_ref") else ""))
+        for key in ("dirty_plan", "force_dirty"):
+            decision.pop(key, None)
+        return
     if not unlock_for_removal(root, path, decision):
         return
     admin = _admin_dir(path)
@@ -2653,7 +3301,10 @@ def remove_worktree(root: str, path: str, decision: dict):
                 handle.write("%d\n" % int(time.time()))
         except OSError:
             pass  # no marker: a cut-short remove is kept as dirty, as before
-    answer = git_reads._git(root, "worktree", "remove", path)
+    # One --force, only for a dirty tree `archive_dirty_tree` proved safe: git then lets the tree go
+    # with its modified, untracked and ignored files. It still refuses a locked tree.
+    forced = ("--force",) if decision.get("force_dirty") else ()
+    answer = git_reads._git(root, "worktree", "remove", *forced, path)
     if answer is None or answer.returncode != 0:
         decision["error"] = "remove failed: %s" % (
             answer.stderr.strip() if answer is not None else
@@ -2667,6 +3318,410 @@ def remove_worktree(root: str, path: str, decision: dict):
                                 decision.get("lock_reason") or "locked", path)
             decision["error"] += "; lock %s" % (
                 "restored" if relock is not None and relock.returncode == 0 else "NOT restored")
+        return
+    # git exits 0 yet leaves a folder that holds only a junction (it neither follows nor removes one). The tree is
+    # gone as far as git is concerned, so a failed clear is a `leftover`, never an `error`: an error keeps the branch.
+    if os.path.lexists(path):
+        leftover = clear_tree_leftover(path)
+        if leftover:
+            decision["leftover"] = leftover
+
+
+# ------------------------------------------------------------------ archiving a dirty tree
+#
+# when-a-worktree-may-be-removed, "A dirty tree". A dirty tree that passes every other removal check
+# is archived, and only then removed. `_dirty_verdict` judges it (a keep, or a reap with a plan);
+# `archive_dirty_tree` runs the plan just before the removal. The archive is one commit of the dirty
+# state on top of HEAD, built in a temp index so the tree's own index, branch and files do not move.
+# It goes to `archive/<branch>` on the tree's own origin, and the tree goes only when the remote ref
+# reads back as the pushed commit. A preview judges and prints; it pushes nothing.
+
+NO_ARCHIVE_MARKER = ".no-archive"
+ARCHIVE_REF_PREFIX = "refs/heads/archive/"
+ARCHIVE_NAME_TRIES = 20  # `archive/<branch>`, then `-1` to `-19`: the suffix hooks/guard_push_delete.py ARCHIVE_COPY_SUFFIX reads
+ARCHIVE_PERSONAL_SHAPES = ("email", "address")  # SECRET_SHAPES kinds that name a person, not a credential: no keep
+ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # an untracked file over this is not read: the tree is kept as unknown
+ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's untracked files; the file past it is not read
+ARCHIVE_IDENT = {"GIT_AUTHOR_NAME": "janitor sweep", "GIT_AUTHOR_EMAIL": "janitor@localhost.invalid",
+                 "GIT_COMMITTER_NAME": "janitor sweep", "GIT_COMMITTER_EMAIL": "janitor@localhost.invalid"}
+_SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skills/waiting-page/export_page.py
+
+
+def _git_long(path: str, args, env=None):
+    """One git run in PATH, for the reads and writes that outlast `git_reads._git`'s 10 s. A prompt
+    never opens. No bound of ours: the caller's hook or Bash timeout stops a hang. None when git did not run."""
+    try:
+        return _nowindow.run(
+            ["git", "-C", path, *args], capture_output=True, encoding="utf-8", errors="replace",
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", **(env or {})})
+    except Exception:
+        return None
+
+
+def _git_ok(path: str, args, env=None):
+    """The stdout of `_git_long`, or None when it failed."""
+    done = _git_long(path, args, env)
+    return done.stdout if done is not None and done.returncode == 0 else None
+
+
+def _secret_shapes():
+    """`(SECRET_SHAPES, NO_SECRET_MATCH)` from export_page.py, loaded once; None when that file cannot load.
+    Loaded here, not at the top: guard.py imports this file, and the page code is not the guard's."""
+    if "loaded" not in _SECRET_SHAPES:
+        found = None
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location(
+                "export_page", os.path.join(REPO_ROOT, "skills", "waiting-page", "export_page.py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            found = (module.SECRET_SHAPES, getattr(module, "NO_SECRET_MATCH", {}))
+        except Exception:
+            found = None
+        _SECRET_SHAPES["loaded"] = found
+    return _SECRET_SHAPES["loaded"]
+
+
+def _token_kind(added_text: str):
+    """The kind of the first token shape in ADDED_TEXT, '' when none, None when the shapes cannot load."""
+    loaded = _secret_shapes()
+    if loaded is None:
+        return None
+    shapes, no_secret = loaded
+    for name, shape in shapes:
+        if name in ARCHIVE_PERSONAL_SHAPES:
+            continue
+        skip = no_secret.get(name, lambda match: False)
+        if any(not skip(match) for match in shape.finditer(added_text)):
+            return name
+    return ""
+
+
+def _blob_reads(path: str, blobs):
+    """`{sha: bytes}` for the index blobs BLOBS (`(name, sha)` pairs), read in two git runs: the sizes, then
+    the content of each blob under the file cap. A sha past the cap is left out. None when a read failed."""
+    shas = sorted({sha for _name, sha in blobs})
+    if not shas:
+        return {}
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+
+    def run(mode, wanted):
+        done = _nowindow.run(["git", "-C", path, "cat-file", mode], input=("\n".join(wanted) + "\n").encode("ascii"),
+                             capture_output=True, env=env)
+        return done.stdout if done.returncode == 0 else None
+
+    try:
+        sizes = run("--batch-check", shas)
+        if sizes is None:
+            return None
+        small = []
+        for line in sizes.decode("ascii", "replace").splitlines():
+            sha, kind, size = (line.split() + ["", "", ""])[:3]
+            if kind != "blob":
+                return None
+            if int(size) <= ARCHIVE_SCAN_FILE_BYTES:
+                small.append(sha)
+        data = run("--batch", small) if small else b""
+        if data is None:
+            return None
+        at, found = 0, {}
+        while at < len(data):
+            end = data.index(b"\n", at)
+            sha, _kind, size = data[at:end].decode("ascii").split()
+            found[sha] = data[end + 1:end + 1 + int(size)]
+            at = end + 1 + int(size) + 1
+        return found
+    except Exception:
+        return None
+
+
+def _content_scan(path: str, names, blobs=()):
+    """`(kind, name)` for the first file whose content holds a token shape, `("unscanned", name)` for the first
+    one not read (over the size caps, not a regular file, unreadable), `("", None)` when all were read and clean,
+    `(None, None)` when the shapes cannot load. NAMES are paths under PATH: the untracked files and the changed
+    tracked files the archive would hold, read whole as bytes, binary or not, and matched as latin-1: the shapes
+    are ASCII. BLOBS are `(name, sha)` pairs, the index blobs that differ from HEAD, read from git under the same
+    caps. A link is not followed: its target text is scanned, as git stores it."""
+    if _secret_shapes() is None:
+        return None, None
+    total = 0
+    for name in sorted(names):
+        full = os.path.join(path, name)
+        try:
+            info = os.lstat(full)
+            if stat.S_ISLNK(info.st_mode):
+                text = os.readlink(full)
+            elif not stat.S_ISREG(info.st_mode) or info.st_size > ARCHIVE_SCAN_FILE_BYTES:
+                return "unscanned", name
+            else:
+                total += info.st_size
+                if total > ARCHIVE_SCAN_TOTAL_BYTES:
+                    return "unscanned", name
+                with open(full, "rb") as handle:
+                    text = handle.read(ARCHIVE_SCAN_FILE_BYTES + 1).decode("latin-1")
+        except OSError:
+            return "unscanned", name
+        kind = _token_kind(text)
+        if kind:
+            return kind, name
+    read = _blob_reads(path, blobs)
+    for name, sha in sorted(blobs):
+        content = None if read is None else read.get(sha)
+        total += 0 if content is None else len(content)
+        if content is None or total > ARCHIVE_SCAN_TOTAL_BYTES:
+            return "unscanned", name
+        kind = _token_kind(content.decode("latin-1"))
+        if kind:
+            return kind, name
+    return "", None
+
+
+def _names_secret_file(name: str):
+    """True when the basename NAME is a secret file name (hooks/guard_env.py, the one home); None when the guard module cannot load."""
+    try:
+        import guard_env
+        return guard_env.names_secret_file(name)
+    except Exception:
+        return None
+
+
+def _build_excludes(path: str, optout):
+    """The folders the archive leaves out, as paths under PATH with `/`: every build folder and trash
+    folder `scan_worktree` finds for `build_dir_names`, git-ignored or not. A folder that holds a file
+    git tracks stays in, so an edit to tracked work is never dropped. None when a read failed."""
+    names = build_dir_names(optout)
+    if names is None:
+        return None
+    builds, trash = scan_worktree(path, names)
+    rels = sorted({os.path.relpath(folder, path).replace(os.sep, "/") for folder in builds + trash})
+    if not rels:
+        return []
+    indexed = _git_ok(path, ["ls-files", "-z", "--cached", "--", *[":(literal)" + rel for rel in rels]])
+    committed = _git_ok(path, ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", *rels])
+    if indexed is None or committed is None:
+        return None
+    tracked = {name for name in (indexed + committed).split("\0") if name}
+    return [rel for rel in rels if not any(name == rel or name.startswith(rel + "/") for name in tracked)]
+
+
+def _specs(excludes):
+    return [".", *[":(exclude,literal)" + rel for rel in excludes]]
+
+
+def _dirty_reads(path: str, excludes):
+    """What the archive would hold, from git, outside EXCLUDES: `(untracked, changed, gitlinks, staged)`.
+    UNTRACKED: the untracked paths git does not ignore (a nested repository ends in `/`). CHANGED: `(status, path)`
+    of the files on disk against HEAD, renames split. GITLINKS: the submodule paths. STAGED: `(status, path, sha)`
+    of the index against HEAD, the new blob's sha being "" for a delete; empty when the index equals HEAD.
+    None when any read failed, or the index holds an unmerged path."""
+    specs = _specs(excludes)
+    others = _git_ok(path, ["ls-files", "-z", "--others", "--exclude-standard", "--", *specs])
+    status = _git_ok(path, ["diff", "HEAD", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--", *specs])
+    indexed = _git_ok(path, ["ls-files", "-s", "-z"])
+    cached = _git_ok(path, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--", *specs])
+    if others is None or status is None or indexed is None or cached is None:
+        return None
+    fields = [item for item in status.split("\0") if item]
+    changed = list(zip(fields[0::2], fields[1::2]))
+    gitlinks = [entry.split("\t", 1)[1] for entry in indexed.split("\0") if entry.startswith("160000 ") and "\t" in entry]
+    staged, items = [], [item for item in cached.split("\0") if item]
+    for meta, name in zip(items[0::2], items[1::2]):
+        parts = meta.lstrip(":").split()
+        if len(parts) != 5 or parts[4][0] == "U":
+            return None
+        staged.append((parts[4][0], name, "" if parts[4][0] == "D" else parts[3]))
+    return [item for item in others.split("\0") if item], changed, gitlinks, staged
+
+
+def _leaks(path: str, untracked, changed, staged):
+    """`(code, why)` for the files the archive would hold. CODE is "unreadable" (a read failed), "keep" (WHY is
+    the reason), or "" (clean). Run by the judge and again by the archive just before it builds the commit."""
+    for name in untracked + [name for status, name, *_ in changed + staged if status == "A"]:
+        secret = _names_secret_file(os.path.basename(name))
+        if secret is None:
+            return "unreadable", ""
+        if secret:
+            return "keep", "secret-named file %s" % name
+    names = untracked + [name for status, name in changed if status != "D"]
+    blobs = [(name, sha) for status, name, sha in staged if status != "D"]
+    kind, found = _content_scan(path, names, blobs)
+    if kind is None:
+        return "unreadable", ""
+    if kind == "unscanned":
+        return "keep", ("file %s was not scanned (over %d bytes, over %d in all, or not readable)"
+                        % (found, ARCHIVE_SCAN_FILE_BYTES, ARCHIVE_SCAN_TOTAL_BYTES))
+    if kind:
+        return "keep", "a %s shape in file %s" % (kind, found)
+    return "", ""
+
+
+def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
+    """DECISION, a reap that held for a dirty tree, becomes a keep (`dirty: <why>`) or carries its plan:
+    `dirty_plan` "archive" (with `archive_branch`) or "none" (only build output is dirty), and `force_dirty`,
+    which `remove_worktree` turns into one --force. Every read here is repeated by `archive_dirty_tree` just
+    before the act. The checks run cheapest first. No origin is read: every repository archives."""
+    def keep(why):
+        return {"path": path, "action": "keep", "reason": "dirty: " + why}
+
+    unreadable = {"path": path, "action": "keep", "reason": "unreadable-subject"}
+    branch = entry.get("branch")
+    if not branch:
+        return keep("detached HEAD, no branch to name an archive")
+    if os.path.lexists(os.path.join(path, NO_ARCHIVE_MARKER)):
+        return keep("%s file in the tree root" % NO_ARCHIVE_MARKER)
+    optout = read_optout(where)
+    if optout is None:
+        return unreadable
+    if optout.get("noArchive") is True:
+        return keep("noArchive is set for this repository")
+    excludes = _build_excludes(path, optout)
+    reads = None if excludes is None else _dirty_reads(path, excludes)
+    if reads is None:
+        return unreadable
+    untracked, changed, gitlinks, staged = reads
+    if gitlinks or any(name.endswith("/") for name in untracked):
+        return keep("a submodule or a nested repository holds work the archive cannot copy")
+    if not untracked and not changed and not staged:
+        decision.update(dirty_plan="none", force_dirty=True,
+                        reason="removable: dirty with build output only, nothing to archive")
+        return decision
+    code, why = _leaks(path, untracked, changed, staged)
+    if code == "unreadable":
+        return unreadable
+    if code:
+        return keep(why)
+    decision.update(dirty_plan="archive", archive_branch=branch, force_dirty=True,
+                    reason="removable: dirty tree, archive/%s first, then removed" % branch)
+    return decision
+
+
+def _state_tree(path: str, excludes):
+    """The tree object of PATH's dirty state: HEAD, plus every change, delete and untracked file that git
+    does not ignore, outside EXCLUDES. Built in a temp index, so the tree's index, branch and files do
+    not move. An index-only delete whose file is still on disk is archived with that file. None on a failed read."""
+    folder = tempfile.mkdtemp(prefix="janitor-archive-")
+    try:
+        env = {"GIT_INDEX_FILE": os.path.join(folder, "index")}
+        if _git_ok(path, ["read-tree", "HEAD"], env) is None:
+            return None
+        if _git_ok(path, ["add", "-A", "--", *_specs(excludes)], env) is None:
+            return None
+        written = _git_ok(path, ["write-tree"], env)
+        return written.strip() if written else None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _index_tree(path: str):
+    """The tree object of PATH's own index, as it stands. None on a failed read, or an unmerged index."""
+    written = _git_ok(path, ["write-tree"])
+    return written.strip() if written and written.strip() else None
+
+
+def _fingerprint(path: str, excludes):
+    """What the archive holds of PATH now: the tree of the files on disk and the tree of the index, as one
+    string. None on a failed read. Two equal fingerprints mean no file the archive holds changed between them."""
+    state, index = _state_tree(path, excludes), _index_tree(path)
+    return None if state is None or index is None else "%s %s" % (state, index)
+
+
+def dirty_tree_unchanged(root: str, path: str, decision: dict):
+    """True when PATH still holds what `archive_dirty_tree` proved safe to lose: the fingerprint it took, or
+    for plan "none" no change and no untracked file outside the build folders. `remove_worktree` asks it right
+    before its --force, so a file written after the archive keeps the tree."""
+    optout = read_optout(root)
+    excludes = None if optout is None else _build_excludes(path, optout)
+    if excludes is None:
+        return False
+    if decision.get("dirty_plan") == "none":
+        reads = _dirty_reads(path, excludes)
+        return reads is not None and not reads[0] and not reads[1] and not reads[3]
+    return decision.get("archive_state") is not None and _fingerprint(path, excludes) == decision["archive_state"]
+
+
+def _remote_ref(path: str, ref: str):
+    """The sha origin holds at REF, "" when origin has no such ref, None when the read failed."""
+    listed = _git_ok(path, ["ls-remote", "origin", ref])
+    if listed is None:
+        return None
+    for line in listed.splitlines():
+        sha, _, name = line.partition("\t")
+        if name == ref:
+            return sha
+    return ""
+
+
+def archive_dirty_tree(root: str, path: str, decision: dict):
+    """Run DECISION's `dirty_plan` just before the removal. True when the tree may be removed (the archive
+    is proven, or nothing needs one). Otherwise DECISION is a keep, and nothing was removed. Archive: the
+    judge's secret checks run again; the state commit goes to `archive/<branch>` on origin, `-1`, `-2` and on
+    when that name is taken, with the staged index as a second parent when it differs from HEAD; the remote
+    ref must read back as the pushed sha. DECISION["archive_state"] is the fingerprint `remove_worktree`
+    checks again right before the removal."""
+    def keep(why):
+        decision.update(action="keep", reason="dirty: " + why)
+        for key in ("dirty_plan", "force_dirty"):
+            decision.pop(key, None)
+        return False
+
+    optout = read_optout(root)
+    excludes = None if optout is None else _build_excludes(path, optout)
+    reads = None if excludes is None else _dirty_reads(path, excludes)
+    if reads is None:
+        decision.update(action="keep", reason="unreadable-subject")
+        return False
+    untracked, changed, _gitlinks, staged = reads
+    if decision["dirty_plan"] == "none":
+        return True if not untracked and not changed and not staged else keep("the tree changed after it was judged")
+    code, why = _leaks(path, untracked, changed, staged)
+    if code == "unreadable":
+        decision.update(action="keep", reason="unreadable-subject")
+        return False
+    if code:
+        return keep(why)
+    tree, index_tree = _state_tree(path, excludes), _index_tree(path)
+    head = _git_ok(path, ["rev-parse", "HEAD", "HEAD^{tree}"])
+    if tree is None or index_tree is None or head is None or len(head.split()) != 2:
+        return keep("could not read the dirty state to archive")
+    head_commit, head_tree = head.split()
+    if tree == head_tree and index_tree == head_tree:
+        decision["reason"] = "removable: dirty, and the state holds nothing beyond HEAD"
+        decision["archive_state"] = "%s %s" % (tree, index_tree)
+        return True
+    branch = decision["archive_branch"]
+    parents = ["-p", head_commit]
+    if index_tree != head_tree:  # the staged blobs are not in the files on disk: keep them as a second parent
+        staged_commit = _git_ok(path, ["-c", "commit.gpgsign=false", "commit-tree", index_tree, "-p", head_commit, "-m",
+                                       "Staged state of %s, archived by the janitor sweep" % branch], ARCHIVE_IDENT)
+        if not staged_commit or not staged_commit.strip():
+            return keep("could not write the archive commit")
+        parents += ["-p", staged_commit.strip()]
+    made = _git_ok(path, ["-c", "commit.gpgsign=false", "commit-tree", tree, *parents, "-m",
+                          "Dirty state of %s, archived by the janitor sweep before the tree was removed" % branch],
+                   ARCHIVE_IDENT)
+    if not made or not made.strip():
+        return keep("could not write the archive commit")
+    sha = made.strip()
+    for attempt in range(ARCHIVE_NAME_TRIES):
+        name = branch if attempt == 0 else "%s-%d" % (branch, attempt)
+        ref = ARCHIVE_REF_PREFIX + name
+        pushed = _git_long(path, ["push", "--porcelain", "--no-verify", "origin", "%s:%s" % (sha, ref)])
+        if pushed is None:
+            return keep("archive push failed: git gave no answer")
+        if pushed.returncode == 0:
+            break
+        taken = _remote_ref(path, ref)
+        if not taken:  # origin has no such name (or would not say): the push failed for another reason
+            lines = (pushed.stderr or pushed.stdout).strip().splitlines()
+            return keep("archive push failed: %s" % (lines[-1] if lines else "git refused"))
+    else:
+        return keep("archive push failed: archive/%s to -%d are all taken" % (branch, ARCHIVE_NAME_TRIES - 1))
+    shown = ref[len("refs/heads/"):]
+    if _remote_ref(path, ref) != sha:
+        return keep("archive read-back did not match: %s is not the pushed commit" % shown)
+    decision.update(archive_ref=shown, archive_state="%s %s" % (tree, index_tree),
+                    reason="removable: dirty tree archived to %s, then removed" % shown)
+    return True
 
 
 # ------------------------------------------------------------------ the purge
@@ -2817,14 +3872,13 @@ def husk_verdict(root: str, path: str, entries, names):
     if not contents or not set(contents) <= set(names):
         return None
     live = git_reads.worktree_live_session(path)
-    inside, _ = processes_in(path)
+    inside, _ = processes_in_before_removal(path)
     if live is None or inside is None:
         return keep
     if live:
         return {"path": path, "action": "keep", "reason": "live-session"}
     if inside:
-        return {"path": path, "action": "keep", "reason": "process-inside: pid %s"
-                % ", ".join(str(p) for p in sorted(inside))}
+        return {"path": path, "action": "keep", "reason": process_inside_reason(inside)}
     return {"path": path, "action": "husk", "reason": "only " + ", ".join(sorted(contents))}
 
 
@@ -2886,6 +3940,21 @@ def reap_husk(root: str, decision: dict, names):
 # (agent_end_reap.py) and the sweep below both call them.
 
 DEFAULT_BUILD_DIRS = ("native/build", ".build", "DerivedData")
+# The one home for package and tool-cache folder names. Only `_ignored_keep` reads it, to tell a throwaway
+# ignored entry from one worth keeping (decision when-a-worktree-may-be-removed). The build reap never reads
+# it, so it never deletes these folders from a live tree.
+# Not in DEFAULT_BUILD_DIRS because the agent-end build reap deletes those names from live trees, and packages
+# must survive in a live tree. That split is the machine lane's pick (12:19 CST Nov 30), not an owner word.
+# The three tool caches join it by the Sim Manager's pick (13:56 CST Nov 30, undoable, not an owner word).
+PACKAGE_DIRS = ("node_modules", "__pycache__", ".venv", ".ruff_cache", ".mypy_cache", ".pytest_cache")
+# Named ignored files that are throwaway, matched as a path from the tree root (same pick). A nested
+# `.claude/worktrees/` is not listed, so it keeps its tree.
+THROWAWAY_PATHS = (".claude/settings.local.json",)
+# An env file is throwaway only on an allow list, case-sensitive: exactly `.env`, or `.env.` plus one of `local`,
+# `development`, `test`, `production` or `staging`, optionally followed by `.local`. Narrower than the guard's `.env`
+# prefix test on purpose: `.env.bak`, `.env.save`, `.envelope.xlsm` and a `.env-archive/` folder are the owner's files
+# and keep the tree, since a backup of secrets may be the only copy (machine lane's pick, undoable, not an owner word).
+ENV_THROWAWAY_RE = re.compile(r"^\.env(\.(?:local|development|test|production|staging)(\.local)?)?$")
 TRASH_RE = re.compile(r"^.+\.reap-trash-[0-9a-f]{12}$")
 
 
@@ -2902,6 +3971,92 @@ def build_dir_names(optout):
     """The folder names a reap deletes: the defaults plus `buildDirs`. None (delete nothing) when
     the opt-out file is unreadable or mis-shaped."""
     return None if optout is None else set(DEFAULT_BUILD_DIRS) | set(optout.get("buildDirs", []))
+
+
+IGNORED_SHOWN = 3  # ignored entries a keep reason names before its total line
+
+
+# The `stat` module defines this tag on Windows builds only; the literal is the Windows mount-point tag, so POSIX
+# can import this file. A POSIX `lstat` result has no `st_reparse_tag`, so the tag test is False there.
+MOUNT_POINT_TAG = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+
+
+def _is_symlink_or_junction(st) -> bool:
+    """True when the `os.lstat` result ST is a symlink or a Windows junction (a mount-point reparse point).
+    `os.path.islink` and `S_ISLNK` miss a junction on newer Python, and `is_link` also reads other reparse points."""
+    return stat.S_ISLNK(st.st_mode) or (getattr(st, "st_reparse_tag", 0) == MOUNT_POINT_TAG)
+
+
+def _links_outside_tree(tree: str, parts) -> bool:
+    """True when the entry at TREE/PARTS is a symlink or a Windows junction whose target resolves outside TREE, a
+    dangling target included. A link is a pointer, so its target is not the tree's to keep. `is_link` is not used:
+    it reads an unreadable path as a link, and here an unreadable path is judged by name. The target is inside
+    when it or one of its parents is the tree's own folder by file identity (`os.path.samefile`), not by
+    spelling: on a case-blind file system a target spelled in another letter case is still inside, and
+    `realpath` does not fold that case. A parent that does not exist, as in a dangling target, cannot be the
+    tree. A target that cannot be resolved is not outside: the name decides."""
+    link = os.path.join(tree, *parts)
+    try:
+        if not _is_symlink_or_junction(os.lstat(link)):
+            return False
+        probe = os.path.realpath(link)
+        while True:
+            if os.path.exists(probe) and os.path.samefile(probe, tree):
+                return False
+            above = os.path.dirname(probe)
+            if above == probe:
+                return True
+            probe = above
+    except (OSError, ValueError):
+        return False
+
+
+def _is_throwaway_ignored(entry: str, names, tree=None) -> bool:
+    """True when the git-ignored ENTRY (a status path, a folder with a trailing `/`) is build output,
+    a package or cache folder, a reap trash folder, or an env file. With TREE given, an entry that is a
+    symlink or Windows junction to a target outside TREE is throwaway whatever its name (owner, 17:02 CST Dec 4 2026,
+    Q106a).
+    A name with `/` matches the path from
+    the tree root. A bare name matches any one folder in the path. NAMES is the set `build_dir_names`
+    gives, plus the package, cache and named-path sets. An env file is throwaway by `ENV_THROWAWAY_RE`, tested
+    here and not in the guard. A path that cannot be read as a plain name is not throwaway."""
+    if len(entry) >= 2 and entry[0] == entry[-1] == '"':
+        entry = entry[1:-1]
+    parts = [part for part in entry.rstrip("/").split("/") if part]
+    if not parts:
+        return False
+    if tree is not None and _links_outside_tree(tree, parts):
+        return True
+    whole = "/".join(parts)
+    for name in names:
+        if "/" in name:
+            if whole == name or whole.startswith(name.rstrip("/") + "/"):
+                return True
+        elif name in parts:
+            return True
+    if any(is_trash_name(part) for part in parts):
+        return True
+    return bool(ENV_THROWAWAY_RE.match(parts[-1]))
+
+
+def _ignored_keep(where: str, path: str):
+    """The keep decision for a clean tree PATH that holds a git-ignored entry outside the throwaway set,
+    else None. One `git status --porcelain --ignored` read. A failed read keeps. An unreadable opt-out
+    file leaves only the package and cache names throwaway, so an ignored build folder keeps (the safe side).
+    Throwaway also: `PACKAGE_DIRS` (with the tool caches), `THROWAWAY_PATHS` and `ENV_THROWAWAY_RE` env files
+    (Sim Manager picks, 13:56 CST Nov 30, undoable, not owner words). A nested `.claude/worktrees/` keeps."""
+    lines = git_reads.porcelain(path, ignored=True)
+    if lines is None:
+        return {"path": path, "action": "keep", "reason": "unreadable-subject"}
+    ignored = [line[3:] for line in lines if line.startswith("!! ")]
+    if not ignored:
+        return None
+    build_names = build_dir_names(read_optout(where))
+    names = set(PACKAGE_DIRS) | set(THROWAWAY_PATHS) | (build_names or set())
+    outside = [entry for entry in ignored if not _is_throwaway_ignored(entry, names, path)]
+    if not outside:
+        return None
+    return {"path": path, "action": "keep", "reason": "ignored-kept: " + cut_list.joined(outside, IGNORED_SHOWN)}
 
 
 def scan_worktree(wt: str, names, stop_at=None):
@@ -2928,19 +4083,107 @@ def scan_worktree(wt: str, names, stop_at=None):
     return builds, trash
 
 
+def untrash_name(basename: str):
+    """The folder name a reap renamed to BASENAME, or None when BASENAME is no trash name."""
+    return basename.rsplit(".reap-trash-", 1)[0] if is_trash_name(basename) else None
+
+
+def has_nested_git(path: str):
+    """True when a nested repo sits anywhere under the folder PATH: a `.git` folder, file or link, or a bare
+    repo (a folder holding `HEAD`, `objects` and `refs`). False when none does, None when a folder under it
+    could not be read. A nested repo or a linked worktree's pointer file holds work the parent repo's status
+    reads as one untracked line. The walk stops at the first hit and follows no link."""
+    unreadable = []
+    for _, dirnames, filenames in os.walk(path, followlinks=False, onerror=unreadable.append):
+        if (".git" in dirnames or ".git" in filenames
+                or ("HEAD" in filenames and "objects" in dirnames and "refs" in dirnames)):
+            return True
+    return None if unreadable else False
+
+
+def _trash_siblings(parent: str, base: str, original: str):
+    """The other trash names beside BASE that a reap made from ORIGINAL, or None when PARENT cannot be listed."""
+    try:
+        names = os.listdir(parent)
+    except OSError:
+        return None
+    return [n for n in names if n != base and untrash_name(n) == original]
+
+
+def _own_trash_lines(parent: str, base: str, original: str, lines):
+    """The status LINES that belong to the trash folder BASE, or None when git cannot say: the path prefix
+    read or the sibling listing failed. A line under the trash name is its own. A tracked file the rename
+    moved away from the original name is listed as deleted there, and belongs to the trash folder that now
+    holds that file. Sibling trash folders from one original name list their moved files under the same
+    original name, so a deletion whose file sits in a sibling and not in BASE is the sibling's. A line it
+    cannot place (untracked, quoted, renamed, not a deletion, outside the original name) stays BASE's: it keeps,
+    never drops."""
+    answer = git_reads._git(parent, "rev-parse", "--show-prefix")
+    if answer is None or answer.returncode != 0:
+        return None
+    prefix = answer.stdout.strip()
+    own_dir, original_dir = prefix + base + "/", prefix + original + "/"
+    siblings = None
+    mine = []
+    for line in lines:
+        text = line[3:]
+        if (line[:2] == "??" or text.startswith(own_dir) or text == own_dir[:-1] or text.startswith('"')
+                or " -> " in text or not text.startswith(original_dir) or "D" not in line[:2]):
+            mine.append(line)
+            continue
+        rel = text[len(original_dir):]
+        if os.path.lexists(os.path.join(parent, base, rel)):
+            mine.append(line)
+            continue
+        if siblings is None:
+            siblings = _trash_siblings(parent, base, original)
+            if siblings is None:
+                return None
+        if not any(os.path.lexists(os.path.join(parent, n, rel)) for n in siblings):
+            mine.append(line)
+    return mine
+
+
+def trash_dirty(path: str):
+    """True when the trash folder PATH holds work, False when it holds none, None when git cannot say.
+    The reap renames a build folder whole and deletes it whatever it holds (decision
+    build-dirs-reaped-at-agent-end), so an untracked path under the trash name is build output, not work.
+    What is work is a path git tracks: a staged or changed file, or a tracked file the rename moved away
+    from the build name (listed as deleted there), judged on this folder's own lines only. A nested repo
+    anywhere inside is work too: the parent repo cannot see it. The read is limited to the trash
+    name and the name it had before the rename."""
+    parent, base = os.path.split(os.path.normpath(path))
+    original = untrash_name(base)
+    if original is None:
+        return None
+    lines = read_dirty(parent, (base, original))
+    if lines is not None:
+        lines = _own_trash_lines(parent, base, original, lines)
+    if lines is not None and any(line[:2] != "??" for line in lines):
+        return True
+    nested = has_nested_git(path)
+    if nested:
+        return True
+    return None if lines is None or nested is None else False
+
+
 def trash_verdict(path: str):
-    """`(delete, reason)` for one trash folder. Keep on a live session, a process inside, or any
-    read that cannot tell."""
+    """`(delete, reason)` for one trash folder. Keep on uncommitted work, a live session, a process
+    inside, or any read that cannot tell. Because the dirty and process checks run here, a session
+    record whose folder is gone reads as not in the folder (`absent_is_out`)."""
     if is_link(path) or not os.path.isdir(path):
         return False, "not a real folder"
-    live = git_reads.worktree_live_session(path)
-    inside, _ = processes_in(path)
-    if live is None or inside is None:
+    dirty = trash_dirty(path)
+    inside, _ = processes_in_before_removal(path)
+    live = git_reads.worktree_live_session(path, absent_is_out=True)
+    if dirty is None or live is None or inside is None:
         return False, "unreadable-subject"
+    if dirty:
+        return False, "dirty"
     if live:
         return False, "live-session"
     if inside:
-        return False, "process-inside: pid %s" % ", ".join(str(p) for p in sorted(inside))
+        return False, process_inside_reason(inside)
     return True, "leftover trash"
 
 
@@ -3007,12 +4250,19 @@ def _same_folder(a: str, b: str) -> bool:
 def _oldest_idle_first(entries):
     """ENTRIES with the longest-idle tree first: the likeliest removals come before the deadline.
     A tree whose idle time cannot be read goes last; it is kept either way. Each entry keeps its
-    read as "idle", and `decide_worktree` uses it: one idle read per tree per pass."""
+    read as "idle", and `decide_worktree` uses it: one idle read per tree per pass. The clock is
+    read once, so every idle counts from the same instant; equal idles sort by path. The order
+    then depends on the trees alone, not on when each was read. The clock is read before the
+    loop, so a tree's stored idle can be slightly lower than a read at its own turn; every
+    removal needs idle at or above a threshold, so this can only keep a tree a pass longer,
+    never remove one sooner."""
     idle = {}
+    now = time.time()
     for e in entries:  # a read past the deadline never starts; that tree is "not judged"
         idle[e["path"]] = (None if e.get("bare") or _past_deadline()
-                           else worktree_idle_seconds(e["path"]))
-    return sorted((dict(e, idle=idle[e["path"]]) for e in entries), key=lambda e: (idle[e["path"]] is None, -(idle[e["path"]] or 0)))
+                           else worktree_idle_seconds(e["path"], now))
+    return sorted((dict(e, idle=idle[e["path"]]) for e in entries),
+                  key=lambda e: (idle[e["path"]] is None, -(idle[e["path"]] or 0), e["path"]))
 
 
 FETCH_THROTTLE_SECONDS = 600  # one fetch and one ls-remote per repository per 10 minutes
@@ -3082,13 +4332,20 @@ def _fetch_prune(root: str) -> bool:
 
 
 def sweep_repo(root: str, confirm: bool, restore_log_path: str, mode: str = "full",
-               attended: bool = False):
+               attended: bool = False, own_lock_rule: bool = True):
+    """One repository (`_sweep_repo`), with one cwd table shared by every tree it judges."""
+    with shared_process_table():
+        return _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule)
+
+
+def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
     """One repository. `mode` "full" is the whole sweep. "tier1" acts for real, with no
     --confirm, and only on stale registrations and husks: no worktree, branch or process work.
     "branches" reaps branches only (preview without --confirm), removes no worktree, and holds
     every branch any worktree has checked out. "fast" judges worktrees only, with no fetch, no
     remote read and no branch work: a tree goes only when its HEAD is already in the default
-    branch, and the default branch must be a remote-tracking ref."""
+    branch, and the default branch must be a remote-tracking ref. `own_lock_rule` False keeps a tree
+    that the caller's own agent lock holds (decide_worktree), for a caller still reading its tree."""
     if mode == "tier1":
         confirm = True
     result = {"root": root, "refused": None, "branches": [], "worktrees": [], "listeners": [],
@@ -3151,6 +4408,11 @@ def sweep_repo(root: str, confirm: bool, restore_log_path: str, mode: str = "ful
     # entry is removed in THIS run (confirm), or would be (preview: action reap). A removal
     # that failed (decision["error"]) keeps its entry. A primary checkout is never removed.
     removed = set()
+    holder_sessions = {}  # path -> session read taken just before confirm removed that tree
+
+    # A dirty tree is archived only by a full run with no deadline: the push and the `gh` read have
+    # no place in the SessionEnd budget.
+    archive_dirty = mode == "full" and _DEADLINE is None
 
     def judge(entry):
         """The decision for one entry, or None when none is ever recorded against it."""
@@ -3169,7 +4431,9 @@ def sweep_repo(root: str, confirm: bool, restore_log_path: str, mode: str = "ful
             # Could not tell whether this IS the primary checkout. Rule 7's direction: an
             # unreadable subject means keep, never a guess that it is safe to evaluate.
             return {"path": entry["path"], "action": "keep", "reason": "unreadable-subject"}
-        return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast")
+        if archive_dirty:
+            entry = dict(entry, archive_dirty=True)
+        return decide_worktree(root, entry, attended, agent_rule, batch, mode == "fast", own_lock_rule)
 
     judged = _oldest_idle_first(entries) if mode in ("full", "fast") else []
     if judged and mode == "full" and not _past_deadline():
@@ -3187,7 +4451,13 @@ def sweep_repo(root: str, confirm: bool, restore_log_path: str, mode: str = "ful
         if confirm and decision["action"] == "reap":
             if _past_deadline():
                 decision.update(action="keep", reason="not removed: deadline")
+            elif decision.get("dirty_plan") and not archive_dirty_tree(root, entry["path"], decision):
+                pass  # the archive failed or the tree changed: DECISION is a keep, nothing was removed
             else:
+                if entry.get("branch"):
+                    # The removal deletes the folder, and a session read needs it. Read the
+                    # holder's session now, last before the delete, so the branch cut can use it.
+                    holder_sessions[entry["path"]] = git_reads.worktree_live_session(entry["path"])
                 remove_worktree(root, entry["path"], decision)
         gone = decision["action"] == "reap"
         gone = gone and not decision.get("error")
@@ -3197,6 +4467,14 @@ def sweep_repo(root: str, confirm: bool, restore_log_path: str, mode: str = "ful
     checked_out_branches = {e["branch"] for e in entries
                             if e.get("branch") and e["path"] not in removed}
 
+    # The trees this run removed (or would remove) release their branch. Each tree's session was
+    # read before this point, and a session can start in a tree after that read, so a branch cut
+    # reads every such holder's session again (see `judge_branch`).
+    released_holders = {}
+    for e in entries:
+        if e.get("branch") and e["path"] in removed:
+            released_holders.setdefault(e["branch"], []).append(e["path"])
+
     def judge_branch(b):
         # The clock is read before the decision starts and again after it: a reap follows at
         # once, so a decision that ended past the deadline is not reaped.
@@ -3204,6 +4482,19 @@ def sweep_repo(root: str, confirm: bool, restore_log_path: str, mode: str = "ful
         if _past_deadline():
             return late
         decision = decide_branch(root, base, b, protected_prefixes, checked_out_branches, batch)
+        if decision["action"] == "reap":
+            # Cut only when every holder reads dead. True (live) and None (unknown) both keep.
+            # A tree this run removed carries the read taken just before its delete. A tree
+            # still on disk (preview) is read now. A tree gone before this run is not read.
+            for holder in released_holders.get(b, ()):
+                if holder in holder_sessions:
+                    live = holder_sessions[holder]
+                elif os.path.exists(holder):
+                    live = git_reads.worktree_live_session(holder)
+                else:
+                    continue
+                if live is not False:
+                    return {"name": b, "action": "keep", "reason": "checked-out: session read again"}
         return late if decision["action"] == "reap" and _past_deadline() else decision
 
     for branch, decision in zip(branches, _pmap(
@@ -3547,10 +4838,46 @@ def main(argv=None) -> int:
     _DEADLINE = None if n is None else _now() + (
         0 if n != n else min(JUDGE_BUDGET_SECONDS, n - DEADLINE_TAIL_SECONDS))
     try:
-        return _sweep_roots(args, roots, restore_log_path, mode)
+        with shared_process_table():  # the whole run reads the cwd table once
+            return _sweep_roots(args, roots, restore_log_path, mode)
     finally:
         _LIVE_HEADS = _DEADLINE = _FETCH_FAILED = None
         undo()
+
+
+DRAFT_IDLE_SECONDS = 300  # the bound on one repository's `merge --draft-idle` run: a list read, then a runs read and a head read for each open pull request
+
+def github_origin(root):
+    """True when the origin of the checkout at `root` is on github.com. Any other origin, and a read that fails, is False: the idle red pass runs only where `gh` can answer."""
+    done = git_reads._git(root, "remote", "get-url", "origin")
+    return done is not None and done.returncode == 0 and "github.com" in done.stdout
+
+
+def draft_idle_pass(results, confirm):
+    """The idle red pull request step (the rule is in merge/idle_prs.py): once for each swept repository with a GitHub origin, runs the merge tool's own `merge --draft-idle`
+    (found beside this file, never the repository's copy: the sweep runs no code a repository supplies), which returns each non-draft pull request whose head is red
+    and idle 2 hours to draft, with one comment. A preview (no CONFIRM) only says it would run it, and drafts nothing. A run that fails prints its own unknown line and
+    never changes the sweep's exit code. Cost: one git read of the origin for each repository; each GitHub repository starts one merge process (timeout
+    DRAFT_IDLE_SECONDS) that makes one list read and, for each open pull request, the runs and head reads. No file is written here, and no process is kept."""
+    tool = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "merge", "merge.py")  # realpath: the install links this file and lands no merge/
+    todo = [r["root"] for r in results if not r.get("refused") and github_origin(r["root"])]
+    if not todo or not os.path.isfile(tool):
+        return
+    print("")
+    print("== idle red pull requests ==")
+    for root in todo:
+        if not confirm:
+            print("  WOULD run merge --draft-idle in %s" % root)
+            continue
+        try:
+            done = _nowindow.run([sys.executable, tool, "-C", root, "--draft-idle"], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", timeout=DRAFT_IDLE_SECONDS)
+            lines, code = (done.stdout + done.stderr).splitlines(), done.returncode
+        except Exception as e:  # a timeout or a tool that cannot start: unknown, never a clear
+            lines, code = ["unknown (%s)" % type(e).__name__], 1
+        print("  %s%s" % (root, "" if code == 0 else ": unknown, exit %d" % code))
+        for line in lines:
+            print("    " + line)
 
 
 def _sweep_roots(args, roots, restore_log_path, mode):
@@ -3579,7 +4906,7 @@ def _sweep_roots(args, roots, restore_log_path, mode):
         if any(_removed_count(r["worktrees"]) + _removed_count(r["branches"]) for r in results):
             try:
                 free = min(shutil.disk_usage(r["root"]).free for r in results)
-                print("  free disk: %.1f GB" % (free / 1e9))
+                print("  free disk: %.1f GB" % (free / 2 ** 30))
             except (OSError, ValueError):
                 print("  free disk: unknown")
     if mode != "full":
@@ -3607,9 +4934,16 @@ def _sweep_roots(args, roots, restore_log_path, mode):
         print_grace_period_report(reaped)
     if not _past_deadline():
         print_sim_report(sim_tier(args.confirm), args.confirm)
+    failed = 0
+    if not session_end and not _past_deadline():  # machine-wide: the scheduled job and a person's run
+        failed += leftover_temp_pass(args.confirm)
+    if not session_end and not _past_deadline():  # machine-wide, like the leftover temp step
+        failed += derived_data_pass(args.confirm)
     if not _past_deadline():
-        return 1 if temp_tier(args.confirm) else 0
-    return 0
+        failed += temp_pass(args.confirm)
+    if not session_end and not _past_deadline():  # the daily job and a person's run, not the SessionEnd hook
+        draft_idle_pass(results, args.confirm)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

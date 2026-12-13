@@ -9,6 +9,9 @@ Run from the repository root:
 
     python3 hooks/test_checks_never_raise.py
 
+`--exit-cases` runs only the exit cases of main() and the PATH check of sweep_proof, with the self-test, the sweep
+proof, the fuzz, the fixture proof and the annotation proof stubbed (EXIT_STUBS). The PATH check stubs only the sweep itself.
+
 Standard library only. The checks are read from the dispatch in hooks/guard.py: each call that
 `judge_shell` and `judge` make, and each hook-module function that those callees call through an
 attribute (`question_form.page_item_hit`, for one). A call that resolves to no hook function fails
@@ -51,10 +54,15 @@ names a waiting page, so the item checks and the workflow check run on a real pa
 pointer checkout: its CLAUDE.md names it, and it holds the role table and an agents folder with one role
 file, so the role checks read real files. fixture_proof asserts
 that each fixture reaches its check, so a moved key or path fails by name instead of leaving the fuzz blind.
+annotation_proof asserts that value_for gives an int to an int-annotated parameter, so the int inputs are real.
 
 The self-test feeds a raising check, a silent exit and a real refusal through the same harness. A
 sweep case proves the shared run-folder sweep (lint/_test_temp.py) removes an old sibling and keeps
 a new one.
+
+Quoted text is data (quoted_data_property): a deny text inside the quotes of echo, printf, grep -e or git commit -m
+reads as the same sink reads with neutral words, and under bash -c the same text still asks. The draws are seeded
+(QUOTED_SEED) and print the seed, the draw and both verdicts on a failure.
 """
 
 import ast
@@ -94,6 +102,10 @@ OUTSIDE = {
     ("own_session", "own_session_read"): "raises OSError on a transcript that is missing, by design; every caller in "
                                          "guard.py and guard_merge.py reads it inside a try that fails closed, and the "
                                          "direct callers are fuzzed, so a caller that lets the error out is still found",
+    ("own_session", "created_sessions"): "raises OSError on a transcript that is missing, by design; its one caller, "
+                                         "step_dup_hit, reads it inside a try that fails closed, and that caller is fuzzed",
+    ("own_session", "list_sessions_read"): "raises OSError on a transcript that is missing, by design; its one caller, "
+                                           "step_dup_hit, reads it inside a try that fails closed, and that caller is fuzzed",
 }
 
 RUN = _test_temp.run_folder()
@@ -124,6 +136,7 @@ with open(EXTRAS, "w", encoding="utf-8") as handle:
 with open(TRANSCRIPT, "w", encoding="utf-8") as handle:
     handle.write('{"type": "user", "message": {"role": "user", "content": "hello"}}\n')
 open(EMPTY_TRANSCRIPT, "w", encoding="utf-8").close()
+HOST_PATH = os.environ["PATH"]   # sweep_proof runs the sweep on it; the fuzz runs on NO_TOOLS
 os.environ["CLAUDE_CONFIG_DIR"] = CONFIG
 os.environ["PATH"] = NO_TOOLS
 os.environ[ROOT_ENV] = ROOT_PID
@@ -233,7 +246,7 @@ def decision_item(text):
     reaches the Departs from line (question_form.departs_hit), whose change side holds no `;`."""
     goal = " ".join(text.split()) or "x"
     return {"kind": "decision",
-            "context": "Goal: %s\nProblem (goal): why the owner judges it\nBased on (read): one premise\n"
+            "context": "Goal: %s\nProblem (goal): why the owner judges it\nBased on (read): one premise (hooks/guard.py:120)\n"
                        "Departs from: main — adds a check" % goal,
             "options": [{"label": "a", "gain": "saves time", "lose": "one more check"}]}
 
@@ -300,6 +313,30 @@ def tokens_of(text):
     return found if found is not None else guard.segment_tokens("echo")
 
 
+LANE_START_REPO_TAGS = ("cs-repo:swlshiv/claude-settings", "cs-repo:o/r")
+LANE_START_URL = "https://github.com/swlshiv/claude-settings"
+
+
+def lane_start_hits_for(rng, text, env):
+    """The hits lane_start_hits returns for a drawn lane start: a list of (rule, reason, matched) strings, one per broken
+    rule, in judge order. Nine draws in ten are a create_session with the lane tag and drawn fields, so most lists hold
+    rules; the rest are a call with no lane tag and hold none, which refuse_lane_start must pass through."""
+    if rng.random() < 0.1:
+        return guard.lane_start_hits(guard.CREATE_SESSION_TOOL, {"tags": [text], "prompt": text}, env.cwd, env.transcript)
+    tags = ["cs-build:lane", rng.choice(LANE_START_REPO_TAGS + (text,))]
+    if rng.random() < 0.5:
+        tags.append("cs-step:" + rng.choice(("fuzz-step", text)))
+    tool_input = {
+        "tags": tags,
+        "effort": rng.choice((guard.LANE_EFFORT, "high", text)),
+        "prompt": rng.choice(("Grant: fuzz owner words, 13:19 CST Nov 10\n" + text, text, "/effort medium")),
+        "title": rng.choice(("Lane fuzz-step: do it", text)),
+        "model": rng.choice(("sonnet", "haiku", text)),
+        "source_url": rng.choice((LANE_START_URL, None, text)),
+    }
+    return guard.lane_start_hits(guard.CREATE_SESSION_TOOL, tool_input, env.cwd, env.transcript)
+
+
 def value_for(fn, name, param, rng, text, env, state):
     """One argument for a parameter, from its name and annotation. `state` builds shared inputs lazily."""
     annotation = "" if param.annotation is inspect.Parameter.empty else str(param.annotation)
@@ -307,6 +344,8 @@ def value_for(fn, name, param, rng, text, env, state):
         return guard.rm_var_hits(text, env.cwd)
     if fn.__name__ == "rm_after_cd_reason" and name == "hits":
         return guard.rm_after_cd_hits(text)
+    if fn.__name__ == "refuse_lane_start" and name == "hits":   # the typed list lane_start_hits returns, never a string
+        return lane_start_hits_for(rng, text, env)
     if fn.__name__ == "role_write_hit" and name == "target":   # a builder's workflow edit reaches the workflow check
         return rng.choice((WORKFLOW_TARGET, text, env.cwd))
     if name in CALLABLES:
@@ -347,7 +386,7 @@ def value_for(fn, name, param, rng, text, env, state):
         return [text]
     if name in PATH_NAMES:
         return text if rng.random() < 0.3 else env.cwd
-    if annotation == "int":
+    if param.annotation is int or annotation == "int":   # a real int, or its string form (postponed annotations)
         return rng.randint(0, 3)
     if annotation == "dict":
         return state("payload")
@@ -500,7 +539,14 @@ def sweep_proof():
         os.makedirs(folder)
     os.utime(old, (now - 2 * 24 * 60 * 60, now - 2 * 24 * 60 * 60))
     os.utime(new, (now, now))
-    _test_temp.sweep(temp_root, own, now=now)
+    # held() asks lsof, which is on the host PATH, whether a live process holds a folder. Under the empty PATH it reads
+    # "held" and keeps the old sibling, so only this sweep runs on the host PATH.
+    before = os.environ["PATH"]
+    os.environ["PATH"] = HOST_PATH
+    try:
+        _test_temp.sweep(temp_root, own, now=now)
+    finally:
+        os.environ["PATH"] = before
     ok = not os.path.exists(old) and os.path.exists(new) and os.path.exists(own)
     print("sweep: %s (an old sibling %s, a new sibling %s, the own folder %s)"
           % ("ok" if ok else "FAILED", "removed" if not os.path.exists(old) else "KEPT",
@@ -618,6 +664,29 @@ def fixture_proof():
            lambda: guard.workflow_step_disables("        continue-on-error: true"))
     _probe(problems, "SETTINGS_PATH is no settings file (the settings basenames moved)",
            lambda: guard.is_settings_file(SETTINGS_PATH, CONFIG))
+    return problems
+
+
+def annotation_proof():
+    """[problem] for each probe value_for answers with a non-int. The probe is cap_safe's own `limit`, read from its
+    signature, so a moved annotation fails here by name. The string form "int" is a control: value_for already reads it
+    as an int, so it holds on the old harness too."""
+    real = inspect.signature(guard_core.cap_safe).parameters["limit"]
+    if real.annotation is not int:   # the scope: the probe must be the int parameter it names
+        return ["cap_safe's limit is no longer annotated int (%r), so the int probe reads another parameter"
+                % (real.annotation,)]
+    problems = []
+    rng = random.Random("%s:annotation" % SEED)
+    env = Env(rng, "Bash", "x")
+    probes = (("an int annotation", real), ('the string annotation "int"', real.replace(annotation="int")))
+    for label, param in probes:
+        values = [value_for(guard_core.cap_safe, "limit", param, rng, "x", env, lambda key: None) for _ in range(20)]
+        wrong = sorted({type(value).__name__ for value in values if type(value) is not int})
+        if wrong:
+            problems.append("value_for gives %s for cap_safe's limit under %s, not an int"
+                            % (" and ".join(wrong), label))
+        elif 0 not in values:   # the empty limit is drawn too
+            problems.append("value_for never draws the empty limit 0 for cap_safe's limit under %s" % label)
     return problems
 
 
@@ -829,15 +898,190 @@ def family_list_is_whole():
     return files - {"guard_core"} == set(guard._FAMILY_MODULES)
 
 
+# ---- quoted text is data. A deny text inside the quotes of a data sink (echo, printf, grep -e, git commit -m) gets the verdict the same sink
+# gets with neutral words in those quotes, and the same text under `bash -c` still asks. The draws are seeded (QUOTED_SEED) and run in
+# this process under the isolation above. The traps are the three building-scanner-respects-strings names: a comment opener in the text,
+# a multi-line quote, and a lone quote.
+QUOTED_SEED = "quoted-data-sinks"
+QUOTED_COUNT = 60  # seeded draws
+QUOTED_SINKS = ("echo {q}", "printf '%s\\n' {q}", "grep -e {q} notes.txt", "git commit -m {q}")
+QUOTED_REFUSE = ("git push -f origin main", "git push --force origin main")  # each asks as a bare command; quoted_data_property checks that first
+QUOTED_NEUTRAL = ("notes about the release", "a short line of text")
+QUOTED_TRAPS = (("", ""), ("http://a.test/ ", ""), ("/* not a comment ", " */"), ("# not a comment ", ""),
+                ("first line\nmiddle line\n", "\nlast line "), ("Don't ", ""), ("", " don't"))
+REFUSALS = ("ask", "deny")
+
+def quoted(text, style):
+    """`text` in shell quotes: single quotes as they are, or double quotes with \\, $, backtick, " and ! escaped."""
+    if style == "single":
+        if "'" in text:
+            raise ValueError("a single-quoted draw holds a single quote")
+        return "'" + text + "'"
+    for ch in ("\\", "$", "`", '"', "!"):
+        text = text.replace(ch, "\\" + ch)
+    return '"' + text + '"'
+
+def shell_decision(command):
+    """-> what judge_shell decides for a Bash call of `command`: "allow" when it returns, the permissionDecision it prints (deny or ask), "exit"
+    when it exits with none printed, or "raised: ..." when it raises."""
+    out = io.StringIO()
+    exited = False
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            guard.judge_shell("Bash", command, CHECKOUT)
+    except SystemExit:
+        exited = True
+    except Exception as exc:
+        return "raised: " + describe(exc)
+    decision = None
+    for line in out.getvalue().splitlines():
+        try:
+            found = json.loads(line)
+        except ValueError:
+            continue
+        hook = found.get("hookSpecificOutput") if isinstance(found, dict) else None
+        if isinstance(hook, dict) and "permissionDecision" in hook:
+            decision = hook["permissionDecision"]
+    if decision is not None:
+        return decision
+    return "exit" if exited else "allow"
+
+def quoted_data_property():
+    """-> the number of failing rows. Scope first: each deny text asks as a bare command and under `bash -c`. Then each seeded draw: the sink with
+    the deny text reads as the sink with the neutral text does, and that neutral sink allows."""
+    failing = 0
+    for text in QUOTED_REFUSE:
+        for command in (text, "bash -c " + quoted(text, "single")):
+            got = shell_decision(command)
+            if got not in REFUSALS:
+                failing += 1
+                print("FAIL [quoted-data] scope: %r reads %s, not ask or deny" % (command, got))
+    rng = random.Random("%s:%s" % (SEED, QUOTED_SEED))
+    for k in range(QUOTED_COUNT):
+        sink = rng.choice(QUOTED_SINKS)
+        deny = rng.choice(QUOTED_REFUSE)
+        neutral = rng.choice(QUOTED_NEUTRAL)
+        before, after = rng.choice(QUOTED_TRAPS)
+        style = "double" if "'" in before + after else rng.choice(("single", "double"))
+        refuse_cmd = sink.format(q=quoted(before + deny + after, style))
+        neutral_cmd = sink.format(q=quoted(before + neutral + after, style))
+        want, got = shell_decision(neutral_cmd), shell_decision(refuse_cmd)
+        if want != "allow" or got != want:
+            failing += 1
+            print("FAIL [quoted-data] seed %r, draw %d: %r reads %s, and its neutral twin %r reads %s (want allow, and equal)"
+                  % (QUOTED_SEED, k, refuse_cmd, got, neutral_cmd, want))
+    print("quoted-data: %d seeded draws and %d scope checks, %d failing rows" % (QUOTED_COUNT, 2 * len(QUOTED_REFUSE), failing))
+    return failing
+
+EXIT_STUBS = ("self_test", "sweep_proof", "run_checks", "quoted_data_property", "fixture_proof", "annotation_proof")
+# (case, the self-test passes, the sweep passes, sweep reached, fuzz runs, the fuzz reports a failing row, exit code):
+# the exit of main(), one row each
+EXIT_CASES = (
+    ("a failed self-test stops the run", False, True, False, False, False, 1),
+    ("a failed sweep is counted and the fuzz still runs", True, False, True, True, False, 1),
+    ("a clean self-test and sweep run the fuzz and exit 0", True, True, True, True, False, 0),
+    ("a failing fuzz row is counted and the run exits 1", True, True, True, True, True, 1),
+)
+
+
+class _SweepRaises(Exception):
+    """The error the sweep stub raises, so path_restore_proof catches that error and no other."""
+
+
+def path_restore_proof():
+    """Return the problems of sweep_proof's PATH restore: PATH must be NO_TOOLS after the sweep returns and after it raises.
+
+    The sweep itself is stubbed, since the real one asks lsof which folders are held. sweep_proof runs its sweep on
+    HOST_PATH, so each stub call must see HOST_PATH, and the stub is called once per case.
+    """
+    problems = []
+    seen = []
+
+    def sweep_returns(temp_root, own, now=None):
+        seen.append(os.environ["PATH"])
+
+    def sweep_raises(temp_root, own, now=None):
+        seen.append(os.environ["PATH"])
+        raise _SweepRaises()
+
+    real_sweep = _test_temp.sweep
+    try:
+        for label, stub in (("the sweep returns", sweep_returns), ("the sweep raises", sweep_raises)):
+            del seen[:]
+            _test_temp.sweep = stub
+            os.environ["PATH"] = NO_TOOLS
+            shutil.rmtree(os.path.join(RUN, "sweep"), ignore_errors=True)   # sweep_proof makes its folders; a stub keeps them
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    sweep_proof()
+                except _SweepRaises:
+                    pass
+            if len(seen) != 1 or seen[0] != HOST_PATH:
+                problems.append("%s: the sweep was not called once, on the host PATH (%d calls)" % (label, len(seen)))
+            if os.environ["PATH"] != NO_TOOLS:
+                problems.append("%s: PATH is not the empty-tools PATH after sweep_proof returns" % label)
+    finally:
+        _test_temp.sweep = real_sweep
+        os.environ["PATH"] = NO_TOOLS
+        shutil.rmtree(RUN, ignore_errors=True)   # the run folder ends here, as main() ends it
+    return problems
+
+
+def exit_proof():
+    """True when each EXIT_CASES row holds and sweep_proof restores PATH, with the self-test, the sweep proof, the fuzz and
+    the fixture and annotation proofs stubbed (EXIT_STUBS).
+
+    The fixture and annotation proofs read the run folder, which main() removes when it ends, so they are stubbed too.
+    A row's fuzz stub returns one failing row when the row says so, so the exit code then depends on the self-test, the
+    sweep and the failing fuzz rows alone. A miss prints one FAIL line that names its cause.
+    """
+    failing = []
+    saved = {name: globals()[name] for name in EXIT_STUBS}
+    try:
+        for case, self_ok, sweep_ok, want_sweep, want_fuzz, fuzz_fails, want_rc in EXIT_CASES:
+            seen = {"sweep": 0, "fuzz": 0}
+
+            def sweep_stub():
+                seen["sweep"] += 1
+                return sweep_ok
+
+            def fuzz_stub(*args, **kwargs):
+                seen["fuzz"] += 1
+                failing_row = ("exit case", 1, 1, ["Bash"], ("exit case input", "Bash", "a failing row the exit case reports"))
+                return [failing_row] if fuzz_fails else []
+
+            globals().update(self_test=lambda: self_ok, sweep_proof=sweep_stub, run_checks=fuzz_stub,
+                             quoted_data_property=lambda: 0, fixture_proof=lambda: [], annotation_proof=lambda: [])
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = main()
+            if (seen["sweep"] > 0) != want_sweep:
+                failing.append("%s: the sweep proof %s" % (case, "did not run" if want_sweep else "ran after a failed self-test"))
+            if (seen["fuzz"] > 0) != want_fuzz:
+                failing.append("%s: the fuzz %s" % (case, "did not run" if want_fuzz else "ran after a failed self-test"))
+            if rc != want_rc:
+                failing.append("%s: exit code %d, want %d" % (case, rc, want_rc))
+    finally:
+        globals().update(saved)
+    failing.extend("path restore: " + problem for problem in path_restore_proof())
+    for problem in failing:
+        print("FAIL exit: %s" % problem)
+    print("exit cases: %s (%d cases, the fuzz stubbed)" % ("FAILED" if failing else "ok", len(EXIT_CASES)))
+    return not failing
+
+
 def main():
     started = time.monotonic()
     try:
         with pinned_env(SHAPES[0][1]):
-            if not (self_test() and sweep_proof()):
-                return 1
+            if not self_test():
+                return 1   # a broken harness proves nothing, so the run stops here
+            sweep_ok = sweep_proof()   # a failed sweep is counted at the end; the fuzz still shows its rows
         problems = fixture_proof()
         for problem in problems:
             print("FAIL fixture: %s" % problem)   # the fuzz still runs, so each family's own rows show too
+        for problem in annotation_proof():
+            print("FAIL annotation: %s" % problem)   # the fuzz still runs, so the rows it names show too
+            problems.append(problem)
         if not family_list_is_whole():
             print("FAIL the guard_*.py files and guard._FAMILY_MODULES differ: a family module is not fuzzed")
             return 1
@@ -875,6 +1119,7 @@ def main():
                     failures = run_checks(root_checks, COUNT, tools, unpinned)
                 report(failures, unpinned)
                 failing += len(failures)
+        failing += quoted_data_property()
         elapsed = time.monotonic() - started
         print("checks-never-raise: %d direct checks and judge, %d tools, %d env shapes, %d root-reading checks also run "
               "with the root unpinned, %d inputs each per pass (%d random + %d edge), %d failing rows, %.1f s"
@@ -882,10 +1127,14 @@ def main():
                  failing, elapsed))
         print("not fuzzed directly: %s" % ", ".join("%s.%s (%s)" % (key[0], key[1], why)
                                                   for key, why in sorted(outside.items())))
-        return 1 if failing or problems else 0
+        return 1 if failing or problems or not sweep_ok else 0
     finally:
         shutil.rmtree(RUN, ignore_errors=True)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if "--exit-cases" in sys.argv[1:]:
+        sys.exit(0 if exit_proof() else 1)
+    code = main()   # the exit cases run after main(): main() removes the run folder that the real fixture proofs read
+    exit_ok = exit_proof()
+    sys.exit(code if exit_ok else 1)

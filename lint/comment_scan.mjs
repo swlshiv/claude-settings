@@ -1,4 +1,4 @@
-// Prints each comment line of the JS, TS and Astro files named on the command line, as JSON rows
+// Prints each comment line of the JS, TS and Astro files named on the command line or, with `--stdin`, on stdin, as JSON rows
 // {path, line, text}. A file it cannot read prints {path, error} and the run goes on.
 // Exit 2 with a reason on stderr when the TypeScript compiler cannot be loaded.
 // Used by lint/check_comment_narration.py (rule building-comments-say-why).
@@ -17,10 +17,11 @@ function loadTypescript() {
     if (!dir || !fs.existsSync(tsc)) continue;
     // The first tsc on PATH is the one the caller chose: a broken one is an error, never a reason to look further.
     const root = path.resolve(path.dirname(fs.realpathSync(tsc)), "..");
-    for (const candidate of [path.join(root, "lib", "typescript.js"), root]) {
+    // On Windows npm writes a script, not a symlink, into node_modules/.bin, so the package is its sibling.
+    for (const candidate of [path.join(root, "lib", "typescript.js"), root, path.join(root, "typescript", "lib", "typescript.js")]) {
       try {
         return require(candidate);
-      } catch { /* try the package root next */ }
+      } catch { /* try the next place */ }
     }
     throw new Error(`the typescript package is not beside ${tsc}`);
   }
@@ -154,7 +155,10 @@ function scanAstro(file, text, out) {
 // extension list lives here.
 const KIND = { javascript: ts.ScriptKind.JS, typescript: undefined };
 
-for (const arg of process.argv.slice(2)) {
+// `--stdin` as the one argument: the `language:path` items come one per line on stdin, so a file name never meets a command line.
+const items = process.argv[2] === "--stdin" ? fs.readFileSync(0, "utf8").split(/\r?\n/).filter(Boolean) : process.argv.slice(2);
+
+for (const arg of items) {
   const colon = arg.indexOf(":");
   const language = arg.slice(0, colon);
   const file = arg.slice(colon + 1);

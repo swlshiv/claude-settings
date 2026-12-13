@@ -6,12 +6,15 @@
     python3 lint/compliance_probes.py lanecap <child root>
     python3 lint/compliance_probes.py playwright <child root>
     python3 lint/compliance_probes.py ios <child root>
+    python3 lint/compliance_probes.py excel <child root>
     python3 lint/compliance_probes.py words <child root>
     python3 lint/compliance_probes.py supersede <child root>
     python3 lint/compliance_probes.py slugs <child root>
     python3 lint/compliance_probes.py restates <child root>
     python3 lint/compliance_probes.py aligned <child root>
+    python3 lint/compliance_probes.py lines <child root> [--base <ref>]
     python3 lint/compliance_probes.py hooks <child root>
+    python3 lint/compliance_probes.py facts <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
 
 Each group reads only: tracked files (`git ls-files`), and the files it names. One line per item,
@@ -40,6 +43,10 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
   pull request, test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
   shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
   iOS app is n/a. Comments do not count.
+excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
+  .claude/layout-extras.json) and its use of the shared hidden-starts and excel-checks actions in a workflow. An
+  action that is not in this checkout's actions/ folder yet, or a file that cannot be read, is unknown, never pass.
+  A repo with no Excel or VBA file is n/a. Comments do not count.
 words: each retired word in a checked repo, one item per line: `  <word>: <file>:<line> <detail>`, with `-` for
   the line of a path hit. The word list is read live from lint/check_glossary.py and the GLOSSARY.md beside
   it: its path, identifier, rule anchor, record slug and hook message reads, run on what the child's change
@@ -110,26 +117,45 @@ hooks: the clone's settings.json `.hooks` against the live settings.json `.hooks
   the verdict is `  trusts: clone (<root>/settings.json); live (<live>) is the copy checked`, where <live> is
   `~/.claude/settings.json` or `<dir>/settings.json`, the file read: the clone is the trusted side, since
   install.sh writes the live file from it.
+facts: a decision record's `Facts:` line against live values. The line sits directly under the record's `State:`
+  line. Its claims, split by `;`, take two forms only: `pr <N> open|merged` and `ref <name> present|absent`. A
+  record with no `Facts:` line is never read, and the group never reads `State:` prose. A claim that is false, a
+  form the group does not read (a count, a typo), an empty claim, a second `Facts:` line, a `Facts:` line with no
+  `State:` line directly above it, a line after a `Facts:` line that is not blank, or a line outside a code fence
+  that reads like a Facts line in another dress (a list or quote mark, emphasis, `Fact:`, a full-width colon) is
+  one item, `  <claim>: <file>:<line> <live value>`. A pull request closed without a
+  merge reads as `closed`, so a claim of open or merged is a gap. Live values come from one function: the
+  GitHub REST API, with GITHUB_TOKEN or GH_TOKEN, for the repo in FACTS_REPO, else GITHUB_REPOSITORY. Env
+  FACTS_FIXTURE names a JSON file of "pr:<N>" and "ref:<name>" keys instead, for tests. No token, no repo, an
+  HTTP or JSON error, a timeout, or a key the fixture lacks makes the group unknown, never in shape. It writes
+  no file and starts no process.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
   for the STE lint's gap on UI files, a known gap.
 """
 import bisect
 import difflib
+import http.client
 import json
 import os
 import re
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 import layout  # noqa: E402  the one home of every kind's path
+import ruled_store  # noqa: E402  the one home of a git status read of named paths (uncommitted_paths)
 import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
-from ui_suffixes import UI_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy
+import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
+from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
 from shared_names import config_dir  # noqa: E402  the one home of the live config folder
+from guard_core import _force_utf8_streams  # noqa: E402  the one home of a UTF-8 stdout and stderr
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -142,8 +168,6 @@ ACCOUNT_KEYS = ("team_id", "device_udid", "asc_key_path", "asc_key_id", "asc_iss
 # Claude Code's own folders in .claude. Claude Code fixes their names, so no repo chooses them.
 CLAUDE_CODE_DIRS = {"agents", "commands", "hooks", "skills", "output-styles", "worktrees"}
 TOKEN_FILE = re.compile(r"^(design[-_]?)?tokens\.(json|css|scss|ts|js|swift)$", re.I)
-# Screen files beyond the copy suffixes: SwiftUI, Astro and Svelte views.
-SCREEN_SUFFIXES = set(UI_SUFFIXES) | {".swift", ".astro", ".svelte"}
 SCREENSHOT_SCRIPT = re.compile(r"(^|/)[^/]*(screenshot|shoot)[^/]*\.(sh|mjs|js|ts|py)$", re.I)
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?|spec)/|(^|/)test_[^/]*$|\.(test|spec)\.[^/]+$", re.I)
 GENERATED = re.compile(r"(?<!not )\bgenerated\b|\bdo not edit\b", re.I)
@@ -429,10 +453,15 @@ def probe_lanecap(root):
 # of these, and nor has technical prose ("overrides the parent method", "unlike the shared pool").
 # Within one sentence, a cue ("overrides", "instead of", "unlike", "do not apply") beside a shared rule named by a
 # qualifier and a rule noun within three words, or by "claude-settings" alone; or "never/not inherited" beside a rule word.
+# Two exclusions keep agreeing lines clean. "instead of" followed within two words by copying, restating, repeating or
+# pasting is the cite-not-copy wording ("read the record instead of copying it"), so it is no cue; any other "instead of"
+# still is. `override` in backticks or after "owner's" names the owner's typed override, so it is no cue.
 RULE_NOUN = r"(?:rules?|rulings?|CLAUDE\.md|instructions?)"
-SHARED_RULE = re.compile(r"\b(?:global|shared|parent)(?:\W+[\w'-]+){0,2}?\W+" + RULE_NOUN + r"\b|\bclaude-settings\b", re.I)
-OVERRIDE_CUE = re.compile(r"\boverrid(?:es?|den|ing)\b|\boverrode\b|\binstead of\b|\bunlike\b"
-                          r"|\b(?:do|does)(?: not|n['’]t)\s+apply\b", re.I)
+SHARED_RULE = re.compile(r"\b(?:global|shared|parent)(?:\W+[\w'-]+){0,2}?\W+" + RULE_NOUN + r"\b"
+                         r"|\bclaude-settings\b", re.I)
+OVERRIDE_CUE = re.compile(r"(?<!`)(?<!owner's )(?<!owner\u2019s )\boverrid(?:es?|den|ing)\b(?!`)|\boverrode\b"
+                          r"|\binstead of\b(?!(?:\W+[\w'-]+){0,2}?\W+(?:copying|restating|repeating|pasting)\b)|\bunlike\b"
+                          r"|\b(?:do|does)(?: not|n['\u2019]t)\s+apply\b", re.I)
 NOT_INHERITED = re.compile(r"\b(?:never|not|isn['’]t|aren['’]t) inherited\b", re.I)
 RULE_WORD = re.compile(r"\b(?:rules?|rulings?|designations?|tiers?|claude-settings)\b|CLAUDE\.md", re.I)
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -1178,6 +1207,78 @@ def probe_ios(root):
     return finish("ios", lines, worst, 0 if worst == "in shape" else 1)
 
 
+EXCEL_BOOK = re.compile(r"\.(xlsx|xlsm|xlsb|xlam|xltx|xltm|xls|xla|xlt)$", re.I)
+# .bas, .frm and .cls also name Basic and LaTeX files, so they count only when they open like a VBA export.
+EXCEL_VBA_FILE = re.compile(r"\.(bas|frm|cls)$", re.I)
+EXCEL_VBA_HEAD = re.compile(rb"^(VERSION\s+\d+\.\d+(\s+CLASS)?|Attribute\s+VB_Name)\b", re.M)
+EXCEL_ACTIONS = ("hidden-starts", "excel-checks")
+ACTIONS_DIR = os.path.join(os.path.dirname(HERE), "actions")  # the shared actions; read at call time so a case can point it elsewhere
+EXCEL_EXTRAS = ".claude/layout-extras.json"
+
+
+def is_vba_export(root, rel):
+    """True when the file opens like a VBA export, None when it cannot be read. Read as bytes: Excel writes the system ANSI code page, so a UTF-8 read would drop it."""
+    try:
+        with open(os.path.join(root, *rel.split("/")), "rb") as handle:
+            head = handle.read(65536)
+    except OSError:
+        return None
+    return bool(EXCEL_VBA_HEAD.search(head.removeprefix(bytes([0xEF, 0xBB, 0xBF]))))
+
+
+def excel_kind(root, files):
+    """(grade, why) for the declared kind. The extras file is read as JSON here, since layout rejects a kind it does not list."""
+    full = os.path.join(root, *EXCEL_EXTRAS.split("/"))
+    if not os.path.lexists(full):
+        return "gap", "no %s naming kind excel" % EXCEL_EXTRAS
+    if EXCEL_EXTRAS not in files:
+        return "gap", "%s is untracked; add it to git" % EXCEL_EXTRAS
+    text = read(root, EXCEL_EXTRAS)
+    try:
+        extras = json.loads(text) if text is not None else None
+    except ValueError:
+        extras = None
+    if not isinstance(extras, dict):
+        return "unknown", "%s cannot be read as a JSON object" % EXCEL_EXTRAS
+    if extras.get("kind") == "excel":
+        return "pass", "%s names kind excel" % EXCEL_EXTRAS
+    kind = extras.get("kind")
+    return "gap", "%s names %s, not excel" % (EXCEL_EXTRAS, "kind %r" % kind if kind is not None else "no kind")
+
+
+def probe_excel(root):
+    files = tracked(root)
+    vba = {f: is_vba_export(root, f) for f in files if EXCEL_VBA_FILE.search(f)}
+    # An unreadable .bas, .frm or .cls may be a VBA export, so it keeps the repo in scope and grades unknown, never n/a.
+    unopened = [f for f, found in vba.items() if found is None]
+    if not (any(EXCEL_BOOK.search(f) for f in files) or any(vba.values()) or unopened):
+        return finish("excel", [], "n/a - no Excel or VBA file", 0)
+    grades, lines = [], []
+
+    def item(name, grade, why):
+        grades.append(grade)
+        lines.append("  %s: %s - %s" % (name, grade, why))
+
+    item("kind", *excel_kind(root, files))
+    if unopened:
+        item("vba files", "unknown", "%s cannot be read, so it may be a VBA export" % ", ".join(unopened))
+    flows = [f for f in files if WORKFLOW.search(f)]
+    texts = {f: read(root, f) for f in flows}
+    unreadable = [f for f, t in texts.items() if t is None]
+    body = "\n".join("\n".join(uncommented(t)) for t in texts.values() if t is not None)
+    for name in EXCEL_ACTIONS:
+        if not os.path.isdir(os.path.join(ACTIONS_DIR, name)):
+            item(name, "unknown", "the shared action actions/%s does not exist yet in claude-settings" % name)
+        elif re.search(r"\buses:\s*[^\s,}]*/actions/%s@" % re.escape(name), body):
+            item(name, "pass", "a workflow uses the shared %s action" % name)
+        elif unreadable:
+            item(name, "unknown", "%s cannot be read, so a use of %s may hide there" % (", ".join(unreadable), name))
+        else:
+            item(name, "gap", "no workflow uses the shared %s action" % name)
+    worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "in shape"
+    return finish("excel", lines, worst, {"out": 1, "unknown": 2}.get(worst, 0))
+
+
 SCORES = "in shape|partial|out|parent-covered|n/a|unknown|not rolled out"
 GRADES = "pass|gap|known gap|" + SCORES  # an item line's grade, as item() in the probes prints it
 # A probe's own group line may end at its score ("design: out"), or go on with no " - ".
@@ -1201,7 +1302,8 @@ def scorecard(root):
         finding = FINDING_LINE.match(line)
         return ("%s: %s" % (name, finding.group(1)), "finding", finding.group(2), None)
 
-    for line in sys.stdin.read().splitlines():
+    # The probes write UTF-8 (main), so the pipe is read as UTF-8 too, not in the locale codec.
+    for line in sys.stdin.buffer.read().decode("utf-8", errors="replace").splitlines():
         found = GROUP_LINE.match(line)
         if found:
             group = found.group(1)
@@ -1250,17 +1352,13 @@ def glossary_commit(root):
 
 def glossary_uncommitted(root, name):
     """True when the glossary file differs from HEAD in `root`, or is untracked. False when git cannot say."""
-    try:
-        done = _nowindow.run(["git", "-C", root, "status", "--porcelain", "--", name], capture_output=True)
-    except OSError:
-        return False
-    return done.returncode == 0 and bool(done.stdout.strip())
+    return bool(ruled_store.uncommitted_paths(root, [name]))
 
 
 def probe_slugs(root):
     try:
         import check_record_slugs  # the one home of the slug rule and of how the added files are read
-        dirs = check_record_slugs.record_dirs(root)
+        dirs = check_record_slugs.record_dirs(root) + (check_record_slugs.note_dir(root),)  # a note file is a slug too
         new = check_record_slugs.added(root)
         every = check_record_slugs.tracked(root)
     except ImportError as err:
@@ -1271,8 +1369,8 @@ def probe_slugs(root):
     old = [f for f in check_record_slugs.too_long(every, dirs) if f not in new]
     lines = ["  %s: gap - slug over %d characters" % (f, check_record_slugs.MAX) for f in bad]
     if old:
-        lines.append("old slugs over %d characters on main: %d, %s%s"
-                     % (check_record_slugs.MAX, len(old), ", ".join(old[:3]), ", ..." if len(old) > 3 else ""))
+        lines.append("old slugs over %d characters on main: %d, %s"
+                     % (check_record_slugs.MAX, len(old), cut_list.joined(old, 3)))
     return finish("slugs", lines, "out" if bad else "in shape", 1 if bad else 0)
 
 
@@ -1415,7 +1513,7 @@ def probe_words(root):
         check_glossary.tick = None
         check_glossary.ROOT, check_glossary.unknown_exit = real_root, real_exit
         check_glossary._RUN.clear()
-    note = "unread: %d files, %s" % (len(unread), ", ".join(unread[:3]) + (", ..." if len(unread) > 3 else ""))
+    note = "unread: %d files, %s" % (len(unread), cut_list.joined(unread, 3))
     if not files:
         raise CannotRun("no tracked files")
     if not diff and len(unread) == len(files):
@@ -1434,6 +1532,8 @@ def probe_words(root):
 # The aligned group: a record and each rule unit that cites it change together in a pull request, or the PR body says why
 # not (decision child-cites-not-copies). It reads one `git diff` and the files on disk, so it starts no other process.
 RULES_CHECKED = re.compile("^Rules checked: (\\S+) \u2014 no change$")  # one line per record, in the PR body
+RULES_CHECKED_LINE = "Rules checked: %s \u2014 no change"  # the line RULES_CHECKED reads, for one record
+LINES_BASE = "origin/main"  # the base of the lines mode when --base is not given
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 HOME_LINE = re.compile(r"^\s*Home:(.*)$", re.M)
 # Folders at any depth that hold vendored or tool files, never this repo's rule files: a CLAUDE.md a package ships
@@ -1598,14 +1698,13 @@ def pr_body():
     return body if isinstance(body, str) else ("" if body is None else None)
 
 
-def probe_aligned(root):
-    base, head = os.environ.get("BASE_SHA", "").strip(), os.environ.get("HEAD_SHA", "").strip() or "HEAD"
-    if not base:
-        raise CannotRun("BASE_SHA, the base commit of the pull request, is not set")
+def aligned_gaps(root, base, head):
+    """(the gaps, the count of rule files read or None when the diff holds no file, the count of records changed) of base...head. A gap is (record slug, item
+    line). It reads no PR body: probe_aligned clears gaps by the body, the lines mode names the lines that clear them."""
     changes, hunks = diff_changes(root, base, head)
     wheres, records = decision_records(root)
     if not changes:
-        return finish("aligned", [], "in shape - the pull request changes no file", 0)
+        return [], None, 0
     changed = {os.path.basename(path)[:-len(".md")] for path in changes if path.endswith(".md") and os.path.dirname(path) in wheres}
     for slug in changed:
         # A record the PR deleted, or whose Home line it changed, is still cited by the anchor it held at base.
@@ -1630,6 +1729,16 @@ def probe_aligned(root):
                 hits.append((slug, "  %s: %s:%d cites the record, the record changed and this sentence did not" % (slug, rel, first)))
             elif moved and slug not in changed:
                 hits.append((slug, "  %s: %s:%d changed and cites the record, the record did not change" % (slug, rel, first)))
+    return hits, files, len(changed)
+
+
+def probe_aligned(root):
+    base, head = os.environ.get("BASE_SHA", "").strip(), os.environ.get("HEAD_SHA", "").strip() or "HEAD"
+    if not base:
+        raise CannotRun("BASE_SHA, the base commit of the pull request, is not set")
+    hits, files, changed = aligned_gaps(root, base, head)
+    if files is None:
+        return finish("aligned", [], "in shape - the pull request changes no file", 0)
     if hits:
         body = pr_body()
         if body is None:
@@ -1637,21 +1746,190 @@ def probe_aligned(root):
                             "or run in a pull_request workflow, so a `Rules checked:` line can be read" % len(hits))
         checked = {m.group(1) for m in map(RULES_CHECKED.match, (l.strip() for l in body.splitlines())) if m}
         hits = [line for slug, line in hits if slug not in checked]
-    else:
-        hits = []
     if hits:
         hits.append("  fix: change the sentence or the record, or add one PR body line per record, "
                     "`Rules checked: <record> \u2014 no change`, then push a commit")
         return finish("aligned", hits, "out - %d line(s) to read in %d file(s)" % (len(hits) - 1, files), 1)
-    return finish("aligned", hits, "in shape - %d rule file(s) read, %d record(s) changed" % (files, len(changed)), 0)
+    return finish("aligned", hits, "in shape - %d rule file(s) read, %d record(s) changed" % (files, changed), 0)
+
+
+def probe_lines(root, base):
+    """Prints, one per line and once per record, the `Rules checked:` lines that probe_aligned would demand for base...HEAD,
+    in record order. It prints nothing when none is owed. It reads no PR body, so a line a body already holds is printed
+    again. The gaps come from aligned_gaps, the one reader the aligned group uses."""
+    hits, _, _ = aligned_gaps(root, base, "HEAD")
+    for slug in sorted({slug for slug, _ in hits}):
+        print(RULES_CHECKED_LINE % slug)
+    return 0
+
+
+FACTS_PR = re.compile(r"pr ([0-9]+) (open|merged)")
+FACTS_REF = re.compile(r"ref ([A-Za-z0-9._/-]+) (present|absent)")
+FACTS_REPO_FORM = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+FACTS_TIMEOUT = 20  # seconds per request: a hung API read must end as unknown, not stall the job
+# A line that reads like a Facts line in any dress: a list, quote or heading mark, a numbered-list prefix, emphasis, the
+# singular word, a full-width colon. `[^\S\n]` keeps the multi-line search below from running across a line end.
+# Each mark is one character or one numbered-list prefix, so the match stays linear on a long run of marks.
+FACTS_LABEL = re.compile(r"[^\S\n]*(?:(?:[-*_>#]|[0-9]+[.)])[^\S\n]*)*facts?(?:[*_`]|[^\S\n])*[:：]", re.I)
+FACTS_LABEL_LINE = re.compile(r"^" + FACTS_LABEL.pattern, re.I | re.M)
+FACTS_FORMS = "a claim reads `pr <N> open|merged` or `ref <name> present|absent`"
+FACTS_VALUES = {"pr": ("open", "merged", "closed"), "ref": ("present", "absent")}
+
+
+def facts_api(repo, token, path):
+    """(HTTP status, parsed JSON body) of GET /repos/<repo>[/<path>]. A status other than 200 and 404, a transport error,
+    a timeout or a body that is not JSON is CannotRun: an unread fact is never a pass."""
+    request = urllib.request.Request(
+        "https://api.github.com/repos/" + repo + ("/" + path if path else ""),
+        headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                 "User-Agent": "compliance-probes-facts", "X-GitHub-Api-Version": "2022-11-28"})
+    try:
+        with urllib.request.urlopen(request, timeout=FACTS_TIMEOUT) as answer:
+            status, body = answer.status, answer.read()
+    except urllib.error.HTTPError as err:
+        if err.code != 404:
+            raise CannotRun("GitHub answered %d for %s" % (err.code, path))
+        return 404, None
+    except (OSError, ValueError, http.client.HTTPException) as err:
+        # URLError and timeouts are OSError; a bad status line or a short body is HTTPException, which is neither.
+        raise CannotRun("GitHub cannot be read for %s: %s" % (path, type(err).__name__))
+    try:
+        return status, json.loads(body.decode("utf-8"))
+    except ValueError:
+        raise CannotRun("GitHub sent no JSON for %s" % path)
+
+
+def fact_value(kind, key):
+    """The live value of one fact, the single source for the facts group. `kind` is `pr` (key: the number) or `ref`
+    (key: a branch name). A pr is `open`, `merged` or `closed` (closed without a merge); a ref is `present` or `absent`.
+    With env FACTS_FIXTURE it reads that JSON file's "<kind>:<key>" entry instead of GitHub, so a case never reaches the
+    network. CannotRun when the value cannot be read."""
+    fixture = os.environ.get("FACTS_FIXTURE", "").strip()
+    if fixture:
+        try:
+            with open(fixture, encoding="utf-8") as handle:
+                held = json.load(handle)
+        except (OSError, ValueError) as err:
+            raise CannotRun("the fact file cannot be read: %s" % type(err).__name__)
+        value = held.get("%s:%s" % (kind, key)) if isinstance(held, dict) else None
+        if value not in FACTS_VALUES[kind]:
+            raise CannotRun("the fact file holds no value for %s %s" % (kind, key))
+        return value
+    token = os.environ.get("GITHUB_TOKEN", "").strip() or os.environ.get("GH_TOKEN", "").strip()
+    repo = os.environ.get("FACTS_REPO", "").strip() or os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if not token:
+        raise CannotRun("no GITHUB_TOKEN or GH_TOKEN to read %s %s with" % (kind, key))
+    if not FACTS_REPO_FORM.fullmatch(repo):
+        raise CannotRun("FACTS_REPO or GITHUB_REPOSITORY does not name an owner/repo")
+    if kind == "ref":
+        status, body = facts_api(repo, token, "git/ref/heads/" + urllib.parse.quote(key, safe="/"))
+        if status == 404:
+            # The same 404 answers a repo the token cannot see, so absent is trusted only when the repo itself reads.
+            if facts_api(repo, token, "")[0] != 200:
+                raise CannotRun("repo %s cannot be read, so ref %s is not known absent" % (repo, key))
+            return "absent"
+        if not isinstance(body, dict) or "ref" not in body:
+            raise CannotRun("GitHub sent no ref for %s" % key)
+        return "present"
+    status, body = facts_api(repo, token, "pulls/" + key)
+    if status == 404 or not isinstance(body, dict) or body.get("state") not in ("open", "closed") \
+            or not isinstance(body.get("merged"), bool):
+        raise CannotRun("GitHub sent no usable state for pull request %s" % key)
+    return "merged" if body["merged"] else body["state"]
+
+
+def facts_claims(text, rel):
+    """([(line number, claim text or None, why it is a gap or None)], the Facts lines read): one entry per claim of
+    the record's one well-placed Facts line, plus one per Facts line that is misplaced or a second, one per line
+    that reads like a Facts line but is not the exact `Facts:` form, one per line after a Facts line that is not
+    blank, and one per empty claim. A line inside a code fence is never read."""
+    lines = text.splitlines()
+    outside = {n for _, _, rows in paragraph_rows(text, rel) for n, _ in rows}
+    out, seen = [], 0
+    for number, line in enumerate(lines, 1):
+        if number not in outside or not FACTS_LABEL.match(line):
+            continue
+        if not line.startswith("Facts:"):
+            out.append((number, line.strip(), "the label is not the exact `Facts:` at the start of the line"))
+            continue
+        # A claim cut off by a hard wrap would pass with its second line unread, so the Facts line ends its paragraph.
+        if number < len(lines) and lines[number].strip():
+            out.append((number + 1, lines[number].strip(), "the line after a Facts line must be blank or the end of the file"))
+        seen += 1
+        if seen > 1:
+            out.append((number, line, "a record holds one Facts line"))
+        elif number < 2 or not lines[number - 2].startswith("State:"):
+            out.append((number, line, "the Facts line is not directly under a State line"))
+        else:
+            for claim in line[len("Facts:"):].split(";"):
+                if claim.strip():
+                    out.append((number, claim.strip(), None))
+                else:
+                    out.append((number, "empty claim", "a `;` at the start or end, or two `;` together, leave a claim empty"))
+    return out, seen
+
+
+def probe_facts(root):
+    wheres, records = decision_records(root)
+    gaps, checked, files, lives = [], 0, 0, {}
+    for slug in sorted(records):
+        for where in wheres:
+            rel = "%s/%s.md" % (where, slug)
+            text = read(root, rel)
+            if text is None:
+                continue
+            claims, seen = facts_claims(text, rel) if FACTS_LABEL_LINE.search(text) else ([], 0)
+            files += 1 if seen else 0
+            for number, claim, why in claims:
+                shown = "%s: %s:%d" % (claim, rel, number)
+                if why is not None:
+                    gaps.append("  %s %s" % (shown, why))
+                    continue
+                found = FACTS_PR.fullmatch(claim) or FACTS_REF.fullmatch(claim)
+                if not found:
+                    gaps.append("  %s %s" % (shown, FACTS_FORMS))
+                    continue
+                kind = "pr" if claim.startswith("pr ") else "ref"
+                if (kind, found.group(1)) not in lives:
+                    lives[kind, found.group(1)] = fact_value(kind, found.group(1))
+                live = lives[kind, found.group(1)]
+                checked += 1
+                if live != found.group(2):
+                    gaps.append("  %s %s" % (shown, live if live != "closed" else "closed (closed without a merge)"))
+    if gaps:
+        return finish("facts", gaps, "out - %d claim(s) to fix, %d record(s) with a Facts line" % (len(gaps), files), 1)
+    return finish("facts", gaps, "in shape - %d claim(s) checked in %d record(s)" % (checked, files), 0)
 
 
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
-          "ios": probe_ios, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
-          "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "scorecard": scorecard}
+          "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
+          "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
+          "scorecard": scorecard}
+
+
+def main_lines(argv):
+    """The lines mode: `lines <root> [--base <ref>]`. An unreadable base exits 2 and names it."""
+    base = LINES_BASE
+    if len(argv) == 3 and argv[1] == "--base" and argv[2] and not argv[2].startswith("-"):
+        base = argv[2]
+    elif len(argv) != 1:
+        print("usage: compliance_probes.py lines <child root> [--base <ref>]", file=sys.stderr)
+        return 2
+    if argv[0].startswith("-") or not os.path.isdir(argv[0]):
+        print("usage: compliance_probes.py lines <child root> [--base <ref>]", file=sys.stderr)
+        return 2
+    try:
+        return probe_lines(os.path.abspath(argv[0]), base)
+    except CannotRun as err:
+        print("lines: unknown - base %s: %s" % (base, err), file=sys.stderr)
+        return 2
 
 
 def main(argv):
+    # A Facts label may hold a character cp1252 cannot write; print would raise after the group line and name no item.
+    _force_utf8_streams()
+    if argv and argv[0] == "lines":
+        return main_lines(argv[1:])
     # A root that is an option or no folder is refused: scorecard would write under the cwd.
     if len(argv) != 2 or argv[0] not in GROUPS or argv[1].startswith("-") or not os.path.isdir(argv[1]):
         print("usage: compliance_probes.py {%s} <child root>" % ",".join(GROUPS), file=sys.stderr)

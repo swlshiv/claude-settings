@@ -19,7 +19,7 @@ Short and plain are one goal. Never trade one for the other.
 - A turn that lands a commit, push, merge or opened PR is not a tracking turn: it ends with the
   report.<!-- rule:output-landing-turn-ends-with-report -->
 - Never echo an agent's report or describe a screenshot.<!-- rule:output-never-echo-agent-report -->
-- Answer a simple question in 1 to 3 sentences.<!-- rule:style-simple-answer-short -->
+- Answer in proportion to what was asked: the answer first, no list unless steps were asked for, no evidence or background nobody asked for.<!-- rule:style-simple-answer-short -->
 - If the user asks for full detail, give it.<!-- rule:style-full-detail-on-request -->
 - Keep these at full length: error reports, failing output, security warnings, and
   confirmations for destructive actions.<!-- rule:style-keep-critical-full -->
@@ -39,16 +39,19 @@ Short and plain are one goal. Never trade one for the other.
   line `Departs from: <what on main> — <what changes>`: both sides filled, and a change that differs from
   main, never "none", "stays" or "as today". A new thing is `Departs from: main — adds <X>`. A question that
   restates main is not asked. Each
-  option's description says `Gain:` and `Lose:`, as effects on the user. An option that widens
-  what a shared tool accepts, such as a second form, an allow-list entry or a per-repo exception,
-  carries "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo" and is never the recommended option. On the
+  option's description says `Gain:` and `Lose:`, as effects on the user. Each labelled line, and each option's how, gain, lose and `why`, is one plain sentence; the evidence goes on the page item, not in the box. No closing question line follows these lines: the options ask the question. An option that widens
+  what a shared tool accepts so that the differing form of a repo other than claude-settings passes, such as a second form, an allow-list entry or a per-repo exception,
+  carries "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo" and is never the recommended option. A change to the shared tool that every repo gets alike, with no repo named as its reason, is never flagged (item 734, owner 14:19 CST Nov 17, scoped by owner 19:31 CST Nov 24 2026). A change that names only claude-settings, the tool's home, as where it applies is never widening, unless it lets another repo's differing form pass. On the
   waiting page the same lines go in `context`, with a `gain` and a `lose` on each option and `widens:
   true` on a widening one. When the options trade off heavily, so that every `Lose:` is large (a ruling gone, a known gap left
   open), add one better-solution option that keeps most of the gain. That option is a writing rule only:
-  no check reads it. `hooks/question_form.py` checks the box and the page
-  (decisions `question-form` and `port-keeps-behaviour`).<!-- rule:style-question-form -->
-- Put all a question needs inside the question box: its text, its options, or an option's
-  preview. Text written before the box may not show. While work runs there is no box (rule
+  no check reads it. `hooks/question_form.py` checks the box, the page and a reply's Input Needed pick (its Goal, Problem and Based on lines; a `Based on (read)` or `(measured)` line names a source the session read since its last compaction, or its kind is `assumed`), and vets each question against past rulings
+  read from the decision and debt records, the ruled store, the roadmap step notes, `docs/notes`, `docs/todo.md` and the
+  ledger sheets' open gripes: those that share words with it or name it, best first, a decision or debt record ahead of
+  a note, todo line or gripe at equal score, as many as fit one model call's 80,000-character limit. A record's ruling is its first 800
+  characters plus its owner-ruling sentences past the cut (decision `question-form`).<!-- rule:style-question-form -->
+- Put the form and the options inside the question box: its text, its options, or an option's
+  preview. The evidence goes on the page item, which the box points to. Text written before the box may not show. While work runs there is no box (rule
   `questions-go-to-owner`): put the same lines in the reply, under Input Needed, so that the
   question stands alone there.<!-- rule:style-question-inside-box -->
 - Do an act yourself before you hand it to me. First search the repo and your tools for a way
@@ -81,10 +84,13 @@ Short and plain are one goal. Never trade one for the other.
 - A table that compares things carries a column for what good looks like: the gold standard or
   the target. Each row then shows its gap.<!-- rule:style-table-gold-column -->
 - Give times in US Central, 24-hour clock, with the zone on every time, such as 21:40 CDT. Never
-  show me UTC. Read a time from `~/.claude/bin/now-central`, never from memory.<!-- rule:style-time-central-24h -->
+  show me UTC. Read a time from `~/.claude/bin/now-central` or write `@@NOW@@` through `now-central --fill`, never from memory.<!-- rule:style-time-central-24h -->
 - Give no time estimate for agent work. State a time only from a measured range of the same
   kind, with its sample count, such as "PR CI 8-10 min, 13 runs". With no measure, give
   none.<!-- rule:style-no-unmeasured-estimate -->
+- Give a cost, a spend or a bottleneck with its measure: a figure with its unit and a date, run id
+  or sample count. A cost claim with no measure may stand, marked unmeasured or not. Flag a cost
+  ranking with no measure only when the same reply ranks, orders or cuts work on it.<!-- rule:style-measure-before-priority -->
 - When I ask for status, answer with the report shape: Done, Deviations, Input Needed, Next.
   Never use a new format. If nothing landed, put work in flight under Next. For a turn I did not
   ask about, the one-line and no-report rules govern.<!-- rule:style-status-is-report -->

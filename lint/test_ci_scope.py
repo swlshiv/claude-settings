@@ -13,6 +13,12 @@ Output names pinned (the `scope` job re-exports them as job outputs):
   LINT_FLAGS lint_red_run, lint_plan_refuter, lint_ruling_kind, lint_comment_narration (the four pull-request lint steps of
              the `checks` job; LintStepScope and LintStepWorkflow pin them)
   records_only_skip  true exactly when the records-only shortcut forced the 13 flags off (RecordsOnlyPush pins it)
+  records_only_short_run  true exactly when no test flag is on (RecordsOnlyShortRun pins it; the heavy jobs skip on it)
+  DOC_FLAGS  doc_decisions, doc_rules, doc_skills, doc_agents, doc_glossary, doc_map, doc_other, doc_any (DocGroups pins them)
+  pr_full    false on a draft pull_request (env DRAFT=true; no rules read), on a pull_request whose base has a merge_queue rule,
+             and on a schedule whose QUEUE_PROVEN is exactly "true" (the daily's queue proof); true on any other event or value
+             and on a failed rules read
+             (FastPrFlag pins the draft and queue rules, QueueProvenFlag the daily's proof; the stub gh answers the rules read)
 
 Run with:  python3 lint/test_ci_scope.py -v
 """
@@ -23,6 +29,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,7 +38,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the script under test into a scratch tree; rm_tree removes the run folder
-from workflow_steps import job_block, job_workflow, step_blocks, step_key  # noqa: E402  the one home of the step parser
+from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
+import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
 SCRIPT = os.environ.get("CI_SCOPE") or os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")
 JOB_FLAGS = ["checks_windows", "checks_windows_merge", "checks_windows_rest", "checks_macos", "shell_macos", "pointer_windows"]
 STEP_FLAGS = ["code", "guard", "sweep", "mods", "shoot"]
@@ -58,20 +66,157 @@ def git(cwd, *a):
     return subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
 
+GUARD_INPUTS_REL = ".github/guard-inputs.txt"  # the one list of guard inputs (ci-scope.sh's windows_guard reads it)
+REAL_GUARD_INPUTS = "real"  # run()'s guard_inputs default: the repo's own list is copied into the base when the repo has one
+GUARD_SET_REL = "hooks/guard-set.txt"  # the one list of the guard set's files (ci-scope.sh's guard arm reads it)
+
+
+# hooks/mutate_guard.py names the files the guard suite reads beside its hooks folder (GUARD_READ_FILES). The case that checks
+# them reads that list from the module with ast, never a copy: importing the module loads the guard family.
+MUTATE_GUARD = os.path.join(HERE, "..", "hooks", "mutate_guard.py")
+
+
+GUARD_READS = "GUARD_READ_FILES"
+GUARD_FOLDERS = "GUARD_READ_FOLDERS"
+# The list methods that change a list, and the dunder names that do the same when called by name. A call to any other method
+# (.index, .count) reads the list and changes nothing.
+GUARD_MUTATORS = frozenset(("append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse",
+                            "__setitem__", "__delitem__", "__iadd__"))
+
+
+def _is_guard_name(node, name=GUARD_READS):
+    return isinstance(node, ast.Name) and node.id == name
+
+
+def _guard_reads_binds(stmt, name=GUARD_READS):
+    """True when the top-level statement `stmt` is the one plain assignment of `name`."""
+    return isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and _is_guard_name(stmt.targets[0], name)
+
+
+def _guard_reads_change(stmt, name=GUARD_READS):
+    """-> how the top-level statement `stmt` rebinds or mutates `name`, or '' when it does neither. A def or class
+    body counts too: a later call can rebind the name through it."""
+    for node in ast.walk(stmt):
+        if isinstance(node, ast.AugAssign) and _is_guard_name(node.target, name):
+            return "changed by +="
+        if isinstance(node, ast.AnnAssign) and _is_guard_name(node.target, name):
+            return "annotated"
+        if _is_guard_name(node, name) and not isinstance(node.ctx, ast.Load):
+            return "rebound"
+        if isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load) and _is_guard_name(node.value, name):
+            return "changed by an item store"
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and _is_guard_name(node.func.value, name)
+                and node.func.attr in GUARD_MUTATORS):
+            return "mutated by .%s()" % node.func.attr
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name:
+            return "rebound by a def or class"
+        if isinstance(node, ast.alias) and (node.asname or node.name).split(".")[0] == name:
+            return "rebound by an import"
+    return ""
+
+
+def _guard_binding(name):
+    """-> the one plain assignment of `name` in hooks/mutate_guard.py, read whole: a non-empty tuple or list literal, and no other
+    top-level statement that rebinds or mutates the name. Each failure names its line."""
+    with open(MUTATE_GUARD, encoding="utf-8") as f:
+        tree = ast.parse(f.read(), filename=MUTATE_GUARD)
+    bound = None
+    for stmt in tree.body:
+        if _guard_reads_binds(stmt, name):
+            if bound is not None:
+                raise AssertionError(f"{MUTATE_GUARD} line {stmt.lineno}: {name} is assigned a second time, "
+                                     "so the reader cannot read it whole")
+            bound = stmt
+            continue
+        how = _guard_reads_change(stmt, name)
+        if how:
+            raise AssertionError(f"{MUTATE_GUARD} line {stmt.lineno}: {name} is {how}, "
+                                 "so the reader cannot read it whole")
+    if bound is None:
+        raise AssertionError(f"{MUTATE_GUARD}: no plain assignment of {name}")
+    if not isinstance(bound.value, (ast.Tuple, ast.List)) or not bound.value.elts:
+        raise AssertionError(f"{MUTATE_GUARD} line {bound.lineno}: {name} is not a non-empty tuple or list literal")
+    return bound
+
+
+def guard_read_files():
+    """-> the paths GUARD_READ_FILES names in hooks/mutate_guard.py, as git names them ('/' between parts). The reader reads the
+    name whole or fails, and each failure names its line: one plain assignment of a non-empty tuple or list of os.path.join
+    calls on string literals, and no other top-level statement that rebinds or mutates the name."""
+    paths = []
+    for elt in _guard_binding(GUARD_READS).value.elts:
+        parts = [a.value for a in getattr(elt, "args", []) if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+        if not (isinstance(elt, ast.Call) and parts and len(parts) == len(elt.args)):
+            raise AssertionError(f"{MUTATE_GUARD} line {elt.lineno}: GUARD_READ_FILES entry is not os.path.join of string "
+                                 f"literals: {ast.unparse(elt)}")
+        paths.append("/".join(parts))
+    return paths
+
+
+def guard_read_folders():
+    """-> the folders GUARD_READ_FOLDERS names in hooks/mutate_guard.py: a non-empty tuple or list of string literals, read whole
+    as guard_read_files reads its list."""
+    folders = []
+    for elt in _guard_binding(GUARD_FOLDERS).value.elts:
+        if not (isinstance(elt, ast.Constant) and isinstance(elt.value, str)):
+            raise AssertionError(f"{MUTATE_GUARD} line {elt.lineno}: GUARD_READ_FOLDERS entry is not a string literal: "
+                                 f"{ast.unparse(elt)}")
+        folders.append(elt.value)
+    return folders
+
+
+# The fast-PR flag (plan D of the queue builds): the scope job writes PR_FULL false on a draft pull_request (DRAFT=true: the draft run keeps the
+# lint family on GitHub) and on a pull_request whose base has a merge_queue rule. The script reads the base's rules once, through `gh api repos/$REPO/rules/branches/main`; run() answers that read with a stub gh
+# on PATH, whose rules are the `rules` argument of run(): one of the three texts below, or None for a failed read.
+PR_FULL = "pr_full"
+PLAIN_RULES = '[{"type":"required_status_checks","parameters":{"required_status_checks":[]}}]'  # a base with no queue rule
+QUEUE_RULES = ('[{"type":"required_status_checks","parameters":{"required_status_checks":[]}},'
+               '{"type":"merge_queue","parameters":{"merge_method":"MERGE","max_entries_to_build":5}}]')
+NO_RULES = "[]"  # a base with no rules at all
+GH_STUB = """#!/usr/bin/env bash
+# Test stub for gh. The scope job's rules read answers with the file $GH_STUB_RULES names; a missing file is a failed read.
+case "$*" in
+  *rules/branches/main*) exec cat "$GH_STUB_RULES" ;;
+esac
+echo "gh stub: unexpected call: $*" >&2
+exit 1
+"""
+
+
 def run(paths, event="pull_request", base="auto", existing=(), landed=None, head_ref="", green=None,
-        green_sibling=False, green_head=None, contents=None, facts=None, merged=None):
-    """-> {name: 'true'|'false'} the script wrote. `paths` are committed on top of one base commit. `head_ref` is HEAD_REF,
-    empty when not given, so no HEAD_REF of the caller's environment reaches the script.
+        green_sibling=False, green_head=None, contents=None, green_contents=None, facts=None, merged=None, moves=None,
+        guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES, draft=False,
+        queue_proven=None):
+    """-> {name: 'true'|'false'} the script wrote. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
+    given, is SCOPE_FILES: the script reads those paths in place of the diff, with the same BASE_SHA range as the other cases. `head_ref` is HEAD_REF,
+    empty when not given, so no HEAD_REF of the caller's environment reaches the script. `base` is BASE_SHA: "auto" is the base
+    commit (the pull request's base), and "head" (HEAD itself), "green" (the `green` commit) and "sibling" (a commit off the base
+    that HEAD does not descend from) name those commits; "pre" is the base commit itself, the commit `merged` branches off, which is the
+    proven base of a push whose merge commit brings that branch in; any other value is BASE_SHA as given. A push gets no BASE_SHA under "auto"
+    unless `proven` is set: that is the push base a proven run hands over, and with none a push runs every flag (decision
+    push-skip-on-proven-tree). `moves` maps an old path to its new one, or to None for a delete: the old path is in the base, and a
+    move keeps the content, so git sees a rename.
+    `modes` (a list of paths) sets each one's executable bit in the head commit, so a mode-only change keeps the text.
+    `guard_inputs` is the text of .github/guard-inputs.txt in the base: the repo's own list by default (none when the repo has
+    no list yet), a text in its place, or None for no list at all (the gate's unreadable case).
+    `guard_set` is the guard-set manifest (hooks/guard-set.txt) in the base: None is the repo's own file (none when the repo has
+    none yet), a list is those entries, one per line, in its place (an empty list is an empty file), and False is no file (the unreadable case).
     `green` (a list of paths) is the pull request's earlier head, committed before the head commit, so the whole diff against
     the base holds it too. `green_sibling` puts that earlier head on a branch off the base instead: a commit HEAD does not
     descend from. GREEN_HEAD is the earlier head's sha (empty when there is none) unless `green_head` gives another value.
-    `contents` maps a path to its text, in place of "changed". `merged` (a list of paths) is a base change the pull request did
+    `contents` maps a path to its text, in place of "changed". `green_contents` maps a path to its text in the earlier head, in
+    place of its `contents` text, so a delta can change one file between the two heads. `merged` (a list of paths) is a base change the pull request did
     not make: a commit off the base that adds them, merged into the head with --no-ff, so HEAD is a merge commit as in CI.
     BASE_SHA is then that base commit, and PR_HEAD is the head commit's sha. Without `merged`, PR_HEAD is unset, whatever the
     caller's environment holds. `facts`, a dict, is filled with the earlier head's `green` sha, the `delta` and `delta_head`
     (git diff --name-only --no-renames GREEN_HEAD HEAD), `delta_pr_head` (the same to the head commit) and `ancestor`
-    (GREEN_HEAD is an ancestor of HEAD)."""
+    (GREEN_HEAD is an ancestor of HEAD). `rules` is the base's rules JSON the stub gh answers the scope job's read with (PLAIN_RULES
+    by default, so the other cases see no queue rule); None makes that read fail. GH_TOKEN and REPO are set as the workflow sets them,
+    and a caller's GH_REPO never reaches the script. `queue_proven` is QUEUE_PROVEN (the daily's queue_proven output), None when not
+    given; a caller's QUEUE_PROVEN never reaches the script."""
     contents = contents or {}
+    green_texts = {**contents, **(green_contents or {})}  # the earlier head's text: its own, else the head's
+    moves = moves or {}
     with tempfile.TemporaryDirectory(dir=RUN_DIR) as d:
         git(d, "init", "-q")
         git(d, "config", "user.email", "t@t")
@@ -85,39 +230,70 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         with open(os.path.join(HERE, "..", "landed-dirs.txt")) as f:
             real = f.read()
         open(os.path.join(d, "landed-dirs.txt"), "w").write(real if landed is None else chr(10).join(landed) + chr(10))
-        for p in existing:  # in the base commit, so the head commit modifies them
+        # The base holds the guard inputs list the same way: the repo's own, `guard_inputs` in its place, or none.
+        if guard_inputs == REAL_GUARD_INPUTS:
+            guard_inputs = open(os.path.join(HERE, "..", GUARD_INPUTS_REL)).read() if os.path.isfile(
+                os.path.join(HERE, "..", GUARD_INPUTS_REL)) else None
+        if guard_inputs is not None:
+            os.makedirs(os.path.join(d, ".github"), exist_ok=True)
+            open(os.path.join(d, GUARD_INPUTS_REL), "w").write(guard_inputs)
+        # The base holds the guard-set manifest the same way.
+        real_set = os.path.join(HERE, "..", GUARD_SET_REL)
+        if guard_set is None:
+            set_text = open(real_set).read() if os.path.isfile(real_set) else None
+        else:
+            set_text = None if guard_set is False else "".join(f"{name}\n" for name in guard_set)
+        if set_text is not None:
+            os.makedirs(os.path.join(d, "hooks"), exist_ok=True)
+            open(os.path.join(d, GUARD_SET_REL), "w").write(set_text)
+        for p in list(existing) + list(moves):  # in the base commit, so the head commit modifies, moves or deletes them
             os.makedirs(os.path.dirname(os.path.join(d, p)), exist_ok=True)
             open(os.path.join(d, p), "w").write("old\n")
         git(d, "add", "-A")
         git(d, "commit", "-qm", "base")
         sha = git(d, "rev-parse", "HEAD")
-        def write(names):
+        side_sha = ""
+        if base == "sibling":  # a commit off the base line that HEAD does not descend from
+            git(d, "checkout", "-q", "-b", "side-base")
+            open(os.path.join(d, "side.txt"), "w").write("side\n")
+            git(d, "add", "-A")
+            git(d, "commit", "-qm", "side base")
+            side_sha = git(d, "rev-parse", "HEAD")
+            git(d, "checkout", "-q", "-")
+        for old, new in moves.items():
+            os.remove(os.path.join(d, old))
+            if new is not None:
+                os.makedirs(os.path.dirname(os.path.join(d, new)), exist_ok=True)
+                open(os.path.join(d, new), "w").write("old\n")
+        def write(names, texts=contents):
             for p in names:
                 full = os.path.join(d, p)
                 os.makedirs(os.path.dirname(full), exist_ok=True)
-                open(full, "w").write(contents.get(p, "changed\n"))
+                open(full, "w").write(texts.get(p, "changed\n"))
         green_sha = ""
         if green is not None and green_sibling:
             git(d, "checkout", "-q", "-b", "side")
-            write(green)
+            write(green, green_texts)
             git(d, "add", "-A")
             git(d, "commit", "-qm", "earlier head")
             green_sha = git(d, "rev-parse", "HEAD")
             git(d, "checkout", "-q", "-")
             # HEAD's line gets the same paths in a commit of its own, so the two trees differ by `paths` alone.
-            write(green)
+            write(green, green_texts)
             git(d, "add", "-A")
             git(d, "commit", "-qm", "pr code")
         elif green is not None:
-            write(green)
+            write(green, green_texts)
             git(d, "add", "-A")
             git(d, "commit", "-qm", "earlier head", "--allow-empty")
             green_sha = git(d, "rev-parse", "HEAD")
         write(paths)
         git(d, "add", "-A")
+        for m in modes:  # `modes`: the paths whose executable bit the head commit sets (a mode-only change, with the text unchanged)
+            git(d, "update-index", "--chmod=+x", m)
         git(d, "commit", "-qm", "head", "--allow-empty")
         head_sha = git(d, "rev-parse", "HEAD")
-        base_sha = sha if base == "auto" else base
+        base_sha = sha if base == "auto" else {"head": head_sha, "sibling": side_sha, "green": green_sha, "pre": sha}.get(base, base)
         if merged is not None:
             git(d, "checkout", "-q", "-b", "base-moved", sha)
             write(merged)
@@ -127,12 +303,40 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
                 base_sha = git(d, "rev-parse", "HEAD")
             git(d, "checkout", "-q", "-")
             git(d, "merge", "-q", "--no-ff", "--no-edit", "base-moved")
+        if event == "push" and base == "auto" and not proven:
+            base_sha = ""  # no proven base for this push: the ruling runs every flag, as before the proven base existed
         out = os.path.join(d, "..", f"out-{os.getpid()}.txt")
         env = dict(os.environ, EVENT=event, GITHUB_OUTPUT=out, HEAD_REF=head_ref,
                    BASE_SHA=base_sha, GREEN_HEAD=green_sha if green_head is None else green_head)
+        env.pop("DRAFT", None)  # a caller's value never reaches the script; only `draft` sets it (the draft run, ci-scope.sh's pr_full)
+        if draft:
+            env["DRAFT"] = "true"
         env.pop("PR_HEAD", None)  # a caller's value never reaches the script; only `merged` sets it
         if merged is not None:
             env["PR_HEAD"] = head_sha
+        env.pop("QUEUE_PROVEN", None)  # a caller's value never reaches the script; only `queue_proven` sets it
+        if queue_proven is not None:
+            env["QUEUE_PROVEN"] = queue_proven
+        env.pop("SCOPE_FILES", None)  # a caller's value never reaches the script; only `scope_files` sets it
+        if scope_files is not None:
+            env["SCOPE_FILES"] = "\n".join(scope_files)
+        # The scope job's rules read: a stub gh first on PATH answers it from a fixture file, and the workflow's REPO and GH_TOKEN are set.
+        # The stub folder sits beside the scratch repo, under the run folder, and is removed after the script runs.
+        stub_dir = os.path.join(d, "..", f"gh-stub-{os.getpid()}")
+        shutil.rmtree(stub_dir, ignore_errors=True)
+        os.makedirs(stub_dir)
+        with open(os.path.join(stub_dir, "gh"), "w", encoding="utf-8") as f:
+            f.write(GH_STUB)
+        os.chmod(os.path.join(stub_dir, "gh"), 0o755)
+        rules_file = os.path.join(stub_dir, "rules.json")
+        if rules is not None:
+            with open(rules_file, "w", encoding="utf-8") as f:
+                f.write(rules)
+        env["PATH"] = stub_dir + os.pathsep + env.get("PATH", "")
+        env["GH_STUB_RULES"] = rules_file if rules is not None else os.path.join(stub_dir, "unread.json")  # missing: the read fails
+        env["GH_TOKEN"] = "test-token"
+        env["REPO"] = "owner/repo"
+        env.pop("GH_REPO", None)
         if facts is not None and green_sha:
             delta_head = git(d, "diff", "--name-only", "--no-renames", green_sha, "HEAD").split()
             facts.update(green=green_sha, delta=delta_head, delta_head=delta_head,
@@ -140,6 +344,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
                          ancestor=subprocess.run(["git", "merge-base", "--is-ancestor", green_sha, "HEAD"],
                                                  cwd=d).returncode == 0)
         r = subprocess.run([BASH, os.path.abspath(SCRIPT)], cwd=d, env=env, capture_output=True, text=True)
+        shutil.rmtree(stub_dir, ignore_errors=True)
         assert r.returncode == 0, r.stdout + r.stderr
         lines = open(out).read().split()
         os.remove(out)
@@ -180,11 +385,22 @@ class DerivedFlags(unittest.TestCase):
 # lists the repo files the suite reaches. Each of them must set `shoot` alone.
 EXPORT_SUITE = "skills/waiting-page/test_export_page.py"
 # The four folders the suite's modules put on sys.path. A bare module name resolves to a file in one of them, and any other
-# name (a stdlib module, a function) resolves to nothing, so the walk counts repo files only.
+# name (a stdlib module, a function) resolves to nothing, so the walk counts repo files only. The sim-test closure (SIM_SUITE_ROOTS)
+# puts the same folders on sys.path, so its walk reads this list too.
 EXPORT_SUITE_DIRS = ("skills/waiting-page", "lint", "hooks", "janitor")
 # Run or read by the suite, never imported, so the walk cannot reach them. lint/layout.json is read at run time by
 # lint/layout.py artifacts(), which the export calls.
 EXPORT_SUITE_FILES = ("skills/waiting-page/check_designs.mjs", "skills/waiting-page/page.html", "lint/layout.json")
+# The sim-test suite (lint/test_sim_test.sh) runs bin/sim-test beside the real bin/sim-lease, copies hooks/_nowindow.py (copy_tool),
+# runs hooks/sim_boot_record.py by path (bin/sim-test) and loads hooks/guard_load_brake.py through sim-lease. The walk starts from these.
+# bin/compile-queue is a root too: bin/sim-test calls it when it is present, and it imports hooks/compile_queue.py.
+SIM_SUITE_ROOTS = ("bin/sim-lease", "hooks/_nowindow.py", "hooks/sim_boot_record.py", "hooks/guard_load_brake.py", "bin/compile-queue")
+# Run or read by the sim-test suite and never imported, so the walk cannot reach them: the suite and its script, the noise list (copy_tool
+# copies it), and the limits JSON that hooks/limits.py reads.
+SIM_SUITE_FILES = ("bin/sim-test", "lint/test_sim_test.sh", "bin/sim-noise-services", "hooks/limits.json")
+# Other shell-macos suites read these hooks/ modules, and the walk does not reach them. hooks/test_install_src.sh runs config_watch.py by
+# path (`python3 -B "$cfg/hooks/config_watch.py"`), and install.sh stamps launch_guard.py (LAUNCHER_NAME). Each one's edit must set shell_macos.
+SHELL_MACOS_SUITE_FILES = ("hooks/config_watch.py", "hooks/launch_guard.py")
 
 
 def imported_names(tree):
@@ -205,33 +421,79 @@ def imported_names(tree):
                 yield node.args[0].value
 
 
-def repo_module(root, name):
-    """The repo file a module name stands for in EXPORT_SUITE_DIRS, or None: a/b.py, or a/b/__init__.py for a package."""
+REPO = os.path.realpath(os.path.join(HERE, ".."))
+
+
+def repo_module(root, name, folders):
+    """The repo file a module name stands for in `folders`, or None: a/b.py, or a/b/__init__.py for a package."""
     rel = name.replace(".", "/")
-    for folder in EXPORT_SUITE_DIRS:
+    for folder in folders:
         for cand in ("%s/%s.py" % (folder, rel), "%s/%s/__init__.py" % (folder, rel)):
             if os.path.isfile(os.path.join(root, cand)):
                 return cand
     return None
 
 
-def export_suite_files():
-    """-> the repo files the export suite reaches, sorted: its import closure from its own file, plus EXPORT_SUITE_FILES."""
-    root = os.path.realpath(os.path.join(HERE, ".."))
-    found, todo = {EXPORT_SUITE}, [EXPORT_SUITE]
+def import_closure(root, roots, folders):
+    """-> the repo files the roots import, at any depth, the roots included. A module name counts only when it resolves under
+    `folders`, the folders the suite puts on sys.path; any other name (a stdlib module, a function) counts nothing."""
+    found, todo = set(roots), list(roots)
     while todo:
         with open(os.path.join(root, todo.pop()), encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for name in imported_names(tree):
-            hit = repo_module(root, name)
+            hit = repo_module(root, name, folders)
             if hit and hit not in found:
                 found.add(hit)
                 todo.append(hit)
-    return sorted(found | set(EXPORT_SUITE_FILES))
+    return found
 
 
-@unittest.skipUnless(BASH, "bash not on PATH")
-class Scope(unittest.TestCase):
+def export_suite_files():
+    """-> the repo files the export suite reaches, sorted: its import closure from its own file, plus EXPORT_SUITE_FILES."""
+    return sorted(import_closure(REPO, [EXPORT_SUITE], EXPORT_SUITE_DIRS) | set(EXPORT_SUITE_FILES))
+
+
+def hook_modules():
+    """-> the hooks/*.py modules that are not test modules, as hooks/<name>.py, sorted. A test module is test_*.py, the arm's hooks/test_*
+    exclusion in ci-scope.sh. guard's is_test_rel would also drop case_runner_test.py and tool_lists_test.py, which the arm flags."""
+    names = sorted(os.listdir(os.path.join(REPO, "hooks")))
+    return ["hooks/" + n for n in names if n.endswith(".py") and not n.startswith("test_")]
+
+
+def data_file_names():
+    """-> the data files in hooks/ that a module can open by name: *.json, *.md, *.txt, sorted."""
+    return sorted(n for n in os.listdir(os.path.join(REPO, "hooks")) if n.endswith((".json", ".md", ".txt")))
+
+
+def literal_data_reads(root, rels, names):
+    """-> {hooks/<name>: [module, ...]}: the data files in `names` that a .py module in `rels` names in a string literal. A literal
+    counts when it is the bare name (os.path.join(d, "limits.json")) or a path that ends in hooks/<name> ("hooks/route_rows.json").
+    A name inside a longer literal (a message that says "the installed precompact_handoff_prompt.md") does not count. Found by ast,
+    so a name in a comment is never seen. A docstring is skipped: it names a file, and the module need not open it."""
+    found = {}
+    for rel in sorted(rels):
+        if not rel.endswith(".py"):
+            continue
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        docs = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body \
+                    and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
+                docs.add(node.body[0].value)
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or node in docs:
+                continue
+            for name in names:
+                if node.value == name or node.value == "hooks/" + name or node.value.endswith("/hooks/" + name):
+                    found.setdefault("hooks/" + name, []).append(rel)
+    return {k: sorted(set(v)) for k, v in found.items()}
+
+
+class FlagAsserts:
+    """assertFlags: the one home of the job and suite flag check. A case mixes it in beside unittest.TestCase."""
+
     def assertFlags(self, got, want_true=(), want_false=()):
         for n in ALL:
             self.assertIn(n, got, f"output {n} missing: {got}")
@@ -240,6 +502,9 @@ class Scope(unittest.TestCase):
         for n in want_false:
             self.assertEqual(got[n], "false", f"{n}: {got}")
 
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class Scope(FlagAsserts, unittest.TestCase):
     def test_docs_only_pr_turns_every_job_off(self):
         got = run(["README.md", "decisions/some-record.md"])
         self.assertFlags(got, want_false=ALL)
@@ -256,6 +521,48 @@ class Scope(unittest.TestCase):
         for p in ("hooks/test_guard.py", "hooks/mutate_guard.py"):
             with self.subTest(path=p):
                 self.assertFlags(run([p]), want_true=["guard"])
+
+    # Every file the guard suite reads beside its hooks folder (GUARD_READ_FILES, hooks/mutate_guard.py) turns `guard` on, so an
+    # edit to it runs the guard suite. Each path is an edit (`existing`): a new file under a landed dir sets `guard` through
+    # the landed-dirs rule, which would pass for the wrong reason. Named failure: a listed path sets no `guard`, so the suite
+    # that reads it skips the change.
+    def test_every_guard_read_file_turns_on_the_guard_suite(self):
+        paths = guard_read_files()
+        self.assertTrue(paths, "GUARD_READ_FILES: no path read from hooks/mutate_guard.py")
+        for p in paths:
+            self.assertTrue(os.path.isfile(os.path.join(HERE, "..", p)), f"GUARD_READ_FILES names {p}, which is not a file")
+        for p in paths:
+            with self.subTest(path=p):
+                self.assertFlags(run([p], existing=[p]), want_true=["guard"])
+
+    # hooks/guard.py role_agent_keys reads every top-level agents/*.md of the checkout, and ci-scope.sh's arm names only today's ten. So an
+    # edit to an agents file the arm does not name sets `guard` and `checks_guard` too. agents/scout.md is a fixture name: no such file is
+    # tracked. It is an edit (`existing`): a new file under agents/ (a landed dir) sets `guard` through the landed-dirs rule.
+    # Named failure: an edit to an agents file the arm does not name sets no `guard`, so the guard suite skips a file it reads.
+    def test_an_edit_to_an_agents_file_outside_the_list_turns_on_guard(self):
+        p = "agents/scout.md"
+        got = run([p], existing=[p])
+        self.assertFlags(got, want_true=["guard"])
+        self.assertEqual(got["checks_guard"], "true", f"checks_guard for {p}, which the guard suite reads: {got}")
+
+    # The control: a nested file under agents/ is never listed (role_agent_keys reads the top level only), so `guard` stays off. In a bash
+    # case, `*` matches `/`, so the agents/*.md arm of the guard-read block must sit behind an agents/*/*.md arm that takes the nested file.
+    # Named failure: `guard` turns on for a nested agents file the guard never reads.
+    def test_an_edit_to_a_nested_agents_file_leaves_guard_off(self):
+        p = "agents/x/y.md"
+        got = run([p], existing=[p])
+        self.assertFlags(got, want_false=["guard"])
+        self.assertEqual(got["checks_guard"], "false", f"checks_guard for {p}, which the guard suite does not read: {got}")
+
+    # actions/ci-alarm/events.json and clear_rule.py: the Windows merge slice (checks-windows-merge, flag checks_windows_merge) runs
+    # merge/test_merge.py on windows-latest. That suite reads events.json (test_base_events_are_the_keys_of_the_events_file) and runs
+    # clear_rule through merge.py (load_clear_rule). So an edit to either sets checks_windows_merge. Named failure: the Windows slice
+    # skips an edit to a file it tests. The Linux runs of the same files (the `checks` job and checks-merge-git) carry `code` already.
+    def test_a_ci_alarm_file_edit_turns_on_the_windows_merge_slice(self):
+        for p in ("actions/ci-alarm/events.json", "actions/ci-alarm/clear_rule.py"):
+            with self.subTest(path=p):
+                got = run([p], existing=[p])
+                self.assertEqual(got["checks_windows_merge"], "true", f"{p} sets checks_windows_merge {got['checks_windows_merge']}")
 
     def test_a_merge_change_leaves_a_job_that_never_runs_merge_suites_off(self):
         got = run(["merge/merge.py"])
@@ -279,9 +586,13 @@ class Scope(unittest.TestCase):
         self.assertFlags(run(["README.md"], base=bogus), want_true=ALL)
         self.assertFlags(run(["README.md"], base=""), want_true=ALL)
 
-    def test_push_schedule_and_dispatch_run_everything_even_for_docs(self):
-        for ev in ("push", "schedule", "workflow_dispatch"):
-            self.assertFlags(run(["README.md"], event=ev), want_true=ALL)
+    def test_push_schedule_dispatch_and_merge_group_run_everything_even_for_docs(self):
+        # Decision push-skip-on-proven-tree: a push with no proven base runs every flag, even for a docs-only diff. A schedule or
+        # a dispatch never scopes, even when CI hands it a base commit. A merge_group has an empty BASE_SHA, so the merge queue run
+        # is a full run too, and the flags its rollup reads stay on. Named failure: a merge queue run scopes to a docs-only diff.
+        for ev, base in (("push", ""), ("merge_group", ""), ("schedule", "auto"), ("workflow_dispatch", "auto")):
+            with self.subTest(event=ev):
+                self.assertFlags(run(["README.md"], event=ev, base=base), want_true=ALL)
 
     # Map gaps found in review: each path is read by a suite in another job.
     def test_merge_tool_change_turns_on_the_suites_that_load_it(self):
@@ -316,6 +627,18 @@ class Scope(unittest.TestCase):
     def test_a_modified_md_under_skills_turns_on_nothing(self):
         self.assertFlags(run(["skills/old/SKILL.md"], existing=["skills/old/SKILL.md"]), want_false=ALL)
 
+    def test_scope_files_mode_gives_the_ci_flags_for_a_file_added_under_a_landed_dir(self):
+        # bin/ci-job's carry reads a delta's flags with SCOPE_FILES; CI reads the same added file in range mode. Every flag but
+        # windows_guard must agree, because the carry reads the guard flag from the SCOPE_FILES run.
+        names = ALL + DERIVED_FLAGS + list(LINT_FLAGS) + DOC_FLAGS
+        for p in ("agents/newagent.md", "skills/newx/SKILL.md"):
+            with self.subTest(added=p):
+                ci = run([p])
+                scoped = run([p], scope_files=[p])
+                diff = {n: (ci.get(n), scoped.get(n)) for n in names if ci.get(n) != scoped.get(n)}
+                self.assertEqual(diff, {}, "SCOPE_FILES mode gives other flags than CI's range read for %s, a file added under a landed dir: "
+                                 "name -> (CI, SCOPE_FILES)" % p)
+
     def test_a_new_file_in_hooks_or_janitor_turns_on_the_install_suite(self):
         for p in ("hooks/new.py", "janitor/new.py"):
             self.assertFlags(run([p]), want_true=["checks_windows", "shell_macos"])
@@ -349,11 +672,12 @@ class Scope(unittest.TestCase):
 
     # lint/_clause.py: report_guard.py imports it, and test_clause.py is its suite. It sits in the hooks/* arm of ci-scope.sh,
     # so an edit turns on that arm's jobs and no merge job (only the transcript reader and guard_log_report.py reach that one).
+    # The sim-test suite reads _clause.py too, so an edit also sets shell_macos (ci-scope.sh's sim-test list).
     # An edit, not a new file: a new file under lint/ also turns on the landed-dir jobs, which is another arm's rule.
     def test_clause_parser_change_selects_the_jobs_the_arm_names(self):
         self.assertEqual(self.true_set(run(["lint/_clause.py"], existing=["lint/_clause.py"])),
-                         {"checks_windows_rest", "checks_macos", "code", "guard", "shoot"},
-                         "lint/_clause.py must select the hooks/* arm's jobs and no merge job")
+                         {"checks_windows_rest", "checks_macos", "shell_macos", "code", "guard", "shoot"},
+                         "lint/_clause.py must select the hooks/* arm's jobs, shell_macos for the sim-test suite, and no merge job")
 
     # Guard family: hooks/guard_<anything>.py is split out of hooks/guard.py. Each sibling must set
     # exactly the flags guard.py sets, as a new file and as an edit. Today the generic hooks/* rule
@@ -372,9 +696,11 @@ class Scope(unittest.TestCase):
                 self.assertEqual(run([p]), want)
 
     def test_guard_sibling_edit_sets_the_same_flags_as_guard_py(self):
+        # guard.py is in the sim-test suite's import closure (bin/sim-lease loads the brake, which imports the guard family),
+        # so an edit to it also sets shell_macos: the PR step that runs that suite starts.
         want = run(["hooks/guard.py"], existing=["hooks/guard.py"])
-        self.assertFlags(want, want_true=["checks_windows", "checks_windows_rest", "checks_macos", "code", "guard", "sweep"],
-                         want_false=["checks_windows_merge", "shell_macos", "pointer_windows"])
+        self.assertFlags(want, want_true=["checks_windows", "checks_windows_rest", "checks_macos", "shell_macos", "code", "guard", "sweep"],
+                         want_false=["checks_windows_merge", "pointer_windows"])
         for p in self.GUARD_SIBLINGS:
             with self.subTest(path=p):
                 self.assertEqual(run([p], existing=[p]), want)
@@ -393,6 +719,16 @@ class Scope(unittest.TestCase):
         self.assertEqual(run(["hooks/git_reads.py"]), want)
         self.assertEqual(run(["hooks/git_reads.py"], existing=["hooks/git_reads.py"]),
                          run(["hooks/guard.py"], existing=["hooks/guard.py"]))
+
+    # hooks/override.py, hooks/_nowindow.py, hooks/proc_env.py and hooks/reread_check.py load in the guard set (the guard
+    # arm of ci-scope.sh lists all four), so a change to any runs the Windows job and the sweep job, as a change to
+    # guard.py does. Each path is a new file and an edit.
+    def test_guard_set_module_change_turns_on_the_windows_and_sweep_jobs(self):
+        for p in ("hooks/override.py", "hooks/_nowindow.py", "hooks/proc_env.py", "hooks/reread_check.py"):
+            for existing in ([], [p]):
+                with self.subTest(path=p, edit=bool(existing)):
+                    self.assertFlags(run([p], existing=existing),
+                                     want_true=["checks_windows", "checks_windows_sweep"])
 
     # Control: the guard test file keeps today's flags. A family rule must not catch it.
     def test_guard_test_file_keeps_its_current_flags(self):
@@ -430,10 +766,22 @@ class Scope(unittest.TestCase):
                 self.assertEqual(run([p]).get("mods"), "true")
         self.assertEqual(run(["README.md", "mods/plain-diff/check.mjs"]).get("mods"), "true")
 
-    def test_a_mods_only_diff_sets_the_mod_jobs_and_no_other_flag(self):
+    # A non-.md path under mods/ also sets `code`: the whole-tree readers (retired names, retired repo, glossary, hook catalog) run on
+    # `code` or a doc flag, so a mods-only pull request must start them. A .md path under mods/ keeps `code` off.
+    def test_a_mods_only_diff_sets_the_mod_jobs_code_and_no_other_flag(self):
         got = run(["mods/plain-diff/check.mjs"])
-        self.assertFlags(got, want_true=["mods"] + self.MOD_JOBS,
-                         want_false=[n for n in ALL if n not in ["mods"] + self.MOD_JOBS])
+        self.assertFlags(got, want_true=["mods", "code"] + self.MOD_JOBS,
+                         want_false=[n for n in ALL if n not in ["mods", "code"] + self.MOD_JOBS])
+
+    def test_a_non_md_mods_path_sets_code(self):
+        for p in ("mods/x/y/z.mjs", "mods/x/data.json", "mods/x/y/check.test.mjs"):
+            with self.subTest(path=p):
+                self.assertEqual(run([p])["code"], "true", f"{p} does not set code, so the whole-tree readers skip it")
+
+    def test_a_md_path_under_mods_keeps_code_off(self):
+        for p in ("mods/x/README.md", "mods/x/y/notes.md"):
+            with self.subTest(path=p):
+                self.assertEqual(run([p])["code"], "false", f"{p} sets code")
 
     def test_a_docs_only_diff_leaves_the_mods_flag_off(self):
         self.assertEqual(run(["README.md", "decisions/some-record.md"]).get("mods"), "false")
@@ -454,7 +802,7 @@ class Scope(unittest.TestCase):
     def test_each_mods_arm_starts_the_windows_and_macos_jobs(self):
         for p in self.MOD_ARMS:
             with self.subTest(path=p, edit=True):
-                code_arm = p.startswith("lint/") or p == ".gitignore"
+                code_arm = p.startswith("lint/") or (p.startswith("mods/") and not p.endswith(".md")) or p == ".gitignore"
                 want = {"mods", "checks_windows", "checks_macos"} | ({"code"} if code_arm else set())
                 self.assertEqual(self.true_set(run([p], existing=[p])), want,
                                  msg=f"{p}: the mods arm must start the CI step and both mod jobs, and keep code")
@@ -503,25 +851,105 @@ class Scope(unittest.TestCase):
             with self.subTest(path=p):
                 self.assertEqual(self.true_set(run([p], existing=[p])), {"shell_macos", "code"})
 
-    # bin/sim-test and its suite run in the shell-macos job only, like bin/ios-ship. The suite runs the real bin/sim-lease
-    # beside the script, so an edit to bin/sim-lease turns the same job on.
-    def test_sim_test_edit_turns_on_only_the_macos_shell_job(self):
-        for p in ("bin/sim-test", "lint/test_sim_test.sh", "bin/sim-lease"):
-            with self.subTest(path=p):
-                self.assertEqual(self.true_set(run([p], existing=[p])), {"shell_macos", "code"})
+    # bin/sim-test is in TRACED_READS (lint/test_guard_inputs.py), the files the guard suite opens, so the guard suite reads it and an edit
+    # also sets `guard`. Named failure: without the guard arm the set lacks `guard`, and the guard suite skips a change to the script it reads.
+    def test_sim_test_edit_turns_on_the_macos_shell_job_and_guard(self):
+        self.assertEqual(self.true_set(run(["bin/sim-test"], existing=["bin/sim-test"])), {"shell_macos", "code", "guard"})
 
-    # bin/duo-fold and its suite run in the shell-macos job only, like bin/sim-test (bash 3.2 on macOS).
+    # The suite runs in the shell-macos job only, like bin/ios-ship. It is not a guard input, so its edit sets no `guard`.
+    # It runs the real bin/sim-lease beside the script, so an edit to bin/sim-lease turns the same job on.
+    def test_sim_test_suite_edit_turns_on_only_the_macos_shell_job(self):
+        self.assertEqual(self.true_set(run(["lint/test_sim_test.sh"], existing=["lint/test_sim_test.sh"])), {"shell_macos", "code"})
+
+    # bin/sim-lease is in GUARD_READ_FILES, so the guard suite reads it and an edit also sets `guard`. Otherwise the flags
+    # of bin/sim-test above. Named failure: without the guard arm the set lacks `guard`, and the guard suite skips a change
+    # to the lease it reads.
+    # The suite's other reads: every file its run imports (SIM_SUITE_ROOTS, walked by import_closure over EXPORT_SUITE_DIRS, the folders
+    # the closure puts on sys.path: sim-lease adds hooks/, hooks/guard_core.py adds lint/ and janitor/, hooks/guard.py adds
+    # skills/waiting-page/), the files of SIM_SUITE_FILES, SHELL_MACOS_SUITE_FILES, and the data files a reached module opens by name.
+    # Each one's own edit must set shell_macos.
+    # Named failure: a hooks/ arm sets no shell_macos, so a change to that file skips the job that runs the suite that imports it.
+    # A walk over hooks/ alone misses the lint/ and janitor/ files the closure imports, and their edits set no shell_macos.
+    # The second half: a non-test hooks/ module outside all of them sets no shell_macos. Named failure: the hooks/* arm of ci-scope.sh
+    # sets shell_macos for every hook module, so an edit to one no shell-macos suite reads starts that job for nothing.
+    # Cost: one scope run per file: about 93 for the reached set, 19 more for the hook modules outside it, and one per data file read.
+    def test_sim_lease_edit_turns_on_the_macos_shell_job_and_guard(self):
+        self.assertEqual(self.true_set(run(["bin/sim-lease"], existing=["bin/sim-lease"])), {"shell_macos", "code", "guard"})
+        closure = import_closure(REPO, SIM_SUITE_ROOTS, EXPORT_SUITE_DIRS)
+        reached = closure | set(SIM_SUITE_FILES) | set(SHELL_MACOS_SUITE_FILES)
+        self.assertIn("hooks/guard_load_brake.py", reached, "the walk from sim-lease does not reach the brake")
+        self.assertIn("hooks/_nowindow.py", reached, "the walk does not reach the module copy_tool copies")
+        self.assertIn("lint/_transcript.py", reached, "the walk does not follow lint/, which the closure puts on sys.path")
+        self.assertIn("janitor/sweep.py", reached, "the walk does not follow janitor/, which hooks/guard_core.py puts on sys.path")
+        # Over-reach guard on the import walk only (SIM_SUITE_FILES names suite files on purpose): hooks/test_* sets no
+        # shell_macos, so a test file the closure imports would read as a miss below.
+        self.assertEqual([p for p in closure if os.path.basename(p).startswith("test_")], [],
+                         "the walk reaches a test file, which the test-file arms do not flag, so it would read as a miss")
+        misses = sorted(p for p in reached if "shell_macos" not in self.true_set(run([p], existing=[p])))
+        self.assertEqual(misses, [], "the sim-test suite reads these files, and an edit to each sets no shell_macos")
+        # The data files the reached modules open by name (literal_data_reads, ast over their string literals). Scope first: the scan
+        # must find the four the ci-scope list names, or it proves nothing. Then each file's own edit must set shell_macos, so a new
+        # data file a reached module opens needs its own entry in that list. One subTest per file, so each failure names one file.
+        reads = literal_data_reads(REPO, reached, data_file_names())
+        for name in ("hooks/ci_wait_cap.json", "hooks/limits.json", "hooks/precompact_handoff_prompt.md", "hooks/route_rows.json"):
+            self.assertIn(name, reads, "the scan finds no reached module that opens %s, so it reads no data files" % name)
+        for name in sorted(reads):
+            with self.subTest(path=name):
+                self.assertIn("shell_macos", self.true_set(run([name], existing=[name])),
+                              "%s is opened by name by %s, and its edit sets no shell_macos" % (name, ", ".join(reads[name])))
+        # The second half, after the misses check. Scope first: the outside set holds a known module the walk does not reach, and it
+        # holds no module the walk reaches (hooks/compile_queue.py, which bin/compile-queue imports). copy_tool's `cp -R hooks` copies
+        # every module, but the suite runs only the imported ones, so a copy is no read.
+        outside = [p for p in hook_modules() if p not in reached]
+        self.assertIn("hooks/daily_note.py", outside, "the walk reaches hooks/daily_note.py, or hook_modules() does not list it")
+        self.assertNotIn("hooks/compile_queue.py", outside, "the walk misses hooks/compile_queue.py, which bin/compile-queue imports")
+        over = [p for p in outside if "shell_macos" in self.true_set(run([p], existing=[p]))]
+        self.assertEqual(over, [], "hooks/ modules no shell-macos suite reads set shell_macos (the hooks/* arm of ci-scope.sh): "
+                         + ", ".join(over))
+
+    # The sim-test suite's macOS job starts on no pull request (owner, 01:33 CST Nov 16: "turn off all mac runs for now"), so a change
+    # to the suite's closure ran no test before merge. An ubuntu job must run the suite on a pull request when shell_macos is set.
+    # Only shell_macos is set true; the records-only and skip-comment flags stay unset (false), so each condition reads its usual value.
+    # Named failure: no ubuntu job runs the suite, or its step does not run under shell_macos alone.
+    def test_sim_test_suite_runs_on_a_pull_request_in_an_ubuntu_job_when_shell_macos_is_set(self):
+        with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            jobs = split.all_jobs(f.read())
+        hits = [(name, job, st) for name, job in jobs.items() if job["os"] == "ubuntu-latest"
+                for st in job["steps"] if st.get("run") == "bash lint/test_sim_test.sh"]
+        self.assertTrue(hits, "no ubuntu job runs `bash lint/test_sim_test.sh`, so the suite runs on no pull request")
+        for name, job, st in hits:
+            step = st.get("name")
+            with self.subTest(job=name, step=step):
+                self.assertTrue(split.runs_with_values(job, st, "pull_request", {"shell_macos": "true"}),
+                                f"{name}: step {step!r} does not run on a pull request when shell_macos is set")
+                self.assertFalse(split.runs_with_values(job, st, "pull_request", {"shell_macos": "false"}),
+                                 f"{name}: step {step!r} runs on a pull request with shell_macos unset")
+
+    # bin/duo-fold and its suite run in the shell-macos and shell-macos-2 jobs only (bash 3.2 on macOS). Unlike bin/sim-test, checks-rest
+    # runs no duo-fold suite on a pull request.
     # Named failure: without the arm, bin/duo-fold turns every flag on, and the suite turns on `code` alone.
     def test_duo_fold_edit_turns_on_only_the_macos_shell_job(self):
         for p in ("bin/duo-fold", "lint/test_duo_fold.sh"):
             with self.subTest(path=p):
                 self.assertEqual(self.true_set(run([p], existing=[p])), {"shell_macos", "code"})
 
+    # bin/compile-queue is the Mac-wide queue's launcher. hooks/test_lease.py runs it under `code` (checks-hooks), and the queue is
+    # macOS only, so the shell-macos job runs too. Named failure: without the arm the path falls to the catch-all and turns every flag on.
+    def test_compile_queue_launcher_edit_turns_on_only_the_macos_shell_job_and_code(self):
+        self.assertEqual(self.true_set(run(["bin/compile-queue"], existing=["bin/compile-queue"])), {"shell_macos", "code"})
+
+    # hooks/compile_queue.py keeps the hooks arm's flags (rest, macOS, code, guard; sweep is a derived flag, outside ALL) and adds the
+    # shell-macos job: the queue's no-op gate reads uname, so its Mac job runs too. Named failure: without the shell-macos add, that job
+    # skips a queue change.
+    def test_compile_queue_module_edit_also_turns_on_the_macos_shell_job(self):
+        self.assertEqual(self.true_set(run(["hooks/compile_queue.py"], existing=["hooks/compile_queue.py"])),
+                         {"checks_windows_rest", "checks_macos", "code", "guard", "shell_macos"})
+
     # bin/shoot's suite installs a browser, so its own paths and the browser installers turn `shoot` on. An edit sets
     # `code` and `shoot` and no other flag in true_set (checks_guard is outside ALL; the cases below pin it).
     # An unrelated code change leaves `shoot` off.
     def test_shoot_edit_turns_on_only_the_shoot_suite(self):
-        for p in ("bin/shoot", "lint/test_shoot.mjs", "testing/skip-locally-fail-in-ci.mjs", ".github/shoot/package-lock.json",
+        for p in ("bin/shoot", "lint/test_shoot.mjs", "testing/skip-locally-fail-in-ci.mjs", "testing/page_session_role_sort.test.mjs", ".github/shoot/package-lock.json",
                   "actions/playwright-setup/action.yml"):
             with self.subTest(path=p):
                 self.assertEqual(self.true_set(run([p], existing=[p])), {"code", "shoot"})
@@ -550,6 +978,15 @@ class Scope(unittest.TestCase):
         for p in ("hooks/mutate_shared.py", "hooks/config_watch.py"):
             with self.subTest(path=p):
                 self.assertFlags(run([p], existing=[p]), want_false=["shoot"])
+        # hooks/mutate_shared.py keeps every flag origin/main gives it, less shell_macos: checks_windows and sweep, because
+        # janitor/mutate_sweep.py imports it and sweep gates the Janitor sweep mutation test (checks.yml, the sweep fixture steps).
+        # No shell-macos suite reads it, so shell_macos stays off. Named failure: the hooks/* arm drops checks_windows and sweep.
+        # pr_full is the fast-PR flag: true on a base with no merge queue (run()'s default rules), so it is in the set too.
+        got = run(["hooks/mutate_shared.py"], existing=["hooks/mutate_shared.py"])
+        want = {"checks_guard", "checks_macos", "checks_windows", "checks_windows_rest", "checks_windows_rest_2",
+                "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_red_run", "pr_full", "sweep", "windows_guard"}
+        self.assertEqual({k for k in got if got[k] == "true"}, want,
+                         "hooks/mutate_shared.py flags are not origin/main's less shell_macos")
 
     # Named failure: a file the suite reaches sets `shoot` off, so a pull request that changes only that file skips the suite.
     # The scope asserts come first. Named failure: a walk that reaches too little passes every file below and proves nothing.
@@ -612,6 +1049,176 @@ class Scope(unittest.TestCase):
         self.assertFlags(got, want_false=["code", "shoot"])
         self.assertIn("checks_guard", got, got)
         self.assertEqual(got["checks_guard"], "false", f"checks_guard: {got}")
+
+
+# The guard arm of ci-scope.sh takes the guard set's files from hooks/guard-set.txt at run time, the one list the installers read too.
+# It holds no list of its own, so a lane that adds a module edits one file. A missing or empty manifest turns every flag on, as an
+# empty landed-dirs.txt does. Each case runs the real script in a scratch repo whose base holds the manifest the case names (run's
+# guard_set). The probe module is modified, not added: an added file under hooks/ also sets the landed-dir flags and would hide the arm.
+@unittest.skipUnless(BASH, "bash not on PATH")
+class GuardSetManifest(FlagAsserts, unittest.TestCase):
+    PROBE = "hooks/zz_manifest_probe.py"
+    ARM_FLAGS = ["checks_windows", "checks_windows_rest", "checks_macos", "code", "guard", "sweep"]  # what an edit to guard.py sets
+
+    @staticmethod
+    def arm(got):
+        """The job and suite flags the guard arm sets. `shoot` is left out: the export suite's own arm names guard.py and the
+        shared modules it imports, and it can name no module that only the manifest names."""
+        return {n: got[n] for n in ALL if n != "shoot"}
+
+    def guard_py_edit(self, guard_set):
+        """The arm's flags for an edit to hooks/guard.py in a base with this manifest. The scope of every case: the arm's own flags."""
+        want = run(["hooks/guard.py"], existing=["hooks/guard.py"], guard_set=guard_set)
+        self.assertFlags(want, want_true=self.ARM_FLAGS)
+        return self.arm(want)
+
+    def test_a_module_named_only_in_the_manifest_sets_the_flags_guard_py_sets(self):
+        want = self.guard_py_edit(["zz_manifest_probe.py"])
+        got = run([self.PROBE], existing=[self.PROBE], guard_set=["zz_manifest_probe.py"])
+        self.assertEqual(self.arm(got), want, f"{self.PROBE} is named in the manifest and sets other flags than guard.py: {got}")
+
+    def test_a_module_the_manifest_does_not_name_sets_no_guard_arm_flags(self):
+        self.guard_py_edit(["zz_manifest_probe.py"])
+        got = run(["hooks/git_reads.py"], existing=["hooks/git_reads.py"], guard_set=["zz_manifest_probe.py"])
+        self.assertFlags(got, want_false=["sweep", "checks_windows"])  # the old arm's own copy named git_reads.py
+
+    def test_a_module_the_manifest_names_sets_the_flags_guard_py_sets(self):  # control: the arm names it in the old code too
+        want = self.guard_py_edit(["git_reads.py"])
+        got = run(["hooks/git_reads.py"], existing=["hooks/git_reads.py"], guard_set=["git_reads.py"])
+        self.assertEqual(self.arm(got), want, f"hooks/git_reads.py is named in the manifest and sets other flags than guard.py: {got}")
+
+    def test_an_edit_to_the_manifest_sets_the_flags_guard_py_sets(self):
+        want = self.guard_py_edit(["git_reads.py"])
+        got = run([GUARD_SET_REL], existing=[GUARD_SET_REL], contents={GUARD_SET_REL: "git_reads.py\n"})
+        self.assertEqual(self.arm(got), want, f"an edit to {GUARD_SET_REL} sets other flags than guard.py: {got}")
+
+    def test_an_empty_manifest_turns_every_flag_on(self):
+        self.guard_py_edit(["git_reads.py"])  # scope: the same edit scopes down with a manifest that has entries
+        got = run(["hooks/git_reads.py"], existing=["hooks/git_reads.py"], guard_set=[])
+        for n in ALL:
+            self.assertEqual(got[n], "true", f"{n} is off with an empty manifest, so the fail-safe did not set it: {got}")
+
+    def test_a_missing_manifest_turns_every_flag_on(self):
+        self.guard_py_edit(["git_reads.py"])
+        got = run(["hooks/git_reads.py"], existing=["hooks/git_reads.py"], guard_set=False)
+        for n in ALL:
+            self.assertEqual(got[n], "true", f"{n} is off with no manifest, so the fail-safe did not set it: {got}")
+
+
+# guard_read_files reads GUARD_READ_FILES whole or fails. Each source is written to the run folder and read through
+# MUTATE_GUARD, the path the reader opens by default. A source passed as an argument would be a TypeError on a reader
+# that takes none: a crash, not the assert these cases name.
+class GuardReadsReader(unittest.TestCase):
+    OK = [
+        ("tuple", 'GUARD_READ_FILES = (os.path.join("bin", "sim-lease"),)\n', ["bin/sim-lease"]),
+        ("list", 'GUARD_READ_FILES = [os.path.join("merge", "merge.py")]\n', ["merge/merge.py"]),
+        ("four entries", "GUARD_READ_FILES = (\n"
+         '    os.path.join("bin", "sim-lease"),\n'
+         '    os.path.join("merge", "merge.py"),\n'
+         '    os.path.join("actions", "ci-alarm", "events.json"),\n'
+         '    os.path.join("actions", "ci-alarm", "clear_rule.py"),\n)\n',
+         ["bin/sim-lease", "merge/merge.py", "actions/ci-alarm/events.json", "actions/ci-alarm/clear_rule.py"]),
+    ]
+    # (form, source, the line the failure names or None). The reader cannot read each of these whole, so it must raise.
+    FAIL = [
+        ("augmented assignment", 'GUARD_READ_FILES = (os.path.join("bin", "sim-lease"),)\n'
+         'GUARD_READ_FILES += (os.path.join("janitor", "sweep.py"),)\n', 2),
+        ("second assignment", 'GUARD_READ_FILES = (os.path.join("bin", "sim-lease"),)\n'
+         'GUARD_READ_FILES = (os.path.join("janitor", "sweep.py"),)\n', 2),
+        ("annotated assignment", 'GUARD_READ_FILES: tuple = (os.path.join("bin", "sim-lease"),)\n', 1),
+        ("append call", 'GUARD_READ_FILES = [os.path.join("bin", "sim-lease")]\n'
+         'GUARD_READ_FILES.append(os.path.join("janitor", "sweep.py"))\n', 2),
+        ("extend call", 'GUARD_READ_FILES = [os.path.join("bin", "sim-lease")]\n'
+         'GUARD_READ_FILES.extend([os.path.join("janitor", "sweep.py")])\n', 2),
+        ("extend in a def body", 'GUARD_READ_FILES = [os.path.join("bin", "sim-lease")]\n'
+         'def add_sweep():\n    GUARD_READ_FILES.extend([os.path.join("janitor", "sweep.py")])\n', 2),
+        ("rebind in an if", 'GUARD_READ_FILES = (os.path.join("bin", "sim-lease"),)\n'
+         'if True:\n    GUARD_READ_FILES = (os.path.join("janitor", "sweep.py"),)\n', 2),
+        ("item store", 'GUARD_READ_FILES = [os.path.join("bin", "sim-lease")]\n'
+         'GUARD_READ_FILES[0] = os.path.join("janitor", "sweep.py")\n', 2),
+        ("empty tuple", "GUARD_READ_FILES = ()\n", 1),
+        ("empty list", "GUARD_READ_FILES = []\n", 1),
+        ("no assignment", "OTHER = 1\n", None),
+    ]
+
+    def reads_of(self, form, text, reader=guard_read_files):
+        """-> reader() on `text`, which is written to the run folder and read through MUTATE_GUARD. The reader is guard_read_files
+        (GUARD_READ_FILES) or guard_read_folders (GUARD_READ_FOLDERS): one home for both reads."""
+        path = os.path.join(RUN_DIR, form.replace(" ", "-") + ".py")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        with mock.patch.object(sys.modules[__name__], "MUTATE_GUARD", path):
+            return reader()
+
+    def test_a_tuple_or_list_reads_whole(self):
+        for form, text, want in self.OK:
+            with self.subTest(form=form):
+                self.assertEqual(self.reads_of(form, text), want)
+
+    def test_every_other_form_fails_and_names_its_line(self):
+        for form, text, line in self.FAIL:
+            with self.subTest(form=form):
+                try:
+                    got = self.reads_of(form, text)
+                except AssertionError as e:
+                    if line is not None:
+                        self.assertIn(" line %d: " % line, str(e))
+                else:
+                    self.fail("%s: the reader read %s and did not fail" % (form, got))
+
+    def test_a_read_only_call_reads_whole_and_a_mutating_call_fails(self):
+        # .index and .count read the list and change nothing, so the reader reads it whole. .append changes it, so it fails.
+        for name in ("index", "count"):
+            with self.subTest(call=name):
+                text = ('GUARD_READ_FILES = [os.path.join("bin", "sim-lease")]\n'
+                        'GUARD_READ_FILES.%s(os.path.join("bin", "sim-lease"))\n' % name)
+                self.assertEqual(self.reads_of("read only " + name, text), ["bin/sim-lease"])
+        with self.assertRaises(AssertionError) as cm:
+            self.reads_of("append call", 'GUARD_READ_FILES = [os.path.join("bin", "sim-lease")]\n'
+                          'GUARD_READ_FILES.append(os.path.join("janitor", "sweep.py"))\n')
+        self.assertIn(" line 2: ", str(cm.exception))
+
+    # GUARD_MUTATORS (above) names each call that changes a list. The reader fails each one called on GUARD_READ_FILES. The fixture
+    # is a bare call: the reader parses it and never runs it. Named failure: the reader reads a call with a listed name as a read,
+    # so a change by that method passes unseen.
+    def test_every_guard_mutator_called_on_the_read_list_fails_the_reader(self):
+        for name in sorted(GUARD_MUTATORS):
+            with self.subTest(method=name):
+                text = 'GUARD_READ_FILES = [os.path.join("bin", "sim-lease")]\nGUARD_READ_FILES.%s()\n' % name
+                with self.assertRaises(AssertionError, msg="GUARD_READ_FILES.%s() reads whole, so the change passes unseen" % name):
+                    self.reads_of("mutator " + name, text)
+
+    # GUARD_READ_FOLDERS names the folders the guard copies whole. guard_read_folders reads it as guard_read_files reads its list: a tuple
+    # or list of string literals, read whole, or the reader fails and names its line.
+    FOLDER_OK = [
+        ("folders tuple", 'GUARD_READ_FOLDERS = ("lint", "janitor")\n', ["lint", "janitor"]),
+        ("folders list", 'GUARD_READ_FOLDERS = ["lint"]\n', ["lint"]),
+    ]
+    FOLDER_FAIL = [
+        ("folder name entry", 'GUARD_READ_FOLDERS = ("lint", FOLDER)\n', 1),
+        ("empty folders", "GUARD_READ_FOLDERS = ()\n", 1),
+        ("second folders assignment", 'GUARD_READ_FOLDERS = ("lint",)\nGUARD_READ_FOLDERS = ("janitor",)\n', 2),
+    ]
+
+    def test_guard_read_folders_reads_whole_or_fails_naming_its_line(self):
+        for form, text, want in self.FOLDER_OK:
+            with self.subTest(form=form):
+                self.assertEqual(self.reads_of(form, text, guard_read_folders), want)
+        for form, text, line in self.FOLDER_FAIL:
+            with self.subTest(form=form):
+                with self.assertRaises(AssertionError) as cm:
+                    self.reads_of(form, text, guard_read_folders)
+                self.assertIn(" line %d: " % line, str(cm.exception))
+
+    # The real module: GUARD_READ_FOLDERS names at least one folder, and each one is a folder of the checkout. Named failure: a folder the
+    # guard copies whole is renamed or dropped in the module, and no case notices.
+    def test_guard_read_folders_names_folders_of_the_checkout(self):
+        folders = guard_read_folders()
+        self.assertTrue(folders, "GUARD_READ_FOLDERS names no folder")
+        for folder in folders:
+            with self.subTest(folder=folder):
+                self.assertTrue(os.path.isdir(os.path.join(HERE, "..", folder)),
+                                f"GUARD_READ_FOLDERS names {folder}, which is not a folder of the checkout")
 
 
 # A records-only push after a fully green head. GREEN_HEAD names the
@@ -746,15 +1353,18 @@ class RecordsOnlyPush(unittest.TestCase):
         keep = list(LINT_FLAGS)
         self.assertEqual(differing(got, whole, keep), [], f"a lint flag moved for a hand-edited page: {got}")
 
-    # A push never reads GREEN_HEAD: every flag is on, as it was before the change.
-    def test_records_only_push_event_runs_everything(self):
+    # A push past a fully green head skips the same 13 flags as a pull request. Ruling 830 c (every job on a records-only
+    # push after a green head), widened by item 857 pick b (19:48 CST Nov 15). Named failure: a records-only push keeps a job
+    # flag on, so its job still runs.
+    # The delta is asserted before the flags (P7).
+    def test_records_only_push_after_green_head_turns_the_jobs_off(self):
         facts = {}
         got = run([self.RECORDS], green=self.CODE, event="push", facts=facts)
+        self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
         self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
-        for n in JOB_FLAGS + DERIVED_FLAGS + STEP_FLAGS + list(LINT_FLAGS):
-            self.assertEqual(got.get(n), "true", f"a push runs {n} whatever GREEN_HEAD says: {got}")
-        self.assertEqual(got.get("mutation_report"), "true", f"a push turns mutation_report on: {got}")
-        self.assertSkipFlag(got, False)
+        for n in self.OFF:
+            self.assertEqual(got.get(n), "false", f"{n} stays on after a records-only push past a green head: {got}")
+        self.assertSkipFlag(got, True)
 
     # An empty delta (no commit past GREEN_HEAD) is not records-only, so the whole PR diff decides.
     def test_records_only_empty_delta_runs_as_before(self):
@@ -832,15 +1442,855 @@ class RecordsOnlyPush(unittest.TestCase):
         self.assertSkipFlag(got, False)
         self.assertEqual(got.get("mutation_report"), "true", f"a batch pull request with no green head turns mutation_report off: {got}")
 
-    # The control: a push never takes the shortcut, so mutation_report is on for a push even with GREEN_HEAD set. The scope
-    # is asserted before the flag (P7).
-    def test_records_only_mutation_report_push_with_green_head_is_true(self):
+    # Ruling 830 c, widened by item 857 pick b (19:48 CST Nov 15): a records-only push past a green head turns
+    # mutation_report off too. Named failure: the
+    # mutation-report job starts on a records-only push. The scope is asserted before the flag (P7).
+    def test_records_only_push_after_green_head_turns_mutation_report_off(self):
         facts = {}
         got = run([self.RECORDS], green=self.CODE, event="push", facts=facts)
         self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
         self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+        self.assertSkipFlag(got, True)
+        self.assertEqual(got.get("mutation_report"), "false", f"a records-only push past a green head turns mutation_report on: {got}")
+
+    # Controls for the wider skip: a push with no earlier green head, or with a second delta path, runs every
+    # flag as before. Named failure: the skip reads a GREEN_HEAD or a delta it must not.
+    def test_records_only_push_with_no_earlier_green_head_runs_everything(self):
+        facts = {}
+        got = run([self.RECORDS], green=self.CODE, green_head="", event="push", facts=facts)
+        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
         self.assertSkipFlag(got, False)
-        self.assertEqual(got.get("mutation_report"), "true", f"a push with GREEN_HEAD set turns mutation_report off: {got}")
+        for n in JOB_FLAGS + DERIVED_FLAGS + STEP_FLAGS:
+            self.assertEqual(got.get(n), "true", f"a push with no green head runs {n} as before: {got}")
+        self.assertEqual(got.get("mutation_report"), "true", f"a push with no green head turns mutation_report off: {got}")
+
+    def test_records_only_push_with_a_second_path_runs_everything(self):
+        other = "hooks/extra.py"
+        facts = {}
+        got = run([self.RECORDS, other], green=self.CODE, event="push", facts=facts)
+        self.assertEqual(facts.get("delta"), sorted([self.RECORDS, other]), f"scope: the delta is not the two paths: {facts}")
+        self.assertSkipFlag(got, False)
+        for n in JOB_FLAGS + DERIVED_FLAGS + STEP_FLAGS:
+            self.assertEqual(got.get(n), "true", f"a push with a second delta path runs {n} as before: {got}")
+
+    # A schedule and a dispatch never take the shortcut, whatever the delta and GREEN_HEAD: the nightly run and a manual run keep
+    # every job on. Named failure: the wider skip reaches a run that is neither a push nor a pull request.
+    def test_records_only_schedule_and_dispatch_run_everything(self):
+        for event in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                facts = {}
+                got = run([self.RECORDS], green=self.CODE, event=event, facts=facts)
+                self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+                self.assertSkipFlag(got, False)
+                for n in JOB_FLAGS + DERIVED_FLAGS + STEP_FLAGS:
+                    self.assertEqual(got.get(n), "true", f"a {event} run turns {n} off: {got}")
+
+    # The records-only skip drops the 13 job and suite flags and keeps the doc_* flags: the Hook catalog, Glossary and Retired repo
+    # steps read them on a records-only push. The facts and the skip are read before the doc flags (P7).
+    def test_records_only_skip_keeps_the_doc_flags(self):
+        whole = self.whole_pr(self.CODE + [self.RECORDS])
+        self.assertEqual(whole.get("code"), "true", f"scope: the whole PR diff must turn code on: {whole}")
+        self.assertEqual(whole.get("doc_any"), "true", f"scope: the whole PR diff must set doc_any: {whole}")
+        facts = {}
+        got = run([self.RECORDS], green=self.CODE, facts=facts)
+        self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+        self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta from GREEN_HEAD to HEAD is not docs/records.md alone: {facts}")
+        self.assertSkipFlag(got, True)
+        self.assertEqual(differing(got, whole, DOC_FLAGS), [], f"the records-only skip moved a doc flag off the whole PR diff: {got}")
+
+
+# A delta from a fully green head that changes only comments in a .py or .sh file skips the code suites, as a records-only
+# delta does. A docstring is code: the suites read its text, so a change to it keeps them on. The lint flags keep their
+# values: the narration lint and the red-run lint read the changed text.
+PY_PATH = "lib/tidy.py"
+SH_PATH = "lib/tidy.sh"
+COMMENT_EDIT = ("def tidy(x):\n    return x + 1  # old note\n", "def tidy(x):\n    return x + 1  # new note\n")  # (green, head)
+# The flags a comment-only delta turns off: the 14 the records-only skip turns off, and mutation_report.
+SKIP_FLAGS = JOB_FLAGS + STEP_FLAGS + DERIVED_FLAGS + ["windows_guard", "mutation_report"]
+
+
+def edit_run(green, head, event, facts, path=PY_PATH):
+    """-> the flags of a run whose earlier head holds `path` as the text `green` and whose HEAD holds it as `head`. Fills `facts`."""
+    return run([path], green=[path], green_contents={path: green}, contents={path: head}, event=event, facts=facts)
+
+
+def mode_run(green, head, event, facts, path=SH_PATH):
+    """-> the flags of a run whose HEAD sets `path`'s executable bit and holds it as `head`, its earlier head as `green`. Fills `facts`."""
+    return run([path], green=[path], green_contents={path: green}, contents={path: head}, event=event, facts=facts, modes=[path])
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class CommentOnlyDelta(unittest.TestCase):
+    """A delta that changes only comments skips the code suites. A docstring change, a token change, a shebang change, a
+    continuation-line change, a file that does not parse, or a code file beside the change keeps them on, and so does a change
+    to a file the judge reads. The red cases name a skip; the rest are controls."""
+    EVENTS = ("push", "pull_request")
+
+    def assertSuitesOff(self, got, label):
+        for n in SKIP_FLAGS:
+            self.assertEqual(got.get(n), "false", f"{n} stays on after {label}: {got}")
+
+    def assertLintsOn(self, got, label):
+        for n in ("lint_red_run", "lint_comment_narration"):
+            self.assertEqual(got.get(n), "true", f"{n} is off after {label}, so the lint that reads the text does not run: {got}")
+
+    def assertCodeOn(self, got, label):
+        self.assertEqual(got.get("code"), "true", f"code is off after {label}, so the code suites do not run: {got}")
+
+    # Named failure: a comment-only .py delta runs the code suites. The second case is a file that holds only comments.
+    def test_python_comment_only_delta_sets_no_code_flag(self):
+        cases = [
+            ("a comment changed and one added", "def tidy(x):\n    return x + 1  # old note\n",
+             "# Added above the function.\ndef tidy(x):\n    return x + 1  # new note\n"),
+            ("a file of comments only", "# old note\n", "# new note\n"),
+        ]
+        for label, green, head in cases:
+            for event in self.EVENTS:
+                with self.subTest(case=label, event=event):
+                    facts = {}
+                    got = edit_run(green, head, event, facts)
+                    self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                    self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                    self.assertSuitesOff(got, f"a comment-only .py delta ({label}) on a {event} run")
+                    self.assertLintsOn(got, f"a comment-only .py delta ({label}) on a {event} run")
+
+    # Named failure: a comment-only .sh delta runs the code suites.
+    def test_shell_comment_only_delta_sets_no_code_flag(self):
+        green = "#!/usr/bin/env bash\n# Old note.\necho hi  # old\n"
+        head = "#!/usr/bin/env bash\n# New note, with a second line.\necho hi  # new\n"
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = edit_run(green, head, event, facts, path=SH_PATH)
+                self.assertEqual(facts.get("delta"), [SH_PATH], f"scope: the delta from GREEN_HEAD is not the one .sh file: {facts}")
+                self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                self.assertSuitesOff(got, f"a comment-only .sh delta on a {event} run")
+                self.assertLintsOn(got, f"a comment-only .sh delta on a {event} run")
+
+    # Named failure: a mode-only change to a .sh file reads as comment-only, since its text is the same in both heads, so the code
+    # suites go off. The executable bit is code: the suites stay on. The second case also changes a comment, and stays on too.
+    def test_a_mode_change_to_a_shell_file_keeps_the_code_suites_on(self):
+        body = "#!/usr/bin/env bash\necho hi  # same\n"
+        cases = [
+            ("the mode alone", body, body),
+            ("a comment and the mode", "#!/usr/bin/env bash\necho hi  # old\n", "#!/usr/bin/env bash\necho hi  # new\n"),
+        ]
+        for label, green, head in cases:
+            for event in self.EVENTS:
+                with self.subTest(case=label, event=event):
+                    facts = {}
+                    got = mode_run(green, head, event, facts)
+                    self.assertEqual(facts.get("delta"), [SH_PATH], f"scope: the delta from GREEN_HEAD is not the one .sh file: {facts}")
+                    self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                    self.assertCodeOn(got, f"a .sh delta with {label} on a {event} run")
+
+    # Named failure: a '#' inside a string is read as a comment start, so the comment change beside it runs the suites.
+    def test_a_hash_inside_a_string_does_not_hide_a_comment_only_change(self):
+        cases = [
+            (PY_PATH, 'TAG = "#one"  # old note\n', 'TAG = "#one"  # new note\n'),
+            (SH_PATH, 'echo "#one"  # old note\n', 'echo "#one"  # new note\n'),
+        ]
+        for path, green, head in cases:
+            for event in self.EVENTS:
+                with self.subTest(path=path, event=event):
+                    facts = {}
+                    got = edit_run(green, head, event, facts, path=path)
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
+                    self.assertSuitesOff(got, f"a comment-only {path} delta that holds a '#' in a string, on a {event} run")
+
+    # Named failure: a lone quote in a comment reads as an open string, so the comment change beside it runs the suites.
+    def test_a_lone_quote_in_a_comment_does_not_hide_a_comment_only_change(self):
+        cases = [
+            (PY_PATH, "X = 1  # old\n", "X = 1  # don't keep this\n"),
+            (SH_PATH, "echo hi  # old\n", "echo hi  # it's new\n"),
+        ]
+        for path, green, head in cases:
+            for event in self.EVENTS:
+                with self.subTest(path=path, event=event):
+                    facts = {}
+                    got = edit_run(green, head, event, facts, path=path)
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
+                    self.assertSuitesOff(got, f"a comment-only {path} delta with a lone quote, on a {event} run")
+
+    # Named failure: a docstring change skips the code suites. A docstring is code, since the suites read its text (the hook
+    # catalog, the reinstall and session-role suites), so a change to a module, class or function docstring keeps them on.
+    def test_a_docstring_change_keeps_the_code_suites_on(self):
+        cases = [
+            ('def tidy(x):\n    """Old summary."""\n    return x + 1\n',
+             'def tidy(x):\n    """New summary.\n\n    Longer text here.\n    """\n    return x + 1\n'),
+            ('"""Old module."""\nX = 1\n', '"""New module."""\nX = 1\n'),
+            ('class Tidy:\n    """Old class."""\n    X = 1\n', 'class Tidy:\n    """New class."""\n    X = 1\n'),
+        ]
+        for green, head in cases:
+            for event in self.EVENTS:
+                with self.subTest(green=green, event=event):
+                    facts = {}
+                    got = edit_run(green, head, event, facts)
+                    self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                    self.assertCodeOn(got, f"a docstring change in a .py file on a {event} run")
+
+    # Named failure: a string on a docstring's closing row is read as docstring text, so its change skips the code suites.
+    # The string is code: `; v = "old"` follows the docstring on the same row.
+    def test_a_string_on_a_docstring_closing_row_keeps_the_code_suites_on(self):
+        green = 'def tidy(x):\n    """Doc\n    """; v = "old"\n    return v\n'
+        head = 'def tidy(x):\n    """Doc\n    """; v = "new"\n    return v\n'
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = edit_run(green, head, event, facts)
+                self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                self.assertCodeOn(got, f"a string on a docstring's closing row changed on a {event} run")
+
+    # Named failure: a comment line added or removed after a `\` continuation skips the code suites. The comment ends the
+    # command, so the line after it runs as a new command: `echo one \` then `# note` then `two` runs `echo one`, then `two`.
+    def test_a_shell_comment_after_a_continuation_keeps_the_code_suites_on(self):
+        cases = [
+            ("a comment line added", "echo one \\\n  two\n", "echo one \\\n# note\n  two\n"),
+            ("a comment line removed", "echo one \\\n# note\n  two\n", "echo one \\\n  two\n"),
+        ]
+        for label, green, head in cases:
+            for event in self.EVENTS:
+                with self.subTest(case=label, event=event):
+                    facts = {}
+                    got = edit_run(green, head, event, facts, path=SH_PATH)
+                    self.assertEqual(facts.get("delta"), [SH_PATH], f"scope: the delta from GREEN_HEAD is not the one .sh file: {facts}")
+                    self.assertCodeOn(got, f"{label} after a continuation in a .sh file on a {event} run")
+
+    # Named failure: a comment line after a plain line, with no `\` continuation before it, is comment-only, so its change skips the code suites.
+    def test_a_shell_comment_after_a_plain_line_stays_comment_only(self):
+        green, head = "echo one\necho two\n", "echo one\n# note\necho two\n"
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = edit_run(green, head, event, facts, path=SH_PATH)
+                self.assertEqual(facts.get("delta"), [SH_PATH], f"scope: the delta from GREEN_HEAD is not the one .sh file: {facts}")
+                self.assertSuitesOff(got, f"a comment line added after a plain line in a .sh file on a {event} run")
+
+    # Named failure: a change to a file the judge reads (lint/comment_only.py, lint/check_comment_narration.py, hooks/_nowindow.py)
+    # is never comment-only, so a comment change to one keeps the code suites on. The judge would otherwise vouch for its own change.
+    def test_a_comment_change_to_a_file_the_judge_reads_keeps_the_code_suites_on(self):
+        for path in ("lint/comment_only.py", "lint/check_comment_narration.py", "hooks/_nowindow.py"):
+            for event in self.EVENTS:
+                with self.subTest(path=path, event=event):
+                    facts = {}
+                    got = edit_run("X = 1  # old\n", "X = 1  # new\n", event, facts, path=path)
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
+                    self.assertCodeOn(got, f"a comment change to {path}, which the judge reads, on a {event} run")
+
+    # Control: a shebang is a COMMENT token to the tokenizer, but it picks the interpreter, so a shebang change keeps the suites on.
+    def test_a_shebang_change_keeps_the_code_suites_on(self):
+        cases = [
+            (PY_PATH, "#!/usr/bin/env python3\nX = 1\n", "#!/usr/bin/env python3.12\nX = 1\n"),
+            (SH_PATH, "#!/usr/bin/env bash\necho hi\n", "#!/bin/sh\necho hi\n"),
+        ]
+        for path, green, head in cases:
+            for event in self.EVENTS:
+                with self.subTest(path=path, event=event):
+                    facts = {}
+                    got = edit_run(green, head, event, facts, path=path)
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
+                    self.assertCodeOn(got, f"a shebang change in {path} on a {event} run")
+
+    # Control: a code token change beside a comment change keeps the code suites on.
+    def test_a_code_change_beside_a_comment_change_keeps_the_code_suites_on(self):
+        cases = [
+            (PY_PATH, "def tidy(x):\n    return x + 1  # old\n", "def tidy(x):\n    return x + 2  # new\n"),
+            (SH_PATH, "echo hi  # old\n", "echo ho  # new\n"),
+        ]
+        for path, green, head in cases:
+            for event in self.EVENTS:
+                with self.subTest(path=path, event=event):
+                    facts = {}
+                    got = edit_run(green, head, event, facts, path=path)
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
+                    self.assertCodeOn(got, f"a code change beside a comment change in {path} on a {event} run")
+
+    # Control: a '#' that is code, inside a string or a parameter expansion, is not a comment, so its change keeps the suites on.
+    def test_a_hash_that_is_code_keeps_the_code_suites_on(self):
+        cases = [
+            (PY_PATH, 'NAME = "a#b"  # note\n', 'NAME = "a#c"  # note\n'),
+            (SH_PATH, 'echo "${#arr[@]}"  # note\n', 'echo "${#arr[*]}"  # note\n'),
+        ]
+        for path, green, head in cases:
+            for event in self.EVENTS:
+                with self.subTest(path=path, event=event):
+                    facts = {}
+                    got = edit_run(green, head, event, facts, path=path)
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
+                    self.assertCodeOn(got, f"a change to code that holds a '#' in {path} on a {event} run")
+
+    # Control: a line that starts with '#' inside a multi-line string or a heredoc is data, so its change keeps the suites on.
+    def test_a_hash_line_inside_a_multi_line_string_keeps_the_code_suites_on(self):
+        cases = [
+            (PY_PATH, 'TEXT = """\n# one\n"""\n', 'TEXT = """\n# two\n"""\n'),
+            (SH_PATH, "cat <<EOF\n# one\nEOF\n", "cat <<EOF\n# two\nEOF\n"),
+        ]
+        for path, green, head in cases:
+            for event in self.EVENTS:
+                with self.subTest(path=path, event=event):
+                    facts = {}
+                    got = edit_run(green, head, event, facts, path=path)
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one file: {facts}")
+                    self.assertCodeOn(got, f"a change to a multi-line string in {path} on a {event} run")
+
+    # Control: a .py file that does not parse cannot be shown comment-only, so its change keeps the suites on.
+    def test_a_python_file_that_does_not_parse_keeps_the_code_suites_on(self):
+        green, head = "def tidy(:\n    # old\n", "def tidy(:\n    # new\n"
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = edit_run(green, head, event, facts)
+                self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                self.assertCodeOn(got, f"a .py file that does not parse, changed in a comment, on a {event} run")
+
+    # Control: a comment-only file beside a code file is not a comment-only delta, so the code suites stay on.
+    def test_a_comment_only_file_beside_a_code_file_keeps_the_code_suites_on(self):
+        other = "lib/other.py"
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = run([PY_PATH, other], green=[PY_PATH], green_contents={PY_PATH: COMMENT_EDIT[0]},
+                          contents={PY_PATH: COMMENT_EDIT[1], other: "VALUE = 2\n"}, event=event, facts=facts)
+                self.assertEqual(facts.get("delta"), sorted([PY_PATH, other]), f"scope: the delta is not the two files: {facts}")
+                self.assertCodeOn(got, f"a comment-only .py file beside a code file, on a {event} run")
+
+    # Control: a code change in a test file runs the code suites.
+    def test_a_test_file_code_change_keeps_the_code_suites_on(self):
+        path = "hooks/test_tidy.py"
+        green = 'import unittest\n\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.assertEqual(1, 1)\n'
+        head = green.replace("assertEqual(1, 1)", "assertEqual(1, 2)")
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = edit_run(green, head, event, facts, path=path)
+                self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the test file: {facts}")
+                self.assertCodeOn(got, f"a code change in the test file {path} on a {event} run")
+
+    # Named failure: a SCOPE_FILES run reads no earlier head (scope_files gives the paths, bin/ci-job's carry), so a comment-only file in it
+    # keeps the code suites on even when GREEN_HEAD is set. The delta skip is for the range read only.
+    def test_a_scope_files_run_with_a_green_head_keeps_the_code_suites_on(self):
+        green, head = "# old note\n", "# new note\n"
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                got = run([PY_PATH], green=[PY_PATH], green_contents={PY_PATH: green}, contents={PY_PATH: head}, event=event,
+                          scope_files=[PY_PATH])
+                self.assertCodeOn(got, f"a comment-only .py file in a SCOPE_FILES run with a green head on a {event} run")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class RecordsFolderDelta(unittest.TestCase):
+    """A delta of record files in a record folder (docs/decisions, docs/notes, docs/debts) keeps the code suites on, as a delta of
+    any other .md file does. Only the records file alone skips (ruling own-830-c), and no ruling widens that skip to the folders. A
+    decision file is read by code: the session-start suite reads the session-tiers decision."""
+    CODE = ["hooks/guard.py"]  # the earlier head holds a code file, so the whole PR diff turns the jobs on
+    FOLDERS = ("docs/decisions/x.md", "docs/notes/x.md", "docs/debts/x.md")
+    EVENTS = ("push", "pull_request")
+
+    # Named failure: a record-folder delta after a green head skips the code suites. The mixed case also holds docs/records.md, and
+    # a second path of any kind keeps the suites on. The reference is the same paths with no earlier head.
+    def test_a_records_folder_delta_after_green_head_keeps_the_suites_on(self):
+        cases = [[folder] for folder in self.FOLDERS] + [["docs/records.md", self.FOLDERS[0]]]
+        for paths in cases:
+            for event in self.EVENTS:
+                with self.subTest(paths=paths, event=event):
+                    facts = {}
+                    got = run(paths, green=self.CODE, event=event, facts=facts)
+                    self.assertEqual(facts.get("delta"), sorted(paths), f"scope: the delta from GREEN_HEAD is not {sorted(paths)}: {facts}")
+                    self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                    self.assertEqual(got.get("records_only_skip"), "false",
+                                     f"records_only_skip is on for the {event} delta {paths}, so the code suites are skipped: {got}")
+                    whole = run(self.CODE + paths, event=event)
+                    self.assertEqual(differing(got, whole), [], f"a flag moved off the whole PR diff for the {event} delta {paths}: {got}")
+
+    # Named failure: a record-folder file beside a comment-only .py edit skips the code suites, because the record arm and the comment
+    # arm each read their own part of the delta. The delta is asserted before the flags.
+    def test_a_records_folder_file_beside_a_comment_only_edit_keeps_the_suites_on(self):
+        for folder in self.FOLDERS:
+            for event in self.EVENTS:
+                with self.subTest(folder=folder, event=event):
+                    facts = {}
+                    got = run([folder, PY_PATH], green=[*self.CODE, PY_PATH], green_contents={PY_PATH: "# old note\n"},
+                              contents={PY_PATH: "# new note\n"}, event=event, facts=facts)
+                    self.assertEqual(facts.get("delta"), sorted([folder, PY_PATH]), f"scope: the delta from GREEN_HEAD is not the two paths: {facts}")
+                    self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                    self.assertEqual(got.get("records_only_skip"), "false",
+                                     f"records_only_skip is on for the {event} delta {folder} beside a comment edit: {got}")
+                    whole = run(self.CODE + [folder, PY_PATH], event=event, contents={PY_PATH: "# new note\n"})
+                    self.assertEqual(differing(got, whole), [], f"a flag moved off the whole PR diff for {folder} beside a comment edit: {got}")
+
+    # Control: a record-folder file beside a path that is not a record runs the whole PR diff, as before.
+    def test_a_records_folder_delta_beside_another_path_runs_as_before(self):
+        for other in ("README.md", "hooks/extra.py"):
+            for folder in self.FOLDERS:
+                with self.subTest(folder=folder, other=other):
+                    paths = [folder, other]
+                    whole = run(self.CODE + paths)
+                    facts = {}
+                    got = run(paths, green=self.CODE, facts=facts)
+                    self.assertEqual(facts.get("delta"), sorted(paths), f"scope: the delta is not the two paths: {facts}")
+                    self.assertEqual(got.get("records_only_skip"), "false", f"a record file beside {other} reads as records-only: {got}")
+                    self.assertEqual(differing(got, whole), [], f"a record file beside {other} moved a flag off the whole PR diff: {got}")
+
+
+# The job-level half of the wider skip. A job that holds its steps back with a step-level if still starts a runner, so the skip
+# is read where a job starts: its job-level if, evaluated on the outputs the scope job wrote for the run. _IfParser reads the
+# forms checks.yml's job-level ifs use (names, string literals, ==, !=, !, &&, ||, parentheses, always(), cancelled(),
+# success()). Any other text fails the case; it never reads as true.
+_IF_TOKEN = re.compile(r"==|!=|&&|\|\||\(|\)|!|'[^']*'|[A-Za-z_][\w.\-]*(?:\(\))?")
+_IF_FUNCTIONS = {"always()": True, "cancelled()": False, "success()": True}
+
+
+def _as_text(value):
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _truthy(value):
+    return value if isinstance(value, bool) else _as_text(value) != ""
+
+
+class _IfParser:
+    """Recursive descent over one if: expression, without its ${{ }} wrapper. Precedence as GitHub's: ! binds first, then
+    == and !=, then &&, then ||. A name the env does not hold reads as empty, as a missing scope output does."""
+
+    def __init__(self, src, env):
+        self.toks = _IF_TOKEN.findall(src)
+        if re.sub(r"\s+", "", src) != "".join(self.toks):
+            raise ValueError(f"an if: form this reader does not know: {src!r}")
+        self.env = env
+        self.i = 0
+
+    def peek(self):
+        return self.toks[self.i] if self.i < len(self.toks) else None
+
+    def take(self):
+        tok = self.peek()
+        if tok is None:
+            raise ValueError("an if: ends early")
+        self.i += 1
+        return tok
+
+    def parse(self):
+        value = self.disjunction()
+        if self.peek() is not None:
+            raise ValueError(f"an if: has text after its end: {self.peek()!r}")
+        return _truthy(value)
+
+    # Both operands are parsed before they combine: a short-circuit would leave the right side's tokens unread.
+    def disjunction(self):
+        value = self.conjunction()
+        while self.peek() == "||":
+            self.take()
+            right = self.conjunction()
+            value = _truthy(value) or _truthy(right)
+        return value
+
+    def conjunction(self):
+        value = self.comparison()
+        while self.peek() == "&&":
+            self.take()
+            right = self.comparison()
+            value = _truthy(value) and _truthy(right)
+        return value
+
+    def comparison(self):
+        value = self.unary()
+        if self.peek() in ("==", "!="):
+            op = self.take()
+            same = _as_text(value).lower() == _as_text(self.unary()).lower()
+            return same if op == "==" else not same
+        return value
+
+    def unary(self):
+        if self.peek() == "!":
+            self.take()
+            return not _truthy(self.unary())
+        return self.primary()
+
+    def primary(self):
+        tok = self.take()
+        if tok == "(":
+            value = self.disjunction()
+            if self.take() != ")":
+                raise ValueError("an if: has an open parenthesis")
+            return value
+        if tok.startswith("'"):
+            return tok[1:-1]
+        if tok in _IF_FUNCTIONS:
+            return _IF_FUNCTIONS[tok]
+        if tok.endswith("()"):
+            raise ValueError(f"an if: calls {tok}, which this reader does not know")
+        return self.env.get(tok, "")
+
+
+def if_env(outs, event, results=None):
+    """The names an if: reads: the event, the pull request's draft flag, each scope output of the run, and each job's result.
+    The scope job succeeded unless `results` says otherwise. A name the env does not hold reads as empty."""
+    env = {"github.event_name": event, "github.event.pull_request.draft": False if event == "pull_request" else None}
+    env.update({f"needs.scope.outputs.{name}": value for name, value in outs.items()})
+    env.update({f"needs.{job}.result": result for job, result in {"scope": "success", **(results or {})}.items()})
+    return env
+
+
+def job_names(text):
+    """The job keys of checks.yml, in file order: the lines under `jobs:` that open a job."""
+    return re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", text.split("\njobs:\n", 1)[-1], re.M)
+
+
+def job_if(text, job):
+    """A job's job-level if: expression, without its ${{ }} wrapper. None when the job has no job-level if."""
+    m = re.search(r"^    if: (.*)$", job_block(text, job) or "", re.M)
+    if m is None:
+        return None
+    raw = m.group(1).strip()
+    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw)
+    return (wrapped.group(1) if wrapped else raw).strip()
+
+
+def job_runs(expr, outs, event, results=None):
+    """True when the job starts on this run: it has no job-level if, or its if: is true on the run's outputs and job results."""
+    return True if expr is None else _IfParser(expr, if_env(outs, event, results)).parse()
+
+
+def step_runs(raw, outs, event):
+    """True when a step whose if: is `raw` (with its ${{ }}) runs on this run. A step with no if: runs, as success() is its default."""
+    if raw is None:
+        return True
+    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", raw.strip())
+    return _IfParser((wrapped.group(1) if wrapped else raw).strip(), if_env(outs, event)).parse()
+
+
+def running_jobs(text, outs, event):
+    """The jobs of checks.yml that start on this run, sorted."""
+    return sorted(job for job in job_names(text) if job_runs(job_if(text, job), outs, event))
+
+
+def rollup_needs(text):
+    """The jobs all-jobs-passed lists under needs:, in file order."""
+    m = re.search(r"^    needs:\n((?:      - [\w-]+\n)+)", job_block(text, "all-jobs-passed") or "", re.M)
+    return re.findall(r"^      - ([\w-]+)$", m.group(1), re.M) if m else []
+
+
+# A suite step runs a test file with python, node or bash: `python3 <path>/test_<name>.py`, `node <path>/test_<name>.mjs`,
+# `node --test <path>/<name>.test.mjs` or `bash <path>/test_<name>.sh`. A lint (check_*.py, map-check.sh), a mod runner
+# (mod-tests.sh) and a mutation script (mutate_sweep.py) are no suite, so they may run on any delta.
+SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?(?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh)\b")
+
+
+def step_commands(step):
+    """The command lines of a step's run: a comment line is no command. A block scalar's body is read through run_body, so each
+    line of a multi-line run is a command. The one home of that reading."""
+    return [line.strip() for line in (run_body(step) or "").split("\n") if line.strip() and not line.lstrip().startswith("#")]
+
+
+def runs_suite(step):
+    """True when a step runs a test suite: one of its command lines matches SUITE_CMD, so a suite named in a multi-line run still
+    counts."""
+    return any(SUITE_CMD.search(line) for line in step_commands(step))
+
+
+def suite_steps(text, job):
+    """(name, if) of each step of `job` that runs a test suite (runs_suite), in file order."""
+    return [(step_key(step, "name"), step_key(step, "if")) for step in step_blocks(job_block(text, job)) if runs_suite(step)]
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class RecordsOnlyEveryJob(unittest.TestCase):
+    """The wider skip, ruling 830 c widened by item 857 pick b (19:48 CST Nov 15): a records-only run starts no job
+    except the decision jobs, which decide or read the skip, and the rollup on a pull request. A step-level skip still starts
+    a runner, so each job's job-level if is read on the outputs ci-scope.sh wrote for a real records-only run."""
+    RECORDS = RecordsOnlyPush.RECORDS
+    CODE = RecordsOnlyPush.CODE
+    EARLIER = ["README.md"]  # an earlier head's change that no job reads: a markdown file, not records
+    EVENTS = ("pull_request", "push")
+    # Decide the skip (scope), or read it on every run (the two skip jobs). The rollup joins them on a pull request only.
+    DECISION_JOBS = ("scope", "nightly-skip", "push-skip")
+    # The rollups. Their own ifs read the skip and the event, and no suite result, so the suite-off cases leave them out.
+    ROLLUP_JOBS = ("all-jobs-passed", "ci-done")
+    # A records change beside one of these must start every job the file alone starts.
+    CONTROL_EXTRAS = (
+        ("a code file", "hooks/extra.py"),
+        ("a test file", "lint/test_ci_scope.py"),
+        ("a guard file", "hooks/guard.py"),
+        ("a workflow file", ".github/workflows/checks.yml"),
+        ("the scope script", ".github/scripts/ci-scope.sh"),
+    )
+
+    def workflow(self):
+        path, why = job_workflow(os.path.join(HERE, ".."), "checks")
+        if why:
+            self.fail(why)
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    # Named failure: a job starts on a records-only run. One subtest per job and event, so each job reports its own if:.
+    # The delta is asserted before the jobs (P7).
+    def test_every_job_but_the_decision_jobs_is_off_on_a_records_only_run(self):
+        text = self.workflow()
+        self.assertIn("\njobs:\n", text, "checks.yml has no jobs: section")
+        jobs = job_names(text)
+        self.assertIn("checks", jobs, f"checks.yml names no checks job: {jobs}")
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = run([self.RECORDS], green=self.CODE, event=event, facts=facts)
+                self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+                skip = {*self.DECISION_JOBS, "all-jobs-passed"}
+                for job in jobs:
+                    if job in skip:
+                        continue
+                    with self.subTest(job=job):
+                        expr = job_if(text, job)
+                        self.assertFalse(job_runs(expr, got, event),
+                                         f"{job} starts on a records-only {event} run; its job-level if is {expr or 'absent'}")
+
+    # Control: the decision jobs and, on a pull request, the rollup start on a records-only run.
+    def test_the_decision_jobs_and_the_rollup_start_on_a_records_only_run(self):
+        text = self.workflow()
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = run([self.RECORDS], green=self.CODE, event=event, facts=facts)
+                self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                self.assertEqual(facts.get("delta"), [self.RECORDS], f"scope: the delta is not docs/records.md alone: {facts}")
+                jobs = list(self.DECISION_JOBS) + (["all-jobs-passed"] if event == "pull_request" else [])
+                for job in jobs:
+                    with self.subTest(job=job):
+                        expr = job_if(text, job)
+                        self.assertTrue(job_runs(expr, got, event),
+                                        f"{job} does not start on a records-only {event} run; its job-level if is {expr}")
+
+    # Control: checks starts on a code run, and its own if: turns it off for a records-only run and for a failed scope. So the
+    # records-only test above reads checks off for the skip, not because the scope result reads as empty.
+    def test_checks_starts_on_a_code_run_and_stays_off_on_a_records_only_run_or_a_failed_scope(self):
+        expr = job_if(self.workflow(), "checks")
+        self.assertIsNotNone(expr, "checks has no job-level if")
+        cases = (
+            ("a records-only run", {"records_only_skip": "true"}, {"scope": "success"}, False),
+            ("a code run", {"records_only_skip": "false"}, {"scope": "success"}, True),
+            ("a failed scope", {"records_only_skip": "false"}, {"scope": "failure"}, False),
+        )
+        for label, outs, results, want in cases:
+            with self.subTest(run=label):
+                got = job_runs(expr, outs, "pull_request", results)
+                self.assertEqual(got, want, f"checks {'starts' if got else 'stays off'} on {label}; its job-level if is {expr}")
+
+    # Control: the reader reads the wider skip's form as off when records_only_skip is 'true' and on when it is
+    # 'false', and refuses a form it does not know rather than reading it as true.
+    def test_the_if_reader_reads_the_records_only_skip_and_refuses_an_unknown_form(self):
+        expr = "needs.scope.outputs.records_only_skip != 'true'"
+        self.assertFalse(_IfParser(expr, {"needs.scope.outputs.records_only_skip": "true"}).parse(),
+                         "the reader reads a records-only skip as on")
+        self.assertTrue(_IfParser(expr, {"needs.scope.outputs.records_only_skip": "false"}).parse(),
+                        "the reader reads a run with no records-only skip as off")
+        with self.assertRaises(ValueError, msg="the reader accepts a form it does not know"):
+            _IfParser("github.event_name == 'push' ? 'a' : 'b'", {}).parse()
+
+    # Controls: a records change beside another file starts the jobs that file starts alone, and a workflow
+    # change beside records starts every job the rollup needs. The delta is asserted before the jobs (P7).
+    def test_a_records_change_beside_another_file_starts_the_jobs_that_file_starts_alone(self):
+        text = self.workflow()
+        for label, extra in self.CONTROL_EXTRAS:
+            with self.subTest(extra=label):
+                facts = {}
+                got = run([self.RECORDS, extra], green=self.EARLIER, facts=facts)
+                self.assertEqual(facts.get("delta"), sorted([self.RECORDS, extra]),
+                                 f"scope: the delta is not the records file and {extra}: {facts}")
+                self.assertEqual(got.get("records_only_skip"), "false", f"scope: a records change beside {extra} reads as records-only: {got}")
+                alone = running_jobs(text, run(self.EARLIER + [self.RECORDS, extra]), "pull_request")
+                together = running_jobs(text, got, "pull_request")
+                self.assertIn("checks", together, f"the lint job does not start for a records change beside {extra}: {together}")
+                self.assertEqual(together, alone, f"a records change beside {extra} starts other jobs than {extra} alone: {together}")
+                if extra == ".github/workflows/checks.yml":
+                    missing = sorted(set(rollup_needs(text)) - set(together))
+                    self.assertEqual(missing, [], f"a workflow change beside records leaves rollup jobs off: {missing}")
+
+    # The jobs whose steps read one of the scope outputs `flags`, other than the decision jobs. A step reads its flag in its own
+    # if:, so a job that holds such a step must start on a run that sets the flag, or the step never runs.
+    def readers_of(self, text, flags):
+        return sorted(job for job in job_names(text) if job not in self.DECISION_JOBS and
+                      any(f"outputs.{flag}" in (job_block(text, job) or "") for flag in flags))
+
+    # Named failure: a suite job starts on a comment-only run. The jobs that read the two lints that read changed text are
+    # left out here, and the case below checks that they start. The Debt retire job keeps checks' own if (its run on a comment
+    # delta is the one checks has), so it starts beside checks; the control below checks a real suite job stays off.
+    def test_a_comment_only_run_starts_no_suite_job(self):
+        text = self.workflow()
+        readers = self.readers_of(text, ("lint_comment_narration", "lint_red_run"))
+        skip = {*self.DECISION_JOBS, *self.ROLLUP_JOBS, *readers, split.CHECKS_DEBT_JOB}
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = edit_run(*COMMENT_EDIT, event, facts)
+                self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                for job in job_names(text):
+                    if job in skip:
+                        continue
+                    with self.subTest(job=job):
+                        expr = job_if(text, job)
+                        self.assertFalse(job_runs(expr, got, event),
+                                         f"{job} starts on a comment-only {event} run; its job-level if is {expr or 'absent'}")
+
+    # Control: a real suite job stays off on a comment-only run. The skip above names checks and the Debt retire job, so a suite
+    # job left in the skip set would pass unseen; this case reads the suite jobs it does not skip, and each must stay off.
+    def test_a_comment_only_run_keeps_a_real_suite_job_off(self):
+        text = self.workflow()
+        readers = self.readers_of(text, ("lint_comment_narration", "lint_red_run"))
+        skip = {*self.DECISION_JOBS, *self.ROLLUP_JOBS, *readers, split.CHECKS_DEBT_JOB}
+        suites = [job for job in split.CHECKS_SUITE_JOBS if job not in skip and job in job_names(text)]
+        self.assertTrue(suites, f"scope: no suite job is outside the skip set, so this control reads none: {sorted(skip)}")
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = edit_run(*COMMENT_EDIT, event, facts)
+                self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                for job in suites:
+                    with self.subTest(job=job):
+                        expr = job_if(text, job)
+                        self.assertFalse(job_runs(expr, got, event),
+                                         f"{job} starts on a comment-only {event} run; its job-level if is {expr or 'absent'}")
+
+    # Control: the jobs that read the comment lints start on a comment-only run. The lint steps live in checks, so a skip that
+    # reuses the records-only output would stop them.
+    def test_a_comment_only_run_starts_the_jobs_that_read_the_comment_lints(self):
+        text = self.workflow()
+        readers = self.readers_of(text, ("lint_comment_narration", "lint_red_run"))
+        self.assertIn("checks", readers, f"the comment lints are read by no checks job: {readers}")
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = edit_run(*COMMENT_EDIT, event, facts)
+                self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                for job in readers:
+                    with self.subTest(job=job):
+                        expr = job_if(text, job)
+                        self.assertTrue(job_runs(expr, got, event),
+                                        f"{job} does not start on a comment-only {event} run, so its lint steps do not run; its job-level if is {expr}")
+
+    # The three lint jobs. A comment-only run starts `checks` (its lint steps read the text); the cases below check every suite step
+    # in all three.
+    SUITE_JOBS = ("checks", "checks-hooks", "checks-rest")
+
+    # One suite file per runner form the lint jobs run. The case reads each form's command lines from checks.yml, so a form that
+    # leaves the workflow fails it, and the case holds no copy of those command lines.
+    SUITE_FILES = ("janitor/test_sweep.py", "actions/stamp/test_stamp.mjs", "lint/test_scanner_traps.mjs",
+                   "actions/stamp/test_action.sh", "lint/test_ios_ship.sh", "testing/skip-locally-fail-in-ci.test.mjs")
+
+    def command_lines(self):
+        """Every command line of every run step of checks.yml, in job order."""
+        text = self.workflow()
+        return [line for job in job_names(text) for step in step_blocks(job_block(text, job)) for line in step_commands(step)]
+
+    # Control: the pattern reads each runner form the lint jobs run, and no lint, mod or mutation step.
+    def test_the_suite_pattern_reads_each_runner_form_and_no_lint_mod_or_mutation_step(self):
+        commands = self.command_lines()
+        for path in self.SUITE_FILES:
+            with self.subTest(path=path):
+                forms = [line for line in commands if path in line]
+                self.assertTrue(forms, f"checks.yml runs no command on {path}, so the pattern is not read on its runner form")
+                for form in forms:
+                    self.assertIsNotNone(SUITE_CMD.search(form), f"the pattern misses a suite command of checks.yml: {form}")
+        for line in ("python3 lint/check_red_run.py", "bash .github/scripts/map-check.sh", "bash .github/scripts/mod-tests.sh",
+                     "python3 janitor/mutate_sweep.py", "npm ci --ignore-scripts --no-audit --no-fund"):
+            with self.subTest(line=line):
+                self.assertIsNone(SUITE_CMD.search(line), f"the pattern reads a non-suite command as a suite: {line}")
+
+    # Named failure: a suite step runs on a comment-only run. The check is per step, because `checks` starts on this run
+    # and its lint steps must still run. Scope first: the delta is asserted before any step is judged. lib/tidy.py matches no
+    # case arm of ci-scope.sh, so the fail-safe arm sets every doc flag on it; hooks/tidy.py sets none. Both are checked, since
+    # the rule covers any comment-only delta.
+    def test_a_comment_only_run_runs_no_suite_step_in_the_lint_jobs(self):
+        text = self.workflow()
+        for path in ("hooks/tidy.py", PY_PATH):
+            for event in self.EVENTS:
+                with self.subTest(path=path, event=event):
+                    facts = {}
+                    got = edit_run(*COMMENT_EDIT, event, facts, path=path)
+                    self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                    for job in self.SUITE_JOBS:
+                        with self.subTest(job=job):
+                            steps = suite_steps(text, job)
+                            self.assertTrue(steps, f"the fixture: {job} holds no suite step")
+                            expr = job_if(text, job)
+                            for name, cond in steps:
+                                with self.subTest(step=name):
+                                    runs = job_runs(expr, got, event) and step_runs(cond, got, event)
+                                    self.assertFalse(runs, f"{job} / {name} runs a suite on a comment-only {event} run of {path}; "
+                                                           f"its job if is {expr or 'absent'}, its step if is {cond or 'absent'}")
+
+    # Named failure: a decision-only delta after a green head skips the suite that reads the decision. hooks/test_session_start.py
+    # reads docs/decisions/session-tiers.md, and its step runs on a decisions-only run through doc_decisions (checks-hooks). The
+    # earlier head is empty (green=[]), so the PR diff is the one file, and the reference is that same PR with no earlier head.
+    def test_a_decisions_only_delta_keeps_each_suite_step_its_pr_diff_runs(self):
+        text = self.workflow()
+        for path in ("docs/decisions/session-tiers.md", "docs/notes/x.md", "docs/debts/x.md"):
+            for event in self.EVENTS:
+                with self.subTest(path=path, event=event):
+                    facts = {}
+                    got = run([path], green=[], event=event, facts=facts)
+                    self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                    self.assertEqual(facts.get("delta"), [path], f"scope: the delta from GREEN_HEAD is not {path} alone: {facts}")
+                    self.assertEqual(got.get("records_only_skip"), "false",
+                                     f"records_only_skip is on for the {event} delta {path}, so its suite steps do not run: {got}")
+                    ref = run([path], event=event)
+                    if path == "docs/decisions/session-tiers.md":
+                        cond = dict(suite_steps(text, "checks-hooks")).get("Session start notice suite")
+                        self.assertTrue(step_runs(cond, ref, event), f"the reference PR diff does not run the session start suite: {cond}")
+                    for job in self.SUITE_JOBS:
+                        with self.subTest(job=job):
+                            expr = job_if(text, job)
+                            self.assertEqual(job_runs(expr, got, event), job_runs(expr, ref, event),
+                                             f"{job} starts differently on the {event} delta of {path} than on its PR diff; "
+                                             f"its job if is {expr or 'absent'}")
+                            steps = suite_steps(text, job)
+                            self.assertTrue(steps, f"the fixture: {job} holds no suite step")
+                            for name, cond in steps:
+                                with self.subTest(step=name):
+                                    self.assertEqual(step_runs(cond, got, event), step_runs(cond, ref, event),
+                                                     f"{job} / {name} runs differently on the {event} delta of {path} than on its PR diff; "
+                                                     f"its step if is {cond or 'absent'}")
+
+    # Named failure: a decision-only delta after a green head starts a different set of jobs from the same PR with no earlier head.
+    # Every job is judged, the decision jobs and the rollup included, so the set is the whole workflow's.
+    def test_a_decisions_only_delta_starts_the_jobs_its_pr_diff_starts(self):
+        text = self.workflow()
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = run(["docs/decisions/x.md"], green=[], event=event, facts=facts)
+                self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+                self.assertEqual(facts.get("delta"), ["docs/decisions/x.md"], f"scope: the delta is not the one decision file: {facts}")
+                ref = run(["docs/decisions/x.md"], event=event)
+                for job in job_names(text):
+                    with self.subTest(job=job):
+                        expr = job_if(text, job)
+                        self.assertEqual(job_runs(expr, got, event), job_runs(expr, ref, event),
+                                         f"{job} starts differently on a decisions-only {event} delta than on its PR diff; "
+                                         f"its job-level if is {expr or 'absent'}")
+
+    # Control: the jobs that read the decision steps and the Ruling kind lint start on a docs/decisions-only run.
+    def test_a_decisions_only_run_starts_the_jobs_that_read_the_decision_steps(self):
+        text = self.workflow()
+        readers = self.readers_of(text, ("doc_decisions", "lint_ruling_kind"))
+        self.assertIn("checks", readers, f"the Ruling kind lint is read by no checks job: {readers}")
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = run(["docs/decisions/x.md"], green=self.CODE, event=event, facts=facts)
+                self.assertEqual(facts.get("delta"), ["docs/decisions/x.md"], f"scope: the delta is not the one decision file: {facts}")
+                for job in readers:
+                    with self.subTest(job=job):
+                        expr = job_if(text, job)
+                        self.assertTrue(job_runs(expr, got, event),
+                                        f"{job} does not start on a docs/decisions-only {event} run, so its decision steps do not run; its job-level if is {expr}")
+
+
 
 
 # The mod phase must run each mods check script (mods/**/check.mjs), not only *.test.mjs. The script cds to its own
@@ -889,7 +2339,8 @@ class ModTestsRunsEveryCheck(unittest.TestCase):
 
     def listing(self, tree):
         """The .mjs files under mods/ in the order find lists them. The mod phase lists a subset of these in the same order."""
-        r = subprocess.run(["find", "mods", "-type", "f", "-name", "*.mjs"], cwd=tree, capture_output=True, text=True, check=True)
+        # Through bash, as mod-tests.sh runs find: on Windows a bare `find` is System32's find.exe, which exits 2.
+        r = subprocess.run([BASH, "-c", 'find mods -type f -name "*.mjs"'], cwd=tree, capture_output=True, text=True, check=True)
         return r.stdout.split()
 
     def tree_listing_check(self, name, check_last):
@@ -929,11 +2380,11 @@ class ModTestsRunsEveryCheck(unittest.TestCase):
 # lint runs only when a file it reads changed. The flags stay out of ALL, as DERIVED_FLAGS does, so the exact-set cases
 # above stay about the base flags.
 LINT_FLAGS = ("lint_red_run", "lint_plan_refuter", "lint_ruling_kind", "lint_comment_narration")
-LINT_STEPS = {  # flag -> the `name:` of the step it controls in checks.yml
-    "lint_red_run": "Red-run trailer",
-    "lint_plan_refuter": "Plan refuter line",
-    "lint_ruling_kind": "Ruling kind check",
-    "lint_comment_narration": "Comment narration check",
+LINT_STEPS = {  # flag -> the `name:` of each step it controls in checks.yml
+    "lint_red_run": ("Red-run trailer",),
+    "lint_plan_refuter": ("Plan refuter line",),
+    "lint_ruling_kind": ("Ruling kind check",),
+    "lint_comment_narration": ("Comment narration check", "Copied lists check", "Time-pinned new-finding check"),
 }
 
 
@@ -1047,21 +2498,24 @@ class LintStepWorkflow(unittest.TestCase):
         self.scope = job_block(self.text, "scope")
 
     def step_if(self, name):
-        """The `if:` of the `checks` job's step named `name`. A missing step, or a step with no if:, fails by name."""
+        """The `if:` of the lint family's step named `name` (merge.lintJobs: checks and the jobs it names), without its keep-running
+        guard (split.keep_running_off). A missing step, or a step with no if:, fails by name."""
         self.assertIsNotNone(self.checks, "checks.yml has no checks job")
-        for s in step_blocks(self.checks):
-            if step_key(s, "name") == name:
-                raw = step_key(s, "if")
-                self.assertIsNotNone(raw, f"the step {name!r} has no if:")
-                return raw
-        self.fail(f"the checks job has no step named {name!r}")
+        for job in split.LINT_FAMILY:
+            for s in step_blocks(job_block(self.text, job) or ""):
+                if step_key(s, "name") == name:
+                    raw = step_key(s, "if")
+                    self.assertIsNotNone(raw, f"the step {name!r} has no if:")
+                    return split.keep_running_off(raw)
+        self.fail(f"no job of the lint family {list(split.LINT_FAMILY)} has a step named {name!r}")
 
     def test_each_lint_step_names_its_flag_and_the_pull_request_condition(self):
-        for flag, name in LINT_STEPS.items():
-            with self.subTest(step=name):
-                raw = self.step_if(name)
-                self.assertEqual(conjuncts(raw), {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"},
-                                 f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
+        for flag, names in LINT_STEPS.items():
+            for name in names:
+                with self.subTest(step=name):
+                    raw = self.step_if(name)
+                    self.assertEqual(conjuncts(raw), {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"},
+                                     f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
 
     def test_the_scope_job_declares_each_lint_flag(self):
         self.assertIsNotNone(self.scope, "checks.yml has no scope job")
@@ -1075,11 +2529,173 @@ class LintStepWorkflow(unittest.TestCase):
         self.assertEqual(conjuncts(raw), {"github.event_name == 'pull_request'"}, f"the Silent undo check's if: is {raw!r}")
 
 
+# The doc groups. ci-scope.sh sets one doc_<group> flag per group, and a docs-only step's scope condition reads the flags of the
+# groups it reads (lint/test_checks_step_scope.py DOC_STEPS). The flags are not job flags: no doc flag turns a job on.
+DOC_GROUPS = ("decisions", "rules", "skills", "agents", "glossary", "map", "other", "any")
+DOC_FLAGS = ["doc_" + g for g in DOC_GROUPS]
+# Each docs-only path with the groups it sets. Explicit, so the script is checked against this table, not against doc_groups.
+DOC_CASES = [
+    ("docs/decisions/x.md", {"decisions", "any"}),
+    ("docs/decisions/sub/x.md", {"decisions", "any"}),  # a nested path: bash's `*` matches `/`, so the arm still holds
+    ("skills/foo/SKILL.md", {"skills", "any"}),
+    ("skills/a/b/c.md", {"skills", "any"}),
+    ("agents/x.md", {"agents", "any"}),
+    ("agents/x/y.md", {"any"}),  # the empty agents/*/*.md arm: deleted, it falls to agents/*.md and sets doc_agents
+    ("CLAUDE.md", {"rules", "any"}),
+    (".claude/CLAUDE.md", {"rules", "any"}),
+    (".claude/rules/x.md", {"any"}),  # no group arm names it: `any` only
+    ("AGENTS.md", {"any"}),  # no group arm names it: `any` only
+    ("output-styles/shiv-stylisms.md", {"rules", "any"}),
+    ("GLOSSARY.md", {"glossary", "any"}),
+    ("README.md", {"glossary", "any"}),
+    ("docs/map/x.md", {"map", "any"}),
+    ("docs/debts/x.md", {"other", "any"}),
+    ("docs/notes.md", {"other", "any"}),
+    ("mods/x/README.md", {"other", "any"}),
+    ("mods/x/y/README.md", {"any"}),  # the empty mods/*/*/*.md arm: deleted, it falls to mods/*/README.md and sets doc_other
+    ("unlisted/x.md", {"any"}),
+]
+
+
+def doc_groups(path):
+    """The doc groups a path sets, by the rules of ci-scope.sh: every .md is in `any`, and a path in no other group sets `any` only.
+    Read by lint/test_checks_step_scope.py to check the names a step's entry reads against the flags its `if:` reads."""
+    if not path.endswith(".md"):
+        return set()
+    g = {"any"}
+    if path.startswith("docs/decisions/"):
+        g.add("decisions")
+    elif path in ("CLAUDE.md", ".claude/CLAUDE.md") or path.startswith("output-styles/"):
+        g.add("rules")
+    elif path.startswith("skills/"):
+        g.add("skills")
+    elif path.startswith("agents/") and "/" not in path[len("agents/"):]:
+        g.add("agents")
+    elif path in ("GLOSSARY.md", "README.md"):
+        g.add("glossary")
+    elif path.startswith("docs/map/"):
+        g.add("map")
+    elif path.startswith("docs/") or (path.startswith("mods/") and path.count("/") == 2 and path.endswith("/README.md")):
+        g.add("other")
+    return g
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class DocGroups(unittest.TestCase):
+    """The doc_* flags: each exists, is true for its paths and false for the others, and leaves `code` and every job flag alone.
+    Each case is an edit to a tracked file (existing), so a new file under a landed dir (agents/, skills/) sets code by its own rule."""
+
+    def assertDocFlags(self, got, want, path):
+        for f in DOC_FLAGS:
+            self.assertIn(f, got, f"output {f} missing for {path}: {got}")
+        for g in DOC_GROUPS:
+            self.assertEqual(got["doc_" + g], "true" if g in want else "false", f"doc_{g} for {path}: {got}")
+
+    def assertJobFlagsOff(self, got, path, ignore=()):
+        for n in ALL:
+            self.assertIn(n, got, f"output {n} missing for {path}: {got}")
+            if n not in ignore:
+                self.assertEqual(got[n], "false", f"{n} set by {path}: {got}")
+
+    def assertDocFlagsOn(self, got, what):
+        for f in DOC_FLAGS:
+            self.assertIn(f, got, f"output {f} missing for {what}: {got}")
+            self.assertEqual(got[f], "true", f"{f} for {what}: {got}")
+
+    def test_each_doc_flag_is_true_for_its_paths_and_false_for_the_rest(self):
+        for path, want in DOC_CASES:
+            with self.subTest(path=path):
+                self.assertDocFlags(run([path], existing=[path]), want, path)
+
+    def test_a_decision_doc_sets_doc_decisions_and_doc_any_only(self):
+        got = run(["docs/decisions/x.md"], existing=["docs/decisions/x.md"])
+        self.assertDocFlags(got, {"decisions", "any"}, "docs/decisions/x.md")
+
+    def test_a_docs_notes_change_sets_doc_other_and_doc_any_only(self):
+        got = run(["docs/notes.md"], existing=["docs/notes.md"])
+        self.assertDocFlags(got, {"other", "any"}, "docs/notes.md")
+
+    # A move keeps the content, so git reads it as a rename. --no-renames lists the old path, which sets doc_decisions; the new
+    # path sets only doc_any. Named failure: a diff that shows only the new name of a move sets no doc_decisions.
+    def test_a_move_out_of_docs_decisions_sets_doc_decisions_through_the_old_path(self):
+        path = "docs/decisions/x.md"
+        got = run([], moves={path: "unlisted/moved.md"})  # no `paths`: the moved file keeps its content
+        self.assertDocFlags(got, {"decisions", "any"}, f"{path} moved to unlisted/moved.md")
+        self.assertJobFlagsOff(got, f"{path} moved to unlisted/moved.md")
+
+    # Named failure: a diff that drops deleted files (--diff-filter) sets no doc flag for a decision doc that is removed.
+    def test_a_delete_of_a_decision_doc_sets_doc_decisions(self):
+        path = "docs/decisions/x.md"
+        got = run([], moves={path: None})
+        self.assertDocFlags(got, {"decisions", "any"}, f"deleted {path}")
+        self.assertJobFlagsOff(got, f"deleted {path}")
+
+    # Control, the fail-safe: the doc arms match a lower-case .md only. An upper-case .MD name falls to the catch-all arm, so every
+    # flag is on. That is a false alarm, never a skipped step. It is not a DOC_CASES row: that loop expects a docs-only change.
+    def test_an_upper_case_md_name_takes_the_fail_safe_arm(self):
+        path = "docs/decisions/x.MD"
+        got = run([path], existing=[path])
+        self.assertDocFlags(got, set(DOC_GROUPS), path)
+        for n in ALL:
+            self.assertEqual(got.get(n), "true", f"{n} is off for {path}, so the catch-all arm no longer covers it: {got}")
+
+    def test_a_new_decision_doc_sets_its_flags_and_no_job_flag(self):
+        # docs/decisions is in no landed dir, so a new file there sets nothing but its doc flags.
+        got = run(["docs/decisions/new.md"])
+        self.assertDocFlags(got, {"decisions", "any"}, "docs/decisions/new.md")
+        self.assertJobFlagsOff(got, "docs/decisions/new.md")
+
+    def test_every_doc_flag_is_true_on_push_schedule_and_dispatch(self):
+        for ev in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=ev):
+                self.assertDocFlagsOn(run(["docs/decisions/x.md"], event=ev), f"event {ev}")
+
+    def test_every_doc_flag_is_true_on_an_unreadable_diff(self):
+        for base in ("0" * 40, ""):
+            with self.subTest(base=base):
+                self.assertDocFlagsOn(run(["docs/decisions/x.md"], base=base), "an unreadable diff")
+
+    def test_every_doc_flag_is_true_when_the_scope_script_or_the_workflow_changes(self):
+        for p in (".github/scripts/ci-scope.sh", ".github/workflows/checks.yml"):
+            with self.subTest(path=p):
+                self.assertDocFlagsOn(run([p]), p)
+
+    def test_a_docs_only_change_leaves_code_false_whatever_its_doc_flags(self):
+        for path, _ in DOC_CASES:
+            with self.subTest(path=path):
+                got = run([path], existing=[path])
+                self.assertIn("code", got, got)
+                self.assertEqual(got["code"], "false", f"{path} set code: {got}")
+        # Control: a code change still sets code, so the check above can fail.
+        self.assertEqual(run(["hooks/guard.py"])["code"], "true")
+
+    def test_a_docs_only_change_turns_no_job_or_suite_flag_on(self):
+        for path in ("docs/decisions/x.md", "docs/notes.md"):
+            with self.subTest(path=path):
+                self.assertJobFlagsOff(run([path], existing=[path]), path)
+
+    # Empty state: a diff with no paths reads as unreadable, so every doc flag is on (the fail-safe).
+    def test_an_empty_diff_sets_every_doc_flag(self):
+        self.assertDocFlagsOn(run([]), "an empty diff")
+
+    # Full size: a diff of many docs files sets the union of their groups and no job flag. The three rule and agent files are
+    # edits (existing), since a new file under agents/ sets code by its own rule.
+    def test_a_full_size_docs_diff_sets_the_union_of_its_groups(self):
+        existing = ["agents/x.md", "CLAUDE.md", "docs/decisions/x.md"]
+        paths = [f"docs/notes/{i}.md" for i in range(60)] + existing
+        got = run(paths, existing=existing)
+        self.assertDocFlags(got, {"other", "decisions", "rules", "agents", "any"}, "a 63-file docs diff")
+        # agents/x.md is a top-level agents file the guard suite reads, so `guard` is on; no other job flag is.
+        self.assertEqual(got["guard"], "true", f"guard for a 63-file docs diff with agents/x.md: {got}")
+        self.assertJobFlagsOff(got, "a 63-file docs diff", ignore=("guard",))
+
+
 @unittest.skipUnless(BASH, "bash not on PATH")
 class MutationReport(unittest.TestCase):
-    """The mutation_report output: on a pull request only from a `batch-` branch, and on every other event."""
+    """The mutation_report output: on a pull request only from a `batch-` branch, on a push or a schedule, and never on a merge queue run."""
 
-    # Named failure: the mutation-report job starts on every pull request, or on none, not only the batch ones.
+    # Named failure: the mutation-report job starts on every pull request, or on none, not only the batch ones. A merge_group starts it
+    # too, since the case's `*)` arm is every other event.
     def test_only_a_batch_pull_request_turns_it_on_and_a_push_always_does(self):
         feature = run(["README.md"], head_ref="feature-x")
         self.assertIn("mutation_report", feature, feature)
@@ -1088,6 +2704,577 @@ class MutationReport(unittest.TestCase):
         self.assertEqual(batch["mutation_report"], "true", f"a pull request from batch-11: {batch}")
         push = run(["README.md"], event="push")
         self.assertEqual(push["mutation_report"], "true", f"a push: {push}")
+        merge = run(["README.md"], event="merge_group", base="")
+        self.assertEqual(merge["mutation_report"], "false", f"a merge queue run starts the mutation report: {merge}")
+
+
+# The guard-inputs gate. The daily runs the Windows guard shards (checks-windows-guard and its -2 to -n copies) when a diff touches a guard
+# input, and a ready pull_request runs the guard Windows slice instead (owner, 21:19 CST Nov 24 2026). The gate is windows_guard in ci-scope.sh, read from .github/guard-inputs.txt. The gate is read from checks.yml's own step condition, so each
+# case states what the workflow does with the scope outputs, not the value of one output. Cost: parses checks.yml once per call.
+GUARD_SHARDS = split.WINDOWS_GUARD_JOBS  # the family's count, one home: SHARD_COUNTS in lint/test_windows_split.py
+# Flags the old script sets true for SNAPSHOT_DIFFS, each run() with its default arguments. windows_guard is left out of the
+# comparison: it is the one output the gate adds. Recorded on the script before the gate existed. The SKILL.md row also holds `guard` and
+# `checks_guard`, which the guard-read rules added later (decision guard-reads-turn-guard-on).
+SNAPSHOT_DIFFS = [
+    (["docs/x.md"], {}, ["doc_any", "doc_other"]),
+    (["README.md"], {}, ["doc_any", "doc_glossary"]),
+    (["docs/records.md"], {"green": ["hooks/guard.py"]},
+     ["doc_any", "doc_other", "lint_comment_narration", "lint_plan_refuter", "lint_red_run", "records_only_skip"]),
+    (["hooks/guard.py"], {}, ["checks_guard", "checks_macos", "checks_windows", "checks_windows_rest", "checks_windows_rest_2",
+                              "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_plan_refuter",
+                              "lint_red_run", "shell_macos", "shoot", "sweep"]),
+    (["lint/test_x.py"], {}, ["checks_guard", "checks_windows", "code", "guard", "lint_comment_narration", "lint_red_run",
+                              "shell_macos"]),
+    (["install.ps1"], {}, ["code", "lint_comment_narration", "lint_red_run", "pointer_windows"]),
+    (["settings.json"], {}, ["checks_guard", "checks_macos", "checks_windows", "checks_windows_merge", "checks_windows_rest",
+                             "checks_windows_rest_2", "checks_windows_sweep", "code", "guard", "lint_comment_narration",
+                             "lint_red_run", "sweep"]),
+    (["merge/merge.py"], {}, ["checks_guard", "checks_macos", "checks_windows", "checks_windows_merge", "code", "guard",
+                              "lint_comment_narration", "lint_red_run"]),
+    # agents/*.md: the guard suite reads every top-level agents file (hooks/guard.py role_agent_keys lists the folder), so an edit sets
+    # `guard` and `checks_guard` too. agents/x/y.md is nested, which the guard never lists, so it sets no guard. The rows hold the flags
+    # the guard-read rule sets (decision guard-reads-turn-guard-on), as the SKILL.md row does.
+    (["agents/x.md"], {"existing": ["agents/x.md"]}, ["checks_guard", "doc_agents", "doc_any", "guard"]),
+    (["agents/x/y.md"], {"existing": ["agents/x/y.md"]}, ["doc_any"]),
+    (["agents/builder.md"], {"existing": ["agents/builder.md"]}, ["checks_guard", "doc_agents", "doc_any", "guard"]),
+    # a decision record the guard suite does not read.
+    (["docs/decisions/session-tiers.md"], {"existing": ["docs/decisions/session-tiers.md"]},
+     ["doc_any", "doc_decisions", "lint_ruling_kind"]),
+    # guard, checks_guard: the guard suite reads this file (decision guard-reads-turn-guard-on). A prose edit sets no code, and the fixture
+    # shards need code and guard, so this file sets checks_guard itself.
+    (["skills/impeccable/SKILL.md"], {"existing": ["skills/impeccable/SKILL.md"]},
+     ["doc_any", "doc_skills", "guard", "checks_guard"]),
+]
+
+
+def guard_shards_run(got, event="pull_request"):
+    """-> {job: bool}: whether each Windows guard shard's full-suite step runs for the outputs `got` (run()'s dict) on `event`.
+    Only the step's own `if:` is read. The job-level if keys on the event alone, so it does not carry the gate. Each shard must
+    hold exactly one full guard step: a renamed job or step fails here, and never reads as a shard that is off."""
+    jobs = split.windows_jobs(open(split.CHECKS, encoding="utf-8").read())
+    out = {}
+    for name in GUARD_SHARDS:
+        steps = [st for st in jobs.get(name, {"steps": []})["steps"] if split.key(st) == split.GUARD_CMD]
+        assert len(steps) == 1, f"{name} holds {len(steps)} full guard steps, want 1"
+        out[name] = steps[0].get("if") is None or split.eval_with(steps[0]["if"], event, got)
+    return out
+
+
+def guard_job_starts(name, got, event):
+    """-> bool: whether job `name`'s own job-level if: lets it start for `event`, with run()'s dict `got`. A job with no if: starts."""
+    with open(split.CHECKS, encoding="utf-8") as f:
+        job = split.windows_jobs(f.read())[name]
+    return job["if"] is None or split.eval_with(job["if"], event, got)
+
+
+def guard_full_starts(got, event):
+    """-> {job: bool}: whether each Windows guard shard's full step starts for `event`, its job-level if and its step's own if both read.
+    guard_shards_run reads only the step. The Nov 24 cut (owner, 21:19 CST Nov 24 2026) gates the shards at the job level on a ready pull_request."""
+    steps = guard_shards_run(got, event)
+    return {name: steps[name] and guard_job_starts(name, got, event) for name in GUARD_SHARDS}
+
+
+def guard_slice_runs(got):
+    """-> bool: whether checks-windows-guard's Windows slice step (split.GUARD_SLICE) runs on a ready pull_request for `got`. The slice is
+    the one guard step a ready pull_request runs, and windows_guard gates it. Exactly one slice step must exist, or the case fails by name."""
+    with open(split.CHECKS, encoding="utf-8") as f:
+        jobs = split.windows_jobs(f.read())
+    steps = [st for st in jobs[split.GUARD_JOB]["steps"] if split.key(st) == split.GUARD_SLICE]
+    assert len(steps) == 1, f"{split.GUARD_JOB} holds {len(steps)} Windows slice steps, want 1"
+    return steps[0].get("if") is None or split.eval_with(steps[0]["if"], "pull_request", got)
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class WindowsGuardShards(unittest.TestCase):
+    """The guard-inputs gate. The daily (a schedule) runs every guard shard when a diff touches a guard input. A ready pull_request starts
+    none of the shards and runs the guard Windows slice in their place, gated the same way (owner, 21:19 CST Nov 24 2026)."""
+
+    def assert_daily_and_ready_pull_request(self, paths, **kw):
+        """The daily runs every guard full step for the diff `paths`, and a ready pull_request starts none of them. The guard slice runs on
+        that ready pull_request. Named failure: a guard shard or a full guard step starts on a ready pull_request, or the daily leaves one off."""
+        daily = run(paths, event="schedule", **kw)
+        self.assertEqual(set(guard_full_starts(daily, "schedule").values()), {True},
+                         f"the daily run leaves a guard shard off for {paths}: {daily}")
+        ready = run(paths, **kw)
+        started = guard_full_starts(ready, "pull_request")
+        self.assertEqual(set(started.values()), {False}, f"a ready pull_request starts a guard full step for {paths}: {started}")
+        self.assertTrue(guard_slice_runs(ready), f"the guard Windows slice is off on a ready pull_request for {paths}: {ready}")
+
+    # Named failure (Nov 24 cut): a guard input leaves a guard shard off on the daily, or starts one on a ready pull_request. The two
+    # .md cases are modified files: a new file under a landed dir turns code on whatever its type.
+    def test_each_guard_input_runs_the_guard_shards_on_the_daily_and_not_on_a_ready_pull_request(self):
+        cases = [
+            (["hooks/guard.py"], {}),
+            (["hooks/probe_new.py"], {}),
+            (["agents/builder.md"], {"existing": ["agents/builder.md"]}),
+            (["docs/decisions/agent-model-cap.md"], {"existing": ["docs/decisions/agent-model-cap.md"]}),
+            (["skills/impeccable/SKILL.md"], {"existing": ["skills/impeccable/SKILL.md"]}),
+            (["settings.json"], {}),
+            (["tests/guard/s00442-misc.py"], {}),
+            ([".github/guard-inputs.txt"], {}),
+            ([".github/scripts/ci-scope.sh"], {}),
+            ([".github/workflows/checks.yml"], {}),
+        ]
+        for paths, kw in cases:
+            with self.subTest(paths=paths, kw=kw):
+                self.assert_daily_and_ready_pull_request(paths, **kw)
+
+    # Named failure: a diff with no guard input runs the guard shards anyway, so every code change pays for the guard suite.
+    def test_a_diff_with_no_guard_input_keeps_the_guard_shards_off(self):
+        for paths in (["actions/stamp/stamp.mjs"], ["githooks/main-ref/hook.sh"], ["install.ps1"], ["unlisted/new-file.txt"]):
+            with self.subTest(paths=paths):
+                shards = guard_shards_run(run(paths))
+                self.assertEqual(set(shards.values()), {False}, f"a guard shard runs for {paths}, which names no guard input: {shards}")
+
+    def test_a_docs_only_diff_keeps_the_guard_shards_off(self):
+        for paths in (["docs/x.md"], ["README.md"], ["docs/plans/p.md"]):
+            with self.subTest(paths=paths):
+                shards = guard_shards_run(run(paths))
+                self.assertEqual(set(shards.values()), {False}, f"a guard shard runs for the docs-only diff {paths}: {shards}")
+
+    # The case table's fail-safe arm names these two all-on, but the windows_guard pass reads only the three gate paths it
+    # names itself. Named failure: a change to the attributes file or the green-head reader leaves the guard shards off.
+    def test_a_gitattributes_or_green_head_change_turns_the_guard_shards_on(self):
+        for paths in ([".gitattributes"], [".github/scripts/green-head.sh"]):
+            with self.subTest(paths=paths):
+                self.assert_daily_and_ready_pull_request(paths)
+
+    # git quotes a name with non-ASCII bytes unless -z is given, so `"hooks/caf\303\251.py"` must still match hooks/*.
+    # Named failure: a path with a non-ASCII name matches no glob, so the guard shards stay off for a guard input.
+    def test_a_non_ascii_guard_input_name_turns_the_guard_shards_on(self):
+        self.assert_daily_and_ready_pull_request(["hooks/café.py"])
+
+    # An added file under a landed dir turns the shards on. The landed-dir pass reads the added names newline-separated, so git's
+    # quoted non-ASCII name matches no landed dir. The ASCII file is the control; the two runs must differ on windows_guard alone.
+    # Named failure: a non-ASCII file added under bin/ leaves the guard shards off.
+    def test_an_added_non_ascii_file_under_a_landed_dir_turns_the_guard_shards_on(self):
+        plain = run(["bin/plain.sh"])
+        cafe = run(["bin/café.sh"])
+        with self.subTest("control: the ASCII name"):
+            self.assert_daily_and_ready_pull_request(["bin/plain.sh"])
+        with self.subTest("windows_guard for the non-ASCII name"):
+            self.assertEqual(cafe.get("windows_guard"), "true", f"windows_guard is off for the added bin/café.sh: {cafe}")
+        with self.subTest("the other flags, against the ASCII name"):
+            def without_windows_guard(got):
+                return {n: v for n, v in got.items() if n != "windows_guard"}
+            self.assertEqual(without_windows_guard(cafe), without_windows_guard(plain),
+                             "bin/café.sh and bin/plain.sh differ on a flag other than windows_guard")
+
+    # The gate reads the flags on push, schedule and dispatch too: those events run everything, so the shards run.
+    def test_push_schedule_and_dispatch_turn_the_guard_shards_on_for_a_docs_only_diff(self):
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                shards = guard_shards_run(run(["docs/x.md"], event=event), event=event)
+                self.assertEqual(set(shards.values()), {True}, f"a guard shard is off on {event}: {shards}")
+
+    def test_an_unreadable_diff_turns_the_guard_shards_on(self):
+        self.assert_daily_and_ready_pull_request(["docs/x.md"], base="0" * 40)
+
+    def test_an_empty_diff_turns_the_guard_shards_on(self):
+        self.assert_daily_and_ready_pull_request([])
+
+    # No list in the base: the list is unreadable. The gate fails safe, and the shards run for a docs-only diff.
+    def test_an_unreadable_guard_list_turns_the_guard_shards_on(self):
+        self.assert_daily_and_ready_pull_request(["docs/x.md"], guard_inputs=None)
+
+    # A list with no glob in it (comments only) reads as empty, and the gate fails safe the same way.
+    def test_an_empty_guard_list_turns_the_guard_shards_on(self):
+        self.assert_daily_and_ready_pull_request(["docs/x.md"], guard_inputs="# comments only\n\n")
+
+    # A records-only push after a green head turns every flag off, the shards with them.
+    def test_a_records_only_push_turns_the_guard_shards_off(self):
+        got = run(["docs/records.md"], green=["hooks/guard.py"])
+        self.assertEqual(got.get("records_only_skip"), "true", f"the records-only shortcut did not apply: {got}")
+        shards = guard_shards_run(got)
+        self.assertEqual(set(shards.values()), {False}, f"a guard shard runs after a records-only push: {shards}")
+
+    # The gate adds outputs and changes no other: each sample diff keeps the flags the pre-gate script set. The records-only short run
+    # (RecordsOnlyShortRun) and the fast-PR flag are those outputs, so neither is a test flag and both stay out of the set. The fast-PR
+    # flag is asserted on its own: these samples run on a base with no merge queue (run()'s default rules), so it reads "true".
+    def test_every_other_flag_keeps_its_value_for_the_sample_diffs(self):
+        for paths, kw, want in SNAPSHOT_DIFFS:
+            with self.subTest(paths=paths, kw=kw):
+                got = run(paths, **kw)
+                self.assertEqual(got.get(PR_FULL), "true", f"the fast-PR flag is not true off a queue base for {paths}: {got}")
+                have = sorted(n for n, v in got.items() if v == "true" and n not in ("windows_guard", split.SHORT_RUN_OUTPUT, PR_FULL))
+                self.assertEqual(have, sorted(want), f"a flag changed for {paths}: {got}")
+
+
+# The merge and rest shards read the flags below. Each named path sets the merge or the rest flag, the one whose shard runs the suite
+# that path loads, and a docs-only diff sets neither. Controls: green on the old script.
+class WindowsMergeAndRestFlags(unittest.TestCase):
+    NAMED_PATHS = ("merge/merge.py", "hooks/guard.py", "bin/merge", ".github/workflows/checks.yml", ".github/scripts/ci-scope.sh")
+
+    def test_a_docs_only_diff_sets_neither_the_merge_nor_the_rest_flag(self):
+        for paths in (["docs/notes/n.md"], ["README.md", "docs/map/x.md"]):
+            with self.subTest(paths=paths):
+                got = run(paths)
+                for flag in ("checks_windows_merge", "checks_windows_rest"):
+                    self.assertEqual(got[flag], "false", f"{flag} is {got[flag]} for {paths}: {got}")
+
+    def test_each_named_path_sets_the_merge_or_the_rest_flag(self):
+        for path in self.NAMED_PATHS:
+            with self.subTest(path=path):
+                got = run([path])
+                self.assertTrue("true" in (got["checks_windows_merge"], got["checks_windows_rest"]), f"{path} sets neither flag: {got}")
+
+
+ROOT = os.path.normpath(os.path.join(HERE, ".."))
+SHARD_FLAGS = ("checks_windows_merge", "checks_windows_rest", "checks_windows_rest_2")
+_SHARD_FLAGS = {}  # path -> run()'s output for a diff that touches that path alone, so each path runs once
+
+
+def shard_flags_of(path):
+    """run()'s output for a diff that touches `path` alone, cached: a named case and the closure share the one run."""
+    if path not in _SHARD_FLAGS:
+        _SHARD_FLAGS[path] = run([path])
+    return _SHARD_FLAGS[path]
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class WindowsShardFailSafe(unittest.TestCase):
+    """The narrow rule's fail-safe: a path no arm names sets every shard flag, so a file the table misses still runs the shards."""
+
+    def test_a_path_no_arm_names_sets_every_shard_flag(self):
+        # Control: the default arm of ci-scope.sh sets every flag for a path no arm names.
+        got = shard_flags_of("zz-unnamed/never-a-real-path.xyz")
+        self.assertEqual([f for f in SHARD_FLAGS if got[f] != "true"], [], f"a path no arm names leaves a shard flag off: {got}")
+
+
+# The net under the narrow pull-request rule. A scheduled run (the daily, checks.yml's cron) and a manual dispatch set every Windows
+# flag whatever the diff, so a Windows break that a narrowed pull request left out still runs there.
+WINDOWS_FLAGS = ("checks_windows", "checks_windows_merge", "checks_windows_rest", "checks_windows_rest_2", "checks_windows_sweep",
+                 "pointer_windows", "windows_guard")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class WindowsFlagsOnScheduleAndDispatch(unittest.TestCase):
+    """Each case runs with a real base sha and with an empty one: CI gives a scheduled run no pull-request base, so BASE_SHA is empty."""
+
+    def assert_pull_request_is_narrow(self, paths):
+        # Scope first: the same diff on a pull request leaves the merge and rest shards off, so the flags checked below are the net.
+        narrow = run(paths)
+        for flag in ("checks_windows_merge", "checks_windows_rest"):
+            self.assertEqual(narrow[flag], "false", f"a pull request of {paths} sets {flag}, so it is not the narrow case: {narrow}")
+
+    def assert_every_windows_flag_on(self, event, paths):
+        for base in ("auto", ""):
+            with self.subTest(event=event, base=base):
+                got = run(paths, event=event, base=base)
+                absent = [f for f in WINDOWS_FLAGS if f not in got]
+                self.assertEqual(absent, [], f"a {event} run of {paths} writes no output for {absent}, so no shard reads it: {got}")
+                off = [f for f in WINDOWS_FLAGS if got[f] != "true"]
+                self.assertEqual(off, [], f"a {event} run of {paths} leaves a Windows flag off, so that shard is skipped: {got}")
+
+    def test_a_scheduled_or_dispatched_run_sets_every_windows_flag_for_an_empty_diff(self):
+        for event in ("schedule", "workflow_dispatch"):
+            self.assert_every_windows_flag_on(event, [])
+
+    def test_a_scheduled_run_sets_every_windows_flag_for_a_docs_only_diff(self):
+        self.assert_pull_request_is_narrow(["docs/notes/n.md"])
+        self.assert_every_windows_flag_on("schedule", ["docs/notes/n.md"])
+
+    def test_a_dispatched_run_sets_every_windows_flag_for_a_docs_only_diff(self):
+        self.assert_pull_request_is_narrow(["docs/notes/n.md"])
+        self.assert_every_windows_flag_on("workflow_dispatch", ["docs/notes/n.md"])
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
+    """A push with a proven base (push-skip's base output: the head of the newest green push run of main whose suites ran) scopes its
+    flags from base..HEAD. A base that is not a full sha, not an ancestor of HEAD, or HEAD itself turns every flag on, and so does no
+    base. The base is never the records-only green head, so it never sets records_only_skip. A pull request's diff is unchanged.
+    Named failure: a push scopes from the whole history, or from a base that push-skip did not prove."""
+
+    DOCS = ["docs/notes/a-note.md"]  # a docs path: no job flag, no code, the doc_other and doc_any flags
+    CODE = ["merge/merge.py"]  # a merge path: checks_windows, checks_windows_merge, checks_macos, code, guard, no other suite flag
+    RECORDS = ["docs/records.md"]
+
+    def test_a_docs_only_diff_from_a_proven_base_turns_code_off_and_the_doc_flags_on(self):
+        got = run(self.DOCS, event="push", proven=True)
+        self.assertFlags(got, want_false=ALL)
+        self.assertEqual(got.get("doc_other"), "true", f"a docs/ path sets doc_other: {got}")
+        self.assertEqual(got.get("doc_any"), "true", f"a .md path sets doc_any: {got}")
+
+    def test_a_code_diff_from_a_proven_base_turns_its_mapped_suites_on_and_the_rest_off(self):
+        got = run(self.CODE, event="push", proven=True)
+        self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
+                         want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
+
+    def test_the_diff_runs_from_the_proven_base_so_a_code_change_below_it_does_not_count(self):
+        got = run(self.DOCS, green=self.CODE, green_head="", event="push", base="green", proven=True)
+        self.assertFlags(got, want_false=ALL)
+        self.assertEqual(got.get("doc_other"), "true", f"the docs path above the base sets doc_other: {got}")
+
+    def test_a_base_that_is_not_an_ancestor_of_head_turns_every_flag_on(self):
+        self.assertFlags(run(self.DOCS, event="push", base="sibling"), want_true=ALL)
+
+    def test_a_base_that_is_not_a_full_sha_turns_every_flag_on(self):
+        for base in ("HEAD~1", "1234567", "g" * 40):
+            with self.subTest(base=base):
+                self.assertFlags(run(self.DOCS, event="push", base=base), want_true=ALL)
+
+    def test_an_empty_base_turns_every_flag_on(self):
+        self.assertFlags(run(self.DOCS, event="push", base=""), want_true=ALL)
+
+    def test_a_base_equal_to_head_turns_every_flag_on(self):
+        self.assertFlags(run(self.DOCS, event="push", base="head"), want_true=ALL)
+
+    def test_a_proven_base_never_sets_the_records_only_skip(self):
+        got = run(self.RECORDS, event="push", proven=True)
+        self.assertEqual(got.get("records_only_skip"), "false", f"a push base was taken for the green head of a records-only skip: {got}")
+
+    def test_a_records_only_push_from_a_proven_base_turns_every_flag_off_but_the_doc_flags(self):
+        got = run(self.RECORDS, event="push", proven=True)
+        self.assertFlags(got, want_false=ALL)
+        self.assertEqual(got.get("doc_other"), "true", f"a docs/ path sets doc_other: {got}")
+
+    def test_a_merge_commit_whose_side_branch_changed_a_code_file_flags_that_files_suites_from_a_proven_base(self):
+        # HEAD is a merge commit: the side branch changed merge/merge.py and the head changed docs only. The proven base is the commit
+        # the side branch leaves from, so base..HEAD holds the side's code file. Without the side's change the same push is docs-only.
+        got = run(self.RECORDS, merged=self.CODE, base="pre", event="push")
+        self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
+                         want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
+        twin = run(self.RECORDS, base="pre", event="push")
+        self.assertFlags(twin, want_false=ALL)
+
+    def test_a_pull_request_diff_is_unchanged_by_a_proven_base(self):
+        self.assertFlags(run(self.DOCS, event="pull_request", proven=True), want_false=ALL)
+        self.assertFlags(run(self.CODE, event="pull_request", proven=True), want_true=["checks_windows_merge", "code"])
+
+
+# ---- The records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026; the folders pick RS, owner, 20:43 CST Dec 3, 2026).
+# records_only_short_run is true exactly when, on a pull request, no test flag is on and every changed file is under docs/debts/ or
+# docs/notes/. Nothing else qualifies: not CLAUDE.md, docs/map/, skills/, docs/decisions/, or any other .md. Its heavy jobs skip on it,
+# and the four lint jobs still run on it.
+# Test flags are the job and suite flags, checks_guard and checks_windows_sweep (DERIVED_FLAGS), checks_windows_rest_2 (it repeats
+# checks_windows_rest) and windows_guard, the Windows guard shards' flag.
+TEST_FLAGS = ALL + DERIVED_FLAGS + ["checks_windows_rest_2", "windows_guard"]
+
+
+def flags_on(got):
+    """-> the test flags the run wrote as true, in TEST_FLAGS order."""
+    return [n for n in TEST_FLAGS if got.get(n) == "true"]
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class RecordsOnlyShortRun(unittest.TestCase):
+    DEBT = "docs/debts/x.md"
+    NOTE = "docs/notes/y.md"
+
+    def test_a_records_only_pr_gets_the_short_run_and_starts_no_test_flag(self):
+        got = run([self.DEBT, self.NOTE])
+        # Scope before subject (P7): the diff starts no test flag, then the output is read.
+        self.assertEqual(flags_on(got), [], f"scope: a records-only PR turns a test flag on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out), "true", f"{out} is {got.get(out)!r} for a records-only PR, want 'true': {got}")
+
+    def test_the_short_run_skips_each_heavy_job_and_keeps_the_four_lint_jobs(self):
+        text = open(split.CHECKS, encoding="utf-8").read()
+        heavy = split.short_run_heavy_jobs(text)
+        self.assertTrue(heavy, "scope: the rollup names no heavy job, so the case has none to check")
+        lint = [*split.LINT_FAMILY, split.CHECKS_DEBT_JOB]
+        jobs = split.all_jobs(text)
+        values = {"records_only_skip": "false", split.SHORT_RUN_OUTPUT: "true"}
+        running = [n for n in heavy if split.eval_value(jobs[n]["if"], "pull_request", "false", values=values)]
+        self.assertEqual(running, [], f"heavy jobs still run on a short run: {running}")
+        stopped = [n for n in lint if not split.eval_value(jobs[n]["if"], "pull_request", "false",
+                                                           results={"scope": "success"}, values=values)]
+        self.assertEqual(stopped, [], f"lint jobs skip on a short run: {stopped}")
+
+    def test_a_decision_that_turns_on_the_guard_is_no_short_run(self):
+        got = run(["docs/decisions/agent-model-cap.md"])
+        # Scope before subject: the guard flags are on, which is why the output must stay off.
+        self.assertEqual(got.get("guard"), "true", f"scope: agent-model-cap.md no longer turns the guard on: {got}")
+        self.assertEqual(got.get("checks_guard"), "true", f"scope: agent-model-cap.md no longer turns checks_guard on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out, "false"), "false", f"a guard-flag PR gets the short run: {out} is {got.get(out)!r}: {got}")
+
+    def test_a_code_path_or_an_empty_diff_is_no_short_run(self):
+        cases = (
+            ("a lint script", ["lint/new_check.py"]),
+            ("a hook", ["hooks/new_hook.py"]),
+            ("a merge module", ["merge/new_module.py"]),
+            ("a janitor script", ["janitor/new_sweep.py"]),
+            ("a path the scope table does not name", ["bin/new-tool"]),
+            ("a workflow", [".github/workflows/new.yml"]),
+            ("a guard input", ["agents/new-agent.md"]),
+            ("a mod", ["mods/new-mod/notes.md"]),
+            ("a records page beside a code file", [self.NOTE, "lint/new_check.py"]),
+            ("a debt beside a guard file", [self.DEBT, "janitor/new_sweep.py"]),
+            ("an empty diff", []),
+        )
+        for label, paths in cases:
+            with self.subTest(label=label):
+                got = run(paths)
+                self.assertTrue(flags_on(got), f"scope: {label} turns no test flag on, so the case proves nothing: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out, "false"), "false", f"{label} gets the short run: {out} is {got.get(out)!r}: {got}")
+
+    def test_a_schedule_run_is_no_short_run(self):
+        # Control: a scheduled run turns every flag on whatever the diff holds, so its heavy jobs must run.
+        got = run([self.DEBT, self.NOTE], event="schedule")
+        self.assertTrue(flags_on(got), f"scope: a schedule run turns no test flag on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out, "false"), "false", f"a schedule run gets the short run: {out} is {got.get(out)!r}: {got}")
+
+    # Controls, green on the old code: the records folders (docs/debts/, docs/notes/) on a pull request get the short run, with no test
+    # flag on. Owner pick RS (20:43 CST Dec 3, 2026): records-only means every changed file is under those two folders.
+    def test_a_debts_or_notes_only_pr_gets_the_short_run(self):
+        cases = (("debts only", [self.DEBT]), ("notes only", [self.NOTE]), ("debts and notes", [self.DEBT, self.NOTE]))
+        for label, paths in cases:
+            with self.subTest(label=label):
+                got = run(paths)
+                # Scope before subject (P7): no test flag is on, then the output is read.
+                self.assertEqual(flags_on(got), [], f"scope: {label} turns a test flag on: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out), "true", f"{label} gets no short run: {out} is {got.get(out)!r}, want 'true': {got}")
+
+    # Named failure: the short run read no test flag alone, so a PR with no records file got it. CLAUDE.md, a map page, a decision and any
+    # other .md skipped checks-hooks, the Map check, Blind brief, SendMessage state and Session start. Each path turns no test flag on
+    # (the scope assert), so the old rule reads each as a short run. docs/notes.md is a prefix trap: it is a file beside the folder, not
+    # under it.
+    def test_a_non_records_file_alone_gets_no_short_run(self):
+        for path in ("CLAUDE.md", "docs/map/x.md", "docs/decisions/x.md", "docs/records.md", "docs/notes.md"):
+            with self.subTest(path=path):
+                got = run([path])
+                self.assertEqual(flags_on(got), [], f"scope: {path} turns a test flag on, so the old rule reads it as a short run too: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out), "false", f"{path} gets the short run: {out} is {got.get(out)!r}, want 'false': {got}")
+
+    # Control, green on the old code: a skill file turns the guard flags on through the guard inputs, so it gets no short run. Scope
+    # first: the guard flag is on, so the skill is no case the test-flag rule alone decides.
+    def test_a_skill_file_gets_no_short_run_through_its_guard_flags(self):
+        got = run(["skills/x/SKILL.md"])
+        self.assertEqual(got.get("guard"), "true", f"scope: skills/x/SKILL.md no longer turns the guard on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out), "false", f"skills/x/SKILL.md gets the short run: {out} is {got.get(out)!r}, want 'false': {got}")
+
+    # Named failure: a debts or notes file beside a file outside the two folders gets no short run. The other file alone decides it.
+    def test_a_records_file_beside_a_non_records_file_gets_no_short_run(self):
+        for paths in ([self.DEBT, "CLAUDE.md"], [self.NOTE, "docs/decisions/x.md"]):
+            with self.subTest(paths=paths):
+                got = run(paths)
+                self.assertEqual(flags_on(got), [], f"scope: {paths} turns a test flag on, so the old rule reads it as a short run too: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out), "false", f"{paths} gets the short run: {out} is {got.get(out)!r}, want 'false': {got}")
+
+    # Control, green on the old code: the short run is a pull request's only. A push of records files runs every flag, so no short run.
+    def test_a_push_of_records_files_gets_no_short_run(self):
+        got = run([self.DEBT, self.NOTE], event="push")
+        self.assertTrue(flags_on(got), f"scope: a push of records files turns no test flag on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out), "false", f"a push of records files gets the short run: {out} is {got.get(out)!r}: {got}")
+
+
+class DataFileReads(unittest.TestCase):
+    """literal_data_reads: a data file counts as read only when a whole string literal names it. A name in a comment, a docstring,
+    a longer message or a multi-line string is no read (the sim-suite walk case reads the repo's own modules through it)."""
+
+    def test_only_a_whole_literal_naming_the_data_file_counts(self):
+        m = ('"""Docstring: hooks/route_rows.json, which this module never opens."""\n'
+             "import os\n"
+             "# limits.json is named in a comment only\n"
+             'MSG = "the installed precompact_handoff_prompt.md says to keep every ruling"\n'
+             'TEXT = """\n'
+             'a block that holds ci_wait_cap.json inside a longer string\n'
+             '"""\n'
+             "BARE = os.path.join('x', 'limits.json')\n"
+             "ROUTE = os.path.join('x', 'hooks', 'route_rows.json')\n"
+             "PROMPT = os.path.join('x', 'precompact_handoff_prompt.md')\n")
+        with tempfile.TemporaryDirectory(dir=RUN_DIR) as d:
+            os.makedirs(os.path.join(d, "hooks"))
+            with open(os.path.join(d, "hooks", "m.py"), "w", encoding="utf-8") as f:
+                f.write(m)
+            with open(os.path.join(d, "hooks", "doc_only.py"), "w", encoding="utf-8") as f:
+                f.write('"""ci_wait_cap.json"""\n')
+            reads = literal_data_reads(d, ["hooks/m.py", "hooks/doc_only.py"],
+                                       ["limits.json", "route_rows.json", "ci_wait_cap.json", "precompact_handoff_prompt.md"])
+        self.assertEqual(reads, {"hooks/limits.json": ["hooks/m.py"], "hooks/route_rows.json": ["hooks/m.py"],
+                                 "hooks/precompact_handoff_prompt.md": ["hooks/m.py"]},
+                         "a name in a comment, a docstring, a longer message or a multi-line string counted as a read")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class FastPrFlag(unittest.TestCase):
+    """The fast-PR flag pr_full (plan D of the queue builds). It is false on a draft pull_request (no rules read) and on a pull_request
+    whose base has a merge_queue rule, read once from the base (the stub gh answers that read). A merge queue run, a base with no queue
+    rule and a failed read each keep it true, so a skip the rollup passes is only ever a skip on a draft or a queued pull request."""
+
+    # Named failure: a queued pull request keeps every heavy job, so the fast form saves nothing on the queue's own inputs.
+    def test_a_pull_request_on_a_base_with_a_merge_queue_rule_sets_pr_full_false(self):
+        got = run(["README.md"], rules=QUEUE_RULES)
+        self.assertEqual(got.get(PR_FULL), "false", f"a pull request on a base with a merge_queue rule: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a merge queue run skips a heavy job on the flag, so the queue's group run would not be the full run.
+    def test_a_merge_queue_run_keeps_pr_full_true(self):
+        got = run(["README.md"], event="merge_group", base="", rules=QUEUE_RULES)
+        self.assertEqual(got.get(PR_FULL), "true", f"a merge queue run: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a pull request on a base with no queue rule skips a heavy job that nothing else runs.
+    def test_a_pull_request_with_no_merge_queue_rule_keeps_pr_full_true(self):
+        for label, rules in (("a plain rule set", PLAIN_RULES), ("no rules", NO_RULES)):
+            with self.subTest(base=label):
+                got = run(["README.md"], rules=rules)
+                self.assertEqual(got.get(PR_FULL), "true", f"{label}: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a failed rules read turns a heavy job off without knowing a queue runs it. The read fails closed, to true.
+    def test_a_failed_rules_read_keeps_pr_full_true(self):
+        got = run(["README.md"], rules=None)
+        self.assertEqual(got.get(PR_FULL), "true", f"a failed rules read: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a draft pull request keeps every heavy job, so its run is no fast-PR form. The draft is read from DRAFT alone: a failed
+    # rules read leaves it false too, since the draft run makes no rules read.
+    def test_a_draft_pull_request_sets_pr_full_false_whatever_the_rules_read(self):
+        for label, rules in (("a plain rule set", PLAIN_RULES), ("a failed rules read", None)):
+            with self.subTest(rules=label):
+                got = run(["lint/check_glossary.py"], draft=True, rules=rules)
+                self.assertEqual(got.get(PR_FULL), "false", f"a draft pull request ({label}): {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Control, green on the old script: the queue rule changes pr_full and no other flag.
+    def test_the_queue_rule_changes_no_flag_but_pr_full(self):
+        for paths in (["README.md"], ["hooks/guard.py"], ["install.sh"]):
+            with self.subTest(paths=paths):
+                queued = run(paths, rules=QUEUE_RULES)
+                plain = run(paths, rules=PLAIN_RULES)
+                queued.pop(PR_FULL, None)
+                plain.pop(PR_FULL, None)
+                self.assertEqual(queued, plain, f"a queue rule changes a flag other than {PR_FULL}: {queued} against {plain}")
+
+
+class QueueProvenFlag(unittest.TestCase):
+    """The daily's queue proof turns the fast-PR flag pr_full off on a schedule (owner, 23:21 CST Dec 12, 2026): nightly-skip writes
+    queue_proven, and checks.yml passes it to scope as QUEUE_PROVEN. Only a schedule whose QUEUE_PROVEN is exactly "true" reads false,
+    since a queue run of that commit ran the heavy jobs the daily would run. Every other value and every other event keeps it true."""
+
+    # Named failure: the daily runs the heavy jobs a merge queue run of its own head already passed, so the daily spends the queue's work twice.
+    def test_a_schedule_with_queue_proven_true_sets_pr_full_false(self):
+        got = run(["README.md"], event="schedule", base="", queue_proven="true")
+        self.assertEqual(got.get(PR_FULL), "false", f"a schedule whose QUEUE_PROVEN is true: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a schedule reads any other value as a proof, so a daily skips heavy jobs no queue run proved.
+    def test_a_schedule_with_any_other_queue_proven_value_keeps_pr_full_true(self):
+        for value in ("false", "", "TRUE", "yes", "1", " true"):
+            with self.subTest(queue_proven=value):
+                got = run(["README.md"], event="schedule", base="", queue_proven=value)
+                self.assertEqual(got.get(PR_FULL), "true", f"a schedule with QUEUE_PROVEN={value!r}: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a push, a pull request or a merge queue run reads the daily's proof, and turns a heavy job off that nothing else runs.
+    def test_any_other_event_with_queue_proven_true_keeps_pr_full_true(self):
+        for event, base in (("push", ""), ("merge_group", ""), ("workflow_dispatch", ""), ("pull_request", "auto")):
+            with self.subTest(event=event):
+                got = run(["README.md"], event=event, base=base, queue_proven="true")
+                self.assertEqual(got.get(PR_FULL), "true", f"{event} with QUEUE_PROVEN=true: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Control, green on the old script: the daily's proof changes pr_full and no other flag.
+    def test_the_queue_proof_changes_no_flag_but_pr_full(self):
+        for paths in (["README.md"], ["hooks/guard.py"], ["install.sh"]):
+            with self.subTest(paths=paths):
+                proven = run(paths, event="schedule", base="", queue_proven="true")
+                unproven = run(paths, event="schedule", base="", queue_proven="false")
+                proven.pop(PR_FULL, None)
+                unproven.pop(PR_FULL, None)
+                self.assertEqual(proven, unproven, f"the daily's queue proof changes a flag other than {PR_FULL}: {proven} against {unproven}")
 
 
 if __name__ == "__main__":

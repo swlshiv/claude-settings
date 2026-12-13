@@ -1,0 +1,1 @@
+- sweep-equivalent-live-only: The comment at janitor/mutate_sweep.py:928-931 says the mutant is "equivalent there" on macOS. That holds only for a live process. A process that exits between the shared read and the fresh read is reaped without the first check. On main; no PR head. Seen: 2026-12-03 x1

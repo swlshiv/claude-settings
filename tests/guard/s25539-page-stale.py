@@ -16,13 +16,13 @@ WP_CHECK = os.path.join(WP_DIR, "checkout")        # origin/main is its one comm
 WP_NOMAIN = os.path.join(WP_DIR, "nomain")         # the same files, with no origin/main ref
 WP_GUARD = os.path.join(WP_CHECK, "hooks", "guard.py")
 WP_GUARD_NOMAIN = os.path.join(WP_NOMAIN, "hooks", "guard.py")
-WP_CURRENT = os.path.join(WP_DIR, "current.html")  # main's page.html, byte for byte
+WP_CURRENT = os.path.join(WP_DIR, "current.html")  # main's page.html, its roadmap block baked (wp_template)
 WP_BEHIND = os.path.join(WP_DIR, "behind.html")    # main's page with one div after its style block
 WP_WRITER = os.path.join(WP_DIR, "writer.html")    # main's page with the writer's designData, roadmap and title text
 WP_DESIGN_LIVE = os.path.join(WP_DIR, "design-live.html")    # main's page with only the designData block live
 WP_ROADMAP_LIVE = os.path.join(WP_DIR, "roadmap-live.html")  # main's page with only the roadmap block live
-WP_TITLED_EMPTY = os.path.join(WP_DIR, "titled-empty.html")  # main's page with its own title and both blocks empty
-WP_QUEUE_EMPTY = os.path.join(WP_DIR, "queue-empty.html")    # main's page titled with the old name Queue, both blocks empty
+WP_TITLED_EMPTY = os.path.join(WP_DIR, "titled-empty.html")  # main's page with its own title and no live data
+WP_QUEUE_EMPTY = os.path.join(WP_DIR, "queue-empty.html")    # main's page titled with the old name Queue, no live data
 WP_SPACED = os.path.join(WP_DIR, "spaced-empty.html")        # main's raw page with designData written as "{ }"
 WP_SOURCE = os.path.join(REPO, "skills", "waiting-page", "page.html")  # read at run time, not a fixed text
 WP_STAMP = "waiting-page-built"
@@ -39,6 +39,12 @@ WP_WRITER_ROADMAP = ("<!-- roadmap:data -->\n"
                      "const sample = `first line\nsecond // line`;\n"
                      'window.ROADMAP_BUILD = {"repo": "r"};</script>\n'
                      "<!-- /roadmap:data -->")
+# main's roadmap block as build.py bakes it for a repo with no record branch: ROADMAP_DATA is null. stale_pages
+# reads a baked block as not empty. Every fixture page is built from main's page with this block, so each
+# page's roadmap equals main's, and carries_data still decides the refusal cases.
+WP_BAKED_ROADMAP = ("<!-- roadmap:data -->\n"
+                    '<script>window.ROADMAP_DATA = null; window.ROADMAP_BUILD = {"repo": "r"};</script>\n'
+                    "<!-- /roadmap:data -->")
 
 
 def wp_must(ok, why):
@@ -64,6 +70,15 @@ def wp_writer(template, design=True, roadmap=True, title=True, design_text=WP_WR
     return text
 
 
+def wp_template():
+    """main's page.html as this repository holds it, its one roadmap block replaced by WP_BAKED_ROADMAP. Read at
+    run time. The fixture's main and its pages all start from this text."""
+    with open(WP_SOURCE, encoding="utf-8", newline="") as handle:
+        template = handle.read()
+    wp_must(len(WP_ROADMAP.findall(template)) == 1, "main's page has no one roadmap block to bake")
+    return WP_ROADMAP.sub(lambda m: WP_BAKED_ROADMAP, template, count=1)
+
+
 def wp_put(path, text):
     """Write `text` to `path` byte for byte, so a page keeps its line endings."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -72,15 +87,14 @@ def wp_put(path, text):
 
 
 def wp_write_pages():
-    """The three page files, built from main's page.html as this repository holds it now."""
-    with open(WP_SOURCE, encoding="utf-8", newline="") as handle:
-        template = handle.read()
+    """The page files, built from wp_template(): main's page.html with its roadmap block baked."""
+    template = wp_template()
     wp_must(template.count("</style>") == 1, "main's page has no single style block to add a div after")
     behind = template.replace("</style>", "</style>\n<div>x</div>", 1)
     pages = ((WP_CURRENT, template), (WP_BEHIND, behind), (WP_WRITER, wp_writer(template)),
              (WP_DESIGN_LIVE, wp_writer(template, roadmap=False, title=False)),
              (WP_ROADMAP_LIVE, wp_writer(template, design=False, title=False)),
-             (WP_TITLED_EMPTY, wp_writer(template, design=False, roadmap=False, title_text="claude-settings Cockpit")),
+             (WP_TITLED_EMPTY, wp_writer(template, design=False, roadmap=False, title_text="CNS: claude-settings")),
              (WP_QUEUE_EMPTY, wp_writer(template, design=False, roadmap=False, title_text="Queue")),
              (WP_SPACED, wp_writer(template, roadmap=False, title=False, design_text="{ }")))
     for path, text in pages:
@@ -95,8 +109,8 @@ def wp_git(where, *args):
 
 
 def wp_populate(folder):
-    """The copy's files: the guard family, the layout lint reads, and the skill's scripts and page as this
-    repository holds them. The copy's guard finds stale_pages.py beside its own folder."""
+    """The copy's files: the guard family, the layout lint reads, the skill's scripts, and its page with the
+    roadmap block baked (wp_template). The copy's guard finds stale_pages.py beside its own folder."""
     os.makedirs(os.path.join(folder, "hooks"), exist_ok=True)
     copy_guard_family(os.path.join(folder, "hooks"))
     for rel in ("lint/layout.py", "lint/layout.json", "skills/waiting-page/stale_pages.py",
@@ -104,6 +118,7 @@ def wp_populate(folder):
         dest = os.path.join(folder, *rel.split("/"))
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.copy(os.path.join(REPO, *rel.split("/")), dest)
+    wp_put(os.path.join(folder, "skills", "waiting-page", "page.html"), wp_template())
     wp_put(os.path.join(folder, ".claude", "layout-extras.json"),
              json.dumps({"kinds": {}, "waiting-page": PQ_URL}))
 
@@ -190,6 +205,24 @@ wp_publish("a behind file uploaded as an asset is allowed", "allow", WP_BEHIND, 
 wp_publish("a file that cannot be read fails open", "allow", os.path.join(WP_DIR, "missing.html"))
 wp_publish("a behind page is allowed when main cannot be read", "allow", WP_BEHIND, guard=WP_GUARD_NOMAIN)
 
+# The same checkout, with question_form.py that will not import: the page check must refuse as guard-crash, not
+# allow (decision install-hooks-whole). The control above, with the intact copy, refuses the behind page.
+WP_BROKEN = os.path.join(ROOT, "wp-broken")
+
+
+def build_wp_broken():
+    materialize(WP_GUARD)
+    shutil.rmtree(WP_BROKEN, ignore_errors=True)
+    shutil.copytree(WP_CHECK, WP_BROKEN, symlinks=True)
+    write(os.path.join(WP_BROKEN, "hooks", "question_form.py"), BROKEN_MODULE)
+
+
+lazy_fixture([WP_BROKEN], build_wp_broken)
+add("page-stale: a behind page is refused as guard-crash when question_form.py will not import", "deny", "guard-crash",
+    carries=("guard-crash", "run install.sh", "No override lifts"), tool="Artifact", cwd=PQ_REPO,
+    guard=os.path.join(WP_BROKEN, "hooks", "guard.py"),
+    crash=True, file_path=WP_BEHIND, url=PQ_URL)
+
 
 def wp_publish_run(file_path, cwd=WP_CHECK, url=PQ_URL):
     """One Artifact publish of `file_path` to `url`, judged by the copy of the guard in the controlled checkout.
@@ -229,20 +262,21 @@ LOG_CHECKS_EXTRA.append(("page-stale: an allowed publish of a page with live dat
 
 
 def page_empty_reason_names_the_page_case():
-    """The remedy PAGE_EMPTY_REASON gives names the page "<repo> <page name>", the name in skills/waiting-page/splice.py
-    The old "<repo> Queue" is checked first, so a failure names the old text, not a missing name."""
+    """The remedy PAGE_EMPTY_REASON gives tells the writer to title the page "<PAGE_NAME>: <repo>", the name in skills/waiting-page/splice.py.
+    The old "<repo> Queue" and "<repo> Cockpit" are checked first, so a failure names the old text, not a missing name."""
     guard = _load_guard_module()
     reason = guard.PAGE_EMPTY_REASON
-    if "<repo> Queue" in reason:
-        return False, "PAGE_EMPTY_REASON still tells the writer to title the page \"<repo> Queue\""
+    for old in ("<repo> Queue", "<repo> Cockpit"):
+        if old in reason:
+            return False, "PAGE_EMPTY_REASON still tells the writer to title the page \"%s\"" % old
     with open(os.path.join(REPO, "skills", "waiting-page", "splice.py"), encoding="utf-8") as handle:
         found = re.search(r'^PAGE_NAME = "([^"]*)"', handle.read(), re.M)
     if not found:
         return False, "skills/waiting-page/splice.py has no PAGE_NAME line"
-    want = "<repo> " + found.group(1)
+    want = found.group(1) + ": <repo>"
     if want not in reason:
-        return False, "PAGE_EMPTY_REASON does not name the page %r" % want
-    return True, "PAGE_EMPTY_REASON names the page %r" % want
+        return False, "PAGE_EMPTY_REASON does not tell the writer to title the page %r" % want
+    return True, "PAGE_EMPTY_REASON tells the writer to title the page %r" % want
 
 
 FIXTURELESS_CHECKS.add(page_empty_reason_names_the_page_case)  # loads the guard and reads one file, builds no fixture

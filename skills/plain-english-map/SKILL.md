@@ -75,7 +75,7 @@ With no match it prints `no map line for <arg>` and exits 1.
   The debts folder is the `debts` kind of `lint/layout.json` in the claude-settings root: no config key sets it. The skill reads the file in its own process and starts no `python3`.
 - **A tested-by line.** Indented under a map line directly in `## Code files`, with no deeper heading between: `  - Tested by: ` + each test path from the repository root in backticks, joined by `, `.
   The line is optional: a map line with no tested-by line passes. MAP11 checks each test the line names.
-- **A home.** Under `## Homes`: `- ` + the capability in words + ` — ` + backtick `FILE:SYMBOL`. Read this section before you build, and extend the home.
+- **A home.** Under `## Homes`: `- ` + the capability in words + ` — ` + backtick `FILE:SYMBOL`. Read this section before you build, and remold the home.
 - **A trace step.** In `docs/map/traces/<screen-key>.md`, under a `## <path name>` heading, a numbered line:
   `1. ` + backtick path + ` — ` + what the step does. Each step must be reached from an earlier step,
   by an import or by a web call to the route that answers it.

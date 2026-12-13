@@ -1,0 +1,1 @@
+- mjs-temp-folder-untested: no test reads the folder that execute makes (code_check.py:400, a TemporaryDirectory with prefix code-check-), so a mutant that keeps it passes. Harm: a leftover folder after a killed run, with no verdict change. Seen: 2026-12-04 x1

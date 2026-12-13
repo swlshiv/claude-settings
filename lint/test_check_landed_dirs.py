@@ -8,6 +8,7 @@ into a temp tree, applies one defect to a copy
 (never the real file), and runs the real script from that tree. The clean copy must pass first,
 or a red result below would only prove the copy was broken.
 """
+import ast
 import glob
 import os
 import re
@@ -23,6 +24,7 @@ sys.path.insert(0, os.path.join(ROOT, "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
 sys.path.insert(0, HERE)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import check_landed_dirs as landed  # noqa: E402  the reader the form-feed cases call (lint/check_landed_dirs.py)
 FILES = ("landed-dirs.txt", "install.sh", "install.ps1")
 RUN_FOLDER = None  # made in setUpModule, so an import leaks no folder
 
@@ -36,6 +38,22 @@ def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 
+FROZEN_LITERAL = re.compile(r"CONFIG_FROZEN_DIRS\s*=\s*\(.*?\n\)\n", re.DOTALL)  # the literal, its comments included
+
+
+def edit_frozen_literal(make):
+    """An edit that rewrites the CONFIG_FROZEN_DIRS literal in hooks/guard_frozen.py: `make(literal)` gives its new text."""
+    def edit(tree):
+        path = os.path.join(tree, "hooks", "guard_frozen.py")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        m = FROZEN_LITERAL.search(text)
+        assert m, "the defect's anchor moved: no CONFIG_FROZEN_DIRS literal in hooks/guard_frozen.py"
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text[:m.start()] + make(m.group(0)) + text[m.end():])
+    return edit
+
+
 def move_frozen_dirs_to_sibling(tree):
     """Cut the CONFIG_FROZEN_DIRS literal (its comments included) out of whichever hooks/guard*.py
     holds it, and write it to a new sibling module. The check must still find it there: a moved
@@ -44,7 +62,7 @@ def move_frozen_dirs_to_sibling(tree):
     for path in sorted(glob.glob(os.path.join(tree, "hooks", "guard*.py"))):
         with open(path, encoding="utf-8") as f:
             text = f.read()
-        m = re.search(r"CONFIG_FROZEN_DIRS\s*=\s*\(.*?\n\)\n", text, re.DOTALL)
+        m = FROZEN_LITERAL.search(text)
         if m:
             break
     else:
@@ -131,6 +149,22 @@ class CheckLandedDirsTests(unittest.TestCase):
                          "a file in hooks/testdata/, a subfolder of landed hooks/, passed the check: %s" % result.stdout)
         self.assertIn("fixture.txt", result.stderr)
 
+    def test_a_file_directly_in_the_mutant_row_folder_passes(self):
+        # Why: hooks/mutants holds row files that only the CI mutant run reads from the checkout, so a file directly
+        # in that folder need not reach ~/.claude (decision mutants-one-file-per-rule).
+        result = run_in_copy(add_file("hooks/mutants/x.py", "case\n"))
+        self.assertEqual(result.returncode, 0,
+                         "a file directly in hooks/mutants/ was refused by the nested-file check: %s" % result.stderr)
+
+    def test_a_file_in_a_subfolder_of_the_mutant_row_folder_still_fails(self):
+        # Why: the exception covers the mutant folder's direct files only. A deeper subfolder of it is still a
+        # nested file that install.sh's land_dir never lands, so the check must refuse it.
+        result = run_in_copy(add_file("hooks/mutants/sub/y.py", "case\n"))
+        self.assertEqual(result.returncode, 1,
+                         "a file in hooks/mutants/sub/, a subfolder of the mutant folder, passed the check: %s"
+                         % result.stdout)
+        self.assertIn("hooks/mutants/sub/y.py", result.stderr)
+
     def test_file_at_the_top_of_a_landed_folder_still_passes(self):
         # Why: land_dir lands the top-level files of a landed folder, so the nested rule must not refuse them.
         result = run_in_copy(add_file("hooks/landed_probe.txt", "case\n"))
@@ -212,8 +246,90 @@ class CheckLandedDirsTests(unittest.TestCase):
                          "a helper in hooks/test_support/ passed the check, so the verdict widened: %s" % result.stdout)
         self.assertIn("cost_probe.py", result.stderr, "the refusal does not name the helper: %s" % result.stderr)
 
+    def test_a_commented_out_guard_entry_is_not_counted(self):
+        # Why: a commented-out os.path.normcase("...") line in CONFIG_FROZEN_DIRS is no frozen dir, so the check
+        # must not count it. A regex over the literal counts it; a read of the Python tuple does not.
+        result = run_in_copy(edit_file("hooks/guard_frozen.py", "CONFIG_FROZEN_DIRS = (\n",
+                                       'CONFIG_FROZEN_DIRS = (\n    # os.path.normcase("newdir"),\n'))
+        self.assertEqual(result.returncode, 0,
+                         "a commented-out entry was counted as a frozen dir: %s" % result.stderr)
 
-RECORD_PATH = os.path.join(ROOT, "docs", "decisions", "builders-cannot-edit-tests.md")
+    def test_an_unparseable_guard_source_is_refused_with_its_message(self):
+        # Why: a guard file the reader cannot parse must stop the check, not pass with the literal unread.
+        result = run_in_copy(add_file("hooks/guard_broken.py", "def (\n"))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("could not parse the guard source", result.stderr)
+
+    def test_a_missing_frozen_dirs_literal_is_refused_with_its_message(self):
+        # Why: with no literal there is nothing to compare the manifest against, so the check must refuse.
+        result = run_in_copy(edit_file("hooks/guard_frozen.py", "CONFIG_FROZEN_DIRS = (\n",
+                                       "CONFIG_FROZEN_DIRS_RENAMED = (\n"))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("could not find a CONFIG_FROZEN_DIRS = (...) literal to parse", result.stderr)
+
+    def test_a_frozen_dirs_value_that_is_not_a_tuple_is_refused_with_its_message(self):
+        # Why: the reader reads the entries of a tuple literal; a list has no tuple to read, so the check must refuse.
+        result = run_in_copy(edit_frozen_literal(lambda literal: 'CONFIG_FROZEN_DIRS = ["hooks"]\n'))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("CONFIG_FROZEN_DIRS is not a tuple literal", result.stderr)
+
+    def test_a_frozen_dirs_entry_that_is_not_normcase_is_refused_with_its_message(self):
+        # Why: a bare string entry is not the normcase form the guard matches on, so the reader must refuse it.
+        result = run_in_copy(edit_file("hooks/guard_frozen.py", 'os.path.normcase("lint"),', '"lint",'))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("has an entry that is not os.path.normcase", result.stderr)
+
+    def assert_refused_loudly(self, result, cause):
+        # A refusal is the check's own FAIL line, not a traceback from a crash.
+        self.assertEqual(result.returncode, 1, "%s passed the check: %s" % (cause, result.stdout))
+        self.assertIn("check_landed_dirs: FAIL", result.stderr, "%s was not refused with the check's message: %s"
+                      % (cause, result.stderr))
+        self.assertIn("CONFIG_FROZEN_DIRS", result.stderr, "the refusal does not name the frozen dirs: %s" % result.stderr)
+
+    def test_a_second_frozen_dirs_literal_is_refused_loudly(self):
+        # Why: two literals of one name leave the reader to pick one, and a guard that reads the other goes unchecked.
+        result = run_in_copy(edit_frozen_literal(lambda literal: literal + literal))
+        self.assert_refused_loudly(result, "a second CONFIG_FROZEN_DIRS literal")
+
+    def test_an_augmented_frozen_dirs_assignment_is_refused_loudly(self):
+        # Why: += changes the frozen set after the literal, and a reader that reads only the literal misses the change.
+        result = run_in_copy(edit_frozen_literal(
+            lambda literal: literal + 'CONFIG_FROZEN_DIRS += (os.path.normcase("newdir"),)\n'))
+        self.assert_refused_loudly(result, "a CONFIG_FROZEN_DIRS += after the literal")
+
+    def test_an_append_to_frozen_dirs_inside_an_if_is_refused_loudly(self):
+        # Why: an append under an if changes the frozen set on some platforms only, and the reader must not skip it.
+        result = run_in_copy(edit_frozen_literal(
+            lambda literal: literal + 'if os.name:\n    CONFIG_FROZEN_DIRS.append(os.path.normcase("newdir"))\n'))
+        self.assert_refused_loudly(result, "an append to CONFIG_FROZEN_DIRS inside an if")
+
+
+GUARD_LITERAL ='CONFIG_FROZEN_DIRS = (\n    os.path.normcase("hooks"),\n    os.path.normcase("lint"),\n)\n'
+
+
+class GuardTupleReadTests(unittest.TestCase):
+    """The reader finds the literal by a line number, so a character that ends a line for str.splitlines but not for the
+    parser must not move the body or the offset of the literal."""
+
+    def assert_reads_the_same_tuple(self, head, plain_head):
+        entries, body, _ = landed.find_guard_tuple(plain_head + GUARD_LITERAL, "CONFIG_FROZEN_DIRS")
+        text = head + GUARD_LITERAL
+        got_entries, got_body, start = landed.find_guard_tuple(text, "CONFIG_FROZEN_DIRS")
+        self.assertEqual(got_entries, entries, "the entries differ when the head holds %r" % head)
+        self.assertEqual(got_body, body, "the body differs when the head holds %r: %r" % (head, got_body))
+        self.assertEqual(text[start:start + len(GUARD_LITERAL)], GUARD_LITERAL,
+                         "the offset does not point at the literal when the head holds %r" % head)
+
+    def test_a_form_feed_before_the_literal_reads_the_same_tuple(self):
+        # Why: a form feed ends a line for str.splitlines but not for the parser, so the body and the offset shift.
+        self.assert_reads_the_same_tuple("x = 1\x0c\n", "x = 1\n")
+
+    def test_a_line_separator_in_a_comment_before_the_literal_reads_the_same_tuple(self):
+        # Why: U+2028 ends a line for str.splitlines but not for the parser, so the same shift follows.
+        self.assert_reads_the_same_tuple("# a b\n", "# a b\n")
+
+
+RECORD_PATH =os.path.join(ROOT, "docs", "decisions", "builders-cannot-edit-tests.md")
 HELPER_HOME_HEADING = "## Where a test-support helper lives"
 
 
@@ -267,6 +383,98 @@ class HelperHomeRecordTests(unittest.TestCase):
     def test_the_section_names_no_underscore_home(self):
         # Why: the underscore _test_<name>.py home was dropped, so the section must not name it anywhere.
         self.assertNotIn("_test_", self.home_section(), "the section still names the underscore _test_ home")
+
+
+REACH_FIXTURE = '''import os
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAUSE = "#"  # a comment is no call: os.path.join(HERE, "..", "merge"), and don't read it
+DOC = """
+os.path.join(HERE, "..", "merge", "merge.py")
+"""
+REAL = os.path.join(HERE, "..", "merge", "merge.py")
+LINKED = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "merge", "merge.py")
+'''
+
+
+def reach_closure(nodes, assigns):
+    """The source of `nodes` and of each module-level assignment they name, followed through the names. Read from the syntax tree."""
+    texts, seen, todo = [], set(), list(nodes)
+    while todo:
+        node = todo.pop()
+        texts.append(ast.unparse(node))
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Name) and sub.id in assigns and sub.id not in seen:
+                seen.add(sub.id)
+                todo.append(assigns[sub.id])
+    return " ".join(texts)
+
+
+def reaches_sibling(text, folder_names):
+    """(line, name) of each os.path.join call in `text` that names a folder in folder_names as a constant argument, when the path it starts
+    from is built from the file's own location with abspath and not realpath. The syntax tree decides what is code: a comment or a string is no call."""
+    tree = ast.parse(text)
+    assigns = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            assigns[node.targets[0].id] = node.value
+    found = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and ast.unparse(node.func) == "os.path.join"):
+            continue
+        origin = reach_closure(node.args, assigns)
+        if "__file__" not in origin or "realpath" in origin:
+            continue
+        found.extend((node.lineno, arg.value) for arg in node.args
+                     if isinstance(arg, ast.Constant) and arg.value in folder_names)
+    return found
+
+
+def landed_python_files(root, manifest_dirs):
+    """(path, text) of each top-level, non-test .py file in each landed folder. install.sh's land_dir lands only a folder's top-level files,
+    and a test module runs from the repo, where every folder is, so the install never runs one."""
+    for rel in manifest_dirs:
+        folder = os.path.join(root, rel)
+        if not os.path.isdir(folder):
+            continue
+        for name in sorted(os.listdir(folder)):
+            path = os.path.join(folder, name)
+            is_test = name.startswith("test_") or name.endswith("_test.py")
+            if name.endswith(".py") and not is_test and os.path.isfile(path):
+                with open(path, encoding="utf-8") as handle:
+                    yield os.path.relpath(path, root), handle.read()
+
+
+def unlanded_folders(root, manifest_dirs):
+    """Folder names at the repo root that no landed-dirs.txt entry starts with. Dot folders and caches hold no code the install reads."""
+    landed_top = {rel.split("/")[0] for rel in manifest_dirs}
+    return {name for name in os.listdir(root)
+            if not name.startswith(".") and name != "__pycache__" and name not in landed_top
+            and os.path.isdir(os.path.join(root, name))}
+
+
+class LinkedReachTests(unittest.TestCase):
+    """An installed Python file that builds a path from its own location with abspath, and names a folder the install does not land, reads
+    that folder under ~/.claude, where it is absent or a stale copy. abspath does not follow a link, so a file reached through its link reads
+    its own folder's sibling there. realpath follows the link into the pinned checkout, where every folder is, so a realpath root is no reach.
+    The case covers the top-level, non-test .py files of each landed folder: the modules the install runs. Test modules are out of scope here."""
+
+    def test_fixture_reach_comes_from_code_not_comments_or_strings(self):
+        # The control, before the real checkout: a comment, a string holding a call, a "#" in a string and a lone quote hold no call. The
+        # realpath-rooted join is exempt. Only the abspath-rooted join on the REAL line is a reach.
+        marked = [n for n, line in enumerate(REACH_FIXTURE.splitlines(), 1) if line.startswith("REAL = ")]
+        self.assertEqual(reaches_sibling(REACH_FIXTURE, {"merge"}), [(marked[0], "merge")],
+                         "the scan does not read the one abspath-rooted reach from the fixture's code alone")
+
+    def test_installed_python_reaches_only_landed_folders(self):
+        with open(os.path.join(ROOT, "landed-dirs.txt"), encoding="utf-8") as handle:
+            manifest_dirs = landed.parse_manifest(handle.read())
+        siblings = unlanded_folders(ROOT, manifest_dirs)
+        reached = ["%s:%d reaches %s/" % (path, line, name)
+                   for path, text in landed_python_files(ROOT, manifest_dirs)
+                   for line, name in reaches_sibling(text, siblings)]
+        self.assertEqual(reached, [],
+                         "installed Python reaches a folder the install does not land, so under ~/.claude it reads a stale copy or none: %s"
+                         % "; ".join(reached))
 
 
 if __name__ == "__main__":

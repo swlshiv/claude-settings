@@ -4,6 +4,8 @@
 Decision agents-get-standing-rules. Prints `hookSpecificOutput` with `hookEventName` "SubagentStart" and
 `additionalContext` (Claude Code hooks reference). The scope line varies by `agent_type` from
 the hook input; an unknown or missing type gets the general scope text.
+The brief ends with the time line `local_time.agent_context` gives, so SubagentStart starts this one hook. A failure
+here still prints that line alone, as the separate hook did; a local_time that fails drops only that line.
 Advisory, fail-open by design: on any error it prints one stderr line and exits 0, so a defect here never
 stops an agent from starting.
 """
@@ -11,24 +13,65 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # a runner other than `python agent_brief.py` still finds guard_core
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a runner other than `python agent_brief.py` still finds guard_core
 try:
-    from guard_core import REFUTER_ROLE  # noqa: E402  the one home of the refuter role's name
+    from local_time import agent_context  # noqa: E402  the one home of the time line
+except Exception as e:  # the brief goes out without the time line
+    print(f"agent_brief: time line not loaded: {e}", file=sys.stderr)
+    agent_context = None
+
+
+def time_line():
+    """The time line for the brief, or None when local_time did not load or its clock fails."""
+    if agent_context is None:
+        return None
+    try:
+        return agent_context()
+    except Exception as e:
+        print(f"agent_brief: time line not built: {e}", file=sys.stderr)
+        return None
+
+
+def time_only():
+    """The failure path: prints the time line alone, as the separate local_time hook did when this one failed.
+    Silent when that fails too: the caller's stderr line already named the failure."""
+    try:
+        text = agent_context()
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": text}}))
+    except Exception:
+        pass
+
+
+try:
+    from guard_core import AUTHOR_ROLE, MARK_START, REFUTER_ROLE, mark_role  # noqa: E402  the one home of the role names and the role mark
 except Exception as e:  # fail open, as the docstring says: READ_ONLY and SCOPE need the name, so stop here with exit 0
     print(f"agent_brief: {e}", file=sys.stderr)
+    time_only()
     sys.exit(0)
+
+# The reset ban names the flags the guard refuses, read from its constant at load, so the brief and the guard agree.
+# Its own try block: when guard_shared_tree fails to load, the brief drops only this line (RESET_BAN is None).
+try:
+    from guard_shared_tree import RESET_DISCARD_FLAGS  # noqa: E402  the one home of the reset flags that discard work
+    RESET_BAN = ("- Outside your own agent worktree (a folder under .claude/worktrees), never run git reset with one of the flags %s, "
+                 "git checkout of a path, or git restore." % "/".join(RESET_DISCARD_FLAGS))
+except Exception as e:
+    print(f"agent_brief: reset line not built: {e}", file=sys.stderr)
+    RESET_BAN = None
 
 # Each line carries a flag: True = every type, False = only types that commit and push.
 COMMON = [
     (True, "Standing rules for this agent:"),
-    (True, "- Never run git stash, git reset, git checkout <path>, or git restore."),
+    (True, "- Never run git stash."),
+    (True, RESET_BAN),
     (False, "- Push only with: git push origin HEAD:<branch>."),
     (True, "- Make no gh call unless your brief names it."),
     (True, "- {scope}"),
-    (True, "- Report in 25 lines or fewer unless the brief sets a cap. Order: Done, Deviations, Input Needed, Next."),
+    (True, "- Keep the report succinct and to the big rocks; the brief may name a size for it. Order: Done, Deviations, Input Needed, Next."),
     (False, "- End each commit message with: Co-Authored-By: <model> <noreply@anthropic.com>"),
     (False, "- Name no record path in a commit message. The only exception is the Drops-lines: trailer."),
     (False, "- Before each commit, run `git diff --cached --stat`; if it names a file you did not change this round, commit nothing and report it (decision `lanes-start-in-tool-worktrees`: lanes start only in the tool's own worktrees)."),
+    (False, "- Commit the test evidence your work made this round (a test-result bundle) in your worktree. Never leave it untracked there. If your scope does not cover the file, report its path instead."),
     (False, "- Before you end, stop each server you started, by the $! from the same call or through the harness."),
 ]
 READ_ONLY = {"reviewer", "Explore", "Plan", "claude-code-guide", "design-reviewer", REFUTER_ROLE}
@@ -45,6 +88,13 @@ SCOPE = {
     "design-reviewer": "Scope: design-reviewer. Never edit, write, stage, commit, or push. Read and render only.",
     REFUTER_ROLE: "Scope: refuter. Never edit, write, stage, commit, or push. Read only.",
 }
+# The one line for the read-only roles that read code to decide. The reviewer and design-reviewer already read a named ref
+# (agents/reviewer.md), and claude-code-guide reads docs, so none of them gets it. The hook starts no git to print it.
+CODE_READ_ROLES = {"Explore", "Plan", REFUTER_ROLE}
+CODE_READ_LINE = (
+    "- Read code from a ref, not from your cwd, which may be behind: for how code works now, run git fetch origin once, then read "
+    "origin's default branch (origin/main) with git show <ref>:<path> and git grep <pattern> <ref>; for what a session runs, read "
+    "origin/stable; for a change under review, read its head and git diff origin/main...<head>. Name the SHA you read.")
 GENERAL = ("Scope: do only what your brief names. A builder never edits tests; "
            "a test-author never edits product code; a reviewer and Explore never edit; "
            "a record-writer edits Markdown only.")
@@ -67,14 +117,47 @@ def cite_form(cwd):
         return None
 
 
-def build(agent_type, form=None):
+def note_rules(cwd):
+    """The note rules for the brief, each filled from the layout of the session's repo at `cwd`. They come from
+    check_record_slugs.AGENT_FORM_RULES, the list that check prints on a refusal: the brief holds no copy of the text.
+    Empty when that repo's layout cannot be read. Raises when the list cannot be read."""
+    from guard_core import lint_dir  # noqa: E402  the one home of where lint/ is
+    sys.path.append(lint_dir())  # appended: a module already in sys.modules wins
+    import check_record_slugs  # noqa: E402
+    import layout  # noqa: E402  the one home of where records live
+    try:
+        return [layout.fill_note_paths(cwd, rule) for rule in check_record_slugs.AGENT_FORM_RULES]
+    except layout.LayoutError:  # a repo whose layout does not read gets no note line, never the hook's own paths
+        return []
+
+
+NOTES_POINTER = "AGENT_FORM_RULES in lint/check_record_slugs.py"  # where the note rules live in full
+
+
+def fit_brief(head, items, tail):
+    """The brief: the standing rules (head), the note rules (items), the cite line (tail). hook_text cuts the
+    notes when the text passes the enforced additionalContext cap. A helper that will not load must not silence the
+    brief, so it falls back to the plain join."""
+    try:
+        import hook_text  # noqa: E402  the one home of the cut
+        return hook_text.fit(head, items, tail, NOTES_POINTER, "additionalContext")
+    except Exception as e:
+        print(f"agent_brief: hook_text not used: {e}", file=sys.stderr)
+        return "\n".join([head] + list(items) + ([tail] if tail else []))
+
+
+def build(agent_type, form=None, notes=(), when=None):
     key = agent_type.lower() if isinstance(agent_type, str) else agent_type  # the match ignores case
     writes = key not in {t.lower() for t in READ_ONLY}
-    lines = [t for always, t in COMMON if always or writes]
-    text = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
-    if form:  # appended after format(): a form may hold braces
-        text += "\n- Cite a record in this repo's form: %s. Any other wrapper around a slug stays dead text." % form
-    return text
+    lines = [t for always, t in COMMON if (always or writes) and t is not None]  # a reset line that did not load is None
+    if key in {r.lower() for r in CODE_READ_ROLES}:
+        lines.append(CODE_READ_LINE)
+    head = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
+    items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()
+    # a form may hold braces, so it stays out of format()
+    cite = ("- Cite a record in this repo's form: %s. Any other wrapper around a slug stays dead text." % form) if form else ""
+    tail = "\n".join(part for part in (cite, when) if part)  # the time line sits in the tail, so a cut keeps it whole
+    return fit_brief(head, items, tail)
 
 
 def main():
@@ -86,12 +169,23 @@ def main():
         else:
             agent_type = agent_type.rsplit(":", 1)[-1]  # plugin prefix: my-plugin:builder
         cwd = data.get("cwd") if isinstance(data, dict) else None
+        if isinstance(cwd, str) and agent_type and agent_type.strip().lower() == AUTHOR_ROLE:
+            try:  # once per test-author spawn: the guard skips its commits for a later builder; the brief still goes out when this fails
+                mark_role(cwd, MARK_START, data.get("agent_id"))
+            except Exception as e:
+                print(f"agent_brief: role mark not written: {e}", file=sys.stderr)
         form = cite_form(cwd) if isinstance(cwd, str) and cwd else None
+        try:
+            notes = note_rules(cwd) if isinstance(cwd, str) and cwd else ()
+        except Exception as e:  # the rest of the brief still goes out; one stderr line says the note rules did not
+            notes = ()
+            print(f"agent_brief: note rules not read: {e}", file=sys.stderr)
         out = {"hookSpecificOutput": {"hookEventName": "SubagentStart",
-                                      "additionalContext": build(agent_type, form)}}
+                                      "additionalContext": build(agent_type, form, notes, time_line())}}
         print(json.dumps(out))
     except Exception as e:  # advisory hook: fail open; one stderr line shows in --debug
         print(f"agent_brief: {e}", file=sys.stderr)
+        time_only()
     return 0
 
 

@@ -8,8 +8,24 @@ import os
 import re
 from typing import Any, Optional
 
+# The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
+# first nine characters of the merge commit), and the after-merge run on a pull request the queue merged. merge/merge.py
+# prints them; lint/report_guard.py reads them in a tool result as the turn's landing (rule output-landing-turn-ends-with-report).
+MERGE_DEV_FLAG = "--dev"  # the launcher's own flag (merge/launch.py): it runs the checkout's tree and strips the flag before merge.py parses the rest
+MERGED_AS_LINE = "merge: #{n} merged as {commit}."
+MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running the after-merge steps only."
+
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
+
+# THE LIVE PIN'S NAMES (decision merge-reinstalls-from-main). The pin is `<clone>-live`, and each move leaves a stamped
+# worktree `<clone>-live-<12 hex>`. merge/install_from_main.sh builds the same name (`pin="$clone-live"`) and must stay
+# equal to LIVE_PIN_SUFFIX; the guard (guard_frozen.py) and the stale-install hook (stale_install.py) read these.
+LIVE_PIN_SUFFIX = "-live"
+# Group `clone` is the clone's name, group `stamp` the worktree's `-<12 hex>` or None for the pin link itself.
+PIN_TREE = re.compile(r"(?P<clone>.+)" + re.escape(LIVE_PIN_SUFFIX) + r"(?P<stamp>-[0-9a-f]{12})?")
+# The script a clone holds that makes the pin. A folder counts as a pin only when the clone beside it holds this file.
+PIN_SCRIPT = os.path.join("merge", "install_from_main.sh")
 
 # The one home of the claude-code-remote server name (rule agent-no-remote-tools). The guard imports it by name;
 # lint/check_agent_models.py reads it from the guard.
@@ -24,8 +40,37 @@ REMOTE_OUTWARD_TOOLS = tuple(REMOTE_SERVER + "__" + short for short in (
     "unsubscribe_pr_activity", "add_repo", "register_repo_root", "confirm_repository_trust",
     "request_computer_folder"))
 
+# The tools that set a check-in: a scheduled wake the session sets for itself. The one home: hooks/stall_watch.py reads
+# a CI-wait check-in from it, and lint/_transcript.py reads the check-in that clears a queued desktop send.
+CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
+# The desktop app's green check-in, in the order the remedy offers it: CronCreate (with recurring false) first, and
+# ScheduleWakeup where CronCreate is not there. The app has no send_later, and no create_trigger on macOS (measured).
+# hooks/stall_watch.py builds its desktop remedies from this tuple.
+DESKTOP_CHECKIN_TOOLS = ("CronCreate", "ScheduleWakeup")
+# The tool that cancels a CronCreate timer by id. ScheduleWakeup returns no id, so nothing cancels it.
+CHECKIN_DELETE_TOOL = "CronDelete"
+
+
+def checkin_tool(name: str) -> Optional[str]:
+    """The short check-in tool name (a CI_CHECKIN_TOOLS entry) that the tool call name `name` is, or None. A check-in is
+    a bare name, or a name on the remote server (REMOTE_SERVER + "__" + short). A tool of any other MCP server is no
+    check-in, though its short name matches (Neon's database create_trigger). The one reader of a call name for a
+    check-in: hooks/stall_watch.py and lint/_transcript.py (`one_time_checkin`) call it."""
+    prefix = REMOTE_SERVER + "__"
+    short = name[len(prefix):] if name.startswith(prefix) else name
+    return short if short in CI_CHECKIN_TOOLS else None
+
+
+# The one home of the model families, lowest to highest by the order roles run them (opus and fable sit above sonnet; the
+# guard ranks fable above opus). The guard's role rank, the owner's model word (hooks/override.py), the turn-end model
+# line and the agent self-model scan read this tuple, never a copy of it.
+MODEL_FAMILIES = ("haiku", "sonnet", "opus", "fable")
+
 # A prompt that starts with one of these is a notice from a tool or an agent, never the owner.
 TASK_NOTIFICATION_TAG = "<task-notification>"
+# The words of the completed notice for a background agent that ended its turn while its own background
+# work still runs (seen in CLI 2.1.330). The Stop check keeps such an agent open (hooks/stall_watch.py).
+AGENT_WAITING_TEXT = "is waiting on its own background work"
 # An agent hand-back (CLI 2.1.316 text), bare or after a frame line: the plain one or the
 # mid-turn one. The tag name ends at `>` or whitespace.
 _HAND_BACK_TAGS = tuple("<agent-message" + end for end in "> \t\n\r")
@@ -39,8 +84,19 @@ MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + 
     for tag in _HAND_BACK_TAGS) + _PEER_FRAME_TAGS
 # More notice frames that the plain Opus ask cuts (hooks/override.py). Kept apart from MACHINE_TAGS: the inbox skip
 # of MACHINE_TAGS is ruled one tag at a time (debt inbox-saves-other-notices), and test_shared_names pins its copy.
-NOTICE_FRAMES = tuple(tag + end for tag in ("<webhook-payload", "<wake", "<teammate-message")
+# The desktop app's own frames are here too: a <side-sessions-event> frame that follows an app block, and a bare
+# <ci-monitor-event> frame. Their words are the app's, never the owner's.
+NOTICE_FRAMES = tuple(tag + end
+                      for tag in ("<webhook-payload", "<wake", "<teammate-message", "<side-sessions-event", "<ci-monitor-event")
                       for end in "> \t\n\r") + ("[SYSTEM NOTIFICATION",)
+
+# The first line of the brief a host writes as the first prompt of a session that another session started: one of these
+# two heads. It is that session's words, not the owner's.
+SPAWN_SEED_HEADS = ("Background (from the session that started this one):",
+                    "Task (from the session that started this one):")
+# What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
+# started session's seed. Read only behind an app block, so a prompt with no block is judged by MACHINE_TAGS alone.
+BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.
@@ -67,7 +123,8 @@ _N_OF_3 = r"[ \t]+(\d)[ \t]+of[ \t]+3\b"
 _ANY_ROUND_SHAPE = r"(?:Round|Try)[ \t]+\d[ \t]+of[ \t]+3\b"
 BRIEF_MARKERS = (
     ("round", r"(?im)^[ \t]*round" + _N_OF_3, "line-start"),
-    # `Try N of 3` counts at a line start only, until note try-marker-sunset.
+    # `Try N of 3` is scanned at a line start, so marker_hits reports it.
+    # No refusal reads it: step_up_reason and reviewer_round_models read `round` rows only, and a builder's row is sonnet.
     ("try", r"(?im)^[ \t]*try" + _N_OF_3, "line-start"),
     # The first-line round row reads a first line that starts with no marker in any case (the whole lookahead
     # ignores case, as the line-start rows do, and leaves that line to them). On it, the leftmost marker-shaped text counts, and only when it is `Round`: the tempered
@@ -85,7 +142,14 @@ GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page
 # comment is rewritten into the template, never answered by a thread reply). The one home of both strings.
-SETTINGS_REPO = GH_DEFAULT_LOGIN + "/claude-settings"
+# The GitHub org that owns the settings repo and its child repos. The gh logins above name the person and stay; these
+# two name the repo owner, and a matcher and an emitter both use them.
+SETTINGS_ORG = "swlshiv"
+SETTINGS_REPO = SETTINGS_ORG + "/claude-settings"
+# The names the settings repo had before the move: the person's account, whose login is GH_DEFAULT_LOGIN. GitHub redirects
+# them here, so an old checkout's origin still names one. lint/children.py reads it as this repo (refused as a child);
+# no matcher accepts it.
+PRE_MOVE_SETTINGS_REPOS = (GH_DEFAULT_LOGIN + "/claude-settings",)
 TEMPLATE_DIR = "skills/waiting-page"
 
 # The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
@@ -97,6 +161,9 @@ STEP_TAG = "cs-step:"
 TOPIC_TAG = "cs-topic:"
 BUILD_TAG = "cs-build:"
 LANE_TAG = BUILD_TAG + "lane"
+# A lane that wrote its handoff carries ARCHIVE_READY_TAG plus the handoff's slug; the lanes-to-archive list checks that
+# roadmap/outbox/<slug>-handoff.md is on the record branch before the lane is archived.
+ARCHIVE_READY_TAG = "cs-archive-ready:"
 # The consultant is owner-facing: its questions go to the owner, never to a parent, so it carries no lane duty even
 # when its record names a parent id.
 CONSULTANT_TAG = BUILD_TAG + "consultant"
@@ -114,6 +181,17 @@ LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
 CREATE_SESSION_TOOL = REMOTE_SERVER + "__create_session"
+# The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
+# start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
+# hooks/guard.py and checks the lane row of the model table against it.
+LANE_EFFORT = "high"
+LANE_MODEL = "sonnet"
+# The first non-blank line of a brief, after its Grant line, starts `Lane brief: <step>. Topic: <topic>.`
+LANE_BRIEF_MARKER = "Lane brief:"
+LANE_SOURCE_HOST = "https://github.com/"
+# The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
+# skills/project-ops/templates/brief.md are these names, and the brief generator's output keeps them in this order.
+BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap")
 
 
 def lane_tags(tool_input: dict[str, Any]) -> list[Any]:
@@ -124,11 +202,15 @@ def lane_tags(tool_input: dict[str, Any]) -> list[Any]:
     return tags if isinstance(tags, list) else []
 
 
-def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
-    """True for a create_session call that tags a lane: any tag that, stripped and casefolded, is LANE_TAG. The one
+def is_lane_tagged(tool_input: dict[str, Any]) -> bool:
+    """True when a start call's tags hold a lane tag: any tag that, stripped and casefolded, is LANE_TAG. The one
     reading of the lane tag; the lane checks and the floor's remedy choice share it."""
-    return tool == CREATE_SESSION_TOOL and any(
-        isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))
+    return any(isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))
+
+
+def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
+    """True for a create_session call that tags a lane (is_lane_tagged)."""
+    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)
 
 
 def grant_line_holds_words(line: str) -> bool:
@@ -137,6 +219,31 @@ def grant_line_holds_words(line: str) -> bool:
     lane-one-topic."""
     words = line[len(LANE_GRANT_MARKER):].strip() if line.startswith(LANE_GRANT_MARKER) else ""
     return "<" not in words and any(c.isalnum() for c in words)
+
+
+_INLINE_TRIPLE_SPAN = re.compile(r"(`{3,})[^`].*?\1")
+
+
+def opens_fence(stripped: str) -> bool:
+    """True when a stripped brief line opens or closes a ``` fence. A line led by a triple-backtick span that closes on
+    itself (```git status``` first) is inline text, no fence. The one fence reader, shared by rules
+    brief-destructive-git and spawn-searches-existing-builds."""
+    return stripped.startswith("```") and not _INLINE_TRIPLE_SPAN.match(stripped)
+
+
+def lane_title(slug: str, topic: str) -> str:
+    """The title of a lane start: LANE_TITLE_FORM with the slug filled in, then the topic."""
+    return LANE_TITLE_FORM.replace("<branch slug>", slug) + " " + topic
+
+
+def lane_start_tags(slug: str, topic: str, repo: str) -> list[str]:
+    """The tags of a lane start: the lane tag, then its topic, step and repo tags."""
+    return [LANE_TAG, TOPIC_TAG + topic, STEP_TAG + slug, REPO_TAG + repo]
+
+
+def lane_brief_line(slug: str, topic: str) -> str:
+    """The line that follows the Grant line in a lane's prompt."""
+    return "%s %s. Topic: %s." % (LANE_BRIEF_MARKER, slug, topic)
 
 
 def lane_head_refs(slug: str) -> tuple[str, str]:
@@ -156,9 +263,22 @@ def repo_tag_names(tag: object, slug: str) -> bool:
 DATA_TOOL = "ArtifactData"
 # The tool that reads, watches, replies to and resolves comment threads on an artifact (hooks/guard.py rule page-thread-reply).
 COMMENTS_TOOL = "ArtifactComments"
+# The claude-artifacts page db tools' name prefix; the verb is the tool name's tail, never an input action. The one home: lint/_transcript.py
+# maps these calls, and hooks/guard.py and hooks/call_judge.py gate the import of that mapping on it. A guard copy with no lint/ still reads it here.
+CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"
 
 # The folder under the config dir that holds per-hook state files.
 STATE_DIR_NAME = "state"
+
+
+def install_root(folder: str) -> str:
+    """The install root, the folder that holds hooks/, lint/ and skills/ (decision install-hooks-whole). `folder` is a
+    module's own folder. Flat, that is hooks/ and the root is its parent. A stamped copy sits in hooks/guard.d/<id>/,
+    which has no lint/ beside it, so the root is three folders up. It reads the disk once, to find lint/."""
+    folder = os.path.abspath(folder)
+    flat = os.path.normpath(os.path.join(folder, os.pardir))
+    copy = os.path.normpath(os.path.join(folder, os.pardir, os.pardir, os.pardir))
+    return copy if not os.path.isdir(os.path.join(flat, "lint")) and os.path.isdir(os.path.join(copy, "lint")) else flat
 
 
 def config_dir() -> str:

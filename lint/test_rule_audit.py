@@ -24,6 +24,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rule_audit  # noqa: E402
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 
+RUN_FOLDER = _test_temp.run_folder()  # the module's one folder: _rule_files makes its temp roots here, not in the system temp dir
+
 # .mjs fixtures must be listable: form 1 names node:test, form 2 names LIST_TESTS (see rule_audit).
 NODE_TEST = 'import { test } from "node:test";\n'
 
@@ -250,7 +252,7 @@ class RuleAuditTests(unittest.TestCase):
 
     def _rule_files(self, claude_md, style_md):
         """Write both RULE_FILES under a temp root and read them back through rule_text()."""
-        root = tempfile.mkdtemp()
+        root = tempfile.mkdtemp(dir=RUN_FOLDER)
         for rel, body in zip(rule_audit.RULE_FILES, (claude_md, style_md)):
             path = os.path.join(root, rel)
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -464,11 +466,13 @@ class SectionFileCitation(unittest.TestCase):
 class CitationTests(unittest.TestCase):
     """`citation_problem` over a throwaway tree: each known-bad file shape must read red."""
 
-    def problem(self, src, test_id, filename="test_x.py"):
-        with tempfile.TemporaryDirectory() as root:
-            with open(os.path.join(root, filename), "w", encoding="utf-8") as f:
+    def problem(self, src, test_id, filename="test_x.py", **kw):
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as root:
+            path = os.path.join(root, filename)
+            os.makedirs(os.path.dirname(path), exist_ok=True)  # a filename may name a folder, such as tests/guard/
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(src)
-            return rule_audit.citation_problem(f"{filename}::{test_id}", root)
+            return rule_audit.citation_problem(f"{filename}::{test_id}", root, **kw)
 
     def test_unittest_method_resolves(self):
         src = "import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n"
@@ -502,6 +506,31 @@ class CitationTests(unittest.TestCase):
     def test_registered_case_resolves_and_a_commented_one_is_red(self):
         self.assertIsNone(self.problem('sh("a case name", "ls", "allow")\n', "a case name"))
         self.assertIn("no test", self.problem('# sh("a case name", "ls", "allow")\n', "a case name"))
+        # A label registered through a module wrapper resolves too.
+        # Catches: a section file's `tgt_send("label", ...)` wrapper over `add(name, ...)` reading as no registered case, so a Case
+        # trailer that extends such a case fails check_red_run though the case exists and runs.
+        wrap = 'def send(name, who):\n    add(name, "deny", who)\n\n'
+        self.assertIsNone(self.problem(wrap + 'send("a wrapped case", "x")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem(wrap + '# send("a wrapped case", "x")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem(wrap + 'send("another case", "x")\n', "a wrapped case"))
+        # check_red_run reads a Case trailer through exists_only, which sees a wrapper's label too.
+        self.assertIsNone(self.problem(wrap + 'send("a wrapped case", "x")\n', "a wrapped case", exists_only=True))
+        self.assertIn("no test", self.problem(wrap + 'send("another case", "x")\n', "a wrapped case", exists_only=True))
+        self.assertIn("no test", self.problem('def note(name):\n    print(name)\nnote("a wrapped case")\n', "a wrapped case",
+                                              exists_only=True))
+        # A def that takes a label but registers nothing, and one that registers a fixed label, are no wrappers.
+        self.assertIn("no test", self.problem('def note(name):\n    print(name)\nnote("a wrapped case")\n', "a wrapped case"))
+        self.assertIn("no test", self.problem('def send(name):\n    add("fixed", "deny", name)\nsend("a wrapped case")\n',
+                                              "a wrapped case"))
+        # A def that rebinds its first parameter before the registrar call registers another label, so a call to it with
+        # "a wrapped case" registers no case of that name, and no wrapper.
+        # Catches: `name = "p: " + name` above `add(name, ...)` counting as a wrapper, so a Case trailer naming a case that the
+        # call never registers reads as registered.
+        rebound = 'def send(name):\n    name = "p: " + name\n    add(name, "deny", "x")\n'
+        self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case") or "",
+                      "a def that rebinds its label counts as a wrapper, so its call resolves the case")
+        self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case", exists_only=True) or "",
+                      "a def that rebinds its label counts as a wrapper, so its call resolves the case")
 
     def test_mjs_registration_resolves_and_a_comment_is_red(self):
         self.assertIsNone(self.problem(NODE_TEST + 'test("it works", () => {});\n', "it works", "t.mjs"))
@@ -657,6 +686,227 @@ class CitationTests(unittest.TestCase):
     def test_missing_file_is_red(self):
         self.assertIn("does not exist",
                       rule_audit.citation_problem("nope.py::x", tempfile.gettempdir()))
+
+    # exists_only: a Case line needs only proof that the name exists, so the pytest forms resolve and no test runs.
+
+    def test_exists_only_accepts_an_uncalled_pytest_function(self):
+        # Default mode refuses a module function that no live code names; exists_only skips that run proof.
+        problem = self.problem("def test_f(x):\n    assert x\n", "test_f", exists_only=True)
+        self.assertIsNone(problem, "exists_only refused a pytest function that exists: %s" % problem)
+
+    def test_exists_only_accepts_a_pytest_class_method(self):
+        src = "class TestK:\n    def test_m(self):\n        assert True\n"
+        problem = self.problem(src, "TestK::test_m", exists_only=True)
+        self.assertIsNone(problem, "exists_only refused a pytest class method that exists: %s" % problem)
+
+    def test_exists_only_accepts_a_parametrized_name(self):
+        problem = self.problem("def test_f(x):\n    assert x\n", "test_f[1]", exists_only=True)
+        self.assertIsNone(problem, "exists_only refused a parametrized name of a function that exists: %s" % problem)
+
+    def test_exists_only_missing_name_is_a_problem(self):
+        with self.subTest(case="a name the file does not define"):
+            problem = self.problem("def test_f(x):\n    assert x\n", "test_g", exists_only=True)
+            self.assertIn("no test", problem or "", "exists_only passed a name the file does not define")
+        # A cite is a problem unless it names a literal table that a top-level loop registers from, or a label a
+        # registration builds from a constant %-format or an f-string (test_exists_only_resolves_a_label_built_by_a_format).
+        # The label rows each break the text: a cite that matches no such template is still a problem.
+        formats = 'ROWS = (("alpha",),)\nfor name in ROWS:\n    add("case %s is refused" % name)\n'
+        foreground = 'for cmd in ("swift test",):\n    add("foreground %r at 5.1 per CPU: refused" % cmd, "ls", "refuse")\n'
+        lb_prefixed = ('def lb_add(label, check):\n    LOG.append(("load-brake: " + label, check))\n'
+                       'for cmd in ("swift test",):\n    lb_add("load-brake: probe control: a child process is counted", cmd)\n')
+        rows = (
+            ("an unbound name that a loop reads", 'for name in NOPE:\n    add("case %s is refused" % name)\n', "NOPE"),
+            ("a name bound to a non-literal", 'ROWS = (("alpha",),)\nROWS2 = ROWS + (("beta",),)\n'
+             'for name in ROWS2:\n    add("case %s is refused" % name)\n', "ROWS2"),
+            ("a literal that no loop reads", 'ROWS = (("alpha",),)\nTABLE = (("beta",),)\n'
+             'for name in ROWS:\n    add("case %s is refused" % name)\n', "TABLE"),
+            ("a loop that registers nothing", 'ROWS = (("alpha",),)\nfor name in ROWS:\n    print(name)\n', "ROWS"),
+            ("a wrapper def that registers nothing", 'ROWS = (("alpha",),)\ndef show(name):\n    print(name)\n'
+             'for name in ROWS:\n    show("case %s is refused" % name)\n', "ROWS"),
+            ("a table bound inside a def", 'def build():\n    ROWS = (("alpha",),)\n    for name in ROWS:\n'
+             '        add("case %s is refused" % name)\n', "ROWS"),
+            ("a table rebound after its literal to a call", 'ROWS = (("alpha",),)\nROWS = make()\n'
+             'for name in ROWS:\n    add("case %s is refused" % name)\n', "ROWS"),
+            ("a table iterated only inside an if", 'ROWS = (("alpha",),)\nif __name__ == "__main__":\n'
+             '    for name in ROWS:\n        add("case %s is refused" % name)\n', "ROWS"),
+            ("a bare format string", formats, "case %s is refused"),
+            # A cite that holds a %-spec is a template, not a rendered label, whatever spec it holds.
+            ("a cite with a named-key spec", formats, "case %(n)s is refused"),
+            ("a cite with a star-width spec", formats, "case %*r is refused"),
+            ("a cite with a length-modifier spec", formats, "case %ld is refused"),
+            ("a cite with an unsigned spec", formats, "case %u is refused"),
+            ("a cite with an escaped percent", formats, "case %% is refused"),
+            ("an lb_add label that holds the prefix, cited with one prefix", lb_prefixed,
+             "load-brake: probe control: a child process is counted"),
+            ("a %-label whose literal number differs", foreground, "foreground 'swift test' at 5.2 per CPU: refused"),
+            ("a %-label whose dot matches any character", foreground, "foreground 'swift test' at 5x1 per CPU: refused"),
+            ("a %-label cited short", foreground, "foreground 'swift test' at 5.1 per CPU"),
+            ("a %-label cited with a longer tail", foreground, "foreground 'swift test' at 5.1 per CPU: refused, and more"),
+            ("an f-string label whose literal number differs",
+             'for cmd in ("swift test",):\n    add(f"foreground {cmd} at 5.1 per CPU: refused", "ls", "refuse")\n',
+             "foreground swift test at 5.2 per CPU: refused"),
+            ("a %-template held in a name",
+             'TEMPLATE = "foreground %r at 5.1 per CPU: refused"\nfor cmd in ("swift test",):\n    add(TEMPLATE % cmd, "ls", "refuse")\n',
+             "foreground 'swift test' at 5.1 per CPU: refused"),
+            ("another name with lb_add's shape",
+             'def lb_other(label, check):\n    LOG.append(label)\nfor cmd in ("swift test",):\n'
+             '    lb_other("probe control: a child process is counted", cmd)\n',
+             "probe control: a child process is counted"),
+            ("lb_add's prefix on a label add registers",
+             'for cmd in ("swift test",):\n    add("probe control: a child process is counted", cmd, "allow")\n',
+             "load-brake: probe control: a child process is counted"),
+        )
+        for label, src, cite in rows:
+            with self.subTest(case=label):
+                self.assertIn("for ", src, "scope: the row has a loop")
+                problem = self.problem(src, cite, exists_only=True)
+                self.assertIn("no test", problem or "", "exists_only passed %r, which names no test: %s" % (cite, label))
+        # The same lb_add row: its label already holds the prefix, so lb_add renders it twice and only the doubled cite names it.
+        with self.subTest(case="an lb_add label that holds the prefix, cited with two prefixes"):
+            self.assertIn("lb_add(", lb_prefixed, "scope: the row registers its label through lb_add")
+            problem = self.problem(lb_prefixed, "load-brake: load-brake: probe control: a child process is counted", exists_only=True)
+            self.assertIsNone(problem, "exists_only refused the doubled-prefix cite of an lb_add label: %s" % problem)
+
+    def test_exists_only_resolves_a_label_built_by_a_format(self):
+        # A registration whose label is a constant %-format or an f-string names its rendered text, each %-spec a wildcard.
+        # lb_add adds the prefix "load-brake: " at run time, so a cite of its label resolves with the prefix or without it.
+        lb_add = 'def lb_add(label, check):\n    LOG.append(("load-brake: " + label, check))\n'
+        rows = (
+            ("a loop's %r label, one row per command",
+             'for cmd in ("swift test", "pytest -q"):\n    add("foreground %r at 5.1 per CPU (15 CPUs): refused" % cmd, "ls", "refuse")\n',
+             "foreground 'pytest -q' at 5.1 per CPU (15 CPUs): refused", ast.BinOp),
+            ("a %s label whose constant template holds a literal %%",
+             'for short, say in (("normal", "bg"),):\n    add("%s, memory 91.7%%, %s: busy" % (short, say), "ls", "refuse")\n',
+             "normal, memory 91.7%, bg: busy", ast.BinOp),
+            ("a %d label",
+             'for n in (3,):\n    add("pass %d of 10" % n, "ls", "refuse")\n', "pass 3 of 10", ast.BinOp),
+            ("an f-string label",
+             'for cmd in ("swift test",):\n    add(f"foreground {cmd} at 5.1 per CPU (15 CPUs): refused", "ls", "refuse")\n',
+             "foreground swift test at 5.1 per CPU (15 CPUs): refused", ast.JoinedStr),
+            ("an f-string label with a format spec",
+             'for pct in (91.7,):\n    add(f"memory {pct:.1f}%: busy", "ls", "refuse")\n', "memory 91.7%: busy", ast.JoinedStr),
+            ("a loop's row, the name a %-format builds from it",
+             'ROWS = (("alpha",),)\nfor name in ROWS:\n    add("case %s is refused" % name)\n', "case alpha is refused", ast.BinOp),
+            ("lb_add's literal label, cited with its prefix",
+             lb_add + 'lb_add("probe control: a child process is counted", "ls")\n',
+             "load-brake: probe control: a child process is counted", ast.Constant),
+            ("lb_add's literal label, cited without its prefix",
+             lb_add + 'lb_add("probe control: a child process is counted", "ls")\n',
+             "probe control: a child process is counted", ast.Constant),
+            ("lb_add's %-label, cited with its prefix",
+             lb_add + 'for cmd in ("swift test",):\n    lb_add("foreground %r at 5.1 per CPU: refused" % cmd, "ls")\n',
+             "load-brake: foreground 'swift test' at 5.1 per CPU: refused", ast.BinOp),
+            ("lb_add's %-label, cited without its prefix",
+             lb_add + 'for cmd in ("swift test",):\n    lb_add("foreground %r at 5.1 per CPU: refused" % cmd, "ls")\n',
+             "foreground 'swift test' at 5.1 per CPU: refused", ast.BinOp),
+            # Rendered text may hold a % and a letter, as `94% ignored` does; the cite still names its case.
+            ("a %s loop value renders '12% free'",
+             'for n in ("12% free",):\n    add("case %s is refused" % n, "ls", "refuse")\n',
+             "case 12% free is refused", ast.BinOp),
+            ("a %s loop value renders '100%'",
+             'for n in ("100%",):\n    add("case %s is refused" % n, "ls", "refuse")\n',
+             "case 100% is refused", ast.BinOp),
+            ("a %s loop value renders '91% of 926 GB'",
+             'for n in ("91% of 926 GB",):\n    add("case %s" % n, "ls", "refuse")\n',
+             "case 91% of 926 GB", ast.BinOp),
+            ("a template holding 91.7%% renders '91.7% idle'",
+             'for cmd in ("swift test",):\n    add("case 91.7%% idle is refused" % (), cmd, "refuse")\n',
+             "case 91.7% idle is refused", ast.BinOp),
+            ("a template with a %s and %% renders the disk-and-CPU shape",
+             'for short in ("Agent",):\n    add("%s, memory 70%%, disk 463 of 926 GB free, CPU 94%% ignored, '
+             'run_in_background true: allowed" % short, "ls", "allow")\n',
+             "Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed", ast.BinOp),
+        )
+        for label, src, cite, kind in rows:
+            with self.subTest(case=label):
+                self.assertTrue(any(isinstance(n, ast.Call) and n.args and isinstance(n.args[0], kind)
+                                    for n in ast.walk(ast.parse(src))),
+                                "scope: the row registers a label whose first argument is a %s" % kind.__name__)
+                problem = self.problem(src, cite, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused %r, a label the file registers: %s" % (cite, problem))
+
+    def test_exists_only_resolves_the_load_brake_labels_the_suite_cites(self):
+        # The real suite: lb_add registers the probe control label, and a %-format in a top-level loop registers each
+        # foreground label. A changed number matches no template, so that cite stays a problem.
+        path = "tests/guard/s39497-load-brake.py"
+        with open(os.path.join(rule_audit.ROOT, path), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("lb_add(", text, "scope: the suite file must register its labels through lb_add")
+        self.assertIn("memory 70%%, disk 463 of 926 GB free, CPU 94%% ignored, run_in_background true: allowed", text,
+                      "scope: the suite registers the 70% label as this template")
+        cites = (
+            ("a loop's %r label", "load-brake: foreground 'swift test' at 4.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push"),
+            ("an lb_add label with the prefix", "load-brake: probe control: a child process the probe starts is counted"),
+            ("an lb_add label whose rendered text holds '94% ignored', with the prefix",
+             "load-brake: Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed"),
+            ("the same label without the prefix",
+             "Agent, memory 70%, disk 463 of 926 GB free, CPU 94% ignored, run_in_background true: allowed"),
+        )
+        for label, name in cites:
+            with self.subTest(case=label):
+                problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused a label the suite registers: %s" % problem)
+        with self.subTest(case="a changed number in a %-label matches no template"):
+            name = "load-brake: foreground 'swift test' at 4.2 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push"
+            problem = rule_audit.citation_problem(path + "::" + name, rule_audit.ROOT, exists_only=True)
+            self.assertIn("no test", problem or "", "exists_only passed a changed-number label the suite does not register")
+
+    def test_exists_only_accepts_a_table_a_loop_reaches(self):
+        # P12 extends a table: the cite names a module-level literal, and a top-level loop registers each row of it.
+        rows = (
+            ("a tuple table that a loop registers through add",
+             'ROWS = (("alpha", "ls"), ("beta", "pwd"))\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'),
+            ("a list table that a loop registers through add",
+             'ROWS = [("alpha", "ls")]\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'),
+            ("a dict table that a loop registers through add",
+             'ROWS = {"alpha": "ls"}\nfor name in ROWS:\n    add("case %s" % name, ROWS[name], "allow")\n'),
+            ("a dict table that a loop registers through .items()",
+             'ROWS = {"alpha": "ls"}\nfor name, cmd in ROWS.items():\n    add("case %s" % name, cmd, "allow")\n'),
+            ("a dict table that a loop registers through .values()",
+             'ROWS = {"alpha": "ls"}\nfor cmd in ROWS.values():\n    add("case %s" % cmd, cmd, "allow")\n'),
+            ("a dict table that a loop registers through .keys()",
+             'ROWS = {"alpha": "ls"}\nfor name in ROWS.keys():\n    add("case %s" % name, ROWS[name], "allow")\n'),
+            ("an empty table that a loop registers through add",
+             'ROWS = ()\nfor name in ROWS:\n    add("case %s" % name, "ls", "allow")\n'),
+            ("a table that a loop reaches through a wrapper def",
+             'ROWS = (("alpha", "ls"),)\ndef case(name, cmd):\n    add(name, cmd, "allow")\n'
+             'for name, cmd in ROWS:\n    case("case %s" % name, cmd)\n'),
+            ("a table bound once to a literal, iterated at top level, with no rebinding after it",
+             'ROWS = (("alpha",),)\nfor name in ROWS:\n    add("case %s is refused" % name)\n'),
+        )
+        for label, src in rows:
+            with self.subTest(case=label):
+                self.assertRegex(src, r"(?m)^for .+ in ROWS(\.\w+\(\))?:", "scope: the table has a top-level loop")
+                problem = self.problem(src, "ROWS", exists_only=True)
+                self.assertIsNone(problem, "exists_only refused %s: %s" % (label, problem))
+        with self.subTest(case="a table in a section file, cited by its own path"):
+            src = 'ROWS = (("alpha", "ls"),)\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'
+            problem = self.problem(src, "ROWS", filename="tests/guard/s00002-rows.py", exists_only=True)
+            self.assertIsNone(problem, "exists_only refused a section file's table cited by its path: %s" % problem)
+
+    def test_exists_only_resolves_a_non_py_id_by_its_literal_name(self):
+        # The scope: the file is a node:test file that registers the name. Default mode starts node to list it.
+        src = NODE_TEST + 'test("it works", () => {});\n'
+        self.assertIn("node:test", src, "scope: the .mjs file must register a node:test case")
+        with mock.patch.object(rule_audit._nowindow, "run") as run:
+            present = self.problem(src, "it works", "t.mjs", exists_only=True)
+            absent = self.problem(src, "it fails", "t.mjs", exists_only=True)
+        self.assertFalse(run.called, "exists_only started node for a .mjs id: %s" % (run.call_args,))
+        self.assertIsNone(present, "exists_only refused a .mjs name the file holds: %s" % present)
+        shell = "run_case 'it works'\n"
+        with self.subTest(case="a .mjs name the file does not hold"):
+            self.assertIsNotNone(absent, "exists_only passed a .mjs name the file does not hold")
+        with self.subTest(case="a .sh name the file holds"):
+            self.assertIsNone(self.problem(shell, "it works", "t.sh", exists_only=True),
+                              "exists_only refused a .sh name the file holds")
+        with self.subTest(case="a .sh name the file does not hold"):
+            self.assertIsNotNone(self.problem(shell, "it fails", "t.sh", exists_only=True),
+                                 "exists_only passed a .sh name the file does not hold")
+        with self.subTest(case="a non-.py file that is absent"):
+            with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as root:
+                self.assertIn("does not exist",
+                              rule_audit.citation_problem("missing.sh::it works", root, exists_only=True) or "",
+                              "exists_only passed a non-.py file that is absent")
 
 
 # The ids hooks/guard.py writes that the old regex reader (a call with the rule third and a plain
@@ -820,13 +1070,11 @@ REFUSAL_UNCITED_EXEMPT = {
     "live-stream": "refusal-matches-rule",
     "ln-over-directory": "refusal-uncited-rewrites",
     "machine-wide-kill": "refusal-matches-rule",
-    "merge-checks": "refusal-matches-rule",
     "other-checkout": "refusal-matches-rule",
     "playwright-browsers-path": "refusal-matches-rule",
     "playwright-install": "refusal-matches-rule",
     "port-question": "refusal-matches-rule",
     "press-link": "refusal-matches-rule",
-    "question-form": "refusal-matches-rule",
     "record-writer-scope": "refusal-matches-rule",
     "records-page": "refusal-matches-rule",
     "rm-after-cd": "refusal-matches-rule",
@@ -852,31 +1100,29 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge:Host.pr_number: no pull request is named": ("refusal-matches-rule", "no pull request is named and the branch cannot be read, so the stop prints git's output"),
     "merge:Host.pr_number: open pull requests have the head": ("refusal-matches-rule", "more than one open pull request has the same head, so the stop names the branch"),
     "merge:Host.required_names: merge.ignoreChecks names a required check": ("refusal-matches-rule", "the config names a required check to ignore, and the stop states that rule with no decision cite"),
+    "merge:after_landed: the local main did not move in": ("refusal-matches-rule", "the local main cannot fast-forward in that tree, so the stop names the fix by hand"),
+    "merge:after_landed: is not on . Nothing was moved": ("refusal-matches-rule", "the checkout that holds the base is on another branch, so no local move was made, and the stop names only that"),
+    "merge:after_landed: is not on origin/. Nothing was moved": ("refusal-matches-rule", "the commit is not on origin's base, so no local move was made, and the stop names only that"),
+    "merge:base_config: on origin/: defaultBranch must be a non-empty string": ("refusal-matches-rule", "the merge config on the base names no usable default branch, and the stop names the field"),
+    "merge:base_config: on origin/: merge. is not valid": ("refusal-matches-rule", "a merge config field on the base holds a value the tool refuses, and the stop names the field"),
+    "merge:base_config: on origin/: merge.deadlineMinutes must be a whole number": ("refusal-matches-rule", "the merge deadline on the base is not a whole number from 1 to 360, and the stop names it"),
+    "merge:base_config: on origin/: merge.ignoreChecks must be a list": ("refusal-matches-rule", "the merge ignoreChecks on the base is not a list, and the stop names the field"),
+    "merge:base_config: on origin/ has an unknown field": ("refusal-matches-rule", "the merge block on the base holds a field the tool does not read, and the stop names it"),
     "merge:base_job_caps: cannot read to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
     "merge:base_verdict: cannot read origin/ to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
     "merge:confirm: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:confirm: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that", 1),
     "merge:confirm: unexpected after the claim was pushed":("refusal-matches-rule", "an error that is not a Stop hit the run after the claim, and the stop prints its name and text"),
     "merge:confirm: unexpected after the claim was pushed: merge: the worktree is gone": ("refusal-matches-rule", "the same unexpected error with the worktree gone, so the claim stays on the branch"),
-    "merge:confirm: the local main did not move in": ("refusal-matches-rule", "the local main cannot fast-forward in that tree, so the stop names the fix by hand"),
-    "merge:confirm: is not on . Nothing was moved": ("refusal-matches-rule", "the commit is not on origin, so no local move was made, and the stop names only that"),
-    "merge:confirm: is not on origin/. Nothing was moved": ("refusal-matches-rule", "the commit is not on origin's base, so no local move was made, and the stop names only that"),
-    "merge:draft_step: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that"),
     "merge:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
     "merge:host_default_branch: network error from `gh api repos`": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop says to run again"),
     "merge:host_default_branch: the default branch cannot be read from gh": ("refusal-matches-rule", "gh could not give the default branch, and the stop prints the error"),
     "merge:ignore_checks: merge.ignoreChecks entry needs a name": ("refusal-matches-rule", "a merge.ignoreChecks entry has no name or no reason, and the stop names the config entry"),
-    "merge:load_config: cannot read on origin/":("refusal-matches-rule", "a config or workflow file cannot be read on the base, and the stop prints the read's error"),
-    "merge:main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),
-    "merge:main: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
-    "merge:main: on origin/: defaultBranch must be a non-empty string": ("refusal-matches-rule", "the merge config on the base names no usable default branch, and the stop names the field"),
-    "merge:main: on origin/: merge. is not valid": ("refusal-matches-rule", "a merge config field on the base holds a value the tool refuses, and the stop names the field"),
-    "merge:main: on origin/: merge.deadlineMinutes must be a whole number": ("refusal-matches-rule", "the merge deadline on the base is not a whole number from 1 to 360, and the stop names it"),
-    "merge:main: on origin/: merge.ignoreChecks must be a list": ("refusal-matches-rule", "the merge ignoreChecks on the base is not a list, and the stop names the field"),
-    "merge:main: on origin/ has an unknown field": ("refusal-matches-rule", "the merge block on the base holds a field the tool does not read, and the stop names it"),
-    "merge:main: cannot read the config on origin/": ("refusal-matches-rule", "the config file cannot be read on the base, and the stop prints the read's error"),
-    "merge:main: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
-    "merge:main: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
+    "merge:load_config: cannot read the config on origin/": ("refusal-matches-rule", "the config file cannot be read on the base, and the stop prints the read's error"),
+    "merge:load_config: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
+    "merge:run_main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),
+    "merge:run_main: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
+    "merge:run_main: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
     "merge:add_worktree: cannot make the worktree": ("refusal-matches-rule", "git could not add the worktree, and the stop prints git's output"),
     "merge:preview: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:prove: network error on the fetch of origin": ("refusal-matches-rule", "a network error hit the fetch of the base after its retries, and the claim stays on the branch"),
@@ -2243,6 +2489,83 @@ class RefusalCiteRepoTests(unittest.TestCase):
                 home, reason, _ = _home_reason(REFUSAL_UNCITED_EXEMPT[rid])
                 self.assertTrue(HOME_RE.fullmatch(home))
                 self.assertGreaterEqual(len((reason or "").split()), EXEMPT_REASON_WORDS, rid)
+
+
+class BrowserKeychainCiteTests(unittest.TestCase):
+    """Rule browser-keychain prints a cite, so it has no exempt row: the ratchet reads a row for a cited refusal as
+    stale (decision render-browser-no-keychain)."""
+
+    def test_the_browser_keychain_refusal_prints_its_decision_cite(self):
+        world = _hooks_world()
+        statuses, _ = refusal_status(world, cite_homes(), set(world), guards=_guard_names())
+        rows = statuses.get("browser-keychain", [])
+        self.assertTrue(rows, "no guard refusal prints the browser-keychain id")
+        uncited = [where for where, status, _ in rows if status != "cited"]
+        self.assertEqual(uncited, [], "browser-keychain refusal prints no cite at: " + ", ".join(uncited))
+        self.assertNotIn("browser-keychain", REFUSAL_UNCITED_EXEMPT)
+
+
+def _text_or_empty(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def _guard_switches(root):
+    """BROWSER_FLAGS of hooks/guard_browser.py, read with ast: the constant the guard reads. None when it is absent."""
+    try:
+        tree = ast.parse(_text_or_empty(os.path.join(root, "hooks", "guard_browser.py")))
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "BROWSER_FLAGS"
+                                                for t in node.targets):
+            if isinstance(node.value, (ast.Tuple, ast.List)) and all(
+                    isinstance(e, ast.Constant) and isinstance(e.value, str) for e in node.value.elts):
+                return tuple(e.value for e in node.value.elts)
+    return None
+
+
+BROWSER_ARGS_LIST_RE = re.compile(r"args:\s*\[([^\[\]]*)\]")
+
+
+def _args_lists(path):
+    """Each `args: [...]` list of a file that names --use-mock-keychain, as its string values."""
+    lists = []
+    for found in BROWSER_ARGS_LIST_RE.finditer(_text_or_empty(path)):
+        values = tuple(re.findall(r'"([^"]*)"', found.group(1)))
+        if "--use-mock-keychain" in values:
+            lists.append(values)
+    return lists
+
+
+class BrowserSwitchLiteralTests(unittest.TestCase):
+    """The two Chromium switches are one list: hooks/guard_browser.py BROWSER_FLAGS. Each file that launches a
+    Chromium spells the same switches, so a drift in one of them fails here (rule building-allow-list-is-the-constant,
+    decision render-browser-no-keychain)."""
+
+    def test_the_guard_constant_names_both_switches(self):
+        flags = _guard_switches(rule_audit.ROOT)
+        self.assertIsNotNone(flags, "hooks/guard_browser.py has no BROWSER_FLAGS tuple of string literals")
+        self.assertEqual(sorted(flags), sorted(["--password-store=basic", "--use-mock-keychain"]), flags)
+
+    def test_bin_shoot_passes_the_guard_switches(self):
+        lists = _args_lists(os.path.join(rule_audit.ROOT, "bin", "shoot"))
+        self.assertTrue(lists, "bin/shoot passes no args list with --use-mock-keychain")
+        flags = _guard_switches(rule_audit.ROOT)
+        self.assertIsNotNone(flags, "hooks/guard_browser.py has no BROWSER_FLAGS tuple of string literals")
+        self.assertEqual([v for v in lists if v != flags], [],
+                         "bin/shoot launches with a list the guard does not read as %r" % (flags,))
+
+    def test_check_designs_passes_the_guard_switches(self):
+        lists = _args_lists(os.path.join(rule_audit.ROOT, "skills", "waiting-page", "check_designs.mjs"))
+        self.assertTrue(lists, "check_designs.mjs passes no args list with --use-mock-keychain")
+        flags = _guard_switches(rule_audit.ROOT)
+        self.assertIsNotNone(flags, "hooks/guard_browser.py has no BROWSER_FLAGS tuple of string literals")
+        self.assertEqual([v for v in lists if v != flags], [],
+                         "check_designs.mjs launches with a list the guard does not read as %r" % (flags,))
 
 
 HOMES = ({"alpha"}, {"anchor-one"})

@@ -1,10 +1,12 @@
 name: lane-touched-tests
 
-# A lane PR is a draft, and checks.yml skips every job on a draft (decision draft-until-reviewed), so a test that
-# fails on Windows or macOS alone first shows in the batch. This workflow runs only the test files a draft touches,
-# on both systems (item 400 a, owner, 2026-11-08 06:08 CST). Every job skips on a ready PR. It is not in checks.yml,
+# A lane PR is a draft, and checks.yml skips its heavy jobs on a draft (decision draft-until-reviewed), so a test that
+# fails on macOS alone first shows in the batch. This workflow runs only the test files a draft touches, on macOS only
+# (owner, 23:21 CST Dec 12, 2026: the merge queue's run repeats the Linux and Windows legs in full, and it never runs macOS,
+# so the draft run is the only Mac test before main). Every job skips on a ready PR. It is not in checks.yml,
 # not in all-jobs-passed and not a required check. The selector is .github/scripts/touched-tests.py: it names each
-# touched test it does not run, and exits non-zero on a diff it cannot read.
+# touched test it does not run, and exits non-zero on a diff it cannot read, and on an unguarded POSIX-only call that a touched
+# heavy suite adds.
 on:
   pull_request:
     types: [opened, synchronize, reopened, converted_to_draft]
@@ -30,11 +32,17 @@ jobs:
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # actions: read lets the green-head step read this pull request's earlier runs. Without it that read fails, prints an empty line, and
+    # the skip never fires. A job's permissions replace the workflow's, so contents: read is named again.
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      any: ${{ steps.select.outputs.any }}
-      matrix: ${{ steps.select.outputs.matrix }}
+      any: ${{ steps.legs.outputs.any }}
+      matrix: ${{ steps.legs.outputs.matrix }}
       commands_windows: ${{ steps.select.outputs.commands_windows }}
       commands_macos: ${{ steps.select.outputs.commands_macos }}
+      commands_linux: ${{ steps.select.outputs.commands_linux }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
@@ -74,7 +82,37 @@ jobs:
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.15"
+
+      # The head of this pull request's newest earlier green draft run, for the selector below: a change since it only to .md files
+      # that map to no test selects none. The reader is the BASE branch's copy of green-head.sh, never the pull request's, because this step holds the token and
+      # the PR's own copy could print any sha. A base copy without the draft parameters reads checks.yml, where a draft run skips its heavy jobs,
+      # so it prints an empty line, or the sha of a green run the PR had while ready, which the selector then takes as the green head.
+      # An empty line keeps the whole-diff pick, and so does every failed read.
+      - name: Find the newest green draft head
+        id: green
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Through env, never in the script text: a branch name is the PR author's text.
+          HEAD_REF: ${{ github.head_ref }}
+          WORKFLOW: lane-touched-tests.yml
+          REQUIRED_JOBS: touched
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -u
+          reader="$RUNNER_TEMP/green-head-base.sh"
+          line=
+          if git show "$BASE_SHA:.github/scripts/green-head.sh" > "$reader" 2> /dev/null; then
+            line=$(bash "$reader" < /dev/null 2> /dev/null) || line=
+          fi
+          # Only a full hex sha reaches the output: the selector reads it as a commit name.
+          [[ "$line" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || line=
+          echo "newest green draft head: ${line:-none}"
+          echo "green_head=$line" >> "$GITHUB_OUTPUT"
 
       - name: Select the touched tests
         id: select
@@ -83,6 +121,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           # Through env, never in the script text: a branch name is the PR author's text.
           HEAD_REF: ${{ github.head_ref }}
+          # The selector skips an .md-only change since GREEN_HEAD that maps to no test (touched-tests.py green_head_skip); PR_HEAD ends it.
+          GREEN_HEAD: ${{ steps.green.outputs.green_head }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           # The integration PR is a draft too. Its draft run would run every lane's tests on the batch head, and a red
           # check there would sit on the head the merge tool reads (decision draft-until-reviewed). The lane PRs are
@@ -90,17 +131,34 @@ jobs:
           case "${HEAD_REF:-}" in
             batch-*)
               echo "touched-tests: the head branch starts with batch-, so this draft run selects no tests"
-              printf '%s\n' 'any=false' 'matrix={"include": []}' 'commands_windows={}' 'commands_macos={}' >> "$GITHUB_OUTPUT"
+              printf '%s\n' 'any=false' 'matrix={"include": []}' 'commands_windows={}' 'commands_macos={}' 'commands_linux={}' >> "$GITHUB_OUTPUT"
               exit 0 ;;
           esac
           python .github/scripts/touched-tests.py
 
+      # The matrix keeps the macOS leg when the selector listed tests for it: it leaves the system out when its list is empty,
+      # so a draft that touches no macOS-tested file starts no macOS runner. `any` is true when a leg is left. An entry for
+      # the Windows or Linux leg is dropped, since the merge queue runs both in full (owner, 23:21 CST Dec 12, 2026). The selector
+      # still lists them, and its exit on an unguarded POSIX-only call that a touched heavy suite adds still stops the touched job.
+      # To run another leg again, add its runner name to this list; the run job's steps for it stay.
+      - name: Keep the legs this workflow runs
+        id: legs
+        shell: bash
+        env:
+          MATRIX: ${{ steps.select.outputs.matrix }}
+        run: |
+          python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("macos-latest",)]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
+
   run:
-    name: run (${{ matrix.os }})
+    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`, or `ubuntu-latest, guard shard 1 of 4` for the whole guard suite), so each shard's check run has its own name; the merge tool reads each by its ubuntu token.
+    name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30   # interim stopgap (decision ci-job-caps): both systems ended at the old 10 min cap with no red step (macOS 10.3 min twice, run 43493592401; Windows 10.2 and 10.1 min cap-end jobs, runs 43505306735 and 43510710739); Windows green 7.7 min, macOS green 5.7 min
+    # The macOS leg runs on the label in the repository variable MAC_RUNS_ON when the pull request is from this repository, and on
+    # macos-latest when the variable is unset or empty. This keeps an unmodified fork copy of the workflow on the hosted runner; it is
+    # not the guard, since a fork's own copy can name the Mac's label. The guard is the repository's Actions setting that holds every
+    # outside contributor's run for a maintainer (decision mac-runner-try). The Windows leg never reads the variable.
+    runs-on: ${{ (matrix.os == 'macos-latest' && github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNS_ON) || matrix.os }}
     # One entry per system that has tests to run: the selector leaves a system out when its list is empty.
     strategy:
       fail-fast: false
@@ -113,7 +171,7 @@ jobs:
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.15"
 
       # The map skill's tests load typescript from this checkout's node_modules, as mod-tests.sh does.
       - name: Install the map skill's packages
@@ -123,11 +181,15 @@ jobs:
 
       # Every file runs and keeps its exit code, so a red first file hides no other. A file with no runner here is red.
       - name: Run the touched tests
+        if: ${{ runner.os == 'Windows' }}
         shell: bash
         env:
           FILES: ${{ matrix.files }}
-          # This system's own map of path to interpreter.
-          COMMANDS: ${{ matrix.os == 'windows-latest' && needs.touched.outputs.commands_windows || needs.touched.outputs.commands_macos }}
+          # The Windows map of path to interpreter.
+          COMMANDS: ${{ needs.touched.outputs.commands_windows }}
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
+          VERDICT_HANG_SECONDS: 600
+          VERDICT_FULL_LOG: "1"
         run: |
           set -u
           # Each line is "path<TAB>cmd", cmd being the interpreter the file's checks.yml run line starts with (this
@@ -143,26 +205,179 @@ jobs:
               *) echo "no runner for the command '$1'"; return 1 ;;
             esac
           }
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
+          # as bin/ci-job runs it (decision hang-stop). skip is that constant, read from bin/ci-job's source with ast and never by running it.
+          # An empty read is red: an empty skip would match every path and run every file bare. buffer.write keeps a CR off the value on Windows.
+          skip=$(python -c 'import ast, sys; t = ast.parse(open("bin/ci-job", encoding="utf-8").read()); sys.stdout.buffer.write(next((n.value.value for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in n.targets)), "").encode())') || { echo "cannot read HANG_DEFAULT_SKIP from bin/ci-job"; exit 1; }
+          [ -n "$skip" ] || { echo "HANG_DEFAULT_SKIP in bin/ci-job reads empty"; exit 1; }
+          verdict="$PWD/bin/verdict"
+          wrap=()
           run_one() {
             case "$1" in
-              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && "${cmd[@]}" "${1##*/}") ;;
-              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1##*/}") ;;
+              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               # 77 is a skip: on Windows the PowerShell step below runs it.
               *.test.ps1) if [ "$RUNNER_OS" = Windows ]; then return 77; fi; echo "no PowerShell step on $RUNNER_OS"; return 1 ;;
-              *.py) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              *.sh) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
             esac
           }
           failed=0
           while IFS=$'\t' read -r f c; do
+            case "$f" in *"$skip"*) wrap=(); wrapped= ;; *) wrap=("$verdict"); wrapped=1 ;; esac
             echo "::group::$f"
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+          done <<< "$list"
+          exit "$failed"
+
+      # The macOS twin of the step above: the same body without the PowerShell arm, with the macOS command map. Each leg's step reads its own map,
+      # and a step gated to the other system never runs.
+      - name: Run the touched macOS tests
+        if: ${{ runner.os == 'macOS' }}
+        shell: bash
+        env:
+          FILES: ${{ matrix.files }}
+          # The macOS map of path to interpreter: this step runs only the files the selector listed for macOS.
+          COMMANDS: ${{ needs.touched.outputs.commands_macos }}
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
+          VERDICT_HANG_SECONDS: 600
+          VERDICT_FULL_LOG: "1"
+        run: |
+          set -u
+          # Each line is "path<TAB>cmd", cmd being the interpreter the file's checks.yml run line starts with (this
+          # system's selector map). buffer.write keeps the newlines LF on Windows.
+          list=$(python -c 'import json, os, sys; c = json.loads(os.environ["COMMANDS"]); sys.stdout.buffer.write(("".join(f + "\t" + c.get(f, "") + "\n" for f in json.loads(os.environ["FILES"]))).encode())') || { echo "cannot read the file list"; exit 1; }
+          [ -n "$list" ] || { echo "the file list is empty, but the selector said any=true"; exit 1; }
+          # The command is text from a workflow file, so only these fixed forms run, as an array and never through
+          # eval. Any other command is printed and the file is red.
+          pick_cmd() {
+            case "$1" in
+              sh|bash|node|python|python3) cmd=("$1") ;;
+              "node --test") cmd=(node --test) ;;
+              *) echo "no runner for the command '$1'"; return 1 ;;
+            esac
+          }
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
+          # as bin/ci-job runs it (decision hang-stop). skip is that constant, read from bin/ci-job's source with ast and never by running it.
+          # An empty read is red: an empty skip would match every path and run every file bare. buffer.write keeps a CR off the value on Windows.
+          skip=$(python -c 'import ast, sys; t = ast.parse(open("bin/ci-job", encoding="utf-8").read()); sys.stdout.buffer.write(next((n.value.value for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in n.targets)), "").encode())') || { echo "cannot read HANG_DEFAULT_SKIP from bin/ci-job"; exit 1; }
+          [ -n "$skip" ] || { echo "HANG_DEFAULT_SKIP in bin/ci-job reads empty"; exit 1; }
+          verdict="$PWD/bin/verdict"
+          wrap=()
+          run_one() {
+            case "$1" in
+              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1##*/}") ;;
+              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *) echo "no runner for $1"; return 1 ;;
+            esac
+          }
+          failed=0
+          while IFS=$'\t' read -r f c; do
+            case "$f" in *"$skip"*) wrap=(); wrapped= ;; *) wrap=("$verdict"); wrapped=1 ;; esac
+            echo "::group::$f"
+            # No stdin from the loop: a test that reads it would eat the rest of the list.
+            if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
+            echo "::endgroup::"
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+          done <<< "$list"
+          exit "$failed"
+
+      # A whole-guard-suite entry (owner ruling 106a) carries its shard as env, {"GUARD_SHARD": "k/n"} as JSON text; an entry of files has none.
+      # The selector's text is not trusted: only GUARD_SHARD is exported, only with a value of the form i/n, and never through eval. The next
+      # step then runs under it, through the same bin/verdict wrap. A read that fails is red, so no shard runs the whole suite as shard 1 of 1.
+      - name: Export the entry's env
+        if: ${{ runner.os == 'Linux' && matrix.env }}
+        shell: bash
+        env:
+          ENTRY_ENV: ${{ matrix.env }}
+        run: |
+          set -u
+          pairs=$(python -c 'import json, os, sys; e = json.loads(os.environ["ENTRY_ENV"]); sys.stdout.buffer.write("".join(k + "\t" + str(v) + "\n" for k, v in e.items()).encode())') || { echo "cannot read the entry env"; exit 1; }
+          [ -n "$pairs" ] || { echo "the entry env is empty"; exit 1; }
+          out=""
+          while IFS=$'\t' read -r k v; do
+            [ "$k" = GUARD_SHARD ] || { echo "no export for the env name '$k'"; exit 1; }
+            [[ "$v" =~ ^[0-9]+/[0-9]+$ ]] || { echo "not a shard value: $v"; exit 1; }
+            out+="$k=$v"$'\n'
+          done <<< "$pairs"
+          # Every pair passed, so only now does anything reach GITHUB_ENV.
+          printf '%s' "$out" >> "$GITHUB_ENV"
+          printf 'exported %s' "$out"
+
+      # The Linux twin of the macOS step: the same body with the shard's command map. A PowerShell test is skipped here (exit 77):
+      # the Windows PowerShell step runs it, and this leg has no PowerShell step.
+      - name: Run the touched Linux tests
+        if: ${{ runner.os == 'Linux' }}
+        shell: bash
+        env:
+          FILES: ${{ matrix.files }}
+          # This shard's map of path to interpreter: the matrix entry holds only the files of this shard.
+          COMMANDS: ${{ matrix.commands }}
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
+          VERDICT_HANG_SECONDS: 600
+          VERDICT_FULL_LOG: "1"
+          # One log per job: bin/verdict appends each suite's printed lines under a header, which the names check below reads.
+          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
+        run: |
+          set -u
+          # The names check reads this log, so it exists (empty) before the first suite: a run with no verdict-wrapped file leaves it empty, never missing.
+          : > "$VERDICT_LOG"
+          # Each line is "path<TAB>cmd", cmd being the interpreter the file's checks.yml run line starts with (this
+          # system's selector map). buffer.write keeps the newlines LF on Windows.
+          list=$(python -c 'import json, os, sys; c = json.loads(os.environ["COMMANDS"]); sys.stdout.buffer.write(("".join(f + "\t" + c.get(f, "") + "\n" for f in json.loads(os.environ["FILES"]))).encode())') || { echo "cannot read the file list"; exit 1; }
+          [ -n "$list" ] || { echo "the file list is empty, but the selector said any=true"; exit 1; }
+          # The command is text from a workflow file, so only these fixed forms run, as an array and never through
+          # eval. Any other command is printed and the file is red.
+          pick_cmd() {
+            case "$1" in
+              sh|bash|node|python|python3) cmd=("$1") ;;
+              "node --test") cmd=(node --test) ;;
+              *) echo "no runner for the command '$1'"; return 1 ;;
+            esac
+          }
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
+          # as bin/ci-job runs it (decision hang-stop). skip is that constant, read from bin/ci-job's source with ast and never by running it.
+          # An empty read is red: an empty skip would match every path and run every file bare. buffer.write keeps a CR off the value on Windows.
+          skip=$(python -c 'import ast, sys; t = ast.parse(open("bin/ci-job", encoding="utf-8").read()); sys.stdout.buffer.write(next((n.value.value for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in n.targets)), "").encode())') || { echo "cannot read HANG_DEFAULT_SKIP from bin/ci-job"; exit 1; }
+          [ -n "$skip" ] || { echo "HANG_DEFAULT_SKIP in bin/ci-job reads empty"; exit 1; }
+          verdict="$PWD/bin/verdict"
+          wrap=()
+          run_one() {
+            case "$1" in
+              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1##*/}") ;;
+              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              # 77 is a skip: the Windows PowerShell step runs a PowerShell test; this step has none.
+              *.test.ps1) return 77 ;;
+              # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
+              *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1%%::*}" "$cls" ;;
+              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *) echo "no runner for $1"; return 1 ;;
+            esac
+          }
+          failed=0
+          while IFS=$'\t' read -r f c; do
+            case "$f" in *"$skip"*) wrap=(); wrapped= ;; *) wrap=("$verdict"); wrapped=1 ;; esac
+            echo "::group::$f"
+            # No stdin from the loop: a test that reads it would eat the rest of the list.
+            if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
+            echo "::endgroup::"
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 

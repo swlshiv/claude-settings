@@ -12,6 +12,8 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(os.path.dirname(os.path.dirname(HERE)), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(HERE)), "hooks"))  # append: the Git Bash lookup's module (hooks/git_bash.py)
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup; a bare "bash" is the WSL launcher on Windows
 
 RUN_FOLDER = _test_temp.run_folder()  # its sweep of old sibling folders is proved in lint/test_find_copies.py
 atexit.register(shutil.rmtree, RUN_FOLDER, True)
@@ -24,7 +26,7 @@ GOOD_KEY = "playwright-${{ runner.os }}-${{ steps.pin.outputs.os }}-${{ steps.pi
 APT = re.compile(r"install-deps|--with-deps|\bapt(-get)?\b")
 FIELD = re.compile(r"^\s*(?:- )?([\w-]+):(?:\s+(.*))?$")
 BLOCK_OPEN = re.compile(r"(?:^|\s)[|>][+-]?\d?$")
-BASH = "/bin/bash" if os.path.exists("/bin/bash") else "bash"
+BASH = find_git_bash() if os.name == "nt" else "/bin/bash" if os.path.exists("/bin/bash") else "bash"  # Windows: Git Bash, or None
 
 failed = 0
 
@@ -224,7 +226,10 @@ check("the step has a time cap CAP, in seconds, of at most 600 (under the 11 min
 check("the install-deps call runs under `timeout -k 30 \"$CAP\"`, so a process that ignores SIGTERM is killed",
       re.search(r'timeout -k 30 "\$CAP" node "\$CLI" install-deps \$DEPS', script) is not None, script)
 
-if script:
+if BASH is None:
+    print("skip - the fake_run and pin_run checks: no Git Bash found on this Windows PC (find_git_bash() is None); "
+          "a bare bash would be the WSL launcher")
+if BASH is not None and script:
     rc, out, calls = fake_run(script, "webkit")
     check("webkit on Linux: exit 0, one install-deps call for webkit", rc == 0 and calls == ["install-deps webkit"],
           "%s %s %s" % (rc, out, calls))
@@ -252,38 +257,39 @@ others = {n: b for n, b in all_steps.items() if n != STEP_NAME}
 bad = [n for n, b in others.items() if APT.search("\n".join(l for l in b.splitlines() if not l.strip().startswith("#")))]
 check("the default path runs no apt: no other step names install-deps, --with-deps or apt", others and not bad, str(bad))
 
-# pin.sh writes the OS id and version of the runner into the browser cache key.
-pins = {ver: pin_run('ID=ubuntu\nVERSION_ID="%s"\n' % ver) for ver in ("24.04", "26.04")}
-rc, out, gh = pins["24.04"]
-check("pin.sh on Linux exits 0 and still writes version= (the output it already had)",
-      rc == 0 and "version=1.55.0" in gh, "%s %r %s" % (rc, out, gh))
-for ver, (rc, out, gh) in pins.items():
-    check("pin.sh on Ubuntu %s writes os=ubuntu-%s, from the os-release file" % (ver, ver),
-          [l for l in gh if l.startswith("os=")] == ["os=ubuntu-" + ver], "%s %r %s" % (rc, out, gh))
-os_24, os_26 = ([l for l in pins[v][2] if l.startswith("os=")] for v in ("24.04", "26.04"))
-check("the os value differs between Ubuntu 24.04 and 26.04", bool(os_24) and os_24 != os_26, "%s %s" % (os_24, os_26))
+if BASH is not None:
+    # pin.sh writes the OS id and version of the runner into the browser cache key.
+    pins = {ver: pin_run('ID=ubuntu\nVERSION_ID="%s"\n' % ver) for ver in ("24.04", "26.04")}
+    rc, out, gh = pins["24.04"]
+    check("pin.sh on Linux exits 0 and still writes version= (the output it already had)",
+          rc == 0 and "version=1.55.0" in gh, "%s %r %s" % (rc, out, gh))
+    for ver, (rc, out, gh) in pins.items():
+        check("pin.sh on Ubuntu %s writes os=ubuntu-%s, from the os-release file" % (ver, ver),
+              [l for l in gh if l.startswith("os=")] == ["os=ubuntu-" + ver], "%s %r %s" % (rc, out, gh))
+    os_24, os_26 = ([l for l in pins[v][2] if l.startswith("os=")] for v in ("24.04", "26.04"))
+    check("the os value differs between Ubuntu 24.04 and 26.04", bool(os_24) and os_24 != os_26, "%s %s" % (os_24, os_26))
 
-# Fallbacks. A rolling distro has no VERSION_ID; no file means RUNNER_OS; an exported ID or VERSION_ID
-# never fills a gap in os-release; non-Linux takes ImageOS, else RUNNER_OS. Each fallback warns on Linux.
-rolling = pin_run("ID=arch\n")
-check("pin.sh on Linux with ID but no VERSION_ID (rolling) exits 0 and writes os=arch",
-      rolling[0] == 0 and os_line(rolling[2]) == ["os=arch"], "%s %r %s" % rolling)
-check("pin.sh on Linux with ID but no VERSION_ID (rolling) prints a ::warning:: line",
-      rolling[0] == 0 and warns(rolling[1]), "%s %r" % rolling[:2])
-no_file = pin_run(None)
-check("pin.sh on Linux with no os-release file exits 0 and writes os=Linux (RUNNER_OS), not ImageOS",
-      no_file[0] == 0 and os_line(no_file[2]) == ["os=Linux"], "%s %r %s" % no_file)
-check("pin.sh on Linux with no os-release file prints a ::warning:: line",
-      no_file[0] == 0 and warns(no_file[1]), "%s %r" % no_file[:2])
-gaps = pin_run("ID=debian\n", env_extra={"ID": "arch", "VERSION_ID": "9.9"})
-check("exported ID and VERSION_ID do not fill gaps: os-release with only ID=debian writes os=debian",
-      gaps[0] == 0 and os_line(gaps[2]) == ["os=debian"], "%s %r %s" % gaps)
-mac = pin_run(None, runner_os="macOS", image_os="macos15")
-check("pin.sh on macOS with ImageOS=macos15 writes os=macos15",
-      mac[0] == 0 and os_line(mac[2]) == ["os=macos15"], "%s %r %s" % mac)
-win = pin_run(None, runner_os="Windows", image_os=None)
-check("pin.sh on Windows with no ImageOS writes os=Windows (RUNNER_OS)",
-      win[0] == 0 and os_line(win[2]) == ["os=Windows"], "%s %r %s" % win)
+    # Fallbacks. A rolling distro has no VERSION_ID; no file means RUNNER_OS; an exported ID or VERSION_ID
+    # never fills a gap in os-release; non-Linux takes ImageOS, else RUNNER_OS. Each fallback warns on Linux.
+    rolling = pin_run("ID=arch\n")
+    check("pin.sh on Linux with ID but no VERSION_ID (rolling) exits 0 and writes os=arch",
+          rolling[0] == 0 and os_line(rolling[2]) == ["os=arch"], "%s %r %s" % rolling)
+    check("pin.sh on Linux with ID but no VERSION_ID (rolling) prints a ::warning:: line",
+          rolling[0] == 0 and warns(rolling[1]), "%s %r" % rolling[:2])
+    no_file = pin_run(None)
+    check("pin.sh on Linux with no os-release file exits 0 and writes os=Linux (RUNNER_OS), not ImageOS",
+          no_file[0] == 0 and os_line(no_file[2]) == ["os=Linux"], "%s %r %s" % no_file)
+    check("pin.sh on Linux with no os-release file prints a ::warning:: line",
+          no_file[0] == 0 and warns(no_file[1]), "%s %r" % no_file[:2])
+    gaps = pin_run("ID=debian\n", env_extra={"ID": "arch", "VERSION_ID": "9.9"})
+    check("exported ID and VERSION_ID do not fill gaps: os-release with only ID=debian writes os=debian",
+          gaps[0] == 0 and os_line(gaps[2]) == ["os=debian"], "%s %r %s" % gaps)
+    mac = pin_run(None, runner_os="macOS", image_os="macos15")
+    check("pin.sh on macOS with ImageOS=macos15 writes os=macos15",
+          mac[0] == 0 and os_line(mac[2]) == ["os=macos15"], "%s %r %s" % mac)
+    win = pin_run(None, runner_os="Windows", image_os=None)
+    check("pin.sh on Windows with no ImageOS writes os=Windows (RUNNER_OS)",
+          win[0] == 0 and os_line(win[2]) == ["os=Windows"], "%s %r %s" % win)
 
 # The cache step's key. Checks read the key line only, so a comment that mentions a name does not count.
 check("a step named '%s' exists" % CACHE_STEP, bool(all_steps.get(CACHE_STEP)))

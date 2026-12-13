@@ -22,6 +22,9 @@ RPR_CARRY = ("Return #12 to draft",)           # the stale remedy's first step (
 RPR_DEBT = "# Gap one\n\n- **What.** The check misses one case.\n- **Where.** x\n- **Decision.** none\n- **Retire.** y\n"
 RPR_STAMP = json.dumps({"defaultBranch": "main", "kinds": [],
                         "merge": {"method": "merge", "deadlineMinutes": 5, "afterMerge": [], "deleteBranch": True}})
+RPR_READY_CHECK = json.dumps({"defaultBranch": "main", "kinds": [],
+                              "merge": {"method": "merge", "deadlineMinutes": 5, "afterMerge": [], "deleteBranch": True,
+                                        "readyChecks": ["check invariants"]}})  # a repo that declares ready checks: merge.py prints their pass line
 GHREADY_STALE = os.path.join(RPR, "gh-stale")      # feat-stale, base main: a debt with no page
 GHREADY_NAMED = os.path.join(RPR, "gh-named")      # the same, and every call must name repos/y/x
 GHREADY_CURRENT = os.path.join(RPR, "gh-current")  # feat-current: a debt and the page the generator writes
@@ -30,13 +33,15 @@ GHREADY_BEHIND = os.path.join(RPR, "gh-behind")    # feat-behind: cut before mai
 GHREADY_DEV = os.path.join(RPR, "gh-dev")          # feat-dev: base dev, not the default branch
 GHREADY_EMPTY = os.path.join(RPR, "gh-empty")      # feat-empty: no record in the tree
 GHREADY_BAD = os.path.join(RPR, "gh-bad")          # feat-bad: a record the generator refuses
-GHREADY_HANG = os.path.join(RPR, "gh-hang")        # feat-stale, every answer delayed past any read deadline
+GHREADY_HANG = os.path.join(RPR, "gh-hang")        # feat-stale, every answer delayed past the short budget's read
 GHREADY_COUNT = os.path.join(RPR, "gh-count")      # feat-stale, one log line per gh call
 GHREADY_PLAIN = os.path.join(RPR, "gh-plain")      # feat-stale, for the repo that does not use the merge tool
 RPR_SHALLOW = os.path.join(RPR, "shallow")         # a shallow clone of origin: it holds main's tip and cuts feat-behind's path to it
 RPR_SHALLOW_WT = os.path.join(RPR, "shallow-wt")   # a worktree of that clone at feat-behind, for the scope read in the fixture
 GHREADY_SHALLOW = os.path.join(RPR, "gh-shallow")  # feat-behind in RPR_SHALLOW: the ancestry is unknown, so the ready mark is refused
 GHREADY_SHALLOW_NAMED = os.path.join(RPR, "gh-shallow-named")  # the same, and every call must name repos/y/x
+RPR_DEV_BEHIND_CLONE = os.path.join(RPR, "clone-dev-behind")  # a clone checked out at feat-dev-behind: its stamp declares ready checks
+GHREADY_DEV_BEHIND = os.path.join(RPR, "gh-dev-behind")       # feat-dev-behind, base dev: a head that lacks the dev tip
 RPR_UNKNOWN_LACKS = ("--confirm", "merge <pr>", "merge 12")  # the unknown reason names no merge command: it says to retry, or to draft first
 
 
@@ -88,15 +93,20 @@ def _build_ready_page():
     branch("feat-bad", "main")
     commit("a record the generator refuses", {"debts/bad.md": "# Bad\n\n- **Where.** x\n"})
     branch("dev", "main")
+    branch("feat-dev-behind", "dev")                      # cut before dev moves on, so its head lacks the dev tip
+    commit("a debt aimed at dev, cut before dev moved", {"debts/gap-one.md": RPR_DEBT, ".github/stamp.json": RPR_READY_CHECK})  # glossary-ok: .github/stamp.json is the real config file name
+    _rpr_git(RPR_SEED, "checkout", "-q", "dev")
     commit("dev moves on", {"dev.txt": "dev side\n"})
     branch("feat-dev", "dev")
     commit("a debt aimed at dev", {"debts/gap-one.md": RPR_DEBT})
     _rpr_git(RPR_SEED, "push", "-q", "origin", "main", "dev", "feat-behind", "feat-stale", "feat-current",
-             "feat-claim", "feat-empty", "feat-bad", "feat-dev")
+             "feat-claim", "feat-empty", "feat-bad", "feat-dev", "feat-dev-behind")
 
     # Scope before subject: each head is the state its case names.
     _rpr_need(run_vcs(RPR_SEED, "merge-base", "--is-ancestor", "main", "feat-behind").returncode == 1,
               "feat-behind holds the base tip, so it has no lack to skip for")
+    _rpr_need(run_vcs(RPR_SEED, "merge-base", "--is-ancestor", "dev", "feat-dev-behind").returncode == 1,
+              "feat-dev-behind holds the dev tip, so it has no lack to skip for")
     _rpr_need("gap-one" in _rpr_git(RPR_SEED, "show", "feat-current:docs/records.md"), "feat-current carries no page")
     _rpr_need(_rpr_git(RPR_SEED, "ls-tree", "--name-only", "feat-stale", "--", "docs/records.md") == "", "feat-stale carries a page")
     _rpr_need("**What.**" not in _rpr_git(RPR_SEED, "show", "feat-bad:debts/bad.md"), "feat-bad holds a What line")
@@ -104,6 +114,8 @@ def _build_ready_page():
     _rpr_git(RPR, "clone", "-q", RPR_ORIGIN, RPR_REPO)
     _rpr_git(RPR, "clone", "-q", RPR_ORIGIN, RPR_NOSEL)
     _rpr_git(RPR_NOSEL, "checkout", "-q", "feat-stale")
+    _rpr_git(RPR, "clone", "-q", RPR_ORIGIN, RPR_DEV_BEHIND_CLONE)
+    _rpr_git(RPR_DEV_BEHIND_CLONE, "checkout", "-q", "feat-dev-behind")
     make_repo(RPR_PLAIN, {"README.md": "plain\n", "debts/gap-one.md": RPR_DEBT})
 
     def head(name):
@@ -111,13 +123,14 @@ def _build_ready_page():
     stale = dict(head_sha=head("feat-stale"), head_ref="feat-stale", draft=True)
     make_fake_gh(GHREADY_STALE, "main", **stale)
     make_fake_gh(GHREADY_NAMED, "main", need=["y/x"], **stale)
-    make_fake_gh(GHREADY_HANG, "main", delay_s=75, **stale)  # past any read deadline under the 60 s hook timeout, under decide's 120 s
+    make_fake_gh(GHREADY_HANG, "main", delay_s=75, **stale)  # outlasts the read the short-budget copy allows (about 20 s, RPR_SHORT_GUARD)
     make_fake_gh(GHREADY_COUNT, "main", count_file=RPR_COUNT, **stale)
     make_fake_gh(GHREADY_PLAIN, "main", **stale)
     make_fake_gh(GHREADY_CURRENT, "main", head_sha=head("feat-current"), head_ref="feat-current", draft=True)
     make_fake_gh(GHREADY_CLAIM, "main", head_sha=head("feat-claim"), head_ref="feat-claim", draft=True)
     make_fake_gh(GHREADY_BEHIND, "main", head_sha=head("feat-behind"), head_ref="feat-behind", draft=True)
     make_fake_gh(GHREADY_DEV, "dev", head_sha=head("feat-dev"), head_ref="feat-dev", draft=True)
+    make_fake_gh(GHREADY_DEV_BEHIND, "dev", head_sha=head("feat-dev-behind"), head_ref="feat-dev-behind", draft=True)
     make_fake_gh(GHREADY_EMPTY, "main", head_sha=head("feat-empty"), head_ref="feat-empty", draft=True)
     make_fake_gh(GHREADY_BAD, "main", head_sha=head("feat-bad"), head_ref="feat-bad", draft=True)
 
@@ -142,9 +155,27 @@ def _build_ready_page():
 lazy_fixture([RPR], _build_ready_page)
 
 
+def _rpr_git_usr_bin():
+    """Git's usr\\bin folder on Windows, found from git's own program folder by walking up to the install root (the folder that holds
+    usr\\bin). Elsewhere, or when no such folder is found, "". A Windows git built under mingw64 crashes on a local fetch unless its
+    usr\\bin is on the PATH too."""
+    if os.name != "nt":
+        return ""
+    folder = GIT_PATH
+    while True:
+        candidate = os.path.join(folder, "usr", "bin")
+        if os.path.isdir(candidate):
+            return candidate
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return ""
+        folder = parent
+
+
 def _rpr_env(fake):
-    """The guard's PATH: the fake gh's folder, git, and the interpreter's folder. Nothing else, so no real gh is reached."""
-    return fake + os.pathsep + GIT_PATH + os.pathsep + PY_PATH
+    """The guard's PATH: the fake gh's folder, git, git's usr\\bin on Windows, and the interpreter's folder. Nothing else, so no real gh is reached."""
+    usr = _rpr_git_usr_bin()
+    return os.pathsep.join([fake, GIT_PATH] + ([usr] if usr else []) + [PY_PATH])
 
 
 def rpr_bash(name, command, expected, fake, cwd=RPR_REPO, tool="Bash", carries=(), lacks=()):
@@ -179,8 +210,90 @@ rpr_bash("records-page-ready: a PowerShell gh pr ready 12 on a stale page is ref
 # (RPR_UNKNOWN_LACKS): a ready mark that is already set would be merged by the --confirm it names.
 rpr_bash("records-page-ready: a page the generator refuses is refused unknown", "gh pr ready 12", "deny", GHREADY_BAD,
          carries=("unknown",), lacks=RPR_UNKNOWN_LACKS)
-rpr_bash("records-page-ready: a read that never answers is refused unknown", "gh pr ready 12", "deny", GHREADY_HANG,
-         carries=("unknown",), lacks=RPR_UNKNOWN_LACKS)
+# THE SHORT BUDGET. The ready budget is limits row command-hook-timeout less limits row ready-hook-cleanup, read from the
+# limits file beside the guard (hooks/limits.py). The copy below carries the real rows with those two set, so the budget is
+# 30 s and the read gets about 20 s. The 75 s fake outlasts that read; the real budget would wait the fake out instead. A copy
+# with no limits file refuses unread before any read starts.
+import guard_merge  # noqa: E402  the one home of the budget's cause text (hooks/guard_merge.py)
+RPR_SHORT_ROWS = {"command-hook-timeout": 35, "ready-hook-cleanup": 5}  # a 30 s budget
+RPR_SHORT_BUDGET = os.path.join(RPR, "guard-short-budget")         # a copy of the guard family, with a limits file for RPR_SHORT_ROWS
+RPR_SHORT_GUARD = os.path.join(RPR_SHORT_BUDGET, "hooks", "guard.py")
+RPR_NOFILE_BUDGET = os.path.join(RPR, "guard-no-limits-file")      # the same copy with no limits file: the budget cannot be read
+RPR_NOFILE_GUARD = os.path.join(RPR_NOFILE_BUDGET, "hooks", "guard.py")
+RPR_TIMED_OUT = "a read timed out after"                           # ready_read_cause's text for a read that the budget cut
+RPR_HANG_MAX_SECONDS = 120                                         # a hang guard above the run (see the note above the cases)
+
+
+def _rpr_limits_text(rows):
+    """hooks/limits.json as the real file gives it, with the value of each row in `rows` (row id -> value) set. Read at build
+    time, so the copy carries the real rows and nothing else changes."""
+    with open(os.path.join(REPO, "hooks", "limits.json"), encoding="utf-8") as handle:
+        data = json.load(handle)
+    listed = {row.get("id") for row in data.get("rows", []) if isinstance(row, dict)}
+    _rpr_need(set(rows) <= listed, "the real limits file lacks a row the short budget sets: %r" % sorted(set(rows) - listed))
+    for row in data["rows"]:
+        if row["id"] in rows:
+            row["value"] = rows[row["id"]]
+    return json.dumps(data, indent=2) + "\n"
+
+
+def _rpr_probe_copy(folder):
+    """Scope before subject: the copy's merge tool loads from the copy, and `limits` then resolves to the copy's own file. The
+    tool puts hooks/ first on sys.path as it loads, so without its own copy beside the guard, the repo's limits file would win."""
+    hooks = os.path.join(folder, "hooks")
+    probe = ("import sys; sys.path.insert(0, %r); import guard_merge; tool = guard_merge.merge_module(); import limits; "
+             "print(tool.__file__); print(limits.limits_path())") % hooks
+    done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=folder, timeout=120)
+    lines = done.stdout.splitlines()
+    _rpr_need(done.returncode == 0 and len(lines) == 2,
+              "the guard copy in %r did not load its merge tool: %s" % (folder, done.stderr.strip()[-200:]))
+    _rpr_need(os.path.realpath(lines[0]) == os.path.realpath(os.path.join(folder, "merge", "merge.py")),
+              "the guard copy in %r loads %r, not its own merge tool" % (folder, lines[0]))
+    _rpr_need(os.path.realpath(lines[1]) == os.path.realpath(os.path.join(hooks, "limits.json")),
+              "the merge tool's import put the repo's limits in front of the copy's: %r" % lines[1])
+
+
+def _build_guard_copy(folder, limits_text):
+    """A copy of the guard family in folder/hooks, with the limits file beside it when limits_text is given. The copy also holds
+    this repo's merge tool and lint/ folder, unchanged, so the tool loads from the copy (see _rpr_probe_copy)."""
+    hooks = os.path.join(folder, "hooks")
+    os.makedirs(hooks, exist_ok=True)
+    copy_guard_family(hooks)
+    os.makedirs(os.path.join(folder, "merge"), exist_ok=True)
+    shutil.copy(os.path.join(REPO, "merge", "merge.py"), os.path.join(folder, "merge", "merge.py"))
+    # merge.py reads actions/ci-alarm/events.json when it loads, and loads clear_rule.py beside it: both come along.
+    shutil.copytree(os.path.join(REPO, "actions", "ci-alarm"), os.path.join(folder, "actions", "ci-alarm"),
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "test_*"))
+    shutil.copytree(os.path.join(REPO, "lint"), os.path.join(folder, "lint"),
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "test_*"))
+    if limits_text is not None:
+        write(os.path.join(hooks, "limits.json"), limits_text)
+    _rpr_probe_copy(folder)
+
+
+def _build_short_budget():
+    _build_guard_copy(RPR_SHORT_BUDGET, _rpr_limits_text(RPR_SHORT_ROWS))
+
+
+def _build_no_limits_file():
+    _build_guard_copy(RPR_NOFILE_BUDGET, None)
+
+
+lazy_fixture([RPR_SHORT_GUARD], _build_short_budget)
+lazy_fixture([RPR_NOFILE_GUARD], _build_no_limits_file)
+# A read that never answers is refused unknown, with the cut read named. On the short budget the fake outlasts the read, so the
+# read is cut. The refusal must carry the cut (RPR_TIMED_OUT) and not the unread budget, so a copy that ran without its limits
+# file fails here as well; the control below shows that refusal. The clock does not show the cut: on Windows the fake's Python
+# child outlives the kill of its gh.cmd and holds the read's pipe, so the cut read returns when the fake's 75 s sleep ends.
+add("records-page-ready: a read that never answers is refused unknown", "deny", rule=RPR_RULE, tool="Bash", cwd=RPR_REPO,
+    env_path=_rpr_env(GHREADY_HANG), config=MERGECFG, carries=("unknown", RPR_TIMED_OUT),
+    lacks=RPR_UNKNOWN_LACKS + (guard_merge.READY_BUDGET_UNREAD_CAUSE,), guard=RPR_SHORT_GUARD,
+    max_seconds=RPR_HANG_MAX_SECONDS, command="gh pr ready 12")
+# The control: the same copy with no limits file. The budget cannot be read, so the refusal names that and no read starts.
+add("records-page-ready: a guard copy with no limits file is refused unknown for the unread budget", "deny", rule=RPR_RULE,
+    tool="Bash", cwd=RPR_REPO, env_path=_rpr_env(GHREADY_HANG), config=MERGECFG,
+    carries=("unknown", guard_merge.READY_BUDGET_UNREAD_CAUSE), lacks=RPR_UNKNOWN_LACKS + (RPR_TIMED_OUT,),
+    guard=RPR_NOFILE_GUARD, command="gh pr ready 12")
 # An unknown ancestry (merge-base reads None in a shallow clone) is unknown, not off main: the ready mark is refused, on both forms.
 rpr_bash("records-page-ready: gh pr ready 12 with an unknown ancestry in a shallow clone is refused unknown", "gh pr ready 12",
          "deny", GHREADY_SHALLOW, cwd=RPR_SHALLOW, carries=("unknown",), lacks=RPR_UNKNOWN_LACKS)
@@ -211,6 +324,172 @@ rpr_mcp("records-page-ready: MCP draft true on a stale page is allowed", "allow"
 rpr_bash("records-page-ready: gh pr ready 12 in a repo that does not use the merge tool is allowed", "gh pr ready 12",
          "allow", GHREADY_PLAIN, cwd=RPR_PLAIN)
 rpr_bash("records-page-ready: gh pr view 12 on a stale page is allowed", "gh pr view 12", "allow", GHREADY_STALE)
+
+
+# THE SHARED CHECKOUT. guard_merge.settings_roots puts the checkout a hook runs from first, so a copy of the guard family
+# there loads that checkout's merge/merge.py. The merge tool here is a stand-in whose read of a head cannot run. Its
+# checkout's HEAD stands behind, now at, ahead of, or diverged from origin/main. Only the behind refusal names the
+# stale-checkout cause, and its remedy runs the reinstall from main, never a write in the shared checkout. The other
+# three keep the retry remedy.
+RPR_TOOL_V1 = '''"""A merge tool stand-in for the records-page-ready fixture: its read of a head cannot run."""
+import contextlib
+
+SH_TIMEOUT = None
+
+
+@contextlib.contextmanager
+def shared_deadline(seconds):
+    yield
+
+
+class Host:
+    def __init__(self, repo=None, cwd=None):
+        self.repo, self.cwd = repo, cwd
+
+    def pr_number(self, selector):
+        raise RuntimeError("this merge tool cannot read the records of the head")
+
+
+def ready_page_state(root, number, host):
+    return host.pr_number(number)
+
+
+def stale_page_remedy(number, claim=""):
+    return "Return #%s to draft" % number
+'''
+RPR_TOOL_V2 = RPR_TOOL_V1 + "\n# A later commit of the same tool.\n"
+RPR_TOOL_V3 = RPR_TOOL_V1 + "\n# A local commit of the same tool.\n"
+RPR_SHARED_BEHIND = os.path.join(RPR, "shared-behind")      # its origin/main is one commit past its HEAD
+RPR_SHARED_NOW = os.path.join(RPR, "shared-now")            # its origin/main is its HEAD
+RPR_SHARED_AHEAD = os.path.join(RPR, "shared-ahead")        # its HEAD is one local commit past origin/main
+RPR_SHARED_DIVERGED = os.path.join(RPR, "shared-diverged")  # HEAD and origin/main each hold a commit the other lacks
+RPR_SHARED_GUARD = os.path.join(RPR_SHARED_BEHIND, "hooks", "guard.py")
+RPR_SHARED_NOW_GUARD = os.path.join(RPR_SHARED_NOW, "hooks", "guard.py")
+RPR_SHARED_AHEAD_GUARD = os.path.join(RPR_SHARED_AHEAD, "hooks", "guard.py")
+RPR_SHARED_DIVERGED_GUARD = os.path.join(RPR_SHARED_DIVERGED, "hooks", "guard.py")
+RPR_SHARED_STABLE_BEHIND = os.path.join(RPR, "shared-stable-behind")  # its HEAD is origin/stable, and origin/main is one commit past it
+RPR_SHARED_STABLE_BEHIND_GUARD = os.path.join(RPR_SHARED_STABLE_BEHIND, "hooks", "guard.py")
+RPR_SHARED_ENV = {"CLAUDE_SETTINGS_REF": None}  # the case unsets CLAUDE_SETTINGS_REF; no guard path reads it (install_from_main.sh and launch.py do), so the ref compared is origin/stable
+RPR_SHARED_CAUSE = ("behind origin/", "install_from_main.sh")  # the cause names the ref compared, then the remedy: reinstall from main
+RPR_SHARED_WRITE = ("bring the shared checkout", "pull it")  # the old remedy: a session writes in the shared checkout
+RPR_SHARED_LACKS = RPR_UNKNOWN_LACKS + ("gh pr ready",)  # the refused command is no remedy
+RPR_SHARED_NO_STALE = RPR_SHARED_CAUSE + RPR_SHARED_WRITE  # a head ahead of or diverged from main names neither
+
+
+def _rpr_shared_checkout(folder, relation):
+    """A checkout with a copy of the guard family and merge/merge.py, committed on origin/main. Its HEAD stands in
+    `relation` to origin/main: "behind" (origin/main gets one more commit), "now" (the same commit), "ahead" (HEAD gets
+    one local commit, origin/main stays), "diverged" (origin/main and HEAD each get a commit the other lacks) or
+    "stable-behind" (origin/stable stays at HEAD, and origin/main gets one more commit). Every relation but
+    "stable-behind" sets origin/stable to origin/main's tip, so the ref the install follows is read in each case, and a
+    control proves the followed-ref compare rather than its absence. (The "behind" checkout's origin/stable moves to
+    origin/main's tip, so the ref it follows is the one that is behind.)"""
+    os.makedirs(RPR, exist_ok=True)
+    origin, seed = folder + "-origin.git", folder + "-seed"
+    _rpr_git(RPR, "init", "-q", "--bare", "-b", "main", origin)
+    os.makedirs(os.path.join(seed, "hooks"), exist_ok=True)
+    _rpr_git(seed, "init", "-q", "-b", "main", ".")
+    _rpr_git(seed, "remote", "add", "origin", origin)
+    copy_guard_family(os.path.join(seed, "hooks"))
+    write(os.path.join(seed, "merge", "merge.py"), RPR_TOOL_V1)
+    _rpr_git(seed, "add", "-A")
+    _rpr_git(seed, "commit", "-q", "-m", "the shared checkout's tool")
+    _rpr_git(seed, "push", "-q", "origin", "main")
+    if relation in ("now", "ahead"):  # origin/stable is origin/main's first commit, the one the clone starts from
+        _rpr_git(seed, "push", "-q", "origin", "main:refs/heads/stable")
+    _rpr_git(RPR, "clone", "-q", origin, folder)
+    if relation in ("behind", "diverged", "stable-behind"):
+        if relation == "stable-behind":  # origin/stable stays on the first commit, the one HEAD holds
+            _rpr_git(seed, "push", "-q", "origin", "main:refs/heads/stable")
+        write(os.path.join(seed, "merge", "merge.py"), RPR_TOOL_V2)
+        _rpr_git(seed, "add", "-A")
+        _rpr_git(seed, "commit", "-q", "-m", "the tool moves on")
+        _rpr_git(seed, "push", "-q", "origin", "main")
+        if relation in ("behind", "diverged"):  # the install follows origin/stable, so this checkout's stable is main's new tip
+            _rpr_git(seed, "push", "-q", "origin", "main:refs/heads/stable")
+        _rpr_git(folder, "fetch", "-q", "origin")
+    if relation in ("ahead", "diverged"):
+        write(os.path.join(folder, "merge", "merge.py"), RPR_TOOL_V3)
+        _rpr_git(folder, "add", "-A")
+        _rpr_git(folder, "commit", "-q", "-m", "a local change to the tool")
+    head, main = _rpr_git(folder, "rev-parse", "HEAD"), _rpr_git(folder, "rev-parse", "origin/main")
+
+    def ancestor(a, b):
+        return run_vcs(folder, "merge-base", "--is-ancestor", a, b).returncode == 0
+    if relation in ("behind", "now", "ahead", "diverged"):  # scope before subject: the ref the install follows is read as main's tip
+        _rpr_need(_rpr_git(folder, "rev-parse", "origin/stable") == main, "the %r checkout's origin/stable is not origin/main" % relation)
+    stable_behind = (relation == "stable-behind" and head == _rpr_git(folder, "rev-parse", "origin/stable")
+                     and ancestor("HEAD", "origin/main") and head != main)
+    shape = {"stable-behind": stable_behind, "behind": ancestor("HEAD", "origin/main") and head != main,
+             "now": head == main,
+             "ahead": ancestor("origin/main", "HEAD") and head != main,
+             "diverged": not ancestor("HEAD", "origin/main") and not ancestor("origin/main", "HEAD")}
+    _rpr_need(shape[relation], "the shared checkout %r does not stand %r to origin/main" % (folder, relation))
+    _rpr_need(os.path.isfile(os.path.join(folder, "hooks", "guard.py")), "the shared checkout holds no guard copy")
+    # Scope before subject: the merge tool the guard loads from this checkout is this checkout's own stand-in.
+    probe = "import sys; sys.path.insert(0, %r); import guard_merge; print(guard_merge.merge_module().__file__)" % (
+        os.path.join(folder, "hooks"))
+    loaded = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=folder, timeout=120)
+    _rpr_need(os.path.realpath(loaded.stdout.strip()) == os.path.realpath(os.path.join(folder, "merge", "merge.py")),
+              "the guard copy in %r loads %r, not its own merge tool: %s" % (folder, loaded.stdout.strip(),
+                                                                             loaded.stderr.strip()[-200:]))
+
+
+def _build_shared_behind():
+    _rpr_shared_checkout(RPR_SHARED_BEHIND, "behind")
+
+
+def _build_shared_now():
+    _rpr_shared_checkout(RPR_SHARED_NOW, "now")
+
+
+def _build_shared_ahead():
+    _rpr_shared_checkout(RPR_SHARED_AHEAD, "ahead")
+
+
+def _build_shared_diverged():
+    _rpr_shared_checkout(RPR_SHARED_DIVERGED, "diverged")
+
+
+lazy_fixture([RPR_SHARED_GUARD], _build_shared_behind)
+lazy_fixture([RPR_SHARED_NOW_GUARD], _build_shared_now)
+lazy_fixture([RPR_SHARED_AHEAD_GUARD], _build_shared_ahead)
+lazy_fixture([RPR_SHARED_DIVERGED_GUARD], _build_shared_diverged)
+
+
+def _build_shared_stable_behind():
+    _rpr_shared_checkout(RPR_SHARED_STABLE_BEHIND, "stable-behind")
+
+
+lazy_fixture([RPR_SHARED_STABLE_BEHIND_GUARD], _build_shared_stable_behind)
+# RE-POINTED (owner, 14:27 CST Nov 25, "(b) Stay on stable + a PR check": "this is approved"). The install follows origin/stable,
+# not origin/main, so this checkout's origin/stable is pushed at main's tip: HEAD is behind the ref it follows, and the cause holds.
+add("records-page-ready: a read that fails in a merge tool behind origin/main names that cause and the reinstall",
+    "deny", rule=RPR_RULE, tool="Bash", cwd=RPR_REPO, env_path=_rpr_env(GHREADY_STALE), config=MERGECFG,
+    carries=RPR_SHARED_CAUSE, lacks=RPR_SHARED_LACKS, guard=RPR_SHARED_GUARD, command="gh pr ready 12", env=RPR_SHARED_ENV)
+# The reason names the ref the check compares, not origin/main: the install follows origin/stable, and this checkout's stable is behind.
+add("records-page-ready: a merge tool behind the ref it follows names that ref in the cause",
+    "deny", rule=RPR_RULE, tool="Bash", cwd=RPR_REPO, env_path=_rpr_env(GHREADY_STALE), config=MERGECFG,
+    carries=("behind origin/stable",), guard=RPR_SHARED_GUARD, command="gh pr ready 12", env=RPR_SHARED_ENV)
+add("records-page-ready: a merge tool behind origin/main gets no remedy that writes in the shared checkout",
+    "deny", rule=RPR_RULE, tool="Bash", cwd=RPR_REPO, env_path=_rpr_env(GHREADY_STALE), config=MERGECFG,
+    carries=("behind origin/",), lacks=RPR_SHARED_WRITE, guard=RPR_SHARED_GUARD, command="gh pr ready 12", env=RPR_SHARED_ENV)
+add("records-page-ready: a read that fails in a merge tool ahead of origin/main names no stale cause",
+    "deny", rule=RPR_RULE, tool="Bash", cwd=RPR_REPO, env_path=_rpr_env(GHREADY_STALE), config=MERGECFG,
+    carries=("unknown",), lacks=RPR_SHARED_NO_STALE, guard=RPR_SHARED_AHEAD_GUARD, command="gh pr ready 12", env=RPR_SHARED_ENV)
+add("records-page-ready: a read that fails in a merge tool diverged from origin/main names no stale cause",
+    "deny", rule=RPR_RULE, tool="Bash", cwd=RPR_REPO, env_path=_rpr_env(GHREADY_STALE), config=MERGECFG,
+    carries=("unknown",), lacks=RPR_SHARED_NO_STALE, guard=RPR_SHARED_DIVERGED_GUARD, command="gh pr ready 12", env=RPR_SHARED_ENV)
+add("records-page-ready: a read that fails in a merge tool at origin/main keeps the retry remedy",
+    "deny", rule=RPR_RULE, tool="Bash", cwd=RPR_REPO, env_path=_rpr_env(GHREADY_STALE), config=MERGECFG,
+    carries=("retry when the read works",), lacks=("behind origin/",), guard=RPR_SHARED_NOW_GUARD,
+    command="gh pr ready 12", env=RPR_SHARED_ENV)
+# T3. The installed copy stands at origin/stable, and origin/main is one commit past it. The reinstall would land on the same
+# commit, so the behind cause and its reinstall remedy are wrong here: the read's failure keeps the plain unknown reason.
+add("records-page-ready: a read that fails in a merge tool at origin/stable, with origin/main ahead, names no behind cause",
+    "deny", rule=RPR_RULE, tool="Bash", cwd=RPR_REPO, env_path=_rpr_env(GHREADY_STALE), config=MERGECFG,
+    carries=("unknown",), lacks=RPR_SHARED_NO_STALE, guard=RPR_SHARED_STABLE_BEHIND_GUARD, command="gh pr ready 12",
+    env=RPR_SHARED_ENV)
 
 
 def _rpr_no_read(tool_input):

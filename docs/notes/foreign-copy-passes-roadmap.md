@@ -1,0 +1,1 @@
+- foreign-copy-passes-roadmap: A copy in an unrelated checkout passes when that repo's origin has a roadmap branch. Found in the round 1 review of PR #4209. Seen: 2026-12-03 x1

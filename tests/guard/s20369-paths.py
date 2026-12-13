@@ -201,6 +201,61 @@ SA = dict(A, cwd=SCRIPTREPO)   # a test-author, run in SCRIPTREPO
 OVER_LIMIT_PAD = "PAD = '" + "x" * (300 * 1024) + "'\n"
 
 
+# A script shaped as lint/test_rule_audit.py's section-file writer: the imports, a method that binds run_dir, a
+# try/finally, and a write to TARGET. The script is read as source text and never run, so the rmtree in it is text.
+# __TOP__ adds module-level lines, and __BIND__ binds run_dir. Each control changes one of those and nothing else.
+RUN_FOLDER_WRITER = '''import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+__TOP__
+
+
+class SectionFileCitation(unittest.TestCase):
+    def test_case_defined_only_in_a_section_file_resolves(self):
+        __BIND__
+        try:
+            os.makedirs(os.path.join(run_dir, "hooks"))
+            with open(__TARGET__, "w", encoding="utf-8") as f:
+                f.write("import os\\n")
+        finally:
+            shutil.rmtree(run_dir, ignore_errors=True)
+'''
+RUN_BIND = "run_dir = _test_temp.run_folder()"
+TEST_GUARD_TARGET = 'os.path.join(run_dir, "hooks", "test_guard.py")'
+S1_TARGET = 'os.path.join(run_dir, "tests", "guard", "s1.py")'
+# The cross-function leak: run_dir is bound to run_folder() in one function, and write_case writes under its own
+# run_dir parameter, which the call binds to '.'. Its shape differs from RUN_FOLDER_WRITER (the bind and the write
+# sit in different functions), so it is its own script. The script is read as source text and never run.
+RUN_FOLDER_LEAK = '''import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+
+
+def a():
+    run_dir = _test_temp.run_folder()
+
+
+def write_case(run_dir):
+    with open(os.path.join(run_dir, "tests", "guard", "s1.py"), "w", encoding="utf-8") as f:
+        f.write("pass")
+
+
+write_case(".")
+'''
+
+
+def _writer(bind, target, top=""):
+    """The RUN_FOLDER_WRITER script with run_dir bound by `bind`, the write aimed at `target`, and `top` added at module level."""
+    return RUN_FOLDER_WRITER.replace("__TOP__", top).replace("__BIND__", bind).replace("__TARGET__", target)
+
+
 def _build_scriptrepo():
     """SCRIPTREPO: the scripts the script-file cases run, committed in one real checkout."""
     make_repo(SCRIPTREPO, {
@@ -239,6 +294,17 @@ def _build_scriptrepo():
         # A repo-relative write into tests/: no temp folder, so it stays a test write.
         "tools/gen_rel_tests.js": "const fs = require('fs');\nconst path = require('path');\n"
                                   "fs.writeFileSync(path.join('tests', 'a.test.js'), 'x');\n",
+        # The run-folder writer, then its controls: the same writer, one part changed each.
+        "tools/run_folder_writes_test.py": _writer(RUN_BIND, TEST_GUARD_TARGET),
+        "tools/run_folder_bound_dot.py": _writer("run_dir = ROOT", TEST_GUARD_TARGET, 'ROOT = "."'),
+        "tools/run_folder_real_test.py": _writer(RUN_BIND, 'os.path.join("tests", "guard", "s00001-kill.py")'),
+        "tools/run_folder_mkdtemp_dot.py": _writer("run_dir = tempfile.mkdtemp(dir='.')", TEST_GUARD_TARGET),
+        "tools/run_folder_mkdtemp_cwd.py": _writer("run_dir = tempfile.mkdtemp(dir=os.getcwd())", TEST_GUARD_TARGET),
+        # The refused run-folder shapes: the cross-function leak, and a run_folder() given a root, a keyword root or another owner.
+        "tools/run_folder_leaks_to_write_case.py": RUN_FOLDER_LEAK,
+        "tools/run_folder_arg_dot.py": _writer("run_dir = _test_temp.run_folder('.')", S1_TARGET),
+        "tools/run_folder_keyword_dot.py": _writer("run_dir = _test_temp.run_folder(temp_root='.')", S1_TARGET),
+        "tools/run_folder_other_owner.py": _writer("run_dir = other.run_folder()", S1_TARGET),
     })
     run_vcs(SCRIPTREPO, "worktree", "add", "-q", SCRIPTWT, "-b", "scriptlane")
     os.makedirs(SCRIPTFRESH, exist_ok=True)
@@ -249,7 +315,12 @@ def _build_scriptrepo():
             or not os.path.isfile(os.path.join(SCRIPTWT, "tools", "build.py"))
             # The over-limit cases need a script past the read limit, or they test nothing.
             or os.path.getsize(os.path.join(SCRIPTREPO, "tools", "big_dist_write.py")) <= 256 * 1024
-            or os.path.getsize(os.path.join(SCRIPTREPO, "tools", "big_early_test.py")) <= 256 * 1024):
+            or os.path.getsize(os.path.join(SCRIPTREPO, "tools", "big_early_test.py")) <= 256 * 1024
+            # The run-folder cases need each writer, or the allowed row would pass on a missing file.
+            or not all(os.path.isfile(os.path.join(SCRIPTREPO, "tools", name)) for name in (
+                "run_folder_writes_test.py", "run_folder_bound_dot.py", "run_folder_real_test.py",
+                "run_folder_mkdtemp_dot.py", "run_folder_mkdtemp_cwd.py", "run_folder_leaks_to_write_case.py",
+                "run_folder_arg_dot.py", "run_folder_keyword_dot.py", "run_folder_other_owner.py"))):
         sys.exit("fixture setup failed in _build_scriptrepo: %r lacks the scripts the cases name"
                  % SCRIPTREPO)
 
@@ -339,6 +410,33 @@ sh("builder script file: a node script writing tests/a.js under a folder from mk
 # write is the tools/gen.js case above.
 sh("builder script file: a node script writing tests/a.test.js by a repo-relative path.join is refused",
    "node tools/gen_rel_tests.js", "deny", rule=BT, **SB)
+# The run folder of lint/test_rule_audit.py's section-file writer. _test_temp.run_folder() returns a fresh
+# temp folder, so the write lands outside the repo and the scan reads run_dir as temp.
+sh("builder script file: a test path written under run_dir from _test_temp.run_folder(), the shape of lint/test_rule_audit.py, is allowed",
+   "python3 tools/run_folder_writes_test.py", "allow", **SB)
+# Controls, each refused: the same writer with run_dir bound to a folder of '.'; a run_folder() call beside a write
+# to a real test file; and a run_dir from mkdtemp with dir '.' or dir os.getcwd(), which lands in the working folder.
+sh("builder script file: the same writer with run_dir bound to ROOT of dot is refused",
+   "python3 tools/run_folder_bound_dot.py", "deny", rule=BT, **SB)
+sh("builder script file: a run_folder() call beside a write to a real test file is refused",
+   "python3 tools/run_folder_real_test.py", "deny", rule=BT, **SB)
+sh("builder script file: the same writer with run_dir from mkdtemp(dir='.') is refused",
+   "python3 tools/run_folder_mkdtemp_dot.py", "deny", rule=BT, **SB)
+sh("builder script file: the same writer with run_dir from mkdtemp(dir=os.getcwd()) is refused",
+   "python3 tools/run_folder_mkdtemp_cwd.py", "deny", rule=BT, **SB)
+# REFUSED: run_dir is bound to run_folder() in function a, and write_case writes under its own
+# run_dir parameter, which the call binds to '.'. The write lands in the repo's tests/, so it is refused. The scan
+# must not read a parameter named run_dir as a temp folder.
+sh("builder script file: run_folder() bound in one function, written in another under a parameter, is refused",
+   "python3 tools/run_folder_leaks_to_write_case.py", "deny", rule=BT, **SB)
+# REFUSED: a run_folder() given a root is no temp call (the args check), and a call on another owner's name is no
+# temp call (the name check). The keyword is temp_root, the parameter of lint/_test_temp.py run_folder.
+sh("builder script file: run_folder('.') bound to run_dir, then a write under it, is refused",
+   "python3 tools/run_folder_arg_dot.py", "deny", rule=BT, **SB)
+sh("builder script file: run_folder(temp_root='.') bound to run_dir, then a write under it, is refused",
+   "python3 tools/run_folder_keyword_dot.py", "deny", rule=BT, **SB)
+sh("builder script file: other.run_folder() bound to run_dir, then a write under it, is refused",
+   "python3 tools/run_folder_other_owner.py", "deny", rule=BT, **SB)
 
 add("test-author: Edit of product code is refused", "deny", rule=TA, tool="Edit",
     file_path="src/app.py", carries=("builder", "Report"), **A)
@@ -416,6 +514,20 @@ add("test-author: Edit of janitor/mutate_sweep.py is allowed", "allow", tool="Ed
     file_path="janitor/mutate_sweep.py", **A)
 add("test-author: Edit of HOOKS/mutate_guard.py is allowed (case folds)", "allow", tool="Edit",
     file_path="HOOKS/mutate_guard.py", **A)
+# ---- the mutant folder: hooks/mutants/<rule-slug>.py holds one file of rows per rule (decision mutants-one-file-per-rule).
+# Each such .py file is a mutation test, so a test-author writes it and a builder never does. The name prefix
+# `hooks/mutants_x.py` is a near miss, and stays product code.
+MUTANT_FILE = "hooks/mutants/aa-first.py"
+add("test-author: Write of %s is allowed" % MUTANT_FILE, "allow", tool="Write", file_path=MUTANT_FILE, **A)
+add("test-author: Edit of %s is allowed" % MUTANT_FILE, "allow", tool="Edit", file_path=MUTANT_FILE, **A)
+add("builder-test: Write of %s is refused" % MUTANT_FILE, "deny", rule=BT, tool="Write",
+    file_path=MUTANT_FILE, carries=("test-author", "Report"), **B)
+add("builder-test: Edit of %s is refused" % MUTANT_FILE, "deny", rule=BT, tool="Edit",
+    file_path=MUTANT_FILE, carries=("test-author", "Report"), **B)
+add("builder-test: Write of HOOKS/mutants/AA-FIRST.PY is refused (case folds)", "deny", rule=BT, tool="Write",
+    file_path="HOOKS/mutants/AA-FIRST.PY", carries=("test-author", "Report"), **B)
+add("builder-test: Write of hooks/mutants_x.py is allowed (a prefix is a near miss)", "allow", tool="Write",
+    file_path="hooks/mutants_x.py", **B)
 
 # ---- workflow test-run steps. A test-author may add or remove a whole test-run step in a workflow; nothing else there.
 # A builder may change any workflow line, except one that disables tests in a test-runner line. Each author row and
@@ -625,6 +737,19 @@ add("builder-test: a test step moved within checks.yml is allowed", "allow", too
 add("builder-test: a test step's if: changed to another condition is allowed", "allow", tool="Edit",
     file_path=WF, old_string=TEST_IF,
     new_string=TEST_IF.replace("runner.os == 'Linux'", "github.event_name == 'push'"), **B)
+# A mutant step runs a file of mutant rows (hooks/mutants/<rule-slug>.py), so it is a test run too: deleting it, or
+# making it ignore failure, leaves that file's rows unrun. A step that runs hooks/mutants_x.py is a near miss.
+MUTANT_STEP = "      - name: Mutant step\n        run: python3 hooks/mutants/aa-first.py\n"
+MUTANT_STEP_CONTINUE = ("      - name: Mutant step\n        continue-on-error: true\n"
+                        "        run: python3 hooks/mutants/aa-first.py\n")
+MUTANT_X_STEP = "      - name: Mutant step near miss\n        run: python3 hooks/mutants_x.py\n"
+add("builder-test: a mutant step running hooks/mutants/aa-first.py is refused when deleted", "deny", rule=BT,
+    tool="Edit", file_path=WF, old_string=LINT + MUTANT_STEP, new_string=LINT, carries=("test-author", "Report"), **B)
+add("builder-test: continue-on-error added under the mutant step is refused", "deny", rule=BT, tool="Edit",
+    file_path=WF, old_string=LINT + MUTANT_STEP, new_string=LINT + MUTANT_STEP_CONTINUE,
+    carries=("test-author", "Report"), **B)
+add("builder-test: a mutant step near miss running hooks/mutants_x.py is allowed when deleted", "allow", tool="Edit",
+    file_path=WF, old_string=LINT + MUTANT_X_STEP, new_string=LINT, **B)
 
 # A test run keeps its test when its interpreter flag (-u, -X utf8), its ./ path or its shell flag (bash -x)
 # changes, and when its step moves to another job. Removing a test run drops its test, and a flag that

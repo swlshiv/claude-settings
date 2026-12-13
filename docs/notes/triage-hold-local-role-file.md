@@ -1,0 +1,1 @@
+- triage-hold-local-role-file: From PR 4256. `triage_hold` in lint/report_guard.py holds a local session that its role file proves as triage, because it calls `_own_role_proved`. The one triage-hold case in lint/test_report_guard_remedy.py builds only the tag record. Seen: 2026-12-04 x1

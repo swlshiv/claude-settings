@@ -1,0 +1,1 @@
+- ruled-ref-key-skips-colon-end: PR 4065 (concept superseded), finding F5 (pre-existing): `_ref_key` misses refs whose first token ends in ":". The ruled store check exits 1 on the store. Seen: 2026-11-29 x1

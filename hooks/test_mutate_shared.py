@@ -31,9 +31,19 @@ its env, and the file part is what the profile's `tests` regex and the isfile ch
 The seventh part pins mutate_sweep's clean-layout control: one filtered control per suite that has a chosen, unskipped
 mutant, on an unmutated scaffold in its own folder, removed before the next job starts. A red, empty or raising control
 reads that suite's mutants UNKNOWN, never KILLED.
+
+The eighth part pins the resume of a shard: each mutant's verdict is saved as the shard judges it, in the folder
+MUTATE_VERDICT_DIR names, and a rerun skips each mutant judged at the same key (its id, the guarded file, the test
+file and the tool version). The cases drive `mutate_guard.main()` over a fixture target, so the key reads real files.
+The ninth part pins the saved-verdict key (`mutate_guard.verdict_digest`): an edit to any file a copied guard reads, testing/ included, changes it.
+The tenth part pins `safe_name` on Windows: a guard mutant's root path stays under the Windows path limit, every name is
+unique under a case-insensitive filesystem, and posix names keep their 60-character base.
 """
+import ast
 import contextlib
 import functools
+import hashlib
+import inspect
 import io
 import os
 import re
@@ -45,6 +55,7 @@ import textwrap
 import threading
 import time
 import unittest
+import uuid
 from unittest import mock
 
 HOOKS = os.path.dirname(os.path.abspath(__file__))
@@ -54,7 +65,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402
 import mutate_shared  # noqa: E402
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.py), read for the checkout's spawn row
 import mutate_sweep  # noqa: E402
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py), the seam the timeout cases shrink
 sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "testing"))
 import tracked_tree  # noqa: E402  git's tracked files under a folder, suites left out (testing/tracked_tree.py)
 
@@ -213,6 +226,14 @@ class GuardTreeTests(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.dest)),
                          ["git_reads.py", "guard.py", "guard_x.py", "new_shared.py", "shared_names.py"])
 
+    def test_guard_tree_copies_the_prompt_file_when_it_is_there(self):
+        # precompact_handoff reads its section names from this file; a copy without it makes no stand reads.
+        write_files(self.src, {"precompact_handoff_prompt.md": "## Step 4\n"})
+        mutate_shared.guard_tree(self.dest)
+        self.assertIn("precompact_handoff_prompt.md", os.listdir(self.dest),
+                      "guard_tree left hooks/precompact_handoff_prompt.md out of the copy")
+        self.assertEqual(read_file(self.dest, "precompact_handoff_prompt.md"), "## Step 4\n")
+
     def test_a_mutant_anchored_in_git_reads_mutates_git_reads(self):
         # The git and session reads the guard once held now live in git_reads.py, and the guard
         # mutants anchored on them must still land: a mutant no module holds reads STALE.
@@ -277,8 +298,9 @@ class GuardTreeTests(unittest.TestCase):
 
 
 class GuardTreeImportsTests(unittest.TestCase):
-    """The copy a mutation test runs must import: config_watch.py and guard_core.py need shared_names,
-    and a copy without it dies on the import, a kill with no bearing on the mutation."""
+    """The copy a mutation test runs must import and must read what its modules read: config_watch.py and guard_core.py
+    need shared_names, and a copy without it dies on the import, a kill with no bearing on the mutation. limits.py reads
+    limits.json beside itself, so a copy without that file fails every limit read."""
 
     def test_copied_guard_and_watch_import_from_the_tree_alone(self):
         dest = tempfile.mkdtemp()
@@ -290,6 +312,18 @@ class GuardTreeImportsTests(unittest.TestCase):
                 [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import " + module, dest],
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, module + ": " + result.stderr[-300:])
+        # call_judge's spawn check reads the command-hook-timeout row less its margin row through limits.json beside it. A copy
+        # without that file fails the read, and the judge fails open, so every mutant of its layout is judged on a broken copy.
+        # The child pins its clock, so no time has elapsed when the limit is read.
+        result = subprocess.run(
+            [sys.executable, "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); time.monotonic = lambda: 1000.0; "
+             "import call_judge; print(call_judge.spawn_timeout(1000.0))", dest],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0,
+                         "call_judge's copy cannot read its spawn limit row: " + result.stderr[-300:])
+        expected = float(limits.limit(limits.COMMAND_HOOK_ROW)) - float(limits.limit("judge-margin-spawn-check"))
+        self.assertEqual(float(result.stdout), expected,
+                         "call_judge's copy reads a different spawn limit than the checkout: %r" % result.stdout)
 
 
 MOCKUP_HOME_ARM = "mockup-home: the refuse arm is dropped"  # the label prefix of the mockup-home guard mutant
@@ -394,6 +428,115 @@ class GuardMutantLayoutTests(unittest.TestCase):
                         "the mutant root lacks skills/impeccable/SKILL.md, which guard.py reads")
 
 
+WIN_PATH_LIMIT = 259  # a Windows path past this fails with WinError 206 unless LongPathsEnabled is set
+WIN_PATH_MARGIN = 20  # the production guard-root path stays this far under the limit (the case's docstring has the figures)
+TEMP_STANDIN = 36  # len(tempfile.gettempdir()) on the Windows PC this was measured on, a folder under AppData\Local\Temp. Both layouts use it
+PID_STANDIN = 12345  # a 5-digit pid, the digits in a run folder's name and in main's work folder's name
+TEST_WORK_PREFIX = "w"  # the one-character prefix run_main_outcome_on gives main's work folder under the run folder
+PROD_WORK_PREFIX = "mutate_guard_%d-"  # main's work folder prefix, the mkdtemp call in mutate_guard.main: 19 characters at a 5-digit pid
+GUARD_ROOT_TARGETS = ("guard", "simlease", "audit")  # the targets lay_out builds a guard root for, with the read folders in it
+
+
+def guard_root_stem_length():
+    """The longest stem of a guard root, which lay_out names `<stem>_<name>`, over the targets that copy the read folders."""
+    return max(len(mutate_guard.TARGETS[target][3]) for target in GUARD_ROOT_TARGETS)
+
+
+def longest_guard_read_path():
+    """The longest path a guard root copies: GUARD_READ_FOLDERS and GUARD_READ_FILES, relative to the checkout. A checkout
+    lists them from git, and an exported copy from its manifest (tracked_tree.tracked), so the copy reads the same list."""
+    listed = [folder + "/" + rel for folder in mutate_guard.GUARD_READ_FOLDERS for rel in tracked_tree.tracked(folder)]
+    listed += [path.replace(os.sep, "/") for path in mutate_guard.GUARD_READ_FILES]
+    return max(len(path) for path in listed)
+
+
+def run_folder_length():
+    """The length of a test run folder as lint/_test_temp.py names it: the temp root under the temp folder, then
+    `<pid>-<uuid hex>`. The temp folder is TEMP_STANDIN characters, and the pid is PID_STANDIN."""
+    root = TEMP_STANDIN + 1 + len(os.path.basename(_test_temp.TEMP_ROOT))
+    return root + 1 + len(str(PID_STANDIN)) + 1 + len(uuid.uuid4().hex)
+
+
+def random_tail_length(folder):
+    """The random part of a mkdtemp name, in characters, measured with one real mkdtemp under `folder`."""
+    probe = tempfile.mkdtemp(prefix="", dir=folder)
+    try:
+        return len(os.path.basename(probe))
+    finally:
+        os.rmdir(probe)
+
+
+class SafeNameTests(unittest.TestCase):
+    """mutate_shared.safe_name on Windows. A guard mutant's root is `<work folder>\\<stem>_<name>\\<tracked path>`, where
+    the work folder sits under the run folder (the tests) or the temp folder (production). Windows refuses a path past
+    WIN_PATH_LIMIT without LongPathsEnabled. The names are every MUTATIONS label and every control name, the keys main()
+    checks for path collisions."""
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
+
+    def labels(self):
+        targets = sorted({mutate_guard.mutation_parts(entry)[3] for entry in mutate_guard.MUTATIONS})
+        return ([mutate_guard.mutation_parts(entry)[0] for entry in mutate_guard.MUTATIONS]
+                + [mutate_guard.control_name(target) for target in targets])
+
+    def windows_names(self):
+        with mock.patch.object(mutate_shared.os, "name", "nt"):
+            return {label: mutate_shared.safe_name(label) for label in self.labels()}
+
+    def test_windows_names_keep_every_guard_root_path_under_the_limit(self):
+        """Two layouts, each with the longest stem, the longest read path and the longest name. (a) The tests' own:
+        the run folder, then main's work folder under it with TEST_WORK_PREFIX, then the root. Here it runs to 250
+        characters, a 9-character margin, and it holds the limit only while the temp path is 45 characters or less.
+        (b) Production: the temp folder, then main's work folder with PROD_WORK_PREFIX, then the root. Here it runs to
+        203 characters: it holds WIN_PATH_MARGIN while the temp path is 72 characters or less, and the limit while it
+        is 92 or less. Both use the stand-in temp and pid lengths, so the figures hold on any machine. A machine with a
+        temp path over 45 characters breaks the tests' own layout, and this case reads the stand-in, so it does not see that."""
+        stem, read = guard_root_stem_length(), longest_guard_read_path()
+        tail = random_tail_length(self.run)
+        names = self.windows_names()
+
+        def worst(parent):
+            paths = {label: parent + 1 + stem + 1 + len(name) + 1 + read for label, name in names.items()}
+            label = max(paths, key=paths.get)
+            return label, paths[label]
+
+        label, path = worst(run_folder_length() + 1 + len(TEST_WORK_PREFIX) + tail)
+        self.assertLessEqual(path, WIN_PATH_LIMIT,
+                             "the tests' own guard-root path is %d characters, for the label %r, over the limit %d"
+                             % (path, label, WIN_PATH_LIMIT))
+        label, path = worst(TEMP_STANDIN + 1 + len(PROD_WORK_PREFIX % PID_STANDIN) + tail)
+        self.assertLessEqual(path, WIN_PATH_LIMIT - WIN_PATH_MARGIN,
+                             "a production guard-root path is %d characters, for the label %r, over the limit %d "
+                             "less the margin %d" % (path, label, WIN_PATH_LIMIT, WIN_PATH_MARGIN))
+
+    def test_production_work_prefix_is_the_one_main_makes(self):
+        """The production side of the path case takes PROD_WORK_PREFIX from main's own work folder name. This fails when
+        main's prefix moves, so the case's figures do not go on measuring a folder main no longer makes."""
+        self.assertTrue(PROD_WORK_PREFIX in inspect.getsource(mutate_guard.main),
+                        "main no longer makes its work folder with the prefix %r: re-point PROD_WORK_PREFIX"
+                        % PROD_WORK_PREFIX)
+
+    def test_windows_names_stay_unique_case_insensitively(self):
+        with mock.patch.object(mutate_shared.os, "name", "nt"):
+            names = [mutate_shared.safe_name(label) for label in self.labels()]
+        folded = [name.lower() for name in names]
+        clashes = sorted({name for name in folded if folded.count(name) > 1})
+        self.assertEqual(clashes, [], "%d name(s) are shared under the Windows cap, the first is %r"
+                         % (len(clashes), clashes[:1]))
+
+    def test_posix_names_keep_the_sixty_character_base(self):
+        with mock.patch.object(mutate_shared.os, "name", "posix"):
+            got = [mutate_shared.safe_name(label) for label in self.labels()]
+        want = ["%s_%s" % ("".join(ch if ch.isalnum() else "_" for ch in label)[:60],
+                           hashlib.sha1(label.encode("utf-8")).hexdigest()[:8])
+                for label in self.labels()]
+        wrong = [(g, w) for g, w in zip(got, want) if g != w]
+        self.assertEqual(wrong, [], "%d posix name(s) left the 60-character base, the first is %r"
+                         % (len(wrong), wrong[:1]))
+
+
 def tree_text(copy_path):
     """Every module beside `copy_path`, joined: a mutant's new text lands in one of them."""
     folder = os.path.dirname(copy_path)
@@ -416,8 +559,8 @@ def pass_result(*names):
 
 
 JOIN_WAIT = 0.5  # a call waits this long for a second call to join it, so overlap shows without a fixed sleep
-RELEASE_WAIT = 1.0  # a held control waits this long for the mutant it is held on, so no case hangs
-RUN_LIMIT = 4.0  # main must return within this long, or the case reads a stall, not a hang
+RELEASE_WAIT = 30.0  # a held control waits this long for the mutant it is held on, so no case hangs. A guard copy takes 0.9 s to lay out here once warm and 4.6 s on the first call (mutate_guard.lay_out, measured on this PC), so the wait outlasts the copy the held mutant lays out
+RUN_LIMIT = 30.0  # main must return within this long, or the case reads a stall, not a hang. Each mutant and each control lays out a real copy, at 0.9 s warm here (measured as above): five warm copies take 4.5 s, so 4 s was too short
 
 
 def run_main_outcome_on(module, folder, entries, suite, env=None, limit=RUN_LIMIT):
@@ -430,7 +573,9 @@ def run_main_outcome_on(module, folder, entries, suite, env=None, limit=RUN_LIMI
     outcome = {}
 
     def mkdtemp_in_run(suffix=None, prefix=None, dir=None):
-        return real_mkdtemp(suffix=suffix, prefix=prefix, dir=folder)
+        # main names its folder mutate_guard_<pid>-, 19 characters before the random part at a 5-digit pid. Under the run
+        # folder that folder pushes a guard root past the Windows path limit, so the folder takes TEST_WORK_PREFIX here.
+        return real_mkdtemp(suffix=suffix, prefix=TEST_WORK_PREFIX, dir=folder)
 
     def call_main():
         try:
@@ -607,6 +752,9 @@ class CleanLayoutControlTests(unittest.TestCase):
         released = threading.Event()
 
         def slow_control():
+            # With one worker, the held control keeps the only slot, so `other` cannot start until RELEASE_WAIT ends.
+            # That lands after RUN_LIMIT (both 30 s, and the copies add to the control's wait), so main's run reads
+            # TimeoutError, not the ordering assert below. Still red, for the same cause: a control that holds the slot.
             released.wait(RELEASE_WAIT)  # bounded, and the case reads only the order the calls end in
             return pass_result()
 
@@ -701,9 +849,14 @@ class CleanLayoutControlTests(unittest.TestCase):
         def laid_out(sources, work, target, name, old, new):
             return os.path.join(self.run, mutate_shared.safe_name(name))
 
+        # A target whose every mutation is skipped on this platform has no control, as run_controls leaves it out:
+        # simlease's mutations are posix only, so a Windows run has none to ask about. Without this filter, Windows
+        # reaches control_case for simlease, which raises ValueError at hooks/mutate_guard.py:5698 (no simlease
+        # mutation runs there), and this case errors instead of asserting.
+        runnable = [e for e in mutate_guard.MUTATIONS if not mutate_shared.skip_reason(mutate_guard.mutation_parts(e)[5])]
         bad = []
-        for target in sorted({mutate_guard.mutation_parts(e)[3] for e in mutate_guard.MUTATIONS}):
-            fragments = [mutate_guard.mutation_parts(e)[4] for e in mutate_guard.MUTATIONS
+        for target in sorted({mutate_guard.mutation_parts(e)[3] for e in runnable}):
+            fragments = [mutate_guard.mutation_parts(e)[4] for e in runnable
                          if mutate_guard.mutation_parts(e)[3] == target]
             self.assertTrue(fragments, "no mutation entry names target %s" % target)
             del asked[:]
@@ -934,6 +1087,200 @@ class GuardDriverErrorLinesTests(unittest.TestCase):
         result = mutate_guard.run_suite(self.suite, "GUARD_UNDER_TEST",
                                         os.path.join(self.run, "copy.py"), self.config)
         self.assertErrorBlockSeen(result[3], "guard")
+
+
+# A guard suite past its cap is a timeout of its mutant: the run goes on and scores it, apart from crashed, never as a
+# kill or a survivor (decision `mutation-report-scores-suites`). The cap is shrunk to
+# TIMEOUT_CAP at `_nowindow.run`, the one call run_suite makes for a suite, so a case runs in seconds. The slow suite
+# sleeps SLOW_SECONDS, far past the cap: a run that waits for it reads as a stall, not a pass.
+TIMEOUT_CAP = 2  # seconds
+SLOW_SECONDS = 30
+TIMEOUT_RUN_LIMIT = 10  # seconds main has to return in; a run that waits out SLOW_SECONDS reads as a stall
+# A line of hooks/git_reads.py, one of the shared modules a guard mutant may be anchored in (mutate_shared.anchor_files).
+TIMEOUT_ANCHOR = "BASE_COPY_PATH_CAP = 200  # one command line carries the paths; more than this is not judged"
+HANG_TOKEN = "TIMEOUT_CASE_HANG_MARK"
+KILL_TOKEN = "TIMEOUT_CASE_KILL_MARK"
+HANG_LABEL = "timeout-case-hang"
+KILL_LABEL = "timeout-case-kill"
+HANG_REQUIRED = "timeout-case-hang-required"
+KILL_REQUIRED = "timeout-case-kill-required"
+SLOW_SUITE = "import time\ntime.sleep(%d)\n" % SLOW_SECONDS
+# A suite that finishes well under TIMEOUT_CAP: the cap is four times its run, so a slow host still reads it as a pass.
+FAST_SECONDS = 0.5
+FAST_SUITE = "import sys\nimport time\ntime.sleep(%s)\nprint('PASS: clean layout')\nsys.exit(0)\n" % FAST_SECONDS
+# The suite of the timeout cases. It reads the mutant's copy folder, since an anchor lands in whichever guard module
+# holds it: the hung mutant carries HANG_TOKEN, hangs and logs each hang; the killed mutant carries KILL_TOKEN and
+# FAILs its required case; the clean layout passes.
+TIMEOUT_SUITE = '''\
+import os
+import sys
+import time
+
+folder = os.path.dirname(os.environ["GUARD_UNDER_TEST"])
+text = ""
+for name in os.listdir(folder):
+    if name.endswith(".py"):
+        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+            text += handle.read()
+if "%(hang)s" in text:
+    with open(os.environ["TIMEOUT_CASE_LOG"], "a", encoding="utf-8") as log:
+        log.write("hang\\n")
+    time.sleep(%(seconds)d)
+    sys.exit(0)
+if "%(kill)s" in text:
+    print("FAIL: %(required)s")
+    sys.exit(1)
+print("PASS: clean layout")
+sys.exit(0)
+''' % {"hang": HANG_TOKEN, "kill": KILL_TOKEN, "seconds": SLOW_SECONDS, "required": KILL_REQUIRED}
+
+
+def timeout_entry(label, token, required):
+    """A guard mutation that appends `token` as a comment to its anchor line, so the timeout suite can tell its copy."""
+    return (label, TIMEOUT_ANCHOR, TIMEOUT_ANCHOR + "  # " + token, "guard", required)
+
+
+HANG_ENTRY = timeout_entry(HANG_LABEL, HANG_TOKEN, HANG_REQUIRED)
+KILL_ENTRY = timeout_entry(KILL_LABEL, KILL_TOKEN, KILL_REQUIRED)
+
+
+def capped_suite_run(real_run):
+    """A stand-in for `_nowindow.run` that cuts a suite run (a child of sys.executable) at TIMEOUT_CAP, and leaves
+    every other child, git say, its own timeout."""
+    def run(*args, **kwargs):
+        if args and list(args[0][:1]) == [sys.executable]:
+            kwargs["timeout"] = TIMEOUT_CAP
+        return real_run(*args, **kwargs)
+    return run
+
+
+class GuardTimeoutTests(unittest.TestCase):
+    """The guard harness's cap on one suite run. A suite past the cap is a timeout of its mutant: not a kill, not a
+    survivor, counted apart from crashed, and the run goes on to the next mutant. Before that holds, the cap ends the
+    run: run_suite lets subprocess.TimeoutExpired escape, so run_mutant and main raise. Each case names its cause when
+    it fails."""
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
+        self.config = os.path.join(self.run, "cfg")
+        os.makedirs(self.config)
+        self.log = os.path.join(self.run, "hang.log")
+        write_files(self.run, {"timeout_suite.py": TIMEOUT_SUITE, "slow_suite.py": SLOW_SUITE,
+                               "fast_suite.py": FAST_SUITE})
+        self.suite = os.path.join(self.run, "timeout_suite.py")
+        self.slow = os.path.join(self.run, "slow_suite.py")
+        self.fast = os.path.join(self.run, "fast_suite.py")
+        self.real_run_suite = mutate_guard.run_suite
+        path, _suite, variable, stem = mutate_guard.TARGETS["guard"]
+        self.patch(mock.patch.dict(mutate_guard.TARGETS, {"guard": (path, self.suite, variable, stem)}))
+        self.patch(mock.patch.dict(os.environ, {"TIMEOUT_CASE_LOG": self.log}))
+        self.patch(mock.patch.object(_nowindow, "run", side_effect=capped_suite_run(_nowindow.run)))
+        # The fake suite imports nothing, so the folders git lists beside a guard copy are not under test here. Their
+        # copy runs `git ls-files`, which a red-run copy (no .git) cannot answer, so the cases stub that one call.
+        self.patch(mock.patch.object(tracked_tree, "copy_tracked"))
+
+    def patch(self, patcher):
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def hang_count(self):
+        if not os.path.isfile(self.log):
+            return 0
+        with open(self.log, encoding="utf-8") as handle:
+            return len(handle.read().splitlines())
+
+    def test_run_suite_past_the_cap_returns_and_names_the_timeout(self):
+        try:
+            result = mutate_guard.run_suite(self.slow, "GUARD_UNDER_TEST",
+                                            os.path.join(self.run, "copy.py"), self.config)
+        except subprocess.TimeoutExpired as error:
+            self.fail("run_suite let TimeoutExpired escape at the cap, so the whole run aborts: %s" % error)
+        self.assertNotEqual(result[0], 0, "a suite past its cap reads as a pass: %r" % (result,))
+        self.assertRegex(repr(result), r"timed? ?out", "run_suite names no timeout for a suite past its cap: %r" % (result,))
+
+    def test_a_suite_that_finishes_under_the_cap_is_not_a_timeout(self):
+        result = mutate_guard.run_suite(self.fast, "GUARD_UNDER_TEST",
+                                        os.path.join(self.run, "copy.py"), self.config)
+        self.assertNotEqual(result[0], mutate_shared.TIMED_OUT,
+                            "a suite that finishes in %s s under a %s s cap reads as a timeout: %r"
+                            % (FAST_SECONDS, TIMEOUT_CAP, result))
+        self.assertEqual(result[0], 0, "a green suite that finishes under its cap does not exit 0: %r" % (result,))
+
+    def test_a_hung_mutant_runs_its_suite_once(self):
+        try:
+            mutate_guard.run_mutant({}, self.run, HANG_ENTRY)
+        except subprocess.TimeoutExpired as error:
+            self.fail("run_mutant let TimeoutExpired escape at the cap, so the whole run aborts: %s" % error)
+        # Scope before subject: the count means something only once the hung suite has run at all.
+        hangs = self.hang_count()
+        self.assertGreaterEqual(hangs, 1, "scope: the hung suite never ran")
+        self.assertEqual(hangs, 1, "the hung suite ran %d times: a suite past its cap is not run again" % hangs)
+
+    def test_a_hung_mutant_scores_timeout_apart_and_the_next_mutant_still_runs(self):
+        code, lines, error = run_main_outcome_on(mutate_guard, self.run, [HANG_ENTRY, KILL_ENTRY],
+                                                 self.real_run_suite, limit=TIMEOUT_RUN_LIMIT)
+        if isinstance(error, subprocess.TimeoutExpired):
+            self.fail("main let TimeoutExpired escape at the cap, so the run aborted before the next mutant: %s" % error)
+        self.assertIsNone(error, "main raised instead of scoring the mutants: %r" % (error,))
+        # Scope before subject: the lines below are about a real hang only once the hung suite has run.
+        self.assertGreaterEqual(self.hang_count(), 1, "scope: the hung suite never ran")
+        self.assertNotEqual(code, 0, "the run exited 0 with a mutant past its cap: it must fail as any crash does")
+        hung = [line for line in lines if HANG_LABEL in line]
+        self.assertTrue(hung, "no line names the mutant past its cap: %r" % lines)
+        self.assertEqual([line for line in hung if line.startswith(("KILLED", "SURVIVED", "CRASHED"))], [],
+                         "the mutant past its cap read as killed, survived or crashed, not as timeout: %r" % hung)
+        self.assertTrue([line for line in hung if line.startswith("TIMEOUT")],
+                        "the mutant past its cap has no TIMEOUT verdict line: %r" % hung)
+        self.assertTrue(any("timed out" in line for line in hung), "its line does not say it timed out: %r" % hung)
+        found = re.search(r"after (\d+(?:\.\d+)?) ?s\b", "\n".join(hung))
+        self.assertIsNotNone(found, "its line gives no seconds after 'timed out': %r" % hung)
+        seconds = float(found.group(1))
+        self.assertLess(seconds, SLOW_SECONDS,
+                        "its line says %s s, but the cap cut the run at about %s s: the seconds are how long it ran"
+                        % (seconds, TIMEOUT_CAP))
+        self.assertGreaterEqual(seconds, TIMEOUT_CAP - 0.5,
+                                "its line says %s s, before the cap of %s s" % (seconds, TIMEOUT_CAP))
+        summary = [line for line in lines if "mutations killed" in line]
+        self.assertTrue(summary, "the run printed no summary line: %r" % lines)
+        self.assertRegex(summary[-1], r"\b1 timeout", "the summary does not count the timeout apart: %r" % summary[-1])
+        self.assertTrue([line for line in lines if line.startswith("KILLED") and KILL_LABEL in line],
+                        "the mutant after the hung one was not scored KILLED: the run did not go on: %r" % lines)
+
+
+class ControlTimeoutTests(unittest.TestCase):
+    """A clean-layout control that reaches its cap says it timed out, not that its layout went red."""
+
+    def test_a_timed_out_clean_control_says_it_timed_out(self):
+        verdict = mutate_shared.control_verdict(mutate_shared.TIMED_OUT, [], ["TIMEOUT: suite timed out after 2.0s"])
+        self.assertIsNotNone(verdict, "a clean control that timed out reads green, so its mutants would be judged on it")
+        self.assertEqual(verdict[0], "clean layout timed out",
+                         "a clean control that timed out reads as a red exit: %r" % (verdict,))
+
+
+class SweepTimeoutTests(unittest.TestCase):
+    """The janitor's suite run shares the guard's cap: a suite past it is a timeout of its mutant, and the sweep runs on."""
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
+        self.config = os.path.join(self.run, "cfg")
+        os.makedirs(self.config)
+        write_files(self.run, {"slow_suite.py": SLOW_SUITE})
+        self.slow = os.path.join(self.run, "slow_suite.py")
+        patcher = mock.patch.object(_nowindow, "run", side_effect=capped_suite_run(_nowindow.run))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_sweep_suite_past_the_cap_returns_a_timeout_and_does_not_raise(self):
+        try:
+            result = mutate_sweep.run_suite(self.slow, self.config)
+        except subprocess.TimeoutExpired as error:
+            self.fail("mutate_sweep.run_suite let TimeoutExpired escape at the cap, so the whole sweep aborts: %s" % error)
+        self.assertEqual(result[0], mutate_shared.TIMED_OUT,
+                         "a sweep suite past its cap is not read as a timeout: %r" % (result,))
+        self.assertTrue(any(line.startswith("TIMEOUT:") for line in result[3]),
+                        "a sweep suite past its cap names no TIMEOUT line: %r" % (result,))
 
 
 class ErrorBlockReportTests(unittest.TestCase):
@@ -1471,6 +1818,564 @@ class LinuxOnlySweepMutationsTests(unittest.TestCase):
                 with self.subTest(platform=platform):
                     self.assertEqual(mutate_shared.skip_reason("linux") is None, linux)
                     self.assertEqual(mutate_shared.skip_reason("posix") is None, posix)
+
+
+VERDICT_DIR_ENV = "MUTATE_VERDICT_DIR"  # the folder a shard saves each mutant's verdict in; read at call time, unset means no save
+RESUME_TARGET = "resume"  # a fixture target: its guarded file and its test file are written into the run folder
+RESUME_SOURCE = 'RULE_A = "allow"\nRULE_B = "allow"\nRULE_C = "allow"\n'
+RESUME_SUITE = "# the fixture suite: its text is hashed, its cases are the stub's\n"
+RESUME_SIBLING = "guard_resume_sibling.py"  # a guard module beside the copied guard tree: the fixture suite imports it
+SIBLING_BEFORE = "RESUME_SIBLING_RULE = 'allow'\n"  # its text while the suite kills both fixture mutants
+SIBLING_AFTER = "RESUME_SIBLING_RULE = 'deny'\n"  # its text once the suite lets both fixture mutants live
+HANG_GUARD = 10.0  # a stopped-shard case waits this long for the other mutants to end: far above their run
+RESUME_RUN_LIMIT = 30.0  # main must return within this long; a stopped-shard case can wait up to HANG_GUARD inside it
+SYNTHETIC_NOW = 1800000000.0  # the clock a pruning case reads: a fixed instant, never the real date
+HOUR = 3600
+DAY = 24 * HOUR
+
+
+class SyntheticClock:
+    """Stands in for the `time` module in mutate_shared: time() returns `now`, and every other attribute is the real module's."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def time(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+def set_mtime(path, when):
+    os.utime(path, (when, when))
+
+
+class LegStopped(RuntimeError):
+    """Stands in for the time limit that ends a shard: the first mutant raises it after the others have ended."""
+
+
+def resume_label(letter):
+    return "resume mutant %s: RULE_%s is denied" % (letter, letter)
+
+
+def resume_entry(letter):
+    return (resume_label(letter), 'RULE_%s = "allow"' % letter, 'RULE_%s = "deny"' % letter, RESUME_TARGET,
+            "case: resume rule %s" % letter)
+
+
+def saved_files(folder):
+    """Every file under `folder`, whatever the saved form is: a case reads a save by its effect on a rerun."""
+    return sorted(os.path.join(dirpath, name) for dirpath, _dirs, names in os.walk(folder) for name in names)
+
+
+def ran_mutants(suite):
+    """The keys of the mutant calls a run made, sorted. A clean-layout control is not a mutant call."""
+    return sorted(call["key"] for call in suite.calls if call["mutant"])
+
+
+def tally_of(lines):
+    return next((line for line in lines if re.match(r"\d+ of \d+ mutations killed", line)), "")
+
+
+def verdict_of(lines, label):
+    """The verdict a run printed for `label`: SURVIVED, KILLED, WRONG CAUSE or UNKNOWN, or "" when no line names it."""
+    for line in lines:
+        for word in ("SURVIVED", "KILLED", "WRONG CAUSE", "UNKNOWN"):
+            if line.startswith(word) and label in line:
+                return word
+    return ""
+
+
+class ResumeTests(unittest.TestCase):
+    """A shard resumes from the verdicts it saved. Each run is main() over the fixture target, with `_FakeSuite` as the
+    suite that answers each mutant. Every case reads a save by a rerun's calls, its exit code or its tally, never a file
+    layout. Each run is one main() call over three fixture mutants."""
+
+    BOTH = sorted(resume_label(letter) for letter in "AB")
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
+        environ = mock.patch.dict(os.environ)
+        environ.start()
+        self.addCleanup(environ.stop)
+        for name in ("MUTATE_SHARD", VERDICT_DIR_ENV, "MUTATE_JOBS"):
+            os.environ.pop(name, None)
+        self.verdicts = os.path.join(self.run, "verdicts")
+        self.source = os.path.join(self.run, "resume_source.py")
+        self.suite = os.path.join(self.run, "resume_suite.py")
+        write_files(self.run, {"resume_source.py": RESUME_SOURCE, "resume_suite.py": RESUME_SUITE})
+        targets = mock.patch.dict(mutate_guard.TARGETS,
+                                  {RESUME_TARGET: (self.source, self.suite, "RESUME_UNDER_TEST", "resume_stem")})
+        targets.start()
+        self.addCleanup(targets.stop)
+
+    def suite_for(self, letters, control_passes=True, hooks=None):
+        return _FakeSuite([resume_entry(letter) for letter in letters], control_passes=control_passes, hooks=hooks)
+
+    def head(self, name, sibling_text):
+        """A head's hooks folder: its own absolute path, holding the guard sibling the fixture suite imports."""
+        folder = os.path.join(self.run, name)
+        os.makedirs(folder, exist_ok=True)
+        write_files(folder, {RESUME_SIBLING: sibling_text})
+        return folder
+
+    def suite_importing(self, letters, head):
+        """A suite that answers from the sibling it imports in `head`: each mutant is killed while the sibling reads
+        SIBLING_BEFORE, and survives once it reads SIBLING_AFTER. Scope is checked by each call's copied tree."""
+        sibling = os.path.join(head, RESUME_SIBLING)
+
+        def answer(letter):
+            def hook():
+                with open(sibling, encoding="utf-8") as handle:
+                    text = handle.read()
+                if text == SIBLING_AFTER:
+                    return pass_result(resume_entry(letter)[4])
+                return fail_result(resume_entry(letter)[4])
+            return hook
+
+        return self.suite_for(letters, hooks={resume_label(letter): answer(letter) for letter in letters})
+
+    def run_head(self, letters, suite, head):
+        """run_leg, with `head` as the hooks folder the run copies its guard siblings from."""
+        with mock.patch.object(mutate_shared, "HOOKS_DIR", head, create=True):
+            return self.run_leg(letters, suite)
+
+    def run_leg(self, letters, suite, jobs=None, limit=RESUME_RUN_LIMIT, saved=True):
+        """One run of the shard: main() over the mutants `letters`, saving into the folder VERDICT_DIR_ENV names when
+        `saved`. Return (exit code or None, stdout lines, exception or None)."""
+        env = {VERDICT_DIR_ENV: self.verdicts} if saved else {}
+        if jobs is not None:
+            env["MUTATE_JOBS"] = str(jobs)
+        return run_main_outcome_on(mutate_guard, self.run, [resume_entry(letter) for letter in letters], suite, env,
+                                   limit=limit)
+
+    def test_a_judged_mutant_is_saved_and_a_rerun_skips_it(self):
+        _code, _lines, error = self.run_leg("ABC", self.suite_for("ABC"))
+        self.assertIsNone(error, "the first run raised: %r" % error)
+        self.assertTrue(saved_files(self.verdicts),
+                        "the first run saved no verdict under %s, so a rerun has nothing to skip" % self.verdicts)
+        rerun = self.suite_for("ABC")
+        code, lines, error = self.run_leg("ABC", rerun)
+        self.assertIsNone(error, "the rerun raised: %r" % error)
+        self.assertEqual(ran_mutants(rerun), [],
+                         "the rerun ran %r again, though each was judged at the same key" % ran_mutants(rerun))
+        self.assertEqual(code, 0, "the rerun of three kills exits %r, not 0: %r" % (code, lines))
+        self.assertTrue(tally_of(lines).startswith("3 of 3 mutations killed"),
+                        "the rerun does not count the three reused kills: %r" % lines)
+
+    def test_without_a_verdict_folder_each_run_judges_every_mutant(self):
+        """The green control of this class: with no folder named, nothing is saved and every run judges every mutant.
+        It passes on the old code too, so a red case here would say the fixture itself is broken."""
+        first = self.suite_for("AB")
+        self.run_leg("AB", first, saved=False)
+        self.assertEqual(ran_mutants(first), self.BOTH, "precondition: the first run did not judge both mutants")
+        rerun = self.suite_for("AB")
+        _code, lines, error = self.run_leg("AB", rerun, saved=False)
+        self.assertIsNone(error, "the rerun raised: %r" % error)
+        self.assertEqual(ran_mutants(rerun), self.BOTH,
+                         "a run with no verdict folder named ran %r, want both mutants: %r" % (ran_mutants(rerun), lines))
+
+    def test_a_reused_survivor_still_fails_the_leg(self):
+        hooks = {resume_label("A"): lambda: pass_result(resume_entry("A")[4])}  # A's suite passes: A survives
+        code, lines, _error = self.run_leg("AB", self.suite_for("AB", hooks=hooks))
+        self.assertEqual(code, 1, "precondition: the first run's survivor exits %r, not 1: %r" % (code, lines))
+        rerun = self.suite_for("AB", hooks=hooks)
+        code, lines, _error = self.run_leg("AB", rerun)
+        self.assertEqual(ran_mutants(rerun), [],
+                         "the rerun ran %r again, though each was judged at the same key" % ran_mutants(rerun))
+        self.assertEqual(code, 1, "the rerun reuses a survivor and exits %r, not 1: a survivor still fails the leg: %r"
+                         % (code, lines))
+        self.assertIn("1 survived", tally_of(lines), "the rerun does not count the reused survivor: %r" % lines)
+
+    def test_a_new_mutant_alone_runs_on_a_rerun(self):
+        self.run_leg("AB", self.suite_for("AB"))
+        rerun = self.suite_for("ABC")
+        _code, lines, error = self.run_leg("ABC", rerun)
+        self.assertIsNone(error, "the rerun raised: %r" % error)
+        self.assertEqual(ran_mutants(rerun), [resume_label("C")],
+                         "the rerun ran %r, want only the new mutant C: %r" % (ran_mutants(rerun), lines))
+
+    def test_a_leg_stopped_at_its_time_limit_keeps_the_verdicts_it_judged(self):
+        suite = self.suite_for("ABC")
+        others = {resume_label("B"), resume_label("C")}
+
+        def stopped_at_the_limit():
+            # The first mutant holds until the other two have ended, then the shard stops, as its time limit would stop it.
+            with suite.cond:
+                suite.cond.wait_for(lambda: others <= set(suite.events), timeout=HANG_GUARD)
+            raise LegStopped("the time limit stopped the leg")
+
+        suite.hooks[resume_label("A")] = stopped_at_the_limit
+        _code, lines, error = self.run_leg("ABC", suite, jobs=4)
+        self.assertIsInstance(error, LegStopped,
+                              "the first run did not stop at the first mutant: %r, lines %r" % (error, lines))
+        rerun = self.suite_for("ABC")
+        _code, lines, error = self.run_leg("ABC", rerun)
+        self.assertIsNone(error, "the rerun raised: %r" % error)
+        self.assertEqual(ran_mutants(rerun), [resume_label("A")],
+                         "the rerun ran %r, want only A: the verdicts B and C judged before the stop were not kept"
+                         % ran_mutants(rerun))
+
+    def test_a_change_to_the_guarded_file_misses_the_saved_verdict(self):
+        self.run_leg("AB", self.suite_for("AB"))
+        write_files(self.run, {"resume_source.py": RESUME_SOURCE + "# edited: the guarded file changed\n"})
+        changed = self.suite_for("AB")
+        self.run_leg("AB", changed)
+        self.assertEqual(ran_mutants(changed), self.BOTH,
+                         "a change to the guarded file did not miss the saved verdicts: the run ran %r"
+                         % ran_mutants(changed))
+        unchanged = self.suite_for("AB")
+        self.run_leg("AB", unchanged)
+        self.assertEqual(ran_mutants(unchanged), [],
+                         "the run after the change ran %r again: the verdicts saved at the new key were not reused"
+                         % ran_mutants(unchanged))
+
+    def test_a_change_to_the_test_file_misses_the_saved_verdict(self):
+        self.run_leg("AB", self.suite_for("AB"))
+        write_files(self.run, {"resume_suite.py": RESUME_SUITE + "# edited: the test file changed\n"})
+        changed = self.suite_for("AB")
+        self.run_leg("AB", changed)
+        self.assertEqual(ran_mutants(changed), self.BOTH,
+                         "a change to the test file did not miss the saved verdicts: the run ran %r"
+                         % ran_mutants(changed))
+        unchanged = self.suite_for("AB")
+        self.run_leg("AB", unchanged)
+        self.assertEqual(ran_mutants(unchanged), [],
+                         "the run after the change ran %r again: the verdicts saved at the new key were not reused"
+                         % ran_mutants(unchanged))
+
+    def test_a_new_tool_version_misses_the_saved_verdict(self):
+        with mock.patch.object(mutate_shared, "MUTATE_TOOL_VERSION", "1", create=True):
+            self.run_leg("AB", self.suite_for("AB"))
+        with mock.patch.object(mutate_shared, "MUTATE_TOOL_VERSION", "2", create=True):
+            changed = self.suite_for("AB")
+            self.run_leg("AB", changed)
+            self.assertEqual(ran_mutants(changed), self.BOTH,
+                             "a new tool version did not miss the saved verdicts: the run ran %r"
+                             % ran_mutants(changed))
+            unchanged = self.suite_for("AB")
+            self.run_leg("AB", unchanged)
+            self.assertEqual(ran_mutants(unchanged), [],
+                             "the run under the same tool version ran %r again: the verdicts saved at the new version "
+                             "were not reused" % ran_mutants(unchanged))
+
+    def test_a_corrupt_saved_file_is_a_miss_and_the_run_does_not_crash(self):
+        self.run_leg("AB", self.suite_for("AB"))
+        saved = saved_files(self.verdicts)
+        self.assertTrue(saved, "the first run saved no verdict, so there is no saved file to corrupt")
+        for path in saved:
+            with open(path, "wb") as handle:
+                handle.write(b"\xff\x00{truncated")
+        corrupt = self.suite_for("AB")
+        code, lines, error = self.run_leg("AB", corrupt)
+        self.assertIsNone(error, "a corrupt saved file crashed the run: %r" % error)
+        self.assertEqual(ran_mutants(corrupt), self.BOTH,
+                         "a corrupt saved file was not a miss: the run ran %r, want both mutants" % ran_mutants(corrupt))
+        self.assertEqual(code, 0, "the run over corrupt saves exits %r, not 0: %r" % (code, lines))
+        after = self.suite_for("AB")
+        self.run_leg("AB", after)
+        self.assertEqual(ran_mutants(after), [],
+                         "the run after the corrupt save ran %r again: the miss did not save a readable verdict"
+                         % ran_mutants(after))
+
+    def test_a_red_control_saves_no_verdict(self):
+        _code, lines, _error = self.run_leg("AB", self.suite_for("AB", control_passes=False))
+        self.assertTrue(any(line.startswith("UNKNOWN") for line in lines),
+                        "precondition: a red clean layout reads no mutant UNKNOWN: %r" % lines)
+        green = self.suite_for("AB")
+        self.run_leg("AB", green)
+        self.assertEqual(ran_mutants(green), self.BOTH,
+                         "the green run after a red control ran %r, want both: the red run saved a verdict"
+                         % ran_mutants(green))
+        again = self.suite_for("AB")
+        self.run_leg("AB", again)
+        self.assertEqual(ran_mutants(again), [],
+                         "the run after the green run ran %r again: the green run's verdicts were not saved"
+                         % ran_mutants(again))
+
+    def test_a_saved_kill_misses_when_a_guard_sibling_the_suite_imports_changes(self):
+        head = self.head("head", SIBLING_BEFORE)
+        first = self.suite_importing("AB", head)
+        code, lines, error = self.run_head("AB", first, head)
+        self.assertIsNone(error, "the first run raised: %r" % error)
+        self.assertEqual(ran_mutants(first), self.BOTH, "precondition: the first run did not judge both mutants")
+        self.assertEqual(code, 0, "precondition: the first run's two kills exit %r, not 0: %r" % (code, lines))
+        write_files(head, {RESUME_SIBLING: SIBLING_AFTER})  # the suite imports this file, and now lets both mutants live
+        changed = self.suite_importing("AB", head)
+        code, lines, error = self.run_head("AB", changed, head)
+        self.assertIsNone(error, "the rerun raised: %r" % error)
+        self.assertTrue(changed.calls and all(SIBLING_AFTER in call["tree"] for call in changed.calls),
+                        "scope: the changed sibling did not reach the rerun's copied tree, so the rerun proves nothing")
+        self.assertEqual(ran_mutants(changed), self.BOTH,
+                         "a saved KILLED was reused after a guard sibling the suite imports changed: the rerun ran %r, "
+                         "want both" % ran_mutants(changed))
+        self.assertEqual(code, 1, "the rerun judges both survivors and exits %r, not 1: %r" % (code, lines))
+        unchanged = self.suite_importing("AB", head)
+        self.run_head("AB", unchanged, head)
+        self.assertEqual(ran_mutants(unchanged), [],
+                         "the run after the change ran %r again: the survivors judged at the new sibling text were not "
+                         "saved" % ran_mutants(unchanged))
+
+    def test_two_heads_share_saved_verdicts_only_when_the_whole_key_matches(self):
+        first_head = self.head("head-one", SIBLING_BEFORE)
+        same_head = self.head("head-two", SIBLING_BEFORE)  # the same content at another absolute path: another worktree
+        other_head = self.head("head-three", SIBLING_AFTER)  # differs only in the guard sibling the suite imports
+        first = self.suite_importing("AB", first_head)
+        self.run_head("AB", first, first_head)
+        self.assertEqual(ran_mutants(first), self.BOTH, "precondition: the first head did not judge both mutants")
+        twin = self.suite_importing("AB", same_head)
+        self.run_head("AB", twin, same_head)
+        self.assertEqual(ran_mutants(twin), [],
+                         "a head with the same content at another path ran %r, want none: its saved verdicts were not "
+                         "shared, so the key holds a path" % ran_mutants(twin))
+        changed = self.suite_importing("AB", other_head)
+        code, lines, error = self.run_head("AB", changed, other_head)
+        self.assertIsNone(error, "the third head's run raised: %r" % error)
+        self.assertTrue(changed.calls and all(SIBLING_AFTER in call["tree"] for call in changed.calls),
+                        "scope: the third head's sibling did not reach its copied tree, so the run proves nothing")
+        self.assertEqual(ran_mutants(changed), self.BOTH,
+                         "a head that differs only in a guard sibling reused another head's saved KILLED verdicts: its "
+                         "run ran %r, want both" % ran_mutants(changed))
+        self.assertEqual(code, 1, "the third head's run judges both survivors and exits %r, not 1: %r" % (code, lines))
+
+    def test_a_verdict_past_the_keep_window_is_pruned_when_a_run_starts_and_a_fresh_one_is_kept(self):
+        """Pruning on a synthetic clock: A's saved verdict is dated past VERDICT_KEEP_SECONDS, B's inside it. The rerun
+        judges A again and reuses B. Cost: three main() calls over the fixture, and no suite run beyond their mutants."""
+        with mock.patch.object(mutate_shared, "time", SyntheticClock(SYNTHETIC_NOW)):
+            self.run_leg("A", self.suite_for("A"))
+            first = saved_files(self.verdicts)
+            self.assertEqual(len(first), 1, "precondition: the run of A saved %r, want one file" % first)
+            set_mtime(first[0], SYNTHETIC_NOW - HOUR)  # inside the keep window, so the next run start keeps it
+            self.run_leg("B", self.suite_for("B"))
+            saved_a = first[0]
+            saved_b = [path for path in saved_files(self.verdicts) if path != saved_a]
+            self.assertEqual(len(saved_b), 1, "precondition: the run of B saved %r beside A, want one new file" % saved_b)
+            set_mtime(saved_a, SYNTHETIC_NOW - mutate_shared.VERDICT_KEEP_SECONDS - DAY)
+            set_mtime(saved_b[0], SYNTHETIC_NOW - HOUR)
+            rerun = self.suite_for("AB")
+            _code, lines, error = self.run_leg("AB", rerun)
+        self.assertIsNone(error, "the rerun raised: %r" % error)
+        self.assertIn(resume_label("A"), ran_mutants(rerun),
+                      "the verdict written past VERDICT_KEEP_SECONDS was not pruned when the run started: the rerun ran %r, "
+                      "want A judged again: %r" % (ran_mutants(rerun), lines))
+        self.assertNotIn(resume_label("B"), ran_mutants(rerun),
+                         "the verdict written inside VERDICT_KEEP_SECONDS was pruned when the run started: the rerun ran %r, "
+                         "want B reused" % ran_mutants(rerun))
+
+    def test_a_signal_kill_or_a_bare_nonzero_exit_saves_no_verdict(self):
+        """F1: a suite killed by a signal (A, exit -9) or one that exits 1 with no FAIL line (B) reads SURVIVED, and that
+        read was saved, so a rerun skipped it. Both must be judged again. C, a clean kill, is the control: it is saved and
+        reused. Cost: two main() calls over three fixture mutants."""
+        hooks = {resume_label("A"): lambda: (-9, [], [], []), resume_label("B"): lambda: (1, [], [], [])}
+        _code, lines, error = self.run_leg("ABC", self.suite_for("ABC", hooks=hooks))
+        self.assertIsNone(error, "the first run raised: %r" % error)
+        for letter in "AB":
+            self.assertEqual(verdict_of(lines, resume_label(letter)), "SURVIVED",
+                             "precondition: the first run did not read %s SURVIVED: %r" % (letter, lines))
+        rerun = self.suite_for("ABC", hooks=hooks)
+        _code, lines, error = self.run_leg("ABC", rerun)
+        self.assertIsNone(error, "the rerun raised: %r" % error)
+        self.assertIn(resume_label("A"), ran_mutants(rerun),
+                      "a suite killed by a signal was saved as SURVIVED, so the rerun skipped it: the rerun ran %r, "
+                      "want A judged again" % ran_mutants(rerun))
+        self.assertIn(resume_label("B"), ran_mutants(rerun),
+                      "a nonzero exit with no FAIL line was saved as SURVIVED, so the rerun skipped it: the rerun ran %r, "
+                      "want B judged again" % ran_mutants(rerun))
+        self.assertNotIn(resume_label("C"), ran_mutants(rerun),
+                         "the clean kill C was not reused: the rerun ran %r, want C skipped" % ran_mutants(rerun))
+
+    def test_a_wrong_cause_saves_no_verdict(self):
+        """F1, the named line: a suite whose only FAIL line names another case reads WRONG CAUSE. A rerun must judge the
+        mutant again, since only a clean KILLED (a FAIL line that names its case) or a clean SURVIVED is saved.
+        Cost: two main() calls over one fixture mutant."""
+        hooks = {resume_label("A"): lambda: fail_result("some other case")}
+        _code, lines, error = self.run_leg("A", self.suite_for("A", hooks=hooks))
+        self.assertIsNone(error, "the first run raised: %r" % error)
+        self.assertEqual(verdict_of(lines, resume_label("A")), "WRONG CAUSE",
+                         "precondition: the first run did not read A WRONG CAUSE: %r" % lines)
+        rerun = self.suite_for("A", hooks=hooks)
+        _code, lines, error = self.run_leg("A", rerun)
+        self.assertIsNone(error, "the rerun raised: %r" % error)
+        self.assertIn(resume_label("A"), ran_mutants(rerun),
+                      "a wrong-cause result was saved, so the rerun skipped A: the rerun ran %r, want A judged again"
+                      % ran_mutants(rerun))
+
+
+class VerdictKeyTests(unittest.TestCase):
+    """The saved-verdict key digests every file a copied guard reads beside its hooks folder (`mutate_guard.verdict_digest`).
+    Each case edits one file of a fixture checkout and reads the key. The cases call verdict_digest directly: main() copies
+    the read folders from git, and the fixture is no repo."""
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
+        environ = mock.patch.dict(os.environ)
+        environ.start()
+        self.addCleanup(environ.stop)
+        os.environ[VERDICT_DIR_ENV] = os.path.join(self.run, "verdicts")
+        self.checkout = os.path.join(self.run, "checkout")
+        self.hooks = os.path.join(self.checkout, "hooks")
+        for folder in ("hooks", "lint", "janitor", "skills", "testing", "tests/guard"):
+            os.makedirs(os.path.join(self.checkout, folder))
+        write_files(self.checkout, {"hooks/guard_fixture.py": "GUARD = 1\n", "lint/layout.py": "LAYOUT = 1\n",
+                                    "testing/tracked_tree.py": "TRACKED = 1\n",
+                                    "tests/guard/s00442-misc.py": "SECTION = 1\n", "settings.json": "{}\n"})
+        for patch in (mock.patch.object(mutate_guard, "HERE", self.hooks),
+                      mock.patch.object(mutate_shared, "HOOKS_DIR", self.hooks),
+                      mock.patch.object(mutate_guard, "MUTATIONS", [])):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def key(self):
+        return mutate_guard.verdict_digest({})
+
+    def test_an_edit_to_a_guard_read_folder_changes_the_key(self):
+        """The green control: lint/ is a folder the key reads, so an edit to it misses the saved verdicts. It passes on
+        the old code too, so it shows the fixture reaches the key."""
+        before = self.key()
+        self.assertIsNotNone(before, "precondition: no key was made, so the verdict folder was not read")
+        write_files(self.checkout, {"lint/layout.py": "LAYOUT = 2\n"})
+        self.assertEqual(read_file(self.checkout, "lint/layout.py"), "LAYOUT = 2\n", "scope: the edit did not land in lint/")
+        self.assertNotEqual(self.key(), before, "an edit to lint/layout.py left the saved-verdict key unchanged")
+
+    def test_an_edit_to_the_tracked_tree_module_changes_the_key(self):
+        """F2: mutate_guard imports testing/tracked_tree.py, and the copied guard reads the testing folder. An edit to it
+        must miss the saved verdicts. The key ignores that folder on the old code, so an edit leaves it unchanged."""
+        before = self.key()
+        self.assertIsNotNone(before, "precondition: no key was made, so the verdict folder was not read")
+        write_files(self.checkout, {"testing/tracked_tree.py": "TRACKED = 2\n"})
+        self.assertEqual(read_file(self.checkout, "testing/tracked_tree.py"), "TRACKED = 2\n",
+                         "scope: the edit did not land in testing/")
+        self.assertNotEqual(self.key(), before,
+                            "an edit to testing/tracked_tree.py left the saved-verdict key unchanged, so a saved verdict "
+                            "would be reused")
+
+    def test_an_edit_to_a_guard_section_under_tests_changes_the_key(self):
+        """The guard's suite reads its section files from tests/guard (test_guard.py SECTION_DIR). An edit there must miss
+        the saved verdicts, so the key must digest that folder. On the old code it does not, so an edit leaves the key
+        unchanged."""
+        before = self.key()
+        self.assertIsNotNone(before, "precondition: no key was made, so the verdict folder was not read")
+        write_files(self.checkout, {"tests/guard/s00442-misc.py": "SECTION = 2\n"})
+        self.assertEqual(read_file(self.checkout, "tests/guard/s00442-misc.py"), "SECTION = 2\n",
+                         "scope: the edit did not land in tests/guard/")
+        self.assertNotEqual(self.key(), before,
+                            "an edit to tests/guard/s00442-misc.py left the saved-verdict key unchanged, so a saved verdict "
+                            "would be reused")
+
+    def test_an_edit_to_settings_json_changes_the_key(self):
+        """The call judge's suite reads settings.json (test_call_judge.py SETTINGS). An edit there must miss the saved
+        verdicts, so the key must digest that file. On the old code it does not, so an edit leaves the key unchanged."""
+        before = self.key()
+        self.assertIsNotNone(before, "precondition: no key was made, so the verdict folder was not read")
+        write_files(self.checkout, {"settings.json": '{"hooks": {}}\n'})
+        self.assertEqual(read_file(self.checkout, "settings.json"), '{"hooks": {}}\n',
+                         "scope: the edit did not land in settings.json")
+        self.assertNotEqual(self.key(), before,
+                            "an edit to settings.json left the saved-verdict key unchanged, so a saved verdict would be reused")
+
+
+VERDICT_PREFIXES = {"PASS", "FAIL", "ok "}  # the case-line prefixes the run keeps from a suite's stdout
+
+
+def line_filter_functions(tree):
+    """Names of the functions that call `.startswith` on a tuple holding the three verdict prefixes. Read from the ast."""
+    names = set()
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        for node in ast.walk(fn):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "startswith"
+                    and node.args and isinstance(node.args[0], ast.Tuple)):
+                prefixes = {e.value for e in node.args[0].elts if isinstance(e, ast.Constant)}
+                if VERDICT_PREFIXES <= prefixes:
+                    names.add(fn.name)
+    return names
+
+
+def calls_any(tree, names):
+    """True when the tree calls one of `names`, bare or as an attribute such as mutate_shared.name."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if (isinstance(f, ast.Name) and f.id in names) or (isinstance(f, ast.Attribute) and f.attr in names):
+                return True
+    return False
+
+
+class LineFilterHome(unittest.TestCase):
+    """The run keeps a suite's case lines (those that start PASS, FAIL or `ok `) with one filter, and it has one home:
+    hooks/mutate_shared.py, beside names_required. hooks/mutate_guard.py calls that home and keeps no copy. Both modules
+    are read with the ast module, never imported, so the cases read the source the runner ships."""
+
+    @staticmethod
+    def tree_of(rel):
+        with open(os.path.join(HOOKS, rel), encoding="utf-8") as f:
+            return ast.parse(f.read(), filename=rel)
+
+    def test_the_reader_finds_a_filter_inside_a_function_and_not_a_bare_tuple(self):  # control: green on the old code
+        """The reader itself. A tuple of the three prefixes inside a function is a filter; the same tuple with no startswith call is not."""
+        inside = ast.parse('def run_suite(lines):\n    return [x for x in lines if x.startswith(("PASS", "FAIL", "ok "))]\n')
+        self.assertEqual(line_filter_functions(inside), {"run_suite"},
+                         "the reader misses a filter inside a function, so the cases below probe nothing")
+        bare = ast.parse('PREFIXES = ("PASS", "FAIL", "ok ")\n')
+        self.assertEqual(line_filter_functions(bare), set(), "the reader counts a tuple that no startswith call uses")
+
+    def test_names_required_is_in_mutate_shared(self):  # control: green on the old code
+        """The home the filter sits beside. names_required is defined in hooks/mutate_shared.py, so the case below can hold the filter there."""
+        defined = {n.name for n in self.tree_of("mutate_shared.py").body if isinstance(n, ast.FunctionDef)}
+        self.assertIn("names_required", defined, "hooks/mutate_shared.py no longer defines names_required, the home the line filter sits beside")
+
+    def test_mutate_shared_holds_the_verdict_line_filter(self):
+        filters = line_filter_functions(self.tree_of("mutate_shared.py"))
+        self.assertTrue(filters, "hooks/mutate_shared.py holds no function that keeps the PASS, FAIL and `ok ` case lines, "
+                                 "so the run's line filter has no shared home")
+
+    def test_mutate_guard_keeps_no_copy_of_the_filter_and_calls_the_shared_one(self):
+        guard = self.tree_of("mutate_guard.py")
+        copies = line_filter_functions(guard)
+        self.assertFalse(copies, "hooks/mutate_guard.py keeps its own copy of the verdict-line filter in %s, not the shared one"
+                         % sorted(copies))
+        shared = line_filter_functions(self.tree_of("mutate_shared.py"))
+        self.assertTrue(calls_any(guard, shared), "hooks/mutate_guard.py calls no function of hooks/mutate_shared.py that holds the filter")
+
+
+class PrintSawTests(unittest.TestCase):
+    """print_saw prints the first WRONG_CAUSE_LINES_SHOWN lines as `saw:` lines, and its last line is the list's total.
+    The lists run 4 past the cut: enough for a cut and a total both to show."""
+
+    def printed(self, lines):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            mutate_shared.print_saw(lines)
+        return out.getvalue().splitlines()
+
+    def test_cut_list_keeps_the_first_lines(self):
+        # Control: holds on main too, so a red of the total test is the total and nothing else.
+        shown = mutate_shared.WRONG_CAUSE_LINES_SHOWN
+        lines = ["line %02d" % i for i in range(shown + 4)]
+        out = "\n".join(self.printed(lines))
+        for line in lines[:shown]:
+            self.assertIn("saw: %s" % line, out, "scope: print_saw drops a line it should show")
+        self.assertNotIn("saw: %s" % lines[-1], out, "scope: print_saw shows a line it should cut")
+
+    def test_cut_list_ends_with_the_total(self):
+        shown = mutate_shared.WRONG_CAUSE_LINES_SHOWN
+        lines = ["line %02d" % i for i in range(shown + 4)]
+        last = self.printed(lines)[-1].strip()
+        self.assertEqual(last, "saw: showing %d of %d" % (shown, len(lines)),
+                         "the cut list does not end with its total")
+
+    def test_uncut_list_ends_with_the_total(self):
+        last = self.printed(["line a", "line b"])[-1].strip()
+        self.assertEqual(last, "saw: total: 2", "the uncut list does not end with its total")
+
+    def test_empty_list_prints_nothing(self):
+        # No line to show and no count to give: the empty list prints no `saw:` line at all.
+        out = self.printed([])
+        self.assertEqual(out, [], "print_saw prints a line for an empty list: %r" % out)
 
 
 if __name__ == "__main__":

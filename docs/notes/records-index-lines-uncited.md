@@ -1,0 +1,1 @@
+- records-index-lines-uncited: From PR 4285. The merge prose judge flagged lines 11, 19, 25 to 33, 35 and 37 to 39 of docs/decisions/records-index-at-merge.md as unbacked. Most of them still carry no decision or owner cite. 26 more lines not shown and 7 not judged at the merge of PR 4285. Seen: 2026-12-04 x1

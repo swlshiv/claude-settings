@@ -1,0 +1,1 @@
+- fixed-number-accumulator-starts: The scan flags accumulator starts, such as `total_bytes = 0` and `lines = 0`. Three of 21 existing non-constant hits are this kind: hooks/guard_rm_var.py:179, lint/guard_log_report.py:229 and merge/combine_train.py:252. The `time-pinned-ok:` marker clears each. Seen: 2026-12-02 x1

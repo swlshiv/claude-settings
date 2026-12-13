@@ -1,0 +1,1 @@
+- audit-type-labels-renames: In PR 4071 (K18 type labels), audit_type_labels in merge/merge.py runs `git diff --name-only` without -M. Its rename handling then depends on the clone's diff.renames setting, which defaults to true. With `-c diff.renames=false` it lists both paths again. Pin it with -M, as another diff call in merge.py does. Seen: 2026-11-29 x1

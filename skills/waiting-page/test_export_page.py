@@ -35,7 +35,7 @@ Contract the page cases assume (the builder builds to it):
     host with no credentials passes.
   --rebuild DIR --batches OUT --collections NAME [NAME ...]. The named collections are the only folders allowed besides
     page/, and a batch entry's `collection` is its folder name. A named collection with no folder is empty. A folder not
-    named is unknown, exit 2, even one of the five waiting collections. Without --collections the five are allowed.
+    named is unknown, exit 2, even one of the six waiting collections. Without --collections the six are allowed.
     --collections without --rebuild, or a name that is not a collection slug, is a usage error: exit 2, an argparse
     `error:` line, nothing written. The error for --collections without --rebuild names --rebuild.
   --merge COPY --live LIVE --batches OUT [--collections NAME ...] [--live-page PATH]. COPY holds the --rebuild layout.
@@ -57,12 +57,19 @@ Contract the page cases assume (the builder builds to it):
     left to write. The COPY needs no marker. --collections works as with --rebuild. A usage error, exit 2: --merge without
     --live or --batches.
   Verdict words: `changed N`, `same`, `refused` (exit 1), `unknown` (exit 2), and a crash (exit 3, one line).
+  --rebuild and --merge read the copy from the record branch's worktree: the copy folder `waiting` is committed on
+    `roadmap`, and the clone's `origin` is a bare repo. Each fetches the record branch first, then prints `unknown`
+    (exit 2, no batch file) unless the copy's commit is the branch tip or an ancestor of it, with no newer item change
+    on the tip. The copy's commit is the last commit that changed the copy folder. A clone that never fetched keeps the
+    old tip, and the run must still refuse the old copy. A copy in no checkout (no `.git` in its folder or a parent) is
+    refused the same way: exit 2, one `unknown` line that names waiting-data-in-repo and the worktree fix, no batch,
+    renumbered.json or designData.json written. No git is needed for that refusal.
   Not pinned here: whether a supporting file no longer fetched is deleted.
   Picture checks. Each fetched item that carries a
     picture (a `designs` list or an option `design`) and is an open decision (not closed, not a ruling, not answered)
     is checked by the page's own check, check_designs.mjs. A miss prints `held item <n>: <the page's sentence>` after
     the verdict line and exits 4; the copy is still written. A check that cannot run prints one
-    `checks unknown: <why>` line, the copy is written, and the exit code is as without checks. Never a pass line.
+    `checks unknown: <why>` line, the copy is written, and a node-missing run exits 2 and makes no commit (ExportCommit). The no-page-file cases keep exit 0. Never a pass line.
     --all holds the same way in the waiting-page entry, with the artifact id before the line.
   --check: `export_page.py --check --fetched DIR --page FILE` runs the same item checks
     and writes nothing. A held item prints its `held item <n>: <sentence>` line and exits 4; a clean run prints one line
@@ -71,6 +78,10 @@ Contract the page cases assume (the builder builds to it):
     <name>`, the copy written, exit 2, and no item held for that entry (an unread answers collection holds answered items).
   The picture checks of one run share one time budget. Items not checked when it runs out print
     `checks unknown: time budget spent, <k> item(s) not checked`; --check exits 3; export keeps its copy and its exit code.
+  Receipts, the sixth waiting collection: `receipts/<doc_id>.json` (a doc id may hold a dot, `park.colour-pick`) exports,
+    is scanned, rebuilds and merges as the other five do, and the live page wins a merge. A receipt the copy holds and the
+    fetch no longer lists stays, unless its item's own data says closed: then it leaves the copy with its item (decision waiting-data-in-repo). An emptied receipts fetch is unknown unless
+    `--allow-empty receipts` names it. A fetch with no receipts folder, or no marker in it, is unknown.
 """
 import collections
 import contextlib
@@ -95,8 +106,9 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 import export_page  # noqa: E402  the in-process budget cases stub page_check's per-run seam
 import page_check  # noqa: E402
 import _nowindow  # noqa: E402  the answers cases stub its run, the one start of node (page_check imports it from hooks/)
+import layout  # noqa: E402  the registry's waiting collections, pinned equal to export_page.COLLECTIONS
 
-COLLECTIONS = ("items", "answers", "groups", "asks", "meta")
+COLLECTIONS = ("items", "answers", "groups", "asks", "meta", "receipts")  # the waiting page's six collections
 MARKER = ".complete"  # the session touches it in each collection folder after the last list page
 ARTIFACT = "https://claude.ai/artifact/RddcgXbB6SvTrFZHPmsvFx"
 SENTINEL = 1000000000  # a fixed mtime for a file a run must not rewrite; no clock is read
@@ -122,6 +134,7 @@ DESIGN_BODY = '{"a": "\\u003cp>mockup\\u003c/p>", "b": "<i>raw</i>"}'
 META = {"title": "Queue", "version": 1}
 DEEP = "[" * 5000 + "]" * 5000  # nests past the interpreter's recursion limit: a crash, not a verdict
 RUN_FOLDER = None  # made in setUpModule
+RUNNER = None  # the run_unchecked.py file made in setUpModule
 TOKEN = "ghp_" + TAIL  # a GitHub-token shape, built at run time
 MAIL = "person.name" + "@" + "example.com"  # a personal-email shape, built at run time
 PASSWORD = "hunter2"  # a password value; the URLs below join it at run time, so no credential URL is a literal here
@@ -838,6 +851,11 @@ def verdict_lines(r):
     return [line.strip() for line in (r.stdout + r.stderr).splitlines() if line.strip()]
 
 
+def skipped_for_account(lines, entry_id):
+    """The line that skips `entry_id` for want of a link for the --account label, when it names the rebuild remedy, else None."""
+    return next((line for line in lines if line.startswith(entry_id + ": skipped") and "rebuild" in line), None)
+
+
 def says(r, word):
     """True when a line the run printed starts with the verdict word, as `unknown` or `unknown - asks missing` does."""
     return any(re.match(re.escape(word) + r"\b", line) for line in verdict_lines(r))
@@ -888,9 +906,27 @@ def full_size():
     return {"items": items, "answers": answers, "groups": groups, "asks": asks, "meta": {"page": META}}
 
 
+def receipt(n):
+    """A receipt shaped as the owning session writes it: `read` and `filed`, ISO UTC with a trailing Z. Synthetic times."""
+    day = 1 + n % 28
+    return {"read": "2026-10-%02dT%02d:05:00Z" % (day, n % 24), "filed": "2026-10-%02dT%02d:20:00Z" % (day, n % 24)}
+
+
+# Runs the script under test (argv[1]) with its record-branch check passed by. The batch cases load a copy outside git, and
+# they test what the batches hold; the check has its own cases. The script is the one CMD names, as run_cmd runs it.
+RUNNER_SOURCE = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("export_page_under_test", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.check_record_branch = lambda copy: None
+sys.exit(module.main(sys.argv[2:]))
+"""
+
+
 def setUpModule():
-    global RUN_FOLDER
+    global RUN_FOLDER, RUNNER
     RUN_FOLDER = _test_temp.run_folder()
+    RUNNER = write_text(os.path.join(RUN_FOLDER, "run_unchecked.py"), RUNNER_SOURCE)
 
 
 def tearDownModule():
@@ -902,13 +938,13 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: never the system temp dir
         self.addCleanup(self.tmp.cleanup)
 
-    def fetch(self, items=None, answers=None, groups=None, asks=None, meta=None, folders=None):
+    def fetch(self, items=None, answers=None, groups=None, asks=None, meta=None, receipts=None, folders=None):
         """A fetched folder: one folder per collection, each doc a JSON file, and the completeness marker. An empty
-        collection is an empty folder with its marker. `folders`, when given, names the folders instead of the five:
+        collection is an empty folder with its marker. `folders`, when given, names the folders instead of the six:
         {folder: {doc_id: data}}, for a page whose collections are named by --collections."""
         root = tempfile.mkdtemp(prefix="fetched-", dir=self.tmp.name)
         docs = folders if folders is not None else {"items": items, "answers": answers, "groups": groups,
-                                                     "asks": asks, "meta": meta}
+                                                     "asks": asks, "meta": meta, "receipts": receipts}
         for name, found in docs.items():
             os.makedirs(os.path.join(root, name))
             for doc_id, data in (found or {}).items():
@@ -925,8 +961,8 @@ class Base(unittest.TestCase):
         env = env or dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         return subprocess.run([sys.executable, CMD, *args], capture_output=True, text=True, timeout=timeout, env=env)
 
-    def export(self, fetched, out, page=None, allow_empty=(), timeout=60):
-        args = ["--fetched", fetched, "--out", out]
+    def export(self, fetched, out, page=None, allow_empty=(), timeout=60, account=None):
+        args = ["--fetched", fetched, "--out", out] + (["--account", account] if account else [])
         if page:
             args += ["--page", page]
         for name in allow_empty:
@@ -1042,7 +1078,8 @@ class Scan(Base):
 
 
 class Mirror(Base):
-    def test_counts_each_write_and_delete_and_keeps_the_rest(self):
+    def test_counts_each_write_and_keeps_every_doc_no_longer_fetched(self):
+        """An item the fetch no longer lists stays: another account's page may hold it open (decision waiting-data-in-repo).""" 
         fetched = self.fetch(items={"a": {"id": "a"}, "b": {"id": "b"}, "c": {"id": "c"}},
                              answers={"x": {"id": "x"}}, meta={"page": META})
         out = self.out()
@@ -1053,10 +1090,10 @@ class Mirror(Base):
         write_text(os.path.join(fetched, "items", "d.json"), canonical({"id": "d"}))
         os.remove(os.path.join(fetched, "items", "b.json"))
         r = self.export(fetched, out)
-        self.assertChanged(r, 3)
+        self.assertChanged(r, 2)
         self.assertEqual(r.returncode, 0, shown(r))
         self.assertEqual(os.stat(c_path).st_mtime, SENTINEL, "an unchanged doc was rewritten")
-        self.assertFalse(os.path.exists(os.path.join(out, "items", "b.json")), "a doc no longer fetched was kept")
+        self.assertTrue(os.path.exists(os.path.join(out, "items", "b.json")), "a doc no longer fetched was deleted")
         self.assertEqual(read_text(os.path.join(out, "items", "a.json")), canonical({"id": "a", "title": "new"}))
         self.assertEqual(read_text(os.path.join(out, "items", "d.json")), canonical({"id": "d"}))
 
@@ -1090,6 +1127,25 @@ class Mirror(Base):
         self.assertEqual(r.returncode, 0, shown(r))
         self.assertEqual(read_text(os.path.join(out, "items", "a.json")), canonical({"id": "a", "n": 2}))
 
+    def test_an_emptied_collection_removes_no_file_in_any_of_the_six(self):
+        """A page cleanup that empties a collection erases nothing from the copy: --allow-empty only lifts the unknown
+        stop. Only an item whose own data says closed is deleted (decision waiting-data-in-repo)."""
+        docs = {"items": {"a": {"id": "a"}}, "answers": {"x": {"id": "x"}}, "groups": {"g": {"id": "g"}},
+                "asks": {"k": {"id": "k"}}, "meta": {"page": META}, "receipts": {"a": receipt(1)}}
+        for name in layout.WAITING_COLLECTIONS:
+            with self.subTest(collection=name):
+                out = self.out("emptied-" + name)
+                self.assertEqual(self.export(self.fetch(**docs), out).returncode, 0, "scope: the first export did not run")
+                before = snapshot(out)
+                emptied = dict(docs, **{name: {}})
+                r = self.export(self.fetch(**emptied), out, allow_empty=(name,))
+                self.assertEqual(r.returncode, 0, shown(r))
+                self.assertEqual(snapshot(out), before, "an emptied %s removed or changed a file in the copy" % name)
+
+    def test_every_waiting_collection_keeps_a_doc_no_longer_fetched(self):
+        self.assertEqual(tuple(export_page.KEEP_UNFETCHED), tuple(layout.WAITING_COLLECTIONS),
+                         "export_page.KEEP_UNFETCHED is not lint/layout.py WAITING_COLLECTIONS")
+
     def test_an_emptied_collection_is_unknown_unless_the_session_allows_it(self):
         fetched = self.fetch(items={"a": {"id": "a"}, "b": {"id": "b"}, "c": {"id": "c"}})
         out = self.out()
@@ -1105,9 +1161,9 @@ class Mirror(Base):
         self.assertVerdict(r, "unknown")
         self.assertEqual(snapshot(out), before, "--allow-empty for another collection deleted docs")
         r = self.export(fetched, out, allow_empty=("items",))
-        self.assertChanged(r, 3)
+        self.assertVerdict(r, "same")
         self.assertEqual(r.returncode, 0, shown(r))
-        self.assertEqual(glob.glob(os.path.join(out, "items", "*.json")), [], "the allowed empty collection kept docs")
+        self.assertEqual(snapshot(out), before, "the allowed empty collection deleted docs that no data says are closed")
 
     def test_a_collection_without_its_completeness_marker_is_unknown_and_writes_nothing(self):
         fetched = self.fetch(items={"a": {"id": "a"}}, meta={"page": META})
@@ -1178,6 +1234,490 @@ class Mirror(Base):
         r = self.run_cmd("--fetched", fetched, "--out", out, env=dict(os.environ, PATH=empty, PYTHONDONTWRITEBYTECODE="1"))
         self.assertChanged(r, 1)
         self.assertEqual(r.returncode, 0, shown(r))
+
+
+class Receipts(Base):
+    """The sixth waiting collection. `receipts/<doc_id>.json` is written by the owning session, never by the page. An export
+    writes, scans and copies it like the other five. A receipt the fetch no longer lists stays, unless its item's own
+    data says closed: then it leaves the copy with its item (decision waiting-data-in-repo). The pins at the end hold the export's list equal to the
+    registry's."""
+
+    def test_807_items_and_442_receipts_export_and_a_second_run_is_same(self):
+        items = {"item-%03d" % n: item(n) for n in range(1, 808)}
+        answers = {"item-%03d" % n: {"item": "item-%03d" % n, "pick": "a", "note": "Synthetic answer %d" % n}
+                   for n in range(1, 442)}
+        answers["park.colour-pick"] = {"parked": True, "id": "colour-pick", "act": "unpark", "ref": "R-442",
+                                       "note": "Synthetic", "at": "2026-10-20T09:00:00Z"}
+        receipts = {"item-%03d" % n: receipt(n) for n in range(1, 442)}
+        receipts["park.colour-pick"] = receipt(442)
+        fetched = self.fetch(items=items, answers=answers, meta={"page": META}, receipts=receipts)
+        out = self.out()
+        r = self.export(fetched, out, timeout=120)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(len(glob.glob(os.path.join(out, "items", "*.json"))), 807, "the copy does not hold 807 item files")
+        self.assertEqual(len(glob.glob(os.path.join(out, "receipts", "*.json"))), 442,
+                         "the copy does not hold 442 receipt files")
+        second = self.export(fetched, out, timeout=120)
+        self.assertVerdict(second, "same")
+
+    def test_a_receipt_lands_under_its_doc_id_in_the_canonical_form_of_the_others(self):
+        fetched = self.fetch(items={"item-001": item(1)}, receipts={"item-001": receipt(1), "park.colour-pick": receipt(2)})
+        out = self.out()
+        r = self.export(fetched, out)
+        self.assertEqual(r.returncode, 0, shown(r))
+        path = os.path.join(out, "receipts", "park.colour-pick.json")
+        self.assertTrue(os.path.isfile(path), "the receipt park.colour-pick did not land at receipts/park.colour-pick.json. "
+                                              "Output:\n" + shown(r))
+        self.assertEqual(read_text(path), canonical(receipt(2)), "the receipt is not in the canonical form the others use")
+
+    def test_a_secret_in_a_receipt_refuses_the_export_and_writes_nothing(self):
+        cases = (("token in a receipt's note", TOKEN), ("email in a receipt's note", MAIL))
+        for index, (label, value) in enumerate(cases):
+            with self.subTest(label=label):
+                fetched = self.fetch(items={"item-001": item(1)}, receipts={"item-001": dict(receipt(1), note=value)})
+                out = self.out("refused-%d" % index)
+                before = snapshot(out)
+                r = self.export(fetched, out)
+                self.assertVerdict(r, "refused", [value])
+                self.assertEqual(r.returncode, 1, shown(r, [value]))
+                self.assertNotIn(value, r.stdout + r.stderr, "%s: the matched value was printed" % label)
+                self.assertTrue(any("receipts/item-001.json" in line for line in verdict_lines(r)),
+                                "%s: no find names receipts/item-001.json. Output:\n%s" % (label, shown(r, [value])))
+                self.assertEqual(snapshot(out), before, "%s: a refused run wrote into the copy" % label)
+
+    def test_a_fetch_with_no_receipts_folder_is_unknown_and_writes_nothing(self):
+        fetched = self.fetch(items={"item-001": item(1)}, meta={"page": META})
+        shutil.rmtree(os.path.join(fetched, "receipts"))
+        out = self.out()
+        write_text(os.path.join(out, "items", "old.json"), "{}\n")
+        before = snapshot(out)
+        r = self.export(fetched, out)
+        self.assertVerdict(r, "unknown")
+        self.assertEqual(r.returncode, 2, shown(r))
+        self.assertEqual(snapshot(out), before, "a fetch with no receipts folder wrote into the copy")
+
+    def test_a_receipts_folder_with_no_marker_is_unknown_and_writes_nothing(self):
+        fetched = self.fetch(items={"item-001": item(1)}, meta={"page": META}, receipts={"item-001": receipt(1)})
+        os.remove(os.path.join(fetched, "receipts", MARKER))
+        out = self.out()
+        write_text(os.path.join(out, "items", "old.json"), "{}\n")
+        before = snapshot(out)
+        r = self.export(fetched, out)
+        self.assertVerdict(r, "unknown")
+        self.assertEqual(r.returncode, 2, shown(r))
+        self.assertEqual(snapshot(out), before, "a receipts folder with no marker wrote into the copy")
+
+    def test_a_receipt_of_an_open_item_stays_when_the_fetch_no_longer_lists_it(self):
+        out = self.out()
+        first = self.fetch(items={"item-001": item(1), "item-002": item(2)},
+                           receipts={"item-001": receipt(1), "item-002": receipt(2)})
+        seeded = self.export(first, out)
+        self.assertEqual(seeded.returncode, 0, "scope: the first export did not run. Output:\n" + shown(seeded))
+        self.assertTrue(os.path.isfile(os.path.join(out, "receipts", "item-002.json")),
+                        "scope: the copy holds no receipts/item-002.json to archive")
+        archived = read_text(os.path.join(out, "receipts", "item-002.json"))
+        later = self.fetch(items={"item-001": item(1)}, receipts={"item-001": receipt(1), "item-003": receipt(3)})
+        r = self.export(later, out)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertTrue(os.path.isfile(os.path.join(out, "receipts", "item-003.json")),
+                        "the receipt item-003 that the fetch lists was not exported")
+        self.assertEqual(read_text(os.path.join(out, "receipts", "item-002.json")), archived,
+                         "the archived receipt item-002 was changed or deleted")
+        self.assertTrue(os.path.isfile(os.path.join(out, "items", "item-002.json")),
+                        "an open item the fetch no longer lists was deleted")
+        self.assertChanged(r, 1)  # one receipt written; a doc no longer fetched counts for nothing
+
+    def export_in_process(self, fetched, out):
+        """export() with receipts among its collections and no design block, run in this process. A Stop is a failure."""
+        try:
+            return export_page.export(fetched, out, None, (), collections=("items", "receipts"), design=False)
+        except export_page.Stop as stop:
+            self.fail("export(design=False) stopped: %s" % stop)
+
+    def test_a_collection_outside_the_six_still_mirror_deletes(self):
+        """Control for the keep rule: only the six waiting collections keep a doc the fetch no longer lists. Another role's
+        own collection mirrors the fetch, so the delete branch is still proved to run."""
+        out = self.out()
+        self.export_in_process_with(("steps",), self.fetch(folders={"steps": {"a": item(1), "b": item(2)}}), out)
+        self.assertTrue(os.path.isfile(os.path.join(out, "steps", "b.json")), "scope: steps/b.json did not land")
+        verdict = self.export_in_process_with(("steps",), self.fetch(folders={"steps": {"a": item(1)}}), out)
+        self.assertFalse(os.path.exists(os.path.join(out, "steps", "b.json")),
+                         "a collection outside the six kept a doc the fetch no longer lists")
+        self.assertEqual(verdict[0], "changed 1 deleted 1", "a delete is not counted in the verdict")
+
+    def export_in_process_with(self, collections, fetched, out):
+        try:
+            return export_page.export(fetched, out, None, (), collections=collections, design=False)
+        except export_page.Stop as stop:
+            self.fail("export stopped: %s" % stop)
+
+    def test_a_receipt_the_fetch_lacks_stays_when_the_export_runs_without_its_design_block(self):
+        """The keep rule follows the collection name, not the design flag: export(design=False) with receipts among its
+        collections keeps a receipt and an item the fetch no longer lists (decision waiting-data-in-repo)."""
+        out = self.out()
+        self.export_in_process(self.fetch(folders={"items": {"item-001": item(1), "item-gone": item(9)},
+                                                   "receipts": {"item-001": receipt(1), "item-002": receipt(2)}}), out)
+        self.assertTrue(os.path.isfile(os.path.join(out, "receipts", "item-002.json")),
+                        "scope: the copy holds no receipts/item-002.json to archive")
+        self.assertTrue(os.path.isfile(os.path.join(out, "items", "item-gone.json")),
+                        "scope: the copy holds no items/item-gone.json for the control")
+        self.export_in_process(self.fetch(folders={"items": {"item-001": item(1)}, "receipts": {"item-001": receipt(1)}}), out)
+        self.assertTrue(os.path.isfile(os.path.join(out, "receipts", "item-002.json")),
+                        "export(design=False) deleted an archived receipt the fetch no longer lists")
+        self.assertTrue(os.path.isfile(os.path.join(out, "items", "item-gone.json")),
+                        "export(design=False) deleted an open item the fetch no longer lists")
+
+    def test_an_emptied_receipts_fetch_is_unknown_unless_named_and_the_archive_stays(self):
+        out = self.out()
+        full = self.fetch(items={"item-001": item(1)}, receipts={"item-001": receipt(1)})
+        first = self.export(full, out)
+        self.assertEqual(first.returncode, 0, "scope: the first export did not run. Output:\n" + shown(first))
+        emptied = self.fetch(items={"item-001": item(1)}, receipts={})  # the page cleaned up its receipts
+        before = snapshot(out)
+        r = self.export(emptied, out)
+        self.assertVerdict(r, "unknown")
+        self.assertEqual(r.returncode, 2, shown(r))
+        self.assertEqual(snapshot(out), before, "an emptied receipts fetch changed the copy without --allow-empty receipts")
+        r = self.export(emptied, out, allow_empty=("receipts",))
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertVerdict(r, "same")
+        self.assertEqual(read_text(os.path.join(out, "receipts", "item-001.json")), canonical(receipt(1)),
+                         "the archived receipt did not survive the allowed empty fetch")
+
+    def test_allow_empty_accepts_receipts(self):
+        fetched = self.fetch(items={"item-001": item(1)})
+        r = self.export(fetched, self.out(), allow_empty=("receipts",))
+        self.assertIsNone(error_line(r), "--allow-empty receipts is a usage error: %s" % error_line(r))
+        self.assertEqual(r.returncode, 0, shown(r))
+
+    def test_export_collections_equal_the_registry_waiting_collections(self):
+        self.assertEqual(tuple(export_page.COLLECTIONS), tuple(layout.WAITING_COLLECTIONS),
+                         "export_page.COLLECTIONS is not lint/layout.py WAITING_COLLECTIONS: the export and the "
+                         "registry disagree")
+
+    def test_receipts_is_a_waiting_collection_in_the_export_and_in_the_registry(self):
+        self.assertIn("receipts", export_page.COLLECTIONS, "export_page.COLLECTIONS does not name receipts")
+        self.assertIn("receipts", layout.WAITING_COLLECTIONS, "lint/layout.py WAITING_COLLECTIONS does not name receipts")
+
+
+class ClosedItems(Base):
+    """Decision waiting-data-in-repo: a closed item leaves the copy with its answer and receipt, and no
+    session restores it. The delete follows the doc key and the content, never `n` and never absence. Every account's
+    page shares one copy, so each export with --account records, in `sightings/<item id>.json`, whether its page holds
+    the item open. An item is deleted only by an export with --account that fetches it closed, when the copy item is
+    already marked closed and no account's latest export holds it open. An export with no --account deletes nothing.
+    An item waits while the page holds an answer tied to it. An arbiter ruling is never deleted, until a closed fetch says
+    `arbiter: false`. A closed item the copy does not hold is copied only while the page holds its answer, or when it is
+    an arbiter ruling. An item the fetch does not hold stays. A doc tied to
+    no item (a park answer or receipt) and the groups, asks and meta docs stay as the copy held them."""
+
+    def seeded(self):
+        """A copy holding open items 1 and 2, item 1's answer keyed by item id, item 2's answer keyed `ans-2` with an
+        `item` field, their receipts, a park answer and receipt, a group, an ask and the meta doc."""
+        out = self.out()
+        first = self.fetch(items={"item-001": item(1), "item-002": item(2)},
+                           answers={"item-001": {"item": "item-001", "pick": "a"}, "ans-2": {"item": "item-002", "pick": "b"},
+                                    "park.colour-pick": {"parked": True, "id": "colour-pick"}},
+                           receipts={"item-001": receipt(1), "ans-2": receipt(2), "park.colour-pick": receipt(3)},
+                           groups={"g": {"items": ["item-001"]}}, asks={"k": {"item": "item-002"}}, meta={"page": META})
+        r = self.export(first, out, account="x")
+        self.assertEqual(r.returncode, 0, "scope: the seeding export did not run. Output:\n" + shown(r))
+        for rel in ("items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json"):
+            self.assertTrue(os.path.isfile(os.path.join(out, *rel.split("/"))), "scope: the copy holds no %s" % rel)
+        return out
+
+    HELD = {"item-001": {"item": "item-001", "pick": "a"}, "ans-2": {"item": "item-002", "pick": "b"}}
+
+    def later(self, items, answers=None):
+        """The next fetch: `items`; item 1's answer only, unless `answers` is given, since the page deletes an answer
+        when it closes the item; the same receipts; and no group, ask or park doc."""
+        return self.fetch(items=items,
+                          answers=answers if answers is not None else {"item-001": {"item": "item-001", "pick": "a"}},
+                          receipts={"item-001": receipt(1)}, groups={}, asks={}, meta={"page": META})
+
+    def run_later(self, out, items, answers=None, account="x"):
+        r = self.export(self.later(items, answers), out, allow_empty=("groups", "asks"), account=account)
+        self.assertEqual(r.returncode, 0, shown(r))
+        return r
+
+    def closed_two(self, **extra):
+        return {"item-001": item(1), "item-002": dict(item(2), status="closed", **extra)}
+
+    def assertGone(self, out, *rels):
+        for rel in rels:
+            self.assertFalse(os.path.exists(os.path.join(out, *rel.split("/"))), "%s is still in the copy" % rel)
+
+    def assertKept(self, out, *rels):
+        for rel in rels:
+            self.assertTrue(os.path.isfile(os.path.join(out, *rel.split("/"))), "%s left the copy" % rel)
+
+    def copy_status(self, out, doc_id):
+        return json.loads(read_text(os.path.join(out, "items", doc_id + ".json"))).get("status")
+
+    def open_labels(self, out, doc_id):
+        """The account labels that `sightings/<doc_id>.json` lists as holding the item open; None when there is no file."""
+        path = os.path.join(out, "sightings", doc_id + ".json")
+        return json.loads(read_text(path)).get("open") if os.path.isfile(path) else None
+
+    def test_the_first_closed_sighting_marks_the_copy_and_deletes_nothing(self):
+        out = self.seeded()
+        r = self.run_later(out, self.closed_two())
+        self.assertKept(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+        self.assertEqual(self.copy_status(out, "item-002"), "closed", "the first closed sighting did not mark the copy")
+        self.assertVerdict(r, "changed 2")  # the item and its sightings file
+        self.assertFalse(says(r, "changed 2 deleted"), "the first closed sighting deleted. Output:\n" + shown(r))
+
+    def test_a_second_closed_sighting_deletes_the_item_with_its_answer_and_receipt(self):
+        out = self.seeded()
+        self.run_later(out, self.closed_two())
+        r = self.run_later(out, self.closed_two())
+        self.assertGone(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+        self.assertKept(out, "items/item-001.json", "answers/item-001.json", "receipts/item-001.json")
+        self.assertEqual(verdict_lines(r), ["deleted answers/ans-2.json", "deleted items/item-002.json",
+                                            "deleted receipts/ans-2.json", "deleted sightings/item-002.json",
+                                            "changed 4 deleted 4"], shown(r))
+
+    def test_one_accounts_closed_sightings_keep_an_item_another_account_holds_open(self):
+        """Account Y's page holds K open. Account X fetches K closed, twice: K stays. Then Y fetches K closed: no account
+        holds it open, the copy item is marked closed, so Y's export deletes it."""
+        out = self.seeded()
+        self.run_later(out, {"item-001": item(1), "item-002": item(2)}, account="y")   # Y holds K open
+        self.run_later(out, self.closed_two())                                         # X: marks closed
+        self.run_later(out, self.closed_two())                                         # X again: Y still holds it open
+        self.assertKept(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+        self.run_later(out, self.closed_two(), account="y")                            # Y: closed too
+        self.assertGone(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json", "sightings/item-002.json")
+
+    def test_a_fetch_that_merely_lacks_an_item_keeps_the_accounts_open_label(self):
+        """An account's open label stays until that account's fetch holds the item closed (decision waiting-data-in-repo).
+        X holds item 2 open, then X's fetch lacks it. Y's two closed sightings do not delete it; X's own
+        closed fetch does."""
+        out = self.seeded()
+        self.run_later(out, {"item-001": item(1)}, account="x")   # X: item 2 absent from the fetch
+        self.run_later(out, self.closed_two(), account="y")
+        self.run_later(out, self.closed_two(), account="y")
+        self.assertTrue(os.path.isfile(os.path.join(out, "items", "item-002.json")),
+                        "Y's two closed sightings deleted item 2, though X's last fetch lacked it and X had held it open")
+        self.assertKept(out, "answers/ans-2.json", "receipts/ans-2.json")
+        self.assertIn("x", self.open_labels(out, "item-002") or [], "sightings/item-002.json lost X's open label")
+        self.run_later(out, self.closed_two(), account="x")
+        self.assertGone(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+
+    def test_an_export_with_no_account_deletes_nothing(self):
+        out = self.seeded()
+        for _ in range(3):
+            self.run_later(out, self.closed_two(), account=None)
+        self.assertKept(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+
+    def test_an_export_with_no_account_copies_a_closed_item_the_copy_never_held(self):
+        """The closed rules run only with --account. With none, a closed item the copy never held lands, as main copies it,
+        and no sightings folder is written. The item has no answer on the page, so only the account rule decides."""
+        out = self.out()
+        fetched = self.fetch(items={"item-001": item(1), "item-009": dict(item(9), status="closed", lane="fix")},
+                             receipts={"item-009": receipt(9)})
+        r = self.export(fetched, out)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertTrue(os.path.isfile(os.path.join(out, "items", "item-009.json")),
+                        "a closed item the copy never held did not land with no --account. Output:\n" + shown(r))
+        self.assertTrue(os.path.isfile(os.path.join(out, "receipts", "item-009.json")),
+                        "the receipt of a closed item the copy never held did not land with no --account. Output:\n" + shown(r))
+        self.assertFalse(os.path.exists(os.path.join(out, "sightings")), "a no-account export wrote a sightings folder")
+
+    def test_a_closed_item_waits_while_the_page_holds_an_answer_tied_to_it(self):
+        """One rule, whatever the item's fields: a closed item with `waits` and no `lane` stays while the page holds its
+        answer. Once the page deletes the answer, the next closed sighting deletes the item, its answer and receipt."""
+        out = self.seeded()
+        waiting = self.closed_two(waits="lane:fix")
+        for _ in range(3):
+            self.run_later(out, waiting, answers=self.HELD)
+        self.assertKept(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+        self.run_later(out, waiting, answers={"item-001": {"item": "item-001", "pick": "a"}})
+        self.assertGone(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+
+    def test_a_closed_item_the_copy_never_held_is_copied_while_the_page_holds_its_answer(self):
+        out = self.out()
+        fetched = self.fetch(items={"item-001": item(1), "item-009": dict(item(9), status="closed", lane="fix")},
+                             answers={"item-009": {"item": "item-009", "pick": "a"}}, receipts={"item-009": receipt(9)})
+        for _ in range(2):
+            r = self.export(fetched, out, account="x")
+            self.assertEqual(r.returncode, 0, shown(r))
+        self.assertKept(out, "items/item-009.json", "answers/item-009.json", "receipts/item-009.json")
+
+    def test_an_unreadable_sightings_file_holds_the_delete_and_says_so(self):
+        """A sightings file that is not JSON is unknown, never "no account holds it open": the item stays, the file is
+        left as it was, and a line names it."""
+        out = self.seeded()
+        self.run_later(out, self.closed_two())
+        path = os.path.join(out, "sightings", "item-002.json")
+        write_text(path, "{not json")
+        r = self.run_later(out, self.closed_two())
+        self.assertKept(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+        self.assertEqual(read_text(path), "{not json", "the unreadable sightings file was rewritten")
+        self.assertTrue(any(line.startswith("sightings unknown") and "item-002" in line for line in verdict_lines(r)),
+                        "no line names the unreadable sightings file. Output:\n" + shown(r))
+
+    def test_an_items_collection_of_another_role_copies_a_closed_doc(self):
+        """The closed rules belong to the waiting page, not to the collection name `items`: another role's entry with an
+        `items` collection copies a closed doc and its answer as fetched, and records no sightings."""
+        out = self.out()
+        fetched = self.fetch(folders={"items": {"k": dict(item(1), status="closed")},
+                                      "answers": {"k": {"item": "k", "pick": "a"}}, "receipts": {}})
+        try:
+            export_page.export(fetched, out, None, (), collections=("items", "answers", "receipts"), design=False,
+                               account="x")
+        except export_page.Stop as stop:
+            self.fail("export stopped: %s" % stop)
+        self.assertKept(out, "items/k.json", "answers/k.json")
+        self.assertFalse(os.path.exists(os.path.join(out, "sightings")), "a non-waiting entry recorded sightings")
+
+    def test_an_arbiter_ruling_is_never_deleted(self):
+        out = self.seeded()
+        ruling = self.closed_two(arbiter=True)
+        answers = {"item-001": {"item": "item-001", "pick": "a"}}
+        for _ in range(3):
+            self.run_later(out, ruling, answers=answers)
+        self.assertKept(out, "items/item-002.json")
+        self.assertEqual(self.copy_status(out, "item-002"), "closed")
+
+    def test_an_arbiter_ruling_the_copy_holds_survives_closed_fetches_that_carry_no_flag(self):
+        """An arbiter ruling is kept when either the copy row or the fetched row says arbiter. X's arbiter close marks the
+        copy; X's later closed fetches carry no arbiter flag, and the ruling stays on every run."""
+        out = self.seeded()
+        answers = {"item-001": {"item": "item-001", "pick": "a"}}
+        self.run_later(out, self.closed_two(arbiter=True), answers=answers)
+        self.assertEqual(json.loads(read_text(os.path.join(out, "items", "item-002.json"))).get("arbiter"), True,
+                         "scope: the arbiter close did not mark the copy")
+        for run in (1, 2, 3):
+            self.run_later(out, self.closed_two(), answers=answers)
+            self.assertTrue(os.path.isfile(os.path.join(out, "items", "item-002.json")),
+                            "closed fetch %d, with no arbiter flag, deleted the arbiter ruling the copy holds" % run)
+
+    def test_an_explicit_arbiter_false_on_the_fetched_closed_row_ends_the_ruling(self):
+        """An explicit `arbiter: false` on the fetched closed row ends the ruling, as Overturn writes it: the copy row is
+        rewritten from the fetch on that run, and the next closed sighting deletes the item with its answer and receipt."""
+        out = self.seeded()
+        answers = {"item-001": {"item": "item-001", "pick": "a"}}
+        self.run_later(out, self.closed_two(arbiter=True), answers=answers)
+        self.run_later(out, self.closed_two(arbiter=False), answers=answers)
+        self.assertKept(out, "items/item-002.json")
+        self.assertEqual(read_text(os.path.join(out, "items", "item-002.json")),
+                         canonical(dict(item(2), status="closed", arbiter=False)),
+                         "items/item-002.json was not rewritten from the fetch that says arbiter false: the copy still holds the "
+                         "ruling")
+        self.run_later(out, self.closed_two(arbiter=False), answers=answers)
+        self.assertGone(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+
+    def test_an_item_the_fetch_does_not_hold_stays_even_when_closed_in_the_copy(self):
+        out = self.seeded()
+        self.run_later(out, self.closed_two())
+        r = self.run_later(out, {"item-001": item(1)})
+        self.assertKept(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+        self.assertVerdict(r, "same")
+
+    def test_an_item_open_on_the_page_and_closed_in_the_copy_is_kept_and_rewritten_open(self):
+        out = self.seeded()
+        self.run_later(out, self.closed_two())
+        self.run_later(out, {"item-001": item(1), "item-002": item(2)})
+        self.assertEqual(read_text(os.path.join(out, "items", "item-002.json")), canonical(item(2)))
+        self.assertKept(out, "answers/ans-2.json", "receipts/ans-2.json")
+
+    def test_the_delete_follows_the_key_and_the_content_never_n(self):
+        """Two pages number one question differently. Page A holds q-x as n 9, closed; the copy holds q-x as n 11 from
+        page B, open, and another question q-y as n 9, open. Two exports of page A delete q-x and keep q-y."""
+        out = self.out()
+        seed = self.fetch(items={"q-x": dict(item(11), id="q-x", n=11), "q-y": dict(item(9), id="q-y", n=9)},
+                          answers={"q-x": {"item": "q-x", "pick": "a"}, "q-y": {"item": "q-y", "pick": "b"}},
+                          receipts={"q-x": receipt(1), "q-y": receipt(2)})
+        self.assertEqual(self.export(seed, out, account="b").returncode, 0, "scope: the seeding export did not run")
+        page_b = self.fetch(items={"q-x": dict(item(11), id="q-x", n=11, status="closed"), "q-y": dict(item(9), id="q-y", n=9)},
+                            answers={"q-y": {"item": "q-y", "pick": "b"}}, receipts={"q-x": receipt(1), "q-y": receipt(2)})
+        self.assertEqual(self.export(page_b, out, account="b").returncode, 0, "scope: page B's closed sighting did not run")
+        for _ in range(2):
+            page_a = self.fetch(items={"q-x": dict(item(9), id="q-x", n=9, status="closed")},
+                                answers={"q-y": {"item": "q-y", "pick": "b"}}, receipts={"q-x": receipt(1)})
+            r = self.export(page_a, out, account="a")
+            self.assertEqual(r.returncode, 0, shown(r))
+        self.assertGone(out, "items/q-x.json", "answers/q-x.json", "receipts/q-x.json")
+        self.assertKept(out, "items/q-y.json", "answers/q-y.json", "receipts/q-y.json")
+        self.assertEqual(json.loads(read_text(os.path.join(out, "items", "q-y.json")))["n"], 9, "q-y was changed")
+
+    def test_a_closed_item_keyed_answer_and_receipt_leave_with_it(self):
+        out = self.seeded()
+        closed_one = {"item-001": dict(item(1), status="closed"), "item-002": item(2)}
+        others = {"ans-2": {"item": "item-002", "pick": "b"}}  # the page deleted item 1's answer when it closed it
+        self.run_later(out, closed_one, answers=others)
+        self.run_later(out, closed_one, answers=others)
+        self.assertGone(out, "items/item-001.json", "answers/item-001.json", "receipts/item-001.json")
+        self.assertKept(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+
+    def test_park_docs_groups_asks_and_meta_stay_when_no_longer_fetched(self):
+        out = self.seeded()
+        self.run_later(out, self.closed_two())
+        self.run_later(out, self.closed_two())
+        self.assertKept(out, "answers/park.colour-pick.json", "receipts/park.colour-pick.json", "groups/g.json",
+                        "asks/k.json", "meta/page.json")
+
+    def test_a_closed_item_new_to_the_copy_never_lands(self):
+        """Nothing to mark or delete: a closed item the copy does not hold is not copied, nor its answer or receipt, so a
+        later export does not write it and delete it again."""
+        out = self.out()
+        fetched = self.fetch(items={"item-001": item(1), "item-009": dict(item(9), status="closed")},
+                             receipts={"item-009": receipt(9)})
+        r = self.export(fetched, out, account="x")
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertKept(out, "items/item-001.json")
+        self.assertGone(out, "items/item-009.json", "answers/item-009.json", "receipts/item-009.json")
+        self.assertVerdict(self.export(fetched, out, account="x"), "same")
+
+    def test_a_closed_arbiter_ruling_the_copy_never_held_is_copied_with_no_answer_on_the_page(self):
+        """An arbiter ruling lands in a fresh copy even with no answer on the page, and a second identical export is same."""
+        out = self.out()
+        fetched = self.fetch(items={"item-001": item(1), "item-007": dict(item(7), status="closed", arbiter=True)})
+        r = self.export(fetched, out, account="x")
+        self.assertEqual(r.returncode, 0, "scope: the export with --account did not run. Output:\n" + shown(r))
+        self.assertTrue(os.path.isfile(os.path.join(out, "items", "item-007.json")),
+                        "a closed arbiter ruling the copy never held, with no answer on the page, was not copied. Output:\n"
+                        + shown(r))
+        self.assertEqual(json.loads(read_text(os.path.join(out, "items", "item-007.json"))).get("arbiter"), True,
+                         "items/item-007.json was copied without its arbiter flag")
+        self.assertVerdict(self.export(fetched, out, account="x"), "same")
+
+    def test_a_routed_closed_item_waits_while_the_page_holds_its_answer(self):
+        """Fail closed: a closed item with `lane` and `lastAnswer` keeps its answer until the lane's done report, which
+        deletes the answer on the page. Then the next closed sightings delete the item, its answer and its receipt."""
+        out = self.seeded()
+        routed = self.closed_two(lane="fix-lane")
+        for _ in range(3):
+            self.run_later(out, routed, answers=self.HELD)
+        self.assertKept(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+        done = {"item-001": {"item": "item-001", "pick": "a"}}  # the done report deleted ans-2 on the page
+        self.run_later(out, routed, answers=done)
+        self.assertGone(out, "items/item-002.json", "answers/ans-2.json", "receipts/ans-2.json")
+
+    def test_an_answer_whose_item_field_is_a_list_does_not_crash_the_export(self):
+        out = self.seeded()
+        answers = {"item-001": {"item": "item-001", "pick": "a"}, "odd": {"item": ["item-002"], "pick": "a"}}
+        self.run_later(out, self.closed_two(), answers=answers)
+        r = self.run_later(out, self.closed_two(), answers=answers)
+        self.assertKept(out, "answers/odd.json")
+        self.assertGone(out, "items/item-002.json")
+        self.assertNotIn("crashed", shown(r))
+
+    def test_a_second_run_after_the_deletes_is_same(self):
+        out = self.seeded()
+        self.run_later(out, self.closed_two())
+        self.run_later(out, self.closed_two())
+        self.assertVerdict(self.run_later(out, self.closed_two()), "same")
+
+    def test_a_cut_short_fetch_still_deletes_nothing(self):
+        out = self.seeded()
+        self.run_later(out, self.closed_two())
+        later = self.later(self.closed_two())
+        os.remove(os.path.join(later, "answers", MARKER))
+        before = snapshot(out)
+        r = self.export(later, out, allow_empty=("groups", "asks"))
+        self.assertEqual(r.returncode, 2, shown(r))
+        self.assertEqual(snapshot(out), before, "a fetch with no answers marker changed the copy")
 
 
 class Page(Base):
@@ -1363,7 +1903,132 @@ def answer_for(item_id, n):
     return {"item": item_id, "n": n, "pick": "a", "note": "Synthetic answer for %s" % item_id}
 
 
-class Rebuild(Base):
+RECORD_BRANCH = "roadmap"  # the record branch: layout.py record_branch()'s default
+COPY_FOLDER = "waiting"  # the copy folder on the record branch: layout.py path <repo> waiting-data
+DAY_ONE = "2026-11-22T10:00:00+0000"  # fixed commit times for the fixture: no case reads the clock
+DAY_TWO = "2026-11-23T10:00:00+0000"
+FULL_IDS = {"item-%03d" % n for n in range(1, 121)}  # the 120 open items the record fixture's copy holds
+FIVE = ("items", "answers", "groups", "asks", "meta")  # the folders of full_size(), named for --collections
+
+
+def git_env(when):
+    """The environment for the fixture's git and for the script under test: the caller's GIT_* settings stripped, no
+    system config, and fixed author and committer times."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="fixture@example.invalid",
+               GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="fixture@example.invalid",
+               GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when, PYTHONDONTWRITEBYTECODE="1")
+    return env
+
+
+def revised_item(n):
+    """Item n with a changed title: a copy that holds the item as `item(n)` writes it sees one changed doc."""
+    return dict(item(n), title="Revised %d" % n)
+
+
+class RecordBranch(Base):
+    """The record branch fixture, one home for the rebuild, merge, export and held cases (copies-and-accounts.md step 1): a
+    bare origin, and a writer's clone on `roadmap` whose copy folder holds 120 open items, committed and pushed. A subclass
+    adds its own cases. Helpers here make one git call, read one commit, or run one export into the clone's copy folder."""
+
+    def git(self, cwd, *args, when=DAY_ONE):
+        """One fixture git call. A failure raises, so a broken fixture is an error, never a red."""
+        return subprocess.run(["git", *args], cwd=cwd, env=git_env(when), capture_output=True, text=True,
+                              timeout=60, check=True).stdout.strip()
+
+    def write_copy(self, clone, ns):
+        for n in ns:
+            write_text(os.path.join(clone, COPY_FOLDER, "items", "item-%03d.json" % n), canonical(item(n)))
+
+    def commit_copy(self, clone, message, when):
+        self.git(clone, "add", "-A", COPY_FOLDER)
+        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message, when=when)
+
+    def record_branch(self, name, copy=True):
+        """The record branch as copies-and-accounts.md step 1 names it: a bare `origin`, and a writer's clone on `roadmap`
+        whose copy folder holds 120 open items, committed and pushed. Returns (origin, clone). `copy=False` gives the branch
+        before any copy folder, one README commit, for a repo's first export."""
+        origin = os.path.join(self.tmp.name, name + "-origin.git")
+        clone = os.path.join(self.tmp.name, name + "-clone")
+        self.git(self.tmp.name, "init", "-q", "--bare", origin)
+        self.git(self.tmp.name, "init", "-q", clone)
+        self.git(clone, "symbolic-ref", "HEAD", "refs/heads/" + RECORD_BRANCH)
+        self.git(clone, "remote", "add", "origin", origin)
+        if copy:
+            self.write_copy(clone, range(1, 121))
+            self.commit_copy(clone, "copy of the waiting page", DAY_ONE)
+        else:
+            write_text(os.path.join(clone, "README.md"), "the record branch before its copy\n")
+            self.git(clone, "add", "README.md")
+            self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "record branch", when=DAY_ONE)
+        self.git(clone, "push", "-q", "origin", RECORD_BRANCH)
+        return origin, clone
+
+    def another_writer_moves_the_tip(self, origin, name, ns):
+        """Another writer's clone adds items `ns` to the copy and pushes the record branch. The first clone never fetches it."""
+        other = os.path.join(self.tmp.name, name + "-other")
+        self.git(self.tmp.name, "clone", "-q", "-b", RECORD_BRANCH, origin, other)
+        self.write_copy(other, ns)
+        self.commit_copy(other, "items from another writer", DAY_TWO)
+        self.git(other, "push", "-q", "origin", RECORD_BRANCH)
+
+    def assertStaleClone(self, origin, clone):
+        """Scope before subject: the clone's record branch and its origin ref name the copy's commit, and origin has moved on."""
+        head = self.git(clone, "rev-parse", "HEAD")
+        self.assertEqual(self.git(clone, "rev-parse", "origin/" + RECORD_BRANCH), head,
+                         "the fixture's clone fetched, so the case does not test a stale copy")
+        self.assertNotEqual(self.git(origin, "rev-parse", RECORD_BRANCH), head,
+                            "the fixture's record branch did not move on past the copy")
+
+    def head(self, clone):
+        return self.git(clone, "rev-parse", "HEAD")
+
+    def push_record(self, clone):
+        """The writer's push of the record branch. The next run's record-branch check reads the copy's commit from origin."""
+        self.git(clone, "push", "-q", "origin", RECORD_BRANCH)
+
+    def new_commits(self, clone, since):
+        """The commits on the clone's HEAD that `since` does not hold, oldest first."""
+        return self.git(clone, "rev-list", "--reverse", since + "..HEAD").splitlines()
+
+    def files_of(self, clone, rev, *flags):
+        """The paths one commit changed; `flags` narrow them, such as --diff-filter=D for the deleted ones."""
+        return set(self.git(clone, "show", "--name-only", "--format=", *flags, rev).splitlines())
+
+    def fetch_120(self, revised=(), closed=()):
+        """A fetch of the copy's 120 open items. Item n is `revised_item(n)` when n is in `revised`, and closed when n is in
+        `closed`. Every other item is byte-identical to the copy's, so it is not a change."""
+        items = {}
+        for n in range(1, 121):
+            data = revised_item(n) if n in revised else item(n)
+            if n in closed:
+                data = dict(data, status="closed")
+            items["item-%03d" % n] = data
+        return self.fetch(items=items)
+
+    def export_in(self, clone, fetched, *extra, account=None):
+        """The export of `fetched` into the clone's copy folder, under the fixture's git identity and dates, so a commit the
+        script makes is the fixture's own. `extra` is more argv, such as a flag; no flag is passed for the commit."""
+        args = ["--fetched", fetched, "--out", os.path.join(clone, COPY_FOLDER)] + list(extra)
+        if account:
+            args += ["--account", account]
+        return self.run_cmd(*args, env=git_env(DAY_ONE))
+
+    def path_with_git_but_no_node(self):
+        """A PATH folder that holds git and no node: the picture check cannot start, and git still runs. The one link is
+        named as git is, so Windows finds it too."""
+        bin_dir = os.path.join(self.tmp.name, "git-only-bin")
+        os.makedirs(bin_dir)
+        real = shutil.which("git")
+        try:
+            os.symlink(real, os.path.join(bin_dir, os.path.basename(real)))
+        except OSError as err:
+            self.fail("cannot link git into a PATH folder with no node: %s" % err)
+        self.assertIsNone(shutil.which("node", path=bin_dir), "scope: node is still on the PATH of the no-node run")
+        return bin_dir
+
+
+class Rebuild(RecordBranch):
     def batch_entries(self, batches):
         files = sorted(glob.glob(os.path.join(batches, "batch-*.json")))
         entries, sizes = [], []
@@ -1375,12 +2040,19 @@ class Rebuild(Base):
             entries.extend(batch)
         return files, entries, sizes
 
-    def rebuild(self, waiting, batches, collections=()):
+    def run_unchecked(self, *args):
+        """The script run with its record-branch check passed by (RUNNER). Same argv, output and exit code as run_cmd."""
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        return subprocess.run([sys.executable, RUNNER, CMD, *args], capture_output=True, text=True, timeout=60, env=env)
+
+    def rebuild(self, waiting, batches, collections=(), record_check=False):
+        """`--rebuild`. The default passes the record-branch check by, so the case tests the batches a copy outside git
+        holds. `record_check=True` runs the script as it is, for a case that reads the check's own outcome."""
         os.makedirs(batches, exist_ok=True)
         args = ["--rebuild", waiting, "--batches", batches]
         if collections:
             args += ["--collections", *collections]
-        return self.run_cmd(*args)
+        return self.run_cmd(*args) if record_check else self.run_unchecked(*args)
 
     def copy_of(self, folders, name="copy"):
         """A copy of a registry artifact: `folders` maps each folder name to {doc_id: data}, and each doc is written as
@@ -1475,15 +2147,64 @@ class Rebuild(Base):
         self.assertVerdict(r, "unknown")
         self.assertEqual(r.returncode, 2, shown(r))
 
+    def test_a_copy_holding_receipts_rebuilds_them_as_set_entries_in_batches_of_fifty(self):
+        receipts = {"item-%03d" % n: receipt(n) for n in range(1, 443)}
+        waiting = self.copy_of({"receipts": receipts})
+        self.assertTrue(os.path.isdir(os.path.join(waiting, "receipts")), "scope: the copy has no receipts folder")
+        batches = os.path.join(self.tmp.name, "batches")
+        r = self.rebuild(waiting, batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        files, entries, sizes = self.batch_entries(batches)
+        self.assertBatches(r, 9, 442)  # 442 receipts in batches of at most 50
+        self.assertTrue(all(size <= 50 for size in sizes), "a batch holds more than 50 entries: %s" % sizes)
+        for entry in entries:
+            self.assertEqual(set(entry), {"op", "collection", "doc_id", "data"}, "an entry has the wrong keys")
+            self.assertEqual(entry["op"], "set")
+        want = collections.Counter(("receipts", doc_id, canonical(doc)) for doc_id, doc in receipts.items())
+        got = collections.Counter((e["collection"], e["doc_id"], canonical(e["data"])) for e in entries)
+        self.assertEqual(got, want, "the batches do not hold each receipt as a set entry under the collection receipts")
+
+    def test_receipts_split_under_the_900_kb_batch_cap(self):
+        # Five receipts of about 400 KB: two fit in one batch and three do not, so the split is 2, 2 and 1.
+        big = {"big-%d" % n: dict(receipt(n), note="word " * 80000) for n in range(1, 6)}
+        waiting = self.copy_of({"receipts": big})
+        batches = os.path.join(self.tmp.name, "batches")
+        r = self.rebuild(waiting, batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        files, entries, sizes = self.batch_entries(batches)
+        for path in files:
+            self.assertLessEqual(os.path.getsize(path), 900000, "%s is over 900 KB" % os.path.basename(path))
+        self.assertEqual(sizes, [2, 2, 1], "the receipts split as %s, not as 2, 2 and 1 under the byte cap" % sizes)
+        self.assertBatches(r, 3, 5)
+
+    def test_a_receipt_over_900_kb_is_unknown_and_the_line_names_it_and_the_cap(self):
+        waiting = self.copy_of({"receipts": {"big-1": dict(receipt(1), note="word " * 200000)}})
+        r = self.rebuild(waiting, os.path.join(self.tmp.name, "batches"))
+        self.assertVerdict(r, "unknown")
+        self.assertEqual(r.returncode, 2, shown(r))
+        self.assertTrue(any("receipts/big-1" in line and "cap" in line for line in verdict_lines(r)),
+                        "no unknown line names receipts/big-1 and the byte cap. Output:\n" + shown(r))
+
     def test_a_crash_in_rebuild_exits_3_with_one_unknown_line(self):
         waiting = self.exported({"items": {"item-001": item(1)}}, page=False)
-        # 100,000 levels: json.load raises RecursionError inside rebuild, and no Stop handler takes it, so it is a crash.
-        write_text(os.path.join(waiting, "items", "deep.json"), "[" * 100000 + "]" * 100000)
-        r = self.rebuild(waiting, os.path.join(self.tmp.name, "batches"))
+        # json.load raises RecursionError inside rebuild, and no Stop handler takes it, so it is a crash. The raise is
+        # injected: CPython 3.15 parses a 100,000-level doc, and the batch writer then sizes it at O(depth^2) bytes, so no
+        # nesting depth makes this crash on every interpreter.
+        printed = io.StringIO()
+        # The copy is in no checkout, so the record-branch check is passed by: it would refuse before json.load runs.
+        with mock.patch.object(export_page.json, "load", side_effect=RecursionError("maximum recursion depth exceeded")), \
+                mock.patch.object(export_page, "check_record_branch", lambda copy: None), \
+                contextlib.redirect_stdout(printed):
+            try:
+                code = export_page.main(["--rebuild", waiting, "--batches", os.path.join(self.tmp.name, "batches")])
+            except Exception as err:  # main() turns a crash into exit 3; an escape is a failed assert, not an error
+                self.fail("main() let %s escape instead of exiting 3: %s" % (type(err).__name__, err))
+        r = subprocess.CompletedProcess(["--rebuild"], code, printed.getvalue(), "")
         self.assertEqual(r.returncode, 3, "a crash must exit 3, not %d. Output:\n%s" % (r.returncode, shown(r)))
         lines = verdict_lines(r)
         self.assertEqual(len(lines), 1, "a crash must print one unknown line. Output:\n" + shown(r))
         self.assertTrue(lines[0].startswith("unknown"), shown(r))
+        self.assertIn("(RecursionError)", lines[0], "scope: the crash is not the RecursionError from json.load. Output:\n" + shown(r))
 
     def test_an_empty_waiting_dir_is_unknown(self):
         waiting = self.out()
@@ -1493,7 +2214,7 @@ class Rebuild(Base):
         self.assertEqual(r.returncode, 2, shown(r))
 
     def test_a_missing_waiting_dir_is_unknown(self):
-        r = self.rebuild(self.out(), os.path.join(self.tmp.name, "batches"))
+        r = self.rebuild(self.out(), os.path.join(self.tmp.name, "batches"), record_check=True)
         self.assertVerdict(r, "unknown")
         self.assertEqual(r.returncode, 2, shown(r))
 
@@ -1583,15 +2304,15 @@ class Rebuild(Base):
 
 
     # --merge: the copy's docs that the live page lacks, as set entries. The contract is in the module docstring.
-    def merge_run(self, copy, live, batches, collections=(), live_page=None):
+    def merge_run(self, copy, live, batches, collections=(), live_page=None, record_check=False):
         """`--merge COPY --live LIVE --batches OUT`, with --collections and --live-page when given. It makes no batch
-        folder itself."""
+        folder itself. The record-branch check is passed by unless `record_check` (see rebuild)."""
         args = ["--merge", copy, "--live", live, "--batches", batches]
         if collections:
             args += ["--collections", *collections]
         if live_page:
             args += ["--live-page", live_page]
-        return self.run_cmd(*args)
+        return self.run_cmd(*args) if record_check else self.run_unchecked(*args)
 
     def copy_with_designs(self, folders, design, name="copy"):
         """A copy of `folders` that also holds the page's designData, as an export writes it at page/designData.json."""
@@ -1662,14 +2383,41 @@ class Rebuild(Base):
                 self.assertEqual(r.returncode, 2, shown(r))
                 self.assertNoBatches(batches, "a usage error")
 
+    def test_merge_writes_the_receipts_the_live_page_lacks_and_never_one_it_holds(self):
+        copy = self.copy_of({"items": {"item-001": item(1)},
+                             "receipts": {"item-001": receipt(1), "item-002": receipt(2), "item-003": receipt(3)}})
+        live = self.fetch(items={"item-001": item(1)}, receipts={"item-001": dict(receipt(1), filed="2026-10-30T12:00:00Z")})
+        batches = os.path.join(self.tmp.name, "batches")
+        r = self.merge_run(copy, live, batches)
+        self.assertMergeSummary(r, 1, 2, kept=2, renumbered=0)  # item-001 and receipts/item-001 are kept for the live page
+        files, entries, _ = self.batch_entries(batches)
+        got = {(e["collection"], e["doc_id"]): canonical(e["data"]) for e in entries}
+        self.assertEqual(got, {("receipts", "item-002"): canonical(receipt(2)), ("receipts", "item-003"): canonical(receipt(3))},
+                         "the merge wrote other receipts than the two the live page lacks, or their copy data is wrong")
+
+    def test_a_live_receipts_folder_with_no_marker_is_unknown_and_writes_nothing(self):
+        copy = self.copy_of({"receipts": {"item-001": receipt(1)}})
+        whole = self.merge_run(copy, self.fetch(receipts={}), os.path.join(self.tmp.name, "batches-whole"))
+        self.assertEqual(whole.returncode, 0, "scope: a live receipts folder with its marker does not merge. Output:\n"
+                         + shown(whole))
+        cut = self.fetch(receipts={})
+        os.remove(os.path.join(cut, "receipts", MARKER))
+        batches = os.path.join(self.tmp.name, "batches-cut")
+        r = self.merge_run(copy, cut, batches)
+        self.assertVerdict(r, "unknown")
+        self.assertEqual(r.returncode, 2, shown(r))
+        self.assertNoBatches(batches, "a live receipts folder with no marker")
+
     def test_merge_with_a_missing_or_empty_copy_is_unknown_and_writes_nothing(self):
-        empty = self.out("empty-copy")
-        os.makedirs(empty)
+        # The empty copy holds no docs: only page/, which read_copy skips. It reads `holds no docs`, not the checkout refusal.
+        page_only = self.out("page-only-copy")
+        write_text(os.path.join(page_only, "page", "page.html"), "<!doctype html>\n<title>Queue</title>\n")
         live = self.fetch(items={"item-001": item(1)})
-        for label, copy in (("missing copy", self.out("no-copy")), ("empty copy", empty)):
+        cases = (("missing copy", self.out("no-copy"), True), ("page-only copy", page_only, False))
+        for label, copy, record_check in cases:
             batches = os.path.join(self.tmp.name, "batches-" + label.replace(" ", "-"))
             with self.subTest(form=label):
-                r = self.merge_run(copy, live, batches)
+                r = self.merge_run(copy, live, batches, record_check=record_check)
                 self.assertVerdict(r, "unknown")
                 self.assertEqual(r.returncode, 2, shown(r))
                 self.assertNoBatches(batches, label)
@@ -1723,7 +2471,7 @@ class Rebuild(Base):
     def test_merge_of_a_full_size_copy_into_an_empty_live_page_writes_every_doc(self):
         data = full_size()
         copy = self.exported(data, page=False)  # no page, so no designData: the merge needs no --live-page here
-        live = self.fetch()  # five empty collections, each with its marker
+        live = self.fetch()  # six empty collections, each with its marker
         batches = os.path.join(self.tmp.name, "batches")
         r = self.merge_run(copy, live, batches)
         self.assertMergeSummary(r, 3, 133, 0, 0)
@@ -2018,24 +2766,542 @@ class Rebuild(Base):
         batches = os.path.join(self.tmp.name, "batches")
         r = self.rebuild(copy, batches)
         self.assertBatches(r, 1, 5)
+    def old_copy_with_a_closed_item(self, name="old"):
+        """A copy an older export wrote: open item 1, closed item 2 with its answer and receipt, and a park receipt."""
+        return self.copy_of({"items": {"item-001": item(1), "item-002": dict(item(2), status="closed")},
+                             "answers": {"ans-2": {"item": "item-002", "pick": "a"}},
+                             "receipts": {"ans-2": receipt(2), "park.colour-pick": receipt(3)}, "meta": {"page": META}},
+                            name=name)
+
+    def test_a_rebuild_loads_only_open_items_and_skips_a_closed_items_answer_and_receipt(self):
+        """Decision waiting-data-in-repo: no session restores a deleted item to a page. An older copy may still hold
+        a closed item; the rebuild leaves it, its answer and its receipt out."""
+        batches = os.path.join(self.tmp.name, "batches")
+        r = self.rebuild(self.old_copy_with_a_closed_item(), batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        _, entries, _ = self.batch_entries(batches)
+        got = {(e["collection"], e["doc_id"]) for e in entries}
+        self.assertEqual(got, {("items", "item-001"), ("receipts", "park.colour-pick"), ("meta", "page")}, shown(r))
+        self.assertBatches(r, 1, 3)
+
+    def test_a_merge_writes_no_closed_item_and_no_answer_or_receipt_of_one(self):
+        copy = self.old_copy_with_a_closed_item(name="old-merge")
+        live = self.fetch(items={"item-050": item(50)})
+        batches = os.path.join(self.tmp.name, "merge-batches")
+        r = self.merge_run(copy, live, batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        _, entries, _ = self.batch_entries(batches)
+        got = {(e["collection"], e["doc_id"]) for e in entries}
+        self.assertEqual(got, {("items", "item-001"), ("receipts", "park.colour-pick"), ("meta", "page")}, shown(r))
+
+    def test_a_rebuild_and_a_merge_skip_the_sightings_folder(self):
+        """sightings/ is the export's record of which accounts hold an item open, not a page collection."""
+        copy = self.copy_of({"items": {"item-001": item(1)}, "sightings": {"item-001": {"open": ["x"]}}}, name="sighted")
+        batches = os.path.join(self.tmp.name, "sighted-batches")
+        r = self.rebuild(copy, batches)
+        self.assertBatches(r, 1, 1)
+        live = self.fetch(items={"item-050": item(50)})
+        r = self.merge_run(copy, live, os.path.join(self.tmp.name, "sighted-merge"))
+        self.assertEqual(r.returncode, 0, shown(r))
+
+    def test_a_rebuild_and_a_merge_restore_an_arbiter_ruling(self):
+        """The export never deletes a ruling, so a rebuild or merge from the copy puts it back on the page."""
+        ruling = dict(item(3), status="closed", arbiter=True)
+        copy = self.copy_of({"items": {"item-001": item(1), "item-003": ruling}}, name="ruled")
+        batches = os.path.join(self.tmp.name, "ruled-batches")
+        r = self.rebuild(copy, batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        _, entries, _ = self.batch_entries(batches)
+        self.assertIn(("items", "item-003"), {(e["collection"], e["doc_id"]) for e in entries}, shown(r))
+        merged = os.path.join(self.tmp.name, "ruled-merge")
+        r = self.merge_run(copy, self.fetch(items={"item-050": item(50)}), merged)
+        self.assertEqual(r.returncode, 0, shown(r))
+        _, entries, _ = self.batch_entries(merged)
+        self.assertIn(("items", "item-003"), {(e["collection"], e["doc_id"]) for e in entries}, shown(r))
+
+    def test_a_rebuild_with_collections_items_keeps_a_closed_item_and_its_answer(self):
+        """--collections names another artifact's folders: the waiting page's closed rule does not apply, even to a
+        folder named `items`."""
+        copy = self.copy_of({"items": {"k": dict(item(1), status="closed")}, "answers": {"k": {"item": "k", "pick": "a"}}},
+                            name="other-items")
+        batches = os.path.join(self.tmp.name, "other-items-batches")
+        r = self.rebuild(copy, batches, collections=("items", "answers"))
+        self.assertBatches(r, 1, 2)
+
+    def test_another_artifacts_folder_named_by_collections_is_not_filtered(self):
+        """The closed rule keys on the collection name `items`. A copy rebuilt with --collections steps keeps a closed doc."""
+        copy = self.copy_of({"steps": {"s1": dict(item(1), status="closed")}}, name="steps-copy")
+        batches = os.path.join(self.tmp.name, "steps-batches")
+        r = self.rebuild(copy, batches, collections=("steps",))
+        self.assertBatches(r, 1, 1)
 
 
-class All(Base):
+
+    def run_record(self, *args):
+        """The script run in the fixture's git setup. Its --batches folder is made first, as the procedure says."""
+        os.makedirs(args[args.index("--batches") + 1], exist_ok=True)
+        return self.run_cmd(*args, env=git_env(DAY_ONE))
+
+    def assertRefused(self, r, batches, what):
+        """Exit 2, an `unknown` line, and no batch file: the copy was not loaded."""
+        self.assertEqual(r.returncode, 2, "%s was loaded, not refused (exit %d). Output:\n%s" % (what, r.returncode, shown(r)))
+        self.assertTrue(says(r, "unknown"), "no `unknown` line for %s. Output:\n%s" % (what, shown(r)))
+        self.assertNoBatches(batches, what)
+
+    def loaded_items(self, batches):
+        _, entries, _ = self.batch_entries(batches)
+        return {e["doc_id"] for e in entries if e["collection"] == "items"}
+
+    def test_a_rebuild_fetches_the_record_branch_and_refuses_a_copy_it_has_moved_past(self):
+        """The writer's clone never fetched, so its record branch still names the copy's commit while origin holds item 137
+        more. The rebuild must fetch first, see the newer item change and refuse. A rebuild that reads only the local ref
+        loads the old copy: the incident's stale page."""
+        origin, clone = self.record_branch("stale")
+        self.another_writer_moves_the_tip(origin, "stale", [137])
+        self.assertStaleClone(origin, clone)
+        batches = os.path.join(self.tmp.name, "stale-batches")
+        r = self.run_record("--rebuild", os.path.join(clone, COPY_FOLDER), "--batches", batches)
+        self.assertRefused(r, batches, "a rebuild of a copy the record branch has moved past")
+
+    def test_a_merge_fetches_the_record_branch_and_refuses_a_copy_it_has_moved_past(self):
+        """As the rebuild case, through --merge: the live page is fetched and holds item 50, and the copy is stale."""
+        origin, clone = self.record_branch("stale-merge")
+        self.another_writer_moves_the_tip(origin, "stale-merge", [137])
+        self.assertStaleClone(origin, clone)
+        live = self.fetch(items={"item-050": item(50)})
+        batches = os.path.join(self.tmp.name, "stale-merge-batches")
+        r = self.run_record("--merge", os.path.join(clone, COPY_FOLDER), "--live", live, "--batches", batches)
+        self.assertRefused(r, batches, "a merge of a copy the record branch has moved past")
+
+    def test_a_rebuild_of_the_copy_at_the_record_branch_tip_proceeds(self):
+        """Control, green on the old code: the copy is the tip, so nothing is newer and the rebuild loads all 120 items."""
+        _, clone = self.record_branch("tip")
+        batches = os.path.join(self.tmp.name, "tip-batches")
+        r = self.run_record("--rebuild", os.path.join(clone, COPY_FOLDER), "--batches", batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.loaded_items(batches), FULL_IDS, shown(r))
+
+    def test_a_merge_of_the_copy_at_the_record_branch_tip_proceeds(self):
+        """Control, green on the old code: the copy is the tip, so the merge writes each copied item the live page lacks."""
+        _, clone = self.record_branch("merge-tip")
+        live = self.fetch(items={"item-050": item(50)})
+        batches = os.path.join(self.tmp.name, "merge-tip-batches")
+        r = self.run_record("--merge", os.path.join(clone, COPY_FOLDER), "--live", live, "--batches", batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.loaded_items(batches), FULL_IDS - {"item-050"}, shown(r))
+
+    def test_a_rebuild_refuses_a_copy_whose_commit_is_not_on_the_record_branch(self):
+        """The copy's commit was never pushed, so it is neither the tip nor an ancestor of the tip."""
+        _, clone = self.record_branch("diverged")
+        self.write_copy(clone, [121])
+        self.commit_copy(clone, "an item that is not pushed", DAY_TWO)
+        self.assertEqual(self.git(clone, "rev-list", "--count", "origin/" + RECORD_BRANCH + "..HEAD"), "1",
+                         "the fixture's copy commit is not exactly one local commit past origin")
+        batches = os.path.join(self.tmp.name, "diverged-batches")
+        r = self.run_record("--rebuild", os.path.join(clone, COPY_FOLDER), "--batches", batches)
+        self.assertRefused(r, batches, "a rebuild of a copy whose commit is not on the record branch")
+
+    def git_stderr(self, cwd):
+        """What git says about the folder for the read the rebuild makes, in the C locale the script runs under."""
+        probe = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, env=dict(git_env(DAY_ONE), LC_ALL="C"),
+                               capture_output=True, text=True, timeout=60)
+        return probe.stderr
+
+    def test_a_rebuild_refuses_a_copy_in_a_checkout_whose_head_is_gone(self):
+        """The copy sits in a checkout whose `.git/HEAD` is deleted. Git then prints `not a git repository`, which is a
+        failed read, not a copy outside git. The rebuild must refuse it as unknown and write no batch."""
+        _, clone = self.record_branch("no-head")
+        os.remove(os.path.join(clone, ".git", "HEAD"))
+        copy = os.path.join(clone, COPY_FOLDER)
+        self.assertIn("not a git repository", self.git_stderr(copy),
+                      "the fixture does not make git print the text the rebuild reads")
+        batches = os.path.join(self.tmp.name, "no-head-batches")
+        r = self.run_record("--rebuild", copy, "--batches", batches)
+        self.assertRefused(r, batches, "a rebuild of a copy in a checkout whose HEAD is gone")
+
+    def test_a_rebuild_refuses_a_copy_whose_git_file_points_at_a_missing_gitdir(self):
+        """Control, green on the old code: git reads this `.git` file as a broken checkout, a failed read the rebuild
+        already refuses. It stays refused."""
+        _, clone = self.record_branch("no-gitdir")
+        shutil.rmtree(os.path.join(clone, ".git"))
+        write_text(os.path.join(clone, ".git"), "gitdir: " + os.path.join(self.tmp.name, "missing-gitdir") + "\n")
+        copy = os.path.join(clone, COPY_FOLDER)
+        self.assertIn("does not point to a valid repository", self.git_stderr(copy),
+                      "the fixture does not make git read its .git file as a broken checkout")
+        batches = os.path.join(self.tmp.name, "no-gitdir-batches")
+        r = self.run_record("--rebuild", copy, "--batches", batches)
+        self.assertRefused(r, batches, "a rebuild of a copy whose .git file points at a missing gitdir")
+
+    def assertRefusedOutsideGit(self, r, batches, what):
+        """The shared refusal step (assertRefused), then the refusal's own words: one `unknown` line that names
+        waiting-data-in-repo and gives the worktree fix, and no renumbered map or design file written."""
+        self.assertRefused(r, batches, what)
+        unknowns = [line for line in verdict_lines(r) if line.startswith("unknown")]
+        self.assertEqual(len(unknowns), 1, "%s: the refusal must print one unknown line. Output:\n%s" % (what, shown(r)))
+        self.assertIn("waiting-data-in-repo", unknowns[0],
+                      "%s: the unknown line does not name waiting-data-in-repo. Output:\n%s" % (what, shown(r)))
+        self.assertIn("worktree", unknowns[0], "%s: the unknown line gives no worktree fix. Output:\n%s" % (what, shown(r)))
+        for name in ("renumbered.json", "designData.json"):
+            self.assertFalse(os.path.exists(os.path.join(batches, name)), "%s wrote %s" % (what, name))
+
+    def test_a_rebuild_of_the_full_size_copy_outside_git_is_refused(self):
+        """Red on the old code: a rebuild loads a copy in no checkout unchecked and exits 0. The copy is full size, 120
+        items, the size a person's copy reaches, so the refusal is for that copy."""
+        copy = self.copy_of(full_size())
+        batches = os.path.join(self.tmp.name, "batches")
+        os.makedirs(batches)
+        r = self.run_cmd("--rebuild", copy, "--batches", batches)
+        self.assertRefusedOutsideGit(r, batches, "a rebuild of the full-size copy outside git")
+
+    def test_a_rebuild_with_collections_of_the_copy_outside_git_is_refused(self):
+        """Red on the old code, as the rebuild case, with --collections naming the copy's five folders."""
+        copy = self.copy_of(full_size())
+        batches = os.path.join(self.tmp.name, "batches")
+        os.makedirs(batches)
+        r = self.run_cmd("--rebuild", copy, "--batches", batches, "--collections", *FIVE)
+        self.assertOptionBuilt(r)
+        self.assertRefusedOutsideGit(r, batches, "a rebuild with --collections of the copy outside git")
+
+    def test_a_merge_of_the_full_size_copy_outside_git_is_refused(self):
+        """Red on the old code: a merge loads a copy in no checkout unchecked and exits 0, writing its batches, renumbered
+        map and merged design file. The copy has designs, so the design file is one a merge would write."""
+        copy = self.copy_with_designs(full_size(), {"a": "copy design"})
+        live = self.live_page_with({"b": "live design"})
+        batches = os.path.join(self.tmp.name, "batches")
+        os.makedirs(batches)
+        r = self.merge_run(copy, self.fetch(), batches, live_page=live, record_check=True)
+        self.assertRefusedOutsideGit(r, batches, "a merge of the full-size copy outside git")
+
+    def test_a_merge_with_collections_of_the_copy_outside_git_is_refused(self):
+        """Red on the old code, as the merge case, with --collections naming the copy's five folders in the copy and the live
+        fetch."""
+        copy = self.copy_of(full_size())
+        live = self.fetch(folders={name: {} for name in FIVE})
+        batches = os.path.join(self.tmp.name, "batches")
+        os.makedirs(batches)
+        r = self.merge_run(copy, live, batches, collections=FIVE, record_check=True)
+        self.assertOptionBuilt(r)
+        self.assertRefusedOutsideGit(r, batches, "a merge with --collections of the copy outside git")
+
+    def test_a_copy_outside_git_is_refused_with_no_git_on_the_path(self):
+        """Red on the old code: no git runs for a copy in no checkout, so a rebuild loads it and exits 0. The refusal needs
+        no git: with no git on PATH it still names the decision, and no git error takes its place."""
+        copy = self.copy_of(full_size())
+        no_git = os.path.join(self.tmp.name, "no-bin")  # a PATH with no git in it
+        os.makedirs(no_git)
+        batches = os.path.join(self.tmp.name, "batches")
+        os.makedirs(batches)
+        r = self.run_cmd("--rebuild", copy, "--batches", batches,
+                         env=dict(os.environ, PATH=no_git, PYTHONDONTWRITEBYTECODE="1"))
+        self.assertRefusedOutsideGit(r, batches, "a rebuild of a copy outside git with no git on PATH")
+
+    def test_a_copy_at_the_record_branch_tip_in_a_linked_worktree_still_proceeds(self):
+        """Control, green on the old code and after the refusal: the copy is in a linked worktree at the record branch tip.
+        Its `.git` is a file, as republish.md step 2 has it. Both the rebuild and the merge load the copy."""
+        origin, clone = self.record_branch("linked")
+        self.git(clone, "checkout", "-q", "--detach")  # a linked worktree cannot take a branch the clone still holds
+        worktree = os.path.join(self.tmp.name, "linked-worktree")
+        self.git(clone, "worktree", "add", "-q", worktree, RECORD_BRANCH)
+        copy = os.path.join(worktree, COPY_FOLDER)
+        self.assertTrue(os.path.isfile(os.path.join(worktree, ".git")), "scope: the worktree's .git is not a file")
+        self.assertEqual(self.git(worktree, "rev-parse", "HEAD"), self.git(origin, "rev-parse", RECORD_BRANCH),
+                         "scope: the linked worktree is not at the record branch tip")
+        batches = os.path.join(self.tmp.name, "linked-batches")
+        r = self.run_record("--rebuild", copy, "--batches", batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.loaded_items(batches), FULL_IDS, shown(r))
+        merged = os.path.join(self.tmp.name, "linked-merge-batches")
+        r = self.run_record("--merge", copy, "--live", self.fetch(items={"item-050": item(50)}), "--batches", merged)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.loaded_items(merged), FULL_IDS - {"item-050"}, shown(r))
+
+
+class ExportCommit(RecordBranch):
+    """An export into a record-branch checkout commits the copy folder it changed (copies-and-accounts.md step 4). It never
+    pushes. The commit is the default: no case passes a flag to get it. A case that reads the commit checks its own paths,
+    its subject and the record branch on origin."""
+
+    def test_a_changed_export_commits_only_the_copy_folder_and_never_pushes(self):
+        origin, clone = self.record_branch("commit-only")
+        write_text(os.path.join(clone, "notes", "staged.txt"), "staged outside the copy\n")
+        self.git(clone, "add", "notes/staged.txt")
+        before, origin_before = self.head(clone), self.git(origin, "rev-parse", RECORD_BRANCH)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertChanged(r, 1)
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the changed export made %d commit(s), not one: the copy stays uncommitted. Output:\n%s"
+                         % (len(new), shown(r)))
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json"},
+                         "the commit holds more than the copy folder's changed item")
+        self.assertFalse(self.git(clone, "log", "-1", "--format=%s", new[0]).startswith("DELETE:"),
+                         "a commit that deletes nothing starts DELETE:")
+        self.assertIn("notes/staged.txt", self.git(clone, "diff", "--cached", "--name-only").splitlines(),
+                      "the staged file is no longer staged: the commit took it, or the run unstaged it")
+        self.assertEqual(self.git(origin, "rev-parse", RECORD_BRANCH), origin_before, "the run pushed the record branch")
+
+    def test_a_delete_commit_starts_delete_and_lists_exactly_the_paths_it_removed(self):
+        origin, clone = self.record_branch("delete-commit")
+        closed = self.fetch_120(closed=(1,))
+        r = self.export_in(clone, closed, account="x")
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.push_record(clone)
+        before = self.head(clone)
+        r = self.export_in(clone, closed, account="x")
+        self.assertIn("deleted items/item-001.json", verdict_lines(r),
+                      "scope: the second closed sighting deleted no item 001. Output:\n" + shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the run that deleted item 001 made %d commit(s), not one. Output:\n%s"
+                         % (len(new), shown(r)))
+        subject = self.git(clone, "log", "-1", "--format=%s", new[0])
+        self.assertTrue(subject.startswith("DELETE:"), "the delete commit's subject is %r, not DELETE:" % subject)
+        deleted = self.files_of(clone, new[0], "--diff-filter=D")
+        self.assertIn(COPY_FOLDER + "/items/item-001.json", deleted, "the commit does not delete item 001")
+        listed = {word for word in self.git(clone, "log", "-1", "--format=%B", new[0]).split()
+                  if word.startswith(COPY_FOLDER + "/")}
+        self.assertEqual(listed, deleted, "the message lists %s, and the commit deletes %s" % (sorted(listed), sorted(deleted)))
+
+    def test_a_same_run_after_a_changed_one_makes_no_commit(self):
+        origin, clone = self.record_branch("same-commit")
+        fetched = self.fetch_120(revised=(50,))
+        before = self.head(clone)
+        r = self.export_in(clone, fetched)
+        self.assertChanged(r, 1)
+        self.assertEqual(len(self.new_commits(clone, before)), 1, "the changed run made no commit. Output:\n" + shown(r))
+        self.push_record(clone)
+        after = self.head(clone)
+        r = self.export_in(clone, fetched)
+        self.assertVerdict(r, "same")
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.head(clone), after, "the same run made a commit")
+
+    def test_a_same_run_after_a_no_commit_run_commits_the_copy_it_left_uncommitted(self):
+        """A run with --no-commit writes the copy and makes no commit. A later run whose fetch is the same, while that copy is
+        still uncommitted in an eligible checkout, commits the copy's change and prints `changed`, not `same`: a `same` line
+        reads as exported, and this commit is not pushed. Control, after that: a run on the clean, pushed copy prints `same`
+        and makes no commit."""
+        _origin, clone = self.record_branch("same-after-no-commit")
+        fetched = self.fetch_120(revised=(50,))
+        before = self.head(clone)
+        r = self.export_in(clone, fetched, "--no-commit")
+        self.assertChanged(r, 1)
+        self.assertEqual(self.head(clone), before, "scope: --no-commit made a commit")
+        self.assertNotEqual(self.git(clone, "status", "--porcelain", "--", COPY_FOLDER), "",
+                            "scope: the copy the --no-commit run wrote is not uncommitted")
+        r = self.export_in(clone, fetched)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertFalse(says(r, "same"), "the run that committed the leftover printed `same`, which reads as exported; the "
+                         "commit is not pushed. Output:\n" + shown(r))
+        self.assertTrue(says(r, "changed"), "the run that committed the leftover printed no `changed` verdict. Output:\n"
+                        + shown(r))
+        self.assertTrue(any(line.startswith("committed ") for line in verdict_lines(r)),
+                        "no `committed` line after the leftover's commit. Output:\n" + shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the same run after --no-commit made %d commit(s), not one: the copy stays uncommitted. "
+                         "Output:\n%s" % (len(new), shown(r)))
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json"},
+                         "the commit holds more than the copy's changed item")
+        self.assertEqual(self.git(clone, "status", "--porcelain", "--", COPY_FOLDER), "",
+                         "the copy folder is still uncommitted after the same run")
+        self.push_record(clone)
+        before = self.head(clone)
+        r = self.export_in(clone, fetched)
+        self.assertVerdict(r, "same")
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.head(clone), before, "the clean same run made a commit. Output:\n" + shown(r))
+
+    def test_no_commit_writes_the_copy_and_makes_no_commit(self):
+        origin, clone = self.record_branch("no-commit")
+        before = self.head(clone)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(len(self.new_commits(clone, before)), 1,
+                         "the default run made no commit, so --no-commit has nothing to skip. Output:\n" + shown(r))
+        self.push_record(clone)
+        before = self.head(clone)
+        r = self.export_in(clone, self.fetch_120(revised=(50, 51)), "--no-commit")
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertChanged(r, 1)
+        self.assertEqual(self.head(clone), before, "--no-commit made a commit")
+        self.assertEqual(read_text(os.path.join(clone, COPY_FOLDER, "items", "item-051.json")), canonical(revised_item(51)),
+                         "--no-commit did not write the copy")
+
+    def test_a_checkout_the_record_branch_has_moved_past_writes_and_commits_nothing(self):
+        origin, clone = self.record_branch("stale-export")
+        self.another_writer_moves_the_tip(origin, "stale-export", [137])
+        self.assertStaleClone(origin, clone)
+        folder = os.path.join(clone, COPY_FOLDER)
+        before, copy_before = self.head(clone), snapshot(folder)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(r.returncode, 2, "the export ran in a checkout the record branch moved past (exit %d), not refused. "
+                         "Output:\n%s" % (r.returncode, shown(r)))
+        self.assertTrue(says(r, "unknown"), "no unknown line for the refused export. Output:\n" + shown(r))
+        self.assertEqual(snapshot(folder), copy_before, "the refused export wrote the copy")
+        self.assertEqual(self.head(clone), before, "the refused export made a commit")
+
+    def test_an_export_at_the_record_branch_tip_writes_its_change(self):
+        """Control, green on the old code: the clone is at the tip, so the check passes and the export writes the change. The
+        refusal case beside it fails only because the record branch moved past the copy."""
+        _origin, clone = self.record_branch("tip-export")
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertChanged(r, 1)
+        self.assertEqual(read_text(os.path.join(clone, COPY_FOLDER, "items", "item-050.json")), canonical(revised_item(50)),
+                         "the tip export did not write the changed item")
+
+    def test_a_lane_branch_at_the_record_tip_writes_the_copy_and_makes_no_commit(self):
+        """Only the record branch takes an export's commit. On a lane branch at the tip the copy is written, no commit is made,
+        and the run says so with a `not committed:` line."""
+        _origin, clone = self.record_branch("lane-branch")
+        self.git(clone, "checkout", "-q", "-b", "lane-work")
+        self.assertEqual(self.git(clone, "rev-parse", "--abbrev-ref", "HEAD"), "lane-work", "scope: HEAD is not the lane branch")
+        before = self.head(clone)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(read_text(os.path.join(clone, COPY_FOLDER, "items", "item-050.json")), canonical(revised_item(50)),
+                         "scope: the export on a lane branch wrote no copy. Output:\n" + shown(r))
+        self.assertEqual(self.head(clone), before, "the export committed on the lane branch, not on the record branch. Output:\n"
+                         + shown(r))
+        self.assertTrue(any(line.startswith("not committed:") for line in verdict_lines(r)),
+                        "no `not committed:` line says the copy was left uncommitted. Output:\n" + shown(r))
+
+    def test_a_detached_head_at_the_record_tip_commits_the_copy(self):
+        """A detached HEAD at the record branch tip takes the export's commit as the record branch does: the copy's one changed
+        item is committed, the run exits 0, and the push stays with the session."""
+        origin, clone = self.record_branch("detached-head")
+        self.git(clone, "checkout", "-q", "--detach")
+        self.assertEqual(self.git(clone, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD", "scope: HEAD is not detached")
+        self.assertEqual(self.head(clone), self.git(origin, "rev-parse", RECORD_BRANCH),
+                         "scope: the detached HEAD is not at the record branch tip")
+        before, origin_before = self.head(clone), self.git(origin, "rev-parse", RECORD_BRANCH)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(read_text(os.path.join(clone, COPY_FOLDER, "items", "item-050.json")), canonical(revised_item(50)),
+                         "scope: the export from a detached HEAD wrote no copy. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 0, "the export from a detached HEAD at the record tip exited %d, not 0. Output:\n%s"
+                         % (r.returncode, shown(r)))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the export from a detached HEAD at the record tip made %d commit(s), not one. Output:\n%s"
+                         % (len(new), shown(r)))
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-050.json"},
+                         "the commit holds more than the copy's changed item")
+        self.assertEqual(self.git(origin, "rev-parse", RECORD_BRANCH), origin_before, "the run pushed the record branch")
+
+    def test_a_detached_head_that_lacks_the_record_tip_makes_no_commit(self):
+        """Control, green on the old code and after the commit: the record branch has one commit past the copy's, and HEAD is
+        detached at the copy's own commit, so HEAD does not hold the tip. The copy is written, no commit is made, and a
+        `not committed:` line says so. The detached-tip case above commits only when HEAD holds the tip."""
+        _origin, clone = self.record_branch("detached-behind")
+        write_text(os.path.join(clone, "README.md"), "a note past the copy\n")
+        self.git(clone, "add", "README.md")
+        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a note past the copy", when=DAY_TWO)
+        self.push_record(clone)
+        self.git(clone, "checkout", "-q", "--detach", "HEAD~1")
+        self.assertEqual(self.git(clone, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD", "scope: HEAD is not detached")
+        self.assertNotEqual(self.head(clone), self.git(clone, "rev-parse", "origin/" + RECORD_BRANCH),
+                            "scope: the detached HEAD holds the record branch tip")
+        before = self.head(clone)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertEqual(read_text(os.path.join(clone, COPY_FOLDER, "items", "item-050.json")), canonical(revised_item(50)),
+                         "scope: the export from a detached HEAD that lacks the tip wrote no copy. Output:\n" + shown(r))
+        self.assertEqual(self.head(clone), before, "a detached HEAD that lacks the record tip made a commit. Output:\n" + shown(r))
+        self.assertTrue(any(line.startswith("not committed:") for line in verdict_lines(r)),
+                        "no `not committed:` line says the copy was left uncommitted. Output:\n" + shown(r))
+
+    def test_out_at_the_checkout_root_makes_no_commit(self):
+        """--out at the checkout root is no copy folder of its own, so the run commits nothing."""
+        _origin, clone = self.record_branch("root-out")
+        before = self.head(clone)
+        r = self.run_cmd("--fetched", self.fetch(items={"item-050": revised_item(50)}), "--out", clone, env=git_env(DAY_ONE))
+        self.assertNotIn("the run crashed", shown(r), "scope: the run crashed, so it proves nothing. Output:\n" + shown(r))
+        self.assertEqual(self.head(clone), before, "--out at the checkout root made a commit. Output:\n" + shown(r))
+
+    def test_out_at_the_checkout_root_leaves_staged_and_untracked_files_out(self):
+        """The root export takes no other file in: a file staged before the run stays staged, and an untracked one stays
+        untracked."""
+        _origin, clone = self.record_branch("root-sweep")
+        write_text(os.path.join(clone, "notes", "staged.txt"), "staged outside the copy\n")
+        self.git(clone, "add", "notes/staged.txt")
+        write_text(os.path.join(clone, "notes", "untracked.txt"), "untracked outside the copy\n")
+        r = self.run_cmd("--fetched", self.fetch(items={"item-050": revised_item(50)}), "--out", clone, env=git_env(DAY_ONE))
+        self.assertNotIn("the run crashed", shown(r), "scope: the run crashed, so it proves nothing. Output:\n" + shown(r))
+        self.assertIn("notes/staged.txt", self.git(clone, "diff", "--cached", "--name-only").splitlines(),
+                      "the staged file left the index: the run committed or unstaged it. Output:\n" + shown(r))
+        self.assertIn("notes/untracked.txt", self.git(clone, "ls-files", "--others", "--exclude-standard").splitlines(),
+                      "the untracked file was added or committed: the run swept it in. Output:\n" + shown(r))
+
+    def test_checks_unknown_in_a_record_checkout_makes_no_commit(self):
+        """A run whose picture check cannot start (no node on PATH) writes its copy and makes no commit."""
+        _origin, clone = self.record_branch("unknown-check")
+        fetched = self.fetch(items={ITEM_292["id"]: ITEM_292}, meta={"page": META})
+        page = write_text(os.path.join(self.tmp.name, "page-unknown-check.html"), page_with_mockups(MOCKS_292))
+        before = self.head(clone)
+        r = self.run_cmd("--fetched", fetched, "--out", os.path.join(clone, COPY_FOLDER), "--page", page,
+                         env=dict(git_env(DAY_ONE), PATH=self.path_with_git_but_no_node()))
+        self.assertTrue(any(line.startswith("checks unknown: ") for line in verdict_lines(r)),
+                        "scope: no `checks unknown:` line, so the run was not an unknown check. Output:\n" + shown(r))
+        self.assertTrue(os.path.isfile(os.path.join(clone, COPY_FOLDER, "items", ITEM_292["id"] + ".json")),
+                        "scope: the unknown-check run wrote no copy. Output:\n" + shown(r))
+        self.assertEqual(self.head(clone), before, "a run whose picture check was unknown made a commit. Output:\n" + shown(r))
+
+    def test_a_first_export_into_a_folder_with_no_commit_commits_it(self):
+        """The repo's first export: the copy folder has no commit yet, and HEAD holds the record tip, so the copy's commit goes in."""
+        _origin, clone = self.record_branch("first-export", copy=False)
+        before = self.head(clone)
+        r = self.export_in(clone, self.fetch(items={"item-001": item(1)}))
+        self.assertEqual(r.returncode, 0, "the first export was refused although HEAD holds the record tip. Output:\n" + shown(r))
+        self.assertChanged(r, 1)
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the first export made %d commit(s), not one. Output:\n%s" % (len(new), shown(r)))
+        self.assertEqual(self.files_of(clone, new[0]), {COPY_FOLDER + "/items/item-001.json"},
+                         "the first commit does not hold the copy's one doc")
+
+    def refuse_commits_with_a_hook(self, clone):
+        """Point this checkout's hooks at a pre-commit hook that refuses every commit. core.hooksPath is set in the checkout, so
+        a global hooks path cannot win over it."""
+        hooks = os.path.join(self.tmp.name, "refusing-hooks")
+        hook = write_text(os.path.join(hooks, "pre-commit"), "#!/bin/sh\necho 'refused by the test hook' >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        self.git(clone, "config", "core.hooksPath", hooks)
+
+    def test_a_commit_refused_by_a_hook_exits_3_and_says_not_committed(self):
+        _origin, clone = self.record_branch("hook-exit")
+        self.refuse_commits_with_a_hook(clone)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertIn("refused by the test hook", shown(r), "scope: the hook did not refuse the commit. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 3, "a commit that git refused exits %d, not 3. Output:\n%s" % (r.returncode, shown(r)))
+        self.assertTrue(any(line.startswith("not committed:") for line in verdict_lines(r)),
+                        "no `not committed:` line after the refused commit. Output:\n" + shown(r))
+
+    def test_a_commit_refused_by_a_hook_keeps_the_copy_written_and_makes_no_commit(self):
+        _origin, clone = self.record_branch("hook-copy")
+        self.refuse_commits_with_a_hook(clone)
+        before = self.head(clone)
+        r = self.export_in(clone, self.fetch_120(revised=(50,)))
+        self.assertIn("refused by the test hook", shown(r), "scope: the hook did not refuse the commit. Output:\n" + shown(r))
+        self.assertTrue(os.path.isfile(os.path.join(clone, COPY_FOLDER, "items", "item-050.json")),
+                        "the refused commit left the copy unwritten. Output:\n" + shown(r))
+        self.assertEqual(read_text(os.path.join(clone, COPY_FOLDER, "items", "item-050.json")), canonical(revised_item(50)),
+                         "the refused commit left a copy that is not the export's. Output:\n" + shown(r))
+        self.assertEqual(self.head(clone), before, "the refused commit moved HEAD. Output:\n" + shown(r))
+
+
+class All(RecordBranch):
     """--all: each artifact in the repo's registry (the "artifacts" key of its extras file) exports its collections to
     its export path under --worktree: the waiting page to waiting/, any other artifact to artifacts/<id>/. Each artifact
-    gets the same scan and mirror as a single export, and one verdict line of its own, named by its id."""
+    gets the same scan and copy as a single export, and one verdict line of its own, named by its id."""
     WAIT, QUEUE = "page01", "queue02"
     VERDICT = r"\b(changed\s+\d+|same|refused|unknown)\b"
 
-    def queue_entry(self, **changes):
-        return dict({"id": self.QUEUE, "url": "https://claude.ai/artifact/" + self.QUEUE, "role": "queue-page", "account": "work",
+    def queue_entry(self, account="work", **changes):
+        """The queue entry with its one link, in `account`. Its export is artifacts/<id>, the path the registry requires."""
+        return dict({"id": self.QUEUE, "role": "queue-page", "export": "artifacts/" + self.QUEUE,
+                     "links": [{"account": account, "url": "https://claude.ai/artifact/" + self.QUEUE}],
                      "collections": ["items"]}, **changes)
 
     def repo(self, queue=None):
         """The registry: the waiting page, then the queue entry. `queue` replaces the queue entry for a case of another shape."""
         root = os.path.join(self.tmp.name, "repo")
         registry = {"kinds": {}, "artifacts": [
-            {"id": self.WAIT, "url": "https://claude.ai/artifact/" + self.WAIT, "role": "waiting-page", "account": "work"},
+            {"id": self.WAIT, "role": "waiting-page", "export": "waiting",
+             "links": [{"account": "work", "url": "https://claude.ai/artifact/" + self.WAIT}]},
             queue or self.queue_entry()]}
         write_text(os.path.join(root, ".claude", "layout-extras.json"), json.dumps(registry))
         return root
@@ -2043,7 +3309,8 @@ class All(Base):
     def docs(self):
         """What each artifact's fetch holds. The queue lists items only, so its answers are fetched but never exported."""
         return {self.WAIT: dict(items={"i1": item(1)}, answers={"a1": {"item": "i1", "pick": "a"}},
-                                groups={"g1": {"name": "Group"}}, asks={"k1": {"item": "i1"}}, meta={"page": META}),
+                                groups={"g1": {"name": "Group"}}, asks={"k1": {"item": "i1"}}, meta={"page": META},
+                                receipts={"a1": receipt(1)}),
                 self.QUEUE: dict(items={"q1": item(2)}, answers={"qa1": {"item": "q1", "pick": "b"}})}
 
     def fetched_all(self, docs, pages=None, files=None):
@@ -2093,11 +3360,20 @@ class All(Base):
         self.assertEqual(read_text(os.path.join(queue, "items", "q1.json")), canonical(item(2)), "the queue's item did not land")
         self.assertFalse(os.path.exists(os.path.join(queue, "answers")), "an artifact exported a collection its entry does not list")
 
+    def test_the_registry_entry_exports_each_receipt_to_its_export_path(self):
+        worktree = self.out("worktree")
+        r = self.run_all(self.repo(), self.fetched_all(self.docs()), worktree)
+        self.assertEqual(r.returncode, 0, shown(r))
+        path = os.path.join(self.export_folder(worktree, self.WAIT), "receipts", "a1.json")
+        self.assertTrue(os.path.isfile(path), "the waiting page's receipt a1 is not at waiting/receipts/a1.json. Output:\n"
+                        + shown(r))
+        self.assertEqual(read_text(path), canonical(receipt(1)), "the waiting page's receipt is not in the canonical form")
+
     def test_each_artifact_gets_one_verdict_line_with_its_verdict(self):
         root, fetched, worktree = self.repo(), self.fetched_all(self.docs()), self.out("worktree")
         first = self.run_all(root, fetched, worktree)
         self.assertEqual(first.returncode, 0, shown(first))
-        self.assertVerdictOf(first, self.WAIT, r"changed\s+5\b")  # five docs, one per collection
+        self.assertVerdictOf(first, self.WAIT, r"changed\s+6\b")  # six docs, one per collection
         self.assertVerdictOf(first, self.QUEUE, r"changed\s+1\b")  # one item; the answers are not exported
         second = self.run_all(root, fetched, worktree)
         self.assertEqual(second.returncode, 0, shown(second))
@@ -2185,8 +3461,8 @@ class All(Base):
         base = os.path.join(self.export_folder(worktree, self.QUEUE), "page")
         self.assertEqual(read_bytes(os.path.join(base, "page.html")), QUEUE_PAGE, "page/page.html is not byte-identical")
         self.assertEqual(read_bytes(os.path.join(base, "files", "x.js")), script, "page/files/x.js is not byte-identical")
-        self.assertIn("%s: skipped - account work" % self.WAIT, verdict_lines(first),
-                      "the waiting page of another account was not skipped")
+        self.assertIsNotNone(skipped_for_account(verdict_lines(first), self.WAIT),
+                             "the waiting page with no link for the flag's account was not skipped with the rebuild remedy")
         second = self.run_cmd(*args)
         self.assertEqual(second.returncode, 0, "the second run of a page-only entry failed. Output:\n" + shown(second))
         self.assertVerdictOf(second, self.QUEUE, r"\bsame\b")
@@ -2359,6 +3635,55 @@ class All(Base):
                              % (artifact_id, template, marker, line))
         self.assertEqual(r.returncode, 0, shown(r))
 
+    def test_all_makes_one_commit_for_every_changed_entry(self):
+        """Two entries change in one run, the waiting page's copy and the queue's. The run makes one commit that holds both."""
+        origin, clone = self.record_branch("all-commit")
+        write_text(os.path.join(clone, "artifacts", self.QUEUE, "items", "q1.json"), canonical(item(2)))
+        self.git(clone, "add", "-A", "artifacts")
+        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "queue copy", when=DAY_ONE)
+        self.push_record(clone)
+        docs = self.docs()
+        docs[self.QUEUE]["items"] = {"q1": dict(item(2), title="Revised 2")}
+        before = self.head(clone)
+        r = self.run_cmd("--all", self.repo(), "--fetched", self.fetched_all(docs), "--worktree", clone, env=git_env(DAY_ONE))
+        self.assertEqual(r.returncode, 0, shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "--all made %d commit(s) for two changed entries, not one. Output:\n%s"
+                         % (len(new), shown(r)))
+        files = self.files_of(clone, new[0])
+        self.assertTrue(any(path.startswith(COPY_FOLDER + "/") for path in files), "the commit holds no waiting-page file")
+        self.assertIn("artifacts/%s/items/q1.json" % self.QUEUE, files, "the commit holds no queue file")
+
+    def test_no_commit_under_all_writes_each_copy_and_makes_no_commit(self):
+        """--no-commit with --all writes the changed copies and makes no commit, as a single export's --no-commit does."""
+        _origin, clone = self.record_branch("all-no-commit")
+        before = self.head(clone)
+        r = self.run_cmd("--all", self.repo(), "--fetched", self.fetched_all(self.docs()), "--worktree", clone, "--no-commit",
+                         env=git_env(DAY_ONE))
+        self.assertTrue(os.path.isfile(os.path.join(clone, COPY_FOLDER, "items", "i1.json")),
+                        "scope: --all wrote no waiting-page copy. Output:\n" + shown(r))
+        self.assertEqual(self.head(clone), before, "--no-commit under --all made a commit. Output:\n" + shown(r))
+
+    def test_all_with_node_missing_commits_nothing_and_exits_2(self):
+        """--all with node missing: the waiting page's copy is written, its picture check is unknown, and no commit is made, so
+        the run exits 2. The queue entry is not exported, so no queue folder is read. A mutant that drops the `unchecked` flag
+        from export_all's commit call commits the copy: the exit code stays 2, so the commit count is what fails."""
+        _origin, clone = self.record_branch("all-no-node")
+        root = self.repo(queue=self.queue_entry(export=False))
+        items = {"item-%03d" % n: item(n) for n in range(1, 121)}  # the copy's 120 items, so item 292 is the one change
+        items[ITEM_292["id"]] = ITEM_292
+        docs = {self.WAIT: dict(items=items, meta={"page": META})}
+        pages = {self.WAIT: page_with_mockups(MOCKS_292).encode("utf-8")}
+        before = self.head(clone)
+        r = self.run_cmd("--all", root, "--fetched", self.fetched_all(docs, pages=pages), "--worktree", clone,
+                         env=dict(git_env(DAY_ONE), PATH=self.path_with_git_but_no_node()))
+        self.assertTrue(os.path.isfile(os.path.join(clone, COPY_FOLDER, "items", ITEM_292["id"] + ".json")),
+                        "scope: --all wrote no waiting-page copy. Output:\n" + shown(r))
+        self.assertTrue(any("checks unknown: " in line for line in verdict_lines(r)),
+                        "scope: no `checks unknown:` line, so the picture check did not run unknown. Output:\n" + shown(r))
+        self.assertEqual(self.head(clone), before, "--all with node missing made a commit. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 2, "--all with node missing exits %d, not 2. Output:\n%s" % (r.returncode, shown(r)))
+
 
 class NoExport(Base):
     """`"export": false` (decision waiting-data-in-repo): an artifact the repo holds and does not export, such as a page in
@@ -2370,13 +3695,15 @@ class NoExport(Base):
     EXTERNAL = ["ext%03d" % n for n in range(1, 9)]  # the eight pages of the other account, with synthetic ids
 
     def waiting(self):
-        return {"id": self.WAIT, "url": "https://claude.ai/artifact/" + self.WAIT, "role": "waiting-page", "account": "work"}
+        return {"id": self.WAIT, "role": "waiting-page", "export": "waiting",
+                "links": [{"account": "work", "url": "https://claude.ai/artifact/" + self.WAIT}]}
 
     def external(self, entry_id, held=True, **changes):
-        """An artifact of the other account. `held` (the default) adds `export` false: the repo holds the page, never exports it."""
-        entry = {"id": entry_id, "url": "https://claude.ai/artifact/" + entry_id, "role": "page", "account": "other-account"}
-        if held:
-            entry["export"] = False
+        """An artifact of the other account, with its one link in that account. `held` (the default) gives `export` false: the
+        repo holds the page and never exports it. Otherwise the entry exports to artifacts/<id>, the path the registry requires."""
+        entry = {"id": entry_id, "role": "page",
+                 "links": [{"account": "other-account", "url": "https://claude.ai/artifact/" + entry_id}],
+                 "export": False if held else "artifacts/" + entry_id}
         return dict(entry, **changes)
 
     def repo(self, entries):
@@ -2433,6 +3760,8 @@ class NoExport(Base):
         r = self.run_all(root, self.fetched_waiting(), self.out("worktree"))
         self.assertEqual(r.returncode, 2, "an export of true must make the run unknown with exit 2. Output:\n" + shown(r))
         self.assertTrue(says(r, "unknown"), "no unknown verdict printed. Output:\n" + shown(r))
+        self.assertTrue(any(line.startswith("unknown") and re.search(r"\bexport\b", line) for line in verdict_lines(r)),
+                        "the unknown verdict does not name the export that is not a path. Output:\n" + shown(r))
 
     def test_a_waiting_page_entry_with_export_false_is_unknown_not_skipped(self):
         """The waiting page is never held: export false on its role makes the registry unknown, exit 2, as a refused entry does."""
@@ -2440,6 +3769,8 @@ class NoExport(Base):
         r = self.run_all(root, self.fetched_waiting(), self.out("worktree"))
         self.assertEqual(r.returncode, 2, "a waiting-page entry with export false must make the run unknown with exit 2. Output:\n" + shown(r))
         self.assertTrue(says(r, "unknown"), "no unknown verdict printed for a waiting-page entry with export false. Output:\n" + shown(r))
+        self.assertTrue(any(line.startswith("unknown") and re.search(r"\bexport\b", line) for line in verdict_lines(r)),
+                        "the unknown verdict does not name the export false on the waiting page. Output:\n" + shown(r))
         self.assertNotIn("%s: skipped - no export" % self.WAIT, verdict_lines(r),
                          "the waiting page was skipped instead of refused. Output:\n" + shown(r))
 
@@ -2451,20 +3782,20 @@ class NoExport(Base):
         self.assertEqual(r.returncode, 0, "a run with --account must exit 0 when its other-account entries are skipped. Output:\n"
                          + shown(r))
         for entry_id in self.EXTERNAL:
-            self.assertIn("%s: skipped - account other-account" % entry_id, verdict_lines(r),
-                          "%s has no `skipped - account` line. Output:\n%s" % (entry_id, shown(r)))
+            self.assertIsNotNone(skipped_for_account(verdict_lines(r), entry_id),
+                                 "%s has no skipped line that names the rebuild remedy. Output:\n%s" % (entry_id, shown(r)))
 
     def test_an_entry_of_the_flag_account_exports_as_today_beside_the_skipped_one(self):
         """--account LABEL: an entry whose account matches exports as it does without the flag, and the waiting page does too."""
         own, other = "own001", self.EXTERNAL[0]
-        matching = {"id": own, "url": "https://claude.ai/artifact/" + own, "role": "page", "account": "work",
-                    "collections": ["items"]}
+        matching = {"id": own, "role": "page", "export": "artifacts/" + own, "collections": ["items"],
+                    "links": [{"account": "work", "url": "https://claude.ai/artifact/" + own}]}
         entries = [self.waiting(), matching, self.external(other, held=False, collections=["items"])]
         r = self.run_all(self.repo(entries), self.fetched_waiting(also=(own,)), self.out("worktree"), account="work")
         self.assertEqual(r.returncode, 0, "a run with --account must exit 0. Output:\n" + shown(r))
-        self.assertIn("%s: skipped - account other-account" % other, verdict_lines(r),
-                      "the other-account entry was not skipped. Output:\n" + shown(r))
-        self.assertIn("%s: changed 5" % self.WAIT, verdict_lines(r),
+        self.assertIsNotNone(skipped_for_account(verdict_lines(r), other),
+                             "the other-account entry was not skipped with the rebuild remedy. Output:\n" + shown(r))
+        self.assertIn("%s: changed 6" % self.WAIT, verdict_lines(r),  # 5 as without the flag, plus its sightings file
                       "the waiting page of the flag's account did not export. Output:\n" + shown(r))
         self.assertIn("%s: changed 1" % own, verdict_lines(r),
                       "the entry of the flag's account did not export as it does without the flag. Output:\n" + shown(r))
@@ -2474,8 +3805,8 @@ class NoExport(Base):
         r = self.run_all(self.repo([self.waiting(), self.external(other, held=False, collections=["items"])]),
                          self.fetched_waiting(also=(other,)), worktree, account="work")
         self.assertEqual(r.returncode, 0, "a run with --account must exit 0. Output:\n" + shown(r))
-        self.assertIn("%s: skipped - account other-account" % other, verdict_lines(r),
-                      "the other-account entry was not skipped. Output:\n" + shown(r))
+        self.assertIsNotNone(skipped_for_account(verdict_lines(r), other),
+                             "the other-account entry was not skipped with the rebuild remedy. Output:\n" + shown(r))
         self.assertFalse(os.path.exists(os.path.join(worktree, "artifacts")),
                          "a skipped entry wrote an artifacts folder although its account was not the flag's")
 
@@ -2487,8 +3818,38 @@ class NoExport(Base):
         self.assertEqual(r.returncode, 0, "a run without --account must exit 0. Output:\n" + shown(r))
         self.assertIn("%s: changed 1" % other, verdict_lines(r),
                       "an other-account entry did not export without the flag. Output:\n" + shown(r))
-        self.assertEqual([line for line in verdict_lines(r) if "skipped - account" in line], [],
+        self.assertEqual([line for line in verdict_lines(r) if "skipped" in line], [],
                          "a run without --account skipped an entry")
+
+    def test_an_entry_with_a_link_for_the_flag_account_exports_though_another_link_comes_first(self):
+        """--account LABEL reads every link of an entry, not only its first: an entry whose second link is the flag's account
+        exports as it does without the flag."""
+        own = "own001"
+        entry = {"id": own, "role": "page", "export": "artifacts/" + own, "collections": ["items"],
+                 "links": [{"account": "other-account", "url": "https://claude.ai/artifact/" + own},
+                           {"account": "work", "url": "https://claude.ai/artifact/" + own}]}
+        r = self.run_all(self.repo([self.waiting(), entry]), self.fetched_waiting(also=(own,)), self.out("worktree"), account="work")
+        self.assertEqual(r.returncode, 0, "a run with --account must exit 0. Output:\n" + shown(r))
+        self.assertTrue(any(line.startswith(own + ": changed ") for line in verdict_lines(r)),
+                        "the entry whose second link is the flag's account did not export. Output:\n" + shown(r))
+        self.assertEqual([line for line in verdict_lines(r) if line.startswith(own + ": skipped")], [],
+                         "the entry was skipped though one of its links is the flag's account. Output:\n" + shown(r))
+
+    def test_a_label_held_only_in_a_second_link_is_not_unknown(self):
+        """--account LABEL is unknown only when no entry holds the label in any of its links."""
+        second = "two001"
+        entry = {"id": second, "role": "page", "export": "artifacts/" + second, "collections": ["items"],
+                 "links": [{"account": "other-account", "url": "https://claude.ai/artifact/" + second},
+                           {"account": "gmail", "url": "https://claude.ai/artifact/" + second}]}
+        r = self.run_all(self.repo([self.waiting(), entry]), self.fetched_waiting(also=(second,)), self.out("worktree"), account="gmail")
+        lines = verdict_lines(r)
+        self.assertEqual([line for line in lines if line.startswith("unknown")], [],
+                         "a label held in a second link was reported unknown. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 0, "a label held in a second link must exit 0. Output:\n" + shown(r))
+        self.assertTrue(any(line.startswith(second + ": changed ") for line in lines),
+                        "the entry holding the label in its second link did not export. Output:\n" + shown(r))
+        self.assertIsNotNone(skipped_for_account(lines, self.WAIT),
+                             "the waiting page with no gmail link was not skipped with the rebuild remedy")
 
     def label_run(self, label):
         """--all --account LABEL over the waiting page and one other-account entry, both fetched: the run and its worktree."""
@@ -2518,15 +3879,15 @@ class NoExport(Base):
         self.assertFalse(os.path.exists(worktree), "a run whose empty label matched no entry wrote into the copy")
 
     def test_check_with_account_gets_the_usage_error_that_account_without_all_gets_and_writes_nothing(self):
-        """--check --account LABEL: the usage error that `--account` without `--all` gets (exit 2, the text main prints), and
-        nothing written. --check takes no --account, so the run refuses the flag and runs no check. The first run is the
-        control: `--account` without `--all` gets that error on main already."""
+        """--check --account LABEL: the usage error `--account goes with --all` (exit 2), and nothing written. --check takes
+        no --account, so the run refuses the flag and runs no check. The control: --rebuild with --account gets that error.
+        An export takes --account to record the account's sightings (decision waiting-data-in-repo)."""
         text = "--account goes with --all"
         fetched = self.fetch()
         page = write_text(os.path.join(self.tmp.name, "page-account.html"), "<!doctype html><title>Queue</title>")
-        control = self.run_cmd("--fetched", fetched, "--out", self.out(), "--account", "work")
-        self.assertEqual(control.returncode, 2, "the control: --account without --all must exit 2. Output:\n" + shown(control))
-        self.assertIn(text, error_line(control) or "", "the control: --account without --all does not print %r. Output:\n%s"
+        control = self.run_cmd("--rebuild", self.out(), "--batches", self.out("b"), "--account", "work")
+        self.assertEqual(control.returncode, 2, "the control: --rebuild --account must exit 2. Output:\n" + shown(control))
+        self.assertIn(text, error_line(control) or "", "the control: --rebuild --account does not print %r. Output:\n%s"
                       % (text, shown(control)))
         before = snapshot(self.tmp.name)
         r = self.run_cmd("--check", "--fetched", fetched, "--page", page, "--account", "work")
@@ -2670,7 +4031,7 @@ class PictureChecks(Copied):
         self.skipTest("the picture check cannot run here: " + why)
 
 
-class PictureHold(PictureChecks):
+class PictureHold(PictureChecks, RecordBranch):
     """Item 292 is held at export: the page's own sentence, exit 4, and the copy written as today."""
 
     def test_item_292_is_held_at_export_and_its_copy_is_still_written(self):
@@ -2698,6 +4059,22 @@ class PictureHold(PictureChecks):
         self.assertEqual(held_lines(r), [(292, "The picture of option A shows nothing the focus names (edited page).")],
                          "the held line is not the edited page's own sentence. Output:\n" + shown(r))
         self.assertEqual(r.returncode, 4, "a held item must exit 4. Output:\n" + shown(r))
+
+    def test_a_held_export_in_a_record_checkout_commits_its_copy_and_still_exits_4(self):
+        """The held line does not stop the commit: a changed export in a record-branch checkout commits its copy as it does
+        without a held item."""
+        _origin, clone = self.record_branch("held-commit")
+        fetched = self.fetch(items={ITEM_292["id"]: ITEM_292}, meta={"page": META})
+        page = write_text(os.path.join(self.tmp.name, "page-292.html"), page_with_mockups(MOCKS_292))
+        before = self.head(clone)
+        r = self.export_in(clone, fetched, "--page", page)
+        self.assertEqual(held_lines(r), [(292, HELD_SENTENCE)], "scope: item 292 is not held. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 4, "a held item must exit 4. Output:\n" + shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the held export made %d commit(s), not one. Output:\n%s" % (len(new), shown(r)))
+        files = self.files_of(clone, new[0])
+        self.assertIn(COPY_FOLDER + "/items/" + ITEM_292["id"] + ".json", files, "the commit leaves out item 292")
+        self.assertIn(COPY_FOLDER + "/page/page.html", files, "the commit leaves out the page")
 
 
 class PictureFalseAlarm(PictureChecks):
@@ -2794,8 +4171,8 @@ class PictureHoldAll(PictureChecks):
 
     def test_the_waiting_page_entry_of_all_holds_item_292(self):
         root = os.path.join(self.tmp.name, "repo")
-        registry = {"kinds": {}, "artifacts": [{"id": "page01", "url": "https://claude.ai/artifact/page01",
-                                                "role": "waiting-page", "account": "work"}]}
+        registry = {"kinds": {}, "artifacts": [{"id": "page01", "role": "waiting-page", "export": "waiting",
+                                                "links": [{"account": "work", "url": "https://claude.ai/artifact/page01"}]}]}
         write_text(os.path.join(root, ".claude", "layout-extras.json"), json.dumps(registry))
         folder = self.fetch(items={ITEM_292["id"]: ITEM_292}, meta={"page": META})
         write_bytes(os.path.join(folder, "page.html"), page_with_mockups(MOCKS_292).encode("utf-8"))
@@ -2814,8 +4191,9 @@ class PictureHoldAll(PictureChecks):
 
 
 class PictureUnknown(Copied):
-    """The check cannot run: the copy is still written, one `checks unknown:` line says why, and the exit code is as without
-    checks. Not gated: this case runs with node absent on purpose."""
+    """The picture check is skipped because node is missing: the copy is still written, one `checks unknown:` line says why,
+    and the run exits 2 (unknown). The commit half is in ExportCommit. Not gated: this case runs with node absent on purpose.
+    Only this node-missing shape pins exit 2; the no-page-file cases keep exit 0."""
 
     def test_without_node_on_the_path_the_checks_are_unknown_and_the_copy_is_written(self):
         fetched = self.fetch(items={ITEM_292["id"]: ITEM_292}, meta={"page": META})
@@ -2832,7 +4210,7 @@ class PictureUnknown(Copied):
         others = [line for line in verdict_lines(r) if re.search(r"\bchecks?\b", line, re.I) and not line.startswith("checks unknown: ")]
         self.assertEqual(others, [], "a check line other than `checks unknown:` was printed, such as a pass line. Output:\n" + shown(r))
         self.assertEqual(held_lines(r), [], "an unknown check held an item. Output:\n" + shown(r))
-        self.assertEqual(r.returncode, 0, "an unknown check must exit as without checks, 0 here. Output:\n" + shown(r))
+        self.assertEqual(r.returncode, 2, "an unknown picture check must exit 2, not %d. Output:\n%s" % (r.returncode, shown(r)))
 
 
 class PictureNoItems(Copied):
@@ -2913,8 +4291,8 @@ class NoPageFile(Copied):
 
     def test_an_all_entry_without_its_page_names_the_missing_page(self):
         root = os.path.join(self.tmp.name, "repo")
-        registry = {"kinds": {}, "artifacts": [{"id": "page01", "url": "https://claude.ai/artifact/page01",
-                                                "role": "waiting-page", "account": "work"}]}
+        registry = {"kinds": {}, "artifacts": [{"id": "page01", "role": "waiting-page", "export": "waiting",
+                                                "links": [{"account": "work", "url": "https://claude.ai/artifact/page01"}]}]}
         write_text(os.path.join(root, ".claude", "layout-extras.json"), json.dumps(registry))
         folder = self.fetch(items={ITEM_292["id"]: ITEM_292}, meta={"page": META})  # no page.html in this folder
         fetched = os.path.join(self.tmp.name, "fetched-no-page")
@@ -2947,9 +4325,10 @@ class ExitRank(PictureChecks):
     def repo(self):
         root = os.path.join(self.tmp.name, "repo")
         registry = {"kinds": {}, "artifacts": [
-            {"id": "page01", "url": "https://claude.ai/artifact/page01", "role": "waiting-page", "account": "work"},
-            {"id": "queue02", "url": "https://claude.ai/artifact/queue02", "role": "queue-page", "account": "work",
-             "collections": ["items"]}]}
+            {"id": "page01", "role": "waiting-page", "export": "waiting",
+             "links": [{"account": "work", "url": "https://claude.ai/artifact/page01"}]},
+            {"id": "queue02", "role": "queue-page", "export": "artifacts/queue02",
+             "links": [{"account": "work", "url": "https://claude.ai/artifact/queue02"}], "collections": ["items"]}]}
         write_text(os.path.join(root, ".claude", "layout-extras.json"), json.dumps(registry))
         return root
 
@@ -3216,16 +4595,17 @@ class RepublishChecksFirst(Base):
 
 class WaitingCollectionsRun(Copied):
     """--all with one registry entry `entry_id` of `role`, whose own `collections` is `collections` (None: no list, so the
-    waiting page gets the default five). The fetched page holds `items`, `answers` and the page with item 292's mockups.
-    Returns (the run, the worktree)."""
+    waiting page gets the default six). The fetched page holds `items`, `answers`, `receipts` and the page with item 292's
+    mockups. Returns (the run, the worktree)."""
 
-    def run_all(self, collections, items, answers=None, role="waiting-page", entry_id="page01"):
+    def run_all(self, collections, items, answers=None, role="waiting-page", entry_id="page01", receipts=None):
         root = os.path.join(self.tmp.name, "repo")
-        entry = {"id": entry_id, "url": "https://claude.ai/artifact/" + entry_id, "role": role, "account": "work"}
+        entry = {"id": entry_id, "role": role, "export": "waiting" if role == "waiting-page" else "artifacts/" + entry_id,
+                 "links": [{"account": "work", "url": "https://claude.ai/artifact/" + entry_id}]}
         if collections is not None:
             entry["collections"] = list(collections)
         write_text(os.path.join(root, ".claude", "layout-extras.json"), json.dumps({"kinds": {}, "artifacts": [entry]}))
-        folder = self.fetch(items=items, answers=answers, meta={"page": META})
+        folder = self.fetch(items=items, answers=answers, meta={"page": META}, receipts=receipts)
         write_bytes(os.path.join(folder, "page.html"), page_with_mockups(MOCKS_292).encode("utf-8"))
         fetched = os.path.join(self.tmp.name, "fetched-collections")
         os.makedirs(fetched)
@@ -3268,6 +4648,18 @@ class WaitingCollections(WaitingCollectionsRun):
         checks = [line for line in verdict_lines(r) if "checks" in line]
         self.assertEqual(checks, [], "a queue page with no waiting role was given a check line. Output:\n" + shown(r))
         self.assertEqual(r.returncode, 0, "a queue page with a plain item must exit 0. Output:\n" + shown(r))
+
+
+    def test_a_waiting_entry_listing_the_old_five_still_exports_its_receipts(self):
+        """The waiting page always exports receipts. An explicit list of the old five, with no receipts, does not drop them:
+        the registry adds receipts to the waiting role's list."""
+        r, worktree = self.run_all(("items", "answers", "groups", "asks", "meta"), {"plain": item(1)},
+                                   receipts={"plain": receipt(1)})
+        waiting = os.path.join(worktree, "waiting")
+        self.assertTrue(os.path.isfile(os.path.join(waiting, "items", "plain.json")),
+                        "scope: the waiting page's item did not export. Output:\n" + shown(r))
+        self.assertTrue(os.path.isfile(os.path.join(waiting, "receipts", "plain.json")),
+                        "the waiting page's explicit list of the old five dropped its receipts. Output:\n" + shown(r))
 
 
 class WaitingCollectionsHold(WaitingCollectionsRun, PictureChecks):

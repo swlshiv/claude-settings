@@ -17,13 +17,28 @@ sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import check_silent_undo as C  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+import shallow_clone as SC  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+from shards import shard_loader  # noqa: E402  the one shard helper: SILENT_UNDO_SHARD=<i>/<n> (testing/shards.py)
+sys.path.append(os.path.join(HERE, "..", "hooks"))
+import answered_claims as AC  # noqa: E402  the owner citation the lost-quote read takes (hooks/answered_claims.py OWNER_CITE), imported, never copied
+import question_form as QF  # noqa: E402  the owner date the lost-quote read takes (hooks/question_form.py _OWNER_DATE), imported, never copied
 
 RUN = os.path.realpath(_test_temp.run_folder())  # every temp repo of this run lives under it, removed at exit
 atexit.register(shutil.rmtree, RUN, True)
 
 ENV = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_AUTHOR_NAME="t",
            GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+# Fixture-only git config. The workflow's gc.auto=0 and maintenance.auto=false (checks.yml:34-39) never reach this suite:
+# bin/ci-job gives a step its own env only. Without these keys every commit, merge, fetch and revert starts a background
+# `git maintenance run --auto`. Appended after the signing opt-out's entries (lint/_test_git.py), which stay.
+GIT_FIXTURE_CONFIG = (("gc.auto", "0"), ("maintenance.auto", "false"), ("receive.autogc", "false"))
+_first = int(ENV.get("GIT_CONFIG_COUNT") or 0)
+for _index, (_key, _value) in enumerate(GIT_FIXTURE_CONFIG, start=_first):
+    ENV["GIT_CONFIG_KEY_%d" % _index] = _key
+    ENV["GIT_CONFIG_VALUE_%d" % _index] = _value
+ENV["GIT_CONFIG_COUNT"] = str(_first + len(GIT_FIXTURE_CONFIG))
 os.environ.update({k: ENV[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")})
+os.environ.update({k: v for k, v in ENV.items() if k.startswith(("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))})
 
 BODY = "".join("line %d\n" % i for i in range(1, 21))
 
@@ -45,13 +60,20 @@ def without_opt_out(env):
 
 
 class Repo:
-    def __init__(self):
+    def __init__(self, origin_head=None):
+        """origin_head pins origin/HEAD, the default-branch ref the check reads first. None keeps the machine's own default:
+        a bare repo's HEAD is `main` on this Mac and `master` where git's default is master, and a fetch makes origin/HEAD
+        only on some gits. True: origin/HEAD is origin/main after every push. False: origin/HEAD is absent, since the bare's
+        HEAD names no branch."""
         self.signs = False  # a case that signs on purpose sets this, and its git runs without the opt-out
+        self.origin_head = origin_head
         self.tmp = tempfile.TemporaryDirectory(dir=RUN)
         REPOS.append(self)
         self.dir = os.path.join(self.tmp.name, "w")
-        origin = os.path.join(self.tmp.name, "o.git")
+        origin = self.origin = os.path.join(self.tmp.name, "o.git")  # the bare that shallow_clone reads
         self.sh("init", "-q", "--bare", origin, cwd=self.tmp.name)
+        if origin_head is False:
+            self.sh("symbolic-ref", "HEAD", "refs/heads/unborn", cwd=origin)  # no branch: no fetch makes origin/HEAD
         self.sh("init", "-q", "-b", "main", self.dir, cwd=self.tmp.name)
         self.sh("remote", "add", "origin", origin)
 
@@ -59,14 +81,16 @@ class Repo:
         env = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date) if date else None
         if self.signs:
             env = without_opt_out(env or os.environ)
-        r = subprocess.run(["git", *a], cwd=cwd or self.dir, capture_output=True, text=True, env=env)
-        assert r.returncode == 0 or not ok, (a, r.stdout, r.stderr)
-        return r.stdout.strip()
+        r = subprocess.run(["git", *a], cwd=cwd or self.dir, capture_output=True, env=env)
+        out, err = r.stdout.decode("utf-8"), r.stderr.decode("utf-8", "replace")  # UTF-8, as put writes: cp1252 cannot read it
+        assert r.returncode == 0 or not ok, (a, out, err)
+        return out.strip()
 
     def put(self, path, text):
+        """Write `text` as UTF-8 with LF endings. The Windows locale codec (cp1252) cannot write the copied lint/hooks tree."""
         full = os.path.join(self.dir, path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
-        with open(full, "w") as f:
+        with open(full, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
 
     def commit(self, msg, date=None, **files):
@@ -79,10 +103,20 @@ class Repo:
     def push(self):
         self.sh("push", "-q", "origin", "main")
         self.sh("fetch", "-q", "origin")
+        if self.origin_head is True:
+            self.sh("remote", "set-head", "origin", "main")
 
     def verdict(self, head="HEAD"):
         got, self.notes = C.check(self.dir, "origin/main", head)
         return got
+
+    def shallow_clone(self, branch):
+        """A depth-1 clone of origin's `branch` in this repo's temp folder, made by the one shallow-clone fixture. Every branch
+        comes at depth 1, so origin/main is in the clone and the read has its base."""
+        dst = os.path.join(self.tmp.name, "clone-" + branch)
+        error = SC.make(self.origin, dst, self.sh("rev-parse", branch, cwd=self.origin), branch=branch)
+        assert not error, error
+        return dst
 
 
 def base_repo():
@@ -94,18 +128,23 @@ def base_repo():
     return r
 
 
+def land_pr_on_main(r, branch="pr1", msg="delete Card", **files):
+    """PR 1 on `branch`, cut from main: its commit `msg` (default: deletes Card from app.txt) merges into main with a merge commit.
+    `files` replaces that edit. Pushes main."""
+    r.sh("checkout", "-q", "-b", branch)
+    r.commit(msg, **(files or {"app_txt": BODY}))
+    r.sh("checkout", "-q", "main")
+    r.sh("merge", "-q", "--no-ff", "-m", "Merge pull request #1", branch)
+    r.push()
+
+
 class Red(unittest.TestCase):
     def setUp(self):
         self.r = base_repo()
 
     def merged_pr(self, branch="pr1", msg="delete Card", **files):
         """PR 1: deletes Card from app.txt, merges into main with a merge commit. `files` replaces that edit."""
-        r = self.r
-        r.sh("checkout", "-q", "-b", branch)
-        r.commit(msg, **(files or {"app_txt": BODY}))
-        r.sh("checkout", "-q", "main")
-        r.sh("merge", "-q", "--no-ff", "-m", "Merge pull request #1", branch)
-        r.push()
+        land_pr_on_main(self.r, branch, msg, **files)
 
     def test_revert_of_a_prior_pr(self):
         self.merged_pr()
@@ -494,6 +533,16 @@ class PrBodyEscape(unittest.TestCase):
         L, A, S = self.LINE, self.ATTR, self.SESSION
         ok, why = self.excused("Summary.\n\n%s\n%s\n%s\n" % (L, A, S))
         self.assertTrue(ok, "a key line in the attribution's paragraph with the URL stopped excusing: %r" % (why,))
+
+    def test_one_check_starts_at_most_fourteen_git_processes(self):
+        """One check() on this fixture, with no excuse, starts at most 14 git processes. A count of spawns, never a clock.
+        The long-lived cat-file --batch counts once. The fixture's own git calls run before the count is armed."""
+        spawns = SpawnCount()
+        with spawns.armed():
+            got, _ = C.check(self.r.dir, "origin/main", "HEAD")
+        self.assertTrue(any("app.txt" in p and "undoing" in p for p in got), "premise: the check did not reach its verdict: %r" % (got,))
+        self.assertGreater(spawns.n, 0, "premise: SpawnCount saw no git spawn")
+        self.assertLessEqual(spawns.n, 14, "git spawns for one check() on the PrBodyEscape fixture: %d, at most 14" % spawns.n)
 
 
 BLOCK = "alpha one\nbeta two\ngamma three\ndelta four\nepsilon five\nzeta six\n"
@@ -903,9 +952,10 @@ class MainLineDrop:
     """The one home of the fixture for a case that merges main into a feat branch and drops lines main added to
     app.txt. main is pushed with app.txt at BODY, and feat is cut from it with the commit `cut_feat` writes."""
     T0, T1, T2 = "2026-01-01T10:00:00", "2026-01-02T10:00:00", "2026-01-03T10:00:00"
+    ORIGIN_HEAD = None  # the origin_head option of the Repo that cut_feat makes; None keeps the machine's default
 
     def cut_feat(self, msg, **files):
-        r = self.r = Repo()
+        r = self.r = Repo(origin_head=self.ORIGIN_HEAD)
         r.put("app.txt", BODY)
         r.commit("base", date="2025-12-01T10:00:00", other_txt="o1\n")
         r.push()
@@ -927,6 +977,57 @@ class MainLineDrop:
         r.put("app.txt", BODY)
         r.sh("add", "-A")
         r.sh("commit", "-q", "-m", msg, date=date)
+
+    LINE = "main line: added by main after the cut"
+
+    def octopus_of(self, carrier, merged, drop=False):
+        """Builds the merge on a fresh repo from cut_feat. side-a and side-b each add their own file, cut from feat. Main then
+        adds LINE to app.txt. The carrier, one of feat, side-a and side-b, merges main. feat then takes `merged` in one merge
+        commit. Two names in `merged` make an octopus. With `drop`, the commit is amended to set app.txt back to BODY, so the
+        carrier's line is dropped. -> (the head sha, the carrier's sha)."""
+        self.cut_feat("feat adds its own file", feat_txt="feat\n")
+        r = self.r
+        for name in ("side-a", "side-b"):
+            r.sh("checkout", "-q", "-b", name, "feat")
+            r.put(name + ".txt", name + "\n")
+            r.commit(name + " adds its own file")
+            r.sh("checkout", "-q", "feat")
+        self.main_commit("main adds a line", self.T1, app_txt=BODY + self.LINE + "\n")
+        r.sh("checkout", "-q", carrier)
+        r.sh("merge", "-q", "--no-edit", "--no-ff", "main")
+        carried = r.sh("rev-parse", carrier)
+        r.sh("checkout", "-q", "feat")
+        r.sh("merge", "-q", "--no-ff", "-m", "Merge %s into feat" % " and ".join(merged), *merged)
+        if drop:
+            self.drop_main_lines()
+        return r.sh("rev-parse", "HEAD"), carried
+
+    def drop_main_lines(self):
+        """Sets app.txt back to BODY and amends HEAD: every line main added to it is dropped, with no conflict."""
+        self.r.put("app.txt", BODY)
+        self.r.sh("add", "-A")
+        self.r.sh("commit", "-q", "--amend", "--no-edit")
+
+    def parent_count(self, rev):
+        return len(self.r.sh("rev-list", "--parents", "-n", "1", rev).split()) - 1
+
+    def assert_origin_head(self, origin_head):
+        """Premise: origin/HEAD is origin/main when origin_head is True, and absent when False. Pins the default-branch refs."""
+        head = self.r.sh("rev-parse", "--verify", "-q", "origin/HEAD", ok=False)
+        if origin_head is True:
+            self.assertEqual(head, self.r.sh("rev-parse", "origin/main"), "premise: origin/HEAD is not origin/main")
+        else:
+            self.assertEqual(head, "", "premise: origin/HEAD resolves to %s, though the fixture pins it absent" % head[:9])
+
+    def assert_dropped(self, head, carried):
+        """Premise: the carrier's app.txt holds the line, and the merge's app.txt does not."""
+        self.assertIn(self.LINE, self.r.sh("show", carried + ":app.txt"), "premise: parent %s does not hold the line" % carried[:9])
+        self.assertNotIn(self.LINE, self.r.sh("show", head + ":app.txt"), "premise: merge %s still holds the line" % head[:9])
+
+    def assert_drops(self, problems, carried, head):
+        """One FAIL names the line the merge drops and the parent that held it, by that parent's sha."""
+        named = [p for p in problems if "drops" in p and carried[:9] in p and self.LINE in p]
+        self.assertTrue(named, "merge %s drops the line parent %s holds, and no finding names it: %r" % (head[:9], carried[:9], problems))
 
 
 class OwnHistory(MainLineDrop, unittest.TestCase):
@@ -1273,7 +1374,7 @@ class RenamedFile(unittest.TestCase):
         self.assertEqual(self.r.verdict(), [])
 
 
-ALLPASS = "      - uses: shivinate7/claude-settings/actions/all-jobs-passed@1cc47f015bdaf073d8cb0f043a988c28d09aa3e1 # main, Oct %d\n"
+ALLPASS = "      - uses: swlshiv/claude-settings/actions/all-jobs-passed@1cc47f015bdaf073d8cb0f043a988c28d09aa3e1 # main, Oct %d\n"
 
 
 class PinComment:
@@ -1447,6 +1548,183 @@ class MergeTool(unittest.TestCase):
         self.assertIn("app.txt", str(cm.exception))
         r.sh("checkout", "-q", "main")
         merge.undo_check(r.dir, "origin/main")  # a branch at main: green, no raise
+
+
+def undo_outcome(wt):
+    """(class name, message) of what merge.undo_check says about wt's HEAD against origin/main; ("clean", "") when it returns."""
+    import merge
+    try:
+        merge.undo_check(wt, "origin/main")
+    except merge.Stop as e:
+        return type(e).__name__, str(e)
+    return "clean", ""
+
+
+def undo_outcome_and_fetches(wt):
+    """(class name, message, steps): undo_outcome(wt), and the step of each fetch that deepen_shallow ran on wt, in order."""
+    import merge
+    steps, real = [], merge.git_fetch_retry_lock
+
+    def record(root, *args):
+        steps.append(args[0])  # deepen_shallow calls git_fetch_retry_lock(wt, step, *refs)
+        return real(root, *args)
+    with unittest.mock.patch.object(merge, "git_fetch_retry_lock", record):
+        kind, msg = undo_outcome(wt)
+    return kind, msg, steps
+
+
+def add_empty_commits(r, branch, n):
+    """`n` empty commits on `branch`, the first cut from main's tip. One fast-import stream writes them all: a 600-commit
+    history costs one git start."""
+    if not n:
+        return
+    stream = []
+    for i in range(n):
+        msg = "filler %d\n" % i
+        stream.append("commit refs/heads/%s\ncommitter t <t@t> 1700000000 +0000\ndata %d\n%s" % (branch, len(msg), msg))
+        if i == 0:
+            stream.append("from refs/heads/main\n")
+    subprocess.run(["git", "fast-import", "--quiet"], input="".join(stream).encode(), cwd=r.dir, check=True, capture_output=True)
+
+
+def landed_pr_repo(revert=True, fillers=0):
+    """PR 1 has landed on main, and branch `lane` is cut from main after that. With `revert`, lane reverts the merge, which puts
+    Card back: a silent undo of main's work. Without it, lane only edits other.txt. lane is pushed; the checkout is on lane.
+    With `fillers`, lane first takes that many empty commits, so the revert sits `fillers` + 2 commits past the merge."""
+    r = base_repo()
+    land_pr_on_main(r)
+    merged = r.sh("rev-parse", "main")
+    r.sh("branch", "lane")
+    add_empty_commits(r, "lane", fillers)
+    r.sh("checkout", "-q", "lane")
+    r.commit("tidy other", other_txt="other v2\n")
+    if revert:
+        r.sh("revert", "--no-edit", "-m", "1", merged)
+    r.sh("push", "-q", "origin", "lane")
+    return r
+
+
+class ShallowDeepen(unittest.TestCase):
+    """On a shallow clone the merge tool's gate deepens the history and reads the branch, where it read unknown. A deepen that
+    fails stays unknown and refuses. Each control reads the same fixture whole, so a red case fails on the shallow read, not on
+    its fixture."""
+
+    def assert_shallow_clone(self, r, sh, branch):
+        """Premise: the clone is shallow, holds origin/main, and its HEAD is origin's `branch` tip."""
+        self.assertEqual(r.sh("rev-parse", "--is-shallow-repository", cwd=sh), "true", "premise: the clone is not shallow")
+        self.assertTrue(r.sh("rev-parse", "--verify", "-q", "origin/main", cwd=sh, ok=False), "premise: the clone has no origin/main")
+        self.assertEqual(r.sh("rev-parse", "HEAD", cwd=sh), r.sh("rev-parse", "origin/" + branch, cwd=sh),
+                         "premise: HEAD is not origin/%s" % branch)
+
+    def failed_deepen_clone(self, how):
+        """A shallow clone of the landed-PR fixture whose deepen fetch fails and so stays shallow. `remote_gone` removes origin;
+        `no_remote` points the clone at a path that is not there."""
+        r = landed_pr_repo(revert=True)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        if how == "remote_gone":
+            _test_temp.rmtree_quiet(r.origin)  # swallows its errors, so the premise below checks the remote is gone
+            self.assertFalse(os.path.exists(r.origin), "premise: the fixture remote survived its removal, so the deepen would not fail")
+        else:
+            r.sh("remote", "set-url", "origin", "file://" + os.path.join(r.tmp.name, "absent.git"), cwd=sh)
+        return sh
+
+    def test_a_shallow_clone_is_deepened_and_its_silent_undo_is_found(self):
+        r = landed_pr_repo(revert=True)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg = undo_outcome(sh)
+        self.assertEqual(kind, "Dropped", "the shallow clone's silent undo is not found; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the refusal does not name the reverted file: %s" % msg)
+
+    def test_a_shallow_clone_with_no_undo_reads_clean_after_the_deepen(self):
+        r = landed_pr_repo(revert=False)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg = undo_outcome(sh)
+        self.assertEqual(kind, "clean", "a shallow clone with no undo is not read clean; the read is %s: %s" % (kind, msg))
+
+    def test_a_failed_deepen_stays_unknown_and_refuses(self):
+        for how in ("remote_gone", "no_remote"):
+            with self.subTest(how=how):
+                kind, msg = undo_outcome(self.failed_deepen_clone(how))
+                self.assertEqual(kind, "Unread", "a failed deepen is not refused as Unread; the read is %s: %s" % (kind, msg))
+
+    def test_the_reason_flag_does_not_lift_a_shallow_clone_it_could_not_deepen(self):
+        import merge
+        for how in ("remote_gone", "no_remote"):
+            with self.subTest(how=how):
+                sh = self.failed_deepen_clone(how)
+                try:
+                    lifted = merge.undo_check(sh, "origin/main", unknown_ok="octopus read it")
+                except merge.Unread:
+                    continue
+                self.fail("the reason flag lifted a shallow clone it could not deepen (undo_check returned %r); it must refuse as Unread" % (lifted,))
+        r = landed_pr_repo(revert=True)  # control: the flag still lifts an unknown that is not a shallow clone
+        lifted = merge.undo_check(r.dir, "origin/nope", unknown_ok="control reason")
+        self.assertEqual(lifted, "control reason", "control: the reason flag does not lift a whole clone's unknown; it returned %r" % (lifted,))
+
+    def test_control_full_clone_reads_both_fixtures(self):
+        for revert, want in ((True, "Dropped"), (False, "clean")):
+            with self.subTest(revert=revert):
+                r = landed_pr_repo(revert)
+                kind, msg = undo_outcome(r.dir)
+                self.assertEqual(kind, want, "the whole clone reads the fixture as %s, not %s: %s" % (kind, want, msg))
+                if revert:
+                    self.assertIn("app.txt", msg, "the whole clone's refusal does not name app.txt: %s" % msg)
+
+    def test_control_unshallowed_clone_refuses_the_same_undo(self):
+        r = landed_pr_repo(revert=True)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        r.sh("fetch", "-q", "--unshallow", "origin", cwd=sh)
+        kind, msg = undo_outcome(sh)
+        self.assertEqual(kind, "Dropped", "the clone once unshallowed does not read the undo; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the unshallowed clone's refusal does not name app.txt: %s" % msg)
+
+    def test_a_revert_past_the_first_deepen_step_is_read_after_the_second(self):
+        """The revert sits 62 commits past the merge: past --deepen=50, short of the whole history. The second step (--deepen=500)
+        must run and reach the merge. The clone must not need --unshallow for it."""
+        r = landed_pr_repo(revert=True, fillers=60)
+        span = int(r.sh("rev-list", "--count", "main..lane"))
+        self.assertTrue(50 < span <= 550, "premise: the revert is %d commits past the merge, not past the first step and within both" % span)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg, steps = undo_outcome_and_fetches(sh)
+        deepen = [s for s in steps if s.startswith("--deepen=")]
+        self.assertGreaterEqual(len(deepen), 2, "the second deepen step did not run; the fetches were %s" % steps)
+        self.assertNotIn("--unshallow", steps, "the clone needed --unshallow; the second deepen step did not reach the merge: %s" % steps)
+        self.assertEqual(kind, "Dropped", "the clone past the first step does not read the undo; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the refusal does not name the reverted file: %s" % msg)
+        control = undo_outcome(r.dir)[0]
+        self.assertEqual(control, "Dropped", "control: the whole clone of the same fixture does not read the undo; it reads %s" % control)
+
+    def test_a_revert_past_both_deepen_steps_is_read_after_unshallow(self):
+        """The revert sits 602 commits past the merge, past --deepen=50 and --deepen=500 together, so only --unshallow reaches it."""
+        r = landed_pr_repo(revert=True, fillers=600)
+        span = int(r.sh("rev-list", "--count", "main..lane"))
+        self.assertGreater(span, 550, "premise: the revert is %d commits past the merge, not past both deepen steps" % span)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg, steps = undo_outcome_and_fetches(sh)
+        self.assertIn("--unshallow", steps, "the --unshallow step did not run; the fetches were %s" % steps)
+        self.assertEqual(kind, "Dropped", "the clone once unshallowed does not read the undo; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the refusal does not name the reverted file: %s" % msg)
+        control = undo_outcome(r.dir)[0]
+        self.assertEqual(control, "Dropped", "control: the whole clone of the same fixture does not read the undo; it reads %s" % control)
+
+
+class OctopusUndoCheck(MainLineDrop, unittest.TestCase):
+    """The merge tool's gate passes a clean octopus merge with no reason flag. The flag's text lists an octopus merge among the
+    causes of an unread history. The check reads a clean octopus pairwise (lint/check_silent_undo.py, lost_lines), so it is not unknown."""
+
+    def test_a_clean_octopus_merge_passes_the_undo_check_with_no_flag(self):
+        for carrier in ("feat", "side-a", "side-b"):
+            with self.subTest(carrier=carrier):
+                head, _ = self.octopus_of(carrier, ("side-a", "side-b"))
+                self.assertEqual(self.parent_count(head), 3, "premise: the head is an octopus merge of three parents")
+                kind, msg = undo_outcome(self.r.dir)
+                self.assertEqual(kind, "clean", "a clean octopus merge with %s holding the line stops at the gate: %s: %s" % (carrier, kind, msg))
 
 
 # ------------------------------------------------------ scan cost and NUL lines
@@ -1793,10 +2071,11 @@ class RawBytes(unittest.TestCase):
 class FailReads:
     """Every read of `rev:path` fails while the block is armed, as a read fails mid-scan: `git show`
     exits 128, and cat-file answers `missing` for a blob it holds. Other reads are real. main reads with
-    `git show`; the Blobs reader reads with cat-file, so both are patched. `hits` counts the failed reads."""
+    `git show`; the Blobs reader reads with cat-file, so both are patched. `hits` counts the failed reads.
+    With no path, the spec is `rev` as it is, such as `origin/main^{commit}`, which Blobs.commit asks cat-file for."""
 
-    def __init__(self, rev, path):
-        self.want, self.hits = "%s:%s" % (rev, path), 0
+    def __init__(self, rev, path=None):
+        self.want, self.hits = (rev if path is None else "%s:%s" % (rev, path)), 0
         self.real_run, self.real_popen = subprocess.run, subprocess.Popen
 
     def run(self, args, *a, **k):
@@ -2321,7 +2600,8 @@ class DropsLinesHint(unittest.TestCase):
         self.assertNotIn(self.r.sh("rev-parse", "HEAD")[:7], text)  # the culprit, not the head
 
     def test_a_misplaced_line_in_any_paragraph_is_refused_with_a_hint(self):
-        """Rows: the line in its own paragraph above Co-Authored-By, and a line inside a body paragraph."""
+        """Rows: the line in its own paragraph above Co-Authored-By, and a line inside a body paragraph. Each row holds the
+        hint's wording through both APIs: check()'s refusal names the commit, and misplaced_message() names the message."""
         for msg in (self.ABOVE, self.IN_BODY):
             with self.subTest(msg=msg):
                 self.r = base_repo()
@@ -2329,6 +2609,8 @@ class DropsLinesHint(unittest.TestCase):
                 sha = self.revert_with(msg)
                 got, text = self.said()
                 self.assertRefusedWithHint(sha, got, text)
+                hint = C.misplaced_message(self.r.dir, msg)
+                self.assertTrue(hint and all(self.HINT in h for h in hint), hint)
 
     def test_a_trailer_that_parses_is_excused_with_no_hint(self):
         self.land_pr()
@@ -2478,6 +2760,101 @@ class DropsLinesHint(unittest.TestCase):
         self.assertIn("app.txt -- the owner wants Card back", read_back(block), "git reads no Drops-lines trailer from the merge refusal's message")
         self.assertIn(PROOF, text, "the merge refusal does not print the proof command: %r" % text)
 
+    # ------------------------------------------------ the remedy names the PR body's rule
+
+    def test_the_remedy_says_a_pr_body_line_counts_only_in_the_last_paragraph_of_the_pr_body(self):
+        """The remedy says where a PR-body line must sit, so a reader who wrote it mid-body sees why it excuses nothing."""
+        self.assertIn("last paragraph of the PR body", C.remedy_text(),
+                      "the remedy does not say a PR-body line counts only in the last paragraph of the PR body")
+
+    def test_a_refusal_prints_the_pr_body_last_paragraph_rule(self):
+        """The CLI refusal prints the same remedy, so the rule reaches the reader at the refusal."""
+        rc, text = self.remedy_run()
+        self.assertEqual(rc, 1, "premise: the refused check exits 1: %r" % text)
+        self.assertIn("last paragraph of the PR body", text,
+                      "the CLI refusal does not say a PR-body line counts only in the last paragraph of the PR body: %r" % text)
+
+    def test_the_merge_refusal_prints_the_pr_body_last_paragraph_rule(self):
+        """merge.undo_check refuses with the same remedy, so the rule reaches the merge tool's reader too."""
+        import merge
+        self.land_pr()
+        self.revert_with("Bring Card back")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(merge.Stop) as cm:
+            merge.undo_check(self.r.dir, "origin/main")
+        text = out.getvalue() + "\n" + str(cm.exception)
+        self.assertIn("app.txt", str(cm.exception))  # the refusal holds
+        self.assertIn("last paragraph of the PR body", text,
+                      "the merge refusal does not say a PR-body line counts only in the last paragraph of the PR body: %r" % text)
+
+    # ------------------------------------------------ a PR-body line outside its last paragraph
+
+    BODY_WHY = "Drops-lines: app.txt -- the owner wants Card back"
+    BODY_PLAN = "Test plan: ran it."
+
+    def body_check(self, body):
+        """check() with the PR body, on the revert of PR 1 (the finding). -> (problem lines, notes)."""
+        return C.check(self.r.dir, "origin/main", "HEAD", pr_body=body)
+
+    def test_a_pr_body_line_outside_its_last_paragraph_gets_one_hint_and_still_refuses(self):
+        """check() reads the PR body as git reads a message. A Drops-lines line above its last paragraph excuses nothing,
+        and check() adds one hint line that names the PR body. The hint never excuses the finding."""
+        self.land_pr()
+        self.revert_with("Bring Card back")
+        rows = ("Summary.\n\n%s\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN),                       # its own paragraph, above the last
+                "Summary.\n%s\nthe rest of the why\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN),     # a line inside a body paragraph
+                "Summary.\n\n%s\n\n%s\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN, PrBodyEscape.ATTR))  # above the closing attribution
+        for body in rows:
+            with self.subTest(body=body):
+                got, notes = self.body_check(body)
+                self.assertTrue(any("app.txt" in p for p in got), "the misplaced line excused the finding: %r" % got)
+                self.assertFalse(any(n.startswith("ALLOWED") for n in notes), notes)
+                marked = [l for l in got + notes if "outside its last paragraph" in l]
+                self.assertEqual(len(marked), 1, "want one hint line outside its last paragraph: %r" % (got + notes,))
+                self.assertIn("PR body", marked[0], "the hint does not name the PR body: %r" % marked[0])
+
+    def test_a_pr_body_line_in_the_last_paragraph_gets_no_hint_while_the_finding_stands(self):  # control
+        """A line in the last paragraph counts. For another path it excuses nothing, so the finding stands, and no hint is said.
+        Rows: the plain last paragraph, then the same with a closing fence, and with the attribution after it.
+        A builder who hints on any Drops-lines line in the body fails here."""
+        self.land_pr()
+        self.revert_with("Bring Card back")
+        other = "Drops-lines: other.txt -- not this file"
+        rows = ("Summary.\n\n%s\n" % other,
+                "Summary.\n\n%s\n\n```\nlog output\n```\n" % other,
+                "Summary.\n\n%s\n\n%s\n" % (other, PrBodyEscape.ATTR))
+        for body in rows:
+            with self.subTest(body=body):
+                got, notes = self.body_check(body)
+                self.assertTrue(any("app.txt" in p for p in got), "premise: the finding stands: %r" % got)
+                self.assertEqual([l for l in got + notes if "outside its last paragraph" in l], [],
+                                 "a hint for a line in the last paragraph: %r" % (got + notes,))
+
+    def test_a_pr_body_line_with_no_finding_prints_no_hint(self):  # control
+        """No finding, no hint, however the body reads."""
+        r = self.r
+        r.sh("checkout", "-q", "-b", "quiet")
+        r.commit("other work", other_txt="other v2\n")
+        got, notes = self.body_check("Summary.\n\n%s\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN))
+        self.assertEqual(got, [], got)
+        self.assertEqual(notes, [], notes)
+
+    def test_a_pr_body_with_no_misplaced_line_gets_no_hint(self):  # control
+        """A hint shows only for a line that starts `Drops-lines:` outside the last paragraph. The finding stands in each row.
+        Rows: the words mid-line in prose, the line only inside a fenced block, only inside an HTML comment, no such line."""
+        self.land_pr()
+        self.revert_with("Bring Card back")
+        rows = ("Summary.\n\nWe say %s in prose.\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN),
+                "Summary.\n\n```\n%s\n```\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN),
+                "Summary.\n\n<!--\n%s\n-->\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN),
+                "Summary.\n\n%s\n" % self.BODY_PLAN)
+        for body in rows:
+            with self.subTest(body=body):
+                got, notes = self.body_check(body)
+                self.assertTrue(any("app.txt" in p for p in got), "premise: the finding stands: %r" % got)
+                self.assertEqual([l for l in got + notes if "outside its last paragraph" in l], [],
+                                 "a hint with no misplaced line: %r" % (got + notes,))
+
     # ------------------------------------------------ which reason is kept
 
     def two_reasons(self, first, second):
@@ -2613,16 +2990,37 @@ class DropsLinesHint(unittest.TestCase):
 
     def test_the_hint_costs_a_constant_number_of_git_spawns_at_fifty_candidates(self):
         """50 commits each hold a misplaced line. Reading them must not cost a git process per commit: at most 2 in all.
-        A count of spawns, not a time. `misplaced` is the hint's read."""
+        A count of spawns, not a time. `misplaced` is the hint's read. A clean commit at the tip, whose line git reads, is in
+        the same range: the output is exactly the 50 candidates, and the clean commit is not named."""
         r = self.r
         r.sh("checkout", "-q", "-b", "many")
         for i in range(50):
             r.sh("commit", "-q", "--allow-empty", "-m", "Bring Card back %d\n\n%s\n\n%s" % (i, self.WHY, self.CO))
+        r.sh("commit", "-q", "--allow-empty", "-m", self.RIGHT)
+        clean = r.sh("rev-parse", "HEAD")[:9]
         fault = SpawnCount()
         with fault.armed():
             out = C.misplaced(r.dir, "origin/main..HEAD")
         self.assertIn(self.HINT, "\n".join(out), out)  # the read ran, and found the candidates
+        self.assertEqual(len(out), 50, "the hint names %d commits for 50 candidates and one clean commit: %r" % (len(out), out))
+        self.assertFalse(any(clean in h for h in out), "the clean commit is named: %r" % out)
         self.assertLessEqual(fault.n, 2, "git spawns for 50 candidate commits: %d" % fault.n)
+
+    def test_misplaced_message_hints_a_line_sharing_the_last_paragraph_with_prose(self):
+        """Prose in the last paragraph stops git from reading the line, so the line is misplaced too."""
+        hint = C.misplaced_message(self.r.dir, "Bring Card back\n\nWhy the card returns.\n%s" % self.WHY)
+        self.assertTrue(hint and all(self.HINT in h for h in hint), hint)
+
+    def test_misplaced_message_is_empty_for_a_clean_message(self):
+        self.assertEqual(C.misplaced_message(self.r.dir, self.RIGHT), [])
+
+    def test_misplaced_message_starts_no_process_without_a_key_line(self):
+        """A message with no line that starts with the key is not sent to git: zero spawns, and no hint."""
+        fault = SpawnCount()
+        with fault.armed():
+            out = C.misplaced_message(self.r.dir, "Bring Card back\n\nWhy the card returns.\n%s" % self.CO)
+        self.assertEqual(out, [])
+        self.assertEqual(fault.n, 0, "git spawns for a message with no key line: %d" % fault.n)
 
 
 class RecordsPage(unittest.TestCase):
@@ -2660,12 +3058,9 @@ class RecordsPage(unittest.TestCase):
     PY = dict(ENV, PYTHONDONTWRITEBYTECODE="1")  # no __pycache__ in a fixture: `git add -A` would commit it
 
     def put_lf(self, r, files):
-        """Write files with LF endings, as the generator does. Repo.put writes the platform's endings."""
+        """Write files with LF endings, as the generator does: Repo.put's one write."""
         for path, text in files.items():
-            full = os.path.join(r.dir, *path.split("/"))
-            os.makedirs(os.path.dirname(full), exist_ok=True)
-            with open(full, "w", encoding="utf-8", newline="\n") as f:
-                f.write(text)
+            r.put(path, text)
 
     def commit_all(self, r, msg):
         r.sh("add", "-A")
@@ -2764,6 +3159,251 @@ class RecordsPage(unittest.TestCase):
         self.commit_all(r, "drop the debts from the records page, with the generator that drops them")
         got, notes = C.check(r.dir, "origin/main", "HEAD", tool=self.TOOL)
         self.assertTrue(any("docs/records.md" in p for p in got), (got, notes))
+
+
+class ConceptBlock(unittest.TestCase):
+    """A concept page holds hand-written lines (title, purpose, `## Members`) and a generated block between the
+    generator's markers. Regenerating the block is no undo: the check renders it from the commits the page records.
+    Dropping a hand line that main wrote is an undo, and so is a block that is no longer that render. A page whose
+    markers are not one pair gets no exemption. The markers, the folder and the block's text come from
+    lint/hook_catalog.py, never from a copy here."""
+
+    HAND = (("title", "# Concept: merging\n\n"), ("purpose", "Purpose: keep the merge pilot small.\n\n"),
+            ("members", "## Members\n\n"))
+    R_ONE = {"id": "r-one", "at": "2026-11-10T09:00:00-06:00", "ruling": "Keep the pilot small.", "source": "owner"}
+    R_ONE_OLD = dict(R_ONE, ruling="Keep the pilot.")  # the wording the older store commit holds
+    R_TWO = {"id": "r-two", "at": "2026-11-20T09:00:00-06:00", "ruling": "Gate the merge.", "source": "owner"}
+    MEMBERS = ("ruling: r-one", "ruling: r-two")
+
+    def setUp(self):
+        import hook_catalog as gen  # the one home of the markers, the folder and render_concept
+        self.gen = gen
+        self.path = "%s/merging.md" % gen.CONCEPTS_DIR
+
+    def page(self, root, drop=None, store=None, records=None, members=()):
+        """The page with its hand lines but `drop`, its `members` listed under the heading, and its block from the
+        generator's render for the commits `store` and `records` (None: no built line). The rulings of `members` are
+        read from the store at `store`, as the ruled store holds that commit. The block is always a render."""
+        hand = "".join(text for name, text in self.HAND if name != drop)
+        listed = "".join("- %s\n" % m for m in members) + ("\n" if members else "")
+        bare = hand + listed + self.gen.CONCEPT_BEGIN + "\n" + self.gen.CONCEPT_END + "\n"
+        entries = self.gen.ruled_store.read_store(root, store)[0] if store and members else []
+        return self.gen.render_concept(bare, root, entries=entries, commit=store, records_commit=records)
+
+    def git_in(self, r, *args, text=None):
+        """The stdout of one git start in `r`, with `text` on stdin. Bytes both ways: text mode on Windows writes "\\r\\n" for
+        each "\\n", and mktree then stores the names with a "\\r" in them."""
+        done = subprocess.run(["git", "-C", r.dir, *args], input=None if text is None else text.encode("utf-8"),
+                              capture_output=True, check=True)
+        return done.stdout.decode("utf-8").strip()
+
+    def store_commit(self, r, rulings, parent=None):
+        """A commit whose tree holds each ruling as a file in the ruled store's folder. Built with plumbing, so the working
+        tree and main keep their own files. Returns its sha, which a concept page records as its store commit."""
+        tree = self.git_in(r, "mktree", text="".join("100644 blob %s\t%s.json\n" % (
+            self.git_in(r, "hash-object", "-w", "--stdin", text=json.dumps(e)), e["id"]) for e in rulings))
+        for name in reversed(self.gen.ruled_store.STORE_DIR.strip("/").split("/")):
+            tree = self.git_in(r, "mktree", text="040000 tree %s\t%s\n" % (tree, name))
+        return self.git_in(r, "commit-tree", tree, "-m", "store", *(["-p", parent] if parent else []))
+
+    def land(self, r, msg, text):
+        """Commit the page to main and push it. Returns main's tip."""
+        r.commit(msg, **{self.path: text})
+        r.push()
+        return r.sh("rev-parse", "HEAD")
+
+    def main_regenerates(self, r, base):
+        """The base page with its block empty, then main's regeneration of it: the built lines main wrote. Returns main's
+        tip. A branch cut from there is the case under test."""
+        self.land(r, "concept page", self.page(r.dir))
+        return self.land(r, "main regenerates the block", self.page(r.dir, store=base, records=base))
+
+    def test_a_regenerated_block_that_drops_the_records_line_main_wrote_is_not_an_undo(self):
+        """The branch regenerates the block from its own store commit and records no records commit: the page is an
+        old-form page, so the check renders it with no records line too. Main's records line goes, and that is the
+        generator's own output for the page, not an undo."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        main_text = r.sh("show", "%s:%s" % (tip, self.path))
+        self.assertIsNotNone(self.gen.CONCEPT_BUILT_RECORDS.search(main_text))  # premise: main's page holds the records line
+        head = self.page(r.dir, store=tip)
+        self.assertIsNone(self.gen.CONCEPT_BUILT_RECORDS.search(head))  # premise: the branch's page has none
+        r.commit("regenerate the block from the branch's store commit", **{self.path: head})
+        got = r.verdict()
+        self.assertEqual(got, [], (got, r.notes))
+
+    def test_a_regenerated_block_that_swaps_both_built_lines_is_not_an_undo(self):
+        """Control: the branch regenerates both built lines with new commits. The same-shape swap reads as a rewrite,
+        not an undo, so the check must stay clean on it."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate both built lines from the branch's own commits", **{self.path: self.page(r.dir, store=tip, records=tip)})
+        got = r.verdict()
+        self.assertEqual(got, [], (got, r.notes))
+
+    def main_adds_then_branch_drops(self, drop):
+        """Main inserts the hand line `drop` into the page. A branch cut from there regenerates the block, which is fine,
+        and leaves that line out, which is an undo: the finding names main's commit that the branch undoes."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        self.land(r, "concept page", self.page(r.dir, drop=drop, store=base, records=base))
+        tip = self.land(r, "main adds the hand line", self.page(r.dir, store=base, records=base))
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate the block and leave the hand line out",
+                 **{self.path: self.page(r.dir, drop=drop, store=tip, records=tip)})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p and "main adds the hand line" in p for p in got), (got, r.notes))
+
+    def test_dropping_a_title_main_wrote_is_still_an_undo(self):
+        self.main_adds_then_branch_drops("title")
+
+    def test_dropping_a_purpose_paragraph_main_wrote_is_still_an_undo(self):
+        self.main_adds_then_branch_drops("purpose")
+
+    def test_dropping_a_members_heading_main_wrote_is_still_an_undo(self):
+        self.main_adds_then_branch_drops("members")
+
+    def malformed_regen(self, broken):
+        """The twin of the first case with its markers broken. `broken` turns that regeneration into a page whose
+        markers are not one pair, which gets no exemption."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        page = broken(self.page(r.dir, store=tip))
+        with self.assertRaises(self.gen.ConceptError):  # the premise: the markers are not one pair
+            self.gen.concept_block_span(page)
+        r.commit("regenerate the block, with its markers broken", **{self.path: page})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def test_a_page_with_a_second_begin_marker_gets_no_exemption(self):
+        self.malformed_regen(lambda text: text + self.gen.CONCEPT_BEGIN + "\n")
+
+    def test_a_page_with_a_second_end_marker_gets_no_exemption(self):
+        self.malformed_regen(lambda text: text + self.gen.CONCEPT_END + "\n")
+
+    def test_a_hand_edited_block_that_drops_the_records_line_main_wrote_is_still_an_undo(self):
+        """The block no longer equals the render: a line typed into it, on top of the regeneration above. Only the
+        render is exempt, so the check refuses it. An edit that loses no main line is not this check's; --check owns it."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        fresh = self.page(r.dir, store=tip)
+        typed = fresh.replace(self.gen.CONCEPT_BEGIN + "\n", self.gen.CONCEPT_BEGIN + "\nTyped by hand.\n", 1)
+        self.assertNotEqual(typed, fresh)  # the premise: the block no longer equals the render
+        r.commit("hand-edit the block after regenerating it", **{self.path: typed})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def commit_files(self, r, msg, files):
+        """Commit each path in `files` (path -> text) as it is, with no key mangling. Returns the tip."""
+        for path, text in files.items():
+            r.put(path, text)
+        r.sh("add", "-A")
+        r.sh("commit", "-q", "-m", msg)
+        r.push()
+        return r.sh("rev-parse", "HEAD")
+
+    def test_a_page_regenerated_from_an_older_store_commit_still_drops_the_rulings_main_wrote(self):
+        """Main's page records the newer store commit, which adds the second ruling. The branch's page records the older
+        commit, which lacks it, so its block drops the line main wrote. The page is its own exact render, so only the
+        undo check can refuse it."""
+        r = base_repo()
+        old = self.store_commit(r, [self.R_ONE])
+        new = self.store_commit(r, [self.R_ONE, self.R_TWO], parent=old)
+        self.land(r, "concept page", self.page(r.dir, store=old, members=("ruling: r-one",)))
+        tip = self.land(r, "main regenerates from the newer store", self.page(r.dir, store=new, members=self.MEMBERS))
+        self.assertIn(self.R_TWO["ruling"], r.sh("show", "%s:%s" % (tip, self.path)))  # premise: main's page holds the second line
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate from the older store commit", **{self.path: self.page(r.dir, store=old, members=self.MEMBERS)})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def test_a_page_regenerated_from_an_older_records_commit_still_drops_the_record_lines_main_wrote(self):
+        """Main's page records the newer records commit, where the record has a second ruling bullet. The branch's page
+        records the older commit, where it has one bullet, so its block drops the line main wrote. Only the undo check
+        can refuse it."""
+        r = base_repo()
+        path = "%s/rec-x.md" % self.gen.layout.layout()["kinds"]["decisions"]["path"]
+
+        def record(*bullets):
+            return "# Rec X\n\n## The ruling\n\n" + "".join("- **%s.** Keep the pilot small. %s\n" % b for b in bullets)
+
+        older = self.commit_files(r, "a record with one ruling", {path: record(("First head", "2026-11-10"))})
+        self.land(r, "concept page", self.page(r.dir, records=older, members=("record: rec-x",)))
+        newer = self.commit_files(r, "the record gains a second ruling",
+                                  {path: record(("First head", "2026-11-10"), ("Second head", "2026-11-20"))})
+        tip = self.land(r, "main regenerates from the newer records", self.page(r.dir, records=newer, members=("record: rec-x",)))
+        self.assertIn("Second head", r.sh("show", "%s:%s" % (tip, self.path)))  # premise: main's page holds the second bullet
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate from the older records commit", **{self.path: self.page(r.dir, records=older, members=("record: rec-x",))})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def head_drops_rulings(self, r, members, store, records=None):
+        """The head edits the generator so render_concept writes no ruling lines, regenerates the page with that generator
+        at `store` and `records`, and commits both. The rulings of `members` are read from `store`."""
+        import importlib.util
+        source = os.path.join(r.dir, "lint", "hook_catalog.py")
+        with open(source, encoding="utf-8") as f:
+            text = f.read()
+        writes_rulings = "_concept_store_lines(ruling_ids, entries) + "
+        self.assertEqual(text.count(writes_rulings), 1)  # premise: the one expression that writes the ruling lines
+        r.put("lint/hook_catalog.py", text.replace(writes_rulings, ""))
+        spec = importlib.util.spec_from_file_location("head_hook_catalog", source)
+        head_gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(head_gen)
+        entries = self.gen.ruled_store.read_store(r.dir, store)[0]
+        head = head_gen.render_concept(self.page(r.dir, members=members), r.dir, entries=entries, commit=store, records_commit=records)
+        self.assertNotIn(self.R_TWO["ruling"], head)  # premise: the head's own render drops the rulings
+        r.put(self.path, head)
+        r.sh("add", "-A")
+        r.sh("commit", "-q", "-m", "drop the rulings in the generator, and regenerate the page with it")
+
+    def check_cli(self, r):
+        """(exit code, output) of the checker run as a script in the fixture, as CI runs the head's checkout."""
+        run = subprocess.run([sys.executable, os.path.join(r.dir, "lint", "check_silent_undo.py"), "--repo", r.dir],
+                             cwd=r.dir, capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+        return run.returncode, run.stdout + run.stderr
+
+    def test_a_head_generator_that_drops_the_rulings_does_not_excuse_its_own_render(self):
+        """The head edits the generator so render_concept drops the ruling lines, regenerates the page with it, and commits
+        both. Its store commit is an older one than main's, so the ancestry rule refuses it first. The exemption must
+        still render with upstream's generator, which writes the lines."""
+        r = base_repo()
+        self.commit_files(r, "the checker and its generator", tracked_tree.read_tracked("lint", "hooks"))
+        old = self.store_commit(r, [self.R_ONE])
+        new = self.store_commit(r, [self.R_ONE, self.R_TWO], parent=old)
+        self.land(r, "concept page", self.page(r.dir, store=old, members=("ruling: r-one",)))
+        self.land(r, "main regenerates from the newer store", self.page(r.dir, store=new, members=self.MEMBERS))
+        r.sh("checkout", "-q", "-b", "oops")
+        self.head_drops_rulings(r, self.MEMBERS, old)
+        code, out = self.check_cli(r)
+        self.assertNotIn("UNKNOWN", out, out)
+        self.assertEqual(code, 1, out)
+        self.assertIn(self.path, out, out)
+
+    def test_a_head_generator_that_drops_the_rulings_still_fails_at_the_same_commits_as_main(self):
+        """The head's page records the same store and records commits as main's page, so the ancestry rule passes it.
+        Only the render with upstream's generator can refuse it: its own generator writes no ruling lines."""
+        r = base_repo()
+        self.commit_files(r, "the checker and its generator", tracked_tree.read_tracked("lint", "hooks"))
+        store = self.store_commit(r, [self.R_ONE, self.R_TWO])
+        records = self.git_in(r, "rev-parse", "HEAD")
+        self.land(r, "concept page", self.page(r.dir, store=store, records=records, members=("ruling: r-one",)))
+        self.land(r, "main adds the second ruling", self.page(r.dir, store=store, records=records, members=self.MEMBERS))
+        r.sh("checkout", "-q", "-b", "oops")
+        self.head_drops_rulings(r, self.MEMBERS, store, records)
+        code, out = self.check_cli(r)
+        self.assertNotIn("UNKNOWN", out, out)
+        self.assertEqual(code, 1, out)
+        self.assertIn(self.path, out, out)
 
 
 NO_EXCUSE = "check() takes no run_state: a Retire-run cite cannot excuse a debt close (decision debt-close-runs-retire)"
@@ -3027,6 +3667,14 @@ class RetireCite(unittest.TestCase):
         flagged = Runs(("success", head))
         self.silent(head, body, flagged, strict=True)
         self.assertIn(RUN_URL, flagged.urls, "the close with the finding did not read its own cited run")
+
+
+def octopus_verdict(repo_dir, head):
+    """(problem lines, notes) that check() gives for an octopus head. An UNKNOWN fails the case as an assert, with its reason."""
+    try:
+        return C.check(repo_dir, "origin/main", head)
+    except C.Unknown as e:
+        raise AssertionError("check() answers UNKNOWN for the octopus merge %s, not a verdict: %s" % (head[:9], e))
 
 
 class RevivedNote(unittest.TestCase):
@@ -3303,21 +3951,19 @@ class RevivedNote(unittest.TestCase):
         self.start(union=True)
         self.merge_main()
         head = self.octopus()
-        e = self.unknown_of(head)
-        self.assertIsNotNone(e, "premise: check() reads the octopus merge as UNKNOWN")
-        self.assert_refused(getattr(e, "problems", None) or [])
+        problems, _ = octopus_verdict(self.r.dir, head)
+        self.assert_refused(problems)
 
-    def test_an_octopus_unknown_for_a_revived_note_carries_its_notes_as_a_list(self):
+    def test_an_octopus_verdict_carries_its_notes_as_a_list(self):
         self.start(union=True)
         self.merge_main()
         head = self.octopus()
-        e = self.unknown_of(head)
-        self.assertIsNotNone(e, "premise: check() reads the octopus merge as UNKNOWN")
-        self.assertIsInstance(getattr(e, "notes", None), list,
-                              "the UNKNOWN for the octopus merge carries no .notes list: %r" % (getattr(e, "notes", None),))
+        _, notes = octopus_verdict(self.r.dir, head)
+        self.assertIsInstance(notes, list, "the verdict for the octopus merge carries no notes list: %r" % (notes,))
 
     def test_the_merge_refusal_for_an_octopus_finding_carries_the_complete_remedy(self):
-        """The other refusal of merge.undo_check: an Unknown that carries findings. It prints the same remedy and proof command."""
+        """The refusal of merge.undo_check for an octopus merge that revives a note: the finding, then the complete remedy and
+        its proof command. The octopus is read, so the refusal does not say the history could not be read."""
         import merge
         self.start(union=True)
         self.merge_main()
@@ -3325,36 +3971,36 @@ class RevivedNote(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(merge.Stop) as cm:
             merge.undo_check(self.r.dir, "origin/main")
         text = str(cm.exception)
-        self.assertIn("could not read the whole history", text, "premise: the refusal is the octopus Unknown that carries findings")
+        self.assertIn("retired-note", text, "premise: the refusal names the revived note")
+        self.assertIn(self.retire[:7], text, "premise: the refusal names the commit that deleted the note")
+        self.assertNotIn("could not read the whole history", text, "the refusal for an octopus merge says the history was not read: %r" % text)
         block = printed_message(text)
         self.assertIsNotNone(block, "the octopus refusal prints no commit message between the marker lines: %r" % text)
         self.assertIn("app.txt -- the owner wants Card back", read_back(block), "git reads no Drops-lines trailer from the octopus refusal's message")
         self.assertIn(PROOF, text, "the octopus refusal does not print the proof command: %r" % text)
 
-    def test_main_prints_the_finding_then_unknown_and_exits_1_without_strict(self):
+    def test_main_prints_the_finding_and_no_unknown_for_an_octopus_merge(self):
         self.start(union=True)
         self.merge_main()
         head = self.octopus()
         rc, lines = self.main_on(head)
         self.assertEqual(rc, 1, "main() exits 0 on an octopus merge that hides a revived note: %r" % lines)
-        fail = [i for i, l in enumerate(lines) if "FAIL" in l and "retired-note" in l and self.retire[:7] in l]
-        unknown = [i for i, l in enumerate(lines) if "UNKNOWN" in l]
+        fail = [l for l in lines if "FAIL" in l and "retired-note" in l and self.retire[:7] in l]
         self.assertTrue(fail, "main() printed no FAIL line for retired-note: %r" % lines)
-        self.assertTrue(unknown, "main() printed no UNKNOWN line: %r" % lines)
-        self.assertLess(fail[0], unknown[0], "main() printed UNKNOWN before the FAIL line: %r" % lines)
+        unknown = [l for l in lines if "UNKNOWN" in l]
+        self.assertFalse(unknown, "main() prints UNKNOWN for an octopus merge it can read: %r" % lines)
 
-    def test_an_octopus_merge_with_no_finding_stays_a_plain_unknown(self):  # control
+    def test_a_clean_octopus_merge_passes(self):
         self.start(union=True, retire=False)
         self.merge_main()
         head = self.octopus()
-        e = self.unknown_of(head)
-        self.assertIsNotNone(e, "premise: check() reads the octopus merge as UNKNOWN")
-        self.assertFalse(getattr(e, "problems", None), "an octopus merge with no finding carries findings: %r" % (getattr(e, "problems", None),))
+        problems, _ = octopus_verdict(self.r.dir, head)
+        self.assertEqual(problems, [], "a clean octopus merge is refused: %r" % problems)
         rc, lines = self.main_on(head)
-        self.assertEqual(rc, 0, "an UNKNOWN with no finding exits 1 without --strict: %r" % lines)
-        self.assertTrue(any("UNKNOWN" in l for l in lines), "main() printed no UNKNOWN line: %r" % lines)
+        self.assertEqual(rc, 0, "main() exits 1 on a clean octopus merge, without --strict: %r" % lines)
+        self.assertFalse([l for l in lines if "UNKNOWN" in l], "main() prints UNKNOWN for a clean octopus merge: %r" % lines)
         rc, lines = self.main_on(head, "--strict")
-        self.assertEqual(rc, 1, "--strict does not exit 1 on an UNKNOWN: %r" % lines)
+        self.assertEqual(rc, 0, "--strict exits 1 on a clean octopus merge: %r" % lines)
 
     def test_another_unknown_from_the_history_read_carries_no_findings(self):  # control
         self.start(union=True)
@@ -3403,6 +4049,243 @@ class RevivedNote(unittest.TestCase):
         self.assertEqual(self.body(head), [self.UNTOUCHED, self.SIBLING, self.SIBLING_NEW],
                          "premise: the head holds the sibling and the new note, not the deleted one")
         self.assertEqual(self.r.verdict(), [], "a deleted non-slug note flagged a different note that shares its first 40 characters")
+
+
+class OctopusDrop(MainLineDrop, unittest.TestCase):
+    """An octopus merge that drops a line is FAIL, whichever parent holds the line. Only the carrier holds it, so each
+    parent position gets its own case. The two-parent cases share the fixture. They pass on the old code. That shows the
+    drop is real, and that the FAIL text names the parent the way a dropped line does."""
+
+    CARRIERS = ("feat", "side-a", "side-b")  # parents ^1, ^2 and ^3 of the octopus
+
+    def test_an_octopus_that_drops_a_line_from_any_parent_is_refused(self):
+        for carrier in self.CARRIERS:
+            with self.subTest(carrier=carrier):
+                head, carried = self.octopus_of(carrier, ("side-a", "side-b"), drop=True)
+                self.assertEqual(self.parent_count(head), 3, "premise: the head is an octopus merge of three parents")
+                self.assert_dropped(head, carried)
+                problems, _ = octopus_verdict(self.r.dir, head)
+                self.assert_drops(problems, carried, head)
+
+    def test_a_clean_octopus_merge_passes_whichever_parent_holds_the_line(self):
+        for carrier in self.CARRIERS:
+            with self.subTest(carrier=carrier):
+                head, _ = self.octopus_of(carrier, ("side-a", "side-b"))
+                self.assertEqual(self.parent_count(head), 3, "premise: the head is an octopus merge of three parents")
+                problems, _ = octopus_verdict(self.r.dir, head)
+                self.assertEqual(problems, [], "a clean octopus merge with %s holding the line is refused: %r" % (carrier, problems))
+
+    def test_a_two_parent_merge_that_drops_a_line_is_refused(self):  # control
+        for carrier in ("feat", "side-a"):
+            with self.subTest(carrier=carrier):
+                head, carried = self.octopus_of(carrier, ("side-a",), drop=True)
+                self.assertEqual(self.parent_count(head), 2, "premise: the head is a merge of two parents")
+                self.assert_dropped(head, carried)
+                self.assert_drops(self.r.verdict(head), carried, head)
+
+    def test_a_clean_two_parent_merge_passes(self):  # control
+        head, _ = self.octopus_of("side-a", ("side-a",))
+        self.assertEqual(self.parent_count(head), 2, "premise: the head is a merge of two parents")
+        self.assertEqual(self.r.verdict(head), [], "a clean two-parent merge that carries the line is refused")
+
+
+class OctopusCommonBase(MainLineDrop, unittest.TestCase):
+    """An octopus merge is read against the base all its parents share. A two-way merge is read against the base of its own
+    pair. The two bases differ when a line that main adds and removes sits in the pair's base but not in the octopus's, so
+    the octopus and the two-way read of the same parents can disagree. Each shape below makes them disagree. Every case runs
+    once per first parent, since the octopus is read parent by parent."""
+
+    T3, T4 = "2026-01-04T10:00:00", "2026-01-05T10:00:00"
+
+    def merge_of(self, first, others, msg, drop=False):
+        """A merge of `others` into `first`, on a new branch. With `drop`, the commit drops the lines main added. -> the head sha."""
+        r = self.r
+        r.sh("checkout", "-q", "-b", "m-" + first, first)
+        r.sh("merge", "-q", "--no-ff", "-m", msg, *others)
+        if drop:
+            self.drop_main_lines()
+        return r.sh("rev-parse", "HEAD")
+
+    def build_removal(self):
+        """main adds LINE, then deletes it. p2 is cut at the add and keeps the line. p1 is cut at the add and merges main after
+        the delete, so it has none. feat is cut before the add. -> the sha of the two-way chain: p2 with p1, then feat."""
+        self.cut_feat("feat adds its own file", feat_txt="feat\n")
+        r = self.r
+        self.main_commit("main adds the line", self.T1, app_txt=BODY + self.LINE + "\n")
+        added = r.sh("rev-parse", "main")
+        r.sh("checkout", "-q", "-b", "p2", added)
+        r.commit("p2 adds its own file", date=self.T2, p2_txt="p2\n")
+        self.p2 = r.sh("rev-parse", "HEAD")
+        r.sh("checkout", "-q", "-b", "p1", added)
+        r.commit("p1 adds its own file", date=self.T2, p1_txt="p1\n")
+        self.main_commit("main deletes the line", self.T3, app_txt=BODY)
+        r.sh("checkout", "-q", "p1")
+        r.sh("merge", "-q", "--no-edit", "--no-ff", "main")
+        r.sh("checkout", "-q", "-b", "chain", "p2")
+        r.sh("merge", "-q", "--no-ff", "-m", "chain: p2 with p1", "p1")
+        r.sh("merge", "-q", "--no-ff", "-m", "chain: then feat", "feat")
+        return r.sh("rev-parse", "HEAD")
+
+    def build_readd(self):
+        """main adds LINE, deletes it, then re-adds it. origin/main stops at the delete, and the re-add stays on local main.
+        So the upstream holds no line for the drop to undo, while the default branch still holds the re-add. third is cut at
+        the add, dropper at the delete, and carrier at the re-add. The carrier's sha is self.carrier."""
+        self.cut_feat("feat adds its own file", feat_txt="feat\n")
+        r = self.r
+        self.main_commit("main adds the line", self.T1, app_txt=BODY + self.LINE + "\n")
+        added = r.sh("rev-parse", "main")
+        r.sh("checkout", "-q", "-b", "third", added)
+        r.commit("third adds its own file", date=self.T2, third_txt="third\n")
+        self.main_commit("main deletes the line", self.T3, app_txt=BODY)
+        deleted = r.sh("rev-parse", "main")
+        r.sh("checkout", "-q", "-b", "dropper", deleted)
+        r.commit("dropper adds its own file", date=self.T3, dropper_txt="dropper\n")
+        r.sh("checkout", "-q", "main")
+        r.commit("main re-adds the line", date=self.T4, app_txt=BODY + self.LINE + "\n")
+        readded = r.sh("rev-parse", "main")
+        r.sh("checkout", "-q", "-b", "carrier", readded)
+        r.commit("carrier adds its own file", date=self.T4, carrier_txt="carrier\n")
+        self.carrier = r.sh("rev-parse", "HEAD")
+
+    def test_an_octopus_whose_tree_is_its_chain_tip_is_clean(self):
+        chain = self.build_removal()
+        parents = ("p2", "p1", "feat")
+        for first in parents:
+            with self.subTest(first=first):
+                head = self.merge_of(first, [p for p in parents if p != first], "octopus: %s first" % first)
+                self.assertEqual(self.parent_count(head), 3, "premise: the head is an octopus merge of three parents")
+                self.assertEqual(self.r.sh("rev-parse", head + "^{tree}"), self.r.sh("rev-parse", chain + "^{tree}"),
+                                 "premise: octopus %s does not hold the tree of its chain tip %s" % (head[:9], chain[:9]))
+                self.assert_dropped(head, self.p2)
+                problems, _ = octopus_verdict(self.r.dir, head)
+                self.assertEqual(problems, [], "octopus %s holds the tree of its chain tip %s, and is refused: %r" % (head[:9], chain[:9], problems))
+
+    def test_the_two_way_chain_of_the_same_parents_is_clean(self):  # control
+        chain = self.build_removal()
+        self.assertEqual(self.parent_count(chain), 2, "premise: the chain tip is a merge of two parents")
+        self.assertEqual(self.r.verdict(chain), [], "the two-way chain tip %s, of the same parents, is refused" % chain[:9])
+
+    def test_an_octopus_that_drops_a_line_the_pair_base_shows_is_refused(self):
+        self.build_readd()
+        parents = ("dropper", "carrier", "third")
+        for first in parents:
+            with self.subTest(first=first):
+                head = self.merge_of(first, [p for p in parents if p != first], "octopus: %s first" % first, drop=True)
+                self.assertEqual(self.parent_count(head), 3, "premise: the head is an octopus merge of three parents")
+                self.assert_dropped(head, self.carrier)
+                problems, _ = octopus_verdict(self.r.dir, head)
+                self.assert_drops(problems, self.carrier, head)
+
+    def test_a_two_way_merge_of_the_same_pair_that_drops_the_line_is_refused(self):  # control
+        self.build_readd()
+        pair = self.merge_of("dropper", ["carrier"], "pair: dropper with carrier", drop=True)
+        self.assertEqual(self.parent_count(pair), 2, "premise: the head is a merge of two parents")
+        self.assert_dropped(pair, self.carrier)
+        self.assert_drops(self.r.verdict(pair), self.carrier, pair)
+
+    def assert_readd_drop_found(self, origin_head):
+        """build_readd's octopus drop, with origin/HEAD pinned by origin_head. The carrier's adder is on local main only, so
+        the default-branch refs must include local main for each parent order to report the line the carrier holds."""
+        self.ORIGIN_HEAD = origin_head
+        self.build_readd()
+        self.assert_origin_head(origin_head)
+        parents = ("dropper", "carrier", "third")
+        for first in parents:
+            with self.subTest(first=first):
+                head = self.merge_of(first, [p for p in parents if p != first], "octopus: %s first" % first, drop=True)
+                self.assertEqual(self.parent_count(head), 3, "premise: the head is an octopus merge of three parents")
+                self.assert_dropped(head, self.carrier)
+                problems, _ = octopus_verdict(self.r.dir, head)
+                self.assert_drops(problems, self.carrier, head)
+
+    def test_readd_drop_is_found_with_origin_head_present(self):
+        self.assert_readd_drop_found(True)
+
+    def test_readd_drop_is_found_with_origin_head_absent(self):  # control: the path Linux CI takes
+        self.assert_readd_drop_found(False)
+
+    def test_clean_octopus_with_origin_head_origin_main_and_main_at_one_commit_is_not_refused(self):  # control
+        self.ORIGIN_HEAD = True
+        for carrier in ("feat", "side-a", "side-b"):
+            with self.subTest(carrier=carrier):
+                head, _ = self.octopus_of(carrier, ("side-a", "side-b"))
+                self.assert_origin_head(True)
+                self.assertEqual(self.r.sh("rev-parse", "main"), self.r.sh("rev-parse", "origin/main"),
+                                 "premise: local main is not origin/main")
+                self.assertEqual(self.parent_count(head), 3, "premise: the head is an octopus merge of three parents")
+                problems, _ = octopus_verdict(self.r.dir, head)
+                self.assertEqual(problems, [], "a clean octopus with %s holding the line is refused: %r" % (carrier, problems))
+
+    def upstream_two_ahead_of_local_main(self):
+        """origin/main takes two commits that local main never takes: the first adds LINE to app.txt, the second deletes
+        `line 5`, which feat never touches. feat edits `line 15`, so app.txt is read on both sides of a merge. Local main is
+        put back at the cut, so origin/main is two commits ahead of it, and origin/HEAD tracks origin/main."""
+        self.ORIGIN_HEAD = True
+        self.cut_feat("feat edits line 15", feat_txt="feat\n", app_txt=BODY.replace("line 15\n", "line 15 feat\n"))
+        r = self.r
+        cut = r.sh("rev-parse", "main")
+        self.main_commit("upstream adds LINE", self.T1, app_txt=BODY + self.LINE + "\n")
+        self.main_commit("upstream deletes line 5", self.T2, app_txt=BODY.replace("line 5\n", "") + self.LINE + "\n")
+        r.sh("update-ref", "refs/heads/main", cut)
+        self.assertEqual(r.sh("rev-list", "--count", "main..origin/main"), "2", "premise: origin/main is not two commits ahead of local main")
+        self.assert_origin_head(True)
+
+    def merge_upstream_into(self, branch, drop=False):
+        """A new branch from feat that merges origin/main with no conflict. With drop, the merge commit sets app.txt to
+        upstream's copy less LINE, the hand-dropped line. -> the merge's sha."""
+        r = self.r
+        r.sh("checkout", "-q", "-b", branch, "feat")
+        r.sh("merge", "--no-commit", "--no-ff", "origin/main")
+        if drop:
+            r.put("app.txt", BODY.replace("line 5\n", "").replace("line 15\n", "line 15 feat\n"))
+            r.sh("add", "-A")
+        r.sh("commit", "-q", "-m", "Merge origin/main into " + branch, date=self.T3)
+        return r.sh("rev-parse", "HEAD")
+
+    def test_a_clean_merge_of_upstream_ahead_of_local_main_is_not_refused(self):  # control
+        """Local main trails origin/main by two commits, and the merge loses no line. check() finds nothing: `line 5` is in the
+        merge base, so upstream's deletion of it is not a loss, whatever local main still holds."""
+        self.upstream_two_ahead_of_local_main()
+        head = self.merge_upstream_into("clean")
+        self.assertEqual(self.parent_count(head), 2, "premise: the head is a merge of two parents")
+        self.assertEqual(self.r.verdict(head), [], "a clean merge of origin/main, with local main behind it, is refused")
+
+    def test_a_hand_drop_of_upstream_line_with_local_main_behind_is_refused(self):
+        """The merge drops LINE, which origin/main added and local main does not hold. The finding names LINE and origin/main."""
+        self.upstream_two_ahead_of_local_main()
+        origin = self.r.sh("rev-parse", "origin/main")
+        head = self.merge_upstream_into("drop", drop=True)
+        self.assert_dropped(head, origin)
+        self.assert_drops(self.r.verdict(head), origin, head)
+
+    def test_a_failed_read_of_upstream_inside_check_is_unknown(self):
+        """check() reads upstream's commit twice. resolve_upstream reads it through C.git (`rev-parse --verify`, with ok=), and
+        check_run reads it again as up_sha through Blobs.commit (cat-file). Each leg fails one of those reads. A failed git read
+        is UNKNOWN (silent-undo-check-design), so check() raises it and does not go on with no upstream sha."""
+        self.upstream_two_ahead_of_local_main()
+        head = self.merge_upstream_into("clean")
+        self.assertEqual(self.r.verdict(head), [], "premise: with no fault, check() gives no finding for the clean merge")
+        with self.subTest(read="resolve_upstream's C.git read"):
+            real, hits = C.git, []
+
+            def faulty(cwd, *a, **k):
+                if a == ("rev-parse", "--verify", "-q", "origin/main^{commit}") and "ok" in k and sys._getframe(1).f_code.co_name == "resolve_upstream":
+                    hits.append(a)
+                    raise C.Unknown("git rev-parse failed: injected read failure")
+                return real(cwd, *a, **k)
+
+            with unittest.mock.patch.object(C, "git", faulty):
+                with self.assertRaises(C.Unknown, msg="check() went on after resolve_upstream's read of upstream failed") as cm:
+                    C.check(self.r.dir, "origin/main", head)
+            self.assertEqual(len(hits), 1, "premise: the fault fired %d times, not once at resolve_upstream's read of upstream" % len(hits))
+            self.assertIn("injected", str(cm.exception), "check() raised an Unknown that is not the failed read: %r" % str(cm.exception))
+        with self.subTest(read="check_run's Blobs.commit read of up_sha"):
+            fault = FailReads("origin/main^{commit}")  # cat-file answers `missing` for the commit read: Blobs.commit gives None
+            with fault.armed():
+                with self.assertRaises(C.Unknown, msg="check() went on after Blobs.commit's read of upstream's commit failed") as cm:
+                    C.check(self.r.dir, "origin/main", head)
+            self.assertEqual(fault.hits, 1, "premise: the fault fired %d times, not once at check_run's read of up_sha" % fault.hits)
+            self.assertIn("origin/main names no commit", str(cm.exception), "check() raised an Unknown that is not the failed read: %r" % str(cm.exception))
 
 
 class DefaultBase(unittest.TestCase):
@@ -3656,5 +4539,375 @@ class DefaultBase(unittest.TestCase):
                         "no --upstream: the revert of Q, undone by the local merge, was not caught. Output: %r" % text)
 
 
+# ------------------------------------------------------------------ lost quotes and Mistake/Harm lines
+
+
+def units(text):
+    """The units of a file as the lost-quote read takes them: paragraphs, split on blank lines."""
+    return [u.strip() for u in text.split("\n\n") if u.strip()]
+
+
+def owner_dated(unit):
+    """True when the imported owner-date regexes read `unit` as dated: the check's own readers, never a copy."""
+    return bool(QF._OWNER_DATE.search(unit) or AC.OWNER_CITE.search(unit))
+
+
+def record(title, home, *units_):
+    """A record file: its title, its Home: line, then each unit as a paragraph."""
+    return "\n\n".join(["# " + title, "Home: " + home] + list(units_)) + "\n"
+
+
+class LostQuote(unittest.TestCase):
+    """A range that deletes a record keeps the record's owner quotes and its Mistake/Harm lines, or the check is red
+    (decision silent-undo-check-design). Each case first reads the fixture's old record, so the unit it probes is reached."""
+
+    QUOTE = "Keep the ruled store whole across every merge."
+    OWNER = '- owner, 2026-11-20 14:46 CST: "%s"' % QUOTE
+    MISTAKE = "Mistake: the agent pushed a red commit to main."
+    HARM = "Harm: main stayed red for an hour."
+    KEEP = "docs/decisions/keep-store.md"
+    COPY = "docs/decisions/copy-keep.md"
+    CURLY = "docs/decisions/curly-keep.md"
+    SHORT = "docs/decisions/short-keep.md"
+    ECHO = "docs/decisions/echo-rule.md"
+    PLACEHOLDER = "docs/decisions/placeholder-rule.md"
+    RULE = "docs/decisions/rule-keep.md"
+    GUARD = "docs/decisions/guard-keep.md"
+    HOME = "hooks/keep_store.py"
+    GUARD_HOME = "hooks/guard_keep.py"
+    GUARD_FORM = "docs/decisions/guard-form.md"
+    STRAY = "docs/decisions/stray-quote.md"
+    DESK = "docs/decisions/desk-note.md"
+    FENCED = "docs/decisions/fence-open.md"
+    NESTED = "docs/decisions/nested-quote.md"
+    KEPT_ENTRY = "docs/decisions/kept-entry.md"
+    HEADED = "docs/decisions/heading-quote.md"
+    OPENER = "docs/decisions/stray-opener.md"
+    KEPT_QUOTE = "docs/decisions/kept-quote.md"
+
+    def setUp(self):
+        self.r = Repo(origin_head=True)
+        self.add_main({
+            self.KEEP: record("Keep the ruled store whole", self.HOME, self.OWNER),
+            self.HOME: '"""Keeps the ruled store whole."""\n\nKEEP = 1\n',
+            self.GUARD: record("Guard keeps main green", self.GUARD_HOME, self.MISTAKE, self.HARM),
+            self.GUARD_HOME: "GUARD = 1\n",
+            "CLAUDE.md": "# Rules\n\nSpeak plainly.\n",
+            "docs/decisions/older-rule.md": record("Older rule", "rule:speak-plainly",
+                                                   '- owner, 2026-11-01 09:00 CST: "Old text."'),
+            "docs/decisions/newer-rule.md": record("Newer rule", "rule:speak-plainly",
+                                                   '- owner, 2026-11-25 10:00 CST: "New text."'),
+        }, "base")
+
+    def add_main(self, files, msg):
+        """Commits `files` to main, then a filler commit, and pushes: the base the case's branch is cut from. The filler
+        is the fork commit, so the reversal read, which takes the fork commit, never reads the commit that added a record."""
+        for path, text in files.items():
+            self.r.put(path, text)
+        self.r.commit(msg)
+        self.r.put("fork.txt", msg + "\n")
+        self.base = self.r.commit("fork point after " + msg)
+        self.r.push()
+
+    def pr(self, delete=None, edits=None, msg="drop the record"):
+        """Branch pr1 from main: deletes `delete` (default: the lost-quote record), writes `edits`, commits `msg`."""
+        r = self.r
+        r.sh("checkout", "-q", "-b", "pr1")
+        for path in ((self.KEEP,) if delete is None else delete):
+            r.sh("rm", "-q", path)
+        for path, text in (edits or {}).items():
+            r.put(path, text)
+        r.commit(msg)
+
+    def excuse(self, slug, path=None):
+        """A commit message whose last paragraph excuses the deleted record with `superseded by <slug>`."""
+        return "drop the record\n\nDrops-lines: %s -- superseded by %s" % (path or self.KEEP, slug)
+
+    def reached(self, path, probe, dated=True):
+        """Scope before subject (P7): the range deletes `path`, and its old text holds `probe` in one unit. `dated`
+        True: that unit carries an owner date; False: it carries none; None: the case asserts no date."""
+        r = self.r
+        self.assertEqual(r.sh("diff", "--name-status", self.base, "HEAD", "--", path), "D\t" + path,
+                         "the range does not delete %s, so the case probes nothing" % path)
+        hit = [u for u in units(r.sh("show", "%s:%s" % (self.base, path))) if probe in u]
+        self.assertTrue(hit, "the old record of %s holds no unit with %r" % (path, probe))
+        if dated is not None:
+            self.assertEqual(owner_dated(hit[0]), dated, "the unit with %r has the wrong owner-date reading" % probe)
+
+    def flagged(self, path, got, cause):
+        self.assertTrue([p for p in got if p.startswith(path + ":")],
+                        "%s: the read let %s through, verdict %r" % (cause, path, got))
+
+    def clean(self, got, cause):
+        self.assertEqual(got, [], "%s: the read flagged a case its rule allows, verdict %r" % (cause, got))
+
+    # red: the range loses a protected unit
+
+    def test_a_lost_owner_quote_is_red(self):
+        self.pr()
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote is in no surviving file")
+
+    def test_a_quote_missing_from_the_home_file_is_red(self):
+        self.pr(edits={"hooks/other_keep.py": '# owner, 2026-11-20 14:46 CST: "%s"\n\nOTHER = 2\n' % self.QUOTE})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote sits in a code file that is not the record's Home file")
+
+    def test_a_short_quote_with_no_matching_date_is_red(self):
+        self.add_main({self.SHORT: record("Short", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep it."')},
+                      "add a short record")
+        self.pr(delete=(self.SHORT,), edits={self.ECHO: record("Echo", self.HOME, '- owner, 2026-11-25 10:00 CST: "Keep it."')})
+        self.reached(self.SHORT, "Keep it.")
+        self.flagged(self.SHORT, self.r.verdict(), "a two-word quote survives only in a unit with another date")
+
+    def test_a_quote_surviving_only_in_the_records_index_is_red(self):
+        self.pr(edits={"docs/records.md": "# Records\n\n%s\n" % self.OWNER})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote survives only in docs/records.md, an index, not a record")
+
+    def test_a_quote_surviving_only_in_a_note_is_red(self):
+        self.pr(edits={"docs/notes/keep-note.md": '- keep-note: owner, 2026-11-20 14:46 CST: "%s"\n' % self.QUOTE})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote survives only in a note, which is not a record")
+
+    def test_a_quote_surviving_only_in_a_test_is_red(self):
+        self.pr(edits={"lint/test_keep_store.py": 'QUOTE = "%s"\n' % self.QUOTE})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote survives only in a test, which is not a record")
+
+    def test_a_quote_surviving_only_in_another_file_the_range_deletes_is_red(self):
+        self.add_main({self.COPY: record("Copy", self.HOME, self.OWNER)}, "add a copy")
+        self.pr(delete=(self.KEEP, self.COPY))
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the only other copy of the quote is in a file the range deletes too")
+
+    def test_a_plain_drops_lines_reason_does_not_excuse_a_lost_quote_is_red(self):
+        self.pr(msg="drop the record\n\nDrops-lines: %s -- cleanup" % self.KEEP)
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "a plain Drops-lines reason excused a lost quote")
+
+    def test_a_guard_record_whose_mistake_line_is_not_in_its_home_is_red(self):
+        self.pr(delete=(self.GUARD,))
+        self.reached(self.GUARD, self.MISTAKE, dated=None)
+        self.flagged(self.GUARD, self.r.verdict(), "a guard's Mistake line has no copy in its Home file")
+
+    def test_a_guard_record_whose_harm_line_is_not_in_its_home_is_red(self):
+        self.add_main({self.GUARD_HOME: '"""Guard.\n\n%s\n"""\n\nGUARD = 1\n' % self.MISTAKE}, "home keeps the mistake")
+        self.pr(delete=(self.GUARD,))
+        self.reached(self.GUARD, self.HARM, dated=None)
+        self.flagged(self.GUARD, self.r.verdict(), "a guard's Harm line has no copy in its Home file, though its Mistake line has one")
+
+    def test_a_superseded_by_excuse_naming_a_missing_record_is_red(self):
+        self.pr(msg=self.excuse("no-such-rule"))
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the superseded-by excuse names a record that is not on the merged tree")
+
+    def test_a_superseded_by_excuse_naming_an_older_record_is_red(self):
+        self.pr(msg=self.excuse("older-rule"))
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the superseded-by excuse names a record older than the one it excuses")
+
+    # green: the rule's own allowed cases
+
+    def test_a_quote_rewrapped_in_another_record_passes(self):
+        self.pr(edits={"docs/decisions/wrapped-rule.md": record(
+            "Wrapped", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep the ruled store whole\n  across every merge."')})
+        self.reached(self.KEEP, self.QUOTE)
+        self.clean(self.r.verdict(), "a quote rewrapped in a kept record")
+
+    def test_a_curly_quoted_span_surviving_with_straight_quotes_passes(self):
+        curly = "“%s”" % self.QUOTE
+        self.add_main({self.CURLY: record("Curly", self.HOME, "- owner, 2026-11-20 14:46 CST: " + curly)}, "add a curly record")
+        self.pr(delete=(self.CURLY,), edits={"docs/decisions/straight-rule.md": record("Straight", self.HOME, self.OWNER)})
+        self.reached(self.CURLY, curly)
+        self.clean(self.r.verdict(), "a curly-quoted span whose straight-quoted copy survives")
+
+    def test_a_quote_in_the_home_file_docstring_passes(self):
+        self.pr(edits={self.HOME: '"""Keeps the ruled store whole.\n\n%s\n"""\n\nKEEP = 1\n' % self.OWNER})
+        self.reached(self.KEEP, self.QUOTE)
+        self.clean(self.r.verdict(), "a quote in the Home file's docstring")
+
+    def test_the_challenger_placeholder_with_no_date_passes(self):
+        self.add_main({self.PLACEHOLDER: record("Placeholder", self.HOME, 'Use "Challenger" as the stand-in name in the example.')},
+                      "add a placeholder record")
+        self.pr(delete=(self.PLACEHOLDER,))
+        self.reached(self.PLACEHOLDER, '"Challenger"', dated=False)
+        self.clean(self.r.verdict(), "the Challenger placeholder, which carries no date, was read as an owner quote")
+
+    def test_a_valid_superseded_by_excuse_passes(self):
+        self.pr(msg=self.excuse("newer-rule"))
+        self.reached(self.KEEP, self.QUOTE)
+        self.assertIn("2026-11-25", self.r.sh("show", "HEAD:docs/decisions/newer-rule.md"),
+                      "the excused record lost its later owner date")
+        self.clean(self.r.verdict(), "a superseded-by excuse naming a later record")
+
+    def test_an_edit_with_no_file_deleted_passes(self):
+        self.pr(delete=(), edits={self.KEEP: record("Keep the store", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep the store."')})
+        self.assertEqual(self.r.sh("diff", "--name-status", self.base, "HEAD", "--", self.KEEP), "M\t" + self.KEEP,
+                         "the case edits no deletion, so it probes nothing")
+        self.assertIn(self.QUOTE, self.r.sh("show", "%s:%s" % (self.base, self.KEEP)), "the old record lost its quote")
+        self.clean(self.r.verdict(), "an edit that drops a quote from a kept file")
+
+    def test_a_mistake_line_moved_into_the_home_docstring_passes(self):
+        self.pr(delete=(self.GUARD,), edits={self.GUARD_HOME: '"""Guard keeps main green.\n\n%s\n\n%s\n"""\n\nGUARD = 1\n' % (self.MISTAKE, self.HARM)})
+        self.reached(self.GUARD, self.MISTAKE, dated=None)
+        self.clean(self.r.verdict(), "a guard's Mistake and Harm lines moved into its Home file's docstring")
+
+    def test_a_home_rule_anchor_with_the_quote_in_claude_md_passes(self):
+        self.add_main({self.RULE: record("Rule keep", "rule:speak-plainly", self.OWNER)}, "add a rule-homed record")
+        self.pr(delete=(self.RULE,), edits={"CLAUDE.md": "# Rules\n\nSpeak plainly.\n\n%s\n" % self.OWNER})
+        self.reached(self.RULE, self.QUOTE)
+        self.assertIn("Home: rule:speak-plainly", self.r.sh("show", "%s:%s" % (self.base, self.RULE)),
+                      "the case's record is not homed on a rule anchor")
+        self.clean(self.r.verdict(), "a rule-anchored record whose quote survives in CLAUDE.md")
+
+    def test_a_short_quote_with_a_matching_date_passes(self):
+        self.add_main({self.SHORT: record("Short", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep it."')}, "add a short record")
+        self.pr(delete=(self.SHORT,), edits={self.ECHO: record("Echo", self.HOME, '- owner, 2026-11-20 09:30 CST: "Keep it."')})
+        self.reached(self.SHORT, "Keep it.")
+        self.clean(self.r.verdict(), "a short quote whose surviving unit shares its date")
+
+    # Guard forms the read must take, survivors wrapped over comment lines, a stray quote, an unclosed fence.
+
+    def guard_form_case(self, probe, cause, *units_):
+        """A guard record whose units are `units_`, in a guard form, deleted; its Home file holds none of them."""
+        self.add_main({self.GUARD_FORM: record("Guard it stops", self.GUARD_HOME, *units_)}, "add a guard record")
+        self.pr(delete=(self.GUARD_FORM,))
+        self.reached(self.GUARD_FORM, probe, dated=None)
+        self.flagged(self.GUARD_FORM, self.r.verdict(), cause)
+
+    def test_a_mistake_it_stops_label_loss_is_red(self):
+        unit = "Mistake it stops: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's `Mistake it stops:` unit is in no surviving place", unit)
+
+    def test_a_mistake_it_guards_label_loss_is_red(self):
+        unit = "Mistake it guards: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's `Mistake it guards:` unit is in no surviving place", unit)
+
+    def test_a_harm_it_stops_heading_loss_is_red(self):
+        # the form of docs/decisions/two-worktrees-one-branch.md: a `## Harm it stops` heading, then its text
+        text = "A commit from the stale tree reverts work silently, and the diff looks like a normal edit."
+        self.guard_form_case(text, "a guard's `## Harm it stops` text is in no surviving place", "## Harm it stops", text)
+
+    def test_a_bold_mistake_label_loss_is_red(self):
+        unit = "**Mistake**: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's bold `**Mistake**:` unit is in no surviving place", unit)
+
+    def test_a_mistake_label_after_a_sentence_loss_is_red(self):
+        unit = "Main went red for an hour. Mistake: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's Mistake label after a sentence is in no surviving place", unit)
+
+    def test_a_mistake_line_wrapped_in_home_comments_passes(self):
+        self.pr(delete=(self.GUARD,), edits={self.GUARD_HOME: "# Guard keeps main green.\n#\n# Mistake: the agent pushed a red\n"
+                                                              "# commit to main.\n#\n# Harm: main stayed red for an hour.\n\nGUARD = 1\n"})
+        self.reached(self.GUARD, self.MISTAKE, dated=None)
+        self.clean(self.r.verdict(), "a Mistake line wrapped over the Home file's comment lines")
+
+    def test_an_owner_quote_wrapped_in_home_comments_passes(self):
+        self.pr(edits={self.HOME: '# owner, 2026-11-20 14:46 CST: "Keep the ruled store\n# whole across every merge."\n\nKEEP = 1\n'})
+        self.reached(self.KEEP, self.QUOTE)
+        self.clean(self.r.verdict(), "a 3+ word owner quote wrapped over the Home file's comment lines")
+
+    def test_a_stray_quote_does_not_hide_the_owner_quote_after_it_is_red(self):
+        # the stray inch mark pairs with the quote's opening mark, so the span it makes is a text that a kept record holds
+        quote = "Keep the desk monitor wide at all times."  # its own quote: no kept record holds it
+        self.add_main({
+            self.STRAY: record("Stray quote", self.HOME, '- owner, 2026-11-20 14:46 CST: the 5" monitor, the one on the desk, is "%s"' % quote),
+            self.DESK: record("Desk note", self.HOME, "The monitor, the one on the desk, is the wide one."),
+        }, "add a stray-quote record")
+        self.pr(delete=(self.STRAY,))
+        self.reached(self.STRAY, quote)
+        self.assertIn('5"', self.r.sh("show", "%s:%s" % (self.base, self.STRAY)), "the case lost its stray inch mark")
+        self.flagged(self.STRAY, self.r.verdict(), "a stray quote hid the owner quote after it")
+
+    def test_an_unclosed_code_fence_does_not_hide_a_later_owner_quote_is_red(self):
+        quote = "Close every fence before the owner speaks."  # its own quote: no kept record holds it
+        self.add_main({self.FENCED: "# Fence left open\n\nHome: hooks/keep_store.py\n\n```\nx = 1\n\n"
+                                    '- owner, 2026-11-20 14:46 CST: "%s"\n' % quote},
+                      "add a record with an unclosed fence")
+        self.pr(delete=(self.FENCED,))
+        self.reached(self.FENCED, quote)
+        self.flagged(self.FENCED, self.r.verdict(), "an unclosed code fence hid the owner quote after it")
+
+    def test_a_nested_quote_loses_its_outer_span_is_red(self):
+        # the form of docs/decisions/auto-mode-owner-acts.md: an outer quote with an inner pair of marks; the inner entry name survives
+        outer = 'Amend settings.json autoMode.allow entry "Merge Tool Read Checks" now, without the refusal words'
+        self.add_main({
+            self.NESTED: record("Nested quote", self.HOME, '- owner, 2026-11-15 11:30 CST: "%s"' % outer),
+            self.KEPT_ENTRY: record("Kept entry", self.HOME, 'The entry "Merge Tool Read Checks" stays.'),
+        }, "add a nested-quote record")
+        self.pr(delete=(self.NESTED,))
+        self.reached(self.NESTED, outer)
+        self.flagged(self.NESTED, self.r.verdict(), "a nested quote lost its outer span, and only the inner span was read")
+
+    def guard_mistake_case(self, unit, cause):
+        self.guard_form_case(unit, cause, unit)
+
+    def test_a_mistake_with_a_date_label_loss_is_red(self):
+        unit = "Mistake, 2026-11-20: the agent pushed a red commit to main."
+        self.guard_mistake_case(unit, "a guard's `Mistake, <date>:` unit is in no surviving place")
+
+    def test_a_mistake_reported_label_loss_is_red(self):
+        unit = "Mistake, reported: the agent pushed a red commit to main."
+        self.guard_mistake_case(unit, "a guard's `Mistake, reported:` unit is in no surviving place")
+
+    def test_a_mistake_dated_in_words_loss_is_red(self):
+        # the form of docs/decisions/gh-api-budget.md, line 19
+        unit = "Mistake, Nov 24, 2026: every merge-tool PR read read unknown."
+        self.guard_mistake_case(unit, "a guard's `Mistake, <date in words>:` unit is in no surviving place")
+
+    def test_a_heading_directly_above_an_owner_quote_loss_is_red(self):
+        # the owner line is a paragraph, not a list item: only the heading's own unit keeps it from being hidden under the heading
+        quote = "Keep the desk lamp off during reviews."
+        self.add_main({self.HEADED: "# Heading case\n\nHome: %s\n\n## Keep the store\nowner, 2026-11-20 14:46 CST: \"%s\"\n"
+                                    % (self.HOME, quote)}, "add a heading-above-quote record")
+        self.pr(delete=(self.HEADED,))
+        self.reached(self.HEADED, quote)
+        self.flagged(self.HEADED, self.r.verdict(), "a heading directly above an owner quote hid the quote")
+
+    def test_a_stray_opener_before_a_real_quote_loss_is_red(self):
+        quote = "Keep the hall light on until nine."
+        self.add_main({self.OPENER: record("Stray opener", self.HOME, '- owner, 2026-11-20 14:46 CST: a "stray "%s"' % quote)},
+                      "add a stray-opener record")
+        self.pr(delete=(self.OPENER,))
+        self.reached(self.OPENER, quote)
+        self.flagged(self.OPENER, self.r.verdict(), "a stray opener before a real quote hid the quote")
+
+    def test_a_stray_opener_before_a_real_quote_that_survives_passes(self):
+        quote = "Keep the hall light on until nine."
+        self.add_main({
+            self.OPENER: record("Stray opener", self.HOME, '- owner, 2026-11-20 14:46 CST: a "stray "%s"' % quote),
+            self.KEPT_QUOTE: record("Kept quote", self.HOME, "The hall rule stands: %s" % quote),
+        }, "add a stray-opener record and a kept copy of its quote")
+        self.pr(delete=(self.OPENER,))
+        self.reached(self.OPENER, quote)
+        self.clean(self.r.verdict(), "a stray opener before a real quote that a kept record holds")
+
+
+class ShardWiring(unittest.TestCase):
+    """SILENT_UNDO_SHARD=<i>/<n> is read by this file's entry point, as MERGE_SHARD is by merge/test_merge.py. A bad value fails
+    loudly and runs nothing."""
+
+    ONE_TEST = "Scanner.test_none_of_the_twenty_own_lines_is_flagged"  # one fast case, named by -k
+
+    def run_one(self, shard):
+        env = {k: v for k, v in os.environ.items() if k != "SILENT_UNDO_SHARD"}  # the caller's value never reaches the child
+        if shard is not None:
+            env["SILENT_UNDO_SHARD"] = shard
+        return subprocess.run([sys.executable, os.path.abspath(__file__), "-k", self.ONE_TEST],
+                              capture_output=True, text=True, env=env)
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores SILENT_UNDO_SHARD, so 2/1 runs the test and exits 0 with a "Ran " line.
+        # The unset control first: the -k pattern must match one case, or the subject below is red for the wrong reason.
+        control = self.run_one(None)
+        self.assertEqual(control.returncode, 0, "no shard value: the one case did not pass: " + control.stdout + control.stderr)
+        self.assertIn("Ran 1 test", control.stdout + control.stderr, "the -k pattern matched no single case")
+        r = self.run_one("2/1")
+        self.assertNotEqual(r.returncode, 0, "SILENT_UNDO_SHARD=2/1 exited 0: " + r.stdout + r.stderr)
+        self.assertIn("SILENT_UNDO_SHARD", r.stdout + r.stderr, "the shard error does not name SILENT_UNDO_SHARD")
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "SILENT_UNDO_SHARD=2/1 ran tests")
+
+
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testLoader=shard_loader("SILENT_UNDO_SHARD"))

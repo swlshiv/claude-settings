@@ -1,0 +1,1 @@
+- session-home-import-subprocess: tests/guard/s33527-session-home.py line 2 `import subprocess` repeats the import at hooks/test_guard.py line 69, which imports it for the section files. The section files run in test_guard.py's globals (`exec(compile(...), globals())`, line 723), so the line in s33527 does nothing. Seen: 2026-12-06 x1

@@ -7,7 +7,8 @@ the guard's agent-model-floor never sees those calls.
 It also pins the page-tool names in settings.json's permissions.allow: cloud page writes must not ask,
 and ArtifactComments posts visible text, so it stays asking.
 """
-import ast, glob, json, os, re, sys, unittest
+import ast, fnmatch, glob, json, os, re, sys, unittest
+from unittest import mock
 
 SETTINGS = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")
 
@@ -15,15 +16,76 @@ CALL_JUDGE = os.environ.get("CALL_JUDGE_UNDER_TEST") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "call_judge.py")
 
 
-def call_judge_judges():
-    """JUDGES of hooks/call_judge.py: tool name -> (prompt, model, timeout, rule, fallback). The Agent spawn
-    judge and the AskUserQuestion reviewer live there, as one command hook, so an owner override can lift them.
+def call_judge_module():
+    """hooks/call_judge.py loaded as its own module: its JUDGES, its constants and its spawn_timeout().
     CALL_JUDGE_UNDER_TEST points the test at another copy (a red run on a wrong model constant)."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("call_judge_under_test", CALL_JUDGE)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return dict(module.JUDGES)
+    return module
+
+
+def call_judge_judges():
+    """JUDGES of hooks/call_judge.py: tool name -> (prompt, model, timeout, rule, fallback). The Agent spawn
+    judge and the AskUserQuestion reviewer live there, as one command hook, so an owner override can lift them."""
+    return dict(call_judge_module().JUDGES)
+
+
+def hooks_module(name):
+    """A module of hooks/, found beside CALL_JUDGE, so a red-run copy imports its own copy of it."""
+    import importlib
+    hooks = os.path.dirname(os.path.abspath(CALL_JUDGE))
+    if hooks not in sys.path:
+        sys.path.insert(0, hooks)
+    return importlib.import_module(name)
+
+
+def judge_rows_here():
+    """{row key: (model, effort)} of this checkout's model record, read as the judges read it (guard_agent_spawn.judge_rows).
+    {} when the record reads no rows."""
+    return hooks_module("guard_agent_spawn").judge_rows(os.path.dirname(SETTINGS)) or {}
+
+
+def judge_model(key):
+    """The model of the row `key` names in this checkout's record, or None when the record holds no such row."""
+    row = judge_rows_here().get(key.lower())
+    return row[0] if row else None
+
+
+# The row a judge with no limit of its own reads (call_judge.spawn_timeout). Named here, not read from call_judge, so the
+# test cannot agree with a wrong constant there.
+COMMAND_HOOK_ROW = "command-hook-timeout"
+
+
+def inner_limits():
+    """Each limit inside the call_judge hook, name -> seconds: a judge's model call, as call_timeout reads it at the hook's
+    start (a None limit in JUDGES is that read; the clock is pinned, so no time has elapsed), and the past-ruling check's
+    git read, which runs in the same hook process."""
+    module = call_judge_module()
+    with mock.patch("time.monotonic", return_value=0.0):
+        found = {tool: row[2] if row[2] is not None else module.call_timeout(tool, 0.0) for tool, row in module.JUDGES.items()}
+    found["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
+    return found
+
+
+def fail_closed_tools():
+    """The tools whose model call refuses a question on a timeout (call_judge.unvetted): the question and page judges.
+    A spawn judge fails open on a timeout, so it is not here."""
+    module = call_judge_module()
+    return sorted(tool for tool, row in module.JUDGES.items() if row[3] == module.QUESTION_RULE)
+
+
+def fail_closed_limit_at(tool, started, now):
+    """The seconds one fail-closed judge may wait, its hook started at `started` and it is now `now` (time.monotonic
+    readings). A judge that waits the row's time left gives call_timeout's answer. A judge that still carries a fixed
+    number keeps that number at every moment, which the caller shows outliving the hook's cut."""
+    module = call_judge_module()
+    fixed = module.JUDGES[tool][2]
+    if fixed is not None:
+        return fixed
+    with mock.patch("time.monotonic", return_value=now):
+        return module.call_timeout(tool, started)
 
 
 def call_judge_entries():
@@ -85,6 +147,12 @@ MERGE_NAMES = ("MERGE_TOOLS", "TRUST_TOOLS", "ARCHIVE_TOOL", "BRIEF_TOOL")
 GITHUB_WRITE_TOOLS = tuple("mcp__github__" + short for short in (
     "merge_pull_request", "create_pull_request", "push_files", "create_or_update_file", "delete_file",
     "update_pull_request"))
+# The two GitHub comment tools a review record is posted by. Rules review-log-form and review-log-sha judge
+# their body, so the guard's matcher must see both (the body is the record's form, read by merge/merge.py).
+GITHUB_COMMENT_TOOLS = tuple("mcp__github__" + short for short in ("add_issue_comment", "update_issue_comment"))
+# The GitHub tool that arms auto-merge on a pull request. The merge it arms is judged as merge_pull_request is, so the
+# guard's matcher must see the call. Kept apart from GITHUB_WRITE_TOOLS, which is the six the owner named.
+GITHUB_AUTO_MERGE_TOOLS = ("mcp__github__enable_pr_auto_merge",)
 
 
 def load_hook(name, path):
@@ -194,6 +262,18 @@ class JudgedToolMatcher(unittest.TestCase):
         if missed:
             self.fail("no guard matcher covers: %s" % ", ".join(missed))
 
+    def test_guard_matcher_covers_the_github_comment_tools(self):
+        self.assertTrue(self.matchers, "no guard.py entry in settings.json PreToolUse")
+        missed = self.unmatched(GITHUB_COMMENT_TOOLS)
+        if missed:
+            self.fail("no guard matcher covers: %s" % ", ".join(missed))
+
+    def test_guard_matcher_covers_the_auto_merge_tool(self):
+        self.assertTrue(self.matchers, "no guard.py entry in settings.json PreToolUse")
+        missed = self.unmatched(GITHUB_AUTO_MERGE_TOOLS)
+        if missed:
+            self.fail("no guard matcher covers: %s" % ", ".join(missed))
+
     def test_scan_reads_code_and_not_strings_or_comments(self):
         # Each line is a real comparison, or text that only looks like one: a comment line, a trailing comment, a
         # comment opener (#, /*, //) in a string, a multi-line string, a lone quote in text, and a comparison with
@@ -253,9 +333,15 @@ class Matcher(unittest.TestCase):
 
     def test_guard_matcher_covers_artifact(self):
         # Rule page-stale refuses a waiting-page publish made by the Artifact tool, so the guard must see that call.
+        # The page writer's claude-artifacts db tools write the same items as ArtifactData, so the guard must see
+        # their writes too (db_write and db_str_replace).
         matchers = guard_matchers()
         self.assertTrue(any(re.fullmatch(m, "Artifact") for m in matchers),
                         "no guard matcher covers Artifact: %r" % matchers)
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace"):
+            with self.subTest(tool=tool):
+                self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
+                                "no guard matcher covers %s: %r" % (tool, matchers))
 
     def test_guard_matcher_covers_artifact_comments(self):
         # Rule page-thread-reply refuses a reply into a comment thread on the waiting page, made by the
@@ -278,6 +364,14 @@ class Matcher(unittest.TestCase):
         # Rule lane-one-topic refuses a brief sent to a lane of another topic, so a guard matcher must see send_message.
         matchers = guard_matchers()
         tool = "mcp__claude-code-remote__send_message"
+        self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
+                        "no guard matcher covers %s: %r" % (tool, matchers))
+
+    def test_guard_matcher_covers_mcp_run_trigger(self):
+        # Rule run-cancel judges a cancel of a CI run made by the MCP call actions_run_trigger with method cancel_workflow_run,
+        # so a guard matcher must see that call.
+        matchers = guard_matchers()
+        tool = "mcp__github__actions_run_trigger"
         self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
                         "no guard matcher covers %s: %r" % (tool, matchers))
 
@@ -341,6 +435,29 @@ def pre_tool_covers(matcher, tool):
 
 
 START_SESSION = "mcp__ccd_session__start_session"
+START_SESSION_WORD = START_SESSION.split("__")[-1]
+PLAIN_LIST = re.compile(r"[A-Za-z0-9_|, -]+")
+
+
+# The desktop app reads a regex PreToolUse matcher as possibly reaching start_session, whether or not it matches. Owner,
+# 18:30 CST Dec 3, 2026: with only the `|mcp__(?!...)` alternative removed, a Bypass session started a side session with
+# no card; with it present, the card shows. Decision start-session-not-pretooluse. The covers scan above judges by
+# match, so a regex that matches nothing passes it. The two scans below judge the form and the name instead.
+def plain_list_fault(matcher):
+    """The one reason a PreToolUse matcher is not a plain |-separated list of exact tool names, or None when it is one.
+    An absent matcher, "" and "*" cover every tool; any other matcher with a character outside PLAIN_LIST is a regex."""
+    if matcher in (None, ""):
+        return "absent or empty"
+    if matcher == "*":
+        return "*"
+    if PLAIN_LIST.fullmatch(matcher) is None:
+        return "a regex"
+    return None
+
+
+def names_start_session(matcher):
+    """True when the matcher text names the tool in any form, a negative lookahead included."""
+    return matcher is not None and START_SESSION_WORD in matcher
 
 
 class StartSessionNotPreToolUse(unittest.TestCase):
@@ -371,6 +488,42 @@ class StartSessionNotPreToolUse(unittest.TestCase):
         for matcher, want in cases:
             with self.subTest(matcher=matcher):
                 self.assertEqual(pre_tool_covers(matcher, START_SESSION), want)
+
+    def test_no_pretooluse_matcher_names_start_session(self):
+        entries = pre_tool_entries()
+        self.assertTrue(entries, "no PreToolUse entries in settings.json: the scan reads nothing")
+        for index, entry in enumerate(entries):
+            matcher = entry.get("matcher")
+            with self.subTest(entry=index):
+                self.assertFalse(names_start_session(matcher),
+                                 "PreToolUse entry %d matcher %r names start_session" % (index, matcher))
+
+    def test_every_pretooluse_matcher_is_a_plain_name_list(self):
+        entries = pre_tool_entries()
+        self.assertTrue(entries, "no PreToolUse entries in settings.json: the scan reads nothing")
+        for index, entry in enumerate(entries):
+            matcher = entry.get("matcher")
+            fault = plain_list_fault(matcher)
+            with self.subTest(entry=index):
+                self.assertIsNone(fault, "PreToolUse entry %d matcher %r is %s, not a plain |-list of exact tool names"
+                                  % (index, matcher, fault))
+
+    def test_plain_list_forms_are_read_each_way(self):
+        # A control for the two scans above: each form gets the fault and the name verdict it should, so neither is vacuous.
+        cases = (
+            (None, "absent or empty", False),
+            ("", "absent or empty", False),
+            ("*", "*", False),
+            ("Bash|Edit", None, False),
+            ("Bash|PowerShell|mcp__claude-code-remote__create_session", None, False),
+            ("Bash|mcp__ccd_session__start_session", None, True),
+            ("mcp__ccd_session__.*", "a regex", False),
+            ("mcp__(?!ccd_session__start_session$).*", "a regex", True),
+        )
+        for matcher, fault, names in cases:
+            with self.subTest(matcher=matcher):
+                self.assertEqual(plain_list_fault(matcher), fault)
+                self.assertEqual(names_start_session(matcher), names)
 
 
 # The prose judge: ONE command hook on Edit and Write. It decides by path, in code, and calls the
@@ -479,14 +632,14 @@ def judge_hooks():
 
 class JudgeModelIds(unittest.TestCase):
     def test_every_judge_names_a_full_model_id(self):
-        # The judges' models live in hooks/call_judge.py now. Any prompt or agent hook that comes back to
-        # settings.json is held to the same rule.
+        # Each call_judge.py judge names its row's key, and the row's model is the judge's model. Any prompt or agent
+        # hook that comes back to settings.json is held to the same rule.
         found, bad = 0, []
         for tool, judge in call_judge_judges().items():
             found += 1
-            model = judge[1]
+            model = judge_model(judge[1])
             if not (isinstance(model, str) and model.startswith("claude-")):
-                bad.append("call_judge.py %s model=%r" % (tool, model))
+                bad.append("call_judge.py %s row=%r model=%r" % (tool, judge[1], model))
         for label, hook in judge_hooks():
             model = hook.get("model")
             if not (isinstance(model, str) and model.startswith("claude-")):
@@ -497,7 +650,9 @@ class JudgeModelIds(unittest.TestCase):
             self.fail("model is not a full id (must start claude-): " + "; ".join(bad))
 
     def test_the_agent_judge_runs_sonnet(self):
-        model = call_judge_judges()["Agent"][1]
+        key = call_judge_judges()["Agent"][1]
+        model = judge_model(key)
+        self.assertIsNotNone(model, "the Agent judge's row %r is not in the model record" % key)
         self.assertTrue(model.startswith("claude-sonnet-"), "the Agent spawn judge runs %r, want Sonnet" % model)
 
 
@@ -506,7 +661,7 @@ class JudgeModelIds(unittest.TestCase):
 DECISION_WATCH_PLUGIN = "decision-watch@claude-settings"
 STOP_SCRIPTS_AFTER_SWAP = sorted([
     "stall_watch.py", "report_guard.py", "config_watch.py", "ruling_home.py",
-    "precompact_handoff.py", "reply_judge.py", "feedback_guard.py", "reread_check.py",
+    "swlshiv_precompaction.py", "reply_judge.py", "feedback_guard.py", "reread_check.py",
 ])
 
 
@@ -552,7 +707,7 @@ class ModsAutoUpdate(unittest.TestCase):
     def test_claude_settings_marketplace_auto_updates(self):
         with open(SETTINGS, encoding="utf-8") as f:
             entry = json.load(f)["extraKnownMarketplaces"]["claude-settings"]
-        self.assertEqual(entry["source"], {"source": "github", "repo": "shivinate7/claude-settings"})
+        self.assertEqual(entry["source"], {"source": "github", "repo": "swlshiv/claude-settings"})
         self.assertIs(entry.get("autoUpdate"), True)
 
 
@@ -642,6 +797,11 @@ class QuestionReviewer(unittest.TestCase):
                         "call_judge.py does not run on ArtifactData: matcher %r" % entry.get("matcher"))
         self.assertTrue(covers(entry, "Agent") and covers(entry, "AskUserQuestion"),
                         "call_judge.py lost a chat tool: matcher %r" % entry.get("matcher"))
+        # The page writer's db tools write the same items, so the same hook reviews their writes.
+        for tool in ("mcp__claude-artifacts__db_write", "mcp__claude-artifacts__db_str_replace"):
+            with self.subTest(tool=tool):
+                self.assertTrue(covers(entry, tool),
+                                "call_judge.py does not run on %s: matcher %r" % (tool, entry.get("matcher")))
 
     def test_no_prompt_or_agent_hook_on_the_waiting_page_write(self):
         bad = [h.get("type") for e in pre_tool_entries() if covers(e, "ArtifactData") for h in e["hooks"]
@@ -649,8 +809,10 @@ class QuestionReviewer(unittest.TestCase):
         self.assertEqual(bad, [], "a prompt or agent hook runs on ArtifactData: %s" % bad)
 
     def test_the_reviewer_runs_an_opus_id(self):
-        model = call_judge_judges()["AskUserQuestion"][1]
-        self.assertTrue(isinstance(model, str) and model.startswith(OPUS_PREFIX),
+        key = call_judge_judges()["AskUserQuestion"][1]
+        model = judge_model(key)
+        self.assertIsNotNone(model, "the question reviewer's row %r is not in the model record" % key)
+        self.assertTrue(model.startswith(OPUS_PREFIX),
                         "the question reviewer model is %r, want a full id starting %s" % (model, OPUS_PREFIX))
 
     def test_call_judge_hook_uses_only_command_hook_keys(self):
@@ -658,8 +820,61 @@ class QuestionReviewer(unittest.TestCase):
         (_, hook), = call_judge_entries()
         extra = sorted(set(hook) - COMMAND_HOOK_KEYS)
         self.assertEqual(extra, [], "keys outside the command-hook schema: %s" % extra)
-        self.assertGreater(hook.get("timeout", 0), max(j[2] for j in call_judge_judges().values()),
-                           "the hook timeout does not outlast the longest model call")
+
+    def test_a_judge_with_no_limit_of_its_own_reads_the_command_hook_row(self):
+        # Ruling 86e (owner, 01:38 CST Dec 4, 2026): every judge hook goes to the app's 600 s row. A judge with no limit of its
+        # own reads that row less its margin row, the time its work after the call takes (ruling 92): the spawn check through
+        # spawn_timeout(started), the prose judge through model_timeout(started). The spy names each row id asked, since two
+        # rows can share a value, and the clock is pinned so no time has elapsed.
+        limits, module, prose = hooks_module("limits"), call_judge_module(), hooks_module("prose_judge")
+        started = 1000.0
+        for name, judge, margin in (("spawn_timeout", module.spawn_timeout, module.SPAWN_MARGIN_ROW),
+                                    ("model_timeout", prose.model_timeout, prose.MARGIN_ROW)):
+            expected = float(limits.limit(COMMAND_HOOK_ROW)) - float(limits.limit(margin))
+            with self.subTest(judge=name), mock.patch("time.monotonic", return_value=started):
+                with mock.patch.object(limits, "limit", wraps=limits.limit) as spy:
+                    value = judge(started)
+            self.assertEqual([c.args for c in spy.call_args_list], [(COMMAND_HOOK_ROW,), (margin,)],
+                             "%s asked limits for %r, want the %s row, then the %s row"
+                             % (name, [c.args for c in spy.call_args_list], COMMAND_HOOK_ROW, margin))
+            self.assertEqual(value, expected, "%s is %r, the %s row less the %s row is %r"
+                             % (name, value, COMMAND_HOOK_ROW, margin, expected))
+
+    def test_the_hook_limit_covers_every_inner_limit(self):
+        # Ruling 86e: the hook's limit is at least each limit inside it (>=, not >). The spawn judge's limit equals the hook's.
+        (_, hook), = call_judge_entries()
+        for name, seconds in sorted(inner_limits().items()):
+            with self.subTest(limit=name):
+                self.assertGreaterEqual(hook.get("timeout", 0), seconds,
+                                        "the hook timeout is %r, below %s at %r: the app kills the hook before that limit ends"
+                                        % (hook.get("timeout"), name, seconds))
+
+    def test_each_fail_closed_limit_sits_strictly_below_the_hook_limit(self):
+        # A timeout in a question judge refuses the question (call_judge.unvetted), and that refusal must run before the app
+        # kills the hook. A question or page judge waits the row's time left (call_timeout): the row less its margin row
+        # less the time already spent. At every moment of the hook's run, the time spent plus that wait must end strictly
+        # before the hook's limit. The spawn judge fails open and is not checked here.
+        (_, hook), = call_judge_entries()
+        hook_limit = hook.get("timeout", 0)
+        module, limits = call_judge_module(), hooks_module("limits")
+        tools = fail_closed_tools()
+        self.assertTrue(tools, "no fail-closed judge found: the check would pass on nothing")
+        started = 1000.0
+        for tool in tools:
+            if module.JUDGES[tool][2] is None:
+                margin = limits.limit(module.QUESTION_MARGIN_ROW)
+                self.assertGreater(margin, 0, "the margin row %s is %r, not above 0: the %s refusal has no room to print"
+                                   % (module.QUESTION_MARGIN_ROW, margin, tool))
+            for spent in sorted({0, 1, hook_limit // 2, hook_limit - 1}):
+                with self.subTest(tool=tool, spent=spent):
+                    wait = fail_closed_limit_at(tool, started, started + spent)
+                    self.assertLess(spent + wait, hook_limit,
+                                    "%s waits %r s after %r s spent, so it ends at %r s, not before the hook's %r s"
+                                    % (tool, wait, spent, spent + wait, hook_limit))
+        question_form = hooks_module("question_form")
+        self.assertLess(question_form.STEP_GIT_TIMEOUT, hook_limit,
+                        "the past-ruling git read is %r s, not below the hook's %r s"
+                        % (question_form.STEP_GIT_TIMEOUT, hook_limit))
 
     def test_the_reviewer_prompt_names_every_rubric_item(self):
         gaps = rubric_gaps(self.question_prompt())
@@ -678,7 +893,7 @@ class QuestionReviewer(unittest.TestCase):
     def test_the_premise_table_kinds_equal_the_kinds_the_form_check_reads(self):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
         import question_form
-        from precompact_handoff import PREMISE_KINDS
+        from swlshiv_precompaction import PREMISE_KINDS
         with open(PREMISE_FORMAT, encoding="utf-8") as f:
             table = table_kinds(f.read())
         self.assertTrue(table, "no kind rows in %s" % PREMISE_FORMAT)
@@ -686,7 +901,7 @@ class QuestionReviewer(unittest.TestCase):
                          "premise table kinds %s, question_form kinds %s: update the one that drifted"
                          % (table, list(question_form.PREMISE_KINDS)))
         self.assertIs(question_form.PREMISE_KINDS, PREMISE_KINDS,
-                      "question_form must import PREMISE_KINDS from precompact_handoff, never copy it")
+                      "question_form must import PREMISE_KINDS from swlshiv_precompaction, never copy it")
 
     def test_the_reviewer_prompt_lists_no_premise_kinds(self):
         # The form check is the one reader of the kinds; a list in the prompt would be a second copy.
@@ -717,8 +932,27 @@ class QuestionReviewer(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(root, rel)), "%s is back" % rel)
 
 
+class RepeatCheckMargin(unittest.TestCase):
+    def test_the_repeat_check_margin_covers_the_reads_after_its_call(self):
+        # The Stop runs judge_stop, then problems(), and problems() prefetches git: the fast read, the for-each-ref and the
+        # slow read, each at its own limit (ruling_home.GIT_TIMEOUT, and the slow read's cap SLOW_BATCH_TIMEOUT_CAP). The
+        # Stop then writes its log lines, each waiting at most guard_core.LOG_LOCK_WAIT. The margin must hold all of it, or
+        # the app's cut lands before the Stop's blocks. One repo root only: the prefetch loops over each root, and this pin
+        # does not bound a second root's reads.
+        ruling_home, guard_core, limits = hooks_module("ruling_home"), hooks_module("guard_core"), hooks_module("limits")
+        after_call = ruling_home.GIT_TIMEOUT + ruling_home.GIT_TIMEOUT + ruling_home.SLOW_BATCH_TIMEOUT_CAP
+        need = after_call + 2 * guard_core.LOG_LOCK_WAIT
+        self.assertIn("judge-margin-repeat-check", [row["id"] for row in limits.rows()],
+                      "limits.json has no row judge-margin-repeat-check")
+        margin = limits.limit("judge-margin-repeat-check")
+        self.assertGreaterEqual(margin, need,
+                                "judge-margin-repeat-check is %r s, but the Stop reads git for up to %r s after the call and "
+                                "writes its log lines (%r s of lock wait): the app's cut can come before the Stop's blocks"
+                                % (margin, after_call, 2 * guard_core.LOG_LOCK_WAIT))
+
+
 # The STE write guard and the markdown sweep are not wired in settings.json.
-# CI's STE lint (actions/ste-lint) carries STE001, STE011 and STE013 on changed lines instead.
+# CI's STE lint (actions/ste-lint) carries STE011 and STE013 on changed lines instead.
 class SteHooksRemoved(unittest.TestCase):
     def test_no_hook_runs_the_removed_scripts(self):
         with open(SETTINGS, encoding="utf-8") as f:
@@ -741,24 +975,23 @@ class SteHooksRemoved(unittest.TestCase):
         self.assertTrue(covered, "no PreToolUse call_judge.py command hook has AskUserQuestion in its matcher")
 
 
-# The SendMessage judges must see the receiver's busy state and the override. A prompt hook
-# sees only its tool input (to, summary, message), so both are read by code: a command hook.
-# `claude agents --json` rows carry name, sessionId, status (busy, idle, waiting), cwd.
+# The SendMessage judge reads the roster and the sender's transcript, and the override. A prompt hook sees only
+# its tool input (to, summary, message), so these are read by code: a command hook.
 def pre_tool_hooks(matcher):
     return [h for e in json.load(open(SETTINGS))["hooks"]["PreToolUse"] if e["matcher"] == matcher
             for h in e["hooks"]]
 
 
 class SendMessageJudge(unittest.TestCase):
-    def test_sendmessage_has_a_hook_that_reads_receiver_state(self):
+    def test_sendmessage_has_a_hook_that_reads_the_roster_and_the_transcript(self):
         hooks = pre_tool_hooks("SendMessage")
         self.assertTrue(hooks, "no PreToolUse hook on SendMessage")
         self.assertTrue(any(h.get("type") in ("command", "agent") for h in hooks),
-                        "SendMessage has only prompt hooks, which cannot read the board's busy state")
+                        "SendMessage has only prompt hooks, which cannot read the Standing sessions roster or the sender's transcript")
 
 
-# Every judge in hooks/call_judge.py must have a row in the model-per-role table
-# (docs/decisions/agent-model-cap.md), and that row's model must equal the module's model.
+# Every judge in hooks/call_judge.py names a row of the model-per-role table (docs/decisions/agent-model-cap.md) by its key,
+# and the judge's model is that row's model (guard_agent_spawn.judge_rows reads both).
 RECORD = os.path.join(os.path.dirname(SETTINGS), "docs", "decisions", "agent-model-cap.md")
 ROW_NAMES = {"Agent": "Agent spawn judge", "AskUserQuestion": "question reviewer",
              "ArtifactData": "question reviewer"}  # first-cell words of each row; the question reviewer row covers both
@@ -770,29 +1003,23 @@ def table_rows(text):
             if line.startswith("|")]
 
 
-def table_gaps(text, judges):
-    """One line per judge the table does not name, or names with another model. judges: tool -> judge tuple."""
-    rows = table_rows(text)
-    gaps = []
-    for tool, judge in judges.items():
-        named = [r for r in rows if len(r) >= 2 and ROW_NAMES.get(tool, tool) in r[0]]
-        model = judge[1] or ""
-        if not named:
-            gaps.append("%s: no model-table row names it" % tool)
-        elif not any(model and model in r[1] for r in named):
-            gaps.append("%s: table model is not %s" % (tool, model))
-    return gaps
+def table_gaps(rows, judges):
+    """One line per judge whose row key the record does not hold. rows: judge_rows() of the record; judges: tool -> judge tuple,
+    whose [1] is the row key."""
+    return ["%s: no model-table row for key %r" % (tool, judge[1]) for tool, judge in judges.items()
+            if judge[1].lower() not in rows]
 
 
 class JudgeModelRows(unittest.TestCase):
     def setUp(self):
         with open(RECORD, encoding="utf-8") as f:
             self.text = f.read()
+        self.rows = judge_rows_here()
 
     def test_every_call_judge_judge_has_a_row_with_its_model(self):
         judges = call_judge_judges()
         self.assertEqual(sorted(judges), sorted(ROW_NAMES), "call_judge.py judges changed; update ROW_NAMES")
-        self.assertEqual(table_gaps(self.text, judges), [])
+        self.assertEqual(table_gaps(self.rows, judges), [])
 
     def test_the_question_row_names_the_standing_grant(self):
         # The reviewer runs Opus under the owner's class-level standing grant (decision question-reviewer-agent-hook).
@@ -800,17 +1027,18 @@ class JudgeModelRows(unittest.TestCase):
         self.assertTrue(row and "standing grant" in row[0][1], "the question reviewer row does not name its standing grant")
 
     def test_check_goes_red_when_the_agent_row_is_missing(self):
-        # Mutation: take the Agent row's name out. The check must name it.
-        self.assertTrue(any(ROW_NAMES["Agent"] in r[0] for r in table_rows(self.text)),
-                        "the judge row changed; update this mutation")
-        mutated = self.text.replace(ROW_NAMES["Agent"], "")
-        gaps = table_gaps(mutated, call_judge_judges())
-        self.assertTrue(any(g.startswith("Agent:") for g in gaps), gaps)
-
-    def test_check_goes_red_when_the_table_model_differs(self):
+        # Mutation: the record holds no row under the Agent judge's key. The check must name that judge and key.
         judges = call_judge_judges()
-        wrong = dict(judges, Agent=(judges["Agent"][0], "claude-haiku-9-9") + tuple(judges["Agent"][2:]))
-        self.assertTrue(any(g.startswith("Agent: table model") for g in table_gaps(self.text, wrong)))
+        key = judges["Agent"][1].lower()
+        self.assertIn(key, self.rows, "the Agent judge's row is gone; update this mutation")
+        mutated = {k: v for k, v in self.rows.items() if k != key}
+        self.assertEqual(table_gaps(mutated, judges), ["Agent: no model-table row for key %r" % judges["Agent"][1]])
+
+    def test_check_goes_red_when_the_row_key_is_unknown(self):
+        # Mutation: a judge names a row key the record does not hold. The check must name that judge and key.
+        judges = call_judge_judges()
+        wrong = dict(judges, Agent=(judges["Agent"][0], "no such row") + tuple(judges["Agent"][2:]))
+        self.assertEqual(table_gaps(self.rows, wrong), ["Agent: no model-table row for key 'no such row'"])
 
 
 class PermissionsAllow(unittest.TestCase):
@@ -846,6 +1074,810 @@ class PermissionsAllow(unittest.TestCase):
         held = [entry for entry in self.allow_list()
                 if entry == "ArtifactComments" or entry.startswith("ArtifactComments(")]
         self.assertFalse(held, "ArtifactComments is on permissions.allow, but it posts visible text and must stay asking")
+
+    # The inline-code entries: permissions.allow holds exactly one `Bash(python3 -c '*)` and one `Bash(node -e '*)`.
+    # A space before the star, or a bare `Bash(python3 -c *)`, is another entry and fails its pin.
+    def inline_code_entries(self, prefix):
+        return [entry for entry in self.allow_list() if entry.startswith(prefix)]
+
+    def test_python_c_allow_entry_is_the_no_space_form(self):
+        held = self.inline_code_entries("Bash(python3 -c ")
+        self.assertEqual(held, ["Bash(python3 -c '*)"],
+                         "permissions.allow must hold exactly Bash(python3 -c '*) for inline python, not %r" % (held,))
+
+    def test_node_e_allow_entry_is_the_no_space_form(self):
+        held = self.inline_code_entries("Bash(node -e ")
+        self.assertEqual(held, ["Bash(node -e '*)"],
+                         "permissions.allow must hold exactly Bash(node -e '*) for inline node, not %r" % (held,))
+
+    def test_no_other_python_or_node_allow_entry(self):
+        inline = ("Bash(python3 -c ", "Bash(node -e ")
+        other = [entry for entry in self.allow_list()
+                 if entry.startswith(("Bash(python", "Bash(node")) and not entry.startswith(inline)]
+        self.assertFalse(other, "permissions.allow holds an entry that starts with Bash(python or Bash(node beyond the "
+                         "two inline-code entries: %r" % (other,))
+
+
+# The guard entry's matcher names the MCP tools the guard screens. An unlisted MCP tool starts no guard: agent files withhold
+# mcp__* instead (decision agent-no-remote-tools). start_session stays off every PreToolUse matcher (StartSessionNotPreToolUse).
+MCP_TOOLS = (
+    "mcp__claude-code-remote__create_session",
+)
+
+
+class McpToolMatcher(unittest.TestCase):
+    def test_guard_matcher_covers_each_listed_mcp_tool(self):
+        matchers = guard_matchers()
+        self.assertTrue(matchers, "no guard.py entry in settings.json PreToolUse")
+        for tool in MCP_TOOLS:
+            with self.subTest(tool=tool):
+                self.assertTrue(any(pre_tool_covers(matcher, tool) for matcher in matchers),
+                                "no guard matcher covers %s, so an agent's call to it is never judged" % tool)
+
+    def test_guard_matcher_still_leaves_start_session_out(self):
+        # A control for the exception: the guard entry's matcher must not cover start_session.
+        for matcher in guard_matchers():
+            with self.subTest(matcher=matcher):
+                self.assertFalse(pre_tool_covers(matcher, START_SESSION),
+                                 "the guard matcher %r covers %s" % (matcher, START_SESSION))
+
+
+# An unlisted MCP tool starts no guard (decision agent-no-remote-tools, Cost): no entry names these tools, and no matcher
+# covers them. The iOS simulator tool is named by its own hook entry, which runs no guard.py.
+GENERIC_MCP_TOOLS = (
+    "mcp__an-unlisted-server__any_tool",
+    "mcp__Claude_Browser_evil__navigate",
+    "mcp__computer-use__app_click",
+    "mcp__rea__list_names",
+)
+IOS_CONTROL_TOOL = "mcp__Claude_Code_iOS_Simulator__control"
+
+
+def guard_entry_indexes():
+    """The indexes of the PreToolUse entries whose command runs guard.py, read from SETTINGS."""
+    return [index for index, entry in enumerate(pre_tool_entries())
+            if any("guard.py" in hook.get("command", "") for hook in entry.get("hooks", []))]
+
+
+class McpGuardStarts(unittest.TestCase):
+    def test_one_pretooluse_entry_runs_the_guard(self):
+        indexes = guard_entry_indexes()
+        self.assertEqual(len(indexes), 1, "PreToolUse entries %s run guard.py; one start per MCP call needs exactly one"
+                         % indexes)
+
+    def test_no_entry_covers_an_unlisted_mcp_tool(self):
+        # Scope first: the scan must read the guard entry, or zero covering entries would pass on nothing.
+        guard = guard_entry_indexes()
+        self.assertTrue(guard, "no PreToolUse entry runs guard.py: the scan reads nothing")
+        entries = pre_tool_entries()
+        for tool in GENERIC_MCP_TOOLS:
+            with self.subTest(tool=tool):
+                covering = [index for index, entry in enumerate(entries) if pre_tool_covers(entry.get("matcher"), tool)]
+                self.assertEqual(covering, [],
+                                 "PreToolUse entries %s cover %s; an unlisted MCP tool starts no guard" % (covering, tool))
+
+    def test_the_ios_control_tool_starts_the_guard_once(self):
+        # A control for the iOS exception: its own entry covers the tool too, and the guard still starts once for it.
+        entries = pre_tool_entries()
+        guard_hits = [index for index in guard_entry_indexes() if pre_tool_covers(entries[index].get("matcher"), IOS_CONTROL_TOOL)]
+        self.assertEqual(len(guard_hits), 1, "the guard entry covers %s %d times, not once" % (IOS_CONTROL_TOOL, len(guard_hits)))
+
+
+# ------------------------------------------------------------------ the hook `if` filters
+#
+# Decision hook-if-filters, probe facts (measured on Claude Code 2.1.334). A handler's `if` runs it only for
+# a call the rule matches. The model below encodes those measured rules, so each case reads what the harness
+# does with the settings file. A bad `if` never runs its hook and prints nothing, so the grammar refuses every
+# form the probe did not prove, and the filters are built from the same constant the hook's own matcher uses.
+
+TOOL_EVENTS = ("PreToolUse", "PostToolUse")
+# Events whose handler may carry `if` (the hooks docs). A Stop handler with `if` never runs.
+IF_EVENTS = ("PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied",
+             "PreSkillShellCommand")
+# Tools the probe proved. NotebookEdit, MultiEdit, Monitor, Grep and Glob were not probed.
+PROVEN_TOOLS = ("Bash", "PowerShell", "Read", "Edit", "Write")
+# The pattern shapes the probe proved: `*word*` on a command text, and `*suffix` on a file path.
+COMMAND_SHAPE = re.compile(r"\*[A-Za-z][A-Za-z0-9_.-]*\*")
+SUFFIX_SHAPE = re.compile(r"\*[A-Za-z0-9_.-]+")
+RULE = re.compile(r"([A-Za-z]+)\((.*)\)", re.S)
+
+# The most handler runs one call may start, read from settings.json as it stands: Edit 2 (guard, prose_judge), Read 0,
+# Bash 5 (guard, stall_watch, sim_boot_record x2, config_watch). ci_wake starts none of these: its Bash and PowerShell rows
+# run only when the command names a gh pr ready or a merge --confirm (their if filters). A handler run is one hook start;
+# each start costs about three OS process starts, which is unmeasured.
+COUNT_CALLS = (
+    ("Edit", "C:\\work\\proj\\src\\app.py", 2),
+    ("Read", "C:\\work\\proj\\src\\app.py", 0),
+    ("Bash", "ls -la", 5),
+)
+
+# The gh pr ready shapes the hook acts on (ci_wake.triggers accepts each one). The twelfth shape the probe
+# listed, `bash -c 'gh pr ready 12'`, is left out: triggers() returns no call for it today.
+ACTED_SHAPES = (
+    ("gh pr ready 12", "plain"),
+    ("gh -R o/r pr ready 12", "-R before pr"),
+    ("/usr/bin/gh.exe pr ready 12", "exe path"),
+    ("cd x && gh pr ready 12 --repo o/r", "after &&"),
+    ("echo \"it's ready\"; gh pr ready 12", "after ; past a quoted apostrophe"),
+    ("cat <<'EOF'\nbody\nEOF\ngh pr ready 12", "after a heredoc"),
+    ("echo a\ngh pr ready 12", "after a newline"),
+    ("GH_REPO=o/r gh pr ready 12", "with GH_REPO"),
+    ("timeout 5 gh pr ready 12", "behind timeout"),
+    ("gh pr ready 12 2>&1", "with a redirect"),
+    ("gh pr ready 12 & gh pr ready 13", "two calls"),
+)
+
+# Forms the grammar must refuse, each with the event it sits on. Every one would leave its hook silent.
+REFUSED_IFS = (
+    ("", "PostToolUse"),
+    ("Bash(", "PostToolUse"),
+    ("garbage", "PostToolUse"),
+    ("NoSuchTool(*)", "PostToolUse"),
+    ("Bash(*a*) && Bash(*b*)", "PostToolUse"),
+    ("Bash(*a*) || Bash(*b*)", "PostToolUse"),
+    ("(*hello*)", "PostToolUse"),
+    ("bash(*ready*)", "PostToolUse"),
+    ("NotebookEdit(*settings.json)", "PostToolUse"),
+    ("Edit(settings.json)", "PostToolUse"),
+    ("Bash(*ready*)", "Stop"),
+    (["Bash(*ready*)"], "PostToolUse"),
+)
+ACCEPTED_IFS = (
+    ("Bash(*ready*)", "PostToolUse"),
+    ("PowerShell(*ready*)", "PostToolUse"),
+    ("Edit(*settings.json)", "PostToolUse"),
+    ("Write(*settings.local.json)", "PostToolUse"),
+    ("Read(*.md)", "PreToolUse"),
+)
+
+
+def settings_doc():
+    with open(SETTINGS, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def hook_module(name):
+    return load_hook(name, os.path.join(HOOKS, name + ".py"))
+
+
+def handler_rows(settings):
+    """Every command handler of every event, as (event, group index, matcher, handler)."""
+    return [(event, index, group.get("matcher"), handler)
+            for event, groups in settings["hooks"].items()
+            for index, group in enumerate(groups)
+            for handler in group.get("hooks", []) if handler.get("type") == "command"]
+
+
+def rows_running(settings, script, events=TOOL_EVENTS):
+    """The handlers on a tool event that run one hooks/ script. A Stop row has no matcher and no `if`."""
+    return [row for row in handler_rows(settings)
+            if row[0] in events and script in script_names(row[3].get("command", ""))]
+
+
+def parse_if(text):
+    """The (tool, pattern) of one `if` rule, or None: a rule is one `Tool(pattern)`, with no list or operator."""
+    if not isinstance(text, str) or "&&" in text or "||" in text:
+        return None
+    found = RULE.fullmatch(text)
+    return (found.group(1), found.group(2)) if found else None
+
+
+def proven_if(text, event):
+    """True when a handler on `event` may carry `text`: a tool event, a proven tool, a proven pattern shape."""
+    rule = parse_if(text)
+    if event not in IF_EVENTS or rule is None or rule[0] not in PROVEN_TOOLS:
+        return False
+    shape = COMMAND_SHAPE if rule[0] in ("Bash", "PowerShell") else SUFFIX_SHAPE
+    return shape.fullmatch(rule[1]) is not None
+
+
+def command_text(command):
+    """The text the Bash matcher reads. An unquoted `#` that opens a word drops the rest of its line; a `#`
+    inside quotes stays (probe (c)). Quotes are kept, so quoted text is matched."""
+    out, quote, skip, prev = [], "", False, " "
+    for ch in command:
+        if skip:
+            if ch == "\n":
+                skip = False
+                out.append(ch)
+        elif quote:
+            out.append(ch)
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+            out.append(ch)
+        elif ch == "#" and (prev.isspace() or prev in ";&|("):
+            skip = True
+        else:
+            out.append(ch)
+        prev = ch
+    return "".join(out)
+
+
+def if_matches(text, tool, value):
+    """True when one `if` rule starts its hook for a call of `tool` with `value`: the command, or the file path.
+    The tool name is case-sensitive. Bash matches its text case-sensitively and PowerShell case-insensitively.
+    A file path is matched as a backslash path, by suffix, case-sensitively (probe (b) and (d))."""
+    rule = parse_if(text)
+    if rule is None or rule[0] != tool:
+        return False
+    pattern = rule[1]
+    if tool in ("Bash", "PowerShell"):
+        flags = re.S | (re.I if tool == "PowerShell" else 0)
+        regex = ".*".join(re.escape(part) for part in pattern.split("*"))
+        return re.fullmatch(regex, command_text(value), flags) is not None
+    if not pattern.startswith("*") or "*" in pattern[1:]:
+        return False
+    return value.replace("/", "\\").endswith(pattern[1:])
+
+
+def starts_for(settings, tool, value):
+    """The handlers a call starts: the matcher covers the tool, and any `if` rule matches the call."""
+    return [row for row in handler_rows(settings)
+            if row[0] in TOOL_EVENTS and pre_tool_covers(row[2], tool)
+            and ("if" not in row[3] or if_matches(row[3]["if"], tool, value))]
+
+
+class CommandTextScan(unittest.TestCase):
+    """Controls for the Bash matcher's comment scan: a `#` inside quotes is text, an unquoted `#` ends its line."""
+
+    def test_a_hash_inside_double_quotes_stays_in_the_text(self):
+        self.assertIn("gh pr ready 12", command_text('echo "a # gh pr ready 12"'))
+
+    def test_a_hash_inside_a_multi_line_quote_stays_in_the_text(self):
+        self.assertIn("gh pr ready 12", command_text('echo "one\n# gh pr ready 12\ntwo"'))
+
+    def test_an_unquoted_hash_drops_the_rest_of_its_line(self):
+        self.assertNotIn("ready", command_text("echo ok # gh pr ready 12"))
+
+    def test_the_line_after_an_unquoted_hash_is_read_again(self):
+        self.assertIn("gh pr ready 12", command_text("echo ok # note\ngh pr ready 12"))
+
+    def test_a_lone_apostrophe_opens_a_quote_as_bash_does(self):
+        self.assertIn("ready", command_text("echo it's; gh pr ready 12"))
+
+
+class ConfigWatchFilter(unittest.TestCase):
+    """config_watch runs on Edit and Write through handlers filtered by WATCHED_NAMES (hooks/config_watch.py).
+    Bash, PowerShell and MultiEdit stay unfiltered: a script or `cp` changes a watched file without naming it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.settings = settings_doc()
+        cls.watched = hook_module("config_watch").WATCHED_NAMES
+
+    def covering(self, tool, script="config_watch.py"):
+        return [row for row in rows_running(self.settings, script) if pre_tool_covers(row[2], tool)]
+
+    def test_edit_and_write_filters_are_built_from_the_watched_names(self):
+        # Each watched name's extension, and its upper-case form, as an if on each tool. The names come from
+        # WATCHED_NAMES, never copied here. NotebookEdit has no filter: a NotebookEdit never reaches a settings file.
+        exts = {os.path.splitext(name)[1] for name in self.watched}
+        for tool in ("Edit", "Write"):
+            want = {"%s(*%s)" % (tool, form) for ext in exts for form in (ext, ext.upper())}
+            got = {row[3].get("if") for row in self.covering(tool)}
+            with self.subTest(tool=tool):
+                self.assertEqual(got, want, "config_watch runs on %s through handlers with if %s; want the extension "
+                                 "and its upper-case form, %s" % (tool, sorted(map(str, got)), sorted(want)))
+
+    def test_edit_and_write_matchers_are_anchored(self):
+        # The anchored matcher leaves MultiEdit to the unfiltered row alone.
+        for tool in ("Edit", "Write"):
+            matchers = {row[2] for row in self.covering(tool)}
+            with self.subTest(tool=tool):
+                self.assertEqual(matchers, {"^%s$" % tool}, "config_watch runs on %s under matchers %s; want ^%s$"
+                                 % (tool, sorted(map(str, matchers)), tool))
+
+    def test_upper_case_settings_outside_the_cwd_is_run_by_its_own_filter(self):
+        # A call spells the path as written. Outside the cwd the match is case-sensitive as spelled, so an upper-case
+        # name matches no lower-case filter and needs the upper-case one (probe (d) and (f)).
+        for tool in ("Edit", "Write"):
+            ifs = [row[3].get("if") for row in self.covering(tool)]
+            for name in self.watched:
+                head, _, base = name.rpartition("/")
+                ext = os.path.splitext(base)[1]
+                path = "C:\\work\\proj\\" + (head.replace("/", "\\") + "\\" if head else "") + base.upper()
+                with self.subTest(tool=tool, path=path):
+                    self.assertFalse(if_matches("%s(*%s)" % (tool, ext.lower()), tool, path),
+                                     "the lower-case filter already runs for %s, so this case would not test the "
+                                     "upper-case handler" % path)
+                    self.assertTrue(any(if_matches(text, tool, path) for text in ifs),
+                                    "no %s filter on config_watch runs for %s; if values %s" % (tool, path, ifs))
+
+    def test_each_watched_path_is_run_by_its_filter(self):
+        for tool in ("Edit", "Write"):
+            ifs = [row[3].get("if") for row in self.covering(tool)]
+            for name in self.watched:
+                path = "C:\\work\\proj\\" + name.replace("/", "\\")
+                with self.subTest(tool=tool, path=path):
+                    self.assertTrue(any(if_matches(text, tool, path) for text in ifs),
+                                    "no %s filter on config_watch runs for %s; if values %s" % (tool, path, ifs))
+
+    def test_bash_powershell_and_multiedit_stay_unfiltered(self):
+        for tool in ("Bash", "PowerShell", "MultiEdit"):
+            rows = self.covering(tool)
+            with self.subTest(tool=tool):
+                self.assertTrue(rows, "no config_watch row covers %s" % tool)
+                self.assertEqual({row[3].get("if") for row in rows}, {None},
+                                 "config_watch row covering %s carries an if; a script can change a watched file "
+                                 "without naming it" % tool)
+
+
+class CiWakeFilter(unittest.TestCase):
+    """ci_wake runs on Bash and PowerShell through handlers filtered by READY_WORD (hooks/ci_wake.py). The MCP
+    ready route stays unfiltered."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.settings = settings_doc()
+        cls.ci_wake = hook_module("ci_wake")
+
+    def ready_word(self):
+        word = getattr(self.ci_wake, "READY_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no READY_WORD string to build the filter from")
+        return word
+
+    def confirm_word(self):
+        word = getattr(self.ci_wake, "CONFIRM_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no CONFIRM_WORD string to build the merge filter from")
+        return word
+
+    def covering(self, tool):
+        return [row for row in rows_running(self.settings, "ci_wake.py") if pre_tool_covers(row[2], tool)]
+
+    def test_ci_wake_runs_on_bash_and_powershell_only_through_the_ready_and_confirm_rows(self):
+        """Each shell tool runs ci_wake through exactly two handlers, the ready row and the confirm row, with these ifs and
+        no other. The confirm row starts the merge watch on `merge N --confirm`. A handler with no if, or any other if (such
+        as Bash(*gh*)), fails here, since it would run ci_wake on calls it must not."""
+        ready, confirm = self.ready_word(), self.confirm_word()
+        for tool in ("Bash", "PowerShell"):
+            with self.subTest(tool=tool):
+                got = sorted(str(row[3].get("if")) for row in self.covering(tool))
+                self.assertEqual(got, sorted(["%s(*%s*)" % (tool, ready), "%s(*%s*)" % (tool, confirm)]),
+                                 "ci_wake runs on %s through handlers with if %s" % (tool, got))
+
+    def test_the_confirm_filter_matches_a_merge_confirm_and_no_ordinary_call(self):
+        rule = "Bash(*%s*)" % self.confirm_word()
+        self.assertTrue(if_matches(rule, "Bash", "merge 4399 --confirm"),
+                        "the confirm filter %s does not run for merge 4399 --confirm" % rule)
+        for command in ("ls -la", "merge 4399 --fast-checks", "gh pr ready 12"):
+            with self.subTest(command=command):
+                self.assertFalse(if_matches(rule, "Bash", command),
+                                 "the confirm filter %s runs for %r, an ordinary call" % (rule, command))
+
+    def test_the_mcp_ready_route_stays_unfiltered(self):
+        rows = self.covering("mcp__github__update_pull_request")
+        self.assertTrue(rows, "no ci_wake row covers the MCP ready tool")
+        self.assertEqual({row[3].get("if") for row in rows}, {None})
+
+    def test_every_shape_the_hook_acts_on_is_run_by_the_bash_filter(self):
+        ifs = [row[3].get("if") for row in self.covering("Bash")]
+        for command, label in ACTED_SHAPES:
+            with self.subTest(shape=label):
+                self.assertTrue(self.ci_wake.triggers(command, False),
+                                "ci_wake does not act on %r, so it is outside the shapes this case covers" % command)
+                self.assertTrue(any(if_matches(text, "Bash", command) for text in ifs),
+                                "no Bash filter runs ci_wake for %r; if values %s" % (command, ifs))
+
+    def test_the_plain_powershell_shape_is_run_by_the_powershell_filter(self):
+        ifs = [row[3].get("if") for row in self.covering("PowerShell")]
+        self.assertTrue(self.ci_wake.triggers("gh pr ready 12", True))
+        self.assertTrue(any(if_matches(text, "PowerShell", "gh pr ready 12") for text in ifs),
+                        "no PowerShell filter runs ci_wake for gh pr ready 12; if values %s" % ifs)
+
+
+class RereadFilter(unittest.TestCase):
+    """reread_check runs on Read through a handler filtered by the handoff suffix (hooks/swlshiv_precompaction.py
+    names the handoff path). The hook's own check decides which Read it acts on."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.settings = settings_doc()
+        cls.precompact = hook_module("swlshiv_precompaction")
+
+    def covering(self):
+        return [row for row in rows_running(self.settings, "reread_check.py") if pre_tool_covers(row[2], "Read")]
+
+    def test_read_filter_is_the_handoff_suffix(self):
+        suffix = os.path.splitext(self.precompact.handoff_path("probe-session"))[1]
+        self.assertTrue(suffix, "precompact_handoff.handoff_path names no suffix")
+        got = {row[3].get("if") for row in self.covering()}
+        self.assertEqual(got, {"Read(*%s)" % suffix}, "reread_check runs on Read through if %s" % sorted(map(str, got)))
+
+    def test_long_and_short_handoff_names_are_run_by_the_filter(self):
+        ifs = [row[3].get("if") for row in self.covering()]
+        for path in ("C:\\Users\\owner\\.claude\\handoffs\\probe-session.md",
+                     "C:\\Users\\OWNER~1\\.claude\\handoffs\\probe-session.md"):
+            with self.subTest(path=path):
+                self.assertTrue(any(if_matches(text, "Read", path) for text in ifs),
+                                "no Read filter runs reread_check for %s; if values %s" % (path, ifs))
+
+
+class IfGrammar(unittest.TestCase):
+    """Every `if` in settings.json is a form the probe proved, on a tool event. A form it did not prove is refused."""
+
+    def test_every_if_in_settings_is_a_proven_form(self):
+        for event, index, matcher, handler in handler_rows(settings_doc()):
+            if "if" not in handler:
+                continue
+            with self.subTest(event=event, group=index, matcher=matcher):
+                self.assertTrue(proven_if(handler["if"], event),
+                                "%r on %s is not a proven form; a bad if never runs its hook" % (handler["if"], event))
+
+    def test_the_grammar_refuses_each_unproven_form(self):
+        for text, event in REFUSED_IFS:
+            with self.subTest(text=text, event=event):
+                self.assertFalse(proven_if(text, event))
+
+    def test_the_grammar_accepts_each_proven_form(self):
+        for text, event in ACCEPTED_IFS:
+            with self.subTest(text=text, event=event):
+                self.assertTrue(proven_if(text, event))
+
+
+class UnfilteredHooks(unittest.TestCase):
+    """prose_judge and sim_boot_record run on every call their matcher covers. Neither takes an `if`."""
+
+    def test_prose_judge_and_sim_boot_record_rows_carry_no_if(self):
+        settings = settings_doc()
+        for script in ("prose_judge.py", "sim_boot_record.py"):
+            rows = rows_running(settings, script, events=TOOL_EVENTS)
+            with self.subTest(script=script):
+                self.assertTrue(rows, "no tool-event row runs %s" % script)
+                self.assertEqual([row[3] for row in rows if "if" in row[3]], [],
+                                 "%s carries an if; it must stay unfiltered" % script)
+
+
+class HandlerStarts(unittest.TestCase):
+    """Counts the handler runs one call starts, read from settings.json. A handler whose `if` does not match the call adds no run."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.settings = settings_doc()
+
+    def test_plain_calls_start_no_more_handlers_than_the_target(self):
+        for tool, value, target in COUNT_CALLS:
+            starts = starts_for(self.settings, tool, value)
+            with self.subTest(tool=tool, value=value):
+                self.assertLessEqual(len(starts), target,
+                                     "%s on %r starts %d handlers, target %d: %s" % (
+                                         tool, value, len(starts), target,
+                                         [(row[0], row[2], row[3].get("if")) for row in starts]))
+
+    def test_an_edit_of_the_settings_file_still_starts_config_watch(self):
+        starts = starts_for(self.settings, "Edit", "C:\\work\\proj\\.claude\\settings.json")
+        scripts = [script_names(row[3].get("command", "")) for row in starts]
+        self.assertTrue(any("config_watch.py" in names for names in scripts),
+                        "an Edit of .claude\\settings.json starts no config_watch handler")
+
+
+# Each MCP name a guard file writes in a string. The scan reads string literals by ast, so a comment never counts,
+# while a docstring or an f-string counts as the code it sits in. The guard entry's matcher must list each name by
+# exact name: a regex matcher lists none, and a tool the matcher does not list never reaches the guard that judges it.
+MCP_NAME = re.compile(r"mcp__[\w-]+__[\w-]+")
+ANSWERED_CLAIMS = os.path.join(HOOKS, "answered_claims.py")
+
+
+def mcp_names_in_source(source):
+    """The mcp__<server>__<tool> names in the string literals of one source text. A placeholder such as mcp__server
+    or mcp__server__* holds no tool name, so it matches nothing."""
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found.update(MCP_NAME.findall(node.value))
+    return found
+
+
+def guard_code_mcp_names():
+    """Each MCP name in hooks/guard*.py and hooks/answered_claims.py, mapped to the files that name it."""
+    found = {}
+    for path in sorted(glob.glob(os.path.join(HOOKS, "guard*.py"))) + [ANSWERED_CLAIMS]:
+        with open(path, encoding="utf-8") as f:
+            for name in mcp_names_in_source(f.read()):
+                found.setdefault(name, set()).add(os.path.basename(path))
+    return found
+
+
+def unlisted_mcp_names(names, matcher):
+    """The names the matcher's |-list does not spell out exactly. A regex matcher spells none, so it lists none."""
+    listed = matcher.split("|")
+    return sorted(name for name in names if name not in listed)
+
+
+class GuardCodeNamesListed(unittest.TestCase):
+    """Every MCP name a guard file writes is an exact name in the guard entry's plain matcher list. The catch-all that
+    matched all of them was removed, so a name the list lacks never reaches the guard that judges it."""
+
+    def test_every_mcp_name_in_guard_code_is_listed(self):
+        # Scope first: one guard entry, and the scan reads names out of guard_merge.py and out of answered_claims.py.
+        matchers = guard_matchers()
+        self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
+        found = guard_code_mcp_names()
+        files = set().union(*found.values())
+        self.assertIn("guard_merge.py", files, "the scan reads no MCP name from guard_merge.py")
+        self.assertIn("answered_claims.py", files, "the scan reads no MCP name from answered_claims.py")
+        # start_session is judged after the call, so no PreToolUse matcher lists it (StartSessionNotPreToolUse).
+        names = set(found) - {START_SESSION}
+        for name in unlisted_mcp_names(names, matchers[0]):
+            with self.subTest(name=name):
+                self.fail("the guard matcher does not list %s, which %s names"
+                          % (name, ", ".join(sorted(found[name]))))
+
+    def test_guard_matcher_lists_the_six_browser_tools_by_exact_name(self):
+        # Rule agent-browser-file-open judges the URL-opening calls of the built-in browser and of the cloud session's
+        # mcp__remote-devices__ browser. Each of the six names must be an exact entry of the guard's list: a regex that
+        # happens to match a name does not count, so the matcher is split on | and each name is looked up whole.
+        matchers = guard_matchers()
+        self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
+        listed = matchers[0].split("|")
+        browser_tools = (
+            "mcp__Claude_Browser__navigate", "mcp__Claude_Browser__preview_start", "mcp__Claude_Browser__browser_batch",
+            "mcp__remote-devices__Claude_Browser__navigate", "mcp__remote-devices__Claude_Browser__preview_start",
+            "mcp__remote-devices__Claude_Browser__browser_batch",
+        )
+        for name in browser_tools:
+            with self.subTest(name=name):
+                self.assertIn(name, listed, "the guard matcher does not list %s as an exact name" % name)
+
+    def test_the_list_check_takes_exact_names_only(self):
+        # A control for the check: a name the |-list spells is listed, and a regex that matches it does not list it.
+        self.assertEqual(unlisted_mcp_names({"mcp__a__b"}, "Bash|mcp__a__b"), [])
+        self.assertEqual(unlisted_mcp_names({"mcp__a__c"}, "Bash|mcp__a__b"), ["mcp__a__c"])
+        self.assertEqual(unlisted_mcp_names({"mcp__a__b"}, "mcp__a__.*"), ["mcp__a__b"])
+        self.assertEqual(unlisted_mcp_names(set(), "Bash"), [])
+
+    def test_name_scan_reads_strings_and_not_comments(self):
+        # Each line is a string or a comment a scanner could misread: a comment opener inside a string, a multi-line
+        # string, a lone quote in text, an f-string, a name in a comment, and placeholders that name no tool.
+        sample = "\n".join([
+            'TOOL = "mcp__planted__in_a_string"',
+            'HASH = "# mcp__planted__hash_opener"',
+            'SLASH = "// mcp__planted__slash_opener"',
+            'BLOCK = "/* mcp__planted__block_opener"',
+            'TEXT = "don\'t mcp__planted__after_lone_quote"',
+            'MULTI = """',
+            'mcp__planted__multi_line',
+            '"""',
+            'FSTR = f"{1} mcp__planted__in_fstring"',
+            '# mcp__planted__in_a_comment',
+            'CODE = 1  # mcp__planted__in_trailing_comment',
+            'PREFIX = "mcp__planted__"',
+            'GLOB = "`mcp__planted__*`"',
+            'SHORT = "mcp__planted"',
+        ])
+        self.assertEqual(mcp_names_in_source(sample), {
+            "mcp__planted__in_a_string", "mcp__planted__hash_opener", "mcp__planted__slash_opener",
+            "mcp__planted__block_opener", "mcp__planted__after_lone_quote", "mcp__planted__multi_line",
+            "mcp__planted__in_fstring"})
+
+    def test_scan_of_empty_source_finds_nothing(self):
+        self.assertEqual(mcp_names_in_source(""), set())
+
+
+# The outward MCP servers a design agent withholds in disallowedTools. The designer draws with the built-in browser
+# pane, so the browser server is the one MCP server a design agent keeps.
+OUTWARD_MCP = (
+    "mcp__ccd_session_mgmt__*", "mcp__ccd_session__*", "mcp__ccd_pr__*", "mcp__github__*", "mcp__claude-artifacts__*",
+    "mcp__claude-in-chrome__*", "mcp__computer-use__*", "mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*",
+)
+# The built-in browser pane, and the cloud browser pane a linked cloud session reaches on the owner's computer
+# (mcp__remote-devices__Claude_Browser__*). The bare server name counts too, so a deny of the whole server is seen.
+BROWSER_SAMPLES = ("mcp__Claude_Browser", "mcp__Claude_Browser__navigate", "mcp__remote-devices",
+                   "mcp__remote-devices__Claude_Browser__navigate")
+AGENTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agents")
+DESIGN_AGENTS = ("designer.md", "design-reviewer.md")
+
+
+def withheld_by(denied, pattern):
+    """True when the disallowedTools tokens withhold the server that a `mcp__<server>__*` pattern names, by the glob
+    or by the bare server name."""
+    return pattern in denied or pattern[: -len("__*")] in denied
+
+
+def browser_withheld(denied):
+    """The tokens that withhold the built-in browser pane: a glob that matches its tool name or its bare server name."""
+    return sorted({token for token in denied for sample in BROWSER_SAMPLES if fnmatch.fnmatchcase(sample, token)})
+
+
+def agent_reader():
+    """The frontmatter readers, each taken from its one home: lint/check_agent_models.py and hooks/guard.py."""
+    for folder in (os.path.dirname(os.path.abspath(__file__)), HOOKS):
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
+    import check_agent_models
+    return check_agent_models, load_hook("guard_frontmatter", GUARD_SOURCE)
+
+
+class AgentWithholds:
+    """The reader the agent classes share. A mixin, so unittest runs no case from it. It reads each agent file's
+    disallowedTools, never a copy of it."""
+
+    def denied(self, agent):
+        agents, guard = agent_reader()
+        # Scope first: the file is there, it is the role it names, it has the list, and the list sits on its key's line.
+        self.assertTrue(os.path.isfile(os.path.join(AGENTS_DIR, agent)), "agents/%s is missing" % agent)
+        with open(os.path.join(AGENTS_DIR, agent), encoding="utf-8") as f:
+            keys = guard.frontmatter_keys(agents.frontmatter(f.read()) or [])
+        self.assertEqual(agents.scalar(keys.get("name", "")), agent[: -len(".md")], "%s: its name is not its file" % agent)
+        self.assertIn("disallowedTools", keys, "%s has no disallowedTools key in its frontmatter" % agent)
+        self.assertIsNone(agents.unread_list(keys), "%s: its disallowedTools list sits below its key" % agent)
+        return agents.tokens(agents.scalar(keys["disallowedTools"]))
+
+
+class DesignAgentsWithholdOutward(AgentWithholds, unittest.TestCase):
+    """Each design agent file withholds the outward MCP servers and keeps the browser pane. The list is read from each
+    file's disallowedTools, never copied from it."""
+
+    def test_each_design_agent_withholds_each_outward_server(self):
+        for agent in DESIGN_AGENTS:
+            denied = self.denied(agent)
+            for pattern in OUTWARD_MCP:
+                with self.subTest(agent=agent, server=pattern):
+                    self.assertTrue(withheld_by(denied, pattern),
+                                    "%s does not withhold %s in disallowedTools" % (agent, pattern))
+
+    def test_no_design_agent_withholds_the_browser_pane(self):
+        for agent in DESIGN_AGENTS:
+            with self.subTest(agent=agent):
+                self.assertEqual(browser_withheld(self.denied(agent)), [],
+                                 "%s withholds the built-in browser pane in disallowedTools" % agent)
+
+    def test_the_withheld_checks_take_synthetic_lists(self):
+        # Controls on the two checks, so neither passes on nothing: no token withholds a server from an empty list,
+        # every outward pattern is withheld by its own list, a bare server name withholds it, and a glob withholds
+        # the browser pane while a glob for another server does not.
+        self.assertFalse(any(withheld_by([], pattern) for pattern in OUTWARD_MCP))
+        self.assertTrue(all(withheld_by(list(OUTWARD_MCP), pattern) for pattern in OUTWARD_MCP))
+        self.assertTrue(withheld_by(["mcp__github"], "mcp__github__*"))
+        self.assertEqual(browser_withheld(["mcp__*"]), ["mcp__*"])
+        self.assertEqual(browser_withheld(["mcp__github__*"]), [])
+        self.assertEqual(browser_withheld([]), [])
+
+
+# The guide withholds every MCP tool. The two catch-all agents draw on the built-in browser pane, so they withhold the
+# outward servers and the remote server, and keep the pane.
+GUIDE_AGENT = "claude-code-guide.md"
+CATCH_ALL_AGENTS = ("general-purpose.md", "claude.md")
+
+
+class GuideAndCatchAllAgents(AgentWithholds, unittest.TestCase):
+    """The guide withholds every MCP tool. Each catch-all agent withholds the outward servers and the remote server, and
+    keeps the browser pane. Each list is read from its file's disallowedTools, never copied from it."""
+
+    def test_claude_code_guide_withholds_every_mcp_tool(self):
+        agents, _ = agent_reader()
+        self.assertIn(agents.MCP_GLOB, self.denied(GUIDE_AGENT),
+                      "%s does not withhold %s in disallowedTools" % (GUIDE_AGENT, agents.MCP_GLOB))
+
+    def test_catch_all_agents_withhold_each_outward_server_and_the_remote_server(self):
+        agents, _ = agent_reader()
+        for agent in CATCH_ALL_AGENTS:
+            denied = self.denied(agent)
+            for pattern in OUTWARD_MCP + (agents.REMOTE_SERVER + "__*",):
+                with self.subTest(agent=agent, server=pattern):
+                    self.assertTrue(withheld_by(denied, pattern),
+                                    "%s does not withhold %s in disallowedTools" % (agent, pattern))
+
+    def test_catch_all_agents_keep_the_browser_pane(self):
+        for agent in CATCH_ALL_AGENTS:
+            with self.subTest(agent=agent):
+                self.assertEqual(browser_withheld(self.denied(agent)), [],
+                                 "%s withholds the built-in browser pane in disallowedTools" % agent)
+
+    def test_the_guide_and_catch_all_checks_take_synthetic_lists(self):
+        # Controls on the three checks, so none passes on nothing: the MCP glob is withheld only by a list that names it,
+        # the remote server is withheld by its glob or its bare name and by no outward server, and the browser check
+        # catches a glob for the pane and passes a list of the outward servers.
+        agents, _ = agent_reader()
+        remote = agents.REMOTE_SERVER + "__*"
+        self.assertNotIn(agents.MCP_GLOB, [])
+        self.assertNotIn(agents.MCP_GLOB, list(OUTWARD_MCP) + [remote])
+        self.assertIn(agents.MCP_GLOB, ["mcp__*"])
+        self.assertFalse(withheld_by(list(OUTWARD_MCP), remote))
+        self.assertTrue(withheld_by(list(OUTWARD_MCP) + [remote], remote))
+        self.assertTrue(withheld_by([agents.REMOTE_SERVER], remote))
+        self.assertEqual(browser_withheld(["mcp__Claude_Browser__*"]), ["mcp__Claude_Browser__*"])
+        self.assertEqual(browser_withheld(list(OUTWARD_MCP) + [remote]), [])
+
+
+# The four keep roles keep the browser panes, and each withholds the remote desktop's computer tools, which drive the
+# owner's desktop. The roles come from the lint's MCP_KEEPING_ROLES, never a copy.
+REMOTE_DESKTOP_SAMPLES = ("mcp__remote-devices__computer_batch", "mcp__remote-devices__computer_screenshot")
+
+
+def samples_withheld(denied, samples):
+    """The samples that some disallowedTools token withholds, as the harness matches a token: a glob matches a name it covers."""
+    return [sample for sample in samples if any(fnmatch.fnmatchcase(sample, token) for token in denied)]
+
+
+class KeepRolesWithholdRemoteDesktop(AgentWithholds, unittest.TestCase):
+    """Each keep role withholds the remote desktop's computer tools and keeps the rest of the remote server, the cloud
+    browser pane. Each list is read from its file's disallowedTools, never copied from it."""
+
+    def test_each_keep_role_withholds_each_remote_desktop_computer_tool(self):
+        agents, _ = agent_reader()
+        for role in agents.MCP_KEEPING_ROLES:
+            with self.subTest(role=role):
+                self.assertEqual(samples_withheld(self.denied(role + ".md"), REMOTE_DESKTOP_SAMPLES),
+                                 list(REMOTE_DESKTOP_SAMPLES),
+                                 "%s.md does not withhold mcp__remote-devices__computer_* in disallowedTools" % role)
+
+    def test_each_keep_role_keeps_the_remote_browser_pane(self):
+        agents, _ = agent_reader()
+        for role in agents.MCP_KEEPING_ROLES:
+            with self.subTest(role=role):
+                self.assertEqual(browser_withheld(self.denied(role + ".md")), [],
+                                 "%s.md withholds the remote browser pane in disallowedTools" % role)
+
+    def test_the_remote_desktop_and_pane_checks_take_synthetic_lists(self):
+        # Controls on the two checks, so neither passes on nothing: an empty list withholds no computer tool, a glob for them
+        # withholds each one and not the pane, a partial name withholds none, and a deny of the whole remote server withholds
+        # the pane, which fails the keep check.
+        self.assertEqual(samples_withheld([], REMOTE_DESKTOP_SAMPLES), [])
+        self.assertEqual(samples_withheld(["mcp__remote-devices__computer_*"], REMOTE_DESKTOP_SAMPLES),
+                         list(REMOTE_DESKTOP_SAMPLES))
+        self.assertEqual(samples_withheld(["mcp__remote-devices__*"], REMOTE_DESKTOP_SAMPLES), list(REMOTE_DESKTOP_SAMPLES))
+        self.assertEqual(samples_withheld(["mcp__remote-devices__compute"], REMOTE_DESKTOP_SAMPLES), [])
+        self.assertEqual(browser_withheld(["mcp__remote-devices__computer_*"]), [])
+        self.assertEqual(browser_withheld(["mcp__remote-devices__*"]), ["mcp__remote-devices__*"])
+        self.assertEqual(browser_withheld(["mcp__remote-devices"]), ["mcp__remote-devices"])
+
+
+# PermissionRequest entries (hooks/rm_prompt_answer.py answers a Bash prompt in bypass mode, and an agent's mcp__ prompt with a deny,
+# decision agent-no-remote-tools). One entry answers Bash; a second entry, matcher exactly mcp__.*, routes every mcp__ prompt to the
+# same wrapper. No PermissionRequest matcher alternates with `|`.
+PERMISSION_BASH_MATCHER = "Bash"
+PERMISSION_MCP_MATCHER = "mcp__.*"
+RM_HOOK = "rm_prompt_answer.py"
+
+
+def permission_rows():
+    """(matcher, command) for each command hook in a PermissionRequest group of settings.json. A settings file with no such event gives no rows."""
+    with open(SETTINGS, encoding="utf-8") as f:
+        groups = json.load(f).get("hooks", {}).get("PermissionRequest", [])
+    return [(group.get("matcher"), hook.get("command", ""))
+            for group in groups for hook in group.get("hooks", []) if hook.get("type") == "command"]
+
+
+def rm_prompt_matchers(rows):
+    """The matchers of the rows whose command runs rm_prompt_answer.py, in file order."""
+    return [matcher for matcher, command in rows if RM_HOOK in script_names(command)]
+
+
+def alternation_matchers(rows):
+    """The matchers that alternate with `|`. A matcher with no `|` names one tool or one regex, so no row is listed for it."""
+    return [matcher for matcher, _command in rows if matcher is not None and "|" in matcher]
+
+
+class PermissionRequestMatchers(unittest.TestCase):
+    def test_bash_entry_runs_rm_prompt_answer(self):
+        matchers = rm_prompt_matchers(permission_rows())
+        self.assertEqual(matchers.count(PERMISSION_BASH_MATCHER), 1,
+                         "want one PermissionRequest entry, matcher %r, running %s; the rows that run it have matchers %r"
+                         % (PERMISSION_BASH_MATCHER, RM_HOOK, matchers))
+
+    def test_mcp_entry_runs_rm_prompt_answer_under_exact_mcp_star(self):
+        matchers = rm_prompt_matchers(permission_rows())
+        self.assertEqual(matchers.count(PERMISSION_MCP_MATCHER), 1,
+                         "want one PermissionRequest entry, matcher exactly %r, running %s; the rows that run it have matchers %r"
+                         % (PERMISSION_MCP_MATCHER, RM_HOOK, matchers))
+
+    def test_no_permission_request_matcher_alternates(self):
+        rows = permission_rows()
+        self.assertTrue(rows, "no PermissionRequest entries in settings.json: the scan reads nothing")
+        self.assertEqual(alternation_matchers(rows), [], "a PermissionRequest matcher alternates with |")
+
+    def test_alternation_scan_flags_a_pipe_matcher(self):
+        # A control for the scan: a pipe matcher is listed, and the two single matchers and a missing matcher are not.
+        rows = [("Bash|mcp__.*", "c"), ("mcp__.*", "c"), ("Bash", "c"), (None, "c")]
+        self.assertEqual(alternation_matchers(rows), ["Bash|mcp__.*"])
+
+    def test_rm_prompt_scan_names_only_the_rm_hook(self):
+        # A control for the scan: a row that runs another script is not an rm_prompt_answer row.
+        rows = [("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py"; exec "$c" "$g"'),
+                ("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/other_hook.py"; exec "$c" "$g"')]
+        self.assertEqual(rm_prompt_matchers(rows), ["Bash"])
 
 
 if __name__ == "__main__":

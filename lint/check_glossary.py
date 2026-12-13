@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fails when a GLOSSARY.md row has no home, or a change adds a path or a code name that uses a "not" name.
 
-GLOSSARY.md holds one table under the `## Terms` heading: term, meaning, home, not. Three tests:
+GLOSSARY.md holds two tables. This check reads the one under the `## Terms` heading: term, meaning, home, not. The one under
+`## Retired names` is read by lint/check_retired_names.py. Three tests:
 
 - Each row's home is an existing file, or `rule:<id>` that names a rule marker in RULE_FILES, and
   each tagged "not" name uses the one tag, `(this sense)`.
@@ -27,7 +28,8 @@ not part of the change. A problem that both states hold is reported once.
 
 Comments, docstrings and every other string are prose, and a reviewer reads prose. A sentence that
 names a "not" word passes. A "not" word inside its own term, plural too (`hole` in `safety_holes`),
-is the term. A line that holds `glossary-ok` is skipped, with its reason beside it.
+is the term. A line that holds `glossary-ok` is skipped, with its reason beside it. A name that holds a `/` and is the path of a file in the repo is no finding: that
+file's own path is judged where the file is added.
 A row keeps a name when its meaning holds the backticked name, then ` stays` (the review log row keeps its
 slug so). A name of code is kept only when it is, letter for letter, a kept name of the row whose "not" name
 it holds, so the whole-word match above does not save it: `--fix-check` passes, and `FixCheck`, `FIX_CHECK`, `fix_check`,
@@ -50,12 +52,13 @@ import ast
 import os
 import re
 import sys
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 from rule_audit import ANCHOR_RE, RULE_FILES  # noqa: E402  the one home of the rule marker list
 import diff_moves  # noqa: E402  the one home of a moved line (lint/diff_moves.py)
+from hook_catalog import ConceptError, concept_block_span, is_concept_page  # noqa: E402  the one home of a concept page's markers and block
 
 ROOT = os.path.dirname(HERE)
 GLOSSARY = "GLOSSARY.md"
@@ -66,9 +69,8 @@ TAG_RE = re.compile(r"[^()]+ \(this sense\)")  # the one allowed form of a tagge
 KEPT_RE = re.compile(r"`([^`]+)` stays\b")  # a row's meaning keeps a name: the backticked name, then " stays"
 WORD_RE = re.compile(r"[^a-z0-9]+")
 CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")  # batchBranch reads as batch branch
-SKIP_CODE = ("GLOSSARY.md", "docs/records.md", "lint/test_retired_names.py", "lint/test_check_glossary.py",
-             "skills/impeccable/")
-# GLOSSARY.md, the retired-names test and this check's own cases name the old words on purpose; records.md is generated; impeccable is vendored.
+SKIP_CODE = ("GLOSSARY.md", "docs/records.md", "lint/test_check_glossary.py", "skills/impeccable/")
+# GLOSSARY.md and this check's own cases name the old words on purpose; records.md is generated; impeccable is vendored.
 PLATFORM_NAMES = {"deny", "block", "SubagentStop", "SubagentStart", "subagent_type", "subagents"}  # Claude Code's own
 PLATFORM_PREFIXES = ("CLAUDE_CODE_",)  # Claude Code's own settings keys
 YAML_ONLY = {"issues"}  # GitHub's own permission key
@@ -523,6 +525,18 @@ def scan_yaml(text):
     return idents, strings
 
 
+def generated_lines(rel, text):
+    """The line numbers of a concept page's generated block, marker lines included: the generator copies old record slugs
+    and ruling text into it. Empty for any other file, and for a page whose markers are not one pair (it is read whole)."""
+    if not is_concept_page(rel):
+        return set()
+    try:
+        begin, end = concept_block_span(text)
+    except ConceptError:
+        return set()
+    return set(range(text.count("\n", 0, begin) + 1, text.count("\n", 0, end) + 2))
+
+
 def code_problems(rel, text, table, lines=None, spans=()):
     """Problems in the names of code, on the lines in `lines` only (None: every line).
 
@@ -531,11 +545,12 @@ def code_problems(rel, text, table, lines=None, spans=()):
     ext = os.path.splitext(rel)[1]
     rows = text.split("\n")
     opted = [OPT_OUT in row for row in rows]  # once per line: a name asks it again for each of its hits
+    generated = generated_lines(rel, text)
     out = []
 
     def hit(line, message, last=None):
         span = range(line, (last or line) + 1)
-        if (lines is None or any(n in lines for n in span)) and not any(opted[n - 1] for n in span):
+        if (lines is None or any(n in lines for n in span)) and not any(opted[n - 1] or n in generated for n in span):
             out.extend("%s:%d: %s" % (rel, line, p) for p in message)
 
     if ext == ".py" or ext in SCRIPT:
@@ -551,7 +566,7 @@ def code_problems(rel, text, table, lines=None, spans=()):
         in_hooks = rel.startswith("hooks/") and ext == ".py" and not fixture
 
         def platform(name):
-            return name in PLATFORM_NAMES or name.startswith(PLATFORM_PREFIXES)
+            return name in PLATFORM_NAMES or name.startswith(PLATFORM_PREFIXES) or ("/" in name and os.path.isfile(os.path.join(ROOT, *name.split("/"))))
         for line, name in idents:
             if not platform(name) and not (name in YAML_ONLY and ext in (".yml", ".yaml")):
                 hit(line, name_problems("name " + name, name, table, plain=True, spans=spans))

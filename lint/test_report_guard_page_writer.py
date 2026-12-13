@@ -6,30 +6,80 @@ writer from the repo's extras key `page-writer` (layout.page_writer_key). Withou
 sessions send to the page writer is refused as "the page writer is not known to this session", though the send was
 delivered in the same turn.
 
-These cases read this repo's real .claude/layout-extras.json, at the root the guard finds from lint/ (report_guard's
-repo_root). No fixture stands in for it. The run folder, the send and transcript helpers come from
-lint/test_report_guard.py, the one home. Run with:
+The same-turn cases run on a fixture repo whose extras file names FIXTURE_WRITER, so they hold whatever this repo's own
+extras file names. The one case that reads this repo's real .claude/layout-extras.json reads only its key. The desktop
+cases (DesktopSendTests, PeerSenderTests) build fixture repos through the same make_repo, and their extras file names
+DESKTOP_WRITER. The run folder, the send and transcript helpers come from lint/test_report_guard.py, the one home.
+The unknown-writer refusal names the repo's page-writer key and its extras file (UnknownWriterRemedyTests). Run with:
 
     python3 lint/test_report_guard_page_writer.py -v
 """
+import calendar
+import json
 import os
 import re
 import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_report_guard as trg  # noqa: E402  the run folder, the send and transcript helpers, the guard (one home)
 import test_report_guard_stalled as trs  # noqa: E402  the triage session's own record and remote id (one home)
+import test_report_guard_cannot as trc  # noqa: E402  the act words a remedy must not name (one home)
+import _transcript as transcript  # noqa: E402  the send and peer readers the guard uses (lint/_transcript.py)
 
 layout = trg.RG.layout  # the module the guard reads the writer key from, so this file reads the same key
-SESSION_ID = re.compile(r"session_[A-Za-z0-9]+")
-OTHER_ID = "session_notthewriter"  # a delivered send's target that is not this repo's page writer
+FIXTURE_WRITER = "session_pagewriter1"  # the fixture repo's page writer: no live session holds this id
+OTHER_ID = "session_notthewriter"  # a delivered send's target that is not the page writer
 PARENT_ID = "session_parent1"  # the parent id a triage session's own record names
 REMOTE_ENV = "CLAUDE_CODE_REMOTE_SESSION_ID"  # set only in a lane; unset here, so the check reads an owner-facing session
+DESKTOP_WRITER = "local_6f1c2a7e-0b8d-4c3e-9a51-2d7f4e8b9c01"  # the page writer id of a desktop session, as the extras key names it
+DESKTOP_PEER = "local_3e4d5c6b-7a89-4b0c-9d1e-2f3a4b5c6d7e"  # a desktop session that sends a peer message
+CLOUD_PEER = "session_peer1"  # a cloud session that sends a peer message
+REMOTE_TRIGGER = "mcp__claude-code-remote__create_trigger"  # the one-time check-in on the remote server: it counts
+NEON_TRIGGER = "mcp__Neon__create_trigger"  # another MCP server's tool with the same short name: it does not count
+MSG_ID = "5c1e9d20-3b7a-4f8e-a6d4-0b2c9e7f1a35"  # the message id a desktop send's result names
+# The two measured wordings of a queued desktop send, each the sentence the app puts after "Message queued for session".
+QUEUED_HOLDING = "that session is holding it (a turn is in progress there, or its host or process is away) and runs it when that clears."
+QUEUED_BEHIND = "that session accepted it behind other work and runs it when that finishes."
+QUEUED_WORDINGS = (("holding", QUEUED_HOLDING), ("behind other work", QUEUED_BEHIND))
+EPOCH = calendar.timegm((2026, 12, 11, 10, 0, 0))  # the fixture's base time, UTC: every stamp and fire time is seconds after it
+
+
+def stamped(records, seconds):
+    """`records`, each stamped `seconds` after EPOCH in UTC. The clock is the fixture's; no record reads the real one."""
+    stamp = datetime.fromtimestamp(EPOCH + seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    for rec in records:
+        rec["timestamp"] = stamp
+    return records
+
+
+def desktop_result(delivery, ok=True, wording=QUEUED_HOLDING, target=DESKTOP_WRITER):
+    """A desktop send's tool result text, in the measured form: JSON whose message ends with the delivery state
+    (delivered, queued or undelivered) and the message id. A queued result carries `wording`, one of QUEUED_WORDINGS.
+    `target` is the session the message went to."""
+    if delivery == "delivered":
+        middle = "Message delivered to session %s (\"triage\"); its turn has started on it." % target
+    elif delivery == "queued":
+        middle = ("Message queued for session %s (\"triage\"): %s Don't wait on it; check back with list_events if the "
+                  "outcome matters." % (target, wording))
+    else:
+        middle = "Message to session %s (\"triage\")." % target
+    text = "Forwarded to Claude Desktop's session messaging: %s (delivery: %s; message_id: %s)" % (middle, delivery, MSG_ID)
+    return json.dumps({"success": ok, "message": text}, separators=(",", ":"))
+
+
+def desktop_peer_record(sender):
+    """A desktop peer message: a user record of origin kind peer, whose text holds the cross-session tag with the
+    sender in its `from` attribute. Its origin has no fromSession key."""
+    body = ('Another Claude session sent a message:\n<cross-session-message from="%s" from-name="triage">'
+            "Two ways</cross-session-message>" % sender)
+    return {"type": "user", "isSidechain": False, "isMeta": True, "origin": {"kind": "peer"},
+            "message": {"role": "user", "content": body}}
 
 
 def setUpModule():
@@ -40,12 +90,16 @@ def tearDownModule():
     trg.tearDownModule()
 
 
-class PageWriterTests(trg.SameTurnWriter, unittest.TestCase):
-    """This repo's extras file names a page writer that the pick check can match a same-turn send against. The send
-    is SameTurnWriter.send, and the check is question_problem, the function the Stop hook calls."""
+class PickFixture(trg.SameTurnWriter):
+    """The run folder, the cleared remote id and the pick check's refusal for a turn, shared by the page writer cases
+    and the desktop cases (one home). A TestCase mixes it in. make_repo is QuestionReachesPageTests' fixture repo: an
+    extras file that names the waiting page and, when given, the page writer."""
 
     PICK = trg.QuestionReachesPageTests.PICK
     reply = trg.QuestionReachesPageTests.reply
+    make_repo = trg.QuestionReachesPageTests.make_repo
+    PAGE = trg.QuestionReachesPageTests.PAGE
+    NO_KEY = trg.QuestionReachesPageTests.NO_KEY
 
     def setUp(self):
         self.run_dir = tempfile.mkdtemp(dir=trg._ISOLATION["dir"])
@@ -55,57 +109,87 @@ class PageWriterTests(trg.SameTurnWriter, unittest.TestCase):
         self.addCleanup(env.stop)
         os.environ.pop(REMOTE_ENV, None)
 
-    def repo_and_writer(self):
-        """This repo's root and the page writer its extras file names. The scope is checked first: the root must
-        hold the extras file, else a writer read says nothing about this repo."""
-        root = trg.RG.repo_root(HERE)
-        self.assertIsNotNone(root, "scope: no git entry above lint/, so the guard finds no repo root")
+    def question_refusal(self, root, acts, before=()):
+        """The refusal question_problem gives a pick asked after `acts` in the same turn, judged from `root`. `before`
+        holds the records of earlier turns, ahead of the turn's own owner message, so the turn starts after them."""
+        records = [*before, trg.human("decide"), *acts, trg.assistant_text(self.reply(self.PICK))]
+        hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
+                "stop_hook_active": False, "cwd": root}
+        refusal, _note = trg.RG.question_problem(records, records[len(before) + 1:], self.reply(self.PICK), hook)
+        return refusal
+
+
+class PageWriterTests(PickFixture, unittest.TestCase):
+    """A fixture repo whose extras file names FIXTURE_WRITER, checked against a same-turn send. The send is
+    SameTurnWriter.send, and the check is question_problem, the function the Stop hook calls."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.fixture_repo()
+
+    def fixture_repo(self):
+        """A repo folder with a git entry, whose extras file names FIXTURE_WRITER and the waiting page of these tests."""
+        root = os.path.join(self.run_dir, "repo")
+        os.makedirs(os.path.join(root, ".git"))
+        os.makedirs(os.path.join(root, ".claude"))
+        keys = {"kinds": {}, "page-writer": FIXTURE_WRITER, "waiting-page": trg.QuestionReachesPageTests.PAGE}
+        with open(os.path.join(root, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+            json.dump(keys, handle)
+        return root
+
+    def real_root(self):
+        """This repo's root, the folder above lint/. Its extras file is read as it stands, and only its key is read."""
+        root = os.path.dirname(HERE)
         self.assertTrue(os.path.isfile(os.path.join(root, ".claude", "layout-extras.json")),
                         "scope: this repo has no .claude/layout-extras.json")
-        return root, layout.page_writer_key(root)
+        return root
+
+    def repo_and_writer(self):
+        """The fixture repo's root and the page writer its extras file names. The key is read back first, so a
+        writer read says nothing about another file."""
+        writer = layout.page_writer_key(self.root)
+        self.assertEqual(writer, FIXTURE_WRITER, "scope: the fixture's extras file does not name its page writer")
+        return self.root, writer
 
     def items_write(self, url):
         """An ArtifactData set to the items collection of the page at `url`: the write a question makes on the page."""
         return self.call("ArtifactData", {"action": "set", "collection": "items", "url": url, "doc_id": "q1", "data": {}})
 
-    def question_refusal(self, root, acts):
-        """The refusal question_problem gives a pick asked after `acts` in the same turn, judged from `root`."""
-        records = [trg.human("decide"), *acts, trg.assistant_text(self.reply(self.PICK))]
-        hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
-                "stop_hook_active": False, "cwd": root}
-        refusal, _note = trg.RG.question_problem(records, records[1:], self.reply(self.PICK), hook)
-        return refusal
+    def claude_artifacts_items(self, name, url):
+        """A claude-artifacts db call on the items collection of the page at `url`. Its input's action says update, so
+        only the tool name's verb tells a read from a write."""
+        return self.call(name, {"action": "update", "collection": "items", "url": url, "doc_id": "q1", "data": {}})
 
-    def test_rw_key_names_a_session_id_for_this_repo(self):
-        # Catches: this repo's layout-extras.json with no page-writer key, or with a blank, parent-alias or non-session
-        # value, so the pick check has no writer to match a same-turn send against.
-        _root, writer = self.repo_and_writer()
-        self.assertIsNotNone(writer, "this repo's layout-extras.json names no usable page-writer key")
-        self.assertNotIn(writer, layout.PARENT_TARGETS, "the page-writer key names a parent alias, which reaches no one")
-        self.assertIsNotNone(SESSION_ID.fullmatch(writer), "the page-writer key is not a session id: %r" % writer)
+    def test_rw_key_names_a_send_id_for_this_repo(self):
+        # Catches: this repo's layout-extras.json going back to `none` or to a value no send can match. The owner ruled
+        # the `none` reason gone and ruled a session id as a one-time stopgap (owner, 16:18 CST Dec 11
+        # 2026, "still do session id for now as a one time bandaid"). The test pins the id's shape, not the id: a
+        # rotation changes the id and must not turn this red. When the owner retires the key, re-point this case.
+        writer = layout.page_writer_key(self.real_root())
+        self.assertRegex(writer or "", r"^(local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|session_[A-Za-z0-9]+)$",
+                         "this repo's layout-extras.json page-writer is not a session send id: %r" % writer)
 
     def test_rw_green_send_to_the_key_writer_is_not_refused(self):
-        # Catches: a delivered send to this repo's page writer refused as "the page writer is not known to this
-        # session" when the repo's extras file names that writer, the cloud false alarm.
+        # Catches: a delivered send to the page writer refused as "the page writer is not known to this session" when
+        # the extras file names that writer, the cloud false alarm.
         root, writer = self.repo_and_writer()
-        self.assertIsNotNone(writer, "this repo's layout-extras.json names no page writer, so there is no id to send to")
         refusal = self.question_refusal(root, self.send(session_id=writer, result=self.DELIVERED))
-        self.assertEqual(refusal, "", "a delivered send to this repo's page writer was refused: %s" % refusal)
+        self.assertEqual(refusal, "", "a delivered send to the page writer was refused: %s" % refusal)
 
     def test_rw_red_send_to_another_id_still_blocks(self):
         # Catches: the writer key passing any delivered send, so a question sent to a session that is not the page
         # writer counts as one that reached the page.
         root, writer = self.repo_and_writer()
-        self.assertNotEqual(OTHER_ID, writer, "scope: the other id is this repo's page writer, so the case proves nothing")
+        self.assertNotEqual(OTHER_ID, writer, "scope: the other id is the page writer, so the case proves nothing")
         refusal = self.question_refusal(root, self.send(session_id=OTHER_ID, result=self.DELIVERED))
         self.assertNotEqual(refusal, "", "a delivered send to a session that is not the page writer passed the pick check")
 
     def test_rw_green_triage_items_write_to_the_page_is_not_refused(self):
-        # Catches: the page writer's own question, an items write to this repo's waiting page, refused as a lane's
-        # question sent to no parent, because its own record names a parent id. The record tags the session as triage.
+        # Catches: the page writer's own question, an items write to the waiting page, refused as a lane's question
+        # sent to no parent, because its own record names a parent id. The record tags the session as triage.
         root, _writer = self.repo_and_writer()
         page = layout.waiting_page(root)
-        self.assertTrue(str(page).startswith("https://"), "scope: this repo's extras file names no waiting page url: %r" % page)
+        self.assertTrue(str(page).startswith("https://"), "scope: the fixture's extras file names no waiting page url: %r" % page)
         os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the session is the triage session: its own record is read from the transcript
         acts = [*trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID), *self.items_write(page)]
         refusal = self.question_refusal(root, acts)
@@ -130,6 +214,752 @@ class PageWriterTests(trg.SameTurnWriter, unittest.TestCase):
         acts = [*trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID), *self.items_write(page)]
         refusal = self.question_refusal(root, acts)
         self.assertNotEqual(refusal, "", "a plain lane's items write passed the pick check")
+
+    def test_rw_red_claude_artifacts_db_get_is_no_items_write(self):
+        # Catches: the tool name's verb dropped at items_write, so a claude-artifacts db_get whose input says update
+        # counts as the page writer's write of an item. The control is the same input under db_write, which must pass
+        # first: it shows the call reaches the items check at all.
+        root, _writer = self.repo_and_writer()
+        page = layout.waiting_page(root)
+        self.assertTrue(str(page).startswith("https://"), "scope: the fixture's extras file names no waiting page url: %r" % page)
+        control = self.question_refusal(root, self.claude_artifacts_items("mcp__claude-artifacts__db_write", page))
+        self.assertEqual(control, "", "scope: a claude-artifacts db_write of items was refused, so the read case proves nothing: %s" % control)
+        refusal = self.question_refusal(root, self.claude_artifacts_items("mcp__claude-artifacts__db_get", page))
+        self.assertNotEqual(refusal, "", "a claude-artifacts db_get of items counted as the page writer's items write")
+
+
+class UnknownWriterRemedyTests(PickFixture, unittest.TestCase):
+    """The refusal for a question whose page writer is unknown names the repo's page-writer key and the extras file that
+    holds it, the one place the owner sets it. A known writer's refusal and the none key's pass stay as they are. Each
+    case builds its own fixture repo through make_repo and judges one question from it, with no send."""
+
+    KEY = layout.PAGE_WRITER_KEY  # the extras key, read from lint/layout.py (one home)
+    EXTRAS = layout.layout().get("extras")  # the extras file's path, read from lint/layout.json through lint/layout.py
+    UNUSABLE = (("null", None), ("empty", ""), ("number", 5), ("list", [FIXTURE_WRITER]), ("null text", "null"))
+
+    def names(self, text, token):
+        """True when `token` is a whole token of `text`. A key "page-writer-x" is not "page-writer", and a path with a
+        suffix ("layout-extras.json.bak") is not the extras file."""
+        return re.search(r"(?<![\w.-])%s(?![\w-]|\.\w)" % re.escape(token), text) is not None
+
+    def refusal_for(self, name, writer):
+        """The refusal for a question with no send, in a fixture repo whose extras file holds `writer` under the key."""
+        return self.question_refusal(self.make_repo(name, writer=writer), [])
+
+    def meta_read_without_writer(self):
+        """An ArtifactData get of the page's meta whose result names no writer: the read ran, and it gave no id."""
+        return self.call("ArtifactData", {"action": "get", "collection": "meta", "doc_id": "page", "url": self.PAGE},
+                         result=json.dumps({"url": self.PAGE}))
+
+    def test_uw_red_unknown_writer_refusal_names_the_page_writer_key(self):
+        # Catches: the unknown-writer refusal that names the waiting page but not the key that names the writer, so a
+        # session that reads it has no key to set.
+        refusal = self.refusal_for("no_key", self.NO_KEY)
+        self.assertTrue(self.names(refusal, self.KEY),
+                        "the unknown-writer refusal does not name the page-writer key as a token: %s" % refusal)
+
+    def test_uw_red_unknown_writer_refusal_names_the_extras_file(self):
+        # Catches: the key named with no file, so a session does not know where the owner sets it.
+        refusal = self.refusal_for("no_key_file", self.NO_KEY)
+        self.assertTrue(self.names(refusal, self.EXTRAS),
+                        "the unknown-writer refusal does not name %s as a token: %s" % (self.EXTRAS, refusal))
+
+    def test_uw_red_unusable_key_refusal_names_both(self):
+        # Catches: the remedy given for a missing key only, so a null, empty, non-string or "null" key gets a refusal with
+        # no line to set. Each value is unknown to the check, as test_report_guard's no-usable-key case pins.
+        for index, (label, value) in enumerate(self.UNUSABLE):
+            with self.subTest(key=label):
+                refusal = self.refusal_for("unusable_%d" % index, value)
+                self.assertTrue(self.names(refusal, self.KEY),
+                                "the %s key's refusal does not name the page-writer key as a token: %s" % (label, refusal))
+                self.assertTrue(self.names(refusal, self.EXTRAS),
+                                "the %s key's refusal does not name %s as a token: %s" % (label, self.EXTRAS, refusal))
+
+    def test_uw_red_meta_read_with_no_writer_keeps_the_main_text(self):
+        # Catches: the remedy shown after a meta/page read that named no writer. On that path the key is not read, so the
+        # refusal keeps main's wording and names neither the key nor the file, whether the key is valid or absent.
+        for label, writer in (("valid key", FIXTURE_WRITER), ("no key", self.NO_KEY)):
+            with self.subTest(key=label):
+                root = self.make_repo("meta_" + label.replace(" ", "_"), writer=writer)
+                refusal = self.question_refusal(root, self.meta_read_without_writer())
+                self.assertIn("the page writer is not known to this session", refusal,
+                              "the no-writer meta read lost the main wording: %s" % refusal)
+                self.assertFalse(self.names(refusal, self.KEY),
+                                 "the no-writer meta read names the page-writer key, though the key was not read: %s" % refusal)
+                self.assertFalse(self.names(refusal, self.EXTRAS),
+                                 "the no-writer meta read names %s, though the key was not read: %s" % (self.EXTRAS, refusal))
+
+    def test_uw_green_known_writer_refusal_names_neither(self):
+        # Catches: the remedy added to every refusal, so a question whose writer is known names a key the writer already
+        # set. Pinned by the writer id the refusal names, not by its full wording.
+        refusal = self.refusal_for("known", FIXTURE_WRITER)
+        self.assertIn("the page writer is session " + FIXTURE_WRITER, refusal,
+                      "the known-writer refusal no longer names its writer: %s" % refusal)
+        self.assertFalse(self.names(refusal, self.KEY), "the known-writer refusal names the page-writer key: %s" % refusal)
+        self.assertFalse(self.names(refusal, self.EXTRAS), "the known-writer refusal names %s: %s" % (self.EXTRAS, refusal))
+
+    def test_uw_green_none_key_gives_no_refusal(self):
+        # Catches: the remedy placed ahead of the none check, so a repo whose page writer is none is refused for a key it
+        # does not need. The note that says so is pinned in test_report_guard.
+        root = self.make_repo("none_key", writer="none")
+        self.assertTrue(layout.page_writer_is_none(root), "scope: the none key does not read as no page writer")
+        refusal = self.question_refusal(root, [])
+        self.assertEqual(refusal, "", "a repo whose page writer is none was refused: %s" % refusal)
+
+    def test_uw_green_unknown_writer_refusal_names_no_act(self):
+        # Catches: a remedy that names an act, such as a git, merge or push form, which rule git-remedy-never-names-target
+        # forbids. The words come from test_report_guard_cannot, the one home.
+        refusal = self.refusal_for("acts", self.NO_KEY)
+        act = trc.ACT_WORDS.search(refusal)
+        self.assertIsNone(act, "the unknown-writer refusal names an act, %r: %s" % (act and act.group(), refusal))
+
+
+class DesktopSendTests(PickFixture, unittest.TestCase):
+    """A desktop session's send reaches the page writer when the send's own result says so. The fixture is a desktop
+    transcript: its repo's extras file names DESKTOP_WRITER as the page writer, and the session has no remote id, so the
+    pick check reads an owner-facing turn. The result text is the measured desktop form (desktop_result)."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.make_repo("desktop", writer=DESKTOP_WRITER)
+
+    def desktop_root(self):
+        """The desktop fixture's root. The scope is checked first: its extras file names the desktop page writer."""
+        self.assertEqual(layout.page_writer_key(self.repo), DESKTOP_WRITER,
+                         "scope: the desktop fixture's extras file does not name the desktop page writer")
+        return self.repo
+
+    def test_desktop_delivered_send_tool_to_the_writer_is_not_refused(self):
+        # Catches: a desktop SendMessage whose result says delivered, refused as no send to the writer, because the
+        # delivery is read only from the cloud body {"status":"delivered"}; the desktop result names delivery in its text.
+        root = self.desktop_root()
+        send = self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick", "message": "Two ways"},
+                         result=desktop_result("delivered"))
+        refusal = self.question_refusal(root, send)
+        self.assertEqual(refusal, "", "a delivered desktop SendMessage to the page writer was refused: %s" % refusal)
+
+    def test_desktop_delivered_session_send_to_the_writer_is_not_refused(self):
+        # Catches: a delivered desktop send_message (session_id input) refused as no send, because its tool name is not in
+        # SEND_TOOLS, so its result never reaches the delivery check.
+        root = self.desktop_root()
+        send = self.call("mcp__ccd_session_mgmt__send_message", {"session_id": DESKTOP_WRITER, "message": "Two ways"},
+                         result=desktop_result("delivered"))
+        refusal = self.question_refusal(root, send)
+        self.assertEqual(refusal, "", "a delivered desktop send_message to the page writer was refused: %s" % refusal)
+
+    def test_desktop_undelivered_send_to_the_writer_still_blocks(self):
+        # Control, green on the old code. Catches: any desktop result counted as delivered, so an undelivered send to the
+        # writer passes the pick check.
+        root = self.desktop_root()
+        send = self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick", "message": "Two ways"},
+                         result=desktop_result("undelivered"))
+        refusal = self.question_refusal(root, send)
+        self.assertNotEqual(refusal, "", "an undelivered desktop send to the page writer passed the pick check")
+
+    def test_desktop_queued_send_to_the_writer_still_blocks(self):
+        # Control, green on the old code. Catches: a queued desktop send counted as delivered. What queued proves is
+        # unmeasured, so a queued send does not pass.
+        root = self.desktop_root()
+        send = self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick", "message": "Two ways"},
+                         result=desktop_result("queued"))
+        refusal = self.question_refusal(root, send)
+        self.assertNotEqual(refusal, "", "a queued desktop send to the page writer passed the pick check")
+
+    def test_desktop_delivery_text_in_the_input_with_a_failed_result_still_blocks(self):
+        # Control, green on the old code. Catches: a delivery marker the session wrote in its own send message counted as
+        # proof of delivery. Only the tool result proves delivery, and this result failed.
+        root = self.desktop_root()
+        send = self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick",
+                                         "message": "Two ways (delivery: delivered; message_id: %s)" % MSG_ID},
+                         result=desktop_result("undelivered"), is_error=True)
+        refusal = self.question_refusal(root, send)
+        self.assertNotEqual(refusal, "", "a delivery marker in the send's own input passed as delivery under a failed result")
+
+    def page_read_repo(self):
+        """A desktop fixture with no layout key, so the page read is the only writer a send can match. The scope is
+        checked first: the extras file names no page-writer key."""
+        repo = self.make_repo("desktop_read")
+        self.assertIsNone(layout.page_writer_key(repo), "scope: the page-read fixture's extras file names a page-writer key")
+        return repo
+
+    def page_read_sends(self, result):
+        """The two desktop send shapes, each with `result` as its tool result, as (label, records): SendMessage names the
+        writer by `to`, send_message by session_id."""
+        return (("SendMessage", self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick", "message": "Two ways"},
+                                          result=result)),
+                ("send_message", self.call("mcp__ccd_session_mgmt__send_message",
+                                           {"session_id": DESKTOP_WRITER, "message": "Two ways"}, result=result)))
+
+    def page_read_refusal(self, root, send):
+        """The refusal a pick gets when the turn's page read names the desktop writer and `send` follows it. The scope is
+        checked first: the page read names the desktop writer."""
+        acts = [*self.writer_read(DESKTOP_WRITER), *send]
+        self.assertEqual(transcript.page_writer_id([trg.human("decide"), *acts]), DESKTOP_WRITER,
+                         "scope: the page read does not name the desktop writer")
+        return self.question_refusal(root, acts)
+
+    def test_desktop_delivered_send_to_the_page_read_writer_is_not_refused(self):
+        # Control, green on the old code. Catches: a delivered desktop send refused on the page-read path, where a send to
+        # the writer the page read names is matched on the send alone.
+        root = self.page_read_repo()
+        for label, send in self.page_read_sends(desktop_result("delivered")):
+            with self.subTest(shape=label):
+                refusal = self.page_read_refusal(root, send)
+                self.assertEqual(refusal, "", "a delivered desktop %s to the writer the page read names was refused: %s"
+                                 % (label, refusal))
+
+    def test_desktop_undelivered_send_to_the_page_read_writer_is_refused(self):
+        # Catches: the page-read writer path counting any send to the writer on the send alone, so a desktop send whose
+        # result says undelivered passes the pick check. The key-writer path already needs delivery.
+        root = self.page_read_repo()
+        for label, send in self.page_read_sends(desktop_result("undelivered")):
+            with self.subTest(shape=label):
+                refusal = self.page_read_refusal(root, send)
+                self.assertNotEqual(refusal, "", "an undelivered desktop %s to the writer the page read names passed the pick check"
+                                    % label)
+
+    def test_desktop_queued_send_to_the_page_read_writer_is_refused(self):
+        # Catches: the page-read writer path counting a queued desktop send as delivered. What queued proves is unmeasured,
+        # so a queued send to the writer the page read names does not pass.
+        root = self.page_read_repo()
+        for label, send in self.page_read_sends(desktop_result("queued")):
+            with self.subTest(shape=label):
+                refusal = self.page_read_refusal(root, send)
+                self.assertNotEqual(refusal, "", "a queued desktop %s to the writer the page read names passed the pick check"
+                                    % label)
+
+    def test_desktop_input_marker_with_an_undelivered_unmarked_result_is_refused_on_the_key_path(self):
+        # Catches: a delivered marker typed in a send's own input counted as delivery when the result says undelivered and
+        # is not marked failed. The key-writer path reads the result alone; the failed-result case above is its sibling.
+        root = self.desktop_root()
+        send = self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick",
+                                         "message": "Two ways (delivery: delivered; message_id: %s)" % MSG_ID},
+                         result=desktop_result("undelivered"))
+        refusal = self.question_refusal(root, send)
+        self.assertNotEqual(refusal, "", "a delivery marker in the send's input passed as delivery under an undelivered result")
+
+    def test_desktop_input_marker_with_an_undelivered_unmarked_result_is_refused_on_the_page_read_path(self):
+        # Catches: a delivery marker typed in a send's own input passing on the page-read path under an undelivered result
+        # that is not marked failed. That path counts a send on the send alone, so this case is red until it reads delivery.
+        root = self.page_read_repo()
+        send = self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick",
+                                         "message": "Two ways (delivery: delivered; message_id: %s)" % MSG_ID},
+                         result=desktop_result("undelivered"))
+        refusal = self.page_read_refusal(root, send)
+        self.assertNotEqual(refusal, "", "a delivery marker in the send's input passed as delivery on the page-read path")
+
+    def checkin(self, recurring=False, name="CronCreate", set_at=None, fires_at=None, failed=False, delay_minutes=None):
+        """The scheduling call that sets a check-in: CronCreate by default, whose `recurring` input says whether it
+        repeats. A one-time check-in has recurring false. name picks another tool, such as another server's create_trigger.
+        set_at stamps the call and its result, seconds after EPOCH. fires_at is when the check-in fires, seconds after EPOCH;
+        a CronCreate result gives it in milliseconds (toolUseResult.nextFireAt). failed makes the result an error.
+        delay_minutes, when given, is the input's delay in place of CronCreate's cron expression: the shape create_trigger
+        takes. Its fire time is set_at plus that delay, which the transcript reader works out, so fires_at stays None."""
+        fire = None if fires_at is None else {"nextFireAt": (EPOCH + fires_at) * 1000}
+        inp = {"prompt": "Read the target session and verify the send.", "recurring": recurring}
+        if delay_minutes is None:
+            inp["cron"] = "17 9 25 11 *"
+        else:
+            inp["delay_minutes"] = delay_minutes
+        recs = self.call(name, inp, result="Error: the schedule did not take." if failed else "Scheduled.", is_error=failed,
+                         tool_use_result=fire)
+        return recs if set_at is None else stamped(recs, set_at)
+
+    def wakeup(self, set_at, delay):
+        """A desktop ScheduleWakeup check-in, one-time: it fires `delay` seconds after the call, its delaySeconds input."""
+        return stamped(self.call("ScheduleWakeup", {"delaySeconds": delay, "prompt": "Verify the queued send."},
+                                 result="Scheduled."), set_at)
+
+    def escalation(self, at, message=None, to=OTHER_ID, is_error=False):
+        """A send to another session, the escalation a check-in makes once it fires, `at` seconds after EPOCH. Its message
+        names the queued send's target unless `message` says otherwise. Its result is delivered, or an error when is_error."""
+        text = message if message is not None else "The pick sent to %s did not run; read that session." % DESKTOP_WRITER
+        result = "Error: the message could not be sent; no session was reached." if is_error else self.DELIVERED
+        return stamped(self.call("SendMessage", {"to": to, "message": text}, result=result, is_error=is_error), at)
+
+    def queued_send(self, marker, is_error=False):
+        """A SendMessage to the desktop writer whose result is the queued form, with `marker`, one of QUEUED_WORDINGS."""
+        return self.send(to=DESKTOP_WRITER, result=desktop_result("queued", wording=marker), is_error=is_error)
+
+    def queued_at(self, marker, at):
+        """queued_send, stamped `at` seconds after EPOCH."""
+        return stamped(self.queued_send(marker), at)
+
+    def parent_send(self, result, target=PARENT_ID):
+        """A desktop send_message from a lane to its parent, with `result` as its tool result. target is the session_id it
+        names: the parent's id, or the alias @parent that the guard's own remedy gives."""
+        return self.call("mcp__ccd_session_mgmt__send_message", {"session_id": target, "message": "pick"}, result=result)
+
+    def test_desktop_queued_send_with_only_a_same_turn_checkin_is_refused(self):
+        # Catches: a queued desktop send counted on a one-time check-in set in the same turn, with nothing after the check-in
+        # to show the send reached its session. The check-in sets a timer. The send counts once the timer has fired and a
+        # send to another session names the target, or once the target writes back (queued_send_cleared). Both check-in
+        # forms, CronCreate with recurring false and create_trigger on the claude-code-remote server, are refused alike.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            for name in ("CronCreate", REMOTE_TRIGGER):
+                with self.subTest(wording=label, checkin=name):
+                    refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(name=name)])
+                    self.assertNotEqual(refusal, "", "a queued desktop send counted on a same-turn one-time %s alone" % name)
+
+    def test_desktop_queued_send_then_a_fired_checkin_and_an_escalation_naming_it_counts(self):
+        # Control for the refusals around it. Catches: a queued desktop send refused although its one-time check-in fired and
+        # a send to another session then named the target, which shows the send reached it. A CronCreate fires at the time
+        # its result gives; a ScheduleWakeup fires its delaySeconds after the call.
+        root = self.desktop_root()
+        checkins = (("CronCreate", lambda: self.checkin(set_at=20, fires_at=60)),
+                    ("ScheduleWakeup", lambda: self.wakeup(set_at=20, delay=40)))
+        for label, marker in QUEUED_WORDINGS:
+            for name, checkin in checkins:
+                with self.subTest(wording=label, checkin=name):
+                    acts = [*self.queued_at(marker, 10), *checkin(), *self.escalation(at=70)]
+                    self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                    refusal = self.question_refusal(root, acts)
+                    self.assertEqual(refusal, "", "a queued desktop send, a fired one-time %s, then an escalation that names "
+                                     "the target, was refused: %s" % (name, refusal))
+
+    def test_desktop_queued_send_with_no_fired_checkin_and_an_escalation_naming_it_is_refused(self):
+        # Catches: a queued desktop send counted on a one-time check-in that did not clear it: no escalation after the fire
+        # time, an escalation that names no target, an escalation before the fire time, or an escalation that failed. The
+        # check-in set in the same turn is the only cover each of these has, and it covers none of them.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            armed = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60)]
+            shapes = (("no escalation", armed),
+                      ("an escalation that names no target", [*armed, *self.escalation(at=70, message="Please check the queue.")]),
+                      ("an escalation before the fire time", [*armed, *self.escalation(at=50)]),
+                      ("an escalation that failed", [*armed, *self.escalation(at=70, is_error=True)]))
+            for shape, acts in shapes:
+                with self.subTest(wording=label, shape=shape):
+                    refusal = self.question_refusal(root, acts)
+                    self.assertNotEqual(refusal, "", "a queued desktop send counted on a same-turn one-time check-in with %s" % shape)
+
+    def test_desktop_queued_send_with_a_recurring_checkin_past_its_fire_time_is_refused(self):
+        # Catches: a recurring CronCreate counted as fired once its result's fire time passed, then an escalation named the
+        # target. A recurring check-in repeats, is never one-time, and never clears a queued send.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                acts = [*self.queued_at(marker, 10), *self.checkin(recurring=True, set_at=20, fires_at=60),
+                        *self.escalation(at=70)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a recurring CronCreate past its fire time, then an escalation that names the "
+                                    "target, cleared a queued desktop send")
+
+    def test_desktop_queued_send_with_a_failed_checkin_past_its_fire_time_is_refused(self):
+        # Catches: a failed one-time CronCreate counted as fired once its fire time passed, then an escalation named the
+        # target. A check-in whose result is an error set no timer, so it never fires.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                acts = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60, failed=True),
+                        *self.escalation(at=70)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a failed one-time CronCreate past its fire time, then an escalation that names "
+                                    "the target, cleared a queued desktop send")
+
+    def test_desktop_queued_send_to_the_parent_in_a_lane_counts_only_once_it_is_cleared(self):
+        # The parent's reply after the send is the control, for each target form. Catches: a lane's queued send to its parent
+        # counted with no reply, or with only a same-turn one-time check-in. The target is the parent's session id, or the
+        # @parent alias that the guard's own remedy names (session_id @parent). The alias is not the parent id the queued-send
+        # check matches, so a queued send to it passed with no reply and no check-in. An uncleared send is refused with the lane
+        # text, which must say the send was made and only queued, not that it was not sent: a lane that reads "not sent"
+        # resends and double-messages its parent. The last block is the control: a lane that sent nothing still reads "not sent".
+        root = self.desktop_root()
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the lane's own record is read from the transcript
+        lane = trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID)
+        queued = desktop_result("queued", target=PARENT_ID)
+        for target in (PARENT_ID, "@parent"):
+            with self.subTest(target=target, shape="the parent's reply after the send"):
+                acts = [*lane, *self.parent_send(queued, target=target), desktop_peer_record(PARENT_ID)]
+                self.assertEqual(self.question_refusal(root, acts), "",
+                                 "a lane's queued send to %s, then the parent's reply, was refused" % target)
+            with self.subTest(target=target, shape="the queued send alone"):
+                sent = self.parent_send(queued, target=target)
+                self.assertEqual(transcript.send_targets(sent[0]["message"]["content"][0]), {target},
+                                 "scope: the lane's send does not name %s" % target)
+                acts = [*lane, *sent]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a lane's queued send to %s, with no check-in and no reply, passed" % target)
+                self.assert_lane_text_says_only_queued(refusal, target)
+            with self.subTest(target=target, shape="a same-turn one-time check-in only"):
+                acts = [*lane, *self.parent_send(queued, target=target), *self.checkin()]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a lane's queued send to %s, with only a same-turn one-time check-in, passed"
+                                    % target)
+                self.assert_lane_text_says_only_queued(refusal, target)
+        with self.subTest(shape="a lane that sent nothing to its parent"):
+            refusal = self.question_refusal(root, [*lane])
+            self.assertNotEqual(refusal, "", "scope: a lane with no send to its parent passed, so its refusal text is not read")
+            self.assertIn("not sent to its parent", refusal,
+                          "a lane that sent nothing to its parent is no longer refused as not sent to its parent")
+
+    def assert_lane_text_says_only_queued(self, refusal, target):
+        """The lane refusal for an uncleared queued send to the parent. It does not say the send was not sent, and it says the
+        send was only queued: the first clause of QUEUED_FACT, read from the guard so no words are copied into this file."""
+        fact = trg.RG.QUEUED_FACT.split(",")[0]
+        self.assertTrue(fact, "scope: QUEUED_FACT has no first clause to check the lane text against")
+        with self.subTest(target=target, claim="not refused as not sent to the parent"):
+            self.assertNotIn("not sent to its parent", refusal,
+                             "a lane's queued send to %s was made and only queued, yet was refused as not sent to its parent"
+                             % target)
+        with self.subTest(target=target, claim="names that the send was only queued"):
+            self.assertIn(fact, refusal, "a lane's queued send to %s was refused without saying the send was only queued" % target)
+
+    def test_desktop_queued_send_refusal_tells_the_session_to_checkin_and_verify(self):
+        # Catches:the refusal for a queued send with no same-turn check-in saying only that the send
+        # was not sent to the page writer, so the session is not told to set a one-time check-in or to read the target
+        # session to verify that the send left queued.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                refusal = self.question_refusal(root, self.queued_send(marker))
+                self.assertNotEqual(refusal, "", "scope: a queued send with no check-in passed, so its refusal text is not read")
+                self.assertIn("check-in", refusal, "the refusal for a queued send does not tell the session to set a one-time check-in")
+                self.assertIn("verify", refusal, "the refusal for a queued send does not tell the session to verify the send")
+
+    def test_desktop_queued_send_without_a_checkin_is_refused(self):
+        # Control, green on the old code. Catches: a queued send counted as sent on its wording alone, with no check-in
+        # and no reply from the target.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                refusal = self.question_refusal(root, self.queued_send(marker))
+                self.assertNotEqual(refusal, "", "a queued desktop send with no check-in passed the pick check")
+
+    def test_desktop_queued_send_with_a_checkin_that_does_not_count_is_refused(self):
+        # Catches: a schedule call that is not this session's one-time check-in counted as one, so a send is taken as
+        # checked. A recurring CronCreate is refused with no fire time (green on the old code). Another MCP server's
+        # create_trigger (Neon's database trigger) fires, then an escalation names the target, and is still refused: the
+        # check read it by its last name part, so it cleared the send. The desktop's own one-time CronCreate and
+        # ScheduleWakeup on the same timeline clear it (the control). The clock is the fixture's seconds after EPOCH: the send
+        # at 10, the check-in set at 20, fired at 80 (a one-minute delay, or a nextFireAt of 80), the escalation at 100.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label, checkin="a recurring CronCreate"):
+                refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(recurring=True)])
+                self.assertNotEqual(refusal, "", "a queued desktop send with a recurring schedule call passed the pick check")
+            with self.subTest(wording=label, checkin="another MCP server's create_trigger, fired, then an escalation"):
+                acts = [*self.queued_at(marker, 10), *self.checkin(name=NEON_TRIGGER, delay_minutes=1, set_at=20),
+                        *self.escalation(at=100)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "another MCP server's create_trigger, fired at 80 and then an escalation that "
+                                    "names the target, cleared a queued desktop send")
+            for name, checkin in (("CronCreate", lambda: self.checkin(set_at=20, fires_at=80)),
+                                  ("ScheduleWakeup", lambda: self.wakeup(set_at=20, delay=60))):
+                with self.subTest(wording=label, checkin="the desktop's one-time %s, fired, then the same escalation" % name):
+                    acts = [*self.queued_at(marker, 10), *checkin(), *self.escalation(at=100)]
+                    self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                    refusal = self.question_refusal(root, acts)
+                    self.assertEqual(refusal, "", "a desktop %s fired at 80, then an escalation that names the target, did not "
+                                     "clear a queued send: %s" % (name, refusal))
+
+    def test_desktop_queued_send_with_a_checkin_from_an_earlier_turn_is_refused(self):
+        # Control, green on the old code. Catches: a check-in set in an earlier turn counted for this turn's queued send.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                before = [trg.human("earlier"), *self.checkin(), trg.assistant_text("Done.")]
+                refusal = self.question_refusal(root, self.queued_send(marker), before=before)
+                self.assertNotEqual(refusal, "", "a check-in from an earlier turn counted for a queued send in this turn")
+
+    def test_desktop_queued_send_then_a_reply_from_the_target_counts(self):
+        # Catches:a queued desktop send refused although its target later sent a message back, which
+        # shows the send reached it. Both peer shapes name the target: the desktop tag's from attribute and the cloud origin.
+        root = self.desktop_root()
+        replies = (("desktop peer", desktop_peer_record(DESKTOP_WRITER)),
+                   ("cloud peer", trg.peer_msg("Two ways", from_session=DESKTOP_WRITER)))
+        for label, marker in QUEUED_WORDINGS:
+            for shape, reply in replies:
+                with self.subTest(wording=label, reply=shape):
+                    self.assertEqual(transcript.peer_sender(reply), DESKTOP_WRITER,
+                                     "scope: the reply does not name the target as its sender")
+                    refusal = self.question_refusal(root, [*self.queued_send(marker), reply])
+                    self.assertEqual(refusal, "", "a queued desktop send, then a reply from its target, was refused: %s" % refusal)
+
+    def test_desktop_queued_send_then_a_reply_from_another_session_is_refused(self):
+        # Control, green on the old code. Catches: any peer message counted as the target's reply, so a reply from a
+        # different session passes for a queued send.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                reply = desktop_peer_record(OTHER_ID)
+                self.assertEqual(transcript.peer_sender(reply), OTHER_ID, "scope: the reply does not name the other session")
+                refusal = self.question_refusal(root, [*self.queued_send(marker), reply])
+                self.assertNotEqual(refusal, "", "a reply from another session counted as the target's reply for a queued send")
+
+    def test_desktop_queued_send_with_only_a_same_turn_checkin_is_refused_on_the_page_read_path(self):
+        # Catches: the page-read writer path counting a queued send on a same-turn one-time check-in alone, as the key path
+        # did. The same rule holds on both paths, since both read queued_send_cleared.
+        root = self.page_read_repo()
+        for label, marker in QUEUED_WORDINGS:
+            for shape, send in self.page_read_sends(desktop_result("queued", wording=marker)):
+                with self.subTest(wording=label, shape=shape):
+                    refusal = self.page_read_refusal(root, [*send, *self.checkin()])
+                    self.assertNotEqual(refusal, "", "a queued desktop %s counted on a same-turn one-time check-in alone, on the "
+                                        "page-read path" % shape)
+
+    def test_desktop_queued_send_then_a_reply_from_the_target_counts_on_the_page_read_path(self):
+        # Catches:the page-read writer path refusing a queued send whose target later sent a message back.
+        root = self.page_read_repo()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                refusal = self.page_read_refusal(root, [*self.queued_send(marker), desktop_peer_record(DESKTOP_WRITER)])
+                self.assertEqual(refusal, "", "a queued desktop send, then a reply from the writer the page read names, was refused: %s"
+                                 % refusal)
+
+    def test_failed_or_refused_queued_send_with_a_checkin_still_does_not_count(self):
+        # Control, green on the old code. Catches: a one-time check-in rescuing a send whose result is an error or a refusal.
+        root = self.desktop_root()
+        refused = "Refused: the send guard blocked this message; no session was reached."
+        shapes = (("error", self.queued_send(QUEUED_HOLDING, is_error=True)),
+                  ("refusal", self.send(to=DESKTOP_WRITER, result=refused, is_error=True)))
+        for label, send in shapes:
+            with self.subTest(shape=label):
+                refusal = self.question_refusal(root, [*send, *self.checkin()])
+                self.assertNotEqual(refusal, "", "a %s on a queued desktop send, with a same-turn check-in, passed the pick check" % label)
+
+    def test_cloud_send_body_to_a_session_writer_still_passes(self):
+        # Control, green on the old code. Catches: the cloud body {"status":"delivered"} stopped passing under SendMessage
+        # once the desktop result is read, so a cloud send to the session writer is refused.
+        cloud = self.make_repo("cloud", writer=self.WRITER)
+        self.assertEqual(layout.page_writer_key(cloud), self.WRITER,
+                         "scope: the cloud fixture's extras file does not name the session writer")
+        send = self.call("SendMessage", {"to": self.WRITER, "summary": "pick", "message": "Two ways"}, result=self.DELIVERED)
+        refusal = self.question_refusal(cloud, send)
+        self.assertEqual(refusal, "", "a cloud-shaped delivered send to the page writer was refused: %s" % refusal)
+
+    def stop_reason(self, root, acts, before=()):
+        """The reason the Stop hook gives for a pick asked after `acts` in the same turn, run as the hook runs it: the
+        report guard as a process, whose main() reads the transcript. '' when the hook lets the reply through. `before`
+        holds the records of earlier turns, as question_refusal's does."""
+        records = [*before, trg.human("decide"), *acts, trg.assistant_text(self.reply(self.PICK))]
+        hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
+                "stop_hook_active": False, "cwd": root}
+        run = trg.run_guard(trg.REPORT_GUARD, hook)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        lines = run.stdout.strip().splitlines()
+        out = json.loads(lines[-1]) if lines else {}
+        return out.get("reason", "") if out.get("decision") == "block" else ""
+
+    def page_read_stop(self, root, send):
+        """stop_reason for a pick after the turn's page read names the desktop writer, then `send`. The scope is checked
+        first: the page read names the desktop writer."""
+        acts = [*self.writer_read(DESKTOP_WRITER), *send]
+        self.assertEqual(transcript.page_writer_id([trg.human("decide"), *acts]), DESKTOP_WRITER,
+                         "scope: the page read does not name the desktop writer")
+        return self.stop_reason(root, acts)
+
+    def test_desktop_errored_send_on_the_page_read_path_is_refused(self):
+        # Catches: a send whose result is an error, with no delivery text, counted as sent on the page-read path. That
+        # path counts a send to the writer the page read names unless its result is marked undelivered, and an error with
+        # no delivery text is never marked, so it passed. The delivered send to the same writer is the control.
+        root = self.page_read_repo()
+        control = self.page_read_stop(root, self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick",
+                                                                      "message": "Two ways"},
+                                                      result=desktop_result("delivered")))
+        self.assertEqual(control, "", "scope: a delivered send to the page-read writer was refused: %s" % control)
+        error = "Error: the message could not be sent; no session was reached."
+        shapes = (("SendMessage, is_error", self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick",
+                                                                     "message": "Two ways"},
+                                                      result=error, is_error=True)),
+                  ("send_message, is_error", self.call("mcp__ccd_session_mgmt__send_message",
+                                                       {"session_id": DESKTOP_WRITER, "message": "Two ways"},
+                                                       result=error, is_error=True)),
+                  ("SendMessage, success false", self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick",
+                                                                         "message": "Two ways"},
+                                                          result=error, tool_use_result={"success": False})))
+        for label, send in shapes:
+            with self.subTest(shape=label):
+                refusal = self.page_read_stop(root, send)
+                self.assertNotEqual(refusal, "", "an errored send with no delivery text counted as sent to the writer the "
+                                    "page read names (%s)" % label)
+
+    def checkin_order_cases(self):
+        """The two orders of a queued send and a fired one-time check-in in one turn, per wording: (label, after, before).
+        `after` sets the check-in after the send, and its escalation follows the fire time: the control, the send counts.
+        `before` sets the same check-in ahead of the send, with the same escalation: the red, a check-in before the send
+        covers nothing."""
+        for label, marker in QUEUED_WORDINGS:
+            after = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60), *self.escalation(at=70)]
+            before = [*self.checkin(set_at=5, fires_at=60), *self.queued_at(marker, 10), *self.escalation(at=70)]
+            yield label, after, before
+
+    def test_desktop_checkin_before_a_queued_send_does_not_count(self):
+        # Catches: a one-time check-in set before the queued send in the same turn counted for that send. A check-in covers
+        # a queued send only when it is set after the send, so it can verify that the send reached its session. The
+        # check-in after the send, fired and followed by its escalation, is the control. Both paths: the key writer, and the
+        # writer the page read names.
+        root = self.desktop_root()
+        read_root = self.page_read_repo()
+        for label, after, before in self.checkin_order_cases():
+            with self.subTest(wording=label, path="key writer"):
+                control = self.stop_reason(root, after)
+                self.assertEqual(control, "", "scope: a queued send with a fired check-in and its escalation after it was refused: %s"
+                                 % control)
+                refusal = self.stop_reason(root, before)
+                self.assertNotEqual(refusal, "", "a one-time check-in set before a queued send counted for it (key writer)")
+            with self.subTest(wording=label, path="page read"):
+                control = self.page_read_stop(read_root, after)
+                self.assertEqual(control, "", "scope: a queued send with a fired check-in and its escalation after it was refused on "
+                                 "the page-read path: %s" % control)
+                refusal = self.page_read_stop(read_root, before)
+                self.assertNotEqual(refusal, "", "a one-time check-in set before a queued send counted for it (page-read path)")
+
+    def test_desktop_queued_refusal_says_a_checkin_is_recurring_false(self):
+        # Catches: the refusal for a queued send with no same-turn check-in leaving out how a CronCreate check-in counts. It
+        # repeats unless its recurring input is false, so the check-in that counts sets recurring false. The word one-time
+        # is already in the refusal, so it is the control.
+        root = self.desktop_root()
+        read_root = self.page_read_repo()
+        for label, marker in QUEUED_WORDINGS:
+            for path, stop in (("key writer", lambda send: self.stop_reason(root, send)),
+                               ("page read", lambda send: self.page_read_stop(read_root, send))):
+                with self.subTest(wording=label, path=path):
+                    refusal = stop(self.queued_send(marker))
+                    self.assertNotEqual(refusal, "", "scope: a queued send with no check-in passed (%s)" % path)
+                    self.assertIn("one-time", refusal, "the refusal for a queued send lost the word one-time (%s)" % path)
+                    self.assertIn("recurring false", refusal, "the refusal for a queued send does not say a CronCreate "
+                                  "check-in needs recurring false (%s)" % path)
+
+
+class PeerSenderTests(unittest.TestCase):
+    """The session that sent a peer message record. A cloud record names it in origin.fromSession; a desktop record
+    names it in the `from` attribute of its cross-session tag."""
+
+    def test_desktop_peer_message_names_its_sender_from_the_from_attribute(self):
+        # Catches: peer_sender reading only origin.fromSession, so a desktop peer message has no sender and a send back
+        # to that session is not matched as its ack.
+        rec = desktop_peer_record(DESKTOP_PEER)
+        self.assertEqual(rec["origin"].get("kind"), "peer", "scope: the desktop record is not a peer message")
+        self.assertNotIn("fromSession", rec["origin"], "scope: the desktop record names its sender under origin.fromSession")
+        self.assertEqual(transcript.peer_sender(rec), DESKTOP_PEER,
+                         "peer_sender read no sender from a desktop peer message's from attribute")
+
+    def test_cloud_peer_message_still_names_its_sender(self):
+        # Control, green on the old code. Catches: the origin.fromSession read dropped, so a cloud peer message loses
+        # its sender.
+        rec = trg.peer_msg("Two ways", from_session=CLOUD_PEER)
+        self.assertEqual(rec["origin"].get("fromSession"), CLOUD_PEER, "scope: the cloud record does not name its sender")
+        self.assertEqual(transcript.peer_sender(rec), CLOUD_PEER, "peer_sender lost the sender of a cloud peer message")
+
+    def assert_real_peer_names_its_sender(self):
+        """The control every negative below rests on: a real desktop peer record still names its sender."""
+        self.assertEqual(transcript.peer_sender(desktop_peer_record(DESKTOP_PEER)), DESKTOP_PEER,
+                         "scope: a real desktop peer record names no sender, so the negative case proves nothing")
+
+    def test_tool_result_quoting_a_cross_session_block_names_no_sender(self):
+        # Catches: peer_sender naming a sender from a tool result whose text quotes a cross-session-message block, so a
+        # quoted id reads as a peer's sender. A tool result is no peer record, whatever its text quotes.
+        self.assert_real_peer_names_its_sender()
+        quoted = '<cross-session-message from="%s" from-name="triage">Two ways</cross-session-message>' % DESKTOP_PEER
+        rec = {"type": "user", "isSidechain": False, "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_quoted1", "content": quoted}]}}
+        self.assertNotIn("origin", rec, "scope: the tool result record names an origin")
+        self.assertIsNotNone(transcript.CROSS_SESSION_FROM.search(quoted), "scope: the quoted text holds no cross-session-message tag")
+        self.assertIsNone(transcript.peer_sender(rec),
+                          "peer_sender named a sender for a tool result that quotes a cross-session-message block")
+
+    def test_owner_typed_text_quoting_a_cross_session_block_names_no_sender(self):
+        # Catches: peer_sender naming a sender from words the owner typed that quote a cross-session-message tag. The
+        # owner's record is no peer record: it carries no origin, so it names no sender.
+        self.assert_real_peer_names_its_sender()
+        quoted = ('Look at this: <cross-session-message from="%s" from-name="triage">Two ways</cross-session-message>'
+                  % DESKTOP_PEER)
+        rec = {"type": "user", "isSidechain": False, "message": {"role": "user", "content": quoted}}
+        self.assertNotIn("origin", rec, "scope: the owner record names an origin")
+        self.assertIsNotNone(transcript.CROSS_SESSION_FROM.search(quoted), "scope: the quoted text holds no cross-session-message tag")
+        self.assertIsNone(transcript.peer_sender(rec),
+                          "peer_sender named a sender for owner-typed text that quotes a cross-session-message block")
+
+
+class ClaudeArtifactsDbShape(unittest.TestCase):
+    """tool_uses reads a claude-artifacts db call as the ArtifactData call it stands for (lint/_transcript.py, the one home of
+    the tool names): the page's url from the slug, the action, and each op's collection and doc id split from its path. The
+    shapes are the Mac page writer's captured calls: db_write takes `slug` and `ops`, db_str_replace takes `slug`, `path`,
+    `field`, `old_str`, `new_str` and `ifVersion`, and no ops."""
+
+    SLUG = "72d0bdb1-284a-4557-a80f-e8952f39d3b6"  # a captured page slug: a UUID, as the Mac page writer sends
+    URL = "https://claude.ai/code/artifact/" + SLUG
+
+    def use_of(self, name, tool_input):
+        rec = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "toolu_1", "name": name, "input": tool_input}]}}
+        found = list(transcript.tool_uses(rec))
+        self.assertEqual(len(found), 1, "scope: the record yields %d tool uses, want 1" % len(found))
+        return found[0]
+
+    def test_a_db_write_batch_maps_to_a_batch_of_artifactdata_writes(self):
+        # Catches: the ops left raw, so no reader sees the items write inside the call and the page's url is unknown.
+        # The captured second call of the Mac transcript: a receipt set, then an items update with ifVersion.
+        ops = [{"op": "set", "path": "receipts/native-restore-restamp", "data": {"read": "2026-11-08T19:11:00Z"}},
+               {"op": "update", "path": "items/native-reset-no-milestone", "ifVersion": 1,
+                "data": {"status": "closed", "port": True}}]
+        inp = self.use_of("mcp__claude-artifacts__db_write", {"slug": self.SLUG, "ops": ops})["input"]
+        self.assertEqual(inp.get("action"), "batch", "a two-op db_write maps to action %r, want batch" % inp.get("action"))
+        self.assertEqual(inp.get("url"), self.URL, "the slug maps to url %r, want %r" % (inp.get("url"), self.URL))
+        writes = inp.get("writes") or []
+        self.assertEqual([(w.get("op"), w.get("collection"), w.get("doc_id")) for w in writes],
+                         [("set", "receipts", "native-restore-restamp"), ("update", "items", "native-reset-no-milestone")],
+                         "the ops map to (op, collection, doc_id) %r" % (writes,))
+        self.assertEqual(writes[1].get("data"), ops[1]["data"], "the items update lost its data: %r" % (writes[1],))
+
+    def test_a_delete_op_keeps_its_collection_and_doc_id(self):
+        # Catches: a delete op dropped from the batch, so an items delete reads as no write at all.
+        ops = [{"op": "delete", "path": "items/old-one"},
+               {"op": "set", "path": "items/new-one", "data": {"kind": "task", "status": "open"}}]
+        inp = self.use_of("mcp__claude-artifacts__db_write", {"slug": self.SLUG, "ops": ops})["input"]
+        writes = inp.get("writes") or []
+        self.assertEqual([(w.get("op"), w.get("collection"), w.get("doc_id")) for w in writes],
+                         [("delete", "items", "old-one"), ("set", "items", "new-one")],
+                         "the delete and the set map to %r, want both kept in order" % (writes,))
+
+    def test_a_merge_op_maps_to_the_update_shape(self):
+        # Catches: a merge op passed through as merge. The item rules and the model review know only set, update and
+        # str_replace, so a merge write on an item skips them. A merge writes the same fields an update does, so it must
+        # read as the update it stands for: the same write, op and all, as the update twin below.
+        data = {"kind": "decision", "status": "open", "options": [{"key": "e2", "label": "Keep it"}]}
+
+        def writes_of(op):
+            ops = [{"op": op, "path": "items/p1", "ifVersion": 3, "data": data}]
+            return self.use_of("mcp__claude-artifacts__db_write", {"slug": self.SLUG, "ops": ops})["input"].get("writes") or []
+
+        update = writes_of("update")
+        self.assertEqual([(w.get("op"), w.get("collection"), w.get("doc_id")) for w in update], [("update", "items", "p1")],
+                         "scope: the update twin maps to %r, want one update of items/p1" % (update,))
+        self.assertEqual(writes_of("merge"), update,
+                         "a merge op maps to %r, want the update shape %r" % (writes_of("merge"), update))
+
+    def test_a_db_str_replace_maps_to_an_artifactdata_str_replace(self):
+        # Catches: db_str_replace's path left unsplit, so a context edit on an item is not seen as an edit of that item.
+        tool_input = {"slug": self.SLUG, "path": "items/for-claude-settings", "field": "context",
+                      "old_str": "it says 94%", "new_str": "it says 94%, as you ruled", "ifVersion": 9}
+        inp = self.use_of("mcp__claude-artifacts__db_str_replace", tool_input)["input"]
+        self.assertEqual(inp.get("action"), "str_replace", "db_str_replace maps to action %r" % inp.get("action"))
+        self.assertEqual((inp.get("collection"), inp.get("doc_id"), inp.get("field")),
+                         ("items", "for-claude-settings", "context"),
+                         "the path and field map to (collection, doc_id, field) %r" % ((inp.get("collection"),
+                                                                                       inp.get("doc_id"),
+                                                                                       inp.get("field")),))
+        self.assertEqual(inp.get("new_str"), "it says 94%, as you ruled", "new_str lost in the mapping")
+        self.assertEqual(inp.get("url"), self.URL, "the slug maps to url %r" % inp.get("url"))
+
+    def test_db_get_stays_a_read(self):
+        # Catches: a db_get counted as a write once its input is normalized. A control: the tool name's verb alone already
+        # makes it a read, so this passes on the old code too and must keep passing.
+        use = self.use_of("mcp__claude-artifacts__db_get", {"slug": self.SLUG, "path": "answers/downloads-filter-layout"})
+        self.assertFalse(transcript.is_write(use["input"], transcript.tool_verb(use["name"])),
+                         "a claude-artifacts db_get reads as a write")
+
+    def test_an_empty_ops_list_names_no_write(self):
+        # Catches: an empty db_write reading as a write of something. A control for the empty state: no op, no writes.
+        inp = self.use_of("mcp__claude-artifacts__db_write", {"slug": self.SLUG, "ops": []})["input"]
+        self.assertEqual(inp.get("writes") or [], [], "an empty ops list names writes %r" % (inp.get("writes"),))
 
 
 if __name__ == "__main__":

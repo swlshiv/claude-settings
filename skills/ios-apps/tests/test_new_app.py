@@ -128,8 +128,17 @@ class Starter(unittest.TestCase):
             self.assertIn(step, ci)
         self.assertNotIn("ui-test", ci)
         self.assertIn("github.event.pull_request.draft", ci)
-        for use in re.findall(r"uses: (\S+)", ci):
-            self.assertRegex(use, r"@[0-9a-f]{40}$")
+        # The shared action is pinned to @stable (ruling 68b, owner, 12:27 CST Dec 3 2026: the lint accepts @stable
+        # only; a full commit id is not approved). Every other action stays pinned to a full commit id.
+        uses = re.findall(r"uses: (\S+)", ci)
+        shared = [use for use in uses if "/actions/all-jobs-passed@" in use]
+        self.assertEqual(len(shared), 1, "the workflow does not use the all-jobs-passed action exactly once")
+        self.assertEqual(shared[0], "swlshiv/claude-settings/actions/all-jobs-passed@stable",
+                         "the all-jobs-passed action is not pinned to @stable")
+        others = [use for use in uses if use not in shared]
+        self.assertTrue(others, "the workflow has no other action to check the pin of")
+        for use in others:
+            self.assertRegex(use, r"@[0-9a-f]{40}$", "%s is not pinned to a full commit id" % use)
         self.assertIn("persist-credentials: false", ci)
 
     def test_ship_entry_has_no_account_ids(self):

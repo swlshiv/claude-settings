@@ -5,7 +5,10 @@ Each case builds a throwaway git repo: `main` holds the record homes, `roadmap` 
 import ast
 import contextlib
 import datetime
+import email.message
 import hashlib
+import http.client
+import importlib.util
 import inspect
 import io
 import json
@@ -17,6 +20,8 @@ import sys
 import shutil
 import tempfile
 import unittest
+import urllib.error
+import urllib.parse
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -29,6 +34,8 @@ import build  # noqa: E402
 import layout  # noqa: E402  the waiting page and record branch readers (lint/layout.py)
 import shared_names  # noqa: E402  the one home of the tag names (hooks/shared_names.py), on the path build set
 import guard_merge  # noqa: E402  the guard's lane-form rule (_on_lane_form), which the ready-pull case reads (hooks/guard_merge.py)
+import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
+import spot_check_pack  # noqa: E402  the one home of the last-run fields (lint/spot_check_pack.py LAST_RUN_FIELDS)
 
 # Made in setUpModule, not at import, so a helper that imports make_repo leaks no folder.
 RUN_FOLDER = None
@@ -36,8 +43,10 @@ RUN_FOLDER = None
 STEP = {"title": "t", "status": "todo", "phase": "cleanup", "order": 1, "note": "n", "updatedAt": "2026-10-26T00:00:00Z"}
 CONFLICT = "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> 1234567 (other)\n"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+TOKEN_VARS = ("GH_TOKEN", "GITHUB_TOKEN")  # the GitHub read's token variables: no fixture's build child gets them
 _NO_LANE = object()  # item(): the default, which leaves the row's lane key out
 _ABSENT = object()  # commit_step(): a field set to this is left out of the step file
+_OWN_REPO = object()  # rest_draft(): the head repo is the base repo of the case
 # get_session's status_bucket as list_sessions returns it: the SESSION_STATUS_BUCKET_* enum names, measured on real rows.
 BUCKET_COMPLETED = "SESSION_STATUS_BUCKET_COMPLETED"
 BUCKET_REVIEW_READY = "SESSION_STATUS_BUCKET_REVIEW_READY"
@@ -100,6 +109,58 @@ def run_build(*argv):
     return code, out + err
 
 
+PAGE_SENTINEL = "a page from an earlier build\n"  # seeded at --out: a refused --status-json build leaves it as it is
+KEPT_STATUS = "a status file from an earlier good build\n"  # seeded at --status-json: a build with no data leaves it as it is
+FILE_PARENT_WORDS = r"not a folder|is a file|regular file|not a directory"
+
+
+def run_status_build(*argv):
+    """(code, out, err, crash) of build.main(argv) for a --status-json case. A message on SystemExit is exit 1 with the
+    message on stderr, as the interpreter prints it. An exception the build lets out is `crash`, so a case can check what
+    the build wrote before it crashed."""
+    out, err = io.StringIO(), io.StringIO()
+    code, crash = 0, None
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            build.main(list(argv))
+        except SystemExit as e:
+            code = e.code
+        except Exception as e:
+            crash = "%s: %s" % (type(e).__name__, e)
+    if isinstance(code, str):
+        err.write(code + "\n")
+        code = 1
+    return (0 if code is None else code), out.getvalue(), err.getvalue(), crash
+
+
+def snapshot(path):
+    """What a path holds: its bytes, a folder's names, or nothing. A None path holds nothing a case can read."""
+    if path is None:
+        return ("no path",)
+    p = pathlib.Path(path)
+    if p.is_dir():
+        return ("folder", sorted(os.listdir(p)))
+    if p.is_file():
+        return ("file", p.read_bytes())
+    return ("absent",)
+
+
+def can_write_into(folder):
+    """True when this account can create a file in `folder`. The unwritable-parent row needs a folder it cannot write."""
+    probe = pathlib.Path(folder) / "probe"
+    try:
+        probe.write_text("x", encoding="utf-8")
+    except OSError:
+        return False
+    probe.unlink()
+    return True
+
+
+def fixture_env():
+    """The environment a fixture's build child runs with: the caller's, minus the GitHub token variables."""
+    return {k: v for k, v in os.environ.items() if k not in TOKEN_VARS}
+
+
 def build_info(page):
     found = re.search(r"window\.ROADMAP_BUILD = (.*?);\n</script>", page, re.S)
     return json.loads(found.group(1).replace("<\\/", "</"))
@@ -118,6 +179,36 @@ def session_row(sid, status, *tags, status_bucket=None):
     if status_bucket is not None:
         row["status_bucket"] = status_bucket
     return row
+
+
+def ledger_row(number, act, owner="batch runner", age=2.0, red=False, blocked_on=None):
+    """One row of the ledger, as `merge --reviewed --json` prints it (decision pr-ledger): the pull, its next act, the act's
+    owner, its age in hours, RED, and the pull it is blocked on (None when none)."""
+    return {"number": number, "act": act, "owner": owner, "ageHours": age, "red": red, "blockedOn": blocked_on}
+
+
+def headers_of(pairs=None):
+    """A response's headers as urlopen gives them: an email Message, so a name reads in any case."""
+    message = email.message.Message()
+    for key, value in (pairs or {}).items():
+        message[key] = value
+    return message
+
+
+def http_error(code, pairs=None):
+    """The HTTPError that the rest_get seam raises on a non-2xx reply: headers as a Message, an empty body."""
+    return urllib.error.HTTPError("https://api.github.com/repos/owner/fixture/pulls", code, "error %d" % code,
+                                  headers_of(pairs), io.BytesIO(b""))
+
+
+def request_url(call):
+    """The URL that a mocked rest_get call received, positional or by keyword."""
+    return call.args[0] if call.args else call.kwargs["url"]
+
+
+def request_token(call):
+    """The token that a mocked rest_get call received, positional or by keyword."""
+    return call.args[1] if len(call.args) > 1 else call.kwargs.get("token")
 
 
 def make_repo(root, steps=None, meta=None):
@@ -156,6 +247,17 @@ def make_repo(root, steps=None, meta=None):
     return repo
 
 
+def single_branch_clone(root, repo, name, *branches):
+    """(origin, clone): a bare origin under `root` holding `branches` of `repo`, and a --single-branch clone of its main.
+    origin takes each branch by a fetch into the bare, never a push, so no case pushes main by path."""
+    origin = pathlib.Path(root) / (name + ".git")
+    git(root, "init", "-q", "--bare", str(origin))
+    git(origin, "fetch", "-q", str(repo), *("%s:%s" % (b, b) for b in branches))
+    clone = pathlib.Path(root) / name
+    subprocess.run(["git", "clone", "-q", "--single-branch", "--branch", "main", origin.as_uri(), str(clone)], check=True)
+    return origin, clone
+
+
 def setUpModule():
     global RUN_FOLDER
     RUN_FOLDER = _test_temp.run_folder()
@@ -173,13 +275,30 @@ class Fixture(unittest.TestCase):
         self.repo = make_repo(self.tmp.name, steps=self.STEPS)
         self.data = self.repo / "roadmap" / "data"
         self.out = pathlib.Path(self.tmp.name) / "page.html"
+        self.status = pathlib.Path(self.tmp.name) / "status.json"
         self.live = pathlib.Path(self.tmp.name) / "live.json"
+        # The one home of the GitHub read's environment and seam: no case reads a caller's token or the network.
+        # A case that needs a read sets a token and serves pages through serve_pulls (UpkeepFixture).
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        for key in TOKEN_VARS:
+            os.environ.pop(key, None)
+        seam = mock.patch.object(build, "rest_get", create=True, return_value=([], headers_of()))
+        self.rest_get = seam.start()
+        self.addCleanup(seam.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def write_step(self, sid, step):
         (self.data / "steps" / (sid + ".json")).write_text(json.dumps(step), encoding="utf-8")
+
+    def commit_step(self, sid, **fields):
+        """Write a step on the record branch and commit it, where a build from main reads it. A field set to _ABSENT is left out."""
+        self.write_step(sid, {k: v for k, v in dict(STEP, **fields).items() if v is not _ABSENT})
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "step " + sid)
 
     def on_main(self):
         git(self.repo, "checkout", "-q", "main")
@@ -191,6 +310,16 @@ class Fixture(unittest.TestCase):
         self.code = code
         self.assertIn(code, expect, out)
         return self.out.read_text(encoding="utf-8"), out
+
+    def status_from_main(self, *extra):
+        """(text, output) of a build from main that writes --status-json to self.status, with no --out. The build must take
+        the flag and write the file; both are checked before any content is read."""
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status), *extra)
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        return self.status.read_text(encoding="utf-8"), out
 
     def write_live(self, value):
         self.live.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
@@ -269,6 +398,40 @@ class Stamps(Fixture):
         page = self.out.read_text(encoding="utf-8")
         self.assertTrue(self.panels(page)["Steps"]["read"].startswith("unknown"))
         self.assertIn("window.ROADMAP_DB = null", page)
+
+
+class NotesHome(Fixture):
+    def test_notes_folder_is_a_home_beside_the_old_notes_file(self):
+        """The page reads the notes folder as a home, as it reads the old notes file. Control: the old file's panel
+        still homes on the old file."""
+        (self.repo / "docs" / "notes").mkdir(parents=True)
+        (self.repo / "docs" / "notes" / "wheel-speed-cap.md").write_text(
+            "- wheel-speed-cap: the spin rate is capped (hooks/guard.py)\n", encoding="utf-8")
+        (self.repo / "docs" / "debts").mkdir(parents=True)
+        (self.repo / "docs" / "debts" / "notes.md").write_text(
+            "# Notes\n\n- old-note: kept in the old file (hooks/guard.py)\n", encoding="utf-8")
+        page, _ = self.build_from_main()
+        panels = build_info(page)["panels"]
+        notes = [p for p in panels if p.get("home") == "docs/notes"]
+        self.assertEqual(len(notes), 1, "no panel reads the notes folder: %s" % [p.get("home") for p in panels])
+        self.assertFalse(notes[0]["read"].startswith("unknown"), notes[0])
+        self.assertEqual(self.panel(page, "Debt notes")["home"], "docs/debts/notes.md")
+
+    def test_checkout_with_no_notes_folder_reads_notes_as_empty(self):
+        """kind notes is optional: a checkout with no docs/notes reads the Notes home as empty, not unknown."""
+        page, _ = self.build_from_main()
+        self.assertFalse((self.repo / "docs" / "notes").exists())  # scope: the folder is absent in this checkout
+        notes = self.panel(page, "Notes")
+        self.assertFalse(notes["read"].startswith("unknown"), notes)
+        self.assertIn("empty", notes["read"], notes)
+
+    def test_missing_core_homes_still_read_unknown_without_a_notes_folder(self):
+        """Control: with no docs/notes, the core homes that are missing read unknown, as before."""
+        page, _ = self.build_from_main()
+        self.assertFalse((self.repo / "docs" / "notes").exists())  # scope: the folder is absent in this checkout
+        self.assertEqual(self.panel(page, "Debts")["read"], "unknown (no debts or docs/debts in this checkout)")
+        self.assertEqual(self.panel(page, "Debt notes")["read"],
+                         "unknown (no debts/notes.md or docs/debts/notes.md in this checkout)")
 
 
 class ConflictMarkers(Fixture):
@@ -569,20 +732,17 @@ class UpkeepFixture(Fixture):
 
     SLUG = "owner/fixture"
     REPO = "cs-repo:" + SLUG
+    # git's empty tree: every repo holds it, so a commit or ref on it needs no file of its own.
+    EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
     def setUp(self):
         super().setUp()
         self.use_origin(self.SLUG)
+        self.origin_set = set()  # branches whose refs/remotes/origin/ ref a case set, dropped or broke
 
-    def commit_step(self, sid, **fields):
-        """Write a step on the record branch and commit it, where a build from main reads it. A field set to _ABSENT is left out."""
-        self.write_step(sid, {k: v for k, v in dict(STEP, **fields).items() if v is not _ABSENT})
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "step " + sid)
-
-    def publish(self, sessions=None, pulls=(), threads=(), read_at=None, items=None, landed=None):
-        """Write the --live file. threads=_ABSENT leaves the threads key out. The sessions, items and landedPulls keys
-        appear only when given, and landed is written
+    def publish(self, sessions=None, pulls=(), threads=(), read_at=None, items=None, landed=None, ledger=None):
+        """Write the --live file. threads=_ABSENT leaves the threads key out. The sessions, items, landedPulls and ledger keys
+        appear only when given, and landed and ledger are written
         as given (a case may send a value that is not a list). readAt is five minutes old by default."""
         value = {"readAt": read_at or iso_ago(5)}
         if threads is not _ABSENT:
@@ -594,12 +754,44 @@ class UpkeepFixture(Fixture):
             value["items"] = items
         if landed is not None:
             value["landedPulls"] = landed
+        if ledger is not None:
+            value["ledger"] = ledger
         self.write_live(value)
         return value
 
     def out_with_live(self, expect=(0, None)):
         _, out = self.build_from_main("--live", str(self.live), expect=expect)
         return out
+
+    # argparse's refusal of a flag the build does not know: exit 2, with this text in the output.
+    NO_SOURCE_FLAG = "unrecognized arguments"
+
+    def source_out(self, source, live=True):
+        """(code, output) of a build from main that names the sessions source `source`. None names no flag, so the
+        default run. A build that raises fails the case with a named cause. A build that predates the flag refuses it
+        (exit 2, NO_SOURCE_FLAG), so the run repeats without the flag: the case's asserts then fail on the old
+        behaviour, not on the refusal. Only test_the_build_accepts_the_sessions_source_flag carries the refusal, the
+        way SINCE_FALLBACK's case carries the missing constant."""
+        self.on_main()
+        argv = ["--repo", str(self.repo), "--out", str(self.out)]
+        if live:
+            argv += ["--live", str(self.live)]
+        flag = [] if source is None else ["--sessions-source", source]
+        try:
+            code, out = run_build(*argv, *flag)
+            if code == 2 and flag and self.NO_SOURCE_FLAG in out:
+                code, out = run_build(*argv)
+        except Exception as err:
+            self.fail("the build raised %s instead of reading the row as one unknown entry" % type(err).__name__)
+        return code, out
+
+    def register_source(self, name, reader):
+        """A context that registers `reader` as the sessions source `name` in build.SESSION_SOURCES. A build without
+        the registry gets the name as a module attribute instead, so the case runs and fails on its own assert, not on
+        an AttributeError (SINCE_FALLBACK's reason)."""
+        if hasattr(build, "SESSION_SOURCES"):
+            return mock.patch.dict(build.SESSION_SOURCES, {name: reader})
+        return mock.patch.object(build, "SESSION_SOURCES", {name: reader}, create=True)
 
     def summary_counts(self, out):
         """{row label: count} in the order the upkeep line prints them. Fails when the output has no upkeep line."""
@@ -631,20 +823,122 @@ class UpkeepFixture(Fixture):
     def replay_pull(self):
         return self.draft(999, self.REPLAY, self.created_before(736), self.REPLAY_TITLE)
 
-    def draft(self, number, branch, created=None, title=None):
-        """An open draft pull row. The createdAt key is left out when created is None."""
+    def draft(self, number, branch, created=None, title=None, no_branch=False):
+        """An open draft pull row. The createdAt key is left out when created is None; the branch key too when no_branch."""
         row = {"number": number, "title": title or "lane " + branch, "branch": branch, "draft": True}
+        if no_branch:
+            del row["branch"]
         if created is not None:
             row["createdAt"] = created
         return row
 
-    def pull_row(self, number, branch, head=None, merged=None):
-        """One landedPulls row. head and merged are left out when None, so a case can send a row with neither."""
+    def rest_draft(self, number, branch, updated_min=780, title=None, created_min=None, draft=True, head_repo=_OWN_REPO):
+        """A pulls row as GitHub's list call returns it, the shape the REST read takes. updated_min and created_min
+        are minutes before now. The default 780 (13 h) is stale; created_min is left out when None. head.repo is the
+        head repo as GitHub gives it: the base repo's full name by default, another full name for a fork's pull, and
+        null (head_repo=None) for a head repo GitHub no longer has, such as a deleted fork."""
+        full_name = self.SLUG if head_repo is _OWN_REPO else head_repo
+        row = {"number": number, "title": title or "lane " + branch, "draft": draft,
+               "head": {"ref": branch, "repo": None if full_name is None else {"full_name": full_name}},
+               "updated_at": iso_ago(updated_min)}
+        if created_min is not None:
+            row["created_at"] = iso_ago(created_min)
+        return row
+
+    def fresh_rows(self, first, count):
+        """`count` open drafts updated an hour ago, numbered from `first`. None of them is stale."""
+        return [self.rest_draft(n, "fresh-%d" % n, 60) for n in range(first, first + count)]
+
+    def mark(self, number, **flags):
+        """A live pulls row that carries only the marks (held, reviewLog) for the pull `number`."""
+        return dict({"number": number, "title": "lane %d" % number}, **flags)
+
+    def live_pull(self, number, branch, title=None):
+        """The live pulls row the publisher writes for an open pull, with no marks: held and reviewLog read as unset."""
+        return {"number": number, "title": title or "lane " + branch, "branch": branch}
+
+    def origin_commit(self, branch, when):
+        """Point refs/remotes/origin/<branch> at a new commit dated `when` (ISO, with its zone): the branch's newest commit."""
+        sha = git(self.repo, "commit-tree", self.EMPTY_TREE, "-m", "lane " + branch,
+                  env={"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}).strip()
+        self.set_origin(branch, sha)
+
+    def set_origin(self, branch, target):
+        """Point refs/remotes/origin/<branch> at the object `target`."""
+        git(self.repo, "update-ref", "refs/remotes/origin/" + branch, target)
+        self.origin_set.add(branch)
+
+    def drop_origin(self, branch):
+        """Leave refs/remotes/origin/<branch> out, so the branch has no ref."""
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/" + branch)
+        self.origin_set.add(branch)
+
+    def break_origin(self, branch):
+        """Write refs/remotes/origin/<branch> to name an object git does not hold, so reading it fails."""
+        ref = self.repo / ".git" / "refs" / "remotes" / "origin" / branch
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        ref.write_text("1" * 40 + "\n", encoding="utf-8")
+        self.origin_set.add(branch)
+
+    def stale_draft_branches(self, item):
+        """The head branches of the rows in one served page that the build reads as stale drafts: a draft whose
+        updated_at is over 12 h before now. A page that is not a list of rows gives none."""
+        body = item[0] if isinstance(item, tuple) else item
+        if not isinstance(body, list):
+            return []
+        cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=12)
+        out = []
+        for row in body:
+            if not (isinstance(row, dict) and row.get("draft") is True and isinstance(row.get("head"), dict)):
+                continue
+            ref, at = row["head"].get("ref"), row.get("updated_at")
+            if not isinstance(ref, str) or not isinstance(at, str):
+                continue
+            try:
+                when = datetime.datetime.fromisoformat(at.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if when.tzinfo is not None and when < cutoff:
+                out.append(ref)
+        return out
+
+    def serve_pulls(self, *pages, token="test-token"):
+        """Serve the rest_get seam: page N is pages[N-1], and a page past the list is empty. A page is a list of
+        pulls rows, a (body, headers) pair, or an exception to raise. The seam, as the build reads it, returns
+        (body, headers) on a 200, raises urllib.error.HTTPError on a non-2xx and raises ValueError on a body that is
+        not JSON. token sets GH_TOKEN for the read; None leaves the environment as the case set it. Each stale draft
+        branch served here gets a commit 13 h old, so the build's commit read finds one, unless the case has already
+        set that branch's origin ref (origin_commit, set_origin, drop_origin, break_origin)."""
+        if token is not None:
+            os.environ["GH_TOKEN"] = token
+        for item in pages:
+            for branch in self.stale_draft_branches(item):
+                if branch not in self.origin_set:
+                    self.origin_commit(branch, iso_ago(780))
+
+        def reply(url, token):
+            number = int(urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("page", ["1"])[0])
+            item = pages[number - 1] if number <= len(pages) else []
+            if isinstance(item, BaseException):
+                raise item
+            return item if isinstance(item, tuple) else (item, headers_of())
+
+        self.rest_get.side_effect = reply
+
+    def requested_pages(self):
+        """The page numbers that the REST read asked for, in the order it asked."""
+        return [int(urllib.parse.parse_qs(urllib.parse.urlparse(request_url(c)).query)["page"][0])
+                for c in self.rest_get.call_args_list]
+
+    def pull_row(self, number, branch, head=None, merged=None, **fields):
+        """One landedPulls row. head and merged are left out when None, so a case can send a row with neither. `fields`
+        add keys, such as replacedBy."""
         row = {"number": number, "branch": branch}
         if head is not None:
             row["head"] = head
         if merged is not None:
             row["merged"] = merged
+        row.update(fields)
         return row
 
     def created_before(self, minutes, read_ago=5):
@@ -716,6 +1010,321 @@ class UpkeepFixture(Fixture):
         """Scope check: main holds no Step trailer, so a landed mark in the case must come from a landedPulls row."""
         trailers = git(self.repo, "log", "main", "--format=%(trailers:key=Step,valueonly)").strip()
         self.assertEqual(trailers, "", "main holds a Step trailer, so the case would not show the landedPulls read")
+
+
+def fixed_clock(now_iso):
+    """A stand-in for build's datetime module whose datetime.now() reads `now_iso`, an ISO time with a zone. Every other
+    name is the real module's, so only the build's clock is synthetic (test-practices P5). build.py reads the clock as
+    datetime.datetime.now(...), so no product seam is needed."""
+    at = datetime.datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
+
+    class FixedDatetime(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz) if tz else at
+
+    class Stand(object):
+        datetime = FixedDatetime
+
+        def __getattr__(self, name):
+            return getattr(datetime, name)
+
+    return Stand()
+
+
+class LedgerActs(UpkeepFixture):
+    """The ledger's acts on the live file's pulls (decision pr-ledger, part 3b). The publisher puts `merge --reviewed --json`
+    whole under the live file's `ledger` key: {readAt, rows: [{number, act, owner, ageHours, red, blockedOn}]}. build.py reads
+    it in its own function beside live_work, and bakes each pull row with its act, owner, ageHours and red. A ledger that is
+    unread, not an ISO time, or older than STALE_LIVE_MINUTES reads every act `act unknown`. Its reason is baked once, as the
+    list head's `ledgerWhy`, and no row carries it. A pull with no ledger row reads `act unknown`. A draft that no live lane
+    holds reads `no live lane` (owner coordinator); with the sessions list unread it reads `lane unknown` (owner unknown).
+    The build's clock is fixed at FIXED_NOW for the whole class (test-practices P5), so no case reads the real date."""
+
+    FIXED_NOW = "2026-11-12T13:30:00Z"  # the build's clock in this class
+    FRESH = "2026-11-12T13:29:00Z"  # a live file and a ledger read a minute before FIXED_NOW
+
+    def setUp(self):
+        super().setUp()
+        clock = mock.patch.object(build, "datetime", fixed_clock(self.FIXED_NOW))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def publish_read(self, pulls, ledger, sessions=[], landed=None):
+        """Write the live file, read a minute before FIXED_NOW, with this ledger. sessions=None leaves the sessions list out (unread)."""
+        self.publish(read_at=self.FRESH, sessions=sessions, pulls=pulls, ledger=ledger, landed=landed)
+
+    def build(self):
+        page, _ = self.build_from_main("--live", str(self.live), expect=(0, 1))
+        return page
+
+    def baked(self, page):
+        """{number: the baked pull row}, as the page lists them."""
+        return {p.get("number"): p for p in build_info(page)["live"]["pulls"]}
+
+    def acts(self, page):
+        """{number: the baked act}. A row with no act key reads None."""
+        return {n: row.get("act") for n, row in self.baked(page).items()}
+
+    def test_a_ledger_unread_not_a_time_or_stale_reads_every_act_unknown_and_its_reason_once_at_the_head(self):
+        pulls = [{"number": 3, "title": "three", "branch": "feat-three"}, {"number": 9, "title": "nine", "branch": "feat-nine"}]
+        rows = [ledger_row(3, "batch"), ledger_row(9, "lane round 2", owner="lane")]
+        cases = {
+            "no readAt": {"rows": rows},
+            "readAt not a time": {"readAt": "yesterday", "rows": rows},
+            "readAt 90 minutes before the clock": {"readAt": "2026-11-12T12:00:00Z", "rows": rows},
+        }
+        for name, ledger in cases.items():
+            with self.subTest(ledger=name):
+                self.publish_read(pulls, ledger)
+                page = self.build()
+                live = build_info(page)["live"]
+                acts = self.acts(page)
+                self.assertEqual(sorted(acts), [3, 9], "scope: the baked pulls are the two open pulls")
+                for n in (3, 9):
+                    self.assertEqual(acts[n], "act unknown", f"#{n} reads act {acts[n]!r} with this ledger, not 'act unknown'")
+                for row in live["pulls"]:
+                    self.assertFalse(any("ledger" in str(v) for v in row.values()),
+                                     f"#{row.get('number')} carries the ledger's reason; it shows once, at the list head")
+                self.assertIn("ledger", str(live.get("ledgerWhy")), f"the list head holds no ledger reason: {live.get('ledgerWhy')!r}")
+        with self.subTest(unrelated="a landedPulls row is skipped"):
+            # The skipped row makes the stale reading unknown (staleWhy), which must not blank the acts.
+            self.publish_read(pulls, {"readAt": self.FRESH, "rows": rows}, landed=[{"branch": "feat-old"}])
+            page = self.build()
+            self.assertIn("landedPulls", str(build_info(page)["live"].get("staleWhy")),
+                          "control: the skipped landedPulls row did not make the live reading unknown")
+            acts = self.acts(page)
+            self.assertEqual(acts.get(3), "batch", f"#3 reads act {acts.get(3)!r} with a skipped landedPulls row in the file, not 'batch'")
+            self.assertEqual(acts.get(9), "lane round 2",
+                             f"#9 reads act {acts.get(9)!r} with a skipped landedPulls row in the file, not 'lane round 2'")
+
+    def test_a_ledger_within_the_limit_shows_its_acts_and_one_past_it_reads_unknown(self):
+        pulls = [{"number": 3, "title": "three", "branch": "feat-three"}]
+        rows = [ledger_row(3, "batch")]
+        with self.subTest(age="30 minutes"):
+            self.publish_read(pulls, {"readAt": "2026-11-12T13:00:00Z", "rows": rows})
+            acts = self.acts(self.build())
+            self.assertEqual(sorted(acts), [3], "scope: the baked pull is the one open pull")
+            self.assertEqual(acts[3], "batch", f"#3's ledger is 30 minutes old, inside the limit, and reads act {acts[3]!r}, not 'batch'")
+        with self.subTest(age="90 minutes"):
+            self.publish_read(pulls, {"readAt": "2026-11-12T12:00:00Z", "rows": rows})
+            page = self.build()
+            acts = self.acts(page)
+            self.assertEqual(sorted(acts), [3], "scope: the baked pull is the one open pull")
+            self.assertEqual(acts[3], "act unknown", f"#3's ledger is 90 minutes old, past the limit, and reads act {acts[3]!r}")
+            self.assertIn("ledger", str(build_info(page)["live"].get("ledgerWhy")), "the list head holds no ledger reason for a stale ledger")
+
+    def test_a_pull_with_no_ledger_row_reads_act_unknown_never_blank_or_none(self):
+        pulls = [{"number": 3, "title": "three", "branch": "feat-three"}, {"number": 9, "title": "nine", "branch": "feat-nine"}]
+        for name, rows in (("one pull has no row", [ledger_row(9, "batch")]), ("the ledger is empty", [])):
+            with self.subTest(ledger=name):
+                self.publish_read(pulls, {"readAt": self.FRESH, "rows": rows})
+                acts = self.acts(self.build())
+                self.assertEqual(sorted(acts), [3, 9], "scope: the baked pulls are the two open pulls")
+                self.assertEqual(acts[3], "act unknown", f"#3 has no ledger row and reads act {acts[3]!r}, not 'act unknown'")
+                if rows:
+                    self.assertEqual(acts[9], "batch", f"#9 has a ledger row with act batch and reads act {acts[9]!r}")
+
+    def test_a_draft_no_live_lane_holds_reads_no_live_lane_a_lane_holds_does_not_and_unread_sessions_read_lane_unknown(self):
+        draft = self.draft(7, "feat-seven", title="Draft seven")
+        ledger = {"readAt": self.FRESH, "rows": [ledger_row(7, "lane round 1", owner="lane")]}
+        lane = session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:feat-seven", status_bucket=BUCKET_WORKING)
+        with self.subTest(sessions="read, and no session holds the branch"):
+            self.publish_read([draft], ledger, sessions=[])
+            row = self.baked(self.build())
+            self.assertEqual(sorted(row), [7], "scope: the baked pulls are the one draft")
+            self.assertEqual(row[7].get("act"), "no live lane", f"#7 is a draft no live lane holds and reads act {row[7].get('act')!r}, not 'no live lane'")
+            self.assertEqual(row[7].get("owner"), "coordinator", f"#7 is a draft no live lane holds and reads owner {row[7].get('owner')!r}, not 'coordinator'")
+            self.assertIs(row[7].get("red"), False, f"#7 is a draft no live lane holds, and its red is {row[7].get('red')!r}, not False")
+        with self.subTest(sessions="read, and a live lane holds the branch"):
+            self.publish_read([draft], ledger, sessions=[lane])
+            row = self.baked(self.build())
+            self.assertEqual(sorted(row), [7], "scope: the baked pulls are the one draft")
+            self.assertEqual(row[7].get("act"), "lane round 1",
+                             f"#7 has a live lane and reads act {row[7].get('act')!r}, not its ledger act 'lane round 1'")
+            self.assertEqual(row[7].get("owner"), "lane", f"#7 has a live lane and reads owner {row[7].get('owner')!r}, not its ledger owner 'lane'")
+        with self.subTest(sessions="unread"):
+            self.publish_read([draft], ledger, sessions=None)  # no sessions key: the sessions list is unread
+            row = self.baked(self.build())
+            self.assertEqual(sorted(row), [7], "scope: the baked pulls are the one draft")
+            self.assertEqual(row[7].get("act"), "lane unknown", f"#7's sessions are unread and it reads act {row[7].get('act')!r}, not 'lane unknown'")
+            self.assertEqual(row[7].get("owner"), "unknown", f"#7's sessions are unread and it reads owner {row[7].get('owner')!r}, not 'unknown'")
+
+    def test_a_draft_a_lane_holds_reads_lane_unknown_when_its_sessions_row_is_skipped_never_no_live_lane(self):
+        # The holding lane's row has tags as text, not a list, so live_work skips it and never sees the lane's step.
+        draft = self.draft(7, "feat-seven", title="Draft seven")
+        ledger = {"readAt": self.FRESH, "rows": [ledger_row(7, "lane round 1", owner="lane")]}
+        held = session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:feat-seven", status_bucket=BUCKET_WORKING)
+        skipped = dict(held, id="session_test02", tags="cs-step:feat-seven")
+        with self.subTest(sessions="control: the same lane, well-formed, is seen"):
+            self.publish_read([draft], ledger, sessions=[held])
+            row = self.baked(self.build())
+            self.assertEqual(sorted(row), [7], "scope: the baked pulls are the one draft")
+            self.assertEqual(row[7].get("act"), "lane round 1", f"control: #7 has a live lane and reads act {row[7].get('act')!r}, not 'lane round 1'")
+        with self.subTest(sessions="the holding lane's row is skipped"):
+            self.publish_read([draft], ledger, sessions=[skipped])
+            page = self.build()
+            live = build_info(page)["live"]
+            self.assertEqual(sorted(self.baked(page)), [7], "scope: the baked pulls are the one draft")
+            self.assertTrue(any(s.startswith("session ") for s in live.get("skipped") or []),
+                            "scope: the sessions row was not skipped: %r" % (live.get("skipped"),))
+            row = self.baked(page)
+            self.assertEqual(row[7].get("act"), "lane unknown",
+                             f"#7's lane holds its branch in a sessions row the build skipped, and #7 reads act {row[7].get('act')!r}, not 'lane unknown'")
+            self.assertEqual(row[7].get("owner"), "unknown", f"#7's lane holds its branch in a skipped row, and #7 reads owner {row[7].get('owner')!r}, not 'unknown'")
+
+    def test_a_draft_reads_lane_unknown_when_a_sessions_row_fails_one_shape_clause_it_holds_the_branch_by(self):
+        # live_work and live_ledger each test a sessions row's shape: id text, session_status text, tags a list or left out. Each row
+        # below fails one clause and holds the draft's branch, so a one-clause edit to either copy reads a live lane or no live lane.
+        draft = self.draft(7, "feat-x", title="Draft seven")
+        ledger = {"readAt": self.FRESH, "rows": [ledger_row(7, "lane round 1", owner="lane")]}
+        holds = [self.REPO, "cs-step:feat-x"]
+        for name, row in (
+            ("id is not text", {"id": 3, "session_status": "SESSION_STATUS_RUNNING", "tags": holds}),
+            ("tags are not a list", {"id": "session_test01", "session_status": "SESSION_STATUS_RUNNING", "tags": "cs-step:feat-x"}),
+            ("session_status is missing", {"id": "session_test01", "tags": holds}),
+        ):
+            with self.subTest(clause=name):
+                self.publish_read([draft], ledger, sessions=[row])
+                page = self.build()
+                live = build_info(page)["live"]
+                self.assertEqual(sorted(self.baked(page)), [7], "scope: the baked pulls are the one draft")
+                self.assertIn("session 1", live.get("skipped") or [],
+                              f"live_work does not skip the sessions row whose {name}: skipped is {live.get('skipped')!r}")
+                self.assertEqual(self.baked(page)[7].get("act"), "lane unknown",
+                                 f"#7's sessions row {name}, so the lane hold is unknown, and #7 reads act {self.baked(page)[7].get('act')!r}, not 'lane unknown'")
+                self.assertEqual(live.get("laneWhy"), self.SKIPPED_ROW_WHY,
+                                 f"#7's sessions row {name}, and its lane reads reason {live.get('laneWhy')!r}, not {self.SKIPPED_ROW_WHY!r}")
+
+    def test_live_work_and_live_ledger_judge_each_sessions_row_by_the_same_shape(self):
+        # live_work skips a sessions row, and live_ledger reads a draft's lane reason from the same list. One row at a time, the two
+        # must agree: live_work skips the row exactly when live_ledger gives the skipped-row reason.
+        draft = self.draft(7, "feat-x", title="Draft seven")
+        ledger = {"readAt": self.FRESH, "rows": [ledger_row(7, "lane round 1", owner="lane")]}
+        repo_step = [self.REPO, "cs-step:feat-x"]
+        running = "SESSION_STATUS_RUNNING"
+        for name, row in (
+            ("not an object", "x"),
+            ("id an int", {"id": 3, "session_status": running, "tags": repo_step}),
+            ("id missing", {"session_status": running, "tags": repo_step}),
+            ("session_status missing", {"id": "session_test01", "tags": repo_step}),
+            ("session_status an int", {"id": "session_test01", "session_status": 1, "tags": repo_step}),
+            ("tags as text", {"id": "session_test01", "session_status": running, "tags": "cs-step:feat-x"}),
+            ("tags as an object", {"id": "session_test01", "session_status": running, "tags": {"step": "feat-x"}}),
+            ("no tags", {"id": "session_test01", "session_status": running}),
+            ("tags None", {"id": "session_test01", "session_status": running, "tags": None}),
+            ("tags without the step", {"id": "session_test01", "session_status": running, "tags": [self.REPO]}),
+            ("an empty tags list", {"id": "session_test01", "session_status": running, "tags": []}),
+        ):
+            with self.subTest(row=name):
+                self.publish_read([draft], ledger, sessions=[row])
+                page = self.build()
+                live = build_info(page)["live"]
+                self.assertEqual(sorted(self.baked(page)), [7], "scope: the baked pulls are the one draft")
+                work_skips = "session 1" in (live.get("skipped") or [])
+                ledger_skips = live.get("laneWhy") == self.SKIPPED_ROW_WHY
+                self.assertEqual(work_skips, ledger_skips,
+                                 f"live_work skips this sessions row: {work_skips}, but live_ledger reads it as skipped: {ledger_skips}")
+
+    def test_a_ledger_of_500_pulls_bakes_the_act_of_each(self):
+        # Full size (test-practices P8): 500 open pulls, each with a ledger row.
+        count = 500
+        pulls = [{"number": n, "title": "pull %d" % n, "branch": "feat-%d" % n} for n in range(1, count + 1)]
+        self.publish_read(pulls, {"readAt": self.FRESH, "rows": [ledger_row(n, "batch") for n in range(1, count + 1)]})
+        acts = self.acts(self.build())
+        self.assertEqual(len(acts), count, "scope: the baked pulls are the %d open pulls" % count)
+        missing = [n for n, act in acts.items() if act != "batch"]
+        self.assertEqual(missing, [], "%d of %d baked pulls do not read act 'batch' (first: %s)" % (len(missing), count, missing[:3]))
+
+    # The reasons a lane unknown row can give, pinned for the renderers too (skill roadmap: the lane unknown reason).
+    SKIPPED_ROW_WHY = "unknown (a session row was skipped)"
+    NO_NAME_WHY = "unknown (the repo's GitHub name could not be read)"
+
+    def test_a_draft_with_no_branch_key_reads_lane_unknown_and_a_branch_a_live_lane_holds_keeps_its_act(self):
+        # The branch key is optional (the roadmap skill's pull row). With no branch, no lane's hold can be told, so the
+        # draft reads lane unknown, never no live lane. The control's branch is the one the live lane holds.
+        ledger = {"readAt": self.FRESH, "rows": [ledger_row(5, "lane round 1", owner="lane")]}
+        lane = session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:foo", status_bucket=BUCKET_WORKING)
+        keyless = self.draft(5, "lane/foo", no_branch=True)
+        for name, pull, sessions in (
+            ("no branch key, and a live lane holds step foo", keyless, [lane]),
+            ("branch null, and a live lane holds step foo", dict(keyless, branch=None), [lane]),
+            ("no branch key, and the sessions list is empty", keyless, []),
+        ):
+            with self.subTest(case=name):
+                self.publish_read([pull], ledger, sessions=sessions)
+                row = self.baked(self.build())
+                self.assertEqual(sorted(row), [5], "scope: the baked pulls are the one draft")
+                self.assertEqual(row[5].get("act"), "lane unknown", f"#5 has no branch and reads act {row[5].get('act')!r}, not 'lane unknown'")
+                self.assertEqual(row[5].get("owner"), "unknown", f"#5 has no branch and reads owner {row[5].get('owner')!r}, not 'unknown'")
+        with self.subTest(control="branch lane/foo, which the live lane holds"):
+            self.publish_read([self.draft(5, "lane/foo")], ledger, sessions=[lane])
+            row = self.baked(self.build())
+            self.assertEqual(sorted(row), [5], "scope: the baked pulls are the one draft")
+            self.assertEqual(row[5].get("act"), "lane round 1", f"control: #5's live lane holds its branch and reads act {row[5].get('act')!r}, not 'lane round 1'")
+            self.assertEqual(row[5].get("owner"), "lane", f"control: #5's live lane holds its branch and reads owner {row[5].get('owner')!r}, not 'lane'")
+
+    def test_a_draft_lane_unknown_for_a_skipped_session_row_gives_the_skipped_row_reason_not_the_missing_list(self):
+        # The reason is the list-head key laneWhy, shaped like ledgerWhy. A skipped session row is the list read with a row left
+        # out, so its reason never says the list is missing. With no GitHub name no sessions are read at all: that reason is the build's own.
+        draft = self.draft(7, "feat-seven", title="Draft seven")
+        ledger = {"readAt": self.FRESH, "rows": [ledger_row(7, "lane round 1", owner="lane")]}
+        held = session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:feat-seven", status_bucket=BUCKET_WORKING)
+        with self.subTest(control="a well-formed row holds the branch: no lane reason"):
+            self.publish_read([draft], ledger, sessions=[held])
+            page = self.build()
+            self.assertEqual(sorted(self.baked(page)), [7], "scope: the baked pulls are the one draft")
+            self.assertEqual(self.baked(page)[7].get("act"), "lane round 1", f"control: #7 has a live lane and reads act {self.baked(page)[7].get('act')!r}")
+            self.assertIsNone(build_info(page)["live"].get("laneWhy"), f"control: a well-formed lane row gives a lane reason {build_info(page)['live'].get('laneWhy')!r}")
+        with self.subTest(sessions="a row with no session_status is skipped, and the list is read"):
+            self.publish_read([draft], ledger, sessions=[{"id": "s2"}])
+            page = self.build()
+            live = build_info(page)["live"]
+            self.assertIn("session 1", live.get("skipped") or [], f"scope: the sessions row was not skipped: {live.get('skipped')!r}")
+            self.assertEqual(self.baked(page)[7].get("act"), "lane unknown", f"#7 has a skipped row and reads act {self.baked(page)[7].get('act')!r}, not 'lane unknown'")
+            self.assertEqual(live.get("laneWhy"), self.SKIPPED_ROW_WHY, f"#7's lane reads reason {live.get('laneWhy')!r}, not {self.SKIPPED_ROW_WHY!r}")
+        with self.subTest(github="the repo's GitHub name cannot be read"):
+            git(self.repo, "remote", "remove", "origin")
+            self.publish_read([draft], ledger, sessions=[held])
+            page = self.build()
+            live = build_info(page)["live"]
+            self.assertEqual(live.get("staleWhy"), self.NO_NAME_WHY, f"scope: the GitHub name was read: {live.get('staleWhy')!r}")
+            self.assertEqual(self.baked(page)[7].get("act"), "lane unknown", f"#7 has no GitHub name and reads act {self.baked(page)[7].get('act')!r}, not 'lane unknown'")
+            self.assertEqual(live.get("laneWhy"), self.NO_NAME_WHY, f"#7's lane reads reason {live.get('laneWhy')!r}, not {self.NO_NAME_WHY!r}")
+
+    def test_a_ledger_age_not_finite_or_negative_reads_act_unknown_and_no_page_value_is_nan(self):
+        # JSON reads NaN and Infinity as numbers, and a negative age is no age. Each such row is a wrong-shaped row: it is skipped,
+        # named, and its pull reads act unknown with no age, so no renderer prints NaN or a negative wait.
+        pulls = [{"number": n, "title": "pull %d" % n, "branch": "feat-%d" % n} for n in (3, 9)]
+        block = re.compile(r"window\.ROADMAP_BUILD = (\{.*\});\n</script>")
+        for name, age in (("NaN", float("nan")), ("Infinity", float("inf")), ("minus Infinity", float("-inf")), ("minus 1 hour", -1.0)):
+            with self.subTest(ageHours=name):
+                self.publish_read(pulls, {"readAt": self.FRESH, "rows": [ledger_row(3, "batch", age=age), ledger_row(9, "batch", age=2.0)]})
+                page = self.build()
+                live = build_info(page)["live"]
+                row = self.baked(page)
+                self.assertEqual(sorted(row), [3, 9], "scope: the baked pulls are the two open pulls")
+                self.assertEqual(row[9].get("act"), "batch", f"control: #9 has a finite age and reads act {row[9].get('act')!r}, not 'batch'")
+                self.assertEqual(row[3].get("act"), "act unknown", f"#3 has ageHours {name} and reads act {row[3].get('act')!r}, not 'act unknown'")
+                self.assertIsNone(row[3].get("ageHours"), f"#3 has ageHours {name} and carries {row[3].get('ageHours')!r}, not none")
+                self.assertIn("ledger row 1", live.get("skipped") or [], f"#3's ledger row with ageHours {name} is not in skipped: {live.get('skipped')!r}")
+                match = block.search(page)
+                self.assertIsNotNone(match, "scope: the built page has no ROADMAP_BUILD block")
+                self.assertIsNone(re.search(r"\b(NaN|-?Infinity)\b", match.group(1)), f"the page's build block carries {name} for ageHours, which a renderer prints")
+
+    def test_a_ledger_row_of_the_wrong_shape_bakes_its_reason_as_act_why_and_a_pull_with_no_row_bakes_none(self):
+        # The reason a wrong-shaped row reads is baked as actWhy, and each page shows it after "act unknown". The rows beside it are the controls.
+        pulls = [{"number": n, "title": "pull %d" % n, "branch": "feat-%d" % n} for n in (3, 5, 9)]
+        self.publish_read(pulls, {"readAt": self.FRESH, "rows": [ledger_row(3, "batch", age=float("nan")), ledger_row(9, "batch", age=2.0)]})
+        row = self.baked(self.build())
+        self.assertEqual(sorted(row), [3, 5, 9], "scope: the baked pulls are the three open pulls")
+        self.assertEqual(row[9].get("act"), "batch", f"control: #9 has a finite age and reads act {row[9].get('act')!r}, not 'batch'")
+        self.assertNotIn("actWhy", row[9], f"control: #9 has a ledger row of the right shape and carries actWhy {row[9].get('actWhy')!r}")
+        self.assertEqual(row[5].get("act"), "act unknown", f"control: #5 has no ledger row and reads act {row[5].get('act')!r}, not 'act unknown'")
+        self.assertNotIn("actWhy", row[5], f"control: #5 has no ledger row and carries actWhy {row[5].get('actWhy')!r}")
+        self.assertEqual(row[3].get("act"), "act unknown", f"#3 has ageHours NaN and reads act {row[3].get('act')!r}, not 'act unknown'")
+        self.assertEqual(row[3].get("actWhy"), "its ledger row has the wrong shape",
+                         f"#3 has ageHours NaN and its actWhy is {row[3].get('actWhy')!r}, not 'its ledger row has the wrong shape'")
 
 
 class LandedPulls(UpkeepFixture):
@@ -1886,6 +2495,7 @@ class ReadyNotStarted(ReadyFixture):
 
     def test_steps_unknown_prints_one_unknown_ready_line(self):
         self.on_main()
+        git(self.repo, "remote", "remove", "origin")  # the fixture's GitHub origin cannot be asked here; with none, the branch is simply absent
         code, out = run_build("--repo", str(self.repo), "--record-branch", "no-such-branch", "--out", str(self.out))
         self.assertIn(code, (0, None), out)
         self.assertEqual(self.ready_lines(out), ["ready not started: unknown (steps unknown)"],
@@ -2091,6 +2701,7 @@ class ReadyNextAct(ReadyFixture):
 
     def test_the_count_line_reads_unknown_when_the_steps_are_unknown(self):
         self.on_main()
+        git(self.repo, "remote", "remove", "origin")  # the fixture's GitHub origin cannot be asked here; with none, the branch is simply absent
         _, out = run_build("--repo", str(self.repo), "--record-branch", "no-such-branch", "--out", str(self.out))
         self.assertEqual(count_lines(out), [ready_line("count unknown", why="unknown (steps unknown)")],
                          "with no steps, the count is unknown, never 0")
@@ -2130,11 +2741,69 @@ class UntouchedInLivePhase(UpkeepFixture):
                                  "the unreadable step is listed, and the fresh active step is not")
 
 
+class UntouchedRowByPhase(UpkeepFixture):
+    """The upkeep row `untouched 5 days in a live phase` stays one entry per step up to build.STALE_LIST_MAX steps. Over
+    that it prints one line per phase instead: the phase, its untouched count, and its oldest build.STALE_OLDEST steps
+    with their age in days. At most build.STALE_PHASES phases get a line; the rest fold into one `other phases` line.
+    The count in the summary is still every untouched step. The row never changes the exit code."""
+
+    ROW = "untouched 5 days in a live phase"
+
+    def commit_phases(self, phases, per_phase):
+        """Each phase holds one fresh doing step (so it is live) and per_phase todo steps, `<phase>-s<i>`, i days older
+        than 10 days. Returns the build output."""
+        order = 0
+        for ph in phases:
+            order += 1
+            self.write_step(ph + "-doing", dict(STEP, status="doing", phase=ph, note="Working.", updatedAt=iso_ago(5), order=order))
+            for i in range(per_phase):
+                order += 1
+                self.write_step("%s-s%02d" % (ph, i), dict(STEP, status="todo", phase=ph, note="Waits.",
+                                                           updatedAt=iso_ago((10 + i) * 24 * 60), order=order))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "steps")
+        return self.build_from_main()[1]
+
+    def row_lines(self, out):
+        """The row's own printed lines: its first line and the indented lines that follow it."""
+        lines = out.splitlines()
+        start = next(i for i, l in enumerate(lines) if l.startswith("  %s: " % self.ROW))
+        end = start + 1
+        while end < len(lines) and lines[end].startswith("    "):
+            end += 1
+        return lines[start:end]
+
+    def test_over_the_limit_the_row_groups_by_phase_with_the_oldest_steps(self):
+        out = self.commit_phases(["alpha", "beta"], build.STALE_LIST_MAX)  # 2 x limit steps, so over it
+        count, _ = self.row(out, self.ROW)
+        self.assertEqual(count, 2 * build.STALE_LIST_MAX, "the summary still counts every untouched step")
+        lines = self.row_lines(out)
+        self.assertEqual(len(lines), 3, "one head line and one line per phase:\n%s" % "\n".join(lines))
+        top = "alpha-s%02d (%dd)" % (build.STALE_LIST_MAX - 1, 10 + build.STALE_LIST_MAX - 1)
+        self.assertIn(top, lines[1], "a phase line names its oldest step with its age")
+        self.assertEqual(lines[1].count("-s"), build.STALE_OLDEST, "a phase line names only its oldest steps")
+        self.assertIn("alpha: %d" % build.STALE_LIST_MAX, lines[1])
+
+    def test_many_phases_fold_into_one_line_and_the_row_stays_short(self):
+        phases = ["p%02d" % i for i in range(build.STALE_PHASES + 3)]
+        out = self.commit_phases(phases, 2)  # over the limit by phase count: STALE_PHASES + 3 phases of 2
+        self.assertGreater(2 * len(phases), build.STALE_LIST_MAX)
+        lines = self.row_lines(out)
+        self.assertEqual(len(lines), 1 + build.STALE_PHASES + 1, "head, one line per shown phase, one other-phases line")
+        self.assertIn("other phases: 3 phases, 6 steps", lines[-1])
+
+    def test_at_or_under_the_limit_the_row_lists_each_step(self):
+        out = self.commit_phases(["alpha"], build.STALE_LIST_MAX)
+        _, detail = self.row(out, self.ROW)
+        self.assertEqual(len(self.entries(detail)), build.STALE_LIST_MAX)
+        self.assertEqual(len(self.row_lines(out)), 1)
+
+
 class LiveStatusPhase(UpkeepFixture):
     """A phase is live when it holds an open step whose status is in build.LIVE_STATUS (doing, and the legacy active).
     The two rows, `untouched 5 days in a live phase` (updatedAt STALE_DAYS old or more) and `no note in a live phase`
-    (an empty note), read the open steps of a live phase whose status is todo, ready, queued or live. A step with no
-    phase never makes a phase live and is never listed. A phase holding only blocked, queued or ready steps is not live."""
+    (an empty note), read the open steps of a live phase whose status is todo, ready or live. A step with no
+    phase never makes a phase live and is never listed. A phase holding only blocked, folded or ready steps is not live."""
 
     STALE = "untouched 5 days in a live phase"
     EMPTY = "no note in a live phase"
@@ -2161,16 +2830,21 @@ class LiveStatusPhase(UpkeepFixture):
         self.assertEqual(empty, (1, ["build-todo"]),
                          "build is live, so its empty todo step is listed; later is not live, so later-todo is in neither row")
 
-    def test_a_phase_holding_only_blocked_or_queued_steps_is_not_live(self):
+    def test_a_phase_holding_only_blocked_or_folded_steps_is_not_live(self):
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
         self.commit_step("build-ready", status="ready", phase="build", note="Parked for a lane.",
                          updatedAt=self.ten_days_ago(), order=2)
         self.commit_step("stuck-blocked", status="blocked", phase="stuck", note="", updatedAt=self.ten_days_ago(), order=3)
-        self.commit_step("waiting-queued", status="queued", phase="waiting", note="", updatedAt=self.ten_days_ago(), order=4)
+        self.commit_step("stuck-todo", status="todo", phase="stuck", note="", updatedAt=self.ten_days_ago(), order=4)
+        self.commit_step("waiting-folded", status="folded", phase="waiting", note="", updatedAt=self.ten_days_ago(), order=5)
+        self.commit_step("waiting-todo", status="todo", phase="waiting", note="", updatedAt=self.ten_days_ago(), order=6)
         (_, stale), (_, empty) = self.stale_and_empty()
         self.assertIn("build-ready", stale, "scope first: build holds a doing step, so its ready step is listed")
         self.assertNotIn("stuck-blocked", stale + empty, "stuck holds only a blocked step, so it is not live")
-        self.assertNotIn("waiting-queued", stale + empty, "waiting holds only a queued step, so it is not live")
+        self.assertNotIn("waiting-folded", stale + empty, "waiting holds only a folded step, so it is not live")
+        # The todo steps are stale and empty, so both rows would list them if their phase were live: only the phase keeps them out.
+        self.assertNotIn("stuck-todo", stale + empty, "stuck is not live, so its todo step is not listed")
+        self.assertNotIn("waiting-todo", stale + empty, "waiting is not live, so its todo step is not listed")
 
     def test_a_legacy_active_step_still_makes_its_phase_live(self):
         # A legacy active step still makes its phase live, which the upkeep rows in this file depend on.
@@ -2198,17 +2872,18 @@ class LiveStatusPhase(UpkeepFixture):
         self.assertEqual(literal, [], "upkeep spells a status word itself, at these lines of its source; "
                                       "it must read the status constants in build")
 
-    def test_thirty_stale_steps_in_a_live_phase_are_all_listed(self):
+    def test_thirty_stale_steps_in_a_live_phase_are_all_counted_and_grouped(self):
+        # Re-pointed (owner approved the grouped row at 17:57 CST Dec 6, relayed by the coordinator in the backlog-health brief; the ruling is not yet filed in the ruled store): over build.STALE_LIST_MAX the row prints a phase
+        # line, not 30 ids. What the old case protected holds: no step drops out of the count, and the line says 30.
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
-        ids = sorted("ready-%02d" % i for i in range(30))
-        for n, sid in enumerate(ids, start=2):
+        for n, sid in enumerate(sorted("ready-%02d" % i for i in range(30)), start=2):
             self.commit_step(sid, status="ready", phase="build", note="Parked for a lane.",
                              updatedAt=self.ten_days_ago(), order=n)
-        (count, stale), _ = self.stale_and_empty()
-        self.assertEqual(count, 30, "all 30 stale ready steps in build are counted")
-        self.assertEqual(stale, ids, "the row lists all 30, with no cut-off for a long list")
+        _, out = self.build_from_main()
+        self.assertEqual(self.row(out, self.STALE)[0], 30, "all 30 stale ready steps in build are counted")
+        self.assertIn("    build: 30 (", out, "the phase line says 30")
 
-    def test_folded_and_blocked_steps_are_read_by_neither_row_and_queued_is_read_like_todo(self):
+    def test_folded_blocked_and_queued_steps_are_read_by_neither_row(self):
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
         self.commit_step("build-folded", status="folded", phase="build", note="", updatedAt=self.ten_days_ago(), order=2)
         self.commit_step("build-blocked", status="blocked", phase="build", note="", updatedAt=self.ten_days_ago(), order=3)
@@ -2216,10 +2891,10 @@ class LiveStatusPhase(UpkeepFixture):
         self.commit_step("build-todo", status="todo", phase="build", note="", updatedAt=self.ten_days_ago(), order=5)
         (stale_count, stale), (empty_count, empty) = self.stale_and_empty()
         self.assertIn("build-todo", stale, "scope first: build is live, so its todo step, untouched 10 days, is listed")
-        self.assertEqual((stale_count, stale), (2, ["build-queued", "build-todo"]),
-                         "the stale row reads todo, ready, queued and live steps, so folded and blocked are not listed")
-        self.assertEqual((empty_count, empty), (2, ["build-queued", "build-todo"]),
-                         "the empty row reads todo, ready, queued and live steps, so folded and blocked are not listed")
+        self.assertEqual((stale_count, stale), (1, ["build-todo"]),
+                         "the stale row reads todo, ready and live steps, so folded, blocked and queued are not listed")
+        self.assertEqual((empty_count, empty), (1, ["build-todo"]),
+                         "the empty row reads todo, ready and live steps, so folded, blocked and queued are not listed")
 
     def test_a_step_with_no_phase_makes_no_phase_live_and_is_never_listed(self):
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
@@ -2253,20 +2928,31 @@ class LiveStatusPhase(UpkeepFixture):
         self.assertEqual(stale, ["build-todo"], "ready-only holds no live step, so it is not live and is not listed")
         self.assertEqual(empty, ["build-todo"], "ready-only holds no live step, so it is not live and is not listed")
 
-    def test_blocked_queued_and_folded_are_known_statuses(self):
-        missing = [s for s in ("blocked", "queued", "folded") if s not in build.KNOWN_STATUS]
+    def test_blocked_and_folded_are_known_statuses_and_not_listed(self):
+        self.assertIn("todo", build.LISTED_STATUS, "scope first: LISTED_STATUS holds the statuses the stale and empty rows read")
+        missing = [s for s in ("blocked", "folded") if s not in build.KNOWN_STATUS]
         self.assertEqual(missing, [], "KNOWN_STATUS lacks these statuses, so upkeep reports a step in one as unknown")
+        listed = [s for s in ("blocked", "folded") if s in build.LISTED_STATUS]
+        self.assertEqual(listed, [], "LISTED_STATUS holds these statuses, so the stale and empty rows read a step in one")
 
-    def test_blocked_queued_and_folded_steps_are_not_unknown_status_entries(self):
+    def test_queued_is_not_a_known_status(self):
+        self.assertIn("blocked", build.KNOWN_STATUS, "scope first: KNOWN_STATUS holds the statuses that stay")
+        self.assertNotIn("queued", build.KNOWN_STATUS, "queued is retired, so KNOWN_STATUS does not accept it")
+
+    def test_queued_is_not_a_listed_status(self):
+        self.assertIn("todo", build.LISTED_STATUS, "scope first: LISTED_STATUS holds the statuses the stale and empty rows read")
+        self.assertNotIn("queued", build.LISTED_STATUS, "queued is retired, so the stale and empty rows do not read it")
+
+    def test_queued_is_an_unknown_status_entry_and_blocked_and_folded_are_not(self):
         self.commit_step("c-waiting", status="waiting", order=1)  # an unknown status is still listed
-        for order, status in enumerate(("blocked", "queued", "folded"), start=2):
+        for order, status in enumerate(("blocked", "folded", "queued"), start=2):
             self.commit_step("c-" + status, status=status, order=order)
         self.publish(sessions=[])
         _, detail = self.row(self.out_with_live(), StaleInProgress.ROW)
         self.assertIn('c-waiting (unknown status "waiting")', self.entries(detail),
                       "scope first: the row lists a step with an unknown status")
-        self.assertEqual(self.entries(detail), ['c-waiting (unknown status "waiting")'],
-                         "blocked, queued and folded are known statuses, so the row does not list them as unknown")
+        self.assertEqual(self.entries(detail), ['c-queued (unknown status "queued")', 'c-waiting (unknown status "waiting")'],
+                         "queued is retired, so the row lists it as an unknown status; blocked and folded are known, so they are not listed")
 
     def test_build_spells_the_live_statuses_only_in_live_status(self):
         path = HERE / "build.py"
@@ -2470,6 +3156,135 @@ class PageRulings(UpkeepFixture):
         page, out = self.build_from_main("--live", str(self.live))
         self.assertIn("session 2", build_info(page)["live"]["skipped"])
         self.assertEqual(self.rulings(out), (1, "c153 (page item 9)"))
+
+
+class NotesExpiryRow(UpkeepFixture):
+    """The upkeep row `notes expired or undated` (decision notes-sightings-expiry): a note whose last Seen date is more
+    than 30 days before today is expired; a note with no valid Seen date is undated and is never expired. The row counts
+    both, names the split, reads the working tree of the checkout, and never changes the exit code."""
+
+    ROW = "notes expired or undated"
+
+    def write_notes(self, **notes):
+        folder = self.repo / "docs" / "notes"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "README.md").write_text("# Notes\nSeen: 2000-01-01 x1\n", encoding="utf-8")  # not a note
+        for slug, tail in notes.items():
+            (folder / (slug.replace("_", "-") + ".md")).write_text("- %s: text. %s\n" % (slug.replace("_", "-"), tail), encoding="utf-8")
+
+    def build_on(self, day):
+        with mock.patch.dict(os.environ, {"FIXED_TODAY": day}):
+            return self.build_from_main()[1]
+
+    def test_a_note_expires_on_the_thirty_first_day_after_its_seen_date(self):
+        self.write_notes(old="Seen: 2026-11-17 x1", edge="Seen: 2026-11-18 x1", plain="")
+        with self.subTest("day 30 of the oldest note"):
+            self.assertEqual(self.row(self.build_on("2026-12-17"), self.ROW), (1, "0 expired, 1 undated"))
+        with self.subTest("day 31"):
+            self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (2, "1 expired (old), 1 undated"))
+        self.assertEqual(self.code, 0, "the row never changes the exit code")
+
+    def test_a_note_with_a_malformed_seen_field_is_undated_not_expired(self):
+        self.write_notes(bad="Seen: 2026-13-45 x1", zero="Seen: 2026-01-01 x0")
+        self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (2, "0 expired, 2 undated"))
+
+    def test_a_checkout_with_no_note_folder_reads_empty(self):
+        self.assertEqual(self.row(self.build_on("2026-12-18"), self.ROW), (0, ""))
+
+
+class DebtsRow(UpkeepFixture):
+    """The upkeep row `open debts`: the count of debt files in the checkout, and in its detail the slug that
+    `check_record_slugs.py --next-debt` names (highest Seen count, then oldest date, then slug). Never changes the exit code."""
+
+    ROW = "open debts"
+
+    def write_debts(self, **debts):
+        folder = self.repo / "docs" / "debts"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "README.md").write_text("# Debts\n", encoding="utf-8")  # not a debt
+        for slug, seen in debts.items():
+            slug = slug.replace("_", "-")
+            (folder / (slug + ".md")).write_text("# %s\n\n%s\n" % (slug, seen), encoding="utf-8")
+
+    def test_the_row_counts_the_debts_and_names_the_one_next_debt_names(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2", gamma="")
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (3, "next: beta"))
+        self.assertEqual(self.code, 0, "the row never changes the exit code")
+
+    def test_the_named_slug_is_the_next_debt_flag_s(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        flag = subprocess.run([sys.executable, str(HERE.parent.parent / "lint" / "check_record_slugs.py"), "--next-debt"],
+                              cwd=self.repo, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW)[1], "next: " + flag)
+
+    def test_the_row_reads_the_debt_folder_once(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        with mock.patch.object(build.check_record_slugs, "open_debts", wraps=build.check_record_slugs.open_debts) as reads:
+            self.assertEqual(build.debts_summary(str(self.repo)), (2, "next: beta"))
+        self.assertEqual(reads.call_count, 1, "one listing and one read per debt, as the row's cost says")
+
+    def test_a_checkout_with_no_debts_reads_empty(self):
+        self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (0, ""))
+
+
+class RulingsWithNoStep(UpkeepFixture):
+    """The upkeep row `rulings with no step`: each open ruling in the store on origin/roadmap that names no step. A
+    ruling that names a step, or is closed, is not listed. The row reads each ruling id, or 0 with no detail."""
+
+    ROW = "rulings with no step"
+
+    def commit_rulings(self, entries):
+        """Write the ruling files on the record branch and commit them, then point origin/roadmap at that commit, so
+        the steps and the rulings come from one tree. build_from_main leaves HEAD on main, so this checks roadmap out."""
+        git(self.repo, "checkout", "-q", "roadmap")
+        for path, text in fixture.ruling_files(entries).items():
+            target = self.repo / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "rulings")
+        self.set_origin("roadmap", git(self.repo, "rev-parse", "HEAD").strip())
+
+    def test_an_open_ruling_naming_no_step_is_listed_and_a_step_backed_one_is_not(self):
+        self.commit_rulings({
+            "bare": fixture.entry("bare"),
+            "stepped": fixture.entry("stepped", steps=["c1"]),  # c1 is a todo step, so this ruling stays open
+            "shut": fixture.entry("shut", status="closed"),
+        })
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual((count, self.entries(detail)), (1, ["bare"]), "the row lists the wrong rulings:\n%s" % out)
+
+    def test_when_every_open_ruling_names_a_step_the_row_is_empty(self):
+        self.commit_rulings({"stepped": fixture.entry("stepped", steps=["c1"])})
+        _, out = self.build_from_main()
+        self.assertEqual(self.row(out, self.ROW), (0, ""), "the row lists a ruling that names a step:\n%s" % out)
+
+    UNKNOWN = r"unknown \((?:[^()]|\([^()]*\))*\)"  # one entry, with at most one level of parentheses inside
+
+    def remove_object(self, sha):
+        """Delete the loose object `sha` from the fixture repo, so git cannot read it. The file must exist first, so a
+        removal that does nothing fails the case."""
+        path = self.repo / ".git" / "objects" / sha[:2] / sha[2:]
+        self.assertTrue(path.exists(), "control: the ruling blob %s is not a loose object to remove" % sha)
+        path.unlink()
+
+    def test_a_ruling_file_that_cannot_be_read_says_unknown_not_empty(self):
+        # Two ruling files are listed on origin/roadmap and the object of "lost" is gone, so only "bare" reads. A read
+        # that drops a listed file cannot tell which ruling it missed, so the row reads one unknown entry, not the list
+        # that "bare" alone gives (decision report-unknown-reads).
+        self.commit_rulings({"bare": fixture.entry("bare"), "lost": fixture.entry("lost")})
+        self.remove_object(git(self.repo, "rev-parse", "origin/roadmap:roadmap/rulings/lost.json").strip())
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, "the row reads %r, not one unknown entry, when a listed ruling cannot be read:\n%s"
+                         % (detail, out))
+        self.assertIsNotNone(re.fullmatch(self.UNKNOWN, detail), "the row's one entry is not an unknown entry: %r" % detail)
+
+    def test_an_absent_store_reads_an_empty_row(self):
+        # No origin/roadmap ref is a repo with no rulings yet, so the row reads empty, as it did before the row existed.
+        _, out = self.build_from_main()
+        self.assertEqual(self.row(out, self.ROW), (0, ""), "an absent store did not read as an empty row:\n%s" % out)
 
 
 class DatedClaims(UpkeepFixture):
@@ -3000,19 +3815,23 @@ class WaitOnClosedPull(UpkeepFixture):
 
 class ReadyAndDraftRows(UpkeepFixture):
     """Two upkeep rows (spec part B). `ready todo steps` lists each todo step whose note has the sentence `Ready.`,
-    with no live-phase filter. `draft PRs over 12 h with no live lane` lists each draft pull created more than
-    12 h before the live read, when no live session names its step, and the runner's list does not name it (`held`
-    true) and no review log is posted (`reviewLog` true). An entry reads `#<number> (<branch or title>)`,
-    or `unknown (#<number> has no createdAt)` when its createdAt is missing or not an ISO time with a zone. A held
-    draft reads no entry at all, so its missing createdAt is not an unknown entry. A `held` or `reviewLog` that is
-    not a JSON bool makes the pull row skipped, which reads the row unknown."""
+    with no live-phase filter. `draft PRs over 12 h with no live lane` lists each draft pull whose updated_at, read
+    from GitHub's REST pulls list (every page), is more than 12 h before the build run. A draft is skipped when a live
+    session names its step, or when the live file's pulls row for its number has `held` true or `reviewLog` true.
+    Those marks and sessions are read only when the live file is fresh. An entry reads `#<number> (<branch or title>)`.
+    A REST row with no usable updated_at, or a read that cannot finish, reads the row as one `unknown (...)` entry.
+    A live file that is stale or has no sessions list reads one `unknown (sessions not read: ...; REST read: ...)`
+    entry. A `held` or `reviewLog` that is not a JSON bool makes the live pull row skipped, which reads the row unknown.
+    The cases for the REST read itself are in StaleDraftRestRead."""
 
     READY = "ready todo steps"
     DRAFT = "draft PRs over 12 h with no live lane"
 
     def test_replay_lists_the_ready_step_and_the_stale_draft(self):
+        # The Nov 1 replay, read from REST: the draft was last updated 12 h 21 m before the build run.
         self.commit_replay_step()
-        self.publish(sessions=[], pulls=[self.replay_pull()])
+        self.serve_pulls([self.rest_draft(999, self.REPLAY, 741, self.REPLAY_TITLE)])
+        self.publish(sessions=[], pulls=[self.live_pull(999, self.REPLAY, self.REPLAY_TITLE)])
         _, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         self.assertEqual(self.row(out, self.READY), (1, self.REPLAY))
         self.assertEqual(self.row(out, self.DRAFT), (1, "#999 (%s)" % self.REPLAY))
@@ -3042,131 +3861,972 @@ class ReadyAndDraftRows(UpkeepFixture):
         count, detail = self.row(out, self.READY)
         self.assertEqual((count, self.entries(detail)), (2, ["r-ready", "t-todo"]), "ready reads as todo in this row")
 
-    def test_draft_under_twelve_hours_before_the_read_is_not_listed(self):
-        # The read is 45 min old. A draft 11 h 30 m before it is 12 h 15 m before now, so a check against the
-        # wall clock would list it. lone-draft is the control: 13 h before the read.
-        self.publish(sessions=[], read_at=iso_ago(45), pulls=[
-            self.draft(1000, "late-eleven", self.created_before(690, read_ago=45)),
-            self.draft(1001, "lone-draft", self.created_before(780, read_ago=45))])
+    def test_draft_updated_eleven_and_a_half_hours_before_now_is_not_listed(self):
+        # updated_at is aged from the build run. 11 h 30 m is under 12 h, so late-eleven is not listed.
+        # lone-draft is the control: 13 h before now.
+        self.serve_pulls([self.rest_draft(1000, "late-eleven", 690), self.rest_draft(1001, "lone-draft", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "lone-draft")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1001 (lone-draft)"]))
 
     def test_draft_with_a_live_lane_is_not_listed(self):
         # c1 is doing, so the pair line stays quiet. Its live session carries this repo's tag and the step's tag.
         self.commit_step("c1", status="doing")
+        self.serve_pulls([self.rest_draft(1001, "c1", 780), self.rest_draft(1002, "lone-draft", 780)])
         self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:c1")],
-                     pulls=[self.draft(1001, "c1", self.created_before(780)),
-                            self.draft(1002, "lone-draft", self.created_before(780))])
+                     pulls=[self.live_pull(1001, "c1"), self.live_pull(1002, "lone-draft")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1002 (lone-draft)"]))
 
     def test_draft_whose_only_lane_has_ended_is_listed_as_stale(self):
-        # c1's only lane is completed, so c1 holds no live lane and its draft is stale. c2's lane is running: its draft stays unlisted.
+        # c1's only lane is completed, so c1 holds no live lane and its draft is stale. c2's lane is running:
+        # its draft stays unlisted. The live pulls list still names both pulls, as the publisher writes it, so
+        # the stalled-step row does not read c1 as stalled; the draft row reads REST and ignores them.
         self.commit_step("c1", status="doing")
         self.commit_step("c2", status="doing", order=2)
+        self.serve_pulls([self.rest_draft(1001, "c1", 780), self.rest_draft(1002, "c2", 780)])
         self.publish(sessions=[
             session_row("session_done", "SESSION_STATUS_IDLE", self.REPO, "cs-build:lane", "cs-step:c1",
                         status_bucket=BUCKET_COMPLETED),
             session_row("session_run", "SESSION_STATUS_RUNNING", self.REPO, "cs-build:lane", "cs-step:c2",
                         status_bucket=BUCKET_WORKING)],
-            pulls=[self.draft(1001, "c1", self.created_before(780)), self.draft(1002, "c2", self.created_before(780))])
+            pulls=[dict(self.mark(1001), branch="c1"), dict(self.mark(1002), branch="c2")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1001 (c1)"]))
 
     def test_draft_on_a_lane_branch_with_a_live_step_is_not_listed(self):
-        # The head ref lane/c1 is the lane of step c1, as c1 is. Its live session carries the step's tag.
-        # lone-draft is the control: no live step, so it stays listed.
+        # The head ref lane/c1 is the lane of step c1, as c1 is. lone-draft is the control: no live step.
         self.commit_step("c1", status="doing")
+        self.serve_pulls([self.rest_draft(1001, "lane/c1", 780), self.rest_draft(1002, "lone-draft", 780)])
         self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:c1")],
-                     pulls=[self.draft(1001, "lane/c1", self.created_before(780)),
-                            self.draft(1002, "lone-draft", self.created_before(780))])
+                     pulls=[self.live_pull(1001, "lane/c1"), self.live_pull(1002, "lone-draft")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1002 (lone-draft)"]))
 
     def test_draft_whose_title_holds_a_live_step_id_is_still_listed(self):
         # Only the draft's branch can lane it. The title "Follow-up for c91" holds the live step c91 and stays listed.
         # c91 is the control: its branch is the step, so it is laned.
+        self.serve_pulls([self.rest_draft(1001, "c91-cleanup", 780, title="Follow-up for c91"),
+                          self.rest_draft(1002, "c91", 780)])
         self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:c91")],
-                     pulls=[self.draft(1001, "c91-cleanup", self.created_before(780), "Follow-up for c91"),
-                            self.draft(1002, "c91", self.created_before(780))])
+                     pulls=[self.live_pull(1001, "c91-cleanup", "Follow-up for c91"), self.live_pull(1002, "c91")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1001 (c91-cleanup)"]))
 
     def test_empty_step_tag_names_no_draft(self):
         # An empty step id names nothing, so the title "a: b" does not lane this draft.
+        self.serve_pulls([self.rest_draft(1001, "lone-draft", 780, title="a: b")])
         self.publish(sessions=[session_row("session_test01", "SESSION_STATUS_RUNNING", self.REPO, "cs-step:")],
-                     pulls=[self.draft(1001, "lone-draft", self.created_before(780), "a: b")])
+                     pulls=[self.live_pull(1001, "lone-draft", "a: b")])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1001 (lone-draft)"]))
 
-    def test_draft_without_a_usable_created_at_reads_its_entry_unknown(self):
-        bad = {"missing": None, "no zone": "2026-11-02T01:14:22", "not a time": "yesterday"}
-        for name, created in bad.items():
+    def test_draft_without_a_usable_updated_at_reads_the_row_unknown(self):
+        # A REST row with no usable updated_at is never a partial list: the row reads one unknown entry, and the
+        # control lone-draft is not listed beside it.
+        bad = {"missing": _ABSENT, "no zone": "2026-11-02T01:14:22", "not a time": "yesterday"}
+        for name, updated in bad.items():
             with self.subTest(name):
-                self.publish(sessions=[], pulls=[self.draft(998, "no-date", created),
-                                                 self.draft(1000, "lone-draft", self.created_before(780))])
+                row = self.rest_draft(998, "no-date", 780)
+                if updated is _ABSENT:
+                    del row["updated_at"]
+                else:
+                    row["updated_at"] = updated
+                self.serve_pulls([row, self.rest_draft(1000, "lone-draft", 780)])
+                self.publish(sessions=[])
                 count, detail = self.row(self.out_with_live(), self.DRAFT)
-                self.assertEqual((count, self.entries(detail)),
-                                 (2, ["#1000 (lone-draft)", "unknown (#998 has no createdAt)"]))
+                self.assertEqual(count, 1, "the row was %r" % (detail,))
+                self.assertTrue(detail.startswith("unknown (") and "updated" in detail, detail)
+                self.assertNotIn("(lone-draft)", detail)
 
     def test_draft_with_a_posted_review_log_is_not_listed(self):
         # The #2818 shape: lane lane-ruleset-read, not the step id, and no live session names merge-reads-ruleset.
-        # reviewLog true is the only mark. lone-draft is the control.
+        # reviewLog true on the live row for number 1001 is the only mark. lone-draft is the control.
         self.commit_step("merge-reads-ruleset", status="doing")
-        self.publish(sessions=[], pulls=[
-            dict(self.draft(1001, "lane-ruleset-read", self.created_before(780)), reviewLog=True),
-            self.draft(1002, "lone-draft", self.created_before(780))])
+        self.serve_pulls([self.rest_draft(1001, "lane-ruleset-read", 780), self.rest_draft(1002, "lone-draft", 780)])
+        self.publish(sessions=[], pulls=[self.mark(1001, reviewLog=True), self.live_pull(1002, "lone-draft")])
         count, detail = self.row(self.out_with_live(expect=(0, 1)), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1002 (lone-draft)"]),
                          "a draft whose review log is posted is not listed")
 
     def test_draft_the_runner_holds_is_not_listed_without_a_review_log(self):
-        # The same shape as the #2818 case, with held true and no review log. lone-draft is the control.
+        # The same shape as the #2818 case, with held true on the live row for number 1001 and no review log.
         self.commit_step("merge-reads-ruleset", status="doing")
-        self.publish(sessions=[], pulls=[
-            dict(self.draft(1001, "lane-ruleset-read", self.created_before(780)), held=True),
-            self.draft(1002, "lone-draft", self.created_before(780))])
+        self.serve_pulls([self.rest_draft(1001, "lane-ruleset-read", 780), self.rest_draft(1002, "lone-draft", 780)])
+        self.publish(sessions=[], pulls=[self.mark(1001, held=True), self.live_pull(1002, "lone-draft")])
         count, detail = self.row(self.out_with_live(expect=(0, 1)), self.DRAFT)
         self.assertEqual((count, self.entries(detail)), (1, ["#1002 (lone-draft)"]),
                          "a draft the runner's list names (held true) is not listed")
 
-    def test_orphan_draft_and_false_flags_are_still_listed(self):
-        # The false alarm control: no key, no lane, over 12 h, so listed. held false and reviewLog false name nothing.
-        self.publish(sessions=[], pulls=[
-            self.draft(1001, "orphan-draft", self.created_before(780)),
-            dict(self.draft(1002, "held-false", self.created_before(780)), held=False),
-            dict(self.draft(1003, "review-false", self.created_before(780)), reviewLog=False)])
+    def test_orphan_draft_reads_unknown_and_false_flags_are_still_listed(self):
+        # #1001 has no live pulls row, so its held and reviewLog marks are unread: the row reads it unknown, not listed.
+        # held false and reviewLog false name nothing, so #1002 and #1003 are listed. Three entries: one unknown, two listed.
+        self.serve_pulls([self.rest_draft(1001, "orphan-draft", 780), self.rest_draft(1002, "held-false", 780),
+                          self.rest_draft(1003, "review-false", 780)])
+        self.publish(sessions=[], pulls=[self.mark(1002, held=False), self.mark(1003, reviewLog=False)])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
-        self.assertEqual((count, self.entries(detail)),
-                         (3, ["#1001 (orphan-draft)", "#1002 (held-false)", "#1003 (review-false)"]),
-                         "a draft with no mark, or with held or reviewLog false, is listed")
+        self.assertEqual(count, 3, "the row was %r" % (detail,))
+        self.assertRegex(detail, r"unknown \([^)]*#1001", "the draft with no live row is not read unknown")
+        self.assertIn("#1002 (held-false)", detail)
+        self.assertIn("#1003 (review-false)", detail)
 
     def test_non_bool_held_or_review_log_skips_the_pull_row(self):
-        # A JSON string or number is a wrong shape. The pull row is skipped, so the row reads unknown and lists nothing.
+        # A JSON string or number is a wrong shape. The live pulls row is skipped, so the live file reads unknown,
+        # and the row reads one unknown entry that names the skipped row and the REST drafts it read.
         for key in ("held", "reviewLog"):
             for value in ("yes", 1):
                 with self.subTest(key=key, value=value):
-                    self.publish(sessions=[], pulls=[
-                        dict(self.draft(1001, "lone-draft", self.created_before(780)), **{key: value}),
-                        self.draft(1002, "other-draft", self.created_before(780))])
+                    self.serve_pulls([self.rest_draft(1001, "lone-draft", 780),
+                                      self.rest_draft(1002, "other-draft", 780)])
+                    self.publish(sessions=[], pulls=[dict(self.mark(1001), **{key: value})])
                     count, detail = self.row(self.out_with_live(), self.DRAFT)
-                    self.assertEqual((count, detail), (1, "unknown (1 pull rows skipped)"),
-                                     "a %s that is not a JSON bool skips its pull row" % key)
+                    self.assertEqual(count, 1, "a %s that is not a JSON bool reads the row as one entry" % key)
+                    self.assertTrue(detail.startswith("unknown (sessions not read: "), detail)
+                    self.assertIn("1 pull rows skipped", detail)
+                    self.assertRegex(detail, r"REST read: 2 stale-looking drafts?\b")
+                    self.assertNotIn("#1001", detail, "an unusable live file named a draft's number")
 
-    def test_held_draft_with_no_created_at_is_not_an_unknown_entry(self):
-        # held skips the pull before the createdAt check, so only the control lone-draft is listed.
-        self.publish(sessions=[], pulls=[
-            dict(self.draft(998, "held-no-date", None), held=True),
-            self.draft(1000, "lone-draft", self.created_before(780))])
+    def test_held_draft_with_no_updated_at_still_reads_the_row_unknown(self):
+        # held does not exempt a REST row from the shape check: the row reads one unknown entry, and the control
+        # lone-draft is not listed beside it.
+        held = self.rest_draft(998, "held-no-date", 780)
+        del held["updated_at"]
+        self.serve_pulls([held, self.rest_draft(1000, "lone-draft", 780)])
+        self.publish(sessions=[], pulls=[self.mark(998, held=True)])
         count, detail = self.row(self.out_with_live(), self.DRAFT)
-        self.assertEqual((count, self.entries(detail)), (1, ["#1000 (lone-draft)"]),
-                         "a held draft with no createdAt reads no unknown entry")
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown ("), detail)
+        self.assertNotIn("(lone-draft)", detail)
 
-    def test_no_live_file_reads_the_draft_row_unknown(self):
+    def test_no_live_file_reads_the_draft_row_unknown_and_still_reads_rest(self):
+        # With no --live file the sessions are unknown, but the REST read still runs and its stale draft is named.
+        self.serve_pulls([self.rest_draft(1001, "lone-draft", 780)])
         _, out = self.build_from_main()
         count, detail = self.row(out, self.DRAFT)
-        self.assertEqual(count, 1)
-        self.assertTrue(detail.startswith("unknown (") and "--live" in detail, detail)
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown (sessions not read: ") and "--live" in detail, detail)
+        self.assertRegex(detail, r"REST read: 1 stale-looking drafts?\b")
+        self.assertNotIn("#1001", detail, "an unusable live file named a draft's number")
+
+
+class StaleDraftRestRead(UpkeepFixture):
+    """The draft row reads GitHub's REST pulls list itself, not the live file's pulls (design `stale-drafts-read-rest`).
+    Pages are 100 rows, read in order until a page is short, and the read stops at 20 pages. A stale draft's updated_at
+    is over 12 h before the build run. A read that cannot finish reads the row as one `unknown (<why>)` entry, never a
+    partial list and never a clear row: no token, an HTTP or rate-limit error, a body that is not a list or not JSON, a
+    row of the wrong shape, a read past the 20-page cap, a page that fails midway, or a rate-limit count of 0 before the
+    last page. The live file still gives the sessions and the held and reviewLog marks. Those are read only when the
+    live file is fresh; otherwise the row is one `unknown (sessions not read: ...; REST read: ...)` entry.
+
+    Each stale draft's newest branch commit is read too, one git log per stale draft. A commit under 12 h old lists
+    nothing, so the commit can only suppress a listing. A branch whose commit cannot be read (no ref, a ref on no
+    commit, a git failure, a time that does not parse) reads `unknown (#N branch X has no commit time)`, never a listing."""
+
+    DRAFT = ReadyAndDraftRows.DRAFT
+
+    def stale_first_page(self):
+        """A full page 1 (100 rows): stale #1001, then 99 fresh drafts."""
+        return [self.rest_draft(1001, "old-1001", 780)] + self.fresh_rows(1002, 99)
+
+    def test_each_page_asks_the_open_pulls_list_of_this_repo_at_one_hundred_a_page(self):
+        self.serve_pulls(self.stale_first_page(), [self.rest_draft(2001, "old-2001", 780)])
+        self.publish(sessions=[])
+        self.out_with_live()
+        self.assertEqual(len(self.rest_get.call_args_list), 2, "the read did not make one call per page")
+        for call in self.rest_get.call_args_list:
+            parts = urllib.parse.urlparse(request_url(call))
+            query = urllib.parse.parse_qs(parts.query)
+            self.assertEqual(parts.netloc, "api.github.com")
+            self.assertEqual(parts.path, "/repos/owner/fixture/pulls")
+            self.assertEqual((query["state"], query["per_page"]), (["open"], ["100"]))
+
+    def test_pages_of_one_hundred_then_fewer_are_both_read(self):
+        self.serve_pulls(self.stale_first_page(), [self.rest_draft(2001, "old-2001", 780)] + self.fresh_rows(2002, 1))
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "old-1001"), self.live_pull(2001, "old-2001")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(self.requested_pages(), [1, 2], "a full page 1 did not lead to a read of page 2")
+        self.assertEqual((count, self.entries(detail)), (2, ["#1001 (old-1001)", "#2001 (old-2001)"]))
+
+    def test_exactly_one_hundred_rows_reads_an_empty_second_page(self):
+        self.serve_pulls(self.stale_first_page(), [])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "old-1001")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(self.requested_pages(), [1, 2], "a full page 1 did not lead to a read of page 2")
+        self.assertEqual((count, self.entries(detail)), (1, ["#1001 (old-1001)"]))
+
+    def test_two_hundred_fifty_rows_are_all_read(self):
+        # More than the live file's 200 rows: the stale drafts on page 1 and on page 3 are both listed.
+        self.serve_pulls(self.stale_first_page(), self.fresh_rows(1101, 100),
+                         [self.rest_draft(3001, "old-3001", 780)] + self.fresh_rows(3002, 49))
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "old-1001"), self.live_pull(3001, "old-3001")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(self.requested_pages(), [1, 2, 3])
+        self.assertEqual((count, self.entries(detail)), (2, ["#1001 (old-1001)", "#3001 (old-3001)"]))
+
+    def test_twenty_full_pages_then_a_short_one_is_the_last_page_read(self):
+        # The cap is 20 pages. Page 20 is read, and it is short, so the read ends there and lists its draft.
+        pages = [self.fresh_rows(100 * i + 1, 100) for i in range(19)]
+        pages.append([self.rest_draft(2000, "old-2000", 780)] + self.fresh_rows(2001, 4))
+        self.serve_pulls(*pages)
+        self.publish(sessions=[], pulls=[self.live_pull(2000, "old-2000")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(self.requested_pages(), list(range(1, 21)))
+        self.assertEqual((count, self.entries(detail)), (1, ["#2000 (old-2000)"]))
+
+    def test_past_twenty_pages_reads_one_unknown_entry_and_asks_for_no_page_twenty_one(self):
+        pages = [self.stale_first_page()] + [self.fresh_rows(10000 + 100 * i, 100) for i in range(1, 20)]
+        self.serve_pulls(*pages)
+        self.publish(sessions=[])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertLessEqual(max(self.requested_pages() or [0]), 20, "the read asked for a page past the 20-page cap")
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown ("), detail)
+        self.assertNotIn("#1001", detail, "a read past the cap listed part of the drafts")
+
+    def test_a_page_that_fails_midway_reads_one_unknown_entry_not_a_partial_list(self):
+        self.serve_pulls(self.stale_first_page(), http_error(500))
+        self.publish(sessions=[])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown ("), detail)
+        self.assertNotIn("#1001", detail, "page 1's stale draft was listed beside a failed page 2")
+
+    def test_forbidden_and_rate_limited_replies_read_one_unknown_entry_naming_the_rate_limit(self):
+        replies = {"403 with the count at zero": http_error(403, {"X-RateLimit-Remaining": "0"}),
+                   "429 with a retry delay": http_error(429, {"Retry-After": "60"})}
+        for name, reply in replies.items():
+            with self.subTest(name):
+                self.serve_pulls(self.stale_first_page(), reply)
+                self.publish(sessions=[])
+                count, detail = self.row(self.out_with_live(), self.DRAFT)
+                self.assertEqual(count, 1, "the row was %r" % (detail,))
+                self.assertTrue(detail.startswith("unknown ("), detail)
+                self.assertIn("rate limit", detail.lower(), "the reason does not name the rate limit")
+                self.assertNotIn("#1001", detail)
+
+    def test_rate_limit_at_zero_before_the_last_page_reads_one_unknown_entry(self):
+        # Page 1 is full and says the count is at 0, so the read must stop there. Page 2 would list #2001 if read.
+        self.serve_pulls((self.stale_first_page(), headers_of({"X-RateLimit-Remaining": "0"})),
+                         [self.rest_draft(2001, "old-2001", 780)])
+        self.publish(sessions=[])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown ("), detail)
+        self.assertNotIn("#1001", detail, "page 1's stale draft was listed with the count at 0")
+        self.assertNotIn("#2001", detail, "a page after the count reached 0 was listed")
+
+    def test_rate_limit_at_zero_on_the_last_page_reads_clear(self):
+        # The count is 0 on page 2, which is short, so page 2 is the last page and the read is whole.
+        self.serve_pulls((self.stale_first_page(), headers_of({"X-RateLimit-Remaining": "5"})),
+                         ([self.rest_draft(2001, "old-2001", 780)], headers_of({"X-RateLimit-Remaining": "0"})))
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "old-1001"), self.live_pull(2001, "old-2001")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(self.requested_pages(), [1, 2])
+        self.assertEqual((count, self.entries(detail)), (2, ["#1001 (old-1001)", "#2001 (old-2001)"]))
+
+    def test_a_draft_is_aged_by_updated_at_not_created_at(self):
+        self.serve_pulls([self.rest_draft(1001, "created-long-ago", 60, created_min=20 * 60),
+                          self.rest_draft(1002, "updated-long-ago", 780, created_min=60)])
+        self.publish(sessions=[], pulls=[self.live_pull(1002, "updated-long-ago")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, self.entries(detail)), (1, ["#1002 (updated-long-ago)"]))
+
+    def test_a_draft_is_aged_from_the_build_run_not_from_the_live_read(self):
+        # The live file was read 45 min ago. 12 h 15 m before now is 11 h 30 m before that read, so an age taken from
+        # the read would not list it. young-draft, 11 h 30 m before now, is not listed.
+        self.serve_pulls([self.rest_draft(1001, "aged-from-now", 735), self.rest_draft(1002, "young-draft", 690)])
+        self.publish(read_at=iso_ago(45), sessions=[], pulls=[self.live_pull(1001, "aged-from-now")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, self.entries(detail)), (1, ["#1001 (aged-from-now)"]))
+
+    def test_a_pull_that_is_not_a_draft_is_not_listed(self):
+        self.serve_pulls([self.rest_draft(1001, "open-not-draft", 780, draft=False),
+                          self.rest_draft(1002, "draft-stale", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1002, "draft-stale")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, self.entries(detail)), (1, ["#1002 (draft-stale)"]))
+
+    def test_the_row_reads_rest_not_the_live_pulls_list(self):
+        # The live pulls list holds a stale draft, #1001, that REST does not return: the row does not list it. REST's
+        # #1002 has no live pulls row, so its held and reviewLog marks are unread and the row reads it unknown.
+        live = dict(self.mark(1001), draft=True, createdAt=iso_ago(780), branch="live-only")
+        self.serve_pulls([self.rest_draft(1002, "rest-draft", 780)])
+        self.publish(sessions=[], pulls=[live])
+        count, detail = self.row_or_named_crash()
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown ("), detail)
+        self.assertIn("#1002", detail)
+        self.assertNotIn("live-only", detail, "the live pulls list fed the row")
+
+    def test_a_fresh_live_file_and_a_clean_rest_read_reads_no_entry(self):
+        # The control: a whole read with no stale draft reads the row clear, with no line at all.
+        self.serve_pulls([self.rest_draft(1001, "fresh-draft", 60)])
+        self.publish(sessions=[])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, detail), (0, ""))
+
+    def test_a_row_of_the_wrong_shape_reads_one_unknown_entry_not_a_partial_list(self):
+        wrong = {
+            "number is text": {"number": "1002"},
+            "draft is text": {"draft": "true"},
+            "draft is null": {"draft": None},
+            "head.ref is not text": {"head": {"ref": 5}},
+            "head is missing": {"head": _ABSENT},
+            "updated_at is not a time": {"updated_at": "yesterday"},
+            "updated_at has no zone": {"updated_at": "2026-11-02T01:14:22"},
+            "updated_at is null": {"updated_at": None},
+        }
+        for name, change in wrong.items():
+            with self.subTest(name):
+                row = self.rest_draft(1002, "bad-row", 780)
+                for key, value in change.items():
+                    if value is _ABSENT:
+                        del row[key]
+                    else:
+                        row[key] = value
+                self.serve_pulls([self.rest_draft(1001, "old-1001", 780), row])
+                self.publish(sessions=[])
+                count, detail = self.row(self.out_with_live(), self.DRAFT)
+                self.assertEqual(count, 1, "the row did not read one entry")
+                self.assertTrue(detail.startswith("unknown ("), detail)
+                self.assertNotIn("#1001", detail)
+
+    def test_a_body_that_is_not_a_list_or_not_json_reads_one_unknown_entry(self):
+        replies = {"an object, not a list": ({"message": "Not Found"}, headers_of()),
+                   "not JSON": ValueError("Expecting value: line 1 column 1 (char 0)")}
+        for name, reply in replies.items():
+            with self.subTest(name):
+                self.serve_pulls(reply)
+                self.publish(sessions=[])
+                count, detail = self.row(self.out_with_live(), self.DRAFT)
+                self.assertEqual(count, 1, "the row was %r" % (detail,))
+                self.assertTrue(detail.startswith("unknown ("), detail)
+
+    def test_no_token_reads_one_unknown_entry_that_names_the_token(self):
+        self.serve_pulls([self.rest_draft(1001, "old-1001", 780)], token=None)
+        self.publish(sessions=[])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown (") and "token" in detail.lower(), detail)
+        self.assertNotIn("#1001", detail)
+
+    def test_the_token_is_gh_token_else_github_token(self):
+        cases = {"GITHUB_TOKEN only": ({"GITHUB_TOKEN": "from-github"}, "from-github"),
+                 "both set": ({"GH_TOKEN": "first", "GITHUB_TOKEN": "second"}, "first")}
+        for name, (env, want) in cases.items():
+            with self.subTest(name):
+                for key in ("GH_TOKEN", "GITHUB_TOKEN"):
+                    os.environ.pop(key, None)
+                os.environ.update(env)
+                self.rest_get.reset_mock()
+                self.serve_pulls([self.rest_draft(1001, "old-1001", 780)], token=None)
+                self.publish(sessions=[])
+                self.out_with_live()
+                tokens = {request_token(c) for c in self.rest_get.call_args_list}
+                self.assertEqual(tokens, {want}, "the read did not send the token that the design names")
+
+    def test_one_build_reads_one_call_per_hundred_open_pulls_plus_one(self):
+        # The cost the design states: floor(N / 100) + 1 calls for N open pulls, since a full page is followed by the
+        # page that ends the read. N = 0 reads one empty page. N = 100 reads a full page, then an empty one.
+        for total in (0, 99, 100, 250):
+            with self.subTest(open_pulls=total):
+                rows = [self.rest_draft(n, "fresh-%d" % n, 60) for n in range(1, total + 1)]
+                self.rest_get.reset_mock()
+                self.serve_pulls(*[rows[i:i + 100] for i in range(0, total, 100)])
+                self.publish(sessions=[])
+                self.out_with_live()
+                self.assertEqual(len(self.rest_get.call_args_list), total // 100 + 1)
+
+    def test_a_stale_live_file_reads_one_unknown_entry_that_names_the_rest_read(self):
+        self.serve_pulls(self.stale_first_page())
+        self.publish(read_at=iso_ago(90), sessions=[])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown (sessions not read: "), detail)
+        self.assertIn("the live file was read", detail)
+        self.assertRegex(detail, r"REST read: 1 stale-looking drafts?\b")
+        self.assertNotIn("#1001", detail, "an unusable live file named a draft's number")
+
+    def test_a_stale_live_file_with_no_stale_drafts_still_reads_one_unknown_entry(self):
+        # Never an empty row: a clean REST read under a stale live file is unknown, not clear.
+        self.serve_pulls(self.fresh_rows(1001, 2))
+        self.publish(read_at=iso_ago(90), sessions=[])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(count, 1, "a stale live file read the row clear")
+        self.assertTrue(detail.startswith("unknown (sessions not read: "), detail)
+        self.assertRegex(detail, r"REST read: 0 stale-looking")
+
+    def test_a_live_file_with_no_sessions_list_reads_one_unknown_entry(self):
+        self.serve_pulls([self.rest_draft(1001, "old-1001", 780)])
+        self.publish()
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown (sessions not read: ") and "no sessions list" in detail, detail)
+        self.assertRegex(detail, r"REST read: 1 stale-looking drafts?\b")
+        self.assertNotIn("#1001", detail, "an unusable live file named a draft's number")
+
+    def test_a_mark_is_matched_to_its_draft_by_number_not_by_branch(self):
+        # The live row for #1005 names the same branch as stale draft #1001, and it is held. #1001 is still listed.
+        self.serve_pulls([self.rest_draft(1001, "shared-branch", 780)])
+        self.publish(sessions=[], pulls=[dict(self.mark(1005), branch="shared-branch", held=True),
+                                         self.live_pull(1001, "shared-branch")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, self.entries(detail)), (1, ["#1001 (shared-branch)"]))
+
+    def row_or_named_crash(self, live=True):
+        """The DRAFT row's (count, detail) from one build. A build that raises fails the case with a named cause."""
+        try:
+            if live:
+                out = self.out_with_live()
+            else:
+                _, out = self.build_from_main()
+        except Exception as err:
+            self.fail("the build raised %s instead of reading the row as one unknown entry" % type(err).__name__)
+        return self.row(out, self.DRAFT)
+
+    def test_a_transport_error_mid_read_reads_one_unknown_entry_and_does_not_crash(self):
+        # http.client raises these from inside the read, past HTTPError and OSError. Each ends as one unknown entry,
+        # never a raised exception and never a partial list: page 1's stale #1001 is not listed.
+        failures = {"IncompleteRead": http.client.IncompleteRead(b"partial body"),
+                    "BadStatusLine": http.client.BadStatusLine("garbage"),
+                    "HTTPException": http.client.HTTPException("transport failed")}
+        for name, failure in failures.items():
+            with self.subTest(name):
+                self.serve_pulls(self.stale_first_page(), failure)
+                self.publish(sessions=[])
+                count, detail = self.row_or_named_crash()
+                self.assertEqual(count, 1, "the row was %r" % (detail,))
+                self.assertTrue(detail.startswith("unknown ("), detail)
+                self.assertNotIn("#1001", detail)
+
+    def test_a_stale_draft_with_no_live_pulls_row_reads_unknown_and_is_not_listed(self):
+        # The live file is fresh but has no pulls row for #1001, so its held and reviewLog marks are unread. The draft
+        # is not listed: the row reads one unknown entry.
+        self.serve_pulls([self.rest_draft(1001, "old-1001", 780)])
+        self.publish(sessions=[], pulls=[])
+        count, detail = self.row_or_named_crash()
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown ("), detail)
+        self.assertIn("#1001", detail)
+
+    def test_an_unusable_live_file_names_a_count_of_stale_drafts_not_their_numbers(self):
+        # The sessions are unknown, so the unknown entry counts the stale-looking REST drafts and names none of them:
+        # no number and no branch. fresh-1003 is not stale and is not counted.
+        self.serve_pulls([self.rest_draft(1001, "old-1001", 780), self.rest_draft(1002, "old-1002", 780),
+                          self.rest_draft(1003, "fresh-1003", 60)])
+        for name, stale_live in (("live file read 90 minutes ago", True), ("no live file", False)):
+            with self.subTest(name):
+                if stale_live:
+                    self.publish(read_at=iso_ago(90), sessions=[])
+                count, detail = self.row_or_named_crash(live=stale_live)
+                self.assertEqual(count, 1, "the row was %r" % (detail,))
+                self.assertRegex(detail, r"REST read: 2 stale-looking drafts?\b", detail)
+                for named in ("#1001", "#1002", "old-1001", "old-1002"):
+                    self.assertNotIn(named, detail, "the unusable read named a draft: %s" % named)
+
+    def commit_time(self, branch):
+        """The newest commit time of the fixture's refs/remotes/origin/<branch>, as an aware datetime (git's own read)."""
+        return datetime.datetime.fromisoformat(git(self.repo, "log", "-1", "--format=%cI", "refs/remotes/origin/" + branch).strip())
+
+    @staticmethod
+    def iso_time(text):
+        """An ISO time with its zone, as an aware datetime: the form iso_ago and zoned_ago write."""
+        return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+    def zoned_ago(self, minutes):
+        """An ISO time `minutes` before now, written in the -06:00 zone rather than UTC."""
+        zone = datetime.timezone(datetime.timedelta(hours=-6))
+        return (datetime.datetime.now(zone) - datetime.timedelta(minutes=minutes)).isoformat(timespec="seconds")
+
+    def unknown_no_commit(self, number, branch):
+        return "unknown (#%d branch %s has no commit time)" % (number, branch)
+
+    def test_a_stale_draft_whose_branch_has_a_commit_under_twelve_hours_old_is_not_listed(self):
+        when = iso_ago(60)
+        self.origin_commit("pushed-today", when)
+        self.serve_pulls([self.rest_draft(1001, "pushed-today", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "pushed-today")])
+        self.assertEqual(self.commit_time("pushed-today"), self.iso_time(when),
+                         "the fixture's branch commit is not the 1 h old commit the case set")
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, detail), (0, ""), "a commit 1 h old did not suppress the stale draft: %r" % (detail,))
+
+    def test_the_twelve_hour_line_for_the_branch_commit_holds_in_any_zone(self):
+        cases = {"11 h 30 m old, in the -06:00 zone": (self.zoned_ago(690), []),
+                 "12 h 30 m old, in UTC": (iso_ago(750), ["#1001 (aged-commit)"])}
+        for name, (when, listed) in cases.items():
+            with self.subTest(name):
+                self.origin_commit("aged-commit", when)
+                self.serve_pulls([self.rest_draft(1001, "aged-commit", 780)])
+                self.publish(sessions=[], pulls=[self.live_pull(1001, "aged-commit")])
+                self.assertEqual(self.commit_time("aged-commit"), self.iso_time(when),
+                                 "the fixture's branch commit is not the one the case set")
+                count, detail = self.row(self.out_with_live(), self.DRAFT)
+                self.assertEqual((count, self.entries(detail)), (len(listed), listed),
+                                 "a branch commit %s was not read against 12 h" % name)
+
+    def test_a_recent_commit_suppresses_an_old_one_lists_and_a_fresh_draft_is_never_added(self):
+        self.origin_commit("fresh-draft-old-commit", iso_ago(780))
+        self.origin_commit("stale-old-commit", iso_ago(780))
+        self.origin_commit("stale-recent-commit", iso_ago(60))
+        self.serve_pulls([self.rest_draft(1001, "fresh-draft-old-commit", 60),
+                          self.rest_draft(1002, "stale-old-commit", 780),
+                          self.rest_draft(1003, "stale-recent-commit", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1002, "stale-old-commit"),
+                                         self.live_pull(1003, "stale-recent-commit")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, self.entries(detail)), (1, ["#1002 (stale-old-commit)"]),
+                         "a recent branch commit did not suppress #1003, or a fresh draft was listed")
+
+    def test_a_stale_draft_whose_branch_has_no_ref_reads_one_unknown_entry(self):
+        self.drop_origin("no-ref")
+        self.serve_pulls([self.rest_draft(1001, "no-ref", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "no-ref")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, detail), (1, self.unknown_no_commit(1001, "no-ref")),
+                         "a draft whose branch has no ref was not read as one unknown entry")
+
+    def test_a_branch_ref_on_a_tree_holds_no_commit_and_reads_the_same_unknown_entry(self):
+        self.set_origin("tree-ref", self.EMPTY_TREE)
+        self.serve_pulls([self.rest_draft(1001, "tree-ref", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "tree-ref")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, detail), (1, self.unknown_no_commit(1001, "tree-ref")),
+                         "a branch ref that holds no commit was not read as one unknown entry")
+
+    def test_a_branch_ref_git_cannot_read_reads_the_same_unknown_entry(self):
+        self.break_origin("broken-ref")
+        self.serve_pulls([self.rest_draft(1001, "broken-ref", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "broken-ref")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, detail), (1, self.unknown_no_commit(1001, "broken-ref")),
+                         "a branch ref git cannot read was not read as one unknown entry")
+
+    def test_a_commit_time_that_does_not_parse_reads_the_same_unknown_entry(self):
+        # Git's %cI is always ISO, so a real repo cannot show this. The one git read's reply is swapped for text that is
+        # not a time. The read goes through build.git, the one home of git reads.
+        self.serve_pulls([self.rest_draft(1001, "garbled-time", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "garbled-time")])
+        real_git = build.git
+
+        def garbled(repo, *args, stdin=None, err=None):
+            if args[:1] == ("log",) and "refs/remotes/origin/garbled-time" in args:
+                return "not a time\n"
+            return real_git(repo, *args, stdin=stdin, err=err)
+
+        with mock.patch.object(build, "git", garbled):
+            count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual((count, detail), (1, self.unknown_no_commit(1001, "garbled-time")),
+                         "a commit time that does not parse was not read as one unknown entry")
+
+    def test_an_unknown_draft_and_a_listed_one_both_show_in_the_row(self):
+        self.drop_origin("no-ref-beside")
+        self.serve_pulls([self.rest_draft(1001, "no-ref-beside", 780), self.rest_draft(1002, "old-beside", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "no-ref-beside"), self.live_pull(1002, "old-beside")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        expected = sorted(["#1002 (old-beside)", self.unknown_no_commit(1001, "no-ref-beside")])
+        self.assertEqual((count, self.entries(detail)), (2, expected),
+                         "the unknown entry and the listed draft were not both in the row")
+
+    def test_each_stale_draft_gets_one_branch_commit_read_and_a_fresh_draft_gets_none(self):
+        trace = pathlib.Path(self.tmp.name) / "git-trace.txt"
+        self.serve_pulls([self.rest_draft(1001, "cost-a", 780), self.rest_draft(1002, "cost-b", 780),
+                          self.rest_draft(1003, "cost-fresh", 60)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "cost-a"), self.live_pull(1002, "cost-b")])
+        with mock.patch.dict(os.environ, {"GIT_TRACE": str(trace)}):
+            count, detail = self.row(self.out_with_live(), self.DRAFT)
+        reads = {}
+        for line in (trace.read_text(encoding="utf-8") if trace.exists() else "").splitlines():
+            found = re.search(r" log .*refs/remotes/origin/(\S+)", line)
+            if found:
+                reads[found.group(1)] = reads.get(found.group(1), 0) + 1
+        self.assertEqual(reads, {"cost-a": 1, "cost-b": 1},
+                         "the build did not read one branch commit per stale draft, or read a fresh draft's commit")
+        self.assertEqual((count, self.entries(detail)), (2, ["#1001 (cost-a)", "#1002 (cost-b)"]))
+        self.assertEqual(len(self.rest_get.call_args_list), 1, "the branch commit read made a REST call")
+
+    def test_a_stale_draft_whose_branch_commit_is_after_the_build_reads_one_unknown_entry(self):
+        # A commit an hour after the build is no proof of recency, so it reads the draft unknown, never fresh and silent.
+        self.origin_commit("future-branch", iso_ago(-60))
+        self.serve_pulls([self.rest_draft(1001, "future-branch", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "future-branch")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(count, 1, "a commit after the build read the stale draft as no entry at all: %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown (#1001"), "the entry is not an unknown for #1001: %r" % (detail,))
+        self.assertIn("future-branch", detail, "the unknown entry does not name the branch")
+        self.assertNotIn("#1001 (future-branch)", detail, "a commit after the build listed the draft as stale")
+
+    def test_a_fork_pull_whose_head_branch_shares_an_origin_name_reads_unknown_not_the_origin_commit(self):
+        # Pull 1001 is a fork's pull whose head ref is `main`, and origin's own main has a commit an hour old. The fork
+        # reads unknown, so the origin commit cannot suppress it. #1002 is this repo's own stale branch, still listed.
+        self.origin_commit("main", iso_ago(60))
+        self.origin_commit("feature", iso_ago(780))
+        self.serve_pulls([self.rest_draft(1001, "main", 780, head_repo="someone/fixture"),
+                          self.rest_draft(1002, "feature", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "main"), self.live_pull(1002, "feature")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        entries = self.entries(detail)
+        self.assertEqual(count, 2, "the fork pull was silent: the origin commit suppressed it (%r)" % (detail,))
+        self.assertIn("#1002 (feature)", entries, "this repo's own stale draft was not listed")
+        unknown = [entry for entry in entries if entry.startswith("unknown (#1001")]
+        self.assertEqual(len(unknown), 1, "the fork pull did not read as one unknown entry: %r" % (entries,))
+        self.assertNotIn("#1001 (main)", entries, "the fork pull was listed on the origin commit's name")
+
+    def test_a_fork_pull_reads_unknown_even_when_its_branch_commit_is_old(self):
+        self.origin_commit("topic", iso_ago(780))
+        self.serve_pulls([self.rest_draft(1001, "topic", 780, head_repo="someone/fixture")])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "topic")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(count, 1, "the fork pull did not read as one entry: %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown (#1001"), "a fork pull with an old commit was not read unknown: %r" % (detail,))
+        self.assertNotIn("#1001 (topic)", detail, "a fork pull was listed on its branch commit")
+
+    def test_a_pull_whose_head_repo_is_gone_reads_unknown(self):
+        # head.repo is null when the fork was deleted: the head is not this repo, so the commit read does not apply.
+        self.origin_commit("gone", iso_ago(780))
+        self.serve_pulls([self.rest_draft(1001, "gone", 780, head_repo=None)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "gone")])
+        count, detail = self.row(self.out_with_live(), self.DRAFT)
+        self.assertEqual(count, 1, "a pull with a null head repo did not read as one entry: %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown (#1001"), "a pull with a null head repo was not read unknown: %r" % (detail,))
+        self.assertNotIn("#1001 (gone)", detail, "a pull with a null head repo was listed on its branch commit")
+
+
+class StaleDraftTable(UpkeepFixture):
+    """The two helpers the stale-draft row reads, pinned on their own: build.branch_commit_times (the commit read, one
+    `git log -1` per branch) and build.draft_table (one row per draft pull: number, branch, lane, commit, verdict). A case
+    passes an explicit `now` and reads no clock, and the origin refs come from the UpkeepFixture helpers."""
+
+    NOW = datetime.datetime(2026, 11, 16, 12, 0, tzinfo=datetime.timezone.utc)
+
+    def ago(self, hours):
+        return self.NOW - datetime.timedelta(hours=hours)
+
+    def iso(self, hours):
+        """The ago() time as the Z-suffixed ISO text a commit is dated with."""
+        return self.ago(hours).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    @staticmethod
+    def utc(text):
+        return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+    def pull(self, number, branch, updated_h=13, draft=True):
+        """A draft pull row as open_pulls_rest returns it: updated_at is an aware datetime `updated_h` hours before NOW."""
+        return {"number": number, "title": "lane " + branch, "branch": branch, "draft": draft, "updated_at": self.ago(updated_h)}
+
+    def test_branch_commit_times_gives_each_branch_its_commit_as_an_aware_time(self):
+        self.origin_commit("utc-branch", "2026-11-01T10:00:00Z")
+        self.origin_commit("central-branch", "2026-11-02T10:00:00-06:00")
+        times, why = build.branch_commit_times(self.repo, ["utc-branch", "central-branch"])
+        self.assertIsNone(why, "a read with a checkout named gave a why: %r" % (why,))
+        self.assertEqual(set(times), {"utc-branch", "central-branch"}, "the times do not hold both branches")
+        self.assertEqual(times["utc-branch"], self.utc("2026-11-01T10:00:00Z"), "the UTC commit time is wrong")
+        self.assertEqual(times["central-branch"], self.utc("2026-11-02T16:00:00Z"), "the -06:00 commit time is wrong")
+        for name, at in times.items():
+            self.assertIsNotNone(at.tzinfo, "the time of %s is naive" % name)
+
+    def test_a_branch_whose_time_cannot_be_read_is_left_out_and_the_others_stay(self):
+        self.origin_commit("good", "2026-11-01T10:00:00Z")
+        self.drop_origin("no-ref")
+        self.set_origin("tree-ref", self.EMPTY_TREE)
+        self.break_origin("broken-ref")
+        times, why = build.branch_commit_times(self.repo, ["good", "no-ref", "tree-ref", "broken-ref"])
+        self.assertIsNone(why, "a read with a checkout named gave a why: %r" % (why,))
+        self.assertEqual(times, {"good": self.utc("2026-11-01T10:00:00Z")},
+                         "a branch with no readable commit time was kept, or the good branch was dropped")
+
+    def test_a_time_that_is_not_iso_with_a_zone_is_left_out(self):
+        self.origin_commit("good", "2026-11-01T10:00:00Z")
+        replies = {"refs/remotes/origin/garbled": "not a time\n", "refs/remotes/origin/naive": "2026-11-01T10:00:00\n"}
+        real_git = build.git
+
+        def fake(repo, *args, stdin=None, **kw):
+            if args[:1] == ("log",) and args[-1] in replies:
+                return replies[args[-1]]
+            return real_git(repo, *args, stdin=stdin, **kw)
+
+        with mock.patch.object(build, "git", fake):
+            times, why = build.branch_commit_times(self.repo, ["good", "garbled", "naive"])
+        self.assertEqual(times, {"good": self.utc("2026-11-01T10:00:00Z")},
+                         "a time that is not ISO with a zone was kept, or the good branch was dropped")
+
+    def test_one_git_log_per_distinct_branch_and_no_network(self):
+        self.origin_commit("first", "2026-11-01T10:00:00Z")
+        self.origin_commit("second", "2026-11-01T11:00:00Z")
+        trace = pathlib.Path(self.tmp.name) / "git-trace.txt"
+        with mock.patch.dict(os.environ, {"GIT_TRACE": str(trace)}):
+            build.branch_commit_times(self.repo, ["first", "second", "first"])
+        reads = {}
+        for line in (trace.read_text(encoding="utf-8") if trace.exists() else "").splitlines():
+            found = re.search(r" log .*refs/remotes/origin/(\S+)", line)
+            if found:
+                reads[found.group(1)] = reads.get(found.group(1), 0) + 1
+        self.assertEqual(reads, {"first": 1, "second": 1}, "the read was not one git log per distinct branch")
+        self.assertEqual(len(self.rest_get.call_args_list), 0, "the commit read made a REST call")
+
+    def test_no_checkout_named_reads_no_time_and_says_why(self):
+        times, why = build.branch_commit_times(None, ["any-branch"])
+        self.assertEqual(times, {}, "a read with no checkout gave times")
+        self.assertTrue(why, "a read with no checkout gave no why")
+
+    def test_an_empty_branch_list_reads_nothing_and_gives_no_why(self):
+        self.assertEqual(build.branch_commit_times(self.repo, []), ({}, None))
+
+    def test_the_table_has_one_row_per_draft_pull_with_exactly_the_five_fields(self):
+        rows = [self.pull(1, "draft-one"), self.pull(2, "not-a-draft", draft=False), self.pull(3, "draft-three", updated_h=1)]
+        table = build.draft_table(rows, self.NOW, {"liveRows": {}}, {}, None, {})
+        self.assertEqual([row["number"] for row in table], [1, 3], "the table is not one row per draft pull")
+        for row in table:
+            self.assertEqual(set(row), {"number", "branch", "lane", "commit", "verdict"},
+                             "a table row does not have exactly the five fields")
+        self.assertEqual([row["branch"] for row in table], ["draft-one", "draft-three"])
+
+    def test_verdict_is_stale_only_when_the_draft_and_its_commit_are_both_over_twelve_hours(self):
+        # (draft updated_at h ago, commit h ago or None, verdict, commit the row carries)
+        cases = {"stale draft, commit 13 h old": (13, 13, "stale", self.ago(13)),
+                 "stale draft, commit 1 h old": (13, 1, "fresh", self.ago(1)),
+                 "stale draft, no commit time": (13, None, "unknown", None),
+                 "fresh draft, commit 13 h old": (1, 13, "fresh", None)}
+        for name, (updated_h, commit_h, verdict, commit) in cases.items():
+            with self.subTest(name):
+                times = {} if commit_h is None else {"b": self.ago(commit_h)}
+                table = build.draft_table([self.pull(1, "b", updated_h=updated_h)], self.NOW, {"liveRows": {}},
+                                          {1: {"number": 1}}, None, times)
+                self.assertEqual(len(table), 1, "the draft has no table row")
+                self.assertEqual(table[0]["verdict"], verdict, "the verdict for %s is wrong" % name)
+                self.assertEqual(table[0]["commit"], commit, "the commit for %s is not the one the rule names" % name)
+
+    def test_lane_is_live_then_held_then_none_and_unknown_when_no_mark_is_read(self):
+        rows = [self.pull(n, branch) for n, branch in ((1, "live-br"), (2, "held-br"), (3, "review-br"),
+                                                       (4, "plain-br"), (5, "no-row-br"))]
+        lanes = {"liveRows": {"s-live": ["live-br"]}}
+        marks = {1: {"number": 1, "held": True}, 2: {"number": 2, "held": True}, 3: {"number": 3, "reviewLog": True},
+                 4: {"number": 4}}
+        table = build.draft_table(rows, self.NOW, lanes, marks, None, {})
+        self.assertEqual(self.lanes_by_number(table), {1: "live", 2: "held", 3: "held", 4: "none", 5: "unknown"},
+                         "a live lane, a held or review-logged pull, a clean pull and an unmarked pull got the wrong lanes")
+        table = build.draft_table(rows, self.NOW, lanes, marks, "the live file was read 90 minutes ago", {})
+        self.assertEqual(self.lanes_by_number(table), {1: "live", 2: "unknown", 3: "unknown", 4: "unknown", 5: "unknown"},
+                         "unread marks did not make every non-live lane unknown")
+
+    @staticmethod
+    def lanes_by_number(table):
+        return {row["number"]: row["lane"] for row in table}
+
+    def test_a_commit_dated_after_the_build_reads_the_draft_unknown_never_fresh(self):
+        # ago(-1) is one hour after NOW: a commit from the future proves nothing about the draft's age.
+        table = build.draft_table([self.pull(1, "future-commit")], self.NOW, {"liveRows": {}}, {1: {"number": 1}}, None,
+                                  {"future-commit": self.ago(-1)})
+        self.assertEqual(len(table), 1, "the draft has no table row")
+        self.assertEqual(table[0]["verdict"], "unknown",
+                         "a commit an hour after the build read the stale draft fresh, so it was silent")
+
+    def test_the_stale_draft_entries_are_the_table_rows_formatted(self):
+        # Four drafts, all stale by updated_at: a stale commit (listed), a recent commit (fresh), no commit (unknown),
+        # and a held one (silent). stale_drafts must print exactly the rows the table marks as shown.
+        self.origin_commit("old-commit", self.iso(13))
+        self.origin_commit("recent-commit", self.iso(1))
+        self.drop_origin("no-commit")
+        self.origin_commit("held-one", self.iso(13))
+        rows = [self.pull(1, "old-commit"), self.pull(2, "recent-commit"), self.pull(3, "no-commit"),
+                self.pull(4, "held-one")]
+        # The live pulls rows carry the marks: #1 to #3 have a row with no marks, #4 is held.
+        work = {"liveRows": {}, "pulls": [{"number": 1}, {"number": 2}, {"number": 3}, {"number": 4, "held": True}],
+                "staleWhy": None, "pullWhy": None}
+        entries = build.stale_drafts(work, (rows, None), self.NOW, repo=self.repo)
+        times, _ = build.branch_commit_times(self.repo, [row["branch"] for row in rows])
+        marks = {p["number"]: p for p in work["pulls"]}
+        expected = []
+        for row in build.draft_table(rows, self.NOW, work, marks, None, times):
+            if row["verdict"] == "fresh" or row["lane"] in ("live", "held"):
+                continue
+            if row["verdict"] == "unknown":
+                expected.append("unknown (#%d branch %s has no commit time)" % (row["number"], row["branch"]))
+            else:
+                expected.append("#%d (%s)" % (row["number"], row["branch"]))
+        self.assertEqual(expected, ["#1 (old-commit)", "unknown (#3 branch no-commit has no commit time)"],
+                         "the table rows the case expects are not the two it names")
+        self.assertEqual(entries, expected, "the stale-draft entries are not the table's rows formatted")
+
+
+class SessionsSource(UpkeepFixture):
+    """The stale-draft row takes its sessions from a named source: `--sessions-source NAME`, default `live-file`. The
+    registry build.SESSION_SOURCES maps a name to a reader that returns (liveRows-style rows, None) or (None, why). A name
+    the registry does not hold reads the row `unknown (sessions source NAME is not wired)`. A reader that raises or returns
+    a bad shape reads the row unknown. A reader's rows replace the live file's sessions for the lane check, and that check
+    no longer needs a fresh live file. held and reviewLog still come from the live pulls rows, so a stale draft with no
+    live row reads unknown."""
+
+    DRAFT = ReadyAndDraftRows.DRAFT
+    UNWIRED = "unknown (sessions source %s is not wired)"
+
+    def test_the_build_accepts_the_sessions_source_flag(self):
+        # The one case that carries the flag's red: a build that predates the flag refuses it with exit 2.
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--out", str(self.out), "--sessions-source", "live-file")
+        self.assertNotEqual(code, 2, "the build refused --sessions-source: %s" % out.strip().splitlines()[-1])
+
+    def test_no_flag_and_the_live_file_name_read_the_same_row(self):
+        # The control: the default run lists the stale draft, and the explicit live-file name reads the same row.
+        self.serve_pulls([self.rest_draft(1001, "c1", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "c1")])
+        _, bare = self.source_out(None)
+        self.assertEqual(self.row(bare, self.DRAFT), (1, "#1001 (c1)"), "the default run lost the stale draft")
+        _, named = self.source_out("live-file")
+        self.assertEqual(self.row(named, self.DRAFT), self.row(bare, self.DRAFT), "live-file reads differently from no flag")
+
+    def test_the_default_run_never_calls_a_registered_reader(self):
+        reader = mock.Mock(return_value=({"session-a": ["c1"]}, None))
+        self.serve_pulls([self.rest_draft(1001, "c1", 780)])
+        with self.register_source("fake", reader):
+            _, out = self.source_out(None, live=False)
+        self.assertFalse(reader.called, "the default run read a registered sessions source")
+        count, detail = self.row(out, self.DRAFT)
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown (sessions not read: ") and "--live" in detail, detail)
+        self.assertNotIn("#1001", detail)
+
+    def test_an_unwired_name_reads_one_unknown_entry_that_names_it(self):
+        reader = mock.Mock(return_value=({"session-a": ["c1"]}, None))
+        self.serve_pulls([self.rest_draft(1001, "c1", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "c1")])
+        with self.register_source("fake", reader):
+            _, out = self.source_out("nope")
+        self.assertFalse(reader.called, "a name the registry does not hold read a registered source")
+        self.assertEqual(self.row(out, self.DRAFT), (1, self.UNWIRED % "nope"))
+
+    def test_an_unwired_name_never_reads_clear_when_no_draft_is_stale(self):
+        self.serve_pulls(self.fresh_rows(1001, 2))
+        self.publish(sessions=[])
+        _, out = self.source_out("nope")
+        self.assertEqual(self.row(out, self.DRAFT), (1, self.UNWIRED % "nope"),
+                         "a clean read under an unwired name read the row clear")
+
+    def test_a_reader_that_raises_reads_one_unknown_entry_and_does_not_crash(self):
+        reader = mock.Mock(side_effect=RuntimeError("the session list is down"))
+        self.serve_pulls([self.rest_draft(1001, "c1", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "c1")])
+        with self.register_source("fake", reader):
+            _, out = self.source_out("fake")
+        self.assertTrue(reader.called, "the named reader was not called")
+        count, detail = self.row(out, self.DRAFT)
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown ("), detail)
+        self.assertNotIn("#1001", detail, "a raising reader let the stale draft through")
+
+    def test_a_reader_with_a_bad_shape_reads_one_unknown_entry(self):
+        bad = {"not a tuple": 7,
+               "a tuple of three": ({"session-a": ["c1"]}, None, None),
+               "a tuple of one": ({"session-a": ["c1"]},),
+               "rows is a list": (["c1"], None),
+               "a session's steps are not a list": ({"session-a": "c1"}, None),
+               "a step id is not text": ({"session-a": [7]}, None),
+               "a session key is not text": ({7: ["c1"]}, None),
+               "neither rows nor why": (None, None)}
+        self.serve_pulls([self.rest_draft(1001, "c1", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "c1")])
+        for name, value in bad.items():
+            with self.subTest(name):
+                reader = mock.Mock(return_value=value)
+                with self.register_source("fake", reader):
+                    _, out = self.source_out("fake")
+                self.assertTrue(reader.called, "the named reader was not called")
+                count, detail = self.row(out, self.DRAFT)
+                self.assertEqual(count, 1, "the row was %r" % (detail,))
+                self.assertTrue(detail.startswith("unknown ("), detail)
+                self.assertNotIn("#1001", detail, "a bad shape let the stale draft through")
+
+    def test_a_reader_that_gives_a_why_reads_that_why_in_the_unknown_entry(self):
+        reader = mock.Mock(return_value=(None, "the session list timed out"))
+        self.serve_pulls([self.rest_draft(1001, "c1", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "c1")])
+        with self.register_source("fake", reader):
+            _, out = self.source_out("fake")
+        self.assertTrue(reader.called, "the named reader was not called")
+        count, detail = self.row(out, self.DRAFT)
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown (") and "the session list timed out" in detail, detail)
+        self.assertNotIn("#1001", detail)
+
+    def test_reader_rows_hold_a_draft_whatever_the_live_file_is(self):
+        # The lane check needs no fresh live file: no file, a file read 90 minutes ago, and an unreadable file all hold c1.
+        reader = mock.Mock(return_value=({"session-a": ["c1"]}, None))
+        self.serve_pulls([self.rest_draft(1001, "c1", 780)])
+        # Each state: how the live file is set up, and whether the build gets a --live argument at all.
+        states = {"no --live file": (lambda: None, False),
+                  "a live file read 90 minutes ago": (lambda: self.publish(read_at=iso_ago(90), sessions=[]), True),
+                  "an unreadable live file": (lambda: self.write_live("{not json"), True)}
+        for name, (write, live) in states.items():
+            with self.subTest(name):
+                reader.reset_mock()
+                write()
+                with self.register_source("fake", reader):
+                    _, out = self.source_out("fake", live=live)
+                self.assertTrue(reader.called, "the named reader was not called")
+                self.assertEqual(self.row(out, self.DRAFT), (0, ""), "a held draft was listed or read unknown")
+
+    def test_reader_rows_replace_the_live_files_sessions(self):
+        # The live file's session holds c1, but the reader's rows hold only c2. #1001 (c1) is listed; #1002 (c2) is held.
+        reader = mock.Mock(return_value=({"session-b": ["c2"]}, None))
+        self.serve_pulls([self.rest_draft(1001, "c1", 780), self.rest_draft(1002, "c2", 780)])
+        self.publish(sessions=[self.session_in_repo("session_test01", "SESSION_STATUS_RUNNING", "cs-step:c1")],
+                     pulls=[self.live_pull(1001, "c1"), self.live_pull(1002, "c2")])
+        with self.register_source("fake", reader):
+            _, out = self.source_out("fake")
+        self.assertTrue(reader.called, "the named reader was not called")
+        count, detail = self.row(out, self.DRAFT)
+        self.assertEqual((count, self.entries(detail)), (1, ["#1001 (c1)"]),
+                         "the live file's session still held #1001 beside the reader's rows")
+
+    def test_a_reader_without_a_live_row_leaves_a_stale_draft_unknown_not_listed(self):
+        # No --live file: the reader holds c1, so #1001 is skipped. #1002 has no live pulls row, so its marks are unread.
+        reader = mock.Mock(return_value=({"session-a": ["c1"]}, None))
+        self.serve_pulls([self.rest_draft(1001, "c1", 780), self.rest_draft(1002, "lone", 780)])
+        with self.register_source("fake", reader):
+            _, out = self.source_out("fake", live=False)
+        self.assertTrue(reader.called, "the named reader was not called")
+        count, detail = self.row(out, self.DRAFT)
+        self.assertEqual(count, 1, "the row was %r" % (detail,))
+        self.assertTrue(detail.startswith("unknown (#1002 "), detail)
+        self.assertNotIn("#1001", detail, "the draft the reader holds was named")
+
+    def test_a_fresh_live_file_with_no_sessions_list_still_feeds_a_registered_reader(self):
+        # The reader holds c1, and #1002's live row is held. The file has no sessions list, and #1003 is listed.
+        reader = mock.Mock(return_value=({"session-a": ["c1"]}, None))
+        self.serve_pulls([self.rest_draft(1001, "c1", 780), self.rest_draft(1002, "held-draft", 780),
+                          self.rest_draft(1003, "lone", 780)])
+        self.publish(pulls=[self.live_pull(1001, "c1"), dict(self.mark(1002), branch="held-draft", held=True),
+                            self.live_pull(1003, "lone")])
+        with self.register_source("fake", reader):
+            _, out = self.source_out("fake")
+        self.assertTrue(reader.called, "the named reader was not called")
+        count, detail = self.row(out, self.DRAFT)
+        self.assertEqual((count, self.entries(detail)), (1, ["#1003 (lone)"]))
+
+    def test_an_empty_reader_read_is_known_and_lists_the_drafts_with_live_rows(self):
+        reader = mock.Mock(return_value=({}, None))
+        self.serve_pulls([self.rest_draft(1001, "c1", 780), self.rest_draft(1002, "lone", 780)])
+        self.publish(sessions=[], pulls=[self.live_pull(1001, "c1"), self.live_pull(1002, "lone")])
+        with self.register_source("fake", reader):
+            _, out = self.source_out("fake")
+        self.assertTrue(reader.called, "the named reader was not called")
+        count, detail = self.row(out, self.DRAFT)
+        self.assertEqual((count, self.entries(detail)), (2, ["#1001 (c1)", "#1002 (lone)"]),
+                         "an empty read was read unknown, not known")
+
+    def test_a_full_page_of_drafts_splits_by_a_full_size_reader_read(self):
+        # One hundred stale drafts on one full page. The reader holds the even steps' sessions: fifty held, fifty listed.
+        drafts = [self.rest_draft(1000 + n, "step-%03d" % n, 780) for n in range(100)]
+        rows = {"session-%03d" % n: ["step-%03d" % n] for n in range(0, 100, 2)}
+        reader = mock.Mock(return_value=(rows, None))
+        self.serve_pulls(drafts)
+        self.publish(sessions=[], pulls=[self.live_pull(1000 + n, "step-%03d" % n) for n in range(1, 100, 2)])
+        with self.register_source("fake", reader):
+            _, out = self.source_out("fake")
+        self.assertTrue(reader.called, "the named reader was not called")
+        count, detail = self.row(out, self.DRAFT)
+        expected = sorted("#%d (step-%03d)" % (1000 + n, n) for n in range(1, 100, 2))
+        self.assertEqual((count, self.entries(detail)), (50, expected))
 
 
 class DoneWithoutCheck(UpkeepFixture):
@@ -3492,6 +5152,150 @@ def baked(text, key):
     return json.JSONDecoder().raw_decode(text, at)[0]
 
 
+class SpotCheckRow(UpkeepFixture):
+    """The upkeep row `test spot check`: the weekly spot check of the added tests (lint/spot_check_pack.py). Its last-run file
+    is roadmap/data/meta/test-spot-check.json on the record branch: {"commit": the commit judged, "since": the commit the run
+    started from, "time": ISO UTC when the run judged it, "packCount": the packs the run wrote, "notChecked": the packs that
+    held no plant, "packs": [{"pack": id, "score": text, "trusted": bool}, ...]}.
+    Over 7 days old with every pack present and trusted: due, with the pack command for the commit judged. A pack untrusted,
+    or fewer packs than the run wrote: due, with the pack command from "since". A missing file: due, from the seed commit.
+    A cut-off file, or one that parses but lacks a field: unknown. Each row that reads a whole file ends with the pack tally,
+    "N packs, N checked, N not checked". The row shows only in a checkout that holds the plants file
+    (lint/spot_check_labelled.json). The clock is fake (P5)."""
+
+    ROW = "test spot check"
+    PLANTS = "lint/spot_check_labelled.json"
+    NOW = "2026-12-12T14:50:00Z"
+    OLD = "2026-12-04T14:50:00Z"  # 8 days before NOW: due
+    FRESH = "2026-12-06T14:50:00Z"  # 6 days before NOW: not due
+    COMMIT = "5bbe377cc4"
+    SINCE = "7f3a9c1e20"  # the commit the run started from
+
+    def setUp(self):
+        super().setUp()
+        clock = mock.patch.object(build, "datetime", fixed_clock(self.NOW))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def plants_file(self):
+        """Commit the plants file on main. The row shows only in a checkout that holds it."""
+        self.on_main()
+        (self.repo / "lint").mkdir()
+        (self.repo / self.PLANTS).write_text("[]\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "plants")
+
+    def meta_file(self, stem, text):
+        """Commit `text` as roadmap/data/meta/<stem>.json on the record branch, raw, so a case can write bad JSON."""
+        git(self.repo, "checkout", "-q", "roadmap")
+        (self.data / "meta" / (stem + ".json")).write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "meta " + stem)
+
+    def last_run(self, text):
+        """Commit `text` as the last-run file on the record branch, raw, so a case can write bad JSON."""
+        self.meta_file("test-spot-check", text)
+
+    def last_run_json(self, when, packs=(("p1", "found 2 of 2", True),), count=1, not_checked=0):
+        packs_list = [{"pack": p, "score": s, "trusted": t} for p, s, t in packs]
+        fields = dict(zip(spot_check_pack.LAST_RUN_FIELDS,
+                          (when, packs_list, self.COMMIT, self.SINCE, count, not_checked)))
+        return json.dumps(fields)
+
+    def test_last_run_eight_days_old_with_trusted_packs_is_due_with_the_pack_command(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)  # scope: the row is in the output before its text is read (P7)
+        self.assertEqual(count, 1, out)
+        self.assertIn("due", detail, "an eight-day-old last-run file is not due:\n" + out)
+        self.assertIn("lint/spot_check_pack.py --since %s" % self.COMMIT, detail,
+                      "the due row names no pack command:\n" + out)
+
+    def test_last_run_six_days_old_is_not_due(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.FRESH))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 0, out)
+        self.assertEqual(detail, "1 packs, 1 checked, 0 not checked", "the green row does not end with the pack tally:\n" + out)
+
+    def test_untrusted_pack_is_due_even_when_the_last_run_is_old(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD, packs=(("p1", "found 1 of 2", False),)))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (not trusted: p1; 1 packs, 1 checked, 0 not checked): "),
+                        "an untrusted pack row is not due with its tally:\n" + out)
+        self.assertIn("--since %s " % self.SINCE, detail, "an untrusted pack does not print the command from since:\n" + out)
+
+    def test_pack_missing_from_the_last_run_is_due(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD, packs=(("p1", "found 2 of 2", True),), count=2))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (the run wrote 2 packs, the last-run file holds 1): "),
+                        "a pack the run wrote is missing, and the row is not due:\n" + out)
+        self.assertIn("--since %s " % self.SINCE, detail, "fewer packs than the run wrote do not print the command from since:\n" + out)
+        self.assertNotIn(self.COMMIT, detail, "fewer packs than the run wrote print the commit judged:\n" + out)
+
+    def test_missing_last_run_is_due(self):
+        self.plants_file()
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (no last run"), "a missing last-run file is not due:\n" + out)
+        self.assertIn("--since 816aaff2d7 ", detail, "a missing last-run file does not print the command from the seed:\n" + out)
+
+    def test_malformed_last_run_does_not_stop_the_build_and_reads_unknown(self):
+        self.plants_file()
+        self.last_run('{"commit": "%s", "time": ' % self.COMMIT)  # cut off, as a half-written file is
+        self.on_main()
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertIsNone(crash, "the build crashed on a malformed last-run file: %s" % crash)
+        self.assertEqual(code, 0, out + err)
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("unknown"), "a cut-off last-run file is not unknown:\n" + out)
+        self.assertIn("cut off", detail, "a cut-off last-run file reads unknown with no cause:\n" + out)
+        self.assertIn("--since 816aaff2d7 ", detail, "a cut-off last-run file does not print the command from the seed:\n" + out)
+
+    def test_a_cut_off_meta_file_other_than_the_last_run_stops_the_build(self):
+        self.meta_file("phases", '{"phases": [')  # cut off, as a half-written file is; the last-run file above still builds
+        self.on_main()
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertTrue(crash is not None or code != 0, "the build finished on a cut-off phases.json:\n" + out + err)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL, "the build wrote a page past a cut-off phases.json")
+
+    def test_last_run_that_parses_but_lacks_a_field_reads_unknown(self):
+        self.plants_file()
+        text = json.loads(self.last_run_json(self.OLD))
+        del text["time"]  # parses, and holds every other field
+        self.last_run(json.dumps(text))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("unknown"), "a last-run file without its time does not read unknown:\n" + out)
+
+    def test_the_due_row_prints_the_whole_command_from_origin_main(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        _, detail = self.row(out, self.ROW)
+        self.assertIn('git fetch origin main && python3 lint/spot_check_pack.py --since %s --head origin/main --out "$(mktemp -d)/packs"'
+                      % self.COMMIT, detail,
+                      "the due row does not print the whole command from origin/main:\n" + out)
+
+    def test_no_plants_file_means_no_row(self):
+        """Control: a checkout without the plants file shows no spot-check row, even with a stale last-run file."""
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        self.assertNotIn(self.ROW, out, "a checkout with no plants file shows the row:\n" + out)
+
+
 class BlockOnly(Fixture):
     """--block writes only the roadmap data block, for the page writer to splice in
     (one-page notes, "Build constraints": the build never publishes and never writes ROADMAP_DB)."""
@@ -3533,6 +5337,8 @@ class BlockOnly(Fixture):
         got, want = baked(block, "window.ROADMAP_BUILD = "), build_info(page)
         got.pop("builtAt"), want.pop("builtAt")  # the build time differs between the two builds
         self.assertEqual(got, want)
+        status, _ = self.status_from_main()
+        self.assertEqual(json.loads(status), data, "--status-json wrote other data than render_block embeds")
 
     def test_no_record_branch_bakes_null_data_and_says_why(self):
         self.on_main()
@@ -3546,12 +5352,35 @@ class BlockOnly(Fixture):
         steps = next(p for p in baked(block, "window.ROADMAP_BUILD = ")["panels"] if p["name"] == "Steps")
         self.assertTrue(steps["read"].startswith("unknown"), steps)
         self.assertIn("no-such-branch", steps["read"])
+        # --status-json on the same missing record branch writes nothing: it never replaces a good status file with null.
+        self.on_main()
+        absent = pathlib.Path(self.tmp.name) / "absent-status.json"
+        self.status.write_text(KEPT_STATUS, encoding="utf-8")
+        ref = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--verify", "--quiet", "no-such-branch"],
+                             capture_output=True)
+        self.assertNotEqual(ref.returncode, 0, "the fixture has a no-such-branch ref, so the record branch is not missing")
+        for label, path in (("a status file that is there", self.status), ("no status file", absent)):
+            with self.subTest(status=label):
+                before = snapshot(path)
+                code, out, err, crash = run_status_build("--repo", str(self.repo), "--record-branch", "no-such-branch",
+                                                         "--status-json", str(path))
+                self.assertIn("steps unknown", out + err, "the build did not reach the no-record-branch report:\n" + out + err)
+                self.assertIsNone(crash, "the build crashed: %s" % crash)
+                self.assertEqual(snapshot(path), before, "--status-json changed %s on a missing record branch" % label)
+                self.assertEqual(code, 1, "--status-json exited %s on a missing record branch, not 1:\n%s" % (code, out + err))
+                self.assertIn("no-such-branch", err, "the reason for the missing record branch is not on stderr:\n" + err)
 
     def test_on_the_record_branch_it_still_writes_only_the_out_file(self):
         code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out))
         self.assertIn(code, (0, None), out)
         self.assertTrue(self.out.exists())
         self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the page was written too")
+        with self.subTest(flag="--status-json"):
+            code, out = run_build("--repo", str(self.repo), "--status-json", str(self.status))
+            self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+            self.assertIn(code, (0, None), out)
+            self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+            self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "--status-json wrote the page too")
 
     def test_markup_in_the_data_cannot_end_the_block_early(self):
         # A closing script tag, comment openers, a lone quote and a second line, all in one note.
@@ -3562,6 +5391,102 @@ class BlockOnly(Fixture):
         self.assertEqual(block.count("</script>"), 1)
         self.assertEqual(block.count("<!--"), 2, "a comment opener from the data reached the block")
         self.assertEqual(baked(block, "window.ROADMAP_DATA = ")["steps"]["c1"]["note"], note)
+
+
+def unsorted_keys(text):
+    """The key lists, in file order, of each JSON object in `text` whose keys are not sorted. Canonical JSON sorts them."""
+    bad = []
+
+    def pairs_hook(pairs):
+        keys = [k for k, _ in pairs]
+        if keys != sorted(keys):
+            bad.append(keys)
+        return dict(pairs)
+
+    json.loads(text, object_pairs_hook=pairs_hook)
+    return bad
+
+
+class StatusJson(Fixture):
+    """--status-json PATH writes the data render_block embeds (window.ROADMAP_DATA) to PATH, as canonical JSON. The data and
+    the page rule are pinned in BlockOnly; these cases pin determinism, the bad PATHs that refuse before anything is written,
+    and the flag with --block."""
+
+    def test_two_runs_on_one_store_write_identical_bytes_in_sorted_key_order(self):
+        # Two clocks hours apart: a build time in the file would make the two runs write different bytes.
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T10:00:00Z")):
+            first_text, _ = self.status_from_main()
+        first = self.status.read_bytes()
+        self.status.unlink()
+        with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T16:30:00Z")):
+            self.status_from_main()
+        self.assertEqual(self.status.read_bytes(), first, "two runs on one store wrote different bytes")
+        self.assertIn("c1", json.loads(first_text)["steps"], "the status file holds no steps, so the order check would pass")
+        self.assertEqual(unsorted_keys(first_text), [], "the status file does not sort its keys at every level")
+
+    def test_bad_status_path_refuses_before_anything_is_written(self):
+        # Five PATHs: a missing folder (the green control), a folder, a parent that is a regular file, an unwritable parent,
+        # and the empty PATH. Each runs from main with --out, so a page written before the PATH is judged shows as a change.
+        self.on_main()
+        base = pathlib.Path(self.tmp.name)
+        folder = base / "a-folder"
+        folder.mkdir()
+        parent_file = base / "a-file"
+        parent_file.write_text("in the way\n", encoding="utf-8")
+        locked = base / "locked"
+        locked.mkdir()
+        self.assertTrue(folder.is_dir(), "the fixture folder is not a folder")
+        self.assertTrue(parent_file.is_file(), "the fixture parent is not a regular file")
+        rows = [
+            ("missing folder", base / "no-such-folder" / "status.json", base / "no-such-folder", "no-such-folder", False),
+            ("PATH is a folder", folder, folder, "a-folder", False),
+            ("parent is a regular file", parent_file / "status.json", parent_file, "a-file", True),
+            ("unwritable parent", locked / "status.json", locked, "locked", False),
+            ("empty PATH", "", None, "the PATH is empty", False),
+        ]
+        locked.chmod(0o500)
+        try:
+            for label, arg, target, must_name, parent_is_file in rows:
+                with self.subTest(row=label):
+                    if label == "unwritable parent" and can_write_into(locked):
+                        self.skipTest("this account writes into a read-only folder, so the unwritable row cannot be made here")
+                    self.assert_refused(label, str(arg), target, must_name, parent_is_file)
+        finally:
+            locked.chmod(0o700)
+
+    def assert_refused(self, label, arg, target, must_name, parent_is_file):
+        """A bad --status-json PATH from main, with --out. In order: the page and the target are as they were, the build
+        did not crash, it exits non-zero, its message names `must_name`, and it prints no traceback or usage text. A parent
+        that is a file must say so, not say the folder does not exist (F5)."""
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        before = snapshot(target)
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out), "--status-json", arg)
+        self.assertNotIn("unrecognized arguments", out + err, "the build does not take --status-json:\n" + out + err)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL,
+                         "%s: the page was written before the PATH was refused" % label)
+        self.assertEqual(snapshot(target), before, "%s: the build changed the PATH it refused" % label)
+        self.assertIsNone(crash, "%s: the build crashed instead of refusing: %s" % (label, crash))
+        self.assertNotIn(code, (0, None), "%s: the build exited 0 for a PATH it cannot use:\n%s" % (label, out + err))
+        self.assertIn(must_name, err, "%s: the message does not name %s:\n%s" % (label, must_name, err))
+        self.assertNotIn("Traceback", out + err, "%s: the build printed a traceback" % label)
+        self.assertNotIn("usage:", err, "%s: the message is argparse's usage text, not the build's own" % label)
+        if parent_is_file:
+            self.assertNotIn("does not exist", err, "%s: the message says the folder does not exist, but the parent is a file" % label)
+            self.assertRegex(err, FILE_PARENT_WORDS, "%s: the message does not say the parent is a file:\n%s" % (label, err))
+        self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "", "%s: the build wrote into the checkout" % label)
+
+    def test_block_and_status_json_together_each_give_their_output(self):
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out), "--status-json", str(self.status))
+        self.assertNotIn("unrecognized arguments", out, "the build does not take --status-json:\n" + out)
+        self.assertIn(code, (0, None), out)
+        self.assertTrue(self.out.exists(), "--block wrote no file:\n" + out)
+        self.assertTrue(self.status.exists(), "--status-json wrote no file:\n" + out)
+        block = self.out.read_text(encoding="utf-8")
+        data = baked(block, "window.ROADMAP_DATA = ")
+        self.assertEqual(data["steps"]["c1"], STEP, "the block holds no step, so the equality below would pass on two empties")
+        self.assertEqual(json.loads(self.status.read_text(encoding="utf-8")), data, "the two outputs carry different data")
+        self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the build wrote the page")
 
 
 class ForkRecord(Fixture):
@@ -3653,6 +5578,130 @@ class ForkRecord(Fixture):
         self.assertIn(self.MAIN_TITLE, page)
 
 
+class SingleBranchOrigin(Fixture):
+    """--block in a checkout cloned --single-branch on main. Its fetch line maps main alone, so origin/roadmap never
+    exists there, and a plain `git fetch origin roadmap` would leave the steps in FETCH_HEAD only. The build must read
+    origin's record branch by the explicit refspec, so the steps reach the block."""
+    STEPS = {"s1": dict(STEP, title="Only on origin")}
+    MISSING = "0123456789012345678901234567890123456789"  # a commit no object store holds
+
+    def clone_origin(self, name, *branches):
+        """(origin, clone): see single_branch_clone."""
+        return single_branch_clone(self.tmp.name, self.repo, name, *branches)
+
+    def has_ref(self, repo, ref):
+        return subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
+                              capture_output=True).returncode == 0
+
+    def assert_single_branch(self, clone):
+        """The scope every case relies on: the clone maps main alone, and holds neither origin/roadmap nor a local roadmap."""
+        self.assertEqual(git(clone, "config", "--get", "remote.origin.fetch").strip(),
+                         "+refs/heads/main:refs/remotes/origin/main", "the clone is not single-branch on main")
+        self.assertFalse(self.has_ref(clone, "refs/remotes/origin/roadmap"), "the clone already holds origin/roadmap")
+        self.assertFalse(self.has_ref(clone, "refs/heads/roadmap"), "the clone holds a local roadmap branch")
+
+    def block(self, clone):
+        """(block text, output) of a --block build of `clone`, which must write the file."""
+        code, out = run_build("--repo", str(clone), "--block", "--out", str(self.out))
+        self.assertIn(code, (0, None), out)
+        return self.out.read_text(encoding="utf-8"), out
+
+    def steps_read(self, block):
+        return next(p for p in baked(block, "window.ROADMAP_BUILD = ")["panels"] if p["name"] == "Steps")["read"]
+
+    def test_block_bakes_the_steps_of_origins_record_branch(self):
+        origin, clone = self.clone_origin("with-roadmap", "main", "roadmap")
+        self.assert_single_branch(clone)
+        self.assertTrue(self.has_ref(origin, "refs/heads/roadmap"), "origin lacks the record branch the case needs")
+        block, out = self.block(clone)
+        data = baked(block, "window.ROADMAP_DATA = ")
+        self.assertIsNotNone(data, "the block baked null: origin's roadmap branch was never fetched\n" + out)
+        self.assertIn("s1", data["steps"], "the block lacks origin's step s1")
+        self.assertEqual(data["steps"]["s1"]["title"], "Only on origin")
+
+    def test_a_second_build_reads_a_step_origin_gained_after_the_first(self):
+        # The first build leaves origin/roadmap behind. The second build must ask origin again, or it reads that stale ref.
+        origin, clone = self.clone_origin("second-build", "main", "roadmap")
+        self.assert_single_branch(clone)
+        first, out = self.block(clone)
+        self.assertIsNotNone(baked(first, "window.ROADMAP_DATA = "), "the first build baked null:\n" + out)
+        self.assertTrue(self.has_ref(clone, "refs/remotes/origin/roadmap"), "the first build left no origin/roadmap behind")
+        self.assertEqual(git(self.repo, "rev-parse", "--abbrev-ref", "HEAD").strip(), "roadmap", "the fixture repo is not on roadmap")
+        self.commit_step("s2", title="Added after the first build")
+        git(origin, "fetch", "-q", str(self.repo), "roadmap:roadmap")
+        self.assertIn("roadmap/data/steps/s2.json", git(origin, "ls-tree", "-r", "--name-only", "refs/heads/roadmap"),
+                      "origin lacks step s2 on its record branch")
+        self.assertNotIn("roadmap/data/steps/s2.json", git(clone, "ls-tree", "-r", "--name-only", "refs/remotes/origin/roadmap"),
+                         "the clone's origin/roadmap already holds s2, so a stale read would pass")
+        second, out = self.block(clone)
+        data = baked(second, "window.ROADMAP_DATA = ")
+        self.assertIsNotNone(data, "the second build baked null:\n" + out)
+        self.assertIn("s2", data["steps"], "the second build did not read origin's step s2, added after the first build\n" + out)
+        self.assertEqual(data["steps"]["s2"]["title"], "Added after the first build")
+
+    def test_block_leaves_origin_roadmap_as_a_remote_tracking_ref(self):
+        origin, clone = self.clone_origin("tracking", "main", "roadmap")
+        self.assert_single_branch(clone)
+        self.block(clone)
+        self.assertTrue(self.has_ref(clone, "refs/remotes/origin/roadmap"),
+                        "the build read origin's roadmap without fetching it into origin/roadmap")
+
+    def test_origin_without_the_record_branch_still_bakes_null_and_says_so(self):
+        origin, clone = self.clone_origin("without-roadmap", "main")
+        self.assert_single_branch(clone)
+        self.assertFalse(self.has_ref(origin, "refs/heads/roadmap"), "origin holds the record branch the case must lack")
+        block, out = self.block(clone)
+        self.assertIsNone(baked(block, "window.ROADMAP_DATA = "), out)
+        read = self.steps_read(block)
+        self.assertTrue(read.startswith("unknown"), read)
+        self.assertIn("roadmap", read, read)
+
+    def test_no_origin_remote_and_no_record_branch_bakes_null_as_before(self):
+        self.on_main()
+        git(self.repo, "branch", "-D", "roadmap")
+        self.assertEqual(git(self.repo, "remote").strip(), "", "the fixture repo has an origin remote")
+        block, out = self.block(self.repo)
+        self.assertIsNone(baked(block, "window.ROADMAP_DATA = "), out)
+        read = self.steps_read(block)
+        self.assertTrue(read.startswith("unknown"), read)
+        self.assertIn("roadmap", read, read)
+
+    def test_origin_record_branch_whose_fetch_fails_writes_no_block(self):
+        origin, clone = self.clone_origin("unfetchable", "main", "roadmap")
+        self.assert_single_branch(clone)
+        (origin / "refs" / "heads" / "roadmap").write_text(self.MISSING + "\n", encoding="utf-8")
+        self.assertIn("refs/heads/roadmap", git(clone, "ls-remote", str(origin)), "origin does not list its record branch")
+        fetch = subprocess.run(["git", "-C", str(clone), "fetch", str(origin),
+                                "+refs/heads/roadmap:refs/remotes/origin/roadmap"], capture_output=True, text=True)
+        self.assertNotEqual(fetch.returncode, 0, "the explicit fetch succeeds, so this case does not stand for a failed fetch")
+        code, out = run_build("--repo", str(clone), "--block", "--out", str(self.out))
+        self.assertNotIn(code, (0, None), "the build exited 0 with origin's record branch unread:\n" + out)
+        self.assertFalse(self.out.exists(), "a block was written though origin's record branch was not read")
+
+    def test_unreachable_origin_with_no_record_branch_exits_nonzero_and_writes_no_block(self):
+        _, clone = self.clone_origin("gone", "main")
+        self.assert_single_branch(clone)
+        missing = pathlib.Path(self.tmp.name) / "missing.git"
+        git(clone, "remote", "set-url", "origin", str(missing))
+        self.assertFalse(missing.exists(), "the origin path exists, so origin is reachable")
+        code, out = run_build("--repo", str(clone), "--block", "--out", str(self.out))
+        self.assertNotIn(code, (0, None), "the build exited 0 though origin could not be asked:\n" + out)
+        self.assertFalse(self.out.exists(), "a block was written though origin could not be asked")
+
+    def test_a_git_that_cannot_read_origin_exits_nonzero_and_writes_no_block(self):
+        # Only "No such remote" (git exit 2) means there is no origin. Any other failure to read the remote is not
+        # "no origin": a block baked then would say the repo has no roadmap.
+        _, clone = self.clone_origin("unreadable", "main")
+        self.assert_single_branch(clone)
+        config = clone / ".git" / "config"
+        config.write_text(config.read_text(encoding="utf-8") + "not a config line\n", encoding="utf-8")
+        probe = subprocess.run(["git", "-C", str(clone), "remote", "get-url", "origin"], capture_output=True, text=True)
+        self.assertNotIn(probe.returncode, (0, 2), "git still reads origin, so this is not a failed read: " + probe.stderr)
+        code, out = run_build("--repo", str(clone), "--block", "--out", str(self.out))
+        self.assertNotIn(code, (0, None), "the build exited 0 though git could not read origin, so the block says no roadmap:\n" + out)
+        self.assertFalse(self.out.exists(), "a block was written though git could not read origin")
+
+
 class MockupFiles(UpkeepFixture):
     """The mockup check of the build. Only open steps are judged. A step's note, why or ask that cites an item by its
     mockup id (item<N>-<letter>, a whole token) needs a `mockups` entry, {"<id>": "<path>"}. The one mockup home is the
@@ -3728,11 +5777,11 @@ class MockupFiles(UpkeepFixture):
         type read passes its refs on stdin. Empty output means the path is absent, and None means the read failed."""
         real = build.git
 
-        def read(repo, *args, stdin=None):
+        def read(repo, *args, stdin=None, err=None):
             named = any("refs/remotes/origin/" in arg for arg in args) or "refs/remotes/origin/" in (stdin or "")
             if args and named and (verbs is None or args[0] in verbs):
                 return None
-            return real(repo, *args, stdin=stdin)
+            return real(repo, *args, stdin=stdin, err=err)
         return mock.patch.object(build, "git", read)
 
     def check_starts(self, expect=(1,)):
@@ -4082,21 +6131,21 @@ class IdleLanes(UpkeepFixture):
     JOINT = "joint (close #%d; archive archive/%s; archive lane %s)"
 
     def lane(self, sid, step, bucket=BUCKET_COMPLETED, status="SESSION_STATUS_IDLE", idle_since=_ABSENT,
-             unarchived=_ABSENT):
-        """A sessions row for a lane of this repo that names `step`, with its get_session bucket. idle_since and
-        unarchived (the row's unarchived_epoch) are left out unless given."""
-        row = session_row(sid, status, "cs-build:lane", "cs-step:" + step, self.REPO, status_bucket=bucket)
+             unarchived=_ABSENT, tags=()):
+        """A sessions row for a lane of this repo that names `step`, with its get_session bucket and any extra tags.
+        idle_since and unarchived (the row's unarchived_epoch) are left out unless given."""
+        row = session_row(sid, status, "cs-build:lane", "cs-step:" + step, self.REPO, *tags, status_bucket=bucket)
         if idle_since is not _ABSENT:
             row["idle_since"] = idle_since
         if unarchived is not _ABSENT:
             row["unarchived_epoch"] = unarchived
         return row
 
-    def idle_lane(self, sid, step, idle_since=None, unarchived=0):
+    def idle_lane(self, sid, step, idle_since=None, unarchived=0, tags=()):
         """A completed lane on `step` idle 13 h at the live read, with no unarchived commit, unless the case gives
-        idle_since (_ABSENT leaves it out) or unarchived."""
+        idle_since (_ABSENT leaves it out), unarchived or extra tags."""
         since = self.created_before(13 * 60) if idle_since is None else idle_since
-        return self.lane(sid, step, idle_since=since, unarchived=unarchived)
+        return self.lane(sid, step, idle_since=since, unarchived=unarchived, tags=tags)
 
     def stale_pull(self, number, branch, title=None, hours=13, **fields):
         """An open draft pull on `branch`, created `hours` before the live read, with its head off main (the record
@@ -4135,6 +6184,15 @@ class IdleLanes(UpkeepFixture):
             self.write_step(sid, dict(STEP, **fields))
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "steps " + ", ".join(sorted(steps)))
+
+    def commit_handoff(self, slug):
+        """The lane's handoff file on the record branch, at the path the archive-ready check reads. Leaves HEAD on roadmap."""
+        git(self.repo, "checkout", "-q", "roadmap")
+        path = self.repo / (build.IDLE_HANDOFF % slug)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# %s\n" % slug, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "handoff " + slug)
 
     def trailer_on_main(self, sid):
         """A commit on main whose last paragraph is `Step: <sid>`, so the step reads as merged there. Leaves HEAD on
@@ -4633,6 +6691,28 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual(count, 1, "an unreadable main reads the lanes row as %r" % (entries,))
         self.assertTrue(entries and entries[0].startswith("unknown ("), entries)
 
+    def test_upkeep_row_lists_a_superseded_lane_as_merge_idle_lanes_does(self):
+        # The control is session_a, done and idle, which both list. session_s is on c4, todo with no Step trailer on main,
+        # so only its closed pull's replacedBy (#8, merged) lists it. The upkeep row must list it too. Its work is not on
+        # main, so the landed rows must not name c4: they read marks from the merged rows only.
+        self.land({"c1": {"status": "done", "order": 1}, "c4": {"status": "todo", "order": 4}})
+        head = self.off_main()
+        self.publish(sessions=[self.idle_lane("session_a", "c1"), self.idle_lane("session_s", "c4")],
+                     landed=[self.pull_row(7, "lane/c4", head=head, merged=False, replacedBy=8),
+                             self.pull_row(8, "batch-7", head=head, merged=True)])
+        reported = self.reported()
+        self.assertIn("session_s", self.ids(reported),
+                      "scope: merge --idle-lanes does not list the superseded lane: %r" % (reported,))
+        _, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
+        entries = self.entries(self.row(out, self.ROW)[1])
+        self.assertIn("session_s", self.ids(entries),
+                      "the lanes-to-archive row does not list the superseded lane that merge --idle-lanes lists:\n%s" % out)
+        self.assertEqual(self.ids(entries), self.ids(reported),
+                         "the lanes-to-archive row and merge --idle-lanes list different lanes: %r" % (entries,))
+        closing = self.entries(self.row(out, "landed, waiting for triage to close")[1])
+        self.assertFalse([e for e in closing if e.startswith("c4 (")],
+                         "the landed row names c4, whose work is not on main: %r" % (closing,))
+
     def test_archived_rows_with_no_bucket_do_not_read_a_live_lane_unknown(self):
         # Green on the old code: a live row with an enum bucket makes the no-bucket check false, so the archived row
         # with no bucket changes nothing. The live lane is judged normally. session_a is the control.
@@ -4684,6 +6764,62 @@ class IdleLanes(UpkeepFixture):
                          "the completed lane on the landed step is listed beside the done one: %r" % (entries,))
         self.assertEqual(self.ids(build.idle_lanes_report(self.repo, str(self.live))), ["session_a", "session_b"],
                          "the merge tool's read lists the same lanes")
+
+    def test_page_row_carries_hold_for_a_tagged_lane_whose_handoff_is_not_on_the_record_branch(self):
+        # The untagged lane is the control: its entry reads as it does today. The tagged lane's handoff is not on the
+        # record branch, so its entry carries the HOLD flag that merge --idle-lanes prints.
+        self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
+        self.publish(sessions=[self.lane("session_t", "c1", tags=("cs-archive-ready:alpha",)),
+                               self.lane("session_u", "c2")])
+        _, entries = self.archive()
+        self.assertEqual(self.ids(entries), ["session_t", "session_u"], entries)
+        self.assertIn("session_u (c2; topic -)", entries)
+        held = [entry for entry in entries if entry.startswith("session_t ")]
+        self.assertEqual(len(held), 1, entries)
+        self.assertIn("HOLD: handoff alpha is not on the record branch", held[0])
+
+    JOINT_PAIR = {"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}}
+
+    def publish_joint_pair(self, tag):
+        """session_t on c1 carrying `tag`, and the untagged control session_u on c2, each held only by a stale draft.
+        A case lands JOINT_PAIR first."""
+        self.publish(sessions=[self.idle_lane("session_t", "c1", tags=(tag,)), self.idle_lane("session_u", "c2")],
+                     pulls=[self.stale_pull(101, "lane/c1"), self.stale_pull(102, "lane/c2")])
+
+    def test_joint_lane_tagged_archive_ready_with_no_handoff_on_the_record_branch_is_held(self):
+        # The control joint line reads as it does with no tag. The tagged lane's joint line takes the same HOLD flag a
+        # plain lane's entry takes when its handoff is not on the record branch.
+        self.land(self.JOINT_PAIR)
+        self.publish_joint_pair("cs-archive-ready:alpha")
+        self.assertEqual(self.reported(), sorted([
+            self.JOINT % (101, "lane/c1", "session_t") + " HOLD: handoff alpha is not on the record branch",
+            self.JOINT % (102, "lane/c2", "session_u")]),
+            "a joint lane tagged cs-archive-ready with no handoff on the record branch lost its HOLD flag")
+
+    def test_joint_lane_tagged_archive_ready_with_its_handoff_on_the_record_branch_keeps_the_plain_joint_line(self):
+        # The handoff is on the record branch, so the check passes and the joint line reads as it does with no tag.
+        self.land(self.JOINT_PAIR)
+        self.commit_handoff("alpha")
+        listed = subprocess.run(["git", "-C", str(self.repo), "ls-tree", "-r", "--name-only", "roadmap"],
+                                capture_output=True, text=True).stdout.splitlines()
+        self.assertIn(build.IDLE_HANDOFF % "alpha", listed, "scope: the handoff is not on the record branch")
+        self.publish_joint_pair("cs-archive-ready:alpha")
+        self.assertEqual(self.reported(), sorted([
+            self.JOINT % (101, "lane/c1", "session_t"),
+            self.JOINT % (102, "lane/c2", "session_u")]),
+            "a joint lane whose handoff is on the record branch did not keep the plain joint line")
+
+    def test_joint_lane_tagged_archive_ready_with_a_bad_slug_reads_unknown_not_joint(self):
+        # Each slug is one a plain lane reads unknown: empty, a `/`, `..`, a line break. Each reads session_t unknown,
+        # not its joint line; the untagged control joint line still prints.
+        self.land(self.JOINT_PAIR)
+        for slug in ("", "a/b", "..", "a\nb"):
+            with self.subTest(slug=slug):
+                self.publish_joint_pair("cs-archive-ready:" + slug)
+                self.assertEqual(self.reported(), sorted([
+                    "unknown (archive slug %r is not a plain name; lane session_t)" % slug,
+                    self.JOINT % (102, "lane/c2", "session_u")]),
+                    "a joint lane tagged cs-archive-ready with slug %r printed its joint line, not unknown" % slug)
 
     def test_completed_lane_with_a_doing_step_under_it_is_held_not_archived(self):
         # c1 is the lane's own step, landed. c2 is still doing and names this lane, so nothing else owns it: the lane reads
@@ -5279,6 +7415,344 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual(opened, [], "the joint decision opened %r" % (opened,))
 
 
+class LaneBoard(UpkeepFixture):
+    """The `lane board` row and build.lane_board (plan coordinator-role item 3), and the `lanes to nudge` row and
+    build.lanes_to_nudge (item 4, ruling R56). The board lists each lane session a step names that needs an act: waiting
+    for action, done, failed, or silent when working and idle past 60 minutes. A lane's PR is the lowest-numbered open
+    pull on its head refs. A working lane with no usable updated_at reads the whole board as one unknown entry, and a
+    waited-on lane with no usable updated_at or lastReadAt reads the whole nudge row as one. A bound lane with no usable
+    status_bucket reads each row as one unknown entry, never as a dropped lane. A session no step names is
+    never listed. The direct cases pin build's clock to NOW (test-practices P5); the row cases run on the real clock,
+    since a build child reads it."""
+
+    NOW = "2026-12-07T12:00:00Z"
+    BOARD = "lane board"
+    NUDGE = "lanes to nudge"
+    BEFORE_BOARD = "open step waits on a closed unmerged PR"
+    NUDGE_UNKNOWN = ("unknown (a waited-on lane needs the live file's lastReadAt and the lane's updated_at, "
+                     "with a time zone)")
+
+    @staticmethod
+    def lane_step(status="doing", lane=None, **fields):
+        """A step on the record branch, named by the session id that works it when `lane` is given."""
+        step = {"title": "t", "status": status, "phase": "cleanup", "order": 1, "note": "n"}
+        if lane is not None:
+            step["lane"] = lane
+        step.update(fields)
+        return step
+
+    def at(self, seconds):
+        """The ISO UTC time `seconds` before NOW, after it when negative: the shape readAt and updated_at take."""
+        now = datetime.datetime.fromisoformat(self.NOW.replace("Z", "+00:00"))
+        return (now - datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def clock(self):
+        """build's clock pinned to NOW. Every other name is the real module's (fixed_clock)."""
+        return mock.patch.object(build, "datetime", fixed_clock(self.NOW))
+
+    def session(self, sid, bucket, updated=_ABSENT, status="SESSION_STATUS_IDLE", tags=()):
+        """A sessions row as triage copies it. updated_at is left out unless given."""
+        row = session_row(sid, status, *tags, status_bucket=bucket)
+        if updated is not _ABSENT:
+            row["updated_at"] = updated
+        return row
+
+    def work(self, sessions, steps, pulls=(), last_read=_ABSENT):
+        """build.live_work of a live file read five minutes before NOW. lastReadAt is left out unless given."""
+        raw = {"readAt": self.at(300), "threads": [], "pulls": list(pulls), "sessions": list(sessions)}
+        if last_read is not _ABSENT:
+            raw["lastReadAt"] = last_read
+        return build.live_work(raw, steps, self.SLUG)
+
+    def board(self, sessions, steps, pulls=(), idle=()):
+        """The lane board entries at NOW, with the `lanes to archive` entries `idle`."""
+        with self.clock():
+            return build.lane_board(self.work(sessions, steps, pulls), steps, idle)
+
+    def nudge(self, sessions, steps, pulls=(), last_read=None):
+        """The lanes-to-nudge entries at NOW. last_read None is ten minutes before NOW; _ABSENT leaves lastReadAt out."""
+        if last_read is None:
+            last_read = self.at(600)
+        with self.clock():
+            return build.lanes_to_nudge(self.work(sessions, steps, pulls, last_read), steps)
+
+    def test_each_bucket_reads_its_flag(self):
+        steps = {"c1": self.lane_step(lane="s_block"), "c2": self.lane_step(lane="s_review"),
+                 "c3": self.lane_step(lane="s_done"), "c4": self.lane_step(lane="s_fail")}
+        sessions = [self.session("s_block", BUCKET_BLOCKED), self.session("s_review", BUCKET_REVIEW_READY),
+                    self.session("s_done", BUCKET_COMPLETED), self.session("s_fail", BUCKET_FAILED)]
+        self.assertEqual(self.board(sessions, steps), ["s_block (waiting for action; c1; no PR)",
+                                                       "s_done (done; c3; no PR)",
+                                                       "s_fail (failed; c4; no PR)",
+                                                       "s_review (done; c2; no PR)"],
+                         "a bucket reads a flag other than its own")
+
+    def test_a_working_lane_is_silent_only_past_sixty_minutes(self):
+        # The bound is strict: 3600 s idle is not silent, 3599 s is not, and 3601 s is.
+        steps = {"c1": self.lane_step(lane="s_in"), "c2": self.lane_step(lane="s_edge"),
+                 "c3": self.lane_step(lane="s_past")}
+        sessions = [self.session("s_in", BUCKET_WORKING, self.at(3599)),
+                    self.session("s_edge", BUCKET_WORKING, self.at(3600)),
+                    self.session("s_past", BUCKET_WORKING, self.at(3601))]
+        entries = self.board(sessions, steps)
+        self.assertEqual(entries, ["s_past (silent; c3; no PR)"],
+                         "the silent bound is not sixty minutes, strictly: %r" % (entries,))
+
+    def test_a_lane_with_two_open_pulls_shows_the_lowest_number_in_either_order(self):
+        high = {"number": 9, "title": "t", "branch": "lane/c1"}
+        low = {"number": 3, "title": "t", "branch": "c1"}
+        other = {"number": 1, "title": "t", "branch": "c1-other"}
+        self.assertEqual(build.lane_pr({"pulls": [high, low, other]}, ["c1"]), "PR #3",
+                         "lane_pr shows a pull other than the lowest, with the higher pull listed first")
+        self.assertEqual(build.lane_pr({"pulls": [low, high, other]}, ["c1"]), "PR #3",
+                         "lane_pr shows a pull other than the lowest, with the lower pull listed first")
+        steps = {"c1": self.lane_step(lane="s_a")}
+        self.assertEqual(self.board([self.session("s_a", BUCKET_BLOCKED)], steps, pulls=[high, low, other]),
+                         ["s_a (waiting for action; c1; PR #3)"], "the board's PR is not the lowest open pull on the lane")
+
+    def test_a_working_lane_with_no_updated_at_makes_the_row_one_unknown_entry(self):
+        steps = {"c1": self.lane_step(lane="s_ok"), "c2": self.lane_step(lane="s_none"),
+                 "c3": self.lane_step(lane="s_block")}
+        ok, none, block = (self.session("s_ok", BUCKET_WORKING, self.at(60)), self.session("s_none", BUCKET_WORKING),
+                           self.session("s_block", BUCKET_BLOCKED))
+        self.assertEqual(self.board([ok, block], steps), ["s_block (waiting for action; c3; no PR)"],
+                         "control: the blocked lane is not listed without the lane that has no updated_at")
+        self.assertEqual(self.board([ok, none, block], steps), ["unknown (working lane s_none has no usable updated_at)"],
+                         "a working lane with no updated_at does not make the whole row one unknown entry")
+
+    def test_a_bound_lane_with_no_usable_bucket_makes_the_board_one_unknown_entry(self):
+        # The control: a recent working lane alone is not listed. Beside it, a bound lane whose status_bucket is missing or
+        # not an enum name is unread, so the row reads one unknown entry, never the working lane's empty list.
+        steps = {"c1": self.lane_step(lane="s_ok"), "c2": self.lane_step(lane="s_bad")}
+        ok = self.session("s_ok", BUCKET_WORKING, self.at(300))  # updated five minutes ago: recent, so not silent
+        self.assertEqual(self.board([ok], steps), [], "control: a recent working lane alone is listed")
+        for name, bucket in (("missing", None), ("wrong form", "completed")):
+            with self.subTest(name):
+                entries = self.board([ok, self.session("s_bad", bucket, self.at(60))], steps)
+                self.assertTrue(len(entries) == 1 and entries[0].startswith("unknown ("),
+                                "a bound lane with a %s status_bucket is dropped from the lane board, not read unknown: %r"
+                                % (name, entries))
+
+    def test_a_working_lane_stamped_past_the_future_allowance_makes_the_row_unknown(self):
+        steps = {"c1": self.lane_step(lane="s_edge"), "c2": self.lane_step(lane="s_block"),
+                 "c3": self.lane_step(lane="s_ahead")}
+        edge = self.session("s_edge", BUCKET_WORKING, self.at(-300))  # five minutes ahead: the allowance itself
+        block = self.session("s_block", BUCKET_BLOCKED)
+        self.assertEqual(self.board([edge, block], steps), ["s_block (waiting for action; c2; no PR)"],
+                         "a working lane five minutes ahead of the read reads unknown, not as the allowance allows")
+        ahead = self.session("s_ahead", BUCKET_WORKING, self.at(-301))  # one second past the allowance
+        self.assertEqual(self.board([ahead], steps), ["unknown (working lane s_ahead has no usable updated_at)"],
+                         "a working lane one second past the future allowance does not read unknown")
+
+    def test_no_session_row_reads_an_empty_board(self):
+        self.assertEqual(self.board([], {}), [], "an empty session list reads an entry where the board has none")
+
+    def test_thirty_two_sessions_across_every_flag_list_only_the_flagged_lanes(self):
+        # Full size: 32 sessions, four of each kind. Silent lanes list. Recent working, archived and unbound ones do not.
+        steps, sessions, expect = {}, [], []
+        for n in range(1, 5):
+            kinds = (("blk", BUCKET_BLOCKED, self.at(60), "waiting for action", "SESSION_STATUS_IDLE", True),
+                     ("rev", BUCKET_REVIEW_READY, self.at(60), "done", "SESSION_STATUS_IDLE", True),
+                     ("cmp", BUCKET_COMPLETED, self.at(60), "done", "SESSION_STATUS_IDLE", True),
+                     ("fail", BUCKET_FAILED, self.at(60), "failed", "SESSION_STATUS_IDLE", True),
+                     ("sil", BUCKET_WORKING, self.at(3600 + n), "silent", "SESSION_STATUS_IDLE", True),
+                     ("new", BUCKET_WORKING, self.at(60), None, "SESSION_STATUS_IDLE", False),
+                     ("arc", BUCKET_COMPLETED, self.at(60), None, build.ARCHIVED_SESSION, False),
+                     ("nob", BUCKET_BLOCKED, self.at(60), None, "SESSION_STATUS_IDLE", False))
+            for kind, bucket, updated, flag, status, listed in kinds:
+                sid, step = "s_%s_%d" % (kind, n), "c_%s_%d" % (kind, n)
+                sessions.append(self.session(sid, bucket, updated, status))
+                if kind != "nob":
+                    steps[step] = self.lane_step(lane=sid)
+                if listed:
+                    expect.append("%s (%s; %s; no PR)" % (sid, flag, step))
+        self.assertEqual(len(sessions), 32, "the fixture does not hold 32 sessions")
+        self.assertEqual(self.board(sessions, steps), sorted(expect), "the board's entries are not the flagged lanes")
+
+    def test_a_standing_session_is_listed_only_when_a_step_names_it(self):
+        standing = [self.session("s_coord", BUCKET_WORKING, self.at(3601), tags=("cs-build:coordinator",))]
+        self.assertEqual(self.board(standing, {}), [], "a standing session no step names is listed")
+        self.assertEqual(self.board(standing, {"c1": self.lane_step(lane="s_coord")}),
+                         ["s_coord (silent; c1; no PR)"], "a step names the standing session, but it is not listed")
+
+    def test_a_done_lane_that_lanes_to_archive_names_is_left_off_the_board(self):
+        steps = {"c1": self.lane_step("done", "s_a"), "c2": self.lane_step("done", "s_b"),
+                 "c3": self.lane_step("doing", "s_c")}
+        sessions = [self.session("s_a", BUCKET_REVIEW_READY), self.session("s_b", BUCKET_COMPLETED),
+                    self.session("s_c", BUCKET_COMPLETED)]
+        self.assertEqual(self.board(sessions, steps, idle=["s_a (c1; no open pull)"]),
+                         ["s_b (done; c2; no PR)", "s_c (done; c3; no PR)"],
+                         "a done lane the lanes-to-archive row names is listed on the board again")
+
+    def test_the_dedupe_matches_the_whole_session_id(self):
+        steps = {"c1": self.lane_step("done", "s_a")}
+        self.assertEqual(self.board([self.session("s_a", BUCKET_REVIEW_READY)], steps, idle=["s_a-2 (c1)", "s_ab (c1)"]),
+                         ["s_a (done; c1; no PR)"], "an idle entry for s_a-2 or s_ab hid lane s_a")
+
+    @contextlib.contextmanager
+    def process_and_file_spy(self):
+        """Records each process start (build._nowindow.run, subprocess.Popen) and each file open (builtins.open, io.open).
+        Each call still runs, so the spy changes no result. pathlib's read_text goes through io.open, so both are taps."""
+        calls = []
+
+        def tap(kind, real):
+            def wrapper(*args, **kwargs):
+                calls.append((kind, args[0] if args else None))
+                return real(*args, **kwargs)
+            return wrapper
+
+        patches = [mock.patch.object(build._nowindow, "run", tap("process", build._nowindow.run)),
+                   mock.patch.object(subprocess, "Popen", tap("process", subprocess.Popen)),
+                   mock.patch("builtins.open", tap("open", open)),
+                   mock.patch.object(io, "open", tap("open", io.open))]
+        for patch in patches:
+            patch.start()
+        try:
+            yield calls
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
+
+    def test_the_two_row_functions_start_no_process_and_open_no_file(self):
+        steps = {"c1": self.lane_step(lane="s_a", express=True), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                 "c3": self.lane_step(lane="s_b")}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_BLOCKED)]
+        self.publish(sessions=sessions, read_at=self.at(300))
+        with self.clock():
+            work = build.live_work(str(self.live), steps, self.SLUG)  # the file is read before the spy
+        with self.clock(), self.process_and_file_spy() as calls:
+            build.lane_board(work, steps, ())
+            build.lanes_to_nudge(work, steps)
+        self.assertEqual(calls, [], "the two lane rows started a process or opened a file: %r" % (calls,))
+        # Control: the spy sees a file read and a process start, so a spy that records nothing cannot pass.
+        with self.clock(), self.process_and_file_spy() as control:
+            build.live_work(str(self.live), steps, self.SLUG)
+            build._nowindow.run(["git", "--version"], capture_output=True)
+        self.assertEqual({kind for kind, _ in control}, {"open", "process"},
+                         "control: the spy did not see both a file open and a process start: %r" % (control,))
+
+    def test_the_lane_board_row_follows_the_open_step_wait_row_and_nudge_follows_it(self):
+        self.commit_step("c1", status="doing", lane="s_a", order=1)
+        self.publish(sessions=[session_row("s_a", "SESSION_STATUS_IDLE", status_bucket=BUCKET_BLOCKED)], items=[])
+        out = self.out_with_live(expect=(0, 1))
+        labels = list(self.summary_counts(out))
+        self.assertIn(self.BOARD, labels, "the upkeep line has no lane board row:\n%s" % out)
+        at = labels.index(self.BOARD)
+        self.assertEqual(labels[at - 1], self.BEFORE_BOARD, "the lane board row does not follow the open step wait row")
+        self.assertEqual(labels[at + 1], self.NUDGE, "the lanes to nudge row does not follow the lane board row")
+        self.assertEqual(labels[-1], "done without check", "the done without check row is not the last row")
+        self.assertEqual(self.row(out, self.BOARD), (1, "s_a (waiting for action; c1; no PR)"))
+
+    def test_the_board_leaves_off_a_lane_the_lanes_to_archive_row_lists(self):
+        self.commit_step("c1", status="done", lane="s_a", order=1)
+        self.commit_step("c2", status="doing", lane="s_b", order=2)
+        # lanes to archive lists a session only with cs-build:lane, this repo's cs-repo tag and its cs-step tag.
+        self.publish(sessions=[session_row("s_a", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", self.REPO,
+                                           status_bucket=BUCKET_COMPLETED),
+                               session_row("s_b", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c2", self.REPO,
+                                           status_bucket=BUCKET_COMPLETED)], items=[])
+        out = self.out_with_live(expect=(0, 1))
+        archive = self.entries(self.row(out, "lanes to archive")[1])
+        self.assertTrue(any(e.startswith("s_a (") for e in archive),
+                        "control: lanes to archive does not list s_a: %r" % (archive,))
+        self.assertEqual(self.entries(self.row(out, self.BOARD)[1]), ["s_b (done; c2; no PR)"],
+                         "the board lists s_a, which the lanes-to-archive row already names")
+
+    def test_a_working_lane_whose_step_another_step_is_blocked_on_is_nudged(self):
+        steps = {"c1": self.lane_step(lane="s_a"), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                 "c3": self.lane_step(lane="s_b")}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200))]
+        self.assertEqual(self.nudge(sessions, steps), ["s_a (c1; blocks c2; no PR)"],
+                         "a working lane whose step blocks another step is not nudged, or an unwaited lane is")
+
+    def test_a_working_lane_on_an_express_step_is_nudged_and_a_blocked_one_is_not(self):
+        steps = {"c1": self.lane_step(lane="s_a", express=True), "c2": self.lane_step(lane="s_b", express=False),
+                 "c3": self.lane_step(lane="s_c"), "c4": self.lane_step(lane="s_d", express=True)}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200)),
+                    self.session("s_c", BUCKET_WORKING, self.at(7200)),
+                    self.session("s_d", BUCKET_BLOCKED, self.at(7200))]  # stale, so only the bucket keeps it off the list
+        pulls = [{"number": 5, "title": "t", "branch": "lane/c1"}]
+        self.assertEqual(self.nudge(sessions, steps, pulls=pulls), ["s_a (c1; express; PR #5)"],
+                         "an express step is not nudged, a step with express false is, or a blocked lane is")
+
+    def test_a_closed_step_is_never_waited_on(self):
+        # Closed is done or folded: the two statuses lanes_to_nudge's blocker loop skips. The done step is the control for
+        # each folded case, which differs from it only in status. s_b stays listed so no empty result is vacuous.
+        steps = {"c1": self.lane_step("done", "s_a", express=True), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                 "c3": self.lane_step("doing", "s_b", express=True)}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200))]
+        self.assertEqual(self.nudge(sessions, steps), ["s_b (c3; express; no PR)"],
+                         "a done express step is waited on and nudged")
+        folded = {"c1": self.lane_step("folded", "s_a", express=True), "c3": self.lane_step("doing", "s_b", express=True)}
+        blocker = {"c1": self.lane_step("folded", "s_a"), "c2": self.lane_step("todo", blockedBy=["c1"]),
+                   "c3": self.lane_step("doing", "s_b", express=True)}
+        # Each check is a subtest, so each red cause reports on its own.
+        for name, lane_fixture, expect, message in (
+                ("folded express", folded, ["s_b (c3; express; no PR)"], "a folded express step's lane is nudged"),
+                ("folded blocker", blocker, ["s_b (c3; express; no PR)"],
+                 "a folded step that an open step is blocked on has its lane nudged")):
+            with self.subTest(name):
+                self.assertEqual(self.nudge(sessions, lane_fixture), expect, message)
+        # Controls, green on the old code: a folded waiter counts for nothing, while an open waiter lists its lane.
+        waiter = {"c1": self.lane_step("doing", "s_a"), "c2": self.lane_step("folded", blockedBy=["c1"])}
+        open_waiter = {"c1": self.lane_step("doing", "s_a"), "c2": self.lane_step("todo", blockedBy=["c1"])}
+        with self.subTest("folded waiter control"):
+            self.assertEqual(self.nudge(sessions[:1], waiter), [],
+                             "a folded step blocked on another step makes that step's lane a waited-on lane")
+        with self.subTest("open waiter control"):
+            self.assertEqual(self.nudge(sessions[:1], open_waiter), ["s_a (c1; blocks c2; no PR)"],
+                             "control: an open step blocked on a working lane's step does not list that lane")
+
+    def test_a_lane_is_nudged_when_its_update_is_at_or_before_the_last_read(self):
+        steps = {"c1": self.lane_step(lane="s_before", express=True), "c2": self.lane_step(lane="s_equal", express=True),
+                 "c3": self.lane_step(lane="s_after", express=True)}
+        sessions = [self.session("s_before", BUCKET_WORKING, self.at(601)),
+                    self.session("s_equal", BUCKET_WORKING, self.at(600)),
+                    self.session("s_after", BUCKET_WORKING, self.at(599))]
+        self.assertEqual(self.nudge(sessions, steps, last_read=self.at(600)),
+                         ["s_before (c1; express; no PR)", "s_equal (c2; express; no PR)"],
+                         "the read boundary is not at-or-before the last read")
+
+    def test_a_waited_on_lane_with_no_last_read_reads_the_row_unknown(self):
+        steps = {"c1": self.lane_step(lane="s_a", express=True), "c2": self.lane_step(lane="s_b", express=True)}
+        sessions = [self.session("s_a", BUCKET_WORKING, self.at(7200)), self.session("s_b", BUCKET_WORKING, self.at(7200))]
+        self.assertEqual(self.nudge(sessions, steps), ["s_a (c1; express; no PR)", "s_b (c2; express; no PR)"],
+                         "control: with lastReadAt, both waited-on lanes are nudged")
+        self.assertEqual(self.nudge(sessions, steps, last_read=_ABSENT), [self.NUDGE_UNKNOWN],
+                         "a waited-on lane with no lastReadAt does not read the whole row unknown")
+        self.assertEqual(self.nudge(sessions, steps, last_read="2026-12-07T11:50:00"), [self.NUDGE_UNKNOWN],
+                         "a lastReadAt with no time zone does not read the whole row unknown")
+
+    def test_a_waited_on_lane_with_an_unusable_updated_at_reads_the_row_unknown(self):
+        sessions = [self.session("s_a", BUCKET_WORKING)]  # no updated_at
+        self.assertEqual(self.nudge(sessions, {"c1": self.lane_step(lane="s_a")}), [],
+                         "control: a lane nobody waits on, with no updated_at, is not nudged or unknown")
+        self.assertEqual(self.nudge(sessions, {"c1": self.lane_step(lane="s_a", express=True)}), [self.NUDGE_UNKNOWN],
+                         "a waited-on lane with no updated_at does not read the whole row unknown")
+        # The board's future allowance (FUTURE_MINUTES, from the clock): five minutes ahead is usable, one second more is not.
+        steps = {"c1": self.lane_step(lane="s_ahead", express=True)}
+        with self.subTest("at the allowance"):
+            self.assertEqual(self.nudge([self.session("s_ahead", BUCKET_WORKING, self.at(-300))], steps), [],
+                             "control: a waited-on lane at the future allowance is read unknown")
+        with self.subTest("one second past the allowance"):
+            self.assertEqual(self.nudge([self.session("s_ahead", BUCKET_WORKING, self.at(-301))], steps), [self.NUDGE_UNKNOWN],
+                             "a waited-on lane one second past the future allowance is silently not listed, not read unknown")
+
+    def test_a_waited_on_lane_with_no_usable_bucket_makes_the_nudge_row_one_unknown_entry(self):
+        # The control: a waited-on working lane alone is nudged. Beside it, a waited-on bound lane whose status_bucket is
+        # missing or not an enum name is unread, so the row reads one unknown entry, never the lane that has a bucket alone.
+        steps = {"c1": self.lane_step(lane="s_ok", express=True), "c2": self.lane_step(lane="s_bad", express=True)}
+        ok = self.session("s_ok", BUCKET_WORKING, self.at(7200))
+        self.assertEqual(self.nudge([ok], steps), ["s_ok (c1; express; no PR)"],
+                         "control: a waited-on working lane alone is not nudged")
+        for name, bucket in (("missing", None), ("wrong form", "completed")):
+            with self.subTest(name):
+                entries = self.nudge([ok, self.session("s_bad", bucket, self.at(7200))], steps)
+                self.assertTrue(len(entries) == 1 and entries[0].startswith("unknown ("),
+                                "a waited-on lane with a %s status_bucket is dropped from the nudge row, not read unknown: %r"
+                                % (name, entries))
+
+
 class SharedTagNames(unittest.TestCase):
     """The roadmap's tag names have one home, hooks/shared_names.py. build reads the very objects, so a
     copied literal cannot drift from the guard's check. Identity, not equality: an equal copy fails."""
@@ -5300,13 +7774,73 @@ class SharedTagNames(unittest.TestCase):
 
     def test_repo_tag_names_reads_the_tag_strictly(self):
         # The one reading of a repo tag: the exact `cs-repo:` prefix, no strip, owner/name without case.
-        slug = "shivinate7/claude-settings"
+        slug = "swlshiv/claude-settings"
         self.assertTrue(hasattr(build, "repo_tag_names"), "build has no repo_tag_names")
-        self.assertTrue(build.repo_tag_names("cs-repo:shivinate7/claude-settings", slug))
-        for tag in ("cs-repo:shivinate7/claude-settings ", " cs-repo:shivinate7/claude-settings",
-                    "CS-REPO:shivinate7/claude-settings", "cs-repo:claude-settings", None, 7):
+        self.assertTrue(build.repo_tag_names("cs-repo:swlshiv/claude-settings", slug))
+        for tag in ("cs-repo:swlshiv/claude-settings ", " cs-repo:swlshiv/claude-settings",
+                    "CS-REPO:swlshiv/claude-settings", "cs-repo:claude-settings", None, 7):
             with self.subTest(tag=tag):
                 self.assertFalse(build.repo_tag_names(tag, slug))
+
+
+def load_built_index():
+    """tests/built_index.py as a module: the page fixture's script, loaded by path because tests/ is not a package."""
+    spec = importlib.util.spec_from_file_location("built_index", HERE / "tests" / "built_index.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class BuiltIndexEnv(unittest.TestCase):
+    """The page fixture's build child (tests/built_index.py) gets no GitHub token, as Fixture.setUp gives its cases none."""
+
+    def build_children(self, caller):
+        """[(argv, env, url)], one per build child that built_index.main() starts under the caller's variables. env is
+        the environment the child runs with; url is the origin of the fixture repo it reads."""
+        built = load_built_index()
+        seen = []
+
+        def fake_run(argv, **kw):
+            # A child given no env inherits this process's environment, so the copy is taken at the call. The origin is
+            # read with test_build.git, not the hooks' git helper: that one shares the module this case patches.
+            env = dict(kw["env"]) if kw.get("env") is not None else dict(os.environ)
+            repo = argv[argv.index("--repo") + 1]
+            seen.append((list(argv), env, git(repo, "remote", "get-url", "origin").strip()))
+            pathlib.Path(argv[argv.index("--out") + 1]).write_text("<html></html>", encoding="utf-8")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        with mock.patch.dict(os.environ), mock.patch.object(built._nowindow, "run", side_effect=fake_run), \
+                mock.patch.object(sys, "argv", ["built_index.py"]), \
+                mock.patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
+            for key in TOKEN_VARS:
+                os.environ.pop(key, None)
+            os.environ.update(caller)
+            built.main()
+        return seen
+
+    def test_one_build_child_runs_build_py_on_a_repo_with_a_github_name(self):
+        # The control: the fixture repo names the GitHub repo that a token would reach, so the leak below is real.
+        seen = self.build_children({"GH_TOKEN": "dummy"})
+        self.assertEqual(len(seen), 1, "built_index.py starts %d build children, not one" % len(seen))
+        argv, _, url = seen[0]
+        self.assertEqual(os.path.basename(argv[1]), "build.py", "the build child is not build.py: %r" % (argv,))
+        self.assertIn(load_built_index().GITHUB, url, "the fixture repo's origin names no GitHub repo, so no read would reach GitHub")
+
+    def test_the_build_child_gets_no_github_token(self):
+        for caller in ({}, {"GH_TOKEN": "dummy"}, {"GITHUB_TOKEN": "dummy"}, {"GH_TOKEN": "dummy", "GITHUB_TOKEN": "dummy"}):
+            with self.subTest(caller=sorted(caller)):
+                seen = self.build_children(caller)
+                self.assertEqual(len(seen), 1, "built_index.py starts %d build children, not one" % len(seen))
+                env = seen[0][1]
+                self.assertEqual([k for k in TOKEN_VARS if k in env], [],
+                                 "the build child runs with a GitHub token, so the page build reads GitHub's open pulls")
+
+    def test_the_build_child_keeps_the_other_caller_variables(self):
+        # The control for the strip: a fix that hands the child an empty environment fails here, not in the token cases.
+        with mock.patch.dict(os.environ, {"ROADMAP_FIXTURE_KEEP": "kept"}):
+            seen = self.build_children({"GH_TOKEN": "dummy"})
+        self.assertEqual(len(seen), 1, "built_index.py starts %d build children, not one" % len(seen))
+        self.assertEqual(seen[0][1].get("ROADMAP_FIXTURE_KEEP"), "kept", "the build child lost the caller's other variables")
 
 
 if __name__ == "__main__":

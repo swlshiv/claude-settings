@@ -1,0 +1,1 @@
+- queue-job-no-breakaway-flag: The new job in hooks/compile_queue.py sets no breakaway flag. A command that asks for CREATE_BREAKAWAY_FROM_JOB may fail on Windows. Unknown: not run. Seen: 2026-12-01 x1

@@ -1,0 +1,1 @@
+- check-timeout-case-tag-extended: guard-test commit 6f546efc00 tags the case "a lane lint under run_in_background with a limit above the old bound is refused" as `new:`, but it re-points main's case "a lane lint with a limit one ms above the bound under run_in_background is allowed" in `tests/guard/s06591-check-timeout.py`. The tag should be `extended`. Seen: 2026-12-06 x1

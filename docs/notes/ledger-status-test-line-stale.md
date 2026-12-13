@@ -1,0 +1,1 @@
+- ledger-status-test-line-stale: the Test line under Status labels in docs/decisions/pr-ledger.md names PrStatusRule, AuditStatusLabels and StatusLabelSync. It names neither StatusWriteHeld nor ReviewTallySinceForm (both in merge/test_merge.py), nor the pre-floor Waits tests that PR 4152 (status labels) added. Seen: 2026-12-02 x1

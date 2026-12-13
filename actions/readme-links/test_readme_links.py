@@ -3,6 +3,10 @@ Links CI cannot reach by design are skipped, each named on one line."""
 import contextlib, http.server, io, os, subprocess, sys, tempfile, threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
+import _test_temp  # noqa: E402  test-temp-standard: the README files of this run are made in the run folder (lint/_test_temp.py)
+
+RUN_FOLDER = _test_temp.run_folder()
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -22,7 +26,7 @@ base = f"http://127.0.0.1:{srv.server_port}"
 
 
 def readme(text):
-    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, dir=RUN_FOLDER) as f:
         f.write(text)
     return f.name
 

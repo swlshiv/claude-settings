@@ -38,19 +38,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HOOKS = os.path.join(HERE, "..", "hooks")
 sys.path.insert(0, HERE)
 sys.path.insert(0, HOOKS)
+import _test_git  # noqa: E402,F401  the commit-signing opt-out, imported before the fixtures that commit (one home)
 import report_guard as RG  # noqa: E402  session_wording, the detector for an order to the session (one home)
 import test_report_guard as trg  # noqa: E402  the transcript records, the guard runner and the run folder (one home)
 import test_call_judge as tcj  # noqa: E402  the repo fixtures, the waiting-page url and the ruling (one home)
 import test_report_guard_stalled as trs  # noqa: E402  the triage wake's build run and own record (one home)
+import test_report_guard_sheet_check as sc  # noqa: E402  the Sheet check's search records and its placeholder sheet path (one home)
 
 CITE = "guard-remedy-not-to-owner"
 RECORD = os.path.join(HERE, "..", "docs", "decisions", CITE + ".md")
-FIXTURES = ("missing_report", "correction_tail", "done_format", "models", "unstarted", "unvetted",
-            "past_ruling", "keys", "pick",
+FIXTURES = ("missing_report", "correction_tail", "done_format", "models", "unstarted", "unstarted_file",
+            "unvetted", "past_ruling", "keys", "pick",
             "recovered", "departs_unlanded", "departs_landed", "answered", "mistake", "hand_off", "refusal",
             "lane", "pick_known_writer", "rewrite_stamp", "triage_hold", "unvetted_unreadable",
             "unvetted_cited", "rewrite_model", "rewrite_unstarted", "rewrite_answered", "rewrite_recovered",
-            "recovered_no_source", "past_ruling_order", "refusal_two_tools")
+            "recovered_no_source", "past_ruling_order", "refusal_two_tools",
+            "plain_time", "plain_contradiction", "plain_cite", "hassio_path", "search_claim")
 FACT_SENTENCES = ("Pick guard: the page writer is session session_writer1 (decision guard-remedy-not-to-owner).",
                   "Names of the checks sit in the record. Keys are one option set per question.",
                   "The check reads the transcript, and a Done line holds one kind.")
@@ -187,8 +190,11 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
     TWO_TOOLS = ("Agent", "Write")  # two refused tools; "Write" is an imperative word in SESSION_IMPERATIVES
     THREE_TOOLS = ("Agent", "Write", "Send")  # three refused tools; "Write" and "Send" open with an imperative word
     REFUSAL_SID = "remedy-refusal"
-    PICK = ("> **Done** OTHER read the code\n> **Input Needed** Two ways:\n> A (my pick): fold the guard\n"
-            "> B: add a second hook\n> **Next** wait")
+    # The two-key set of trg.KEYS_SAME, with the form lines a pick carries, so the key check is the first refusal.
+    KEYS_FORM = trg.KEYS_SAME + "".join("\n> %s" % line for line in trg.PICK_FORM_LINES)
+    PICK = ("> **Done** OTHER read the code\n> **Input Needed** Two ways:\n"
+            + "".join("> %s\n" % line for line in trg.PICK_FORM_LINES)
+            + "> A (my pick): fold the guard\n> B: add a second hook\n> **Next** wait")
     PROSE = "Nothing landed. The state is unchanged."
     HAND_OFF = ("Why yours: I can't push from here, since check_red_run showed the trailer needs the owner.\n"
                 "> **Done** OTHER read the code\n> **Next** wait")
@@ -241,6 +247,10 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                                                 "> **Next** Unstarted: none"), "model", clean),
             "unstarted": lambda: case(builder_turn("sonnet", "> **Done** BUILT abc123 (builder sonnet)\n"
                                                    "> **Next** ship it"), "unstarted", clean),
+            # A wait on a PR that names no shared file: the Unstarted guard's file reason, not the missing-line one.
+            "unstarted_file": lambda: case(builder_turn("sonnet", "> **Done** BUILT abc123 (builder sonnet)\n"
+                                                        "> **Next** Unstarted: lint-stub waits on PR #3679 to merge"),
+                                           "shared file", clean),
             "unvetted": lambda: case([trg.human("decide"), *self.sent_to_writer(), trg.assistant_text(shaped_relay)],
                                      "unvetted", bare, env={"CJ_MODEL_FAIL": "1"}),
             "past_ruling": lambda: case([trg.human("decide"), *self.sent_to_writer(),
@@ -251,7 +261,7 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                                                trg.assistant_text(trg.RELAY)], "past-ruling", decided,
                                               env={"CJ_ANSWER": judge_answer(
                                                   tcj.APPS_SLUG + " settles this. " + JUDGE_ORDER)}),
-            "keys": lambda: case([trg.human("decide"), *self.sent_to_writer(), trg.assistant_text(trg.KEYS_SAME)],
+            "keys": lambda: case([trg.human("decide"), *self.sent_to_writer(), trg.assistant_text(self.KEYS_FORM)],
                                  "key", bare),
             "pick": lambda: case([trg.human("decide"), trg.assistant_text(trg.RELAY)], "pick", bare),
             # Recovered: a landed report after a compaction that carries no Recovered line.
@@ -282,6 +292,22 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                  trg.assistant_text(self.PROSE)], "refusal", clean,
                 env={"CLAUDE_CONFIG_DIR": self.refusal_repo_config(self.TWO_TOOLS)},
                 extra={"session_id": self.REFUSAL_SID}),
+            # Plain form, landed turn: each refusal of plain_form_reasons on its own. The time and the id sit in prose
+            # above the report, as the plain-form suite writes them. The contradiction has no Input Needed question.
+            "plain_time": lambda: case(landed("It ran at 20:34 UTC.\n\n" + trg.GOOD_REPORT), "time", clean),
+            "plain_contradiction": lambda: case(
+                landed("> **Done** BUILT abc123\n> **Deviations** Contradiction: the two rows disagree.\n"
+                       "> **Input Needed** none\n> **Next** ship it"), "contradiction", clean),
+            "plain_cite": lambda: case(landed("Tracked as #2015 for now.\n\n" + trg.GOOD_REPORT), "gloss", clean),
+            # Page path: an old Home Assistant page path in a plain reply. The refusal names it with its owner line.
+            "hassio_path": lambda: case([trg.human("point me at the add-on page"),
+                                         trg.assistant_text("Open the add-on at /hassio/ingress/core_configurator "
+                                                            "to check the config.")], "page-path", clean),
+            # Search-claim: a Sheet check line that rests on a search of two files, not the sheet (incident 2, 13:51 Nov 30).
+            "search_claim": lambda: case([trg.human("is there a merge queue?"),
+                                          *sc.grep_call(sc.OTHER_FILES[0], "tu_g1"),
+                                          *sc.grep_call(sc.OTHER_FILES[1], "tu_g2"),
+                                          trg.assistant_text(sc.LINE)], "search-claim", clean),
             # Lane: the lane's own get_session record, then a question with no send to the parent or the writer.
             "lane": lambda: case([*trg.QuestionReachesPageTests.lane_record(self), trg.human("decide"),
                                   trg.assistant_text(trg.RELAY)], "lane", bare, env=lane_env),
@@ -292,7 +318,8 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
             "rewrite_stamp": lambda: self.rewrite_stamp_case(),
             "triage_hold": lambda: case([trg.human("wake"), *trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"]),
                                          *trs.build_run(trs.stalled_lines(steps=["build-stalled-check"]), exit_code=1),
-                                         trg.assistant_text(trs.WELL_FORMED)], "triage", clean,
+                                         trg.assistant_text(trs.WELL_FORMED)], "triage",
+                                        trs.lease_clone(tempfile.mkdtemp(dir=trg.RUN_FOLDER), holder=trs.TRIAGE_ID),
                                         env={"CLAUDE_CODE_REMOTE_SESSION_ID": trs.TRIAGE_ENV},
                                         extra={"session_id": trs.OWNER_SESSION}),
             # Unvetted: a record the past-ruling read cannot decode, so the check cannot run.
@@ -358,6 +385,11 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
         problem = RG.session_wording(reason)
         self.assertEqual(problem, "", "%s: 1a the reason holds a session phrase or an order to the session: %r"
                          % (name, problem))
+
+    def check_correction_tail(self, name, reason):
+        tail = getattr(RG, "CORRECTION_TAIL", "")
+        self.assertTrue(tail, "%s: 1a report_guard holds no shared CORRECTION_TAIL constant" % name)
+        self.assertIn(tail, reason, "%s: 1a the refusal lacks the shared correction tail: %r" % (name, reason))
 
     def check_cites_record(self, name, reason):
         self.assertIn(CITE, reason, "%s: 1b the reason does not cite %s" % (name, CITE))
@@ -517,17 +549,17 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                                  "3 the record holds no step heading and step line for the check %r" % name)
 
     def test_3_record_holds_the_correction_step_in_shared_tails(self):
-        # The refusals hold no correction text, so the one step that asks for the corrected lines lives in the record's
-        # shared tails. The section must exist first; the two phrases are then read inside it.
+        # Each reply refusal ends with report_guard.CORRECTION_TAIL. The record's shared
+        # tails must state that line. The section must exist first; the line is then read inside it.
         with open(RECORD, encoding="utf-8") as handle:
             record = handle.read()
         scope = re.search(r"(?m)^## Shared tails\n", record)
         self.assertTrue(scope, "3 the record has no Shared tails section")
         end = SECTION_END.search(record, scope.end())
         tails = record[scope.end():end.start() if end else len(record)].lower()
-        for phrase in trg.CORRECTION_STEP:
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, tails, "3 the record's Shared tails hold no correction step with %r" % phrase)
+        tail = getattr(RG, "CORRECTION_TAIL", "")
+        self.assertTrue(tail, "3 report_guard holds no shared CORRECTION_TAIL to find in the record")
+        self.assertIn(tail.lower(), tails, "3 the record's Shared tails hold no correction line with %r" % tail)
 
     def test_3_section_with_no_step_line_is_flagged(self):
         # A section that holds its heading and prose, and no step, is a problem. A section with a step is not.
@@ -536,11 +568,46 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
                          ["no step line under 'Recovered guard'"])
         self.assertEqual(record_problems(emptied, ["Unvetted guard"]), ["no step heading for 'Unvetted guard'"])
 
+    def unstarted_file_step(self):
+        """The record's step for UNSTARTED_FILE_REASON: from its Text line to the next heading."""
+        with open(RECORD, encoding="utf-8") as handle:
+            record = handle.read()
+        start = record.find("Text: `UNSTARTED_FILE_REASON`")
+        self.assertNotEqual(start, -1, "3 the record holds no step for UNSTARTED_FILE_REASON")
+        end = SECTION_END.search(record, start)
+        return record[start:end.start() if end else len(record)]
+
+    def test_3_unstarted_file_step_starts_the_lane_now_and_settles_at_merge_of_main(self):
+        # The remedy for a file-only wait: start the lane now, and settle a conflict at its merge of main.
+        step = self.unstarted_file_step()
+        self.assertIsNotNone(re.search(r"start[^.\n]*\bnow\b", step, re.I),
+                             "3 the UNSTARTED_FILE_REASON step does not say to start the lane now: %r" % step)
+        self.assertIn("merge of main", step, "3 the UNSTARTED_FILE_REASON step names no merge of main")
+
+    def test_3_unstarted_file_step_no_longer_asks_for_the_file(self):
+        # Naming the shared file is no longer a way to pass the guard, so the step must not ask for it.
+        step = self.unstarted_file_step()
+        self.assertNotIn("Name the file the two lanes share", step,
+                         "3 the UNSTARTED_FILE_REASON step still asks the session to name the shared file")
+
+    def test_3_unstarted_file_step_names_each_accepted_wording(self):
+        # Each accepted wording is written in the step, so a session can write one that the guard accepts.
+        step = self.unstarted_file_step()
+        for cause, word in (("a code need", "needs PR"), ("a measured conflict", "measured"),
+                            ("a merge-tree result", "merge-tree"), ("the owner's grant", "grant"),
+                            ("a test only the owner can run", "only the owner can run"),
+                            ("the load brake", "load brake"), ("a lane not briefed yet", "not briefed yet")):
+            with self.subTest(cause=cause):
+                self.assertIn(word, step, "3 the UNSTARTED_FILE_REASON step names no wording for %s" % cause)
+
 
 def _case_1a(name):
     def test(self):
         reason, _ = self.refusal_for(name)
         self.check_no_session_problem(name, reason)
+        # A missing report asks for the report itself, so it gets no tail.
+        if name != "missing_report":
+            self.check_correction_tail(name, reason)
     return test
 
 

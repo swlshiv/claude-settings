@@ -1,0 +1,1 @@
+- ruled-store-ls-tree-untested: No test covers the failed ls-tree line in lint/ruled_store.py (lines 229 to 230). A mutant with `if False:` there survived, 104 of 105 killed. No test covers the 20,000-character ls-tree chunk loop (LS_TREE_ARG_CHARS, line 209); that gap is latent. Decision hook-catalog-page. Seen: 2026-12-01 x1

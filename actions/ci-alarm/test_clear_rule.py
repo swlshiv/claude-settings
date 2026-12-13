@@ -3,13 +3,20 @@
 
 Run: python3 actions/ci-alarm/test_clear_rule.py. Stdlib unittest. Each case builds its workflow text in memory; no file is read or written.
 """
+import contextlib
 import json
 import os
+import pathlib
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 import clear_rule  # noqa: E402  the one home of the failed-run clear, beside this file
+sys.path.insert(0, os.path.join(HERE, "..", "..", "merge"))
+import merge  # noqa: E402  the merge tool's Host: RedMainJudge checks the home against its real base_state
 
 PUSH = "push"
 RUNS_ON = "runs-on: ubuntu-latest"
@@ -58,6 +65,19 @@ class ClearRuleJobs(unittest.TestCase):
         self.assertTrue(clear_rule.clears(self.R, self.N, PUSH, text),
                         "a one-line if: that names only pull_request leaves the job out, so the skipped job does not block the clear")
 
+    def test_a_windows_shard_with_the_daily_only_if_stays_needed_for_the_clear(self):
+        # Ruling (owner, 21:19 CST Nov 24 2026): a Windows shard's job-level if is daily only (a schedule and a dispatch), with no `==`
+        # clause. The clear reads it as needed, so a skipped shard in a push run blocks the clear: a Linux push never clears a red daily
+        # shard. Control, green on the old code by design (the reader keeps a job whose if has no `==` clause); its guard is the mutant
+        # run in the commit, not this case's red.
+        name = "checks-windows-guard-2"
+        text = workflow(("checks", [RUNS_ON, *STEPS]),
+                        (name, [RUNS_ON, "if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push') && "
+                                "needs.scope.outputs.records_only_skip != 'true' }}", *STEPS]))
+        R, N = runs(name)
+        self.assertFalse(clear_rule.clears(R, N, PUSH, text),
+                         "a daily-only shard skipped in a push run must stay needed, so the push run does not clear the red daily")
+
     def test_a_job_name_shared_by_two_jobs_keeps_the_job_needed(self):
         # `pq` has no name:, so its name is its key. `other` is named pq and its if: names pull_request only. The name maps to two jobs,
         # so it maps to no job and pq stays needed. Named failure: a name: match beats a key match, so `other` decides and pq is left out.
@@ -77,6 +97,93 @@ class ClearRuleJobs(unittest.TestCase):
                         ("pq", [RUNS_ON, "if: ${{ github.event_name == 'pull_request' }}", *STEPS]))
         self.assertTrue(clear_rule.clears(r, n, PUSH, text),
                         "a key match with a pull_request-only if: leaves the job out, so the skip does not block the clear")
+
+    def test_a_job_whose_every_or_arm_names_another_event_is_left_out_of_a_push_clear(self):
+        # The all-jobs-passed shape: every arm of the job's `||` is a pull_request or merge_group test, so no push run runs the job,
+        # and a green push run clears the red run. Control: one arm that names push keeps the job needed, so its skip blocks the clear.
+        # Named failure: the `||` reads as kept, the job stays needed, and its skip in the push run blocks the clear.
+        R, N = runs("all-jobs-passed")
+        for if_text, want, named in (
+            ("github.event_name == 'pull_request' || github.event_name == 'merge_group'", True,
+             "a job whose every || arm names another event is left out, so a green push run clears the red run"),
+            ("github.event_name == 'pull_request' || github.event_name == 'push'", False,
+             "an || arm that names push may run the job in a push run, so the job stays needed and its skip blocks the clear"),
+        ):
+            with self.subTest(if_text=if_text):
+                text = workflow(("checks", [RUNS_ON, *STEPS]), ("all-jobs-passed", [RUNS_ON, f"if: {if_text}", *STEPS]))
+                self.assertEqual(clear_rule.clears(R, N, PUSH, text), want, named)
+
+
+class OtherEventOnly(unittest.TestCase):
+    """clear_rule.other_event_only, called directly: the rule's own cases (P11). A top-level `||` leaves a job out of an event only when every
+    arm excludes that event. An arm the reader cannot read may run in the event, so it keeps the job."""
+
+    def test_an_or_whose_every_arm_excludes_the_event_leaves_the_job_out(self):
+        # Each arm names an event other than the one judged, so no arm can run in that run and the || is false there.
+        # Named failure: any top-level || reads as keep, so the job stays needed and its skip in that run blocks the clear.
+        for expr, event in (("github.event_name == 'pull_request' || github.event_name == 'merge_group'", "push"),
+                            ("github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'schedule'",
+                             "push"),
+                            ("github.event_name == 'pull_request' || github.event_name == 'merge_group'", "schedule")):
+            with self.subTest(expr=expr, event=event):
+                self.assertTrue(clear_rule.other_event_only(expr, event),
+                                "every arm names an event other than this one, so the || cannot be true in that run and the job is left out")
+
+    def test_an_or_with_one_arm_that_allows_the_event_keeps_the_job_needed(self):
+        # Control: the middle arm names push, so the || may be true in a push run and the job stays needed.
+        # Named failure: a rule that leaves the job out when any one arm excludes the event leaves it out here.
+        expr = "github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'merge_group'"
+        self.assertFalse(clear_rule.other_event_only(expr, "push"),
+                         "an arm that names this event can run in it, so the || may be true there and the job stays needed")
+        self.assertFalse(clear_rule.other_event_only("github.event_name == 'pull_request' || github.event_name == 'merge_group'", "merge_group"),
+                         "the merge_group arm can run in a merge_group run, so the || may be true there and the job stays needed")
+
+    def test_an_or_with_an_arm_the_reader_cannot_read_keeps_the_job_needed(self):
+        # Control: an arm the reader cannot read (no event test it reads, or a != test) may be true in a push run, so the job stays needed.
+        # Named failure: an unread arm counts as excluding the event, so the || reads as left out.
+        for expr in ("always() || github.event_name == 'pull_request'",
+                     "github.event_name == 'pull_request' || needs.scope.outputs.records_only == 'false'",
+                     "github.event_name != 'push' || github.event_name == 'pull_request'"):
+            with self.subTest(expr=expr):
+                self.assertFalse(clear_rule.other_event_only(expr, "push"),
+                                 "an arm the reader cannot read may run in the event, so the || may be true there and the job stays needed")
+
+    def test_nested_parentheses_with_every_arm_excluding_the_event_leaves_the_job_out(self):
+        # Each arm is a parenthesized group. In the second expression the || group is a conjunct of a && with an unread test, and the
+        # group excludes push, so the whole excludes push too.
+        # Named failure: a || inside parentheses reads as keep, so the job stays needed and its skip in a push run blocks the clear.
+        for expr in ("(github.event_name == 'pull_request' && github.head_ref != 'x') || (github.event_name == 'merge_group')",
+                     "((github.event_name == 'pull_request') || (github.event_name == 'merge_group')) && github.ref != 'x'"):
+            with self.subTest(expr=expr):
+                self.assertTrue(clear_rule.other_event_only(expr, "push"),
+                                "every arm of the || excludes push at any depth of parentheses, so the job is left out")
+
+    def test_nested_parentheses_with_a_deep_arm_that_allows_the_event_keeps_the_job_needed(self):
+        # Control: the second arm reaches a push test two groups down, so it can run in a push run and the || stays needed.
+        # Named failure: an arm read one level deep sees merge_group alone, calls the arm excluded, and leaves the job out.
+        expr = ("github.event_name == 'pull_request' || (github.event_name == 'merge_group' || "
+                "(github.ref != 'x' && github.event_name == 'push'))")
+        self.assertFalse(clear_rule.other_event_only(expr, "push"),
+                         "a push test two parenthesized groups down can be true in a push run, so the || stays needed")
+
+    def test_a_quoted_or_and_paren_is_text_not_structure(self):
+        # The quotes make `||`, `&&`, `(` and `)` text. Each case has one real operator or group beside the quoted text, so a reader that
+        # does not track the quotes reads the wrong structure there. Each subtest names its own failure.
+        for expr, want, named in (
+            ("github.head_ref == 'x || y' && github.event_name == 'pull_request'", True,
+             "a quoted || is text, so the && pull_request conjunct leaves the job out of a push run; a reader that splits on the quoted || "
+             "reads an arm with no event test and keeps the job"),
+            ("github.event_name == 'pull_request' || github.head_ref == ')'", False,
+             "a quoted ) is text, so the arm github.head_ref == ')' names no event and the reader cannot read it: the job stays needed"),
+            ("github.head_ref == '(' && github.event_name == 'pull_request'", True,
+             "a quoted ( is text, so the && pull_request conjunct leaves the job out of a push run; a reader that counts the quoted ( "
+             "never closes its group and keeps the job"),
+            ("github.event_name == 'pull_request' && github.head_ref == ')'", True,
+             "a quoted ) is text, so the && pull_request conjunct leaves the job out of a push run; a reader that counts the quoted ) "
+             "loses that conjunct and keeps the job"),
+        ):
+            with self.subTest(expr=expr):
+                self.assertEqual(clear_rule.other_event_only(expr, "push"), want, named)
 
 
 class ClearRuleScanner(unittest.TestCase):
@@ -188,6 +295,24 @@ class ClearRuleScanner(unittest.TestCase):
         self.assertFalse(clear_rule.clears(self.R, self.N, PUSH, text),
                          "a real || means the job may run in a push run, so it stays needed and its skip blocks the clear")
 
+    def test_a_pull_request_test_in_a_parenthesized_and_group_leaves_the_job_out(self):
+        # `(A && github.event_name == 'pull_request')` is a conjunct of the whole if:, so the job runs only in a pull_request run.
+        # Named failure: the group reads as one opaque conjunct, so the job stays needed and the push run's skip blocks the clear.
+        want = "(!cancelled() && github.event_name == 'pull_request') && github.head_ref != 'x'"
+        text = extra_workflow(f"if: {want}")
+        self.assert_read(text, want)
+        self.assertTrue(clear_rule.clears(self.R, self.N, PUSH, text),
+                        "a pull_request test inside a parenthesized && group is a conjunct of the whole, so the job is left out and the push run clears")
+
+    def test_an_or_inside_a_parenthesized_group_keeps_the_job_needed(self):
+        # `(A || github.event_name == 'pull_request')` may be true in a push run, so the job stays needed and its skip blocks the clear.
+        # Named failure: a fix that reads each event test inside a group as a conjunct, whatever the operator, leaves the job out.
+        want = "(!cancelled() || github.event_name == 'pull_request') && github.head_ref != 'x'"
+        text = extra_workflow(f"if: {want}")
+        self.assert_read(text, want)
+        self.assertFalse(clear_rule.clears(self.R, self.N, PUSH, text),
+                         "an || inside a parenthesized group may run in a push run, so the job stays needed and its skip blocks the clear")
+
 
 class ClearRuleNightly(unittest.TestCase):
     """R61 part 3: how a skipped nightly is classified. Controls: each holds on the rule as it stands, since a job whose `!=`
@@ -229,6 +354,53 @@ class ClearRuleNightly(unittest.TestCase):
                         ("checks-macos", ["runs-on: macos-latest", self.MAC_IF, *STEPS]))
         self.assertFalse(clear_rule.clears(r, n, PUSH, text),
                          "a push run with only push-skip running cleared a red macOS nightly: the skipped red job read as passed")
+
+
+class DailyRedClear(unittest.TestCase):
+    """Owner page item 880 (11:53 CST Nov 15): a push starts no Windows or mutation job, since their job-level if is
+    `github.event_name != 'push'`, and the daily scheduled run runs them. A red daily is cleared only by a run that passed every such
+    job. A green dispatch run does. A Linux-only push run does not, and neither does a push run whose suite jobs were all skipped.
+    The rule is unchanged (clear_rule.py is the one home), so these cases hold on the rule as it stands and pin the new job shape."""
+    DAILY_IF = "if: ${{ github.event_name != 'push' }}"  # the job-level if of a Windows or mutation job from item 880
+    TEXT = workflow(("checks", [RUNS_ON, *STEPS]),
+                    ("checks-windows-merge-3", ["runs-on: windows-latest", DAILY_IF, *STEPS]),
+                    ("checks-mutate-guard", ["runs-on: ubuntu-latest", DAILY_IF, *STEPS]))
+    R = [job("checks", "success"), job("checks-windows-merge-3", "failure"), job("checks-mutate-guard", "success")]
+
+    def test_a_linux_only_green_push_run_does_not_clear_a_red_daily(self):
+        # Named failure: the != push Windows job is left out of the push run's need, so its skip there reads as passed.
+        n = [job("checks", "success"), job("checks-windows-merge-3", "skipped"), job("checks-mutate-guard", "skipped")]
+        self.assertFalse(clear_rule.clears(self.R, n, PUSH, self.TEXT),
+                         "a Linux-only green push run cleared a red daily: its skipped Windows job read as passed")
+
+    def test_a_linux_only_green_push_run_does_not_clear_a_red_mutation_job(self):
+        # Named failure: the != push mutation job is left out of the push run's need, so its skip there reads as passed.
+        r = [job("checks", "success"), job("checks-windows-merge-3", "success"), job("checks-mutate-guard", "failure")]
+        n = [job("checks", "success"), job("checks-windows-merge-3", "skipped"), job("checks-mutate-guard", "skipped")]
+        self.assertFalse(clear_rule.clears(r, n, PUSH, self.TEXT),
+                         "a Linux-only green push run cleared a red mutation job: its skipped mutation job read as passed")
+
+    def test_a_proven_push_run_with_every_suite_job_skipped_does_not_clear_a_red_daily(self):
+        # Named failure: push-skip and scope read as the verdict, and the skipped suite jobs read as passed.
+        n = [job("push-skip", "success"), job("scope", "skipped"), job("checks", "skipped"),
+             job("checks-windows-merge-3", "skipped"), job("checks-mutate-guard", "skipped")]
+        self.assertFalse(clear_rule.clears(self.R, n, PUSH, self.TEXT),
+                         "a proven push run with its suite jobs skipped cleared a red daily: skipped is no pass")
+
+    def test_a_green_push_run_that_skips_the_windows_and_mutation_jobs_does_not_clear_a_linux_red_daily(self):
+        # The red job is a Linux job, so step one (red_stays) finds nothing: the rule reads the workflow and decides. The Windows and
+        # mutation jobs are not red in the daily, and their != push guard keeps them needed, so the push run's skip of them blocks the clear.
+        # Named failure: a rule that leaves a != push job out of the need reads the skip as passed, and the Linux-only push run clears the daily.
+        r = [job("checks", "failure"), job("checks-windows-merge-3", "success"), job("checks-mutate-guard", "success")]
+        n = [job("checks", "success"), job("checks-windows-merge-3", "skipped"), job("checks-mutate-guard", "skipped")]
+        self.assertFalse(clear_rule.clears(r, n, PUSH, self.TEXT),
+                         "a Linux-only green push run cleared a red Linux job of the daily: its skipped != push jobs were left out of the need")
+
+    def test_a_green_dispatch_run_with_every_job_of_the_daily_clears_it(self):
+        # Control: a dispatch runs every job, so every job the daily needed passed in it, and the red daily is lifted.
+        n = [job("checks", "success"), job("checks-windows-merge-3", "success"), job("checks-mutate-guard", "success")]
+        self.assertTrue(clear_rule.clears(self.R, n, "workflow_dispatch", self.TEXT),
+                        "a green dispatch run with every job of the red daily passed did not clear it")
 
 
 class EmptyRun(unittest.TestCase):
@@ -284,6 +456,307 @@ class EmptyRun(unittest.TestCase):
             events = json.load(f)
         self.assertEqual(clear_rule.rule_events(), sorted(e for e, g in events.items() if g == events["push"]))
         self.assertNotIn("schedule", clear_rule.rule_events())
+
+
+WF_CHECKS = ".github/workflows/checks.yml"
+WF_LINKS = ".github/workflows/links.yml"
+FLOWS = {WF_CHECKS, WF_LINKS}
+CHECKS_TEXT = workflow(("checks", [RUNS_ON, *STEPS]))  # the file at every head: no job has an if:, so no job of a red run is left out
+TIME_FMT = "%Y-%m-%dT%H:%M:%SZ"
+START = datetime(2026, 11, 24, 10, 0, tzinfo=timezone.utc)  # a fixed start: a job's minutes come from its rows, never from the clock
+
+
+def page_run(rid, conclusion, event=PUSH, name="checks", path=WF_CHECKS, status="completed", attempt=1):
+    """A run as the runs API lists it. Its head is its id as 40 hex digits, so each run has its own commit."""
+    return {"id": rid, "name": name, "path": path, "event": event, "status": status, "conclusion": conclusion,
+            "run_attempt": attempt, "head_sha": f"{rid:040x}", "html_url": f"https://example.invalid/runs/{rid}"}
+
+
+def job_row(name, conclusion, status="completed", minutes=None, runner_id=None, steps=None):
+    """A job as the jobs API lists it. `minutes` sets its start and end, the two times a cap is judged on. `runner_id` and `steps` are the two
+    fields job_started reads: a job that ran has a runner, and a job a cancel replaced has runner 0 and no steps."""
+    row = {"name": name, "status": status, "conclusion": conclusion, "html_url": f"https://example.invalid/jobs/{name}"}
+    if minutes is not None:
+        row["started_at"] = START.strftime(TIME_FMT)
+        row["completed_at"] = (START + timedelta(minutes=minutes)).strftime(TIME_FMT)
+    if runner_id is not None:
+        row["runner_id"] = runner_id
+    if steps is not None:
+        row["steps"] = steps
+    return row
+
+
+@contextlib.contextmanager
+def caps_read_as(caps):
+    """Host.buckets reads each job's cap from the checkout's workflow files. Here the checkout's caps are `caps`, the same dict the home takes."""
+    with mock.patch.object(merge, "workflow_dir", return_value=pathlib.Path(HERE)), mock.patch.object(merge, "job_caps", return_value=caps):
+        yield
+
+
+class ScriptedHost(merge.Host):
+    """The real Host.base_state and Host.red_jobs over scripted REST: `page` is the runs list the API returns, `jobs` maps a run id to its job rows,
+    and every workflow file reads as CHECKS_TEXT. Nothing is fetched."""
+    def __init__(self, page, jobs):
+        self.required, self.ignore, self.cwd, self.warned = "protection", {}, HERE, set()
+        self.base_facts = None
+        self.page, self.jobs = page, jobs
+
+    def api(self, rel, *extra, method="GET", fields=None, **kw):
+        if rel == "actions/runs":
+            return 0, json.dumps({"workflow_runs": self.page})
+        if rel.startswith("contents/"):
+            return 0, CHECKS_TEXT
+        raise AssertionError(f"the scripted host has no read for {rel}")
+
+    def pages(self, rel, key=None, fields=None, **kw):
+        return self.jobs[int(rel.split("/")[2])]
+
+
+def base_judgment(page, jobs, caps=None):
+    """base_state's verdict and red runs on a scripted host: (verdict, [(run id, red job names)]). This is the oracle the home is checked against."""
+    host = ScriptedHost(page, jobs)
+    with caps_read_as(caps or {}):
+        verdict, _detail = host.base_state("main", FLOWS)
+    facts = host.base_facts or {"red_ids": [], "red_jobs": []}
+    return verdict, [(rid, list(names)) for rid, names in zip(facts["red_ids"], facts["red_jobs"])]
+
+
+class RedMainJudge(unittest.TestCase):
+    """The red-main judgment moves from merge.py base_state into clear_rule.judge_main (decision no-merge-onto-red-main). Each case runs one page
+    through base_state on the real Host (ScriptedHost) and through the home; the verdict and the red runs must agree. A missing home is an
+    assert, so each case is red on the old code for the one cause: there is no home yet."""
+
+    def judge_home(self):
+        judge = getattr(clear_rule, "judge_main", None)
+        self.assertTrue(callable(judge), "clear_rule has no judge_main: base_state still judges main in merge.py")
+        return judge
+
+    def judge_fixed(self, page, jobs, caps=None):
+        """The home's (verdict, [(run id, red job names)]) for a page, read from clear_rule alone. The fixed cases pin their answer by hand, never base_state."""
+        verdict, red = self.judge_home()(page, FLOWS, set(), caps or {}, lambda r: jobs.get(r["id"]), lambda r: CHECKS_TEXT)
+        return verdict, [(rid, list(names)) for rid, names in red]
+
+    def assert_same_judgment(self, page, jobs, caps=None):
+        judge = self.judge_home()
+        verdict, red = judge(page, FLOWS, set(), caps or {}, lambda r: jobs.get(r["id"]), lambda r: CHECKS_TEXT)
+        self.assertEqual((verdict, [(rid, list(names)) for rid, names in red]), base_judgment(page, jobs, caps),
+                         "judge_main gives a different verdict or red runs than base_state on the same page")
+
+    def test_a_newest_completed_run_that_passed_judges_as_base_state_does(self):
+        self.assert_same_judgment([page_run(2, "success")], {2: [job_row("scope", "success"), job_row("checks", "success")]})
+
+    def test_a_red_job_in_the_newest_run_judges_as_base_state_does(self):
+        self.assert_same_judgment([page_run(2, "failure")], {2: [job_row("scope", "success"), job_row("checks", "failure")]})
+
+    def test_a_failed_run_with_no_red_job_judges_as_base_state_does(self):
+        self.assert_same_judgment([page_run(2, "failure")], {2: [job_row("scope", "success")]})
+
+    def test_an_unfinished_first_attempt_is_passed_over_for_the_older_run(self):
+        self.assert_same_judgment([page_run(3, None, status="in_progress"), page_run(2, "success")],
+                                  {3: [job_row("checks", None, status="in_progress")], 2: [job_row("checks", "success")]})
+
+    def test_a_re_run_in_flight_judges_as_base_state_does(self):
+        self.assert_same_judgment([page_run(3, None, status="in_progress", attempt=2), page_run(2, "success")],
+                                  {3: [job_row("checks", None, status="in_progress")], 2: [job_row("checks", "success")]})
+
+    def test_a_cancelled_run_with_no_red_job_judges_as_base_state_does(self):
+        self.assert_same_judgment([page_run(3, "cancelled"), page_run(2, "success")],
+                                  {3: [job_row("scope", "success"), job_row("checks", "cancelled")],
+                                   2: [job_row("scope", "success"), job_row("checks", "success")]})
+
+    def test_a_cancelled_run_cleared_by_a_newer_run_of_another_group_judges_as_base_state_does(self):
+        self.assert_same_judgment([page_run(4, "success", event="schedule"), page_run(3, "cancelled")],
+                                  {4: [job_row("scope", "success"), job_row("checks", "success")],
+                                   3: [job_row("scope", "success"), job_row("checks", "cancelled")]})
+
+    def test_an_empty_push_run_is_passed_over_for_the_older_red_run(self):
+        self.assert_same_judgment([page_run(3, "success"), page_run(2, "failure")],
+                                  {3: [job_row("scope", "success")], 2: [job_row("scope", "success"), job_row("checks", "failure")]})
+
+    def test_a_push_run_proven_by_push_skip_counts_green_over_an_older_red_run(self):
+        self.assert_same_judgment([page_run(3, "success"), page_run(2, "failure")],
+                                  {3: [job_row("push-skip", "success"), job_row("scope", "skipped"), job_row("checks", "skipped")],
+                                   2: [job_row("checks", "failure")]})
+
+    def test_a_red_run_of_one_workflow_file_is_not_hidden_by_a_newer_green_run_of_another(self):
+        self.assert_same_judgment([page_run(4, "success", name="links", path=WF_LINKS), page_run(3, "failure"), page_run(2, "success")],
+                                  {4: [job_row("checks", "success")],
+                                   3: [job_row("scope", "success"), job_row("checks", "failure")],
+                                   2: [job_row("scope", "success"), job_row("checks", "success")]})
+
+    def test_a_newer_push_run_that_skipped_the_red_schedule_job_does_not_clear_it(self):
+        self.assert_same_judgment([page_run(3, "success", event=PUSH), page_run(2, "failure", event="schedule")],
+                                  {3: [job_row("scope", "success"), job_row("checks", "skipped")],
+                                   2: [job_row("scope", "success"), job_row("checks", "failure")]})
+
+    def test_a_newer_push_run_that_passed_the_red_schedule_jobs_clears_it(self):
+        self.assert_same_judgment([page_run(3, "success", event=PUSH), page_run(2, "failure", event="schedule")],
+                                  {3: [job_row("scope", "success"), job_row("checks", "success")],
+                                   2: [job_row("scope", "success"), job_row("checks", "failure")]})
+
+    def test_an_empty_page_judges_as_base_state_does(self):
+        self.assert_same_judgment([], {})
+
+    def test_a_full_page_of_green_runs_judges_as_base_state_does(self):
+        page = [page_run(rid, "success") for rid in range(merge.MAIN_RUNS_READ, 0, -1)]
+        self.assert_same_judgment(page, {rid: [job_row("scope", "success"), job_row("checks", "success")] for rid in range(1, merge.MAIN_RUNS_READ + 1)})
+
+    def test_a_cancelled_run_whose_job_hit_its_cap_judges_as_base_state_does_with_the_cap(self):
+        jobs = {2: [job_row("scope", "success"), job_row("checks-macos", "cancelled", minutes=30)]}
+        self.assert_same_judgment([page_run(2, "cancelled")], jobs, caps={"checks-macos": 20})
+
+    def test_the_same_cancelled_run_with_no_cap_judges_as_base_state_does(self):
+        jobs = {2: [job_row("scope", "success"), job_row("checks-macos", "cancelled", minutes=30)]}
+        self.assert_same_judgment([page_run(2, "cancelled")], jobs)
+
+    def test_the_red_job_names_are_the_names_host_red_jobs_gives(self):
+        judge_names = getattr(clear_rule, "red_job_names", None)
+        self.assertTrue(callable(judge_names), "clear_rule has no red_job_names: Host.red_jobs still decides which jobs are red in merge.py")
+        rows = [job_row("passes", "success"), job_row("neutral", "neutral"), job_row("skipped", "skipped"), job_row("fails", "failure"),
+                job_row("timed-out", "timed_out"), job_row("cancelled", "cancelled"), job_row("cap", "cancelled", minutes=30),
+                job_row("running", None, status="in_progress")]
+        caps = {"cap": 20}
+        with caps_read_as(caps):
+            _got, _red, want = ScriptedHost([], {}).red_jobs(rows)
+        self.assertEqual(judge_names(rows, caps), want, "red_job_names and Host.red_jobs name different red jobs")
+
+    def test_fixed_a_newest_run_that_passed_judges_green_with_no_red_run(self):
+        self.assertEqual(self.judge_fixed([page_run(2, "success")], {2: [job_row("scope", "success"), job_row("checks", "success")]}),
+                         ("green", []), "a newest run that passed is not green with no red run")
+
+    def test_fixed_a_red_job_in_the_newest_run_judges_red_with_that_job_named(self):
+        self.assertEqual(self.judge_fixed([page_run(2, "failure")], {2: [job_row("scope", "success"), job_row("checks", "failure")]}),
+                         ("red", [(2, ["checks"])]), "a red job in the newest run is not red, named by that job")
+
+    def test_fixed_a_cancelled_run_with_no_red_job_judges_unknown_with_no_red_run(self):
+        self.assertEqual(self.judge_fixed([page_run(2, "cancelled")], {2: [job_row("scope", "success"), job_row("checks", "cancelled")]}),
+                         ("unknown", []), "a cancelled run with no red job is not unknown with no red run")
+
+    def test_fixed_a_re_run_in_flight_above_an_older_green_run_judges_unknown(self):
+        self.assertEqual(self.judge_fixed([page_run(3, None, status="in_progress", attempt=2), page_run(2, "success")],
+                                          {3: [job_row("checks", None, status="in_progress")], 2: [job_row("checks", "success")]}),
+                         ("unknown", []), "a re-run in flight above a green run does not make main unknown")
+
+    def test_fixed_an_empty_green_push_run_above_an_older_red_push_run_leaves_that_red_run_standing(self):
+        self.assertEqual(self.judge_fixed([page_run(3, "success"), page_run(2, "failure")],
+                                          {3: [job_row("scope", "success")], 2: [job_row("scope", "success"), job_row("checks", "failure")]}),
+                         ("red", [(2, ["checks"])]), "an empty green push run hides the older red push run")
+
+    # Superseded runs (decision test-strategy-reset, line 28, as rewritten by the replaced-runs lane). A push run cancelled before any job
+    # started is superseded when a newer run of its file and group is on the page, in any status. The judge steps over it, as it steps over
+    # an empty run. Shape assumed by these cases, unmeasured on GitHub: a replaced run has no job rows; a job that started has started_at.
+    def test_the_superseded_test_has_one_home_in_clear_rule(self):
+        """One home for "superseded": the judge, push-skip's base walk and `merge --main-run` all ask clear_rule.superseded_run. The test fails until that home exists."""
+        self.assertTrue(callable(getattr(clear_rule, "superseded_run", None)),
+                        "clear_rule has no superseded_run: each reader still judges a cancelled run alone")
+
+    def test_fixed_a_cancelled_run_with_no_job_that_a_newer_run_replaced_passes_over_to_the_green_run_below(self):
+        page = [page_run(4, None, status="in_progress"), page_run(3, "cancelled"), page_run(2, "cancelled"), page_run(1, "success")]
+        jobs = {3: [], 2: [], 1: [job_row("scope", "success"), job_row("checks", "success")]}
+        self.assertEqual(self.judge_fixed(page, jobs), ("green", []),
+                         "a cancelled run with no job, replaced by a newer run of its group, is passed over: the green run below is the verdict")
+
+    def test_control_a_cancelled_run_with_no_job_and_no_newer_run_judges_unknown(self):
+        """Control, unknown on the old code: a cancel with no newer run is a human cancel, never superseded."""
+        jobs = {2: [], 1: [job_row("scope", "success"), job_row("checks", "success")]}
+        self.assertEqual(self.judge_fixed([page_run(2, "cancelled"), page_run(1, "success")], jobs), ("unknown", []),
+                         "a cancelled run with no newer run is judged unknown, not passed over")
+
+    def test_control_a_replaced_run_whose_replacement_is_a_cancel_with_no_job_is_not_proven(self):
+        """Control, unknown on the old code: the newest cancel has no newer run, so it stays unknown and the green run below proves nothing."""
+        jobs = {3: [], 2: [], 1: [job_row("scope", "success"), job_row("checks", "success")]}
+        self.assertEqual(self.judge_fixed([page_run(3, "cancelled"), page_run(2, "cancelled"), page_run(1, "success")], jobs), ("unknown", []),
+                         "a run replaced by a cancelled run that no run replaced is proven by the green run below it")
+
+    def test_control_a_cancel_after_a_job_started_stays_unknown_though_a_newer_run_is_in_flight(self):
+        """Control, unknown on the old code: a job that started makes the cancel a real cancel, not a replaced run."""
+        jobs = {3: [job_row("scope", "success"), job_row("checks", "cancelled", minutes=2)], 1: [job_row("scope", "success"), job_row("checks", "success")]}
+        self.assertEqual(self.judge_fixed([page_run(4, None, status="in_progress"), page_run(3, "cancelled"), page_run(1, "success")], jobs),
+                         ("unknown", []), "a cancelled run whose job started is passed over as if it were replaced")
+
+    def test_fixed_a_superseded_cancel_over_an_older_red_run_reads_red(self):
+        """Red on the old code: the newest run of a group is its verdict, so the cancel hides the red run below it. Once the cancel is passed over, the red run blocks main (decision no-merge-onto-red-main)."""
+        jobs = {3: [], 2: [job_row("scope", "success"), job_row("checks", "failure")], 1: [job_row("scope", "success"), job_row("checks", "success")]}
+        self.assertEqual(self.judge_fixed([page_run(4, None, status="in_progress"), page_run(3, "cancelled"), page_run(2, "failure"),
+                                           page_run(1, "success")], jobs),
+                         ("red", [(2, ["checks"])]), "a replaced run over a red run hides the red run")
+
+    def test_control_a_failed_jobs_read_of_a_superseded_candidate_is_unknown(self):
+        """Control, unknown on the old code: a read that fails stays unknown and refuses; it never becomes a skipped run."""
+        jobs = {1: [job_row("scope", "success"), job_row("checks", "success")]}  # run 3 has no entry, so its jobs read fails
+        self.assertEqual(self.judge_fixed([page_run(4, None, status="in_progress"), page_run(3, "cancelled"), page_run(1, "success")], jobs),
+                         ("unknown", []), "a failed jobs read of a cancelled run gives a green verdict below it")
+
+    def test_fixed_a_cancelled_run_whose_runner_took_a_job_and_died_at_setup_is_not_replaced(self):
+        """A job that had a runner and no steps ran: its cancelled run is a real cancel, so the verdict is unknown, not the green run below."""
+        jobs = {3: [job_row("checks", "cancelled", minutes=2, runner_id=4242, steps=[])], 1: [job_row("scope", "success"), job_row("checks", "success")]}
+        self.assertEqual(self.judge_fixed([page_run(4, None, status="in_progress"), page_run(3, "cancelled"), page_run(1, "success")], jobs), ("unknown", []),
+                         "a cancelled run whose job has a runner is passed over as replaced")
+
+    def test_fixed_a_cancelled_schedule_run_with_a_newer_schedule_run_above_it_is_not_replaced(self):
+        """A schedule run keeps its own group, so a newer schedule run does not replace it: a cancel with no job started is a real cancel, unknown."""
+        jobs = {2: [], 1: [job_row("scope", "success"), job_row("checks", "success")]}
+        page = [page_run(3, None, event="schedule", status="in_progress"), page_run(2, "cancelled", event="schedule"), page_run(1, "success", event="schedule")]
+        self.assertEqual(self.judge_fixed(page, jobs), ("unknown", []), "a cancelled schedule run is passed over for a newer schedule run above it")
+
+    def test_fixed_a_cancelled_dispatch_run_with_a_newer_push_run_above_it_is_not_replaced(self):
+        """A dispatch run and a push run share a group in events.json, so only the event rule keeps a dispatch run from being replaced. The scope comes first."""
+        self.assertEqual(clear_rule.base_events()["workflow_dispatch"], clear_rule.base_events()["push"],
+                         "the dispatch run and the push run must share a group, or the case proves nothing")
+        jobs = {2: [], 1: [job_row("scope", "success"), job_row("checks", "success")]}
+        page = [page_run(3, None, event="push", status="in_progress"), page_run(2, "cancelled", event="workflow_dispatch"), page_run(1, "success", event="push")]
+        self.assertEqual(self.judge_fixed(page, jobs), ("unknown", []), "a cancelled dispatch run is passed over for a newer push run above it")
+
+    def test_fixed_a_breaking_merge_blames_every_commit_in_its_span_including_a_replaced_run(self):
+        """The span of a breaking merge runs from the commit of the green run below it up to the red run's commit, so a run replaced inside it is named too."""
+        page = [page_run(3, "failure", attempt=2), page_run(2, "cancelled"), page_run(1, "success")]
+        jobs = {3: [job_row("scope", "success"), job_row("checks", "failure")], 2: [], 1: [job_row("scope", "success"), job_row("checks", "success")]}
+        blamed = clear_rule.judge(page, FLOWS, set(), {}, lambda r: jobs.get(r["id"]), lambda r: CHECKS_TEXT).blamed
+        self.assertCountEqual(blamed, [page[0]["head_sha"], page[1]["head_sha"]],
+                              "the blame names the red run's commit alone, not the commit of the replaced run in its span")
+
+    def test_control_a_breaking_merge_blames_only_its_own_commit_when_the_green_run_is_next(self):
+        page = [page_run(3, "failure", attempt=2), page_run(2, "success")]
+        jobs = {3: [job_row("scope", "success"), job_row("checks", "failure")], 2: [job_row("scope", "success"), job_row("checks", "success")]}
+        blamed = clear_rule.judge(page, FLOWS, set(), {}, lambda r: jobs.get(r["id"]), lambda r: CHECKS_TEXT).blamed
+        self.assertEqual(blamed, [page[0]["head_sha"]], "the blame names a commit beyond the red run's own, with the green run next to it")
+
+    def test_fixed_a_replaced_run_above_the_breaking_run_is_not_blamed(self):
+        """Red on the old code: run 4 was replaced by run 5 and sits above breaking run 3, so it is outside 3's span (green run 2 up to run 3). The blame
+        names run 3's commit alone; the walk from the newest red run 5 names run 4's commit too."""
+        page = [page_run(5, "failure", attempt=2), page_run(4, "cancelled"), page_run(3, "failure", attempt=2), page_run(2, "success")]
+        jobs = {5: [job_row("scope", "success"), job_row("checks", "failure")], 4: [], 3: [job_row("scope", "success"), job_row("checks", "failure")],
+                2: [job_row("scope", "success"), job_row("checks", "success")]}
+        blamed = clear_rule.judge(page, FLOWS, set(), {}, lambda r: jobs.get(r["id"]), lambda r: CHECKS_TEXT).blamed
+        self.assertEqual(blamed, [page[2]["head_sha"]], "the blame names a commit above the breaking run: a replaced run newer than it is outside its span")
+
+    def test_control_a_replaced_run_below_the_breaking_run_stays_blamed_under_a_newer_red_run(self):
+        """Control, green on the old code: run 2 was replaced by run 3 and sits between green run 1 and breaking run 3, so its commit stays in the span,
+        though a newer red run 5 sits above the breaking run."""
+        page = [page_run(5, "failure", attempt=2), page_run(3, "failure", attempt=2), page_run(2, "cancelled"), page_run(1, "success")]
+        jobs = {5: [job_row("scope", "success"), job_row("checks", "failure")], 3: [job_row("scope", "success"), job_row("checks", "failure")],
+                2: [], 1: [job_row("scope", "success"), job_row("checks", "success")]}
+        blamed = clear_rule.judge(page, FLOWS, set(), {}, lambda r: jobs.get(r["id"]), lambda r: CHECKS_TEXT).blamed
+        self.assertEqual(blamed, [page[1]["head_sha"], page[2]["head_sha"]], "a replaced run between the green run and the breaking run is not blamed")
+
+    def test_control_the_scripted_host_reads_a_red_job_red_through_base_state(self):
+        """Control, green on the old code: the cases above compare with base_state, so base_state must show a red job red on this host."""
+        verdict, red = base_judgment([page_run(2, "failure")], {2: [job_row("checks", "failure")]})
+        self.assertEqual(verdict, "red")
+        self.assertEqual(red, [(2, ["checks"])])
+
+
+class SupersededJobStarted(unittest.TestCase):
+    """job_started, the one home of "a job ran" that superseded_run asks. A job a cancel replaced has runner 0 and no steps; a job with a runner ran, though it has no steps."""
+
+    def test_a_job_with_a_runner_and_no_steps_is_started(self):
+        self.assertTrue(clear_rule.job_started(job_row("checks", "cancelled", minutes=2, runner_id=4242, steps=[])),
+                        "a job with runner 4242 and no steps is judged not started, so the run it is in reads as replaced")
+
+    def test_control_a_job_with_runner_zero_and_no_steps_is_not_started(self):
+        """Control: a job a cancel replaced keeps the cancel time as started_at, but has runner 0 and no steps, so it did not start."""
+        self.assertFalse(clear_rule.job_started(job_row("checks", "cancelled", minutes=2, runner_id=0, steps=[])),
+                         "a job with runner 0 and no steps is judged started, so the run it is in reads as a real cancel")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,1 @@
+- hook-write-skips-sha-record: the post-merge hook in install.ps1 rewrites settings.json but does not update state/settings-last-write.sha256. The next install therefore takes settings.json as edited and backs it up, as install.ps1 warns. Harmless; no fix built. Seen: 2026-12-05 x1

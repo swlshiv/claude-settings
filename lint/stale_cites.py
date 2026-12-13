@@ -6,7 +6,8 @@
 
 Refuses a range that leaves a tracked Markdown line naming a name the range removed.
   STALE001  the line names a path the range deleted or renamed, and the path is absent at head.
-            A rename names its new home.
+            A rename names its new home. A deleted generated page that head's .gitignore lists is no finding
+            (`off_tree_pages`).
   STALE002  the line cites `<file.py> <name>` as "`file.py` `name`" or "(file.py name)", and `name` was bound
             in that file at base (read with `ast`) and is not bound at head. `names_in` walks each module-level
             statement, also inside a module-level if, try, with, for, while or match, never inside a def or
@@ -85,9 +86,10 @@ Each Markdown file is read as committed at head, never from the working tree.
 --tree [REV] reads every tracked Markdown file at REV (default HEAD) instead of a range, so it fires on lines no
 change touched. It is opt-in (the ste-lint input `tree-cites`). It needs no base, so a shallow clone is fine.
   STALE003  the line names `<folder>/.../<file.ext>` that is no tracked file (or folder) at REV, as written or
-            from the folder of the Markdown file. One tracked file with the same name elsewhere is named as a
-            hint. A cite with a placeholder character, no extension, no folder part, or a first segment that is
-            no tracked top folder is no path cite, so it never fires.
+            from the folder of the Markdown file, unless it is a generated page that REV's .gitignore lists
+            (`off_tree_pages`). One tracked file with the same name elsewhere is named as a hint. A cite with a
+            placeholder character, no extension, no folder part, or a first segment that is no tracked top folder
+            is no path cite, so it never fires.
   STALE004  the line anchors `path:N` or `path:N-M` on a tracked file, and N is below 1, M is below N, or the
             last number is past the file's last line. A dead path gives STALE003 only.
 --tree and --range are exclusive.
@@ -150,7 +152,8 @@ A range whose merge-base or diff failed adds starts to tell the cause apart, an 
 three; a base with a first-parent suffix adds a `rev-list`, so five and four; the root form `HEAD~1..HEAD` five (its
 three-dot form six); a passing run adds none.
 A --tree run starts one python3, then git rev-parse, ls-tree and one cat-file --batch. It reads each tracked .md
-once, and each file a line anchor names once more, even when that file is a .md. It writes no file and prints no report.
+once, and each file a line anchor names once more, even when that file is a .md. It writes no file and prints no report. The off-tree page test reads the root
+.gitignore blob once through that same `cat-file`, only when a dead cite or a removed path is a .md, so it starts no process.
 """
 import argparse
 import ast
@@ -165,12 +168,14 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # the cost contract: a run writes no file, so no .pyc for the import below
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # lint/, for the lazy `import hook_catalog` in `off_tree_pages`
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import layout  # noqa: E402  the one home of where a repo keeps its decisions (lint/layout.py)
-from precompact_handoff import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds (hooks/precompact_handoff.py)
+from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds (hooks/swlshiv_precompaction.py)
 import route_match  # noqa: E402  the one home of the route rows file's path (hooks/route_match.py)
-from rule_audit import ANCHOR_RE, RULE_FILES  # noqa: E402  the one home of the anchor pattern and the rule files
+# The one home of the anchor reader (and the Unknown it raises), the code span pattern and the rule files.
+from rule_audit import CODE_SPAN, RULE_FILES, Unknown, anchor_sentences  # noqa: E402
 
 RECORDS_PAGE = "docs/records.md"
 CODE_NAME_CITE = "STALE010"  # a dead Python name cite on an added line (`dead_name_cites`)
@@ -197,10 +202,6 @@ DISABLE_RE = re.compile(r"<!--\s*ste-disable-line([^>]*?)-->")
 SIMPLE_PATH = re.compile(r"^%s$" % RUN)
 FILE_CITE = re.compile(r"^[^/]+(?:/[^/]+)*/[^/]*[^/.]\.[A-Za-z0-9]+$")  # a folder part and an extension
 ANCHOR = re.compile(r":(\d+)(?:-(\d+))?(?!\w)")
-
-
-class Unknown(Exception):
-    """A read that could not run."""
 
 
 class UnknownText(str):
@@ -434,7 +435,7 @@ def read_diff(diff_args, head=None, base=None):
     return removed, renamed, modified, added, added_markdown_lines(patch)
 
 
-PY_FACTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "plain-english-map",
+PY_FACTS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "skills", "plain-english-map",
                         "scripts", "lib", "py-facts.py")
 _py_facts = []
 
@@ -621,6 +622,28 @@ def disabled(line):
     return codes
 
 
+def off_tree_pages(batch, rev):
+    """A predicate: True for a path that is a generated page moved off the tree at `rev`. The generator writes the page
+    (`hook_catalog.is_generated_page`, its one list) and the root .gitignore at `rev` lists it
+    (`hook_catalog.gitignore_lists`, the one reader of that rule). Such a path is no dead cite: CI writes it to the
+    pages branch. A misspelt path, or a path ignored for another reason (node_modules, a cache, a log), is no generated
+    page, so it stays dead. The .gitignore is one blob read through `batch`, once, and only when a Markdown path asks;
+    `hook_catalog` is imported only then too."""
+    held = []  # [(hook_catalog, .gitignore text or None)] once read
+
+    def listed(path):
+        if not path.endswith(".md"):
+            return False
+        if not held:
+            import hook_catalog
+            data = batch.get("%s:.gitignore" % rev)
+            held.append((hook_catalog, None if data is None else data.decode("utf-8", "replace")))
+        catalog, text = held[0]
+        return text is not None and catalog.is_generated_page(path) and catalog.gitignore_lists(text, path)
+
+    return listed
+
+
 def in_tracked_top(cite, tops):
     """True when the first folder of a path cite is in `tops`, the tracked top folders. A cite into any other folder
     (another repo, a library, a src-layout package) names nothing this tree holds. STALE003 (`scan_tree`) and
@@ -671,8 +694,9 @@ class PathReader:
     def prepare(self, rng):
         """None when the range removes no path, else the state `line` reads."""
         gone = {}  # path -> new home or None
+        off_tree = off_tree_pages(rng.batch, rng.head)
         for path in rng.removed + list(rng.renamed):
-            if rng.batch.get("%s:%s" % (rng.head, path)) is None:
+            if rng.batch.get("%s:%s" % (rng.head, path)) is None and not (path in rng.removed and off_tree(path)):
                 gone[path] = rng.renamed.get(path)
         if not gone:
             return None
@@ -906,7 +930,7 @@ class ValueReader:
 
 
 # The rows file as a repo path, for a read at head. Derived from the one home of its path, never copied.
-ROWS_AT_HEAD = os.path.relpath(route_match.ROUTE_ROWS_FILE, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+ROWS_AT_HEAD = os.path.relpath(route_match.ROUTE_ROWS_FILE, os.path.join(os.path.dirname(os.path.realpath(__file__)),
                                                                        "..")).replace(os.sep, "/")
 HTML_COMMENT = re.compile(r"<!--.*?-->")
 # Text in straight or curly double quotes, or a bare file path (a folder part and an extension): a mention, no claim.
@@ -980,51 +1004,153 @@ def has_source(rest):
     return any(SOURCE.match(word.rstrip(".")) for word in re.split(r"[\s,;]+", rest) if word)
 
 
-def backing_path(kind, rest):
-    """The file a `read` or `test` backing points at, or None for any other kind."""
+SYMBOL_WORD = re.compile(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?:\(\))?\Z")  # a name, or a dotted Class.method
+FILE_WORD = re.compile(r"/|\.(?:py|mjs|cjs|js|ts|sh|md|json|ya?ml|toml|txt|cfg|ini|html|css)\Z")  # a word that is a file, not Class.method
+CITE_VERBS = ("read", "test")  # the words that open a cite, never a name
+CITE_TOKEN = re.compile(r"([^\s,;]+)([\s,;]*)")  # a word and the separator after it
+
+
+def cite_targets(kind, rest):
+    """[(path, word, symbols)] for each file a `read` or `test` backing points at, in the order the cite names them. `word` is the path
+    word as written (it may carry a `:N-M` line range, which belongs to that path); `symbols` is the list of names a `path::name` gives, or
+    the names that follow the path (`path ALPHA, beta`; a dotted `Class.method` is one name), else empty. A name followed by a space and
+    more lower-case words is prose, not a symbol. Empty for any other kind."""
     if kind == "test":
         node = TEST_CITE.match(rest)
-        return node.group(1) if node else None
-    if kind == "read":
-        word = next((w.rstrip(".") for w in re.split(r"[\s,;]+", rest) if SOURCE.match(w.rstrip("."))), None)
-        return re.split(r"::?\d*", word, maxsplit=1)[0] if word else None
-    return None
+        return [(node.group(1), rest, [rest.rsplit("::", 1)[-1]])] if node else []
+    if kind != "read":
+        return []
+    raw = [(word, sep) for word, sep in CITE_TOKEN.findall(rest) if word.rstrip(".")]
+    tokens = [(word.rstrip("."), sep) for word, sep in raw]
+    found, collecting = [], False
+    for index, (word, sep) in enumerate(tokens):
+        if SOURCE.match(word) and not (collecting and SYMBOL_WORD.match(word) and not FILE_WORD.search(word)):
+            named = re.findall(r"::(\w+)", word)
+            found.append((re.split(r"::?\d*", word, maxsplit=1)[0], word, named[-1:]))
+            collecting = not named
+            continue
+        symbol = SYMBOL_WORD.match(word)
+        if not (collecting and symbol) or word in CITE_VERBS:
+            collecting = False  # a cite verb opens the next cite; it is never a name
+            continue
+        if raw[index - 1][0].endswith(".") and word[:1].isupper():
+            collecting = False  # a capitalised word after a sentence end starts new prose
+            continue
+        following = tokens[index + 1][0] if index + 1 < len(tokens) else ""
+        words_follow = not re.search(r"[,;]", sep) and following and not (SOURCE.match(following) and FILE_WORD.search(following))
+        after_comma = "," in tokens[index - 1][1]
+        if words_follow and (following[:1].islower() or after_comma):
+            collecting = False  # a name and more lower-case words, or a name after a comma and more words: prose
+            continue
+        if symbol.group(1) not in found[-1][2]:
+            found[-1][2].append(symbol.group(1))
+    return found
+
+
+def targets_by_path(targets):
+    """[(path, word, symbols)] with each path once: the first word the cite wrote for it, and the names of all its targets, in cite order."""
+    merged = {}
+    for path, word, symbols in targets:
+        entry = merged.setdefault(path, (path, word, []))
+        entry[2].extend(name for name in symbols if name not in entry[2])
+    return list(merged.values())
+
+
+def backing_path(kind, rest):
+    """The first file a `read` or `test` backing points at, or None for any other kind."""
+    targets = cite_targets(kind, rest)
+    return targets[0][0] if targets else None
+
+
+def assigned_names(node):
+    """The plain names a statement binds: an assignment's targets, tuple targets unpacked; empty for any other statement."""
+    if isinstance(node, ast.Assign):
+        targets = node.targets
+    elif isinstance(node, ast.AnnAssign):
+        targets = [node.target]
+    else:
+        return []
+    bound = [t for target in targets for t in (target.elts if isinstance(target, ast.Tuple) else [target])]
+    return [t.id for t in bound if isinstance(t, ast.Name)]
 
 
 def defined_line(text, name):
-    """The first line where `name` is a def or class in the Python `text`, found through the AST so a comment, a docstring or a string
-    that names it is never the answer. 0 when the text parses and defines no such name; None when it is not Python."""
+    """The first line where `name` is a def or class in the Python `text`, or a module-level assignment (a constant), found through the AST
+    so a comment, a docstring or a string that names it is never the answer. A dotted `Class.method` is the def, class or assignment
+    `method` in the body of a class `Class`, nested as far as the name goes. 0 when the text parses and defines no such name; None when
+    it is not Python."""
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError):
         return None
     kinds = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-    return min((n.lineno for n in ast.walk(tree) if isinstance(n, kinds) and n.name == name), default=0)
+    first, *inner = name.split(".")
+    if not inner:
+        lines = [n.lineno for n in ast.walk(tree) if isinstance(n, kinds) and n.name == name]
+        lines += [node.lineno for node in tree.body if name in assigned_names(node)]
+        return min(lines, default=0)
+    scopes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == first]
+    for part in inner[:-1]:
+        scopes = [n for scope in scopes for n in scope.body if isinstance(n, ast.ClassDef) and n.name == part]
+    last = inner[-1]
+    lines = [n.lineno for scope in scopes for n in scope.body
+             if (isinstance(n, kinds) and n.name == last) or last in assigned_names(n)]
+    return min(lines, default=0)
 
 
-def cited_excerpt(cite, text, limit=40):
-    """The numbered lines of a backing file's `text` that `cite` points at, at most `limit`: a `read path:N` or
-    `path:N-M` gives those lines, a `test path::name` gives the lines from where `name` is defined, and any other
-    cite with a backing path gives the top of the file. A cite with no backing path gives None. A prose judge sends
-    this beside the line, so the model reads what the line cites."""
-    kind, rest = cite_kind(cite)
-    if backing_path(kind, rest) is None:
-        return None
+def excerpt_rows(kind, text, symbols, limit, row_chars, anchor_in):
+    """The numbered rows of one file's `text` that one cite target points at. `anchor_in` is the path word, searched for a line number.
+    With several `symbols` that the file defines, `limit` rows are shared among them, `limit // count` from each definition."""
     rows = text.replace("\r\n", "\n").split("\n")
-    first, last = 1, limit
-    anchor = re.search(r"[\w./@+~-]:(\d+)(?:-(\d+))?\b", rest) if kind == "read" else None
+    anchor = re.search(r"[\w./@+~-]:(\d+)(?:-(\d+))?\b", anchor_in) if kind == "read" else None
     if anchor:
-        first = int(anchor.group(1))
-        last = int(anchor.group(2) or first)
-    elif kind == "test" and TEST_CITE.match(rest):
-        name = rest.rsplit("::", 1)[-1]
-        line = defined_line(text.replace("\r\n", "\n"), name)
-        if line is None:  # not Python: the first row that names it
-            line = next((n for n, row in enumerate(rows, 1) if re.search(r"\b%s\b" % re.escape(name), row)), 0)
-        first = line or 1
-    first = max(first, 1)
-    last = min(max(last, first), first + limit - 1, len(rows))
-    return "\n".join("%d: %s" % (n, rows[n - 1]) for n in range(first, last + 1))
+        first = max(int(anchor.group(1)), 1)
+        last = max(int(anchor.group(2) or first), first)
+        shown = range(first, min(last, first + limit - 1, len(rows)) + 1)
+    else:
+        source = "\n".join(rows)
+        starts = set()
+        for symbol in symbols[:limit]:
+            line = defined_line(source, symbol)
+            if line is None and kind == "test":  # not Python: the first row that names it
+                line = next((n for n, row in enumerate(rows, 1) if re.search(r"\b%s\b" % re.escape(symbol), row)), 0)
+            if line:
+                starts.add(line)
+        share = limit // len(starts) if starts else limit
+        shown = sorted({n for line in starts for n in range(line, line + share)} or range(1, limit + 1))
+        shown = [n for n in shown if n <= len(rows)]
+    cut = (lambda row: cut_row(row, row_chars)) if row_chars else (lambda row: row)
+    return "\n".join("%d: %s" % (n, cut(rows[n - 1])) for n in shown)
+
+
+def cited_excerpt(cite, text, limit=40, row_chars=None):
+    """The numbered lines of a backing file's `text` that `cite` points at, at most `limit`: a `read path:N` or
+    `path:N-M` gives those lines (the range belongs to the path it follows), and a `read path name`, `read path::name` or `test path::name`
+    gives the lines from where `name` is defined (a def, a class, a method, a dotted `Class.method` or a module-level assignment), up to
+    `limit` rows from there. A cite of several names (`read path ALPHA, beta`) shares the `limit` rows of its path among the names the file
+    defines, `limit // count` rows from each; rows that overlap show once, in line order. A name followed by lower-case prose words is no name.
+    A name the file does not define, a `read` of a file that is not Python, and any other cite with a backing path give the top of the file;
+    a `test path::name` of a file that is not Python starts at the first row that names the symbol. A cite with no backing path gives None.
+    `text` is one file's text, read for the cite's first path; or a {path: text} mapping, which gives one block per cited path found in
+    it, each opened by a `== path` row and capped at `limit` rows (a cite of one path gives that block bare). A prose judge sends this
+    beside the line, so the model reads what the line cites. With `row_chars`, each row is cut to that many characters with the cut
+    marker (cut_row); a row is whole otherwise."""
+    kind, rest = cite_kind(cite)
+    targets = cite_targets(kind, rest)
+    if not targets:
+        return None
+    targets = targets_by_path(targets)
+    if isinstance(text, str):
+        return excerpt_rows(kind, text, targets[0][2], limit, row_chars, targets[0][1])
+    blocks = {}
+    for path, word, symbol in targets:
+        if path in text:
+            blocks[path] = excerpt_rows(kind, text[path], symbol, limit, row_chars, word)
+    if not blocks:
+        return None
+    if len(targets) < 2:
+        return next(iter(blocks.values()))
+    return "\n".join("== %s\n%s" % block for block in blocks.items())
 
 
 def backed_lines(texts, changed):
@@ -1061,6 +1187,11 @@ NAMED_MAX_BYTES = 256 * 1024  # a named file larger than this is skipped, never 
 NAMED_ROW_CHARS = 200  # an excerpt row longer than this is cut, with a marker
 
 
+def cut_row(row, chars=NAMED_ROW_CHARS):
+    """`row` whole when it is at most `chars` characters, else its first `chars` characters and a marker that says where it was cut. The one cut marker of a prose judge prompt."""
+    return row if len(row) <= chars else row[:chars] + " [row cut at %d characters]" % chars
+
+
 def named_too_large(text):
     """True when `text` is over NAMED_MAX_BYTES (UTF-8), so named_excerpt skips it. Exactly NAMED_MAX_BYTES is not too large."""
     return len(text) > NAMED_MAX_BYTES or (len(text) * 4 > NAMED_MAX_BYTES and len(text.encode("utf-8", "replace")) > NAMED_MAX_BYTES)
@@ -1088,10 +1219,7 @@ def named_excerpt(names, text, around=3, limit=40):
     for n in shown:
         if last is not None and n != last + 1:
             out.append("...")
-        row = rows[n - 1]
-        if len(row) > NAMED_ROW_CHARS:
-            row = row[:NAMED_ROW_CHARS] + " [row cut at %d characters]" % NAMED_ROW_CHARS
-        out.append("%d: %s" % (n, row))
+        out.append("%d: %s" % (n, cut_row(rows[n - 1])))
         last = n
     if len(ordered) > limit:
         out.append("[more lines left out at the %d-row cap]" % limit)
@@ -1547,22 +1675,6 @@ MECHANISMS = "lint/rule_mechanisms.json"
 # top dirs a source path may start with, a different set), so it lives here.
 RULE_DIRS = ("hooks/", "lint/", "bin/", "actions/", ".github/")
 HOME_LINE = re.compile(r"^Home:[ \t]*`?([^\s`]+)`?[ \t]*$", re.M)
-CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
-
-
-def anchor_sentences(text):
-    """{slug: the prose since the previous anchor, or the paragraph start, spaces collapsed}. An anchor inside a
-    code span is a mention of the form, not an anchor."""
-    found = {}
-    for block in re.split(r"\n[ \t]*\n", text.replace("\r\n", "\n")):
-        spans = [m.span() for m in CODE_SPAN.finditer(block)]
-        start = 0
-        for match in ANCHOR_RE.finditer(block):
-            if any(a <= match.start() < b for a, b in spans):
-                continue
-            found[match.group(1)] = " ".join(block[start:match.start()].split())
-            start = match.end()
-    return found
 
 
 def decision_folders():
@@ -1607,8 +1719,9 @@ def anchor_report(rng, rules):
         if path not in rng.changed:
             continue
         old, new = rng.batch.get("%s:%s" % (rng.base, path)), rng.batch.get("%s:%s" % (rng.head, path))
-        before = anchor_sentences(old.decode("utf-8", "replace")) if old is not None else {}
-        after = anchor_sentences(new.decode("utf-8", "replace")) if new is not None else {}
+        # whole sentences (budget None): a word past the pointer budget is still a change. `.get` and `in` never raise Unknown.
+        before = anchor_sentences(old.decode("utf-8", "replace"), None) if old is not None else {}
+        after = anchor_sentences(new.decode("utf-8", "replace"), None) if new is not None else {}
         for slug in sorted(s for s in set(before) | set(after) if before.get(s) != after.get(s)):
             what = "added" if slug not in before else "removed" if slug not in after else "changed"
             row = (rules.get(slug) or {}).get("mechanism")
@@ -1740,6 +1853,7 @@ def scan_tree(rev):
         by_name.setdefault(p.rsplit("/", 1)[-1], []).append(p)
     mds = markdown_files(entries, exclude_patterns("."))
     batch = BlobReader()
+    off_tree = off_tree_pages(batch, rev)
     regular = set(file_paths(entries))
     counts = {}  # tracked file -> its line count, read once
 
@@ -1766,7 +1880,7 @@ def scan_tree(rev):
                     home = next((c for c in (cite, posixpath.normpath(posixpath.join(folder, cite)))
                                  if c in files or c in folders), None)
                     if home is None:
-                        if "STALE003" not in off:
+                        if "STALE003" not in off and not off_tree(cite):
                             same = by_name.get(cite.rsplit("/", 1)[-1], [])
                             hint = " (did you mean %s?)" % same[0] if len(same) == 1 else ""
                             found.setdefault((md, number, "STALE003"), []).append(

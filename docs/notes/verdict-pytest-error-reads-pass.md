@@ -1,0 +1,1 @@
+- verdict-pytest-error-reads-pass: After PR 4041 (the verdict summary fix), `bin/verdict` reads pytest's `N failed` only, so a summary with only `N error` (collection or fixture errors) on exit 0 still reads PASS. Pytest itself exits non-zero on errors, so only a wrapper that drops the exit code reaches it. Seen: 2026-11-28 x1

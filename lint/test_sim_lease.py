@@ -2,13 +2,14 @@
 """Tests for bin/sim-lease, the Mac-wide lease that bin/sim-test takes before its own boot.
 
 Run: python3 lint/test_sim_lease.py. SIM_LEASE=PATH picks the tool; the default is bin/sim-lease in this repo.
-No case reads this machine's load or OS: PATH shims for uname and sysctl read files in the case's own folder, and the
-ps shim passes through to the real ps except for a start time that a case sets. CI and GITHUB_ACTIONS are unset for
+No case reads this machine's load, OS or devices: PATH shims for uname, sysctl and xcrun read files in the case's own
+folder, and the ps shim passes through to the real ps except for a start time that a case sets. The xcrun shim answers
+`simctl list devices -j` from a device list the case writes (the fleet by default) and logs each call. The device ids
+here are fresh: no repo file holds them, and a take finds each phone by its name. CI and GITHUB_ACTIONS are unset for
 each run. A holder is a live `sleep` child or a child already reaped, so no case depends on a pid being free.
 Temp files follow decisions/test-temp-standard.md: one run folder from lint/_test_temp.py per run, removed at the end.
 """
-import importlib.machinery
-import importlib.util
+import json
 import os
 import re
 import shutil
@@ -24,10 +25,28 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SIM_LEASE = os.environ.get("SIM_LEASE") or os.path.join(HERE, "..", "bin", "sim-lease")
 REAL_PS = shutil.which("ps") or "/bin/ps"
 RUN_FOLDER = None
-SLOT_UDID = None  # read from the tool under test in setUpModule: the one home of the device IDs
+
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo"
+# The fleet a take finds by name: (name, udid) pairs. The ids are fresh, and no repo file holds them.
+FLEET_PAIRS = [("iPhone Duo", "5E7A0001-0000-4000-8000-0000000000A1"),
+               ("iPhone Duo 2", "5E7A0002-0000-4000-8000-0000000000A2"),
+               ("iPhone 18 Pro", "5E7A0003-0000-4000-8000-0000000000A3")]
+FLEET = dict(FLEET_PAIRS)
+TWIN = "5E7A0004-0000-4000-8000-0000000000A4"  # a second device named iPhone Duo, for the doubled-name case
 
 UNAME_SH = '#!/bin/sh\necho "${SIM_LEASE_TEST_UNAME:-Darwin}"\n'
-SYSCTL_SH = '#!/bin/sh\necho read >> "$SIM_LEASE_TEST_LOADLOG"\ncat "$SIM_LEASE_TEST_LOAD"\n'
+# `sysctl -n hw.ncpu` answers the case's CPU count (SIM_LEASE_TEST_NCPU), fixed per case, so the per-CPU load never reads the host.
+# Only the load read is logged: the count is not a load read.
+SYSCTL_SH = ('#!/bin/sh\n'
+             'case "$*" in *hw.ncpu*) cat "$SIM_LEASE_TEST_NCPU"; exit 0;; esac\n'
+             'echo read >> "$SIM_LEASE_TEST_LOADLOG"\n'
+             'cat "$SIM_LEASE_TEST_LOAD"\n')
+# Every call is logged. A case that writes SIM_LEASE_TEST_XCRUN_RC makes the call exit with that code; the list is printed
+# from SIM_LEASE_TEST_DEVICES either way.
+XCRUN_SH = ('#!/bin/sh\necho "$*" >> "$SIM_LEASE_TEST_XCRUN_LOG"\n'
+            'if [ -f "$SIM_LEASE_TEST_XCRUN_RC" ]; then exit "$(cat "$SIM_LEASE_TEST_XCRUN_RC")"; fi\n'
+            'cat "$SIM_LEASE_TEST_DEVICES"\n')
 # A start time that a case wrote for pid P wins for `ps -o lstart= -p P`. Every other ps call is the real one.
 PS_SH = """#!/bin/sh
 pid= prev= lstart=
@@ -44,22 +63,20 @@ exec "$SIM_LEASE_TEST_REAL_PS" "$@"
 """
 
 
-def load_slot_udid(path):
-    """SLOT_UDID as the tool at PATH defines it. It is read from that file, never copied into this one."""
-    loader = importlib.machinery.SourceFileLoader("sim_lease_under_test", path)
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-    loader.exec_module(module)
-    return module.SLOT_UDID
+def device_list(pairs):
+    """`xcrun simctl list devices -j` for (name, udid) PAIRS: one runtime, every device available and shut down."""
+    return json.dumps({"devices": {RUNTIME: [
+        {"name": name, "udid": udid, "state": "Shutdown", "isAvailable": True, "deviceTypeIdentifier": DEVICE_TYPE}
+        for name, udid in pairs]}})
 
 
 def setUpModule():
-    global RUN_FOLDER, SLOT_UDID
+    global RUN_FOLDER
     try:
         import fcntl  # noqa: F401  sim-lease locks with it; Windows' Python has none
     except ImportError:
         raise unittest.SkipTest("bin/sim-lease is Mac-only: it needs fcntl, which this Python lacks")
     RUN_FOLDER = _test_temp.run_folder()
-    SLOT_UDID = load_slot_udid(SIM_LEASE)
 
 
 def tearDownModule():
@@ -98,18 +115,57 @@ class LeaseCase(unittest.TestCase):
         self.ps_dir = os.path.join(base, "ps")
         self.load_file = os.path.join(base, "loadavg")
         self.load_log = os.path.join(base, "load_reads")
+        self.ncpu_file = os.path.join(base, "ncpu")
+        self.devices = os.path.join(base, "devices.json")
+        self.xcrun_log = os.path.join(base, "xcrun_calls")
+        self.xcrun_rc = os.path.join(base, "xcrun_rc")
         for d in (self.cfg, self.home, self.shims, self.ps_dir):
             os.makedirs(d)
-        for name, text in (("uname", UNAME_SH), ("sysctl", SYSCTL_SH), ("ps", PS_SH)):
+        for name, text in (("uname", UNAME_SH), ("sysctl", SYSCTL_SH), ("ps", PS_SH), ("xcrun", XCRUN_SH)):
             path = os.path.join(self.shims, name)
             with open(path, "w") as f:
                 f.write(text)
             os.chmod(path, 0o755)
         self.set_load("0.50", "0.50", "0.50")
+        self.set_ncpu(15)  # 15 CPUs: the default load (0.50) is far under 4.0 per CPU, so a case that sets no load is granted
+        self.set_fleet(FLEET_PAIRS)
 
     def set_load(self, one, five, fifteen):
         with open(self.load_file, "w") as f:
             f.write("{ %s %s %s }\n" % (one, five, fifteen))
+
+    def set_ncpu(self, count):
+        """The CPU count `sysctl -n hw.ncpu` answers. Each case sets its own; the setUp default is 15."""
+        with open(self.ncpu_file, "w") as f:
+            f.write("%d\n" % count)
+
+    def set_fleet(self, pairs):
+        """The device list the xcrun shim prints for `simctl list devices -j`: (name, udid) PAIRS."""
+        with open(self.devices, "w") as f:
+            f.write(device_list(pairs))
+
+    def set_devices_text(self, text):
+        with open(self.devices, "w") as f:
+            f.write(text)
+
+    def set_xcrun_rc(self, code):
+        with open(self.xcrun_rc, "w") as f:
+            f.write("%d\n" % code)
+
+    def xcrun_calls(self):
+        try:
+            with open(self.xcrun_log) as f:
+                return len(f.read().splitlines())
+        except FileNotFoundError:
+            return 0
+
+    def leases(self):
+        """The lease records in leases.json, or [] when the file is absent."""
+        try:
+            with open(os.path.join(self.cfg, "state", "sim-lease", "leases.json")) as f:
+                return json.load(f)["leases"]
+        except FileNotFoundError:
+            return []
 
     def load_reads(self):
         try:
@@ -124,7 +180,10 @@ class LeaseCase(unittest.TestCase):
         env.update(HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg,
                    PATH=self.shims + os.pathsep + os.environ.get("PATH", ""), SIM_LEASE_POLL="1",
                    SIM_LEASE_TEST_LOAD=self.load_file, SIM_LEASE_TEST_LOADLOG=self.load_log,
-                   SIM_LEASE_TEST_PS=self.ps_dir, SIM_LEASE_TEST_REAL_PS=REAL_PS)
+                   SIM_LEASE_TEST_NCPU=self.ncpu_file,
+                   SIM_LEASE_TEST_PS=self.ps_dir, SIM_LEASE_TEST_REAL_PS=REAL_PS,
+                   SIM_LEASE_TEST_DEVICES=self.devices, SIM_LEASE_TEST_XCRUN_LOG=self.xcrun_log,
+                   SIM_LEASE_TEST_XCRUN_RC=self.xcrun_rc)
         env.update(extra)
         return env
 
@@ -132,8 +191,10 @@ class LeaseCase(unittest.TestCase):
         return subprocess.run([sys.executable, SIM_LEASE, *args], env=self.env(**(env or {})),
                               capture_output=True, text=True, timeout=60)
 
-    def take(self, device, pid, wait=1, env=None, udid=False):
+    def take(self, device, pid, wait=1, env=None, udid=False, avoid=()):
         extra = ["--udid"] if udid else []
+        for device_udid in avoid:
+            extra += ["--avoid", device_udid]
         return self.run_tool("take", "--device", device, "--pid", str(pid), "--wait", str(wait), *extra, env=env)
 
     def give(self, pid):
@@ -141,6 +202,16 @@ class LeaseCase(unittest.TestCase):
 
     def status(self):
         return self.run_tool("status")
+
+    def assert_waits_then_refused(self, device, needle):
+        before = self.load_reads()
+        r = self.take(device, os.getpid(), wait=2)
+        self.assertEqual(r.returncode, 1, "a %s take at this load is not refused with exit 1" % device)
+        self.assertGreaterEqual(self.load_reads() - before, 2,
+                                "a %s take does not wait: it reads the load once" % device)
+        lines = [line for line in r.stderr.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, "the refusal of a %s take is not one stderr line" % device)
+        self.assertIn(needle, lines[0], "the refusal of a %s take does not name the load" % device)
 
     def spawn(self):
         """A live holder: a child process that stays alive until the case ends."""
@@ -158,7 +229,7 @@ class LeaseCase(unittest.TestCase):
         for _ in range(100):
             if mentions(self.status().stdout, pid):
                 return p
-            time.sleep(0.05)
+            time.sleep(0.05)  # poll interval of a condition wait; the try count is the deadline
         self.fail("the waiting %s take is not on the queue in status" % device)
 
 
@@ -168,20 +239,24 @@ class Slots(LeaseCase):
         self.assertEqual(grant(self.take("duo", first.pid)), (0, "1"), "the first duo take is not granted slot 1")
         self.assertEqual(grant(self.take("duo", second.pid)), (0, "2"), "the second duo take is not granted slot 2")
 
-    def test_slot_2_is_refused_at_a_5_minute_load_of_60(self):
+    def test_slot_2_is_refused_at_a_per_cpu_load_of_4_0(self):
         first, second = self.spawn(), self.spawn()
+        self.set_ncpu(10)
         self.assertEqual(grant(self.take("duo", first.pid)), (0, "1"), "the first duo take is not granted slot 1")
-        self.set_load("0.50", "60.00", "0.50")
+        self.set_load("0.50", "40.00", "0.50")
         r = self.take("duo", second.pid)
-        self.assertEqual(r.returncode, 1, "slot 2 is not refused at a 5-minute load of 60")
+        self.assertEqual(r.returncode, 1, "slot 2 is not refused at 4.0 per CPU (a 5-minute load of 40.00 on 10 CPUs)")
         self.assertEqual(r.stdout.strip(), "", "a refused duo take prints a slot")
 
-    def test_slot_2_is_granted_just_under_a_5_minute_load_of_60(self):
+    def test_slot_2_is_granted_under_a_per_cpu_load_of_3_0(self):
+        # 3.0 per CPU is under the limit, though the 5-minute load is 120.00.
         first, second = self.spawn(), self.spawn()
-        self.set_load("0.50", "59.99", "0.50")
-        self.assertEqual(grant(self.take("duo", first.pid)), (0, "1"), "the first duo take is not granted slot 1")
+        self.set_ncpu(40)
+        self.set_load("0.50", "120.00", "0.50")
+        self.assertEqual(grant(self.take("duo", first.pid)), (0, "1"),
+                         "the first duo take is refused at 3.0 per CPU (a 5-minute load of 120.00 on 40 CPUs)")
         self.assertEqual(grant(self.take("duo", second.pid)), (0, "2"),
-                         "slot 2 is refused at a 5-minute load of 59.99")
+                         "slot 2 is refused at 3.0 per CPU (a 5-minute load of 120.00 on 40 CPUs)")
 
     def test_a_third_duo_is_not_granted_while_slots_1_and_2_are_held(self):
         first, second, third = self.spawn(), self.spawn(), self.spawn()
@@ -193,34 +268,28 @@ class Slots(LeaseCase):
         self.assertEqual(r.stdout.strip(), "", "a refused third duo take prints a slot")
         self.assertGreaterEqual(self.load_reads() - before, 2, "the third duo take does not wait before it is refused")
 
-    def assert_waits_then_refused(self, device, needle):
-        before = self.load_reads()
-        r = self.take(device, os.getpid(), wait=2)
-        self.assertEqual(r.returncode, 1, "a %s take at this load is not refused with exit 1" % device)
-        self.assertGreaterEqual(self.load_reads() - before, 2,
-                                "a %s take does not wait: it reads the load once" % device)
-        lines = [line for line in r.stderr.splitlines() if line.strip()]
-        self.assertEqual(len(lines), 1, "the refusal of a %s take is not one stderr line" % device)
-        self.assertIn(needle, lines[0], "the refusal of a %s take does not name the load" % device)
-
-    def test_a_take_waits_then_exits_1_at_a_5_minute_load_of_100(self):
-        self.set_load("0.50", "100.00", "0.50")
+    def test_a_take_waits_then_exits_1_at_a_per_cpu_load_of_4_0(self):
+        self.set_ncpu(10)
+        self.set_load("0.50", "40.00", "0.50")
         for device in ("duo", "pro"):
             with self.subTest(device=device):
-                self.assert_waits_then_refused(device, "100")
+                self.assert_waits_then_refused(device, "4.00 per CPU on 10 CPUs")
 
-    def test_a_take_waits_then_exits_1_at_a_1_minute_load_of_60(self):
-        self.set_load("60.00", "0.50", "0.50")
-        for device in ("duo", "pro"):
-            with self.subTest(device=device):
-                self.assert_waits_then_refused(device, "60")
+    def test_a_1_minute_load_of_80_does_not_refuse_a_take(self):
+        # Only the 5-minute load per CPU is judged. The 1-minute load is not, so a 1-minute spike grants.
+        self.set_load("80.00", "0.50", "0.50")
+        duo, pro = self.spawn(), self.spawn()
+        self.assertEqual(grant(self.take("duo", duo.pid)), (0, "1"),
+                         "a duo take is refused at a 1-minute load of 80: the 1-minute load is judged")
+        self.assertEqual(grant(self.take("pro", pro.pid)), (0, "pro"),
+                         "a pro take is refused at a 1-minute load of 80: the 1-minute load is judged")
 
     def test_a_refusal_names_the_holder(self):
         first, second = self.spawn(), self.spawn()
         self.assertEqual(grant(self.take("duo", first.pid)), (0, "1"), "the first duo take is not granted slot 1")
         self.set_load("0.50", "100.00", "0.50")
         r = self.take("duo", second.pid)
-        self.assertEqual(r.returncode, 1, "a duo take at a 5-minute load of 100 is not refused")
+        self.assertEqual(r.returncode, 1, "a duo take at 6.67 per CPU (a 5-minute load of 100.00 on 15 CPUs) is not refused")
         self.assertTrue(mentions(r.stderr, first.pid), "the refusal does not name the holder's pid")
 
     def test_sim_lease_wait_sets_the_wait_when_wait_is_not_passed(self):
@@ -237,24 +306,63 @@ class PoolExclusive(LeaseCase):
         pid = self.spawn().pid
         self.assertEqual(grant(self.take("pro", pid)), (0, "pro"), "a pro take with nothing held is not granted pro")
 
-    def test_duo_is_refused_while_pro_is_held(self):
-        first, second = self.spawn(), self.spawn()
-        self.assertEqual(grant(self.take("pro", first.pid)), (0, "pro"), "the pro take is not granted pro")
-        self.assertEqual(self.take("duo", second.pid).returncode, 1, "a duo take is granted while pro is held")
+    def test_duo_is_granted_beside_a_held_pro_when_the_load_brake_allows(self):
+        # Ruling sims-load-brake-only (owner, 21:59 CST Nov 12): no pairing; only the load brake limits a grant.
+        holder, duo = self.spawn(), self.spawn()
+        self.assertEqual(grant(self.take("pro", holder.pid)), (0, "pro"), "the pro take is not granted pro")
+        self.assertEqual(grant(self.take("duo", duo.pid)), (0, "1"),
+                         "a duo take beside the held pro is not granted slot 1 at a load the brake allows")
 
-    def test_pro_is_refused_while_a_duo_is_held(self):
-        first, second = self.spawn(), self.spawn()
-        self.assertEqual(grant(self.take("duo", first.pid)), (0, "1"), "the duo take is not granted slot 1")
-        self.assertEqual(self.take("pro", second.pid).returncode, 1, "a pro take is granted while a duo is held")
+    def test_duo_beside_a_held_pro_is_refused_only_when_the_load_brake_refuses(self):
+        holder = self.spawn()
+        self.assertEqual(grant(self.take("pro", holder.pid)), (0, "pro"), "the pro take is not granted pro")
+        self.set_ncpu(10)
+        self.set_load("0.50", "40.00", "0.50")
+        self.assert_waits_then_refused("duo", "4.00 per CPU on 10 CPUs")
+
+    def test_pro_is_granted_beside_a_held_duo_when_the_load_brake_allows(self):
+        # Ruling sims-load-brake-only (owner, 21:59 CST Nov 12): no pairing; only the load brake limits a grant.
+        holder, pro = self.spawn(), self.spawn()
+        self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"), "the duo take is not granted slot 1")
+        self.assertEqual(grant(self.take("pro", pro.pid)), (0, "pro"),
+                         "a pro take beside the held duo is not granted pro at a load the brake allows")
+
+    def test_pro_beside_a_held_duo_is_refused_only_when_the_load_brake_refuses(self):
+        holder = self.spawn()
+        self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"), "the duo take is not granted slot 1")
+        self.set_ncpu(10)
+        self.set_load("0.50", "40.00", "0.50")
+        self.assert_waits_then_refused("pro", "4.00 per CPU on 10 CPUs")
+
+    def test_a_second_pro_is_refused_beside_a_held_pro(self):
+        # The pro slot is one slot. At a load the brake allows, a second pro waits, is refused, and the refusal names the
+        # held pro. Once that pro gives back, a pro take is granted.
+        self.set_load("0.50", "0.50", "0.50")
+        holder, second = self.spawn(), self.spawn()
+        self.assertEqual(grant(self.take("pro", holder.pid)), (0, "pro"), "the pro holder take is not granted pro")
+        before = self.load_reads()
+        r = self.take("pro", second.pid, wait=2)
+        self.assertEqual(r.returncode, 1, "a second pro take beside the held pro is granted")
+        self.assertEqual(r.stdout.strip(), "", "a refused second pro take prints a slot")
+        self.assertGreaterEqual(self.load_reads() - before, 2, "a second pro take beside the held pro does not wait")
+        lines = [line for line in r.stderr.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, "the refusal of a second pro take is not one stderr line")
+        self.assertIn("slot pro pid %d" % holder.pid, lines[0],
+                      "the refusal of a second pro take does not name the held pro")
+        self.give(holder.pid)
+        self.assertEqual(grant(self.take("pro", second.pid)), (0, "pro"),
+                         "a pro take is not granted once the held pro gives back")
 
 
 class Queue(LeaseCase):
     def test_second_waiter_is_not_granted_ahead_of_the_head(self):
-        holder, head, later = self.spawn(), self.spawn(), self.spawn()
-        self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"), "the first duo take is not granted slot 1")
+        # The head waits on the one pro slot, held by another pro lease. Slot 1 is free and the load allows a grant,
+        # so only the queue keeps the later duo out.
+        pro_holder, head, later = self.spawn(), self.spawn(), self.spawn()
+        self.assertEqual(grant(self.take("pro", pro_holder.pid)), (0, "pro"), "the pro holder take is not granted pro")
         self.queue_waiter("pro", head.pid)
         r = self.take("duo", later.pid)
-        self.assertEqual(r.returncode, 1, "a duo take is granted slot 2 ahead of the queued pro head")
+        self.assertEqual(r.returncode, 1, "a duo take is granted ahead of the queued pro head")
 
     def test_second_duo_is_granted_slot_2_when_no_waiter_is_queued(self):
         holder, later = self.spawn(), self.spawn()
@@ -304,9 +412,11 @@ class Queue(LeaseCase):
     def test_a_timed_out_take_leaves_the_queue(self):
         holder, head, later = self.spawn(), self.spawn(), self.spawn()
         self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"), "the first duo take is not granted slot 1")
+        self.set_load("0.50", "100.00", "0.50")
         r = self.take("pro", head.pid, wait=1)
-        self.assertEqual(r.returncode, 1, "a pro take with a duo held is not refused")
+        self.assertEqual(r.returncode, 1, "a pro take at 6.67 per CPU (a 5-minute load of 100.00 on 15 CPUs) is not refused")
         self.assertFalse(mentions(self.status().stdout, head.pid), "the timed-out pro take is still on the queue")
+        self.set_load("0.50", "0.50", "0.50")
         self.assertEqual(grant(self.take("duo", later.pid)), (0, "2"),
                          "a timed-out waiter still blocks the next duo take")
 
@@ -329,33 +439,150 @@ class Give(LeaseCase):
 
 
 class UdidTake(LeaseCase):
-    """take --udid prints the granted slot's device UDID (SLOT_UDID in the tool) where take prints the slot."""
+    """take --udid prints the granted slot's device UDID: the id of the device the slot names in the device list."""
 
     def test_duo_slots_print_their_own_udids(self):
         first, second = self.spawn(), self.spawn()
-        self.assertEqual(grant(self.take("duo", first.pid, udid=True)), (0, SLOT_UDID["1"]),
-                         "take --udid is not granted slot 1's UDID")
-        self.assertEqual(grant(self.take("duo", second.pid, udid=True)), (0, SLOT_UDID["2"]),
-                         "take --udid is not granted slot 2's UDID while slot 1 is held")
+        self.assertEqual(grant(self.take("duo", first.pid, udid=True)), (0, FLEET["iPhone Duo"]),
+                         "take --udid is not granted the id of the device named iPhone Duo for slot 1")
+        self.assertEqual(grant(self.take("duo", second.pid, udid=True)), (0, FLEET["iPhone Duo 2"]),
+                         "take --udid is not granted the id of the device named iPhone Duo 2 for slot 2 while slot 1 is held")
 
     def test_pro_prints_the_pro_udid(self):
         pid = self.spawn().pid
-        self.assertEqual(grant(self.take("pro", pid, udid=True)), (0, SLOT_UDID["pro"]),
-                         "take --udid for pro is not granted the pro UDID")
+        self.assertEqual(grant(self.take("pro", pid, udid=True)), (0, FLEET["iPhone 18 Pro"]),
+                         "take --udid for pro is not granted the id of the device named iPhone 18 Pro")
 
     def test_without_udid_the_take_still_prints_the_slot(self):
         pid = self.spawn().pid
         self.assertEqual(grant(self.take("duo", pid)), (0, "1"), "take without --udid no longer prints the slot")
 
     def test_each_slot_names_its_own_device(self):
-        udids = [SLOT_UDID[slot] for slot in ("1", "2", "pro")]
-        self.assertEqual(len(set(udids)), 3, "two slots name the same device UDID")
+        first, second, pro = self.spawn(), self.spawn(), self.spawn()
+        got = [self.take("duo", first.pid, udid=True), self.take("duo", second.pid, udid=True),
+               self.take("pro", pro.pid, udid=True)]
+        self.assertTrue(all(r.returncode == 0 for r in got), "a slot of the three is not granted")
+        self.assertEqual(len({r.stdout.strip() for r in got}), 3, "two slots print the same device UDID")
 
     def test_a_refused_take_udid_prints_nothing(self):
         self.set_load("0.50", "100.00", "0.50")
         r = self.take("duo", os.getpid(), udid=True)
-        self.assertEqual(r.returncode, 1, "a take --udid at a 5-minute load of 100 is not refused with exit 1")
+        self.assertEqual(r.returncode, 1, "a take --udid at 6.67 per CPU (a 5-minute load of 100.00 on 15 CPUs) is not refused with exit 1")
         self.assertEqual(r.stdout.strip(), "", "a refused take --udid prints a UDID")
+
+
+class Avoid(LeaseCase):
+    """take --avoid UDID never grants the slot whose device is UDID. With slot 1 avoided, slot 2 still waits on its per-CPU load bar."""
+
+    def test_an_avoided_slot_1_is_not_granted_and_slot_2_is_granted_instead(self):
+        holder = self.spawn()
+        self.assertEqual(grant(self.take("duo", holder.pid, udid=True, avoid=[FLEET["iPhone Duo"]])),
+                         (0, FLEET["iPhone Duo 2"]), "a duo take avoiding slot 1's device is not granted slot 2's device")
+
+    def test_an_avoided_slot_2_is_not_granted_while_slot_1_is_held(self):
+        first, second = self.spawn(), self.spawn()
+        self.assertEqual(grant(self.take("duo", first.pid, udid=True)), (0, FLEET["iPhone Duo"]),
+                         "the first duo take is not granted slot 1's device")
+        r = self.take("duo", second.pid, udid=True, avoid=[FLEET["iPhone Duo 2"]])
+        self.assertEqual(r.returncode, 1, "a duo take avoiding slot 2's device is granted while slot 1 is held")
+        self.assertEqual(r.stdout.strip(), "", "a refused duo take with --avoid prints a UDID")
+
+    def test_an_avoided_pro_is_not_granted(self):
+        holder = self.spawn()
+        r = self.take("pro", holder.pid, udid=True, avoid=[FLEET["iPhone 18 Pro"]])
+        self.assertEqual(r.returncode, 1, "a pro take avoiding the 18 Pro is granted it")
+        self.assertEqual(r.stdout.strip(), "", "a refused pro take with --avoid prints a UDID")
+
+    def test_slot_2_keeps_its_per_cpu_load_bar_when_slot_1_is_avoided(self):
+        # The CPU count is explicit: on 10 CPUs the per-CPU bar of 4.0 is a 5-minute load of 40.00.
+        first, second = self.spawn(), self.spawn()
+        self.set_ncpu(10)
+        self.set_load("0.50", "40.00", "0.50")
+        r = self.take("duo", first.pid, udid=True, avoid=[FLEET["iPhone Duo"]])
+        self.assertEqual(r.returncode, 1, "slot 2 is granted at 4.0 per CPU (a 5-minute load of 40.00 on 10 CPUs) when slot 1 is avoided")
+        self.assertEqual(r.stdout.strip(), "", "a refused duo take with --avoid prints a UDID")
+        self.set_load("0.50", "39.90", "0.50")
+        self.assertEqual(grant(self.take("duo", second.pid, udid=True, avoid=[FLEET["iPhone Duo"]])),
+                         (0, FLEET["iPhone Duo 2"]), "slot 2 is refused at 3.99 per CPU (a 5-minute load of 39.90 on 10 CPUs) when slot 1 is avoided")
+
+
+class NameLookup(LeaseCase):
+    """A take finds each phone by its exact name in `xcrun simctl list devices -j`. A name with no device, a name on
+    two devices, or a list that cannot be read is refused: no id is guessed, and no lease or queue place is kept."""
+
+    def test_iphone_duo_does_not_match_iphone_duo_2(self):
+        # Only iPhone Duo 2 is listed. A duo take needs the device named iPhone Duo, so it is refused, and no UDID of
+        # iPhone Duo 2 is printed for it.
+        self.set_fleet([FLEET_PAIRS[1], FLEET_PAIRS[2]])
+        pid = self.spawn().pid
+        r = self.take("duo", pid, udid=True)
+        self.assertEqual(r.returncode, 1, "a duo take with no device named iPhone Duo is not refused with exit 1")
+        self.assertEqual(r.stdout.strip(), "", "a duo take with no device named iPhone Duo prints a UDID")
+
+    def test_a_missing_pro_does_not_refuse_a_duo(self):
+        # Control: the duo names are the only ones a duo take reads.
+        self.set_fleet([FLEET_PAIRS[0], FLEET_PAIRS[1]])
+        pid = self.spawn().pid
+        self.assertEqual(grant(self.take("duo", pid)), (0, "1"),
+                         "a duo take is refused because no device is named iPhone 18 Pro")
+
+    def test_two_devices_of_one_name_refuse_with_both_ids_and_leave_no_lease(self):
+        self.set_fleet([FLEET_PAIRS[0], ("iPhone Duo", TWIN), FLEET_PAIRS[1], FLEET_PAIRS[2]])
+        pid = self.spawn().pid
+        r = self.take("duo", pid)
+        self.assertEqual(r.returncode, 1, "a duo take with two devices named iPhone Duo is not refused with exit 1")
+        self.assertTrue(FLEET["iPhone Duo"] in r.stderr and TWIN in r.stderr,
+                        "the refusal does not name both ids of the two iPhone Duo devices")
+        self.assertEqual(self.leases(), [], "a refused duo take left a lease")
+        self.assertFalse(mentions(self.status().stdout, pid), "a refused duo take left a queue place")
+
+    def test_a_missing_name_refuses_with_the_fix(self):
+        self.set_fleet([FLEET_PAIRS[0], FLEET_PAIRS[1]])
+        pid = self.spawn().pid
+        r = self.take("pro", pid)
+        self.assertEqual(r.returncode, 1, "a pro take with no device named iPhone 18 Pro is not refused with exit 1")
+        self.assertIn("iPhone 18 Pro", r.stderr, "the refusal does not name the missing device")
+        self.assertIn("simctl", r.stderr, "the refusal does not name the fix (the owner's simctl rename or create)")
+
+    def test_a_list_that_exits_non_zero_refuses_as_unknown(self):
+        self.set_xcrun_rc(1)
+        pid = self.spawn().pid
+        r = self.take("duo", pid)
+        self.assertEqual(r.returncode, 1, "a duo take whose simctl list exits non-zero is not refused with exit 1")
+        self.assertIn("unknown", r.stderr.lower(), "the refusal of an unreadable device list does not say unknown")
+
+    def test_a_list_that_prints_bad_json_refuses_as_unknown(self):
+        self.set_devices_text("not json {")
+        pid = self.spawn().pid
+        r = self.take("duo", pid)
+        self.assertEqual(r.returncode, 1, "a duo take whose simctl list prints bad JSON is not refused with exit 1")
+        self.assertIn("unknown", r.stderr.lower(), "the refusal of a bad device list does not say unknown")
+
+    def test_the_lease_entry_carries_the_udid_it_granted(self):
+        pid = self.spawn().pid
+        self.assertEqual(grant(self.take("duo", pid)), (0, "1"), "the duo take is not granted slot 1")
+        entry = next((e for e in self.leases() if e.get("pid") == pid), {})
+        self.assertEqual(entry.get("udid"), FLEET["iPhone Duo"], "the lease entry does not carry the udid it granted")
+
+    def test_a_waiting_take_reads_the_device_list_at_most_once(self):
+        # Control: the list is read once per take, before the queue, never once per poll. A wait of 2 s polls at 1 s.
+        self.set_load("0.50", "100.00", "0.50")
+        pid = os.getpid()
+        r = self.take("duo", pid, wait=2)
+        self.assertEqual(r.returncode, 1, "a duo take at 6.67 per CPU (a 5-minute load of 100.00 on 15 CPUs) is not refused with exit 1")
+        self.assertLessEqual(self.xcrun_calls(), 1, "a waiting take reads the device list once per poll")
+
+    def test_a_ci_or_non_darwin_take_reads_no_device_list(self):
+        # Control: a no-op take never reaches the lookup.
+        for label, env in (("uname Linux", {"SIM_LEASE_TEST_UNAME": "Linux"}), ("CI=true", {"CI": "true"}),
+                           ("GITHUB_ACTIONS=true", {"GITHUB_ACTIONS": "true"})):
+            with self.subTest(label):
+                if os.path.exists(self.xcrun_log):
+                    os.remove(self.xcrun_log)
+                pid = self.spawn().pid
+                self.assertEqual(grant(self.take("duo", pid, env=env, udid=True)), (0, "none"),
+                                 "%s: take --udid is not a no-op that prints none" % label)
+                self.assertEqual(self.xcrun_calls(), 0, "%s: a no-op take made a simctl call" % label)
 
 
 class Usage(LeaseCase):
@@ -462,6 +689,38 @@ class Concurrency(LeaseCase):
                              "two concurrent duo takes are not granted slots 1 and 2 (round %d)" % n)
             self.give(a.pid)
             self.give(b.pid)
+
+
+class PerCpuLoadTest(LeaseCase):
+    """A grant reads the 5-minute load per CPU: the load over the CPU count (`sysctl -n hw.ncpu`, faked per case). The
+    limit is the darwin row load-per-cpu-darwin, 4.0 (owner, 23:48 CST Dec 9 2026), and over is at or above it.
+    Both the load and the CPU count are faked, so no case reads this host's load or CPUs."""
+
+    def test_a_take_is_refused_at_a_per_cpu_load_of_4_0(self):
+        self.set_ncpu(10)
+        self.set_load("0.50", "40.00", "0.50")
+        for device in ("duo", "pro"):
+            with self.subTest(device=device):
+                holder = self.spawn()
+                r = self.take(device, holder.pid, wait=2)
+                self.assertEqual(r.returncode, 1,
+                                 "a %s take is granted at a 5-minute load of 40.00 on 10 CPUs (4.0 per CPU, the darwin "
+                                 "row's limit): it must be refused" % device)
+                self.assertEqual(r.stdout.strip(), "", "a refused %s take prints a slot" % device)
+
+    def test_control_a_take_is_granted_just_under_a_per_cpu_load_of_4_0(self):
+        self.set_ncpu(10)
+        self.set_load("0.50", "39.90", "0.50")
+        holder = self.spawn()
+        self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"),
+                         "a duo take is refused at 3.99 per CPU (39.90 on 10 CPUs), under the darwin row's limit of 4.0")
+
+    def test_control_the_load_is_divided_by_the_cpu_count(self):
+        self.set_ncpu(20)
+        self.set_load("0.50", "40.00", "0.50")
+        holder = self.spawn()
+        self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"),
+                         "a duo take is refused at 2.0 per CPU (40.00 on 20 CPUs): the reading is not the load per CPU")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,1 @@
+- glossary-no-odd-marker-case: PR 4064 (concept glossary skip), finding F2 (nit): lint/test_check_glossary.py has no odd-marker case. Seen: 2026-11-29 x1

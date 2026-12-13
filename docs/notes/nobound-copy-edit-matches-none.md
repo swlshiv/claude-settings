@@ -1,0 +1,1 @@
+- nobound-copy-edit-matches-none: `_build_no_lint_bound` in `tests/guard/s06591-check-timeout.py` edits its copy of `merge/merge.py` with `re.sub` on the line `LINT_SECONDS = limits.limit("merge-lint-seconds")`. This head has no such line, so the copy is unedited, and no assertion checks that the edit changed the text. Seen: 2026-12-06 x1

@@ -1,0 +1,1 @@
+- cq-start-failed-stop-untested: On PR 4305 (the compile-queue kill-tree PR), a stop recorded while the child fails to start (`Popen` raises OSError) makes `run_cmd` in `hooks/compile_queue.py` raise `Stopped`. No test covers that path. None makes `Popen` raise with a stop recorded, and none checks the "cannot start" line or exit 127. Seen: 2026-12-04 x1

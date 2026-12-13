@@ -6,23 +6,35 @@ Modes:
   session's inbox file (decision owner-feedback-inbox).
   A prompt whose first word is `override` also grants a one-act owner override, and the rest is the
   reason, logged to guard.log. `override <n>[m|h]` and `override off` mean that only as the whole prompt.
+  The owner's `in service <name>`, `in service here <name>` and `in service off [<name>]` words print one line too
+  (override.grant_service; decision in-service).
+  The owner's `brake light|normal|turbo [8h|30m]` words write the load brake's mode file and print one line too
+  (override.grant_mode; decision machine-load-brake).
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
-- --agent: At SubagentStart, gives the agent the time in US Central as context.
-- --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note on it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
+  When the session's folder is gone, it also prints a line that says so.
+- --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
+  because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
+  read its hook list before that change.
+- --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
-Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central, never from memory."
+Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
-This hook is also the owner feedback inbox's capture (decision owner-feedback-inbox). Every
-UserPromptSubmit prompt is appended verbatim to <config dir>/handoffs/<session_id>.inbox.md, with its
-Central time, in a backtick fence longer than any backtick run in the text. No word opens or closes
-capture. A notice or an agent hand-back (a prompt that starts with a shared_names.MACHINE_TAGS
-entry) is never saved.
+This hook is also the owner feedback inbox's capture (decision owner-feedback-inbox). Each UserPromptSubmit prompt that
+passes the skips below is appended verbatim, less any app block ahead of the typed words, to <config dir>/handoffs/<session_id>.inbox.md, with its Central time, in a
+backtick fence longer than any backtick run in the text. No word opens or closes capture. Three prompts are never saved.
+A notice or an agent hand-back (a prompt that starts with a shared_names.MACHINE_TAGS entry; an app block ahead of typed
+words is cut and the words are saved, unless they are a notice or a started session's seed, _past_app_blocks). A prompt that is only a
+bash-input echo (`<bash-input>`, `<bash-stdout>` and `<bash-stderr>` records, the trace a `!` command leaves): it holds no
+word of the owner's own. A session's own timed check-in (is_harness_prompt): its own transcript record (payload
+transcript_path) is not an owner's typed turn, and no user or assistant record follows it. A paste-only prompt is saved,
+since the owner may send a paste as the message. A tag quoted in owner words, or owner words beside a record, keep the whole
+prompt (decision owner-feedback-inbox). A prompt whose record cannot be found or read is saved.
 After a save, capture writes `<session_id>.inbox.repo` once, when the payload cwd is inside a git
 repo (a `.git` found by walking up; no process starts): the real path of the cwd. The Stop guard reads
 it to find other sessions' inboxes of the same repo (decision owner-feedback-inbox, "Repeats"). Cost:
@@ -38,11 +50,11 @@ saves nothing. It collects every string in `tool_response` (a str, content block
 line that loads as a JSON object with a dict `data` is a document. Only one-line JSON documents in
 text are read: a dict-shaped or pretty-printed document saves nothing. A document with `data.parked` true (a
 parked-line act, `answers/park.<id>`) saves nothing: its note is the entry's own text, not the owner's words. Each other
-document whose `data.note` is
-a string, non-empty after strip and not `accepted pick`, becomes one inbox block, stamped with the
-answer's `data.at` in Central (the clock when `at` does not parse), with the text
-`Waiting page note, item <n> (<item>): <note>`. The label joins the note's first line, so it adds no
-line. A read with `out_dir` returns file paths only, so it saves nothing. Each saved note leaves a key
+document holds the owner's messages: `data.messages`, a list of {text, at} whose first entry is the note
+at `data.at`, else `data.note` at `data.at`. Each message whose text is a string, non-empty after strip
+and not `accepted pick`, becomes one inbox block, stamped with its own `at` in Central (the clock when
+`at` does not parse), with the text `Waiting page note, item <n> (<item>): <text>`. The label joins the
+text's first line, so it adds no line. A read with `out_dir` returns file paths only, so it saves nothing. Each saved message leaves a key
 `<url>|<doc_id>|<at>` in `<session_id>.inbox.pagenotes`, and a key already there saves nothing. A failed
 save prints a PostToolUse `additionalContext` saying the note was not saved. Cost: one process start
 per ArtifactData call. Files are written only when a read of `answers` returns a new note: the inbox
@@ -51,6 +63,7 @@ and the pagenotes file.
 import json
 import os
 import re
+import stat
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -123,25 +136,77 @@ def central_iso(at, seconds=True):
         return ""
 
 
+# The fill marks and the Central form each one stands for. bin/now-central --fill is the caller.
+FILL_TOKENS = (("@@NOW@@", central_hhmm), ("@@NOW:full@@", central_full), ("@@NOW:iso@@", central_iso))
+
+
+def fill(text, at):
+    """`text` with each fill mark replaced by the Central time of the instant `at`, through the helpers above:
+    `@@NOW@@` is central_hhmm, `@@NOW:full@@` is central_full, `@@NOW:iso@@` is central_iso. Other text is kept as it is."""
+    for token, form in FILL_TOKENS:
+        text = text.replace(token, form(at))
+    return text
+
+
+def service_line(result):
+    """The context line for an in service result (override.grant_service): the grant, its end, or the name no grant may
+    take. Each names the name, so the owner sees every change to what is in service."""
+    kind, name = result[0], result[2]
+    if kind == "service":
+        reach = "this session and its agents" if result[3] else "every session"
+        return ("In service: %s is off for %s until you type `in service off %s`. Each lift prints `in service: %s`."
+                % (name, reach, name, name))
+    if kind == "service-off":
+        if not name:
+            return "In service: all ended (%d)." % result[3]
+        return "In service: %s ended." % name if result[3] else "In service: %s was not in service." % name
+    return "In service: %s grants nothing: %s." % (name, result[3])
+
+
+def brake_line(result):
+    """The context line for an override.grant_mode result: the mode the load brake now judges by and when it ends, Central time,
+    so the owner sees every switch."""
+    kind, until, mode = result
+    if kind == "brake-off":
+        return "Brake mode: normal (the mode ended)."
+    ends = "until %s" % central_full(until) if until else "until you type `brake normal`"
+    return "Brake mode: %s %s. It changes the CPU limits of the load brake only; memory and disk stay as they are." % (mode, ends)
+
+
 def override_line(result):
     """The context line for a grant() result: names the override and when it ends, Central time."""
     kind, until = result[:2]
+    if kind in ("brake", "brake-off"):
+        return brake_line(result)
     if kind == "off":
         return "Override: ended."
+    if kind in ("service", "service-off", "service-refused"):
+        return service_line(result)
     if kind == "opus-off":
         return "Opus override: ended."
-    if kind == "opus":
+    if kind == "model-off":
+        return "Model override: %s ended." % result[2]
+    if kind in ("opus", "model"):
         roles = " and ".join(result[2]) if isinstance(result[2], list) else result[2]  # one role, or a list of 2 or more
-        who = "%s spawns" % roles if roles else "spawns"
-        return "Opus override: the model-cap refusal is lifted for Opus %s until %s." % (who, central_hhmm(until))
+        held = result[4]
+        ends = ("the next report or your next prompt, at %s at the latest" if result[3] else "%s") % central_hhmm(until)
+        who = "%s agents" % roles if roles else "every agent"
+        return ("Model override: %s run on %s until %s. Each reply that starts agents until then carries the line `Model %s "
+                "is on for <why>; say \"no %s\" to end it.` (the turn-end check)." % (who, held, ends, held, held))
+    rule = result[2] if len(result) > 2 else None  # a scoped grant names its rule
     if kind == "once":
+        if rule:
+            return ("Override: the next refusal of %s goes through, once. It ends at %s if unused."
+                    % (rule, central_hhmm(until)))
         return "Override: the next refused act goes through, once. It ends at %s if unused." % central_hhmm(until)
+    if rule:
+        return "Override: every refusal of %s goes through until %s." % (rule, central_hhmm(until))
     return "Override: every refused act goes through until %s." % central_hhmm(until)
 
 
 def inbox_paths(session_id):
     """(inbox, turn state) for a session, or None when the id cannot be a file name. The one home
-    of these paths: feedback_guard.py calls it. precompact_handoff owns the handoffs folder."""
+    of these paths: feedback_guard.py calls it. swlshiv_precompaction owns the handoffs folder."""
     base = _session_base(session_id)
     return None if base is None else (base + ".inbox.md", base + ".inbox.turns")
 
@@ -149,12 +214,12 @@ def inbox_paths(session_id):
 def _session_base(session_id):
     if not re.fullmatch(r"[\w.-]+", session_id or "") or session_id.startswith("."):
         return None
-    import precompact_handoff
-    return os.path.join(os.path.dirname(precompact_handoff.handoff_path(session_id)), session_id)
+    import swlshiv_precompaction
+    return os.path.join(os.path.dirname(swlshiv_precompaction.handoff_path(session_id)), session_id)
 
 
 def report_marker_path(session_id):
-    """The file report_guard.py writes when it blocks for a missing report, or None. Same folder
+    """The file report_guard.py writes when it refuses a report for a missing report or a wrong model name, or None. Same folder
     as the inbox files."""
     base = _session_base(session_id)
     return None if base is None else base + ".report-block"
@@ -214,9 +279,72 @@ def save_message(inbox, stamp, text):
     return None
 
 
+NOT_SAVED_REMEDY = "Jot it by hand into the handoff."
+
+
 def not_saved(what, err):
     """The line that tells the session a capture failed. Stderr never reaches the owner or the session."""
-    return "Feedback capture: this %s was not saved (%s). Jot it by hand into the handoff." % (what, err)
+    return "Feedback capture: this %s was not saved (%s). %s" % (what, err, NOT_SAVED_REMEDY)
+
+
+def page_note_failure_text(failures):
+    """The additionalContext of a page note that was not saved: the remedy first, then the reason of each failure.
+    hook_text.fit keeps the remedy whole when the reasons pass the cap. A helper that will not load must not
+    silence the message, so it falls back to the plain join."""
+    reasons = "Feedback capture: this page note was not saved (%s)." % "; ".join(failures)
+    try:
+        import hook_text
+        return hook_text.fit(NOT_SAVED_REMEDY, [reasons], "", "the handoff inbox", "additionalContext")
+    except Exception:
+        return "\n".join([NOT_SAVED_REMEDY, reasons])
+
+
+def _only_blocks(tag, text):
+    """True when `text` is one or more blocks of `tag` with only whitespace between them. A prompt of
+    whitespace alone has no block, so it is saved. A block body never holds its own closing tag, so
+    owner words between two blocks cannot hide inside one match."""
+    block = r"<(%s)(?: [^>]*)?>(?:(?!</\1>).)*</\1>" % tag
+    return re.fullmatch(r"\s*(?:%s\s*)+" % block, text, re.S) is not None
+
+
+def is_bash_input_echo(prompt):
+    """True for a prompt that is only a bash-input echo. A paste-only prompt is owner input and is saved."""
+    return _only_blocks("bash-input|bash-stdout|bash-stderr", prompt)
+
+
+def is_harness_prompt(prompt, transcript):
+    """True when the prompt is a session's own timed check-in (or other harness turn): its own record in the transcript at
+    path `transcript` is not an owner's typed turn (override._owner_text: isMeta, promptSource "system", turnOrigin
+    "scheduled"), and no user or assistant record follows it. The record is the last one in the transcript's tail whose
+    words equal the prompt (override._own_record). A later conversation record means the hook is running for another
+    prompt whose own record is not on disk yet, and the match is an old record: that prompt is the owner's, so it is saved.
+    Attachment, queue-operation and hook records after the check-in do not count. Unknown is False, so the owner's words
+    are saved: no path, an unreadable transcript, no matching record, or any error. Cost: one read of the transcript's
+    last MiB (override._tail_scan gives the records and the last conversation offset from that one read)."""
+    try:
+        import override  # imported here, as grant_override does: the module loads only for an ordinary prompt
+        found, last = override._tail_scan(transcript)
+        at = override._own_record(found, override._typed(prompt))
+        rec = next((r for pos, r in found if pos == at), None) if at is not None else None
+        return rec is not None and last == at and override._owner_text(rec) is None
+    except Exception:
+        return False
+
+
+def _past_app_blocks(prompt):
+    """(words, heads) for a prompt that an app block leads: what follows its app blocks (override._typed) and view
+    element (_transcript.strip_view_note), so the owner's words behind them are saved, and the heads that mark that rest
+    as no typed word (shared_names.BEHIND_BLOCK_HEADS). (prompt, None) when no block leads it, or when a helper cannot
+    load: the notice skip then holds."""
+    try:
+        import override
+        from shared_names import BEHIND_BLOCK_HEADS
+        typed = override._typed(prompt)
+        if typed == prompt:
+            return prompt, None
+        return override._transcript_module().strip_view_note(typed), BEHIND_BLOCK_HEADS
+    except Exception:
+        return prompt, None
 
 
 def capture(raw, stamp):
@@ -227,12 +355,23 @@ def capture(raw, stamp):
     if paths is None or not isinstance(prompt, str):
         return
     try:
-        from shared_names import MACHINE_TAGS  # stdlib only: this hook loads no guard module
+        from shared_names import MACHINE_TAGS  # stdlib only
     except ImportError:  # missing or stale helper: only the notice check degrades; capture and the grant run on
         MACHINE_TAGS = ()
+    words, heads = prompt, MACHINE_TAGS
     if MACHINE_TAGS and prompt.strip().startswith(MACHINE_TAGS):
+        words, behind = _past_app_blocks(prompt)
+        if behind:
+            heads = behind
+            if not words.strip():
+                return
+    if heads and words.strip().startswith(heads):
         return  # a notice is not an owner message
-    err = save_message(paths[0], stamp, prompt)
+    if is_bash_input_echo(words):
+        return
+    if is_harness_prompt(prompt, hook.get("transcript_path")):
+        return  # a session's own timed check-in is no owner message
+    err = save_message(paths[0], stamp, words)
     if err is not None:
         print(not_saved("message", err))
         return
@@ -290,8 +429,16 @@ def page_note_text(data):
     return "Waiting page note%s: %s" % ((", " + " ".join(parts)) if parts else "", data["note"])
 
 
+def _owner_messages(data):
+    """(text, at) of each message the owner sent with one answer: its `messages` list of {text, at}, whose first entry
+    is the note at the answer's `at`. An answer with no such list has one message, its note."""
+    listed = data.get("messages")
+    found = [(m.get("text"), m.get("at")) for m in listed if isinstance(m, dict)] if isinstance(listed, list) else []
+    return found or [(data.get("note"), data.get("at"))]
+
+
 def page_note(raw):
-    """PostToolUse on ArtifactData: saves the note of each new answer a `get` of `answers` returned.
+    """PostToolUse on ArtifactData: saves each new owner message of each answer a `get` of `answers` returned.
     Saves nothing for any other call. Prints a PostToolUse additionalContext JSON when a save fails."""
     hook = json.loads(raw.decode("utf-8"))
     inp = hook.get("tool_input")
@@ -301,11 +448,11 @@ def page_note(raw):
     paths = inbox_paths(hook.get("session_id"))
     notes = []
     for doc_id, data in _documents(hook.get("tool_response")):
-        note = data.get("note")
         if data.get("parked") is True:
             continue  # a parked act's note is the entry's own text, not the owner's words
-        if isinstance(note, str) and note.strip() and note.strip() != "accepted pick":
-            notes.append((doc_id, data))
+        for note, at in _owner_messages(data):
+            if isinstance(note, str) and note.strip() and note.strip() != "accepted pick":
+                notes.append((doc_id, dict(data, note=note, at=at)))
     if paths is None or not notes:
         return
     keys_path = page_notes_path(hook.get("session_id"))
@@ -334,30 +481,39 @@ def page_note(raw):
     if failures:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PostToolUse",
-            "additionalContext": not_saved("page note", "; ".join(failures))}}))
+            "additionalContext": page_note_failure_text(failures)}}))
 
 
 def grant_override(raw, at):
-    """Owner prompt `override`, `override <reason>`, `override <n>[m|h]`, `override off` or the Opus word
-    (`opus <n>[m|h]`, `opus <role> <n>[m|h]`, `opus off`; decision owner-override): grants or ends
-    the session's override and prints one line. A prompt no keyword form grants goes to
-    override.grant_opus_ask, the plain Opus ask (`send opus judges`): one model call, only for an owner prompt
-    that carries the word `opus`, none otherwise. An ask that names no role also reads the owner's earlier typed
-    prompts for the roles they name: one more model call, only after a yes and only when such a prompt exists; no
-    role named means every role (decision owner-override). A prompt neither grants goes last to
-    override.grant_override_ask, the plain override ask (`yes override that`): one model call, only for an owner
-    prompt that holds the whole word `override` outside code spans and passes its gates, none otherwise. It also gives
-    the result of a first-word `override` prompt that grant() deferred because its rest holds a length. At most one
-    judge call per prompt. Those calls are why the settings.json row has "timeout": 30. Any failure is one stderr
-    line, no override."""
+    """Owner prompt `override`, `override <reason>`, `override <n>[m|h]` or `override off` (decision owner-override): grants
+    or ends the session's override and prints one line. His end words (`no sonnet`, `opus off`) end a held model in grant()
+    with no call. A prompt no keyword form grants goes to override.grant_model_ask, the plain model ask (`use opus for the
+    reviewers`, `opus builders 2h`, `use sonnet for the audit`): one model call, only for an owner prompt that names a
+    model. A yes for Opus or Fable that names no role also reads the owner's earlier typed prompts for the roles they name:
+    one more model call, only after a yes and only when such a prompt exists; no role named means every role (decision
+    owner-override). A prompt neither grants goes last to override.grant_override_ask, the plain override ask (`yes
+    override that`): one model call, only for an owner prompt that holds the whole word `override` outside code spans and
+    passes its gates, none otherwise. It also gives the result of a first-word `override` prompt that grant() deferred
+    because its rest holds a length. At most one judge call per prompt, bar that scope read. Those calls are why the
+    settings.json row has "timeout": 600 (limits row `local-time-hook-timeout`): the judge asks (up to 28 s) and then the
+    mail check (up to 30 s: bounds 10, 10, 5, 5) run in one hook, and fit under it with room for process starts. 600 s is
+    the owner's pick for now.
+    Any failure is one stderr line, no override."""
     try:
         hook = json.loads(raw.decode("utf-8"))
         import override
-        result = override.grant(hook.get("session_id"), hook.get("prompt"), at)
+        result = override.grant(hook.get("session_id"), hook.get("prompt"), at,
+                                transcript=hook.get("transcript_path"), source=hook.get("source"))
+        if result is None:  # the owner's `in service ...` words: no override form reads them, and no judge is called
+            result = override.grant_service(hook.get("session_id"), hook.get("prompt"), at,
+                                            transcript=hook.get("transcript_path"), source=hook.get("source"))
+        if result is None:  # the owner's `brake light|normal|turbo [8h|30m]` words: no override form reads them, and no judge is called
+            result = override.grant_mode(hook.get("session_id"), hook.get("prompt"), at,
+                                         transcript=hook.get("transcript_path"), source=hook.get("source"))
         if result is None:
-            result = override.grant_opus_ask(hook.get("session_id"), hook.get("prompt"), at,
-                                             transcript=hook.get("transcript_path"),
-                                             source=hook.get("source"))
+            result = override.grant_model_ask(hook.get("session_id"), hook.get("prompt"), at,
+                                              transcript=hook.get("transcript_path"),
+                                              source=hook.get("source"))
         if result is None:
             result = override.grant_override_ask(hook.get("session_id"), hook.get("prompt"), at,
                                                  transcript=hook.get("transcript_path"),
@@ -370,8 +526,33 @@ def grant_override(raw, at):
         print("local_time: override: %s" % e, file=sys.stderr)
 
 
-def mail_lines(raw):
-    """Prints the mailbox's open messages after the time line (hooks/mail.py). It starts no process of its own."""
+MAIL_POINTER = "run `mail read` to list them all"
+
+
+class Printed:
+    """Wraps stdout and keeps the text written to it, so the mail list can count what the turn already printed."""
+
+    def __init__(self, out):
+        self.out = out
+        self.written = []
+
+    def write(self, text):
+        count = self.out.write(text)
+        self.written.append(text)  # after the write: text that stdout refused was never printed
+        return count
+
+    def __getattr__(self, name):
+        return getattr(self.out, name)
+
+    def text(self):
+        return "".join(self.written)
+
+
+def mail_lines(raw, printed=""):
+    """Prints the mailbox's open messages after the time line (hooks/mail.py). It starts no process of its own.
+    PRINTED is what the turn has already put on stdout. Plain stdout has one cap for the whole turn (the stdout row of
+    hooks/limits.json), so hook_text.fit cuts the list to what is left: the header stays, then the first messages, then a
+    line naming `mail read`. mail.render is not cut, since bin/mail prints the whole list from it."""
     try:
         hook = json.loads(raw.decode("utf-8"))
     except ValueError:
@@ -381,29 +562,75 @@ def mail_lines(raw):
         lines = mail.turn_start_lines(hook if isinstance(hook, dict) else {}, os.environ)
     except Exception as e:  # an unread mailbox shows as unknown, never as empty
         lines = ["mail unknown: %s" % (" ".join(str(e).split())[:120] or type(e).__name__)]
-    for text in lines:
-        print(text)
+    if not lines:
+        return
+    try:
+        here = os.path.dirname(os.path.realpath(__file__))
+        if sys.path[0] != here:  # the helper and its limits file are the ones beside this hook, whatever an import put first
+            sys.path.insert(0, here)
+        import hook_text
+        # print() adds a newline after the last line, so that newline counts as printed too.
+        text = hook_text.fit(lines[0], lines[1:], "", MAIL_POINTER, "stdout", printed=printed + "\n")
+    except Exception as e:  # the list prints whole: a cut that cannot run must not hide the mail
+        print("local_time: mail cut: %s" % (" ".join(str(e).split())[:120] or type(e).__name__), file=sys.stderr)
+        text = "\n".join(lines)
+    print(text)
+
+
+def cwd_gone_line(raw):
+    """Prints one line when the payload's cwd no longer exists: the session's worktree was removed under it.
+    A regular file is no folder a session stands in, so it counts as gone. A newline in the path shows as a
+    backslash n, so the path cannot split the line. One stat, no child, no file. Any other stat error (a refused search, a bad path) means the check cannot
+    tell, so it prints nothing. The remedy text is guard.py's SESSION_HOME_REASON, imported only here so a turn
+    with a present cwd loads no guard."""
+    try:
+        cwd = json.loads(raw.decode("utf-8")).get("cwd")
+    except (ValueError, AttributeError):
+        return
+    if not isinstance(cwd, str) or not cwd:
+        return
+    try:
+        if stat.S_ISDIR(os.stat(cwd).st_mode):
+            return
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    except (OSError, ValueError):
+        return
+    cwd = cwd.replace("\n", "\\n")
+    try:
+        from guard import SESSION_HOME_REASON  # the remedy has one home; this hook holds no copy
+        print("Session folder gone: %s. %s" % (cwd, SESSION_HOME_REASON))
+    except Exception:  # the folder is known gone, so the line still goes out, with no remedy words of its own
+        print("Session folder gone: %s." % cwd)
 
 
 OLD_FLAG_ENDS = "2026-11-09"
 # Printed after the time line only, never in the capture stamp. The helper is bin/now-central.
-NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central, never from memory."
+NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
+
+
+def agent_context(clock=clock):
+    """The text `--agent` gives a spawned agent: the time line, then the pointer. hooks/agent_brief.py prints the same text."""
+    return line(clock) + NOW_CENTRAL_POINTER
 
 
 def main(argv):
+    out = sys.stdout
     try:
         if "--page-note" in argv:
             page_note(sys.stdin.buffer.read())
             return 0
         now = clock()
-        stamp = text = line(lambda: now)
-        text += NOW_CENTRAL_POINTER
+        stamp = line(lambda: now)
+        text = agent_context(lambda: now)
         # `--subagent` is the flag's old name, kept until OLD_FLAG_ENDS for a session that read its
         # hook list before the rename. Delete it on that day.
         agent = "--agent" in argv or "--subagent" in argv
         if agent:
             text = json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart",
                                                       "additionalContext": text}})
+        if not agent:
+            sys.stdout = seen = Printed(out)  # the mail list is cut to the room the lines above it leave
         print(text)
         if not agent:
             raw = sys.stdin.buffer.read()
@@ -411,10 +638,16 @@ def main(argv):
                 capture(raw, stamp[len("Local time: "):])
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
+            try:
+                cwd_gone_line(raw)
+            except Exception as e:  # a print error here (a path stdout cannot encode) never skips the later lines
+                print("local_time: cwd gone: %s" % e, file=sys.stderr)
             grant_override(raw, now)
-            mail_lines(raw)
+            mail_lines(raw, seen.text())
     except Exception as e:  # advisory hook: fail open; one stderr line shows in --debug
         print("local_time: %s" % e, file=sys.stderr)
+    finally:
+        sys.stdout = out
     return 0
 
 

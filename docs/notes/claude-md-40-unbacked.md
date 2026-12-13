@@ -1,0 +1,1 @@
+- claude-md-40-unbacked: From PR 4285. Line 40 of .claude/CLAUDE.md says the merge tool does not check `--head` against the relay. That sentence has no cite. The page-only rule on the same line now has its cite. Decision `relayed-grant-read-from-page` holds the relayed-grant rule. Seen: 2026-12-04 x1

@@ -6,13 +6,18 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 REMEDY = "retry with --force-with-lease --force-if-includes"
 
 
-def push_case(name, tail, expected, cwd=PUSHFEAT, tool="Bash", rule=None, silent=False, lacks=(), word=VCS):
+def push_case(name, tail, expected, cwd=PUSHFEAT, tool="Bash", rule=None, silent=False, lacks=(), word=VCS,
+              says=()):
     """One `git push` case. An ask names `rule` when one is given (rulings 206 a and 207 a), else
     force-push. `silent` marks an allow that must print nothing. `word` is the command word the call
-    names: the plain `git`, or a form of it that the shell reads as git."""
-    sh("push: " + name, word + " push " + tail, expected,
-       rule or ("force-push" if expected != "allow" else None), cwd=cwd, tool=tool,
-       carries=REMEDY if expected == "deny" else (), silent=silent, lacks=lacks)
+    names: the plain `git`, or a form of it that the shell reads as git. `says` holds fragments the
+    printed reason must also carry, so a case can pin which reason a refusal prints."""
+    # `refuse-main` is a refusal of a push that may reach the default branch (decision `guard-remedy-not-to-owner`). It is a deny whose reason carries no lease retry: a retry would force main again.
+    verdict = "deny" if expected == "refuse-main" else expected
+    sh("push: " + name, word + " push " + tail, verdict,
+       rule or ("force-push" if verdict != "allow" else None), cwd=cwd, tool=tool,
+       carries=((REMEDY,) if expected == "deny" else ()) + tuple(says),
+       silent=silent, lacks=tuple(lacks) + ((REMEDY,) if expected == "refuse-main" else ()))
 
 
 # ALLOW: a lease that cannot overwrite newer work, off the default branch.
@@ -49,14 +54,14 @@ push_case("includes alone is not a force, so a plain push allows", "--force-if-i
 push_case("a force while the default branch is trunk, main is ordinary there",
           "--force origin HEAD:main", "deny", cwd=PUSHTRUNK)
 push_case("a push option value is not the remote", "--force-with-lease --force-if-includes -o x origin HEAD:trunk",
-          "ask", cwd=PUSHTRUNK)
+          "refuse-main", cwd=PUSHTRUNK)
 push_case("a push option value with --push-option is not the remote",
-          "--force-with-lease --force-if-includes --push-option x origin HEAD:trunk", "ask",
+          "--force-with-lease --force-if-includes --push-option x origin HEAD:trunk", "refuse-main",
           cwd=PUSHTRUNK)
 push_case("a force with no default branch ref, to a feature branch", "--force origin feat", "deny",
           cwd=PUSHNOHEAD)
 
-# ASK: any forced push that reaches the default branch, or whose destination cannot be read.
+# DENY: any forced push that reaches the default branch, or whose destination cannot be read.
 for form, tail in (
         ("bare, on main", "--force"),
         ("lease with includes, bare, on main", "--force-with-lease --force-if-includes"),
@@ -74,76 +79,85 @@ for form, tail in (
         ("--branches with a lease", "--branches" + LEASE),
         ("a glob refspec", "--force origin refs/heads/*:refs/heads/*"),
         ("the short flag", "-f origin HEAD:main")):
-    push_case("forced to the default branch asks: " + form, tail, "ask",
+    push_case("forced to the default branch denies: " + form, tail, "refuse-main",
               cwd=PUSHMAIN if "on main" in form or form == "HEAD" else PUSHFEAT)
-push_case("forced to the default branch from a feature branch asks", "--force origin HEAD:main", "ask")
+push_case("forced to the default branch from a feature branch denies", "--force origin HEAD:main", "refuse-main")
 push_case("forced to the default branch named by origin/HEAD, not by name", "--force origin HEAD:trunk",
-          "ask", cwd=PUSHTRUNK)
+          "refuse-main", cwd=PUSHTRUNK)
 # A local branch named origin/trunk must not hide the name origin/HEAD holds: the second case is the
 # same push where that branch is absent.
-push_case("forced to the default branch named by origin/HEAD asks", "--force origin trunk", "ask",
+push_case("forced to the default branch named by origin/HEAD denies", "--force origin trunk", "refuse-main",
           cwd=PUSHTRUNK)
-push_case("forced to the default branch asks when a local branch is named origin/trunk",
-          "--force origin trunk", "ask", cwd=PUSHTRUNKLOCAL)
-push_case("forced to master when no origin/HEAD is read asks (fallback)", "--force origin HEAD:master",
-          "ask", cwd=PUSHNOHEAD)
-push_case("forced to main when no origin/HEAD is read asks (fallback)", "--force origin HEAD:main",
-          "ask", cwd=PUSHNOHEAD)
+push_case("forced to the default branch denies when a local branch is named origin/trunk",
+          "--force origin trunk", "refuse-main", cwd=PUSHTRUNKLOCAL)
+push_case("forced to master when no origin/HEAD is read denies (fallback)", "--force origin HEAD:master",
+          "refuse-main", cwd=PUSHNOHEAD)
+push_case("forced to main when no origin/HEAD is read denies (fallback)", "--force origin HEAD:main",
+          "refuse-main", cwd=PUSHNOHEAD)
 # A tag named main makes the short read of HEAD print `heads/main`. The guard must still read main.
-push_case("a tag named like the branch, a lease push of HEAD on main asks",
-          LEASE.strip() + " origin HEAD", "ask", cwd=PUSHSAMETAG)
-push_case("a tag named like the branch, a bare lease push on main asks", LEASE.strip(), "ask",
+push_case("a tag named like the branch, a lease push of HEAD on main denies",
+          LEASE.strip() + " origin HEAD", "refuse-main", cwd=PUSHSAMETAG)
+push_case("a tag named like the branch, a bare lease push on main denies", LEASE.strip(), "refuse-main",
           cwd=PUSHSAMETAG)
-push_case("forced from a detached HEAD, no current branch to resolve, asks",
-          "--force-with-lease --force-if-includes", "ask", cwd=PUSHDETACHED)
-push_case("forced where git cannot be read asks",
-          "--force-with-lease --force-if-includes origin HEAD:feat", "ask",
+push_case("forced from a detached HEAD, no current branch to resolve, denies",
+          "--force-with-lease --force-if-includes", "refuse-main", cwd=PUSHDETACHED)
+push_case("forced where git cannot be read denies",
+          "--force-with-lease --force-if-includes origin HEAD:feat", "refuse-main",
           cwd=NOGIT)
-push_case("forced with a plus where git cannot be read asks", "origin +HEAD:feat", "ask", cwd=NOGIT)
+push_case("forced with a plus where git cannot be read denies", "origin +HEAD:feat", "refuse-main", cwd=NOGIT)
 
 LE = "--force-with-lease --force-if-includes "
-push_case("a quoted refspec to the default branch asks", LE + 'origin "HEAD:main"', "ask")
-push_case("a single-quoted plus refspec to the default branch asks", "origin '+main'", "ask")
-push_case("a quoted remote is unquoted", LE + '"origin" HEAD:main', "ask")
-push_case("lease with --repo=, refspec to the default branch asks", "--repo=origin " + LE + "HEAD:main",
-          "ask")
-push_case("lease with --repo and its value, refspec to the default branch asks",
-          "--repo origin " + LE + "HEAD:main", "ask")
+push_case("a quoted refspec to the default branch denies", LE + 'origin "HEAD:main"', "refuse-main")
+push_case("a single-quoted plus refspec to the default branch denies", "origin '+main'", "refuse-main")
+push_case("a quoted remote is unquoted", LE + '"origin" HEAD:main', "refuse-main")
+# The text between two quoted words is live shell, so a forced flag there still forces the push.
+push_case("quoted remote and branch around --force denies, as the bare form does", "'origin' --force 'main'", "refuse-main")
+push_case("lease with --repo=, refspec to the default branch denies", "--repo=origin " + LE + "HEAD:main",
+          "refuse-main")
+push_case("lease with --repo and its value, refspec to the default branch denies",
+          "--repo origin " + LE + "HEAD:main", "refuse-main")
 push_case("lease with --repo off the default branch", "--repo=origin " + LE + "HEAD:feat", "allow")
-push_case("a delete refspec at the default branch asks", "origin :main", "ask")
-push_case("a delete refspec at a full default ref asks", "origin :refs/heads/main", "ask")
-push_case("deleting with --delete at the default branch asks", "--delete origin main", "ask")
-push_case("deleting with -d at the default branch asks", "-d origin main", "ask")
+push_case("a delete refspec at the default branch denies", "origin :main", "refuse-main")
+push_case("a delete refspec at a full default ref denies", "origin :refs/heads/main", "refuse-main")
+push_case("deleting with --delete at the default branch denies", "--delete origin main", "refuse-main")
+push_case("deleting with -d at the default branch denies", "-d origin main", "refuse-main")
+# A delete is not a push: `-d` reads as the delete flag, so the reason is the delete's own ("may overwrite the
+# history of the default branch"), not the plain push's ("writes the default branch").
+push_case("deleting with -d at the default branch names the delete reason", "-d origin main", "refuse-main",
+          says=("may overwrite the history of the default branch",))
+# The long flag `--delete` is the same delete, so it prints the same reason.
+push_case("deleting with --delete at the default branch names the delete reason", "--delete origin main",
+          "refuse-main", says=("may overwrite the history of the default branch",))
 # A dangling origin/HEAD does not hide the default branch (owner's read order 2026-10-16). The three
 # forms below reach main and ask, exactly as they do where origin/HEAD resolves.
-push_case("a dangling origin/HEAD, a forced push to main asks",
-          "--force-with-lease --force-if-includes origin main", "ask", cwd=PUSHDANGLING)
-push_case("a dangling origin/HEAD, a delete refspec at main asks", "origin :main", "ask",
+push_case("a dangling origin/HEAD, a forced push to main denies",
+          "--force-with-lease --force-if-includes origin main", "refuse-main", cwd=PUSHDANGLING)
+push_case("a dangling origin/HEAD, a delete refspec at main denies", "origin :main", "refuse-main",
           cwd=PUSHDANGLING)
-push_case("a dangling origin/HEAD, --delete after the remote at main asks", "origin --delete main", "ask",
+push_case("a dangling origin/HEAD, --delete after the remote at main denies", "origin --delete main", "refuse-main",
           cwd=PUSHDANGLING)
 # Where origin/HEAD does not name the branch (dangling, or unset), main AND master stay protected:
 # the read order finds origin/main, but a repository that has origin/main may still hold master.
 for why, fixture in (("a dangling origin/HEAD", PUSHDANGLING),
                    ("no origin/HEAD, origin/main present", PUSHNOHEADMAIN)):
-    push_case(why + ", a forced push to master asks",
-              "--force-with-lease --force-if-includes origin master", "ask", cwd=fixture)
-    push_case(why + ", a delete refspec at master asks", "origin :master", "ask", cwd=fixture)
-    push_case(why + ", --delete at master asks", "origin --delete master", "ask", cwd=fixture)
+    push_case(why + ", a forced push to master denies",
+              "--force-with-lease --force-if-includes origin master", "refuse-main", cwd=fixture)
+    push_case(why + ", a delete refspec at master denies", "origin :master", "refuse-main", cwd=fixture)
+    push_case(why + ", --delete at master denies", "origin --delete master", "refuse-main", cwd=fixture)
     push_case(why + ", a delete off the default names allows", "origin :feat", "allow", cwd=fixture)
-push_case("no origin/HEAD, only origin/master present, a delete refspec at main asks", "origin :main",
-          "ask", cwd=PUSHONLYMASTER)
+push_case("no origin/HEAD, only origin/master present, a delete refspec at main denies", "origin :main",
+          "refuse-main", cwd=PUSHONLYMASTER)
 push_case("no origin/HEAD, only origin/master present, a delete off the default names allows",
           "origin :feat", "allow", cwd=PUSHONLYMASTER)
 # A push reads the PUSHED remote's default branch (upstream/HEAD -> main), never origin's (develop).
-push_case("another remote, --delete at its default branch asks", "--delete upstream main", "ask",
+push_case("another remote, --delete at its default branch denies", "--delete upstream main", "refuse-main",
           cwd=PUSHUPSTREAM)
 push_case("another remote, --delete at the branch origin names as default allows, it is ordinary there",
           "--delete upstream develop", "allow", cwd=PUSHUPSTREAM)
-push_case("another remote, a bare lease follows branch.feat.remote to its default branch asks",
-          LEASE.strip(), "ask", cwd=PUSHUPSTREAM)
-push_case("origin with its own origin/HEAD, --delete at its default branch asks", "--delete origin develop",
-          "ask", cwd=PUSHUPSTREAM)
+push_case("another remote, a bare lease follows branch.feat.remote to its default branch denies",
+          LEASE.strip(), "refuse-main", cwd=PUSHUPSTREAM)
+push_case("origin with its own origin/HEAD, --delete at its default branch denies", "--delete origin develop",
+          "refuse-main", cwd=PUSHUPSTREAM)
 push_case("a deletion off the default branch, refspec", "origin :feat", "allow")
 push_case("a deletion off the default branch, --delete", "--delete origin feat", "allow")
 push_case("--no-force-if-includes cancels --force-if-includes",
@@ -153,12 +167,12 @@ push_case("--no-force-with-lease cancels the lease, so nothing is forced",
 push_case("a glued push option is not -f", "-ofoo origin feat", "allow")
 push_case("a push option with its value is not -f", "-o foo origin feat", "allow")
 push_case("a bare lease with push.default upstream follows the upstream to the default branch",
-          LE.strip(), "ask", cwd=PUSHUP)
+          LE.strip(), "refuse-main", cwd=PUSHUP)
 push_case("a bare lease with push.default upstream follows an upstream off the default branch",
           LE.strip(), "allow", cwd=PUSHUPSELF)
-push_case("a bare lease with push.default upstream and no upstream asks", LE.strip(), "ask",
+push_case("a bare lease with push.default upstream and no upstream denies", LE.strip(), "refuse-main",
           cwd=PUSHNOUP)
-push_case("a bare lease with push.default matching asks", LE.strip(), "ask", cwd=PUSHMATCH)
+push_case("a bare lease with push.default matching denies", LE.strip(), "refuse-main", cwd=PUSHMATCH)
 push_case("a bare lease with an abbreviated force-with-lease and includes allows",
           "--force-with --force-if-inc", "allow")
 
@@ -169,27 +183,32 @@ push_case("a push option with its value then force denies", "-o foo --force orig
 
 # THE TARGET DIRECTORY. Config and the default branch are read where the push runs: a `git -C`,
 # a `cd` before it, a `-c` override on the call. The session's cwd here is never the answer.
-sh("push: lease with git -C naming the default branch's checkout asks",
-   VCS + " -C " + slash(PUSHMAIN) + " push " + LE.strip(), "ask", "force-push", cwd=PUSHFEAT)
+sh("push: lease with git -C naming the default branch's checkout denies",
+   VCS + " -C " + slash(PUSHMAIN) + " push " + LE.strip(), "deny", "force-push", cwd=PUSHFEAT)
 sh("push: lease with git -C naming a feature checkout allows from the main checkout",
    VCS + " -C " + slash(PUSHFEAT) + " push " + LE.strip(), "allow", cwd=PUSHMAIN)
 sh("push: a git -C on another call is not the push's directory",
    VCS + " -C " + slash(PUSHMAIN) + " status && " + VCS + " push " + LE.strip(), "allow",
    cwd=PUSHFEAT)
-sh("push: lease after cd into the default branch's checkout asks, the leading cd is no second command",
-   "cd " + slash(PUSHMAIN) + " && " + VCS + " push " + LE.strip(), "ask", "force-push",
+# A quoted -C folder with a space holds one word. The guard must read that whole word, or the `push` after it is
+# taken as the folder and its force push is never seen. The folder is no checkout, so the force push denies.
+sh("push: a force push through a -C folder with a space denies, not read as blank text",
+   VCS + ' -C "' + slash(os.path.join(ROOT, "no such dir")) + '" push -f origin HEAD:main', "deny", "force-push",
+   cwd=NOGIT)
+sh("push: lease after cd into the default branch's checkout denies, the leading cd is no second command",
+   "cd " + slash(PUSHMAIN) + " && " + VCS + " push " + LE.strip(), "deny", "force-push",
    cwd=PUSHFEAT, lacks=(CHAIN_ASK,))
 sh("push: lease after cd into a feature checkout allows from the main checkout",
    "cd " + slash(PUSHFEAT) + " && " + VCS + " push " + LE.strip(), "allow", cwd=PUSHMAIN)
-sh("push: lease with git -C naming a directory that is not there asks",
-   VCS + " -C " + slash(os.path.join(ROOT, "nowhere")) + " push " + LE.strip(), "ask", "force-push",
+sh("push: lease with git -C naming a directory that is not there denies",
+   VCS + " -C " + slash(os.path.join(ROOT, "nowhere")) + " push " + LE.strip(), "deny", "force-push",
    cwd=PUSHFEAT)
 sh("push: lease with -c push.default=upstream follows the upstream to the default branch",
-   VCS + " -c push.default=upstream push " + LE.strip(), "ask", "force-push", cwd=PUSHUP)
+   VCS + " -c push.default=upstream push " + LE.strip(), "deny", "force-push", cwd=PUSHUP)
 sh("push: lease with -c push.default=current ignores the repository's upstream",
    VCS + " -c push.default=current push " + LE.strip(), "allow", cwd=PUSHUP)
-sh("push: lease with -c push.default=matching asks",
-   VCS + " -c push.default=matching push " + LE.strip(), "ask", "force-push", cwd=PUSHFEAT)
+sh("push: lease with -c push.default=matching denies",
+   VCS + " -c push.default=matching push " + LE.strip(), "deny", "force-push", cwd=PUSHFEAT)
 
 # THE COMMAND WORD SPLIT OR QUOTED INTO PIECES. The guard reads such a word as `git`, as the shell does.
 # A shlex reader does that for the shell forms below, which already ask: green locks that keep it so.
@@ -200,8 +219,8 @@ SPLIT_PUSH_MAIN = "origin HEAD:main"
 SPLIT_ANSI_WORDS = ["$'g'it", "g$'i't", "$'\\147it'"]
 SPLIT_SHELL_WORDS = ["g'i't", 'gi""t', '"g"it', "\\git", 'g""it', "gi\\t", "env g'i't", "command g'i't"]
 for _word in SPLIT_ANSI_WORDS + SPLIT_SHELL_WORDS:
-    push_case("split word " + _word + " force-pushes main, asks", SPLIT_FORCE, "ask", word=_word)
-    push_case("split word " + _word + " pushes to main, asks", SPLIT_PUSH_MAIN, "ask",
+    push_case("split word " + _word + " force-pushes main, denies", SPLIT_FORCE, "refuse-main", word=_word)
+    push_case("split word " + _word + " pushes to main, denies", SPLIT_PUSH_MAIN, "refuse-main",
               rule=PUSH_MAIN_RULE, word=_word)
 # Controls: a plain word that only contains git is text, so it stays allowed.
 sh("split word control: digit, a word with git inside, allows", "digit", "allow")
@@ -209,8 +228,8 @@ sh("split word control: gitk-free, a word with git inside, allows", "gitk-free",
 sh("split word control: echo git, git as text, allows", "echo git", "allow")
 
 # FALSE ALARMS: a guard that cries wolf is spent.
-# Re-pointed from allow by ruling 207 a: a non-forced push of main asks.
-push_case("a non-forced push of main asks, on main", "origin main", "ask", cwd=PUSHMAIN, rule=PUSH_MAIN_RULE)
+# Re-pointed from allow by ruling 207 a: a non-forced push of main denies.
+push_case("a non-forced push of main denies, on main", "origin main", "refuse-main", cwd=PUSHMAIN, rule=PUSH_MAIN_RULE)
 # PUSHMAIN has no upstream, so git refuses a bare push itself ("has no upstream branch"): no ask is needed.
 push_case("a bare push on main with no upstream is git's refusal, allows", "", "allow", cwd=PUSHMAIN)
 push_case("a non-forced push with -u of the current branch", "-u origin HEAD", "allow")
@@ -241,7 +260,7 @@ sh("python -c escaped forced push still denies (control)",
    cwd=PUSHFEAT, carries=REMEDY)
 # PRINTED, NOT RUN. A forced push quoted inside a print or an echo is text the interpreter shows, so each
 # allows. The nested reader splits on the escaped quotes and takes the printed text as a command. The
-# control pins a forced push to main that bash -c runs: it asks on the head and on main.
+# control pins a forced push to main that bash -c runs: it denies on the head and on main.
 # MUTATE_ONLY="nested quote" runs these cases alone.
 sh("push: nested quote, python -c prints a forced push, allows",
    r'python3 -c "print(\"' + VCS + r' push -f\")"', "allow", cwd=PUSHFEAT)
@@ -249,8 +268,8 @@ sh("push: nested quote, echo quotes a forced push in a sentence, allows",
    r'echo "run \"' + VCS + r' push --force\" later"', "allow", cwd=PUSHFEAT)
 sh("push: nested quote, python -c prints a sentence naming a forced push, allows",
    r'python3 -c "print(\"use ' + VCS + r' push --force\")"', "allow", cwd=PUSHFEAT)
-sh("push: nested quote control, bash -c runs a forced push to main, still asks",
-   'bash -c "' + VCS + ' push -f origin main"', "ask", "force-push", cwd=PUSHFEAT)
+sh("push: nested quote control, bash -c runs a forced push to main, still denies",
+   'bash -c "' + VCS + ' push -f origin main"', "deny", "force-push", cwd=PUSHFEAT)
 # RUN, NOT PRINTED. An escaped-quote pair that a call runs is a command, whatever the call is named: a
 # module alias, a from-import, a shlex.split argument, a variable. Each denies on a forced push.
 sh("push: nested quote, subprocess.run takes a shlex.split of a forced push, denies",
@@ -760,7 +779,7 @@ sh("push: a force push inside a loop's do-block still counts",
 # SUBSTITUTION, push. A forced push inside `$( )` or double quotes runs, so it takes the verdict and the
 # rule of the plain forced push to the same destination from the same checkout (PUSH_SUBST_PLAIN below).
 PUSH_SUBST_FORCE = VCS + " push --force origin main"
-PUSH_SUBST_VERDICT = "ask"   # the plain forced push's verdict, pinned by the control case below
+PUSH_SUBST_VERDICT = "deny"   # the plain forced push's verdict, pinned by the control case below
 sh("substitution: push, the plain forced push to main from a feature branch", PUSH_SUBST_FORCE,
    PUSH_SUBST_VERDICT, "force-push", cwd=PUSHFEAT)
 sh("substitution: push, an assignment from a dollar paren with a forced push",
@@ -813,30 +832,28 @@ sh("ask-step-hidden: a force push in a sh -c double-quoted substitution denies",
 sh("ask-step-hidden: control, a heredoc body naming a force push inside bash -c allows",
    "bash -c 'cat <<EOF\n" + HIDDEN_PUSH + "\nEOF'", "allow", cwd=PUSHFEAT)
 
-# ASK, owner rulings 206 a and 432 a. An implied destination (a bare push, HEAD, @, or a colon-less refspec
-# naming the current branch) that lands off the branch's upstream asks while the destination is not yet on
-# origin, that is, no refs/remotes/origin/<name> (ruling 432 a). A push with -u that names the local branch is
-# silent (the silent cases below). PUSHSTRAY is `mylocal`, whose upstream is origin/lane/x, and origin/mylocal
-# is absent, so its rows ask.
-push_case("stray branch, HEAD asks", "origin HEAD", "ask", cwd=PUSHSTRAY, rule=PUSH_STRAY_RULE)
-push_case("stray branch, @ asks", "origin @", "ask", cwd=PUSHSTRAY, rule=PUSH_STRAY_RULE)
-push_case("stray branch, the current branch named by its colon-less refspec asks", "origin mylocal", "ask",
-          cwd=PUSHSTRAY, rule=PUSH_STRAY_RULE)
-# The same pushes without -u still ask: -u is what makes a new upstream on purpose.
-push_case("stacked lane, HEAD without -u asks", "origin HEAD", "ask", cwd=PUSHSTACK, rule=PUSH_STRAY_RULE)
-push_case("stacked lane, the local name without -u asks", "origin lane/fix", "ask", cwd=PUSHSTACK,
-          rule=PUSH_STRAY_RULE)
-push_case("stray branch, HEAD with an output tail is one clean ask", "origin HEAD 2>&1 | tail -1", "ask",
-          cwd=PUSHSTRAY, rule=PUSH_STRAY_RULE, lacks=(CHAIN_ASK,))
-# Two refspecs: the explicit one is fine, the second is implied, so the call still asks.
-push_case("stray branch, a second refspec that names the current branch asks",
-          "origin HEAD:push-guard-asks mylocal", "ask", cwd=PUSHSTRAY, rule=PUSH_STRAY_RULE)
-sh("push: stray branch, a bare push under push.default current asks",
-   VCS + " -c push.default=current push", "ask", PUSH_STRAY_RULE, cwd=PUSHSTRAY)
-# The remedy names the explicit form with a placeholder only (ruling 432 a). The real branch names of PUSHSTRAY
-# never appear in it.
-sh("push: stray branch, the ask names the explicit form HEAD:<branch>", VCS + " push origin HEAD", "ask",
-   PUSH_STRAY_RULE, cwd=PUSHSTRAY, carries=("HEAD:<branch>",), lacks=("HEAD:mylocal", "HEAD:lane/x"))
+# ALLOW, decision `guard-remedy-not-to-owner` (push-stray-branch: a stray branch is harmless and reversible). An
+# implied destination (a bare push, HEAD, @, or a colon-less refspec naming the current branch) that lands off
+# the branch's upstream is allowed while the destination is not yet on origin, that is, no
+# refs/remotes/origin/<name>. A push with -u that names the local branch is silent (the silent cases below).
+# PUSHSTRAY is `mylocal`, whose upstream is origin/lane/x, and origin/mylocal is absent, so its rows allow.
+push_case("stray branch, HEAD allows", "origin HEAD", "allow", cwd=PUSHSTRAY)
+push_case("stray branch, @ allows", "origin @", "allow", cwd=PUSHSTRAY)
+push_case("stray branch, the current branch named by its colon-less refspec allows", "origin mylocal", "allow",
+          cwd=PUSHSTRAY)
+# The same pushes without -u allow too.
+push_case("stacked lane, HEAD without -u allows", "origin HEAD", "allow", cwd=PUSHSTACK)
+push_case("stacked lane, the local name without -u allows", "origin lane/fix", "allow", cwd=PUSHSTACK)
+push_case("stray branch, HEAD with an output tail allows", "origin HEAD 2>&1 | tail -1", "allow",
+          cwd=PUSHSTRAY, lacks=(CHAIN_ASK,))
+# Two refspecs: the explicit one is fine, the second is implied; the call allows.
+push_case("stray branch, a second refspec that names the current branch allows",
+          "origin HEAD:push-guard-asks mylocal", "allow", cwd=PUSHSTRAY)
+sh("push: stray branch, a bare push under push.default current allows",
+   VCS + " -c push.default=current push", "allow", cwd=PUSHSTRAY)
+sh("push: stray branch, an explicit HEAD:<branch> push allows", VCS + " push origin HEAD", "allow",
+   cwd=PUSHSTRAY)
+
 
 # DENY, rule push-agent-branch. A non-forced push whose destination is an agent-worktree name is refused, with or
 # without -u. push-stray-branch stays silent on a branch with no upstream, so this rule carries that case. The
@@ -966,9 +983,9 @@ def agent_refusal_opens_with_rule_case():
     return True, "a deny whose reason opens with %r" % want
 
 
-# A side effect pin: under push.autoSetupRemote, a bare push from main with no upstream writes main, so push-main asks.
-sh("push: main with no upstream, a bare push under autoSetupRemote asks push-main",
-   VCS + " -c push.autoSetupRemote=true push", "ask", PUSH_MAIN_RULE, cwd=PUSHMAIN)
+# A side effect pin: under push.autoSetupRemote, a bare push from main with no upstream writes main, so force-push denies.
+sh("push: main with no upstream, a bare push under autoSetupRemote denies force-push",
+   VCS + " -c push.autoSetupRemote=true push", "deny", PUSH_MAIN_RULE, cwd=PUSHMAIN)
 
 # SILENT, rule push-agent-branch. Each is an allow that prints nothing. The lane and feature branch controls
 # are the no-upstream rows above (PUSHFEAT, `feat`): their -u and HEAD pushes stay silent under this rule too.
@@ -997,7 +1014,8 @@ sh("push: lane branch, origin under autoSetupRemote is silent",
 sh("push: lane branch, -u origin under autoSetupRemote is silent",
    VCS + " -c push.autoSetupRemote=true push -u origin", "allow", cwd=PUSHFEAT, silent=True)
 # Controls for the refusal, all silent allows. PUSHOWNREF is `lane-x`, tracking origin/batch-1, with origin/lane-x on
-# the remote. The archive row pushes an agent's own branch to archive/, which shared-trees-archive-then-delete
+# the remote and origin/archive/lane-x at the same head. That archive copy covers the lane-x delete, so the delete is
+# allowed and silent. The archive row pushes an agent's own branch to archive/, which shared-trees-archive-then-delete
 # requires before a delete, so it must stay silent.
 sh("push: lane branch, lane-x pushed by its own name is silent", VCS + " push origin lane-x", "allow",
    cwd=PUSHOWNREF, silent=True)
@@ -1010,13 +1028,13 @@ sh("push: agent checkout, HEAD to lane/x is silent", VCS + " push origin HEAD:la
 sh("push: agent checkout, HEAD to archive/ of the agent's own branch is silent",
    VCS + " push origin HEAD:archive/claude/agent-a22bb0ed47825117b", "allow", cwd=PUSHAGENT, silent=True)
 
-# ASK, owner rulings 207 a. A non-forced push whose destination is the literal
-# name main or master asks. The name is literal: origin/HEAD does not decide it.
-push_case("main, HEAD:main from a feature branch asks", "origin HEAD:main", "ask", rule=PUSH_MAIN_RULE)
-push_case("main, a push of main from a feature branch asks", "origin main", "ask", rule=PUSH_MAIN_RULE)
-push_case("main, a full ref to refs/heads/main asks", "origin x:refs/heads/main", "ask", rule=PUSH_MAIN_RULE)
-push_case("master, a push to master asks", "origin master", "ask", rule=PUSH_MAIN_RULE)
-push_case("main, a second refspec that reaches main asks", "origin HEAD:push-guard-asks HEAD:main", "ask",
+# DENY, owner rulings 207 a. A non-forced push whose destination is the literal
+# name main or master denies. The name is literal: origin/HEAD does not decide it.
+push_case("main, HEAD:main from a feature branch denies", "origin HEAD:main", "refuse-main", rule=PUSH_MAIN_RULE)
+push_case("main, a push of main from a feature branch denies", "origin main", "refuse-main", rule=PUSH_MAIN_RULE)
+push_case("main, a full ref to refs/heads/main denies", "origin x:refs/heads/main", "refuse-main", rule=PUSH_MAIN_RULE)
+push_case("master, a push to master denies", "origin master", "refuse-main", rule=PUSH_MAIN_RULE)
+push_case("main, a second refspec that reaches main denies", "origin HEAD:push-guard-asks HEAD:main", "refuse-main",
           rule=PUSH_MAIN_RULE)
 # On a lane checkout with local main equal to origin/main, --all and --branches are silent: neither push writes main.
 # The refusal and allow rows are in the section below.
@@ -1024,29 +1042,29 @@ all_allowed("lane checkout, --all with local main equal to origin/main is silent
 all_allowed("lane checkout, --branches with local main equal to origin/main is silent", "--branches origin",
             cwd=PUSHFEAT)
 # A -u push of the local name writes main when the checkout is main, and -u does not hide a second refspec to main.
-push_case("main, -u HEAD on main asks", "-u origin HEAD", "ask", cwd=PUSHMAIN, rule=PUSH_MAIN_RULE)
-push_case("stacked lane, -u HEAD with a second refspec to main asks", "-u origin HEAD main", "ask",
+push_case("main, -u HEAD on main denies", "-u origin HEAD", "refuse-main", cwd=PUSHMAIN, rule=PUSH_MAIN_RULE)
+push_case("stacked lane, -u HEAD with a second refspec to main denies", "-u origin HEAD main", "refuse-main",
           cwd=PUSHSTACK, rule=PUSH_MAIN_RULE)
-push_case("main, HEAD:main asks where origin/HEAD names trunk", "origin HEAD:main", "ask", cwd=PUSHTRUNK,
+push_case("main, HEAD:main denies where origin/HEAD names trunk", "origin HEAD:main", "refuse-main", cwd=PUSHTRUNK,
           rule=PUSH_MAIN_RULE)
 # A branch that tracks main writes main on a bare push. The upstream is main, so 206 a stays silent here.
-push_case("main tracking origin/main, a bare push asks", "", "ask", cwd=PUSHMAINUP, rule=PUSH_MAIN_RULE)
-push_case("main tracking origin/main, HEAD asks", "origin HEAD", "ask", cwd=PUSHMAINUP, rule=PUSH_MAIN_RULE)
-sh("push: main, a bare push under push.default current on main asks",
-   VCS + " -c push.default=current push", "ask", PUSH_MAIN_RULE, cwd=PUSHMAIN)
-sh("push: main, a bare push under push.default upstream from a branch tracking main asks",
-   VCS + " push", "ask", PUSH_MAIN_RULE, cwd=PUSHUP)
+push_case("main tracking origin/main, a bare push denies", "", "refuse-main", cwd=PUSHMAINUP, rule=PUSH_MAIN_RULE)
+push_case("main tracking origin/main, HEAD denies", "origin HEAD", "refuse-main", cwd=PUSHMAINUP, rule=PUSH_MAIN_RULE)
+sh("push: main, a bare push under push.default current on main denies",
+   VCS + " -c push.default=current push", "deny", PUSH_MAIN_RULE, cwd=PUSHMAIN)
+sh("push: main, a bare push under push.default upstream from a branch tracking main denies",
+   VCS + " push", "deny", PUSH_MAIN_RULE, cwd=PUSHUP)
 
-# ASK, rule push-main, judged on the remote the push names. A network remote still asks: an scp-form origin, a
+# DENY, rule force-push, judged on the remote the push names. A network remote still denies: an scp-form origin, a
 # network URL named on the command line, and a `-C` into a repo whose origin is a network URL. The https
 # origin rows above (PUSHFEAT) and the bare push resolving to main on PUSHUP are the other controls.
-push_case("main, an scp-form origin asks", "origin main", "ask", cwd=PUSHSSH, rule=PUSH_MAIN_RULE)
-push_case("main, a network URL named as the remote asks, from a repo with no remote",
-          "https://example.invalid/r.git main", "ask", cwd=PUSHNOREMOTE, rule=PUSH_MAIN_RULE)
-sh("main, git -C into a repo with a network origin asks, from a repo with no remote",
-   VCS + " -C " + slash(PUSHFEAT) + " push origin main", "ask", PUSH_MAIN_RULE, cwd=PUSHNOREMOTE)
+push_case("main, an scp-form origin denies", "origin main", "refuse-main", cwd=PUSHSSH, rule=PUSH_MAIN_RULE)
+push_case("main, a network URL named as the remote denies, from a repo with no remote",
+          "https://example.invalid/r.git main", "refuse-main", cwd=PUSHNOREMOTE, rule=PUSH_MAIN_RULE)
+sh("main, git -C into a repo with a network origin denies, from a repo with no remote",
+   VCS + " -C " + slash(PUSHFEAT) + " push origin main", "deny", PUSH_MAIN_RULE, cwd=PUSHNOREMOTE)
 
-# SILENT, rule push-main. The remote the push names is a local path (absolute, relative or file://), or the
+# SILENT, rule force-push. The remote the push names is a local path (absolute, relative or file://), or the
 # repo has no remote of that name, so no network remote is written. Each is an allow that prints nothing.
 push_case("main, an origin that is a local path, a push of main is silent", "origin main", "allow",
           cwd=PUSHLOCAL, silent=True)
@@ -1064,23 +1082,25 @@ push_case("main, no remote in the repo is silent", "origin main", "allow", cwd=P
 sh("main, git -C into a repo with no remote is silent, from a repo with a network origin",
    VCS + " -C " + slash(PUSHNOREMOTE) + " push origin main", "allow", cwd=PUSHFEAT, silent=True)
 
-# ASK, rules push-stray-branch and push-main, and DENY, rule push-agent-branch, on a local-path origin. A main
+# DENY, rules push-stray-branch and force-push, and DENY, rule push-agent-branch, on a local-path origin. A main
 # refspec there is silent, and the refspec after it still decides. The controls decide with no main refspec ahead:
 # HEAD on PUSHLOCALSTRAY (its branch tracks origin/other) is stray, and the agent name on PUSHLOCAL is refused.
-push_case("local origin, main then HEAD on a branch tracking another name asks stray", "origin main HEAD", "ask",
-          cwd=PUSHLOCALSTRAY, rule=PUSH_STRAY_RULE)
+push_case("local origin, main then HEAD on a branch tracking another name allows stray", "origin main HEAD", "allow",
+          cwd=PUSHLOCALSTRAY)
+
 agent_refused("push: local origin, main then the agent name asks the agent rule",
               VCS + " push origin main claude/agent-deadbeef01", cwd=PUSHLOCAL)
-push_case("local origin, HEAD on a branch tracking another name asks stray (control)", "origin HEAD", "ask",
-          cwd=PUSHLOCALSTRAY, rule=PUSH_STRAY_RULE)
+push_case("local origin, HEAD on a branch tracking another name allows stray (control)", "origin HEAD", "allow",
+          cwd=PUSHLOCALSTRAY)
+
 agent_refused("push: local origin, the agent name alone asks the agent rule (control)",
               VCS + " push origin claude/agent-deadbeef01", cwd=PUSHLOCAL)
-# On a network origin, a main refspec before an agent name is refused by the agent rule, not asked as push-main.
-# One click on the push-main ask would otherwise carry the agent branch to origin as well. The agent name is in the
-# push, so the refusal holds from any checkout. A main refspec before a lane name still asks push-main, and so does
+# On a network origin, a main refspec before an agent name is refused by the agent rule, not by force-push.
+# The force-push refusal would otherwise name main while the push also carries the agent branch to origin. The agent
+# name is in the push, so the agent refusal holds from any checkout. A main refspec before a lane name still denies force-push, and so does
 # `origin main HEAD`.
-push_case("network origin, main then HEAD asks push-main", "origin main HEAD", "ask", rule=PUSH_MAIN_RULE)
-push_case("network origin, main then a lane name asks push-main", "origin main HEAD:lane-x", "ask",
+push_case("network origin, main then HEAD denies force-push", "origin main HEAD", "refuse-main", rule=PUSH_MAIN_RULE)
+push_case("network origin, main then a lane name denies force-push", "origin main HEAD:lane-x", "refuse-main",
           rule=PUSH_MAIN_RULE)
 sh("push: network origin, main then the agent name asks the agent rule",
    VCS + " push origin main claude/agent-deadbeef01", "deny", PUSH_AGENT_RULE,
@@ -1091,24 +1111,24 @@ sh("push: network origin, main then HEAD:agent-<hex> asks the agent rule",
 # A combined push from an agent checkout: --all sends main and the agent's own branch, so the agent rule refuses it.
 agent_refused("push: agent checkout, --all with main asks the agent rule", VCS + " push --all origin", cwd=PUSHAGENT)
 # A `git -c remote.origin.url=` override names the remote's URL for the read, so the local origin is a network one.
-sh("main, a local origin made a network remote by git -c remote.origin.url asks push-main",
-   VCS + " -c remote.origin.url=https://example.invalid/r.git push origin main", "ask", PUSH_MAIN_RULE,
+sh("main, a local origin made a network remote by git -c remote.origin.url denies force-push",
+   VCS + " -c remote.origin.url=https://example.invalid/r.git push origin main", "deny", PUSH_MAIN_RULE,
    cwd=PUSHLOCAL)
 
-# ASK, rule push-main, on a remote the shell has not expanded. The token holds `$`, a backtick or `$(`. It names no
-# remote in the repo, yet the shell may expand it to a network remote, so the push asks. PUSHFEAT's origin is https,
+# DENY, rule force-push, on a remote the shell has not expanded. The token holds `$`, a backtick or `$(`. It names no
+# remote in the repo, yet the shell may expand it to a network remote, so the push denies. PUSHFEAT's origin is https,
 # so only the token decides the ask here.
-push_case("main, a double-quoted shell variable as the remote asks push-main", '"$REMOTE" main', "ask",
+push_case("main, a double-quoted shell variable as the remote denies force-push", '"$REMOTE" main', "refuse-main",
           rule=PUSH_MAIN_RULE)
-push_case("main, an unquoted shell variable as the remote asks push-main", "$REMOTE HEAD:main", "ask",
+push_case("main, an unquoted shell variable as the remote denies force-push", "$REMOTE HEAD:main", "refuse-main",
           rule=PUSH_MAIN_RULE)
-push_case("main, a backtick as the remote asks push-main", "`printf origin` main", "ask", rule=PUSH_MAIN_RULE)
-push_case("main, a command substitution as the remote asks push-main", "$(printf origin) main", "ask",
+push_case("main, a backtick as the remote denies force-push", "`printf origin` main", "refuse-main", rule=PUSH_MAIN_RULE)
+push_case("main, a command substitution as the remote denies force-push", "$(printf origin) main", "refuse-main",
           rule=PUSH_MAIN_RULE)
-sh("main, a bare push with a shell variable as the remote asks push-main under push.default current",
-   VCS + ' -c push.default=current push "$REMOTE"', "ask", PUSH_MAIN_RULE, cwd=PUSHMAIN)
+sh("main, a bare push with a shell variable as the remote denies force-push under push.default current",
+   VCS + ' -c push.default=current push "$REMOTE"', "deny", PUSH_MAIN_RULE, cwd=PUSHMAIN)
 
-# SILENT, rule push-main, the controls of that ask. A shell-variable remote on a feature destination writes no main.
+# SILENT, rule force-push, the controls of that ask. A shell-variable remote on a feature destination writes no main.
 # A `$` in the source of a push to main stays in the refspec: the remote is the local origin, so the push is silent.
 push_case("a shell variable as the remote, HEAD to a feature name, is silent", '"$REMOTE" HEAD:feat-x', "allow",
           silent=True)
@@ -1116,24 +1136,25 @@ push_case("a shell variable in the source of a push to main on a local origin is
           "allow", cwd=PUSHLOCALMAIN, silent=True)
 
 # Local origin on main (PUSHLOCALMAIN, tracking origin/main) and its network twin on the same branch and upstream
-# (PUSHMAINUP). Each form that writes main is silent on the local path and asks on the network remote.
+# (PUSHMAINUP). Each form that writes main is silent on the local path and denies on the network remote.
 sh("main tracking origin/main, local origin, a bare push under push.default simple is silent",
    VCS + " -c push.default=simple push", "allow", cwd=PUSHLOCALMAIN, silent=True)
-sh("main tracking origin/main, network origin, a bare push under push.default simple asks push-main",
-   VCS + " -c push.default=simple push", "ask", PUSH_MAIN_RULE, cwd=PUSHMAINUP)
+sh("main tracking origin/main, network origin, a bare push under push.default simple denies force-push",
+   VCS + " -c push.default=simple push", "deny", PUSH_MAIN_RULE, cwd=PUSHMAINUP)
 push_case("main tracking origin/main, local origin, HEAD is silent", "origin HEAD", "allow", cwd=PUSHLOCALMAIN,
           silent=True)
-push_case("main tracking origin/main, network origin, HEAD asks push-main", "origin HEAD", "ask", cwd=PUSHMAINUP,
+push_case("main tracking origin/main, network origin, HEAD denies force-push", "origin HEAD", "refuse-main", cwd=PUSHMAINUP,
           rule=PUSH_MAIN_RULE)
 push_case("main tracking origin/main, local origin, --all is silent", "origin --all", "allow", cwd=PUSHLOCALMAIN,
           silent=True)
+
 all_allowed("main tracking origin/main, network origin, --all is silent, local main equal", "origin --all",
             cwd=PUSHMAINUP)
 
-# ASK, rule push-main. A folder that does not exist cannot be read, and an unreadable config is unknown, which asks.
+# DENY, rule force-push. A folder that does not exist cannot be read, and an unreadable config is unknown, which denies.
 # The session's own folder is the local origin, so only the missing folder the push runs in can make it a network one.
-sh("main, cd into a folder that does not exist, then origin main, asks push-main",
-   "cd " + slash(os.path.join(ROOT, "pushmissing")) + " && " + VCS + " push origin main", "ask", PUSH_MAIN_RULE,
+sh("main, cd into a folder that does not exist, then origin main, denies force-push",
+   "cd " + slash(os.path.join(ROOT, "pushmissing")) + " && " + VCS + " push origin main", "deny", PUSH_MAIN_RULE,
    cwd=PUSHLOCALMAIN)
 
 # --all and --branches never ask. A plain push of every branch is refused when it would update main or master on the
@@ -1371,13 +1392,20 @@ sh("push: text, a heredoc body naming a push to main, is silent",
 sh("push: text, a multi-line quoted string naming a push to main, is silent",
    'echo "one line\n' + VCS + ' push origin main"', "allow", cwd=PUSHFEAT, silent=True)
 # A comment opener inside a string does not hide the real push after it, and a lone quote in a message
-# does not either (building-scanner-respects-strings). The push is a second command, so it denies alone.
-chained_ask("push: a comment opener inside a string does not hide a push to main that follows it",
-            'echo "#" && ' + VCS + " push origin main", cwd=PUSHMAIN)
-chained_ask("push: a lone quote in a commit message does not hide a push to main that follows it",
-            VCS + ' commit -m "don\'t" && ' + VCS + " push origin main", cwd=PUSHFEAT)
-chained_ask("push: a lone quote in a commit message does not hide a stray push that follows it",
-            VCS + ' commit -m "don\'t" && ' + VCS + " push origin HEAD", cwd=PUSHSTRAY)
+# does not either (building-scanner-respects-strings). The push to main is refused by its own rule, force-push,
+# and no run-alone ask is chained with it (decision guard-remedy-not-to-owner).
+sh("push: a comment opener inside a string does not hide a push to main that follows it",
+   'echo "#" && ' + VCS + " push origin main", "deny", PUSH_MAIN_RULE, cwd=PUSHMAIN,
+   lacks=(CHAIN_ASK, REMEDY))
+sh("push: a lone quote in a commit message does not hide a push to main that follows it",
+   VCS + ' commit -m "don\'t" && ' + VCS + " push origin main", "deny", PUSH_MAIN_RULE, cwd=PUSHFEAT,
+   lacks=(CHAIN_ASK, REMEDY))
+sh("push: a lone quote in a commit message does not hide a force push that follows it",
+   VCS + ' commit -m "don\'t" && ' + VCS + " push --force origin HEAD", "deny", "force-push",
+   cwd=PUSHFEAT, lacks=(CHAIN_ASK,))
+# A stray-branch push is allowed (decision guard-remedy-not-to-owner), so the chain with it allows too.
+sh("push: a lone quote in a commit message, then a stray push, allows: a stray push is no ask",
+   VCS + ' commit -m "don\'t" && ' + VCS + " push origin HEAD", "allow", cwd=PUSHSTRAY, lacks=(CHAIN_ASK,))
 # The agent push is refused on its own, by its rule, not by the ask-alone chain: no ask is chained with it.
 agent_refused("push: agent branch, a lone quote in a commit message does not hide a push to an agent name",
               VCS + ' commit -m "don\'t" && ' + VCS + " push origin HEAD", cwd=PUSHAGENT)
@@ -1691,10 +1719,12 @@ for _name, _command in (
 RM_PARENT_HINT = {"Bash": "rm -rf build", "PowerShell": "Remove-Item -Recurse build"}
 
 
-def rm_parent(name, command, expected="deny", **kw):
-    """One case of the block: a deny names destructive-delete, an allow names nothing."""
-    sh("rm-parent: " + name.replace("\n", " ; "), command, expected,
-       "destructive-delete" if expected == "deny" else None, cwd=NOGIT, **kw)
+def rm_parent(name, command, expected="deny", rule=None, **kw):
+    """One case of the block: a deny names destructive-delete unless `rule` names the rule that reads it
+    first, and an allow names nothing."""
+    if rule is None:
+        rule = "destructive-delete" if expected == "deny" else None
+    sh("rm-parent: " + name.replace("\n", " ; "), command, expected, rule, cwd=NOGIT, **kw)
 
 
 # The flag spellings, on `.` and `..`: one cluster, split flags, a capital R, a verbose letter, the
@@ -1778,28 +1808,86 @@ _PARENT = os.path.realpath(ROOT)
 _GRAND = os.path.dirname(_PARENT)
 
 
-def _spellings(path):
-    """The (kind, text) spellings of one folder that this platform reads."""
-    if os.name != "nt":
+NO_DRIVE_SPELLING = "a drive-letter spelling names no folder on this platform, so only the plain path runs"
+NO_POSIX_SPELLING = "Windows spells the working folder and its parents by drive, so the POSIX spelling does not run here"
+
+
+def _spellings(path, nt=(os.name == "nt")):
+    """The (kind, text) spellings of one folder, as the host `nt` names reads them. Each row below asks for
+    both hosts, so a kind added to either branch is listed for both: run on its own host, SKIP on the other."""
+    if not nt:
         return [("posix", path)]
     forward = path.replace("\\", "/")
     return [("C:/", forward), ("C:\\", path), ("/c/", "/" + forward[0].lower() + forward[2:])]
 
 
-for _label, _folder in (("the working folder", _CWD), ("its parent", _PARENT)):
-    for _kind, _text in _spellings(_folder):
-        rm_parent("Bash rm -r %s as %s" % (_label, _kind), 'rm -r "%s"' % _text)
-        if _kind != "/c/":   # `/c/x` is a Git Bash path: PowerShell does not read it
-            rm_parent("PowerShell Remove-Item -Recurse %s as %s" % (_label, _kind),
-                      'Remove-Item -Recurse "%s"' % _text, tool="PowerShell")
-for _kind, _text in _spellings(_GRAND):
-    rm_parent("Bash rm -rf its grandparent as " + _kind, 'rm -rf "%s"' % _text)
-for _kind, _text in _spellings(_PARENT)[:1]:
-    rm_parent("Bash rm -r its parent with a trailing slash as " + _kind, 'rm -r "%s/"' % _text)
+# The name of each folder row: the list below fills in these templates, and the pin reads the same ones, so a
+# row's name is written once. A template takes the label of a folder, or a spelling kind.
+ROW_BASH = "Bash rm -r %s as %s"
+ROW_PS = "PowerShell Remove-Item -Recurse %s as %s"
+ROW_GRANDPARENT = "Bash rm -rf its grandparent as %s"
+ROW_PARENT_SLASH = "Bash rm -r its parent with a trailing slash as %s"
+
+# Every folder case, for both hosts, in one list: (name, tool, command, runs here, spelling kind). A row
+# that does not run here has junk text (a POSIX path cut into drive form), and only its name is used.
+# One loop registers a run for each row that runs here and a SKIP row for each that does not.
+_FOLDER_ROWS = []
+for _nt in (False, True):
+    _runs = _nt == (os.name == "nt")
+    for _label, _folder in (("the working folder", _CWD), ("its parent", _PARENT)):
+        for _kind, _text in _spellings(_folder, nt=_nt):
+            _FOLDER_ROWS.append((ROW_BASH % (_label, _kind), "Bash",
+                                 'rm -r "%s"' % _text, _runs, _kind))
+            if _kind != "/c/":   # `/c/x` is a Git Bash path: PowerShell does not read it
+                _FOLDER_ROWS.append((ROW_PS % (_label, _kind), "PowerShell",
+                                     'Remove-Item -Recurse "%s"' % _text, _runs, _kind))
+    for _kind, _text in _spellings(_GRAND, nt=_nt):
+        _FOLDER_ROWS.append((ROW_GRANDPARENT % _kind, "Bash",
+                             'rm -rf "%s"' % _text, _runs, _kind))
+    for _kind, _text in _spellings(_PARENT, nt=_nt)[:1]:
+        _FOLDER_ROWS.append((ROW_PARENT_SLASH % _kind, "Bash",
+                             'rm -r "%s/"' % _text, _runs, _kind))
+for _name, _tool, _command, _runs, _kind in _FOLDER_ROWS:
+    if _runs:
+        rm_parent(_name, _command, tool=_tool)
+    else:
+        skip_case("rm-parent: " + _name, NO_POSIX_SPELLING if _kind == "posix" else NO_DRIVE_SPELLING)
 rm_parent("rm -r the working folder named through its parent", "rm -r ../nogit")
-if os.name != "nt":
-    skip_case("rm-parent: the C:/, C:\\ and /c/ spellings of the working folder and its parents",
-              "a drive-letter spelling names no folder on this platform, so only the plain path runs")
+
+# The pin: every row the list above registers, for each tool and each spelling of both hosts, is a case or a
+# SKIP row on this host. Its names come from `_spellings` read for each host and from the row templates, never
+# from the list, so a loop that drops a row from the list shows as a FAIL, not as a count that moved. It is a
+# log check. A section cannot append to LOG_CHECKS_EXTRA yet (section 21304 creates it), so it joins through
+# SKIP_ROWS, which the run appends to LOG_CHECKS with the other log checks.
+SPELLING_PIN_LABEL = "rm-parent: every folder row, each tool and spelling of both hosts, is run or SKIPped on this host"
+
+
+def _folder_row_names(nt):
+    """The names one host's list must hold: a Bash row for each kind of each folder, a PowerShell row for each
+    kind but the Git Bash one, a grandparent row for each kind, and a trailing-slash row for the parent's first kind."""
+    names = []
+    for label, folder in (("the working folder", _CWD), ("its parent", _PARENT)):
+        for kind, _ in _spellings(folder, nt=nt):
+            names.append(ROW_BASH % (label, kind))
+            if kind != "/c/":
+                names.append(ROW_PS % (label, kind))
+    names += [ROW_GRANDPARENT % kind for kind, _ in _spellings(_GRAND, nt=nt)]
+    names += [ROW_PARENT_SLASH % kind for kind, _ in _spellings(_PARENT, nt=nt)[:1]]
+    return names
+
+
+def _spelling_pin():
+    names = {case["name"] for case in CASES} | {label for label, _ in SKIP_ROWS}
+    for nt in (False, True):
+        for name in _folder_row_names(nt):
+            if "rm-parent: " + name not in names:
+                return False, "rm-parent: %s is neither run nor a SKIP row on this host" % name
+    return True, "every folder row, each tool and spelling of both hosts, is run or SKIPped on this host"
+
+
+LOG_FAMILY[SPELLING_PIN_LABEL] = _family(SPELLING_PIN_LABEL)
+FIXTURELESS_CHECKS.add(_spelling_pin)
+SKIP_ROWS.append((SPELLING_PIN_LABEL, _spelling_pin))
 
 # ALLOWED: a named folder, a sibling that is not a parent, a folder whose name merely starts with a
 # dot or the working folder's name, a call that is not recursive, and a delete that follows a folder
@@ -1924,10 +2012,23 @@ for _command in (VCS + " rm -r --cached .", VCS + " rm -r .", VCS + " rm -r --ca
     rm_parent("allows " + _command, _command, "allow")
 rm_parent("a real rm -rf . after a git command", VCS + " status && rm -rf .")
 
-# KNOWN OPEN. A shell operator glued to the target (`..&`, `..>x`, `.>/dev/null`) leaves the target
-# unread by both the token read and the raw read. These cases record today's verdict and are not a
-# ruling that it is right: when a fix makes one deny, re-point it here.
-for _command in ("rm -rf ..&", "rm -rf ..>x", "rm -rf .>/dev/null"):
+# A `&` glued to the target backgrounds the delete as a spaced one does, so detached-launch refuses `rm -rf ..&`
+# before any delete rule reads it. destructive-delete still reads no target glued to a shell operator, so this row
+# shows only the detached-launch refusal.
+rm_parent("rm -rf ..& is refused by detached-launch", "rm -rf ..&", rule="detached-launch")
+# With a pid captured on the same line, detached-launch does not refuse the job (bare_background_hit returns on
+# `$!`), as it does not refuse the spaced `rm -rf .. & echo $!`. That spaced form is refused by destructive-delete,
+# so this glued form is too. destructive-delete reads no target glued to a shell operator (above), so this row
+# is red on the code before this change, and a fix to the job reader alone leaves it red.
+rm_parent("rm -rf ..& echo $!, a glued & with the pid captured, is refused by destructive-delete",
+          "rm -rf ..& echo $!", rule="destructive-delete")
+# `&>` redirects both streams, so `..` is the target and the delete is refused by destructive-delete. Only
+# the `>` after the `&` is read, so no job is formed. `rm -rf ..>x` stays a known open case below.
+rm_parent("rm -rf ..&>/dev/null, a glued &> redirect, is refused by destructive-delete", "rm -rf ..&>/dev/null")
+# KNOWN OPEN. A shell operator glued to the target (`..>x`, `.>/dev/null`) leaves the target unread by
+# both the token read and the raw read. These cases record today's verdict and are not a ruling that
+# it is right: when a fix makes one deny, re-point it here.
+for _command in ("rm -rf ..>x", "rm -rf .>/dev/null"):
     rm_parent("known open: " + _command, _command, "allow")
 
 

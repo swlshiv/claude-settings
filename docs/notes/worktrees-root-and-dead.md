@@ -1,0 +1,1 @@
+- worktrees-root-and-dead: hooks/git_reads.py `_linked_root` (called by `_worktrees_from_files`) tests `root and` before `os.path.isabs(root)`. The first test is redundant, since `os.path.isabs("")` is False. The mutant that drops `root and` survives (the test-author's M21; not re-run here). Seen: 2026-12-06 x1

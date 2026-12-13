@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
-const CAP_MS = 20_000; // under the 60 s timeout of the guard hook that runs this
+const CAP_MS = 20_000; // well under the guard hook's timeout (row command-hook-timeout in hooks/limits.json)
 const ORIGIN = "http://waiting.test/";
 const WIDTH = 390; // a phone: the width where a wide design scales to a strip
 // The floor reads only a picture the page scaled below this. Incident strips sat near 0.1; a good full-width focus sits near 0.75.
@@ -107,7 +107,8 @@ try {
   if (!item.id) item.id = "item";
   // An update may carry options and designs but no kind. The page draws option cards only for a decision, so default it.
   if (item.kind == null) item.kind = "decision";
-  browser = await playwright.chromium.launch();
+  // The two switches keep Chromium from asking for the owner's keychain password (decision render-browser-no-keychain).
+  browser = await playwright.chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] });
   const page = await browser.newPage({ viewport: { width: WIDTH, height: 900 } });
   await page.route("**/*", (r) => (r.request().url() === ORIGIN ? r.fulfill({ contentType: "text/html; charset=utf-8", body: html }) : r.abort()));
   await page.addInitScript(stubDb, { doc: item, answers });

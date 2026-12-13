@@ -74,39 +74,39 @@ Read the ruleset first, the way the merge tool does:
 gh api repos/<owner>/<repo>/rules/branches/<branch>
 ```
 
-Read its `required_status_checks` rule. It must name one check: `all-jobs-passed`. If no ruleset names a check, read the classic protection:
+Read its `required_status_checks` rule. It must name no check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST). If no ruleset names a check, read the classic protection:
 
 ```sh
 gh api repos/<owner>/<repo>/branches/<branch>/protection
 ```
 
-Read `required_status_checks` in that output. It must name one check: `all-jobs-passed`.
+Read `required_status_checks` in that output. It must name no check.
 
 A skipped job fails the rollup, unless `scope-skips` names it (step 19). So skip a scoped-out
 suite at its CI step, and the job still passes. A required job that never starts, because of a
 path filter on the whole workflow, stops the merge. Require a matrix through one fan-in job with
 `if: always()`. Its check name stays fixed when the matrix changes.
 
-Rename a required check by moving the rule to `all-jobs-passed`. `protect.py`, the one script that
-writes the ruled ruleset, accepts only that name for `--check`. It refuses any other name. Preview
-first. The preview changes nothing. It prints what differs from the ruled form, such as the checks the ruleset holds now.
+No check is required now (ruling `own-all-jobs-passed-removed`). `protect.py`, the one script that
+writes the ruled ruleset, still accepts only `all-jobs-passed` for `--check`, and refuses any other name.
+Its code change is pending (builder work). Preview first. The preview changes nothing. It prints what differs from the ruled form, such as the checks the ruleset holds now.
 
 ```sh
 # Preview: changes nothing
 python3 ~/.claude/skills/project-ops/scripts/protect.py --repo <owner>/<repo> --check all-jobs-passed --branch <branch>
 
-# Set it: the same command with --confirm
+# Set it: the same command with --confirm. Do not run it until the code change lands: it writes the removed one-check form. Ask the owner.
 python3 ~/.claude/skills/project-ops/scripts/protect.py --repo <owner>/<repo> --check all-jobs-passed --branch <branch> --confirm
 ```
 
-With no ruleset on the branch, the script creates one (POST): the one check, deletion and force-push
+With no ruleset on the branch, the script creates one (POST): the one check (the removed form, until the code changes), deletion and force-push
 blocked, and the Admin role able to bypass on pull requests only. A ruleset that differs from that
 form is updated in place (PUT): its other rules, its conditions and its strict value stay. The PUT sets the bypass list to the Admin role alone, so any other bypass actor is dropped. A ruleset
 already in the form is left alone. The script never reads or writes classic protection.
-`merge.requiredChecks` in `.github/stamp.json` says `"protection"` and needs no edit. A repo that
+`merge.requiredChecks` in `.github/stamp.json` needs no edit for this write. It says `"protection"` for a repo that names its checks there, and `"none"` on claude-settings `main`, which names none. A repo that
 pins a list there edits it too. The write needs an admin login. Push rights are not enough on the
 classic write, and the ruleset write is unmeasured (decision `main-branch-protection`). Do not write
-the rule with `gh api` by hand: a PUT to a ruleset replaces its rules. Ask the owner.
+the rule with `gh api` by hand: a PUT to a ruleset replaces its rules. Ask the owner. With `"protection"`, merge refuses a base that names no required check, so the code change must land before any repo moves to the no-check form. With `"none"`, merge does not stop.
 
 ## 4. Cancel superseded runs
 
@@ -143,13 +143,13 @@ jobs:
         with: {node-version: 22, cache: npm}
       - run: npm ci
   all-jobs-passed:
-    # The one required check. Lists every other job. Its draft guard keeps a draft run skipped.
+    # Lists every other job. Its draft guard keeps a draft run skipped.
     needs: [static, shards]
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: shivinate7/claude-settings/actions/all-jobs-passed@<full-sha>  # <version>
+      - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -161,12 +161,40 @@ because every needed job is skipped there.
 
 ## 5b. Prove the head after `gh pr ready`
 
+Read the head's runs first:
+
 ```sh
-gh run list --commit <head-sha> --json name,status,conclusion   # completed, and not skipped
-gh workflow run <workflow-file> --ref <branch>           # none ran: dispatch one
+gh run list --commit <head-sha> --json name,status,conclusion
 ```
 
-`gh workflow run` needs a `workflow_dispatch` trigger in the workflow. A dispatch run skips
+If the head shows no run at all, start a manual run on the PR's branch:
+
+```sh
+gh workflow run <workflow-file> --ref <branch>
+```
+
+If the head shows any run, queued, in progress or completed, whatever its conclusion (a skipped run
+too), do not start a manual run on the PR's branch. A manual run there marks the head, and a red job
+blocks the merge. Start the manual run on a new branch instead. It has one empty commit on top of the
+head: the same tree, a different commit.
+
+```sh
+new=$(git commit-tree <head-sha>^{tree} -p <head-sha> -m "CI run only")
+git push origin "$new:refs/heads/<new-branch>"
+gh workflow run <workflow-file> --ref <new-branch>
+```
+
+When the run ends, archive the branch on origin, then delete it. The `&&` must join the two pushes,
+or the guard refuses the delete:
+
+```sh
+git push origin "origin/<new-branch>:refs/heads/archive/<new-branch>" && git push origin --delete <new-branch>
+```
+
+A new branch at the same commit does not help. It marks the same commit. Decision
+`dispatch-not-on-pr-head` (a manual run stays off a PR head) holds this rule.
+
+`gh workflow run` needs a `workflow_dispatch` trigger in the workflow. A manual run skips
 `all-jobs-passed`, which runs only on a pull request. In a repo that requires it, run `gh pr ready`
 or push anew instead.
 
@@ -197,7 +225,8 @@ bin/ste-changed origin/main
 
 Move the pin in a lane of its own (decision `action-pins-follow-sessions`, pins follow the session's
 tools). Ask before moving a zizmor pin: the no-question grant covers ste-lint pins only. Other
-pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
+pins keep full-SHA pinning, except `all-jobs-passed`, which pins `@stable`. Which bot, if any,
+bumps them is set per repo.
 
 This repo's `.github/dependabot.yml` ignores every version update for `github-actions`, so only a
 security fix opens a PR (decision `dependabot-security-only`, Dependabot runs security updates only):
@@ -238,9 +267,8 @@ to `/dev/null`.
 ## 10. Prove a check red
 
 ```sh
-cp -R . "$(mktemp -d)/scratch" && cd "$_"   # scratch copy
-# break one target, for example replace one pinned SHA with a tag
-ZIZMOR_PATHS=".github/ actions/" bash actions/zizmor/run.sh   # must exit non-zero
+# break one target in a copy of HEAD, for example replace one pinned SHA with a tag
+~/.claude/bin/red-run HEAD --replace <file> <pinned SHA> <tag> -- env ZIZMOR_PATHS=".github/ actions/" bash actions/zizmor/run.sh   # must not exit 0
 ```
 
 Decide a commit on the check's own exit code. A pipe takes the exit code of its last command:
@@ -311,8 +339,8 @@ Source: https://docs.github.com/en/billing/managing-billing-for-github-actions/a
 
 ## 19. Scope skip on a CI step
 
-Each job that needs `scope` carries the scope flag on its CI step. Three macOS jobs,
-`shell-macos`, `checks-macos` and `checks-macos-b`, also carry a flag in a job-level `if`, because
+Each job that needs `scope` carries the scope flag on its CI step. Five macOS jobs,
+`shell-macos`, `shell-macos-2`, `checks-macos`, `checks-macos-b` and `checks-macos-sweep`, also carry a flag in a job-level `if`, because
 a step-level skip still starts a runner.
 
 ```yaml
@@ -360,7 +388,7 @@ needed job fails the rollup unless `scope-skips` names it (step 19).
       - name: Decide whether the push can skip
         id: decide
         if: ${{ github.event_name == 'push' }}
-        uses: shivinate7/claude-settings/actions/push-skip@<full-sha>  # <version>
+        uses: swlshiv/claude-settings/actions/push-skip@<full-sha>  # <version>
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

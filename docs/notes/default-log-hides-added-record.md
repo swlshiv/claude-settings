@@ -1,0 +1,1 @@
+- default-log-hides-added-record: PR 4075 (concept records stable), finding F6 (nit): the comment at lint/hook_catalog.py (line 1044) says the default log simplification hides a record added and removed on one merged branch. The slug keeps a visible unknown line, and --check fails it. Low harm. Seen: 2026-11-29 x1

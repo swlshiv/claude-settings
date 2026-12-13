@@ -5,6 +5,8 @@ Forms, each one line on stdout:
     now-central            HH:MM CST|CDT
     now-central --full     YYYY-MM-DD HH:MM CST|CDT
     now-central --iso      YYYY-MM-DDTHH:MM:SS-06:00, or -05:00 in DST; datetime.fromisoformat parses it
+    now-central --fill     stdin with each @@NOW@@, @@NOW:full@@ or @@NOW:iso@@ replaced by the Central time, written as bytes;
+                           exit 3, with nothing on stdout, when stdin holds no token
 Any other argument, the empty string included: exit 2, usage on stderr. No argument, or one form: exit 0.
 
 The helper's clock is hooks/local_time.py's, the one home of the Central clock. Two kinds of clock case:
@@ -15,8 +17,13 @@ The helper's clock is hooks/local_time.py's, the one home of the Central clock. 
   bracket, within 60 s of the system clock. Its zoneinfo reference is built inside that case, and the case skips
   with a reason when tzdata is missing. Every helper run drops LOCAL_TIME_NOW and sets TZ=Asia/Tokyo.
 
+The fill cases pin the clock with LOCAL_TIME_NOW, the hook's own pin, and run the helper as a Python script
+(sys.executable), so they run on Windows too. Their stdin and stdout are bytes, so an equal-bytes check also catches a carriage return
+added or dropped: each case's expected bytes hold the carriage returns its input had, no more.
+
 The pointer cases check that each named file pins the code span it uses for the helper, and that the hook's
-printed line ends with the pointer constant the hook emits (hooks/local_time.py NOW_CENTRAL_POINTER).
+printed line ends with the pointer constant the hook emits (hooks/local_time.py NOW_CENTRAL_POINTER). They also pin the
+whole fill sentence, in the hook's constant and in the time rule line of output-styles/shiv-stylisms.md.
 The guard case runs hooks/guard.py with the payload hooks/test_guard.py sends a Bash call. It does not import
 hooks/test_guard.py, whose import runs that suite's whole fixture build.
 
@@ -54,6 +61,27 @@ POINTER_FORMS = (
     ("hooks/precompact_handoff_prompt.md", "`~/.claude/bin/now-central --full`"),
     ("skills/waiting-page/SKILL.md", "`~/.claude/bin/now-central --iso`"),
     ("agents/record-writer.md", "`~/.claude/bin/now-central --full`"),
+)
+# The fill sentence, pinned whole. The hook's pointer and the time rule line each carry it.
+FILL_SENTENCE = "or write `@@NOW@@` through `now-central --fill`, never from memory."
+POINTER_TEXT = " Later times: run ~/.claude/bin/now-central %s" % FILL_SENTENCE
+STYLE_LINE = "Read a time from `~/.claude/bin/now-central` %s<!-- rule:style-time-central-24h -->" % FILL_SENTENCE
+# The pinned clock for the fill cases: 15:33 UTC is 09:33 CST, in winter time.
+FILL_INSTANT = "2026-12-02T15:33:00+00:00"
+# (case, stdin bytes, the bytes --fill must write). The token forms, two tokens on a line, and text around a token
+# with comment openers, a dash and an accented letter, over two lines. Last, CRLF line ends and bytes that are not
+# UTF-8: both come back as they went in.
+FILL_CASES = (
+    ("full token", b"- @@NOW:full@@ merged\n", b"- 2026-12-02 09:33 CST merged\n"),
+    ("bare token", b"- @@NOW@@ merged\n", b"- 09:33 CST merged\n"),
+    ("iso token", b"- @@NOW:iso@@ merged\n", b"- 2026-12-02T09:33:00-06:00 merged\n"),
+    ("two tokens on one line", b"@@NOW@@ then @@NOW:full@@\n", b"09:33 CST then 2026-12-02 09:33 CST\n"),
+    ("text around a token, over two lines",
+     "fb: /* // # Don't \N{EM DASH} \N{LATIN SMALL LETTER U WITH DIAERESIS} @@NOW@@\n# a line with a hash\n".encode("utf-8"),
+     "fb: /* // # Don't \N{EM DASH} \N{LATIN SMALL LETTER U WITH DIAERESIS} 09:33 CST\n# a line with a hash\n".encode("utf-8")),
+    ("CRLF line ends, kept as they came in", b"- @@NOW@@ merged\r\n- @@NOW:full@@ merged\r\n",
+     b"- 09:33 CST merged\r\n- 2026-12-02 09:33 CST merged\r\n"),
+    ("bytes that are not UTF-8, kept as they came in", b"\xff @@NOW@@ \xfe\n", b"\xff 09:33 CST \xfe\n"),
 )
 # Fixed instants, with the expected central_full and central_iso text. Checked by hand against America/Chicago:
 # a summer instant (CDT), a winter instant (CST), and both sides of each change. Spring forward is 08:00 UTC on
@@ -129,6 +157,22 @@ class T(unittest.TestCase):
         try:
             done = subprocess.run([HELPER] + list(args), stdin=subprocess.DEVNULL, capture_output=True,
                                   text=True, env=env, timeout=30)
+        except subprocess.TimeoutExpired:
+            self.fail("bin/now-central did not return within 30 s")
+        return done.returncode, done.stdout, done.stderr
+
+    def pinned_run(self, args, stdin):
+        """Run the helper as a Python script, with the clock pinned by LOCAL_TIME_NOW (the hook's own pin) and TZ set to
+        Asia/Tokyo, so no zone of this machine is read. Stdin and stdout are bytes. No shebang or exec bit is needed, so
+        this runs on Windows too. Returns (rc, stdout bytes, stderr bytes)."""
+        if not os.path.isfile(HELPER):
+            self.fail("bin/now-central is missing, so the helper's output is not produced")
+        env = {k: v for k, v in os.environ.items() if k != "LOCAL_TIME_NOW"}
+        env["TZ"] = "Asia/Tokyo"
+        env["LOCAL_TIME_NOW"] = FILL_INSTANT
+        try:
+            done = subprocess.run([sys.executable, HELPER] + list(args), input=stdin, capture_output=True, env=env,
+                                  timeout=30)
         except subprocess.TimeoutExpired:
             self.fail("bin/now-central did not return within 30 s")
         return done.returncode, done.stdout, done.stderr
@@ -232,6 +276,30 @@ class T(unittest.TestCase):
         self.assertEqual(got.utcoffset(), got.astimezone(central).utcoffset(),
                          "--iso: the offset is not the Central offset at that instant")
 
+    # The fill: each token in stdin is replaced by the pinned Central time, and the bytes are written as they are.
+
+    def test_control_pinned_clock_reaches_the_full_form(self):
+        # Green on the old code: the clock pin reaches the helper's subprocess, so a fill red is the fill's own cause.
+        rc, out, _ = self.pinned_run(["--full"], b"")
+        self.assertEqual(rc, 0, "--full with the pinned clock: exit code is not 0")
+        self.assertEqual(out.rstrip(b"\r\n"), b"2026-12-02 09:33 CST",
+                         "--full with the pinned clock: not the pinned Central time, got %r" % out)
+
+    def test_fill_replaces_each_token_with_the_pinned_central_time(self):
+        for label, stdin, want in FILL_CASES:
+            with self.subTest(case=label):
+                rc, out, _ = self.pinned_run(["--fill"], stdin)
+                self.assertEqual(out, want, "--fill, %s: the token is not replaced with the pinned Central time, "
+                                            "got %r" % (label, out))
+                self.assertEqual(rc, 0, "--fill, %s: exit code is not 0, got %d" % (label, rc))
+
+    def test_fill_with_no_token_in_stdin_exits_3_and_writes_nothing(self):
+        for label, stdin in (("empty input", b""), ("a line with no token", b"- merged, no time\n")):
+            with self.subTest(case=label):
+                rc, out, _ = self.pinned_run(["--fill"], stdin)
+                self.assertEqual(rc, 3, "--fill, %s: exit code is not 3, got %d" % (label, rc))
+                self.assertEqual(out, b"", "--fill, %s: stdout is not empty, got %r" % (label, out))
+
     # Arguments: any other one, the empty string included, is exit 2 with usage on stderr.
 
     @POSIX_ONLY
@@ -303,6 +371,20 @@ class T(unittest.TestCase):
         self.assertIsInstance(ctx, str, "--agent: additionalContext is not a string")
         self.assertTrue(ctx.startswith("Local time: "), "--agent: additionalContext is not a Local time line")
         self.assertTrue(ctx.endswith(pointer), "--agent: the additionalContext line does not end with NOW_CENTRAL_POINTER")
+
+    def test_pointer_constant_is_the_pinned_fill_sentence(self):
+        pointer = self.pointer()
+        self.assertEqual(pointer, POINTER_TEXT,
+                         "hooks/local_time.py NOW_CENTRAL_POINTER is not the pinned pointer sentence, got %r" % pointer)
+
+    def test_time_rule_line_in_the_output_style_is_the_pinned_fill_sentence(self):
+        path = os.path.join(ROOT_DIR, "output-styles", "shiv-stylisms.md")
+        if not os.path.isfile(path):
+            self.fail("output-styles/shiv-stylisms.md is missing")
+        with open(path, encoding="utf-8") as f:
+            text = " ".join(f.read().split())  # the file wraps its bullets, so the line is compared with spaces collapsed
+        self.assertTrue(STYLE_LINE in text,
+                        "output-styles/shiv-stylisms.md: the time rule line is not the pinned fill sentence")
 
 
 def tearDownModule():

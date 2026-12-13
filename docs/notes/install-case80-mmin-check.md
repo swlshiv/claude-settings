@@ -1,0 +1,1 @@
+- install-case80-mmin-check: merge/test_install_from_main.sh case80 (:2623) checks its fixture with `find -mmin +10`, a clock read that cannot flip, since `mkdir` just made the lock. Drop that check. Its comment (:2615) says a held start "exits quietly", but the start writes one logged line. Seen: 2026-12-10 x1

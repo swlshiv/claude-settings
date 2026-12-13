@@ -1,0 +1,1 @@
+- page-writer-caller-not-built: From PR 4256. The page-writer check in lint/report_guard.py (`_is_page_writer`) is called with the transcript path only. It gets no session id and no cwd, so its role-file proof cannot run from that caller. Seen: 2026-12-04 x1

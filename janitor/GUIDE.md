@@ -159,6 +159,11 @@ empty folder left, and git still listing the worktree.
 The sweep keeps any subject that it cannot read. An unreadable session record,
 a `git worktree list` that fails, or a `git status` that fails each mean keep.
 
+A session record whose folder is gone stands in no tree, for a removal that the
+dirty, locked and unmerged keeps also guard (owner, 20:53 CST Nov 24 2026). The
+orphaned-listener reap and the trash sweep still keep such a record. The decision
+`session-record-gone-folder` has the scope.
+
 ## Orphaned TCP listeners
 
 The sweep also finds a TCP listener whose current directory sits inside a
@@ -293,6 +298,22 @@ strings refuses all build-folder deletes, defaults included. A later reap and
 the daily sweep delete trash names a child left. The checks are in decision
 `build-dirs-reaped-at-agent-end` (build folders are reaped at agent end).
 
+## What cleans what
+
+Each tool removes its own leftovers when it starts, so a cloud session with no
+daily sweep stays clean too. The sweep above is the backstop, not the only cleaner.
+
+| Leftover | Cleaned by | When | Age or condition |
+| --- | --- | --- | --- |
+| `verdict-*.log` in the temp folder | `bin/verdict` | start of a run with no `VERDICT_LOG` | over 1 day old, and the first line is its own header |
+| `ci-job-*.log` in the temp folder | `bin/ci-job` | start of a run with no `VERDICT_LOG` | over 1 day old |
+| `ci-job-lint-*` folder and `ci-job-pin-*` trees | `bin/ci-job` | exit | the run's own, always |
+| `merge-wt-*` tree of a finished run | `merge/merge.py` | exit | the run's own, always |
+| `merge-wt-*` and `merge-fresh-*` tree of a dead run | `merge/merge.py` (`add_worktree`) | job start | lock reason `merge tool, pid N` (a lane lint's tree adds `, lane lint`) with N dead |
+| `ci-job-lint-<pid>-*`, `ci-job-pin-<pid>-*` and `mutate_guard_<pid>-*` folder of a dead run | `merge/merge.py` (`add_worktree`) | job start | the pid in the name is dead |
+| test run folder `<pid>-<uuid>` (a `bin/red-run` copy left by a run that died without its exit too) | `lint/_test_temp.py` | job start (the next test run) | pid dead and over 1 hour old; pid alive and over 1 day old |
+| session scratch `<temp>/claude/...` (Windows) and `<tmp>/claude-<uid>/...` (POSIX) | `janitor/temp_sweep.py`, through `janitor/sweep.py` | each sweep, on every OS | transcript idle over 24 hours, and no live session |
+
 ## How you opt out
 
 Write `.claude/janitor.json` at the root of your repository:
@@ -348,7 +369,7 @@ Neither one runs that job itself.
 
 `janitor/install_launchd.py` writes a `launchd` `.plist` under
 `~/Library/LaunchAgents`, for macOS. It prints the `launchctl load` command
-that actually turns the job on.
+that actually turns the job on. If the job is already loaded, it also prints a reload line.
 
 `janitor/install_schtasks.py` writes a Windows Task Scheduler XML task
 definition, under the Claude config directory by default. It prints the

@@ -1,0 +1,1 @@
+- code-check-name-repr-twice: on POSIX the launcher name prints twice in code_check.py's could-not-start line for a name with a backslash or a control character, because the OS text escapes it with repr and the `program in text` test then fails; the verdict and the ci-job marker do not change, and no launcher `tool()` builds has such a character. Seen: 2026-12-06 x1

@@ -20,6 +20,11 @@ not load cannot make a "never called" check pass for no reason.
 Sampling cases (case 8 on) run several Stops of one config dir in a row. Each Stop is still a
 new process, so the counter must persist in files, not in memory.
 
+Every Stop with a reply makes one model call: Haiku reads every reply. The older rules ride only on a
+sampled or triggered Stop. The two new rules ride on every call,
+and a finding for either one is a guard.log line and no note. A case that once asserted "no call" on
+a Stop the older rules skip now asserts the one call, with the new rules only (`new_rules_only`).
+
 Route-row cases give each run its own rows file and point GUARD_ROUTE_ROWS at it, so no run reads the
 repo's rows file. The stub logs each read of that file in the hook process to RJ_OPENS.
 """
@@ -39,6 +44,11 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+sys.path.insert(0, HERE)
+from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
+import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 MODULE_PATH = os.environ.get("REPLY_JUDGE_UNDER_TEST") or os.path.join(HERE, "reply_judge.py")
 SETTINGS_PATH = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(REPO_ROOT, "settings.json")
@@ -54,6 +64,19 @@ RULE_IDS = ("output-start-with-point", "style-cut-narration", "output-never-past
             "style-limits-kept-silently")
 BACKGROUND_WORDS = ("background", "unfinished", "never")
 REPLY_SESSION = "reply-judge-cases"
+# The two rules the every-reply judge adds. Log only: each finding on either is one guard.log line and no note.
+# The model reports them in its own list, `new_rules`, one {"rule", "reason"} entry per finding. The ids are the
+# root CLAUDE.md anchors, so the judge gives no second name to a rule the file already anchors.
+NEW_FINDING_RULE = "roles-findings-are-debts-or-notes"  # a finding the reply names with no home (a rule anchor)
+NEW_WAIT_RULE = "parallelism-keep-going"  # a wait or hold that names nothing it waits for (a rule anchor)
+NEW_RULES = (NEW_FINDING_RULE, NEW_WAIT_RULE)
+NEW_FINDING_ANSWER = json.dumps({"ok": True, "new_rules": [{"rule": NEW_FINDING_RULE,
+                                 "reason": "the finding has no home; file it as a debt or a note."}]})
+NEW_WAIT_ANSWER = json.dumps({"ok": True, "new_rules": [{"rule": NEW_WAIT_RULE,
+                             "reason": "the wait names no event; name what it waits for."}]})
+# The program names of the claude call (claude.EXE on Windows: the resolved path of the CLI). One home: the child-process
+# stub below is built from it, and the cost cases check their process starts against it (started_only_claude).
+CLAUDE_NAMES = ("claude", "claude.exe", "claude.cmd")
 
 STUB_SOURCE = '''
 import json
@@ -66,7 +89,7 @@ _real_run = subprocess.run
 def _is_claude(argv):
     if not isinstance(argv, (list, tuple)) or not argv:
         return False
-    return os.path.basename(str(argv[0])).lower() in ("claude", "claude.exe", "claude.cmd")
+    return os.path.basename(str(argv[0])).lower() in (@CLAUDE_NAMES@)
 
 
 def _fake_run(argv, **kwargs):
@@ -98,7 +121,7 @@ def _fake_run(argv, **kwargs):
         # when the prompt holds the marker id RJ_DOABLE_ID, else the judge answers ok.
         marker = os.environ.get("RJ_DOABLE_ID") or ""
         if marker and marker in (stdin or ""):
-            return subprocess.CompletedProcess(argv, 0, json.dumps({"result": os.environ.get("RJ_ANSWER", "")}), "")
+            return subprocess.CompletedProcess(argv, 0, json.dumps(dict(json.loads(os.environ.get("RJ_DURATIONS") or "{}"), result=os.environ.get("RJ_ANSWER", ""))), "")
         return subprocess.CompletedProcess(argv, 0, json.dumps({"result": json.dumps({"ok": True})}), "")
     if scenario == "timeout":
         raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
@@ -108,7 +131,7 @@ def _fake_run(argv, **kwargs):
         return subprocess.CompletedProcess(argv, 0, "this is not json", "")
     if scenario == "nojson_answer":
         return subprocess.CompletedProcess(argv, 0, json.dumps({"result": "Looks fine to me."}), "")
-    return subprocess.CompletedProcess(argv, 0, json.dumps({"result": os.environ.get("RJ_ANSWER", "")}), "")
+    return subprocess.CompletedProcess(argv, 0, json.dumps(dict(json.loads(os.environ.get("RJ_DURATIONS") or "{}"), result=os.environ.get("RJ_ANSWER", ""))), "")
 
 
 if os.environ.get("RJ_OPENS"):
@@ -167,7 +190,7 @@ if os.environ.get("RJ_FAIL_REMOVE"):
             raise PermissionError("fake remove failure: counter file is read-only")
         return _real_remove(path, *args, **kwargs)
     os.remove = _refused_remove
-'''
+'''.replace("@CLAUDE_NAMES@", ", ".join(json.dumps(name) for name in CLAUDE_NAMES))
 
 
 def check(name, condition, detail=""):
@@ -250,6 +273,7 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
         PYTHONPATH=STUB_DIR,
         RJ_SCENARIO=scenario,
         RJ_ANSWER=answer,
+        RJ_DURATIONS=json.dumps(cost_probe.ENVELOPE_DURATIONS),  # the envelope a model call returns, as the app writes it
         RJ_DOABLE_ID=doable,
         RJ_RECORD=os.path.join(base, "calls.jsonl"),
         RJ_LOADED=os.path.join(base, "loaded"),
@@ -273,6 +297,32 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
     run = Run(proc, base, config)
     check("canary: stub loaded in the hook process (scenario %s)" % scenario, run.loaded, run.err)
     return run
+
+
+def prompt_head(prompt):
+    """The prompt before the reply: the rules the judge was told to apply."""
+    return prompt.split("\n\nReply:\n", 1)[0]
+
+
+def older_rules():
+    """The judged rules that are not the two new ones, read from the module (one home: JUDGED_RULES)."""
+    return [rule for rule in judged_rules() if rule not in NEW_RULES]
+
+
+def carries_older_rules(run):
+    """True when the Stop made one model call and its prompt judges the older rules, as a sampled or
+    triggered Stop does."""
+    head = prompt_head(run.prompt())
+    return len(run.calls) == 1 and all(rule in head for rule in older_rules())
+
+
+def new_rules_only(run):
+    """True when the Stop made exactly one model call whose prompt holds both new rules and no older rule: the
+    call a Stop the older rules do not sample makes: the judge reads every reply."""
+    if len(run.calls) != 1:
+        return False
+    head = prompt_head(run.prompt())
+    return all(rule in head for rule in NEW_RULES) and not any(rule in head for rule in older_rules())
 
 
 # --------------------------------------------------------------------------- case 1
@@ -397,6 +447,17 @@ def case_timeout_leaks_no_reply_text():
           prompt != "" and prompt not in run.err and repr(prompt)[1:-1] not in run.err, run.err)
     check("timeout: stderr says timed out", "timed out" in run.err, run.err)
     check("timeout: stderr does not say failed to start", "failed to start" not in run.err, run.err)
+    # Pick 94b: a call that times out still writes its judge-call line, with outcome=timeout and no durations (it has no
+    # envelope). The line holds no reply text and no prompt either.
+    lines = guard_lines(run.config)
+    check("timeout: one judge-call line, with outcome=timeout", len(lines) == 1 and lines[0].split("\t")[3] == "judge-call",
+          lines)
+    if len(lines) == 1:
+        matched = lines[0].split("\t")[4] if len(lines[0].split("\t")) == 6 else ""
+        check("timeout: the line's matched field names the outcome and carries no duration",
+              "outcome=timeout" in matched.split() and "duration_ms" not in matched, lines[0])
+        check("timeout: the line holds no reply text or prompt", TIMEOUT_SENTINEL not in lines[0] and prompt not in lines[0],
+              lines[0])
 
 
 # --------------------------------------------------------------------------- case 5
@@ -515,7 +576,7 @@ GH_STEP = (  # a gh command left to the owner, with no switch in its block
     "> **Done**\n> Input Needed: a branch-protection change on claude-settings main needs admin.\n\n"
     "Run this in Git Bash:\n\n"
     "```bash\ncd ~/claude-settings\n"
-    "gh api -X PATCH repos/shivinate7/claude-settings/branches/main/protection/required_status_checks -f strict=true\n"
+    "gh api -X PATCH repos/swlshiv/claude-settings/branches/main/protection/required_status_checks -f strict=true\n"
     "```\n"
 )
 
@@ -639,12 +700,304 @@ def case_settings_reply_judge_is_async_and_report_guard_is_not():
           len(guard) == 1 and guard[0].get("async") is not True, guard)
 
 
+# --------------------------------------------------------------------------- every-reply cases
+# Haiku reads every reply, and the new rules are log only. A Stop with a reply makes one model call, never two. The two new rules are judged on every call. A finding for either is one guard.log
+# line, and it prints nothing.
+
+def case_reply_with_no_older_trigger_makes_one_call():
+    config = sample_config("every-reply")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, sampled
+    plain = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2: no older trigger
+    check("every reply: Stop 2 with no older trigger makes exactly one model call, for the new rules",
+          new_rules_only(plain), plain.calls)
+    empty = run_hook("", answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # control: no reply text
+    check("every reply, control: an empty reply makes no model call", empty.calls == [], empty.calls)
+    check("every reply, control: an empty reply exits 0 and prints nothing",
+          empty.code == 0 and empty.out.strip() == "", (empty.code, empty.out))
+
+
+# An older trigger (a table with no gold column) and new-rule text (a finding with no home, a wait with no event)
+# in one reply. One call judges both, so the reply costs one model call, not two.
+OLD_AND_NEW_REPLY = (
+    "Done: two hooks compared.\n\n| Hook | Runs per day |\n|---|---:|\n| guard | 400 |\n| judge | 80 |\n\n"
+    "Possible false alarm in the judge, left as it is for now.\n"
+    "Holding the rest until the judge settles.\n"
+)
+
+
+def case_older_trigger_and_new_rule_text_make_one_call():
+    config = sample_config("old-and-new")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, sampled
+    both = run_hook(OLD_AND_NEW_REPLY, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2
+    check("both rules: Stop 2 makes one model call, not two", len(both.calls) == 1, both.calls)
+    head = prompt_head(both.prompt()) if both.calls else ""
+    check("both rules: the one call judges the older rules and both new rules",
+          carries_older_rules(both) and all(rule in head for rule in NEW_RULES), both.calls)
+
+
+def case_new_rule_finding_logs_one_line_and_prints_nothing():
+    for rule, answer in ((NEW_FINDING_RULE, NEW_FINDING_ANSWER), (NEW_WAIT_RULE, NEW_WAIT_ANSWER)):
+        session = "log-" + rule
+        config = sample_config("log-" + rule)
+        run = run_hook(MARK, answer=answer, config=config, session=session)  # Stop 1
+        check("new finding, %s: exit 0" % rule, run.code == 0, run.code)
+        check("new finding, %s: nothing printed: no note, no additionalContext" % rule, run.out == "", run.out)
+        lines = finding_lines(config)
+        check("new finding, %s: one guard.log line" % rule, len(lines) == 1, lines)
+        check("new finding, %s: its call also writes one judge-call line (pick 94b)" % rule,
+              len(judge_lines(config)) == 1, guard_lines(config))
+        parts = lines[0].split("\t") if lines else []
+        check("new finding, %s: the line is Stop, noted, and names the rule" % rule,
+              len(parts) == 6 and parts[1:3] == ["Stop", "noted"] and parts[3] == rule, parts)
+        check("new finding, %s: the line carries a time" % rule,
+              bool(parts) and re.match(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", parts[0]) is not None, parts[:1])
+        check("new finding, %s: the line carries the session" % rule,
+              len(parts) == 6 and parts[5] == session, parts)
+
+
+def case_older_rule_finding_still_prints_its_note():
+    config = sample_config("old-note")
+    run = run_hook(OLD_AND_NEW_REPLY, answer=json.dumps({"ok": False, "reason": BLOCK_REASON}),
+                   config=config, session=SESSION_ALPHA)
+    got = parse_stdout(run)
+    specific = got.get("hookSpecificOutput") if got else None
+    note = specific.get("additionalContext") if isinstance(specific, dict) else None
+    check("older finding, control: exit 0", run.code == 0, run.code)
+    check("older finding, control: the note names the older rule id",
+          isinstance(note, str) and "output-never-paste-passing-output" in note, run.out)
+
+
+def case_failed_new_rules_call_prints_nothing_and_exits_zero():
+    for label, scenario in (("error", "error"), ("timeout", "timeout")):
+        config = sample_config("fail-" + label)
+        run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, sampled
+        run = run_hook(MARK, scenario=scenario, config=config, session=SESSION_ALPHA)  # Stop 2: new rules only
+        check("failed call, %s: Stop 2 makes its one call, for the new rules" % label, new_rules_only(run),
+              run.calls)
+        check("failed call, %s: exit 0" % label, run.code == 0, run.code)
+        check("failed call, %s: nothing printed on stdout" % label, run.out.strip() == "", run.out)
+
+
+def case_new_rules_are_judged_rules_and_counted():
+    rules = judged_rules()
+    for rule in NEW_RULES:
+        check("new rules: %s is in JUDGED_RULES" % rule, rule in rules, rules)
+    check("new rules: JUDGED_RULES holds thirteen rules", len(rules) == 13, rules)
+    config = sample_config("count-words")
+    full = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1: the full prompt
+    m = re.search(r"against (\w+) rules", prompt_head(full.prompt()))
+    check("new rules: the full prompt's count word is thirteen", bool(m) and m.group(1) == "thirteen",
+          prompt_head(full.prompt())[:120])
+    only = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2: the new rules only
+    m2 = re.search(r"against (\w+) rules", prompt_head(only.prompt()))
+    check("new rules: the new-rules-only prompt's count word is two", bool(m2) and m2.group(1) == "two",
+          prompt_head(only.prompt())[:120])
+
+
+def case_new_rules_prompt_names_the_exemptions():
+    config = sample_config("new-exempt")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, sampled
+    run = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2: the new rules only
+    sentences = rule_sentences(run, MARK)
+    never = ("never flag", "not a finding", "not flag")
+    check("new rules, exemption: an Unstarted or Next line is not a finding",
+          has_pin(sentences, ("unstarted", "next"), never), sentences)
+    check("new rules, exemption: quoted or negated finding words are not a finding",
+          has_pin(sentences, ("quoted", "negat"), never), sentences)
+    check("new rules, exemption: a reviewer's or auditor's own report is not a finding",
+          has_pin(sentences, ("reviewer", "auditor"), ("own report",), never), sentences)
+    check("new rules, exemption: a wait on named agents is not a wait that names nothing",
+          has_pin(sentences, ("agent",), ("named",), never), sentences)
+
+
+# --------------------------------------------------------------------------- every-reply: two fields
+# The answer has two fields. `ok` and `reason` judge the older rules, as today. `new_rules` is a list of
+# {"rule": <id>, "reason": <text>}, one entry per finding on a newer rule. The note prints only the older
+# `reason`. Each entry appends its own guard.log line, and nothing from the list is ever printed.
+
+OLDER_ID = "output-never-paste-passing-output"  # the older rule the stub's reason names
+NEW_ENTRY_TEXT = "NEW-ENTRY-9b2d, file the finding as a debt or a note"  # a marker: the note never carries it
+BAD_ENTRY = "BAD-ENTRY-5a7c"  # a marker inside a malformed entry: it never prints and never logs
+# Two stable phrases the full prompt must hold, the ones that ask for the two fields: the list's key, and what
+# each entry holds. The new-only prompt asks for the list too, so it must hold both.
+FIELD_PHRASES = ("new_rules", "a rule id and a short reason")
+
+
+def new_entry(rule, reason):
+    return {"rule": rule, "reason": reason}
+
+
+def two_field_answer(ok, reason, new_rules):
+    body = {"ok": ok, "new_rules": new_rules}
+    if reason is not None:
+        body["reason"] = reason
+    return json.dumps(body)
+
+
+def note_of(run):
+    got = parse_stdout(run)
+    specific = got.get("hookSpecificOutput") if got else None
+    return specific.get("additionalContext") if isinstance(specific, dict) else None
+
+
+def guard_rules(config):
+    """The rule of each finding's guard.log line (the fourth tab field), in order. Empty when there is no log."""
+    return [line.split("\t")[3] for line in finding_lines(config) if len(line.split("\t")) == 6]
+
+
+def case_note_holds_older_reason_and_no_new_entry_text():
+    config = sample_config("note-two-fields")
+    answer = two_field_answer(False, BLOCK_REASON, [new_entry(NEW_FINDING_RULE, NEW_ENTRY_TEXT)])
+    run = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 1: the full prompt
+    note = note_of(run)
+    check("note, two-field answer: exit 0", run.code == 0, run.code)
+    check("note, two-field answer: the note holds the older reason", isinstance(note, str) and OLDER_ID in note, run.out)
+    check("note, two-field answer: the note holds no word of the new entry",
+          isinstance(note, str) and NEW_ENTRY_TEXT not in note and NEW_FINDING_RULE not in note, run.out)
+    rules = guard_rules(config)
+    check("note, two-field answer: one guard.log line carries the new rule id", rules.count(NEW_FINDING_RULE) == 1, rules)
+    check("note, two-field answer: the older finding keeps its own guard.log line", rules.count(OLDER_ID) == 1, rules)
+
+
+def case_full_prompt_answer_carries_note_and_new_entry():
+    config = sample_config("full-prompt-both-fields")
+    answer = two_field_answer(False, BLOCK_REASON, [new_entry(NEW_FINDING_RULE, NEW_ENTRY_TEXT)])
+    run = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 1: the full prompt
+    note = note_of(run)
+    check("full prompt, two-field answer: the note holds the older reason",
+          isinstance(note, str) and OLDER_ID in note, run.out)
+    rules = guard_rules(config)
+    check("full prompt, two-field answer: the new entry arrives as its own guard.log line",
+          rules.count(NEW_FINDING_RULE) == 1, rules)
+
+
+def case_both_prompts_ask_for_the_two_fields():
+    config = sample_config("prompts-two-fields")
+    full = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1: the full prompt
+    only = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2: the new rules only
+    for label, run in (("full prompt", full), ("new-only prompt", only)):
+        head = prompt_head(run.prompt())
+        for phrase in FIELD_PHRASES:
+            check("prompt, two fields: the %s asks for the two fields, phrase %r" % (label, phrase), phrase in head, head[:200])
+
+
+def case_two_new_entries_and_no_older_reason_log_two_lines_and_print_nothing():
+    config = sample_config("two-entries")
+    answer = two_field_answer(True, None, [new_entry(NEW_FINDING_RULE, "FIND-A-3f1c"),
+                                           new_entry(NEW_WAIT_RULE, "WAIT-B-8d2e")])
+    run = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 1
+    check("two entries: exit 0", run.code == 0, run.code)
+    check("two entries: nothing printed on Stop 1", run.out.strip() == "", run.out)
+    check("two entries: one guard.log line per entry, in order",
+          guard_rules(config) == [NEW_FINDING_RULE, NEW_WAIT_RULE], guard_rules(config))
+    later = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 2: the new rules only
+    check("two entries, Stop 2: nothing printed", later.out.strip() == "", later.out)
+    check("two entries, Stop 2: two more lines, in order",
+          guard_rules(config) == [NEW_FINDING_RULE, NEW_WAIT_RULE] * 2, guard_rules(config))
+
+
+def case_malformed_new_field_prints_nothing_and_logs_nothing_for_it():
+    # A malformed `new_rules` (a non-list, or an entry with an unknown id and no rule key) drops only that field:
+    # the older reason on the same answer still prints and logs, and the bad entry prints and logs nothing.
+    shapes = (
+        ("not a list", two_field_answer(False, BLOCK_REASON, NEW_FINDING_RULE + ": " + BAD_ENTRY)),
+        ("unknown id and no rule key", two_field_answer(False, BLOCK_REASON, [new_entry("not-a-rule-anchor", BAD_ENTRY),
+                                                                             {"reason": BAD_ENTRY}])),
+    )
+    for label, answer in shapes:
+        config = sample_config("malformed-" + label.replace(" ", "-"))
+        run = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 1
+        note = note_of(run)
+        check("malformed, %s: exit 0" % label, run.code == 0, run.code)
+        check("malformed, %s: the older reason still prints" % label, isinstance(note, str) and OLDER_ID in note, run.out)
+        check("malformed, %s: nothing from the bad field prints" % label,
+              BAD_ENTRY not in run.out and BAD_ENTRY not in run.err, run.out)
+        check("malformed, %s: the bad field logs no line, so only the older finding's line" % label,
+              guard_rules(config) == [OLDER_ID], guard_rules(config))
+    config = sample_config("malformed-ok-reply")
+    run = run_hook(MARK, answer=two_field_answer(True, None, [new_entry("not-a-rule-anchor", BAD_ENTRY)]),
+                   config=config, session=SESSION_ALPHA)  # Stop 1: an ok reply with a bad entry
+    check("malformed, ok reply: exit 0 and nothing printed", run.code == 0 and run.out.strip() == "", run.out)
+    check("malformed, ok reply: no guard.log line for the bad entry", guard_rules(config) == [], guard_rules(config))
+
+
+# --------------------------------------------------------------------------- every-reply: the new-rules-only answer
+# A Stop that does not sample the older rules sends the new-rules-only prompt. The hook's docstring says its `ok` and
+# `reason` are not read, so an answer that carries only `new_rules` must still log each valid entry.
+
+def case_new_rules_only_answer_without_ok_still_logs_its_line():
+    config = sample_config("no-ok-new-rules")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1: the full prompt, sampled
+    answer = json.dumps({"new_rules": [new_entry(NEW_WAIT_RULE, "the wait names no event; name what it waits for.")]})
+    run = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 2: the new rules only
+    check("new-only answer, no ok: Stop 2 makes the new-rules-only call", new_rules_only(run), run.calls)
+    check("new-only answer, no ok: its new_rules line is logged", guard_rules(config) == [NEW_WAIT_RULE], guard_rules(config))
+
+
+def case_new_rules_only_answer_with_ok_still_logs_its_line():
+    # Control for the case above: the same entry with `ok` true. The line is logged whether or not `ok` is present.
+    config = sample_config("with-ok-new-rules")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1: the full prompt, sampled
+    answer = json.dumps({"ok": True, "new_rules": [new_entry(NEW_WAIT_RULE, "the wait names no event; name what it waits for.")]})
+    run = run_hook(MARK, answer=answer, config=config, session=SESSION_ALPHA)  # Stop 2: the new rules only
+    check("new-only answer, with ok: Stop 2 makes the new-rules-only call", new_rules_only(run), run.calls)
+    check("new-only answer, with ok: its new_rules line is logged", guard_rules(config) == [NEW_WAIT_RULE], guard_rules(config))
+
+
+# --------------------------------------------------------------------------- every-reply: the note's reason
+# A finding on the older prompt prints its note unless its reason names a newer rule: the suppress branch in
+# hooks/reply_judge.py, `if not any(r in reason for r in NEW_RULES)`. So a reason that names an older id and a
+# newer id prints nothing, and its verdict still gets its guard.log line. The green control is a reason that
+# names only newer ids: it prints nothing either. A reason that names only older ids prints its note
+# (case_older_rule_finding_still_prints_its_note).
+
+MIXED_REASON = ("output-never-paste-passing-output: paste the verdict, not the run's output; "
+                "also parallelism-keep-going: name the event the wait ends on.")
+NEWER_ONLY_REASON = "parallelism-keep-going: name the event the wait ends on."
+
+
+def case_reason_naming_an_older_and_a_newer_id_is_logged_and_prints_no_note():
+    config = sample_config("note-mixed")
+    run = run_hook(MARK, answer=two_field_answer(False, MIXED_REASON, []), config=config, session=SESSION_ALPHA)
+    check("note, mixed reason: exit 0", run.code == 0, run.code)
+    check("note, mixed reason: nothing printed, because the reason also names a newer rule",
+          run.out.strip() == "", run.out)
+    check("note, mixed reason: the verdict is still logged, under its older rule",
+          guard_rules(config) == [OLDER_ID], guard_rules(config))
+
+
+def case_reason_naming_only_newer_ids_prints_no_note():
+    config = sample_config("note-newer-only")
+    run = run_hook(MARK, answer=two_field_answer(False, NEWER_ONLY_REASON, []), config=config, session=SESSION_ALPHA)
+    check("note, newer-only reason: exit 0", run.code == 0, run.code)
+    check("note, newer-only reason: nothing printed, because the reason names only newer rules",
+          run.out.strip() == "", run.out)
+
+
+def case_newer_only_reason_on_the_older_prompt_is_logged_under_its_newer_id():
+    # A newer rule's line is keyed under that rule's id, so the per-rule reader command finds it.
+    config = sample_config("newer-only-reason-key")
+    run_hook(MARK, answer=two_field_answer(False, NEWER_ONLY_REASON, []), config=config, session=SESSION_ALPHA)  # Stop 1: sampled
+    check("newer-only reason, older prompt: the one guard.log line is keyed under the newer rule id",
+          guard_rules(config) == [NEW_WAIT_RULE], guard_rules(config))
+
+
+def case_new_rule_ids_are_the_claude_md_anchors():
+    with open(os.path.join(REPO_ROOT, "CLAUDE.md"), encoding="utf-8") as f:
+        text = f.read()
+    rules = judged_rules()
+    for rule in NEW_RULES:
+        check("anchors: %s is a rule anchor in the root CLAUDE.md" % rule, "<!-- rule:%s -->" % rule in text, rule)
+        check("anchors: %s is a judged rule" % rule, rule in rules, rules)
+    check("anchors: JUDGED_RULES holds thirteen rules", len(rules) == 13, rules)
+
+
 # --------------------------------------------------------------------------- cases 8-13
-# Sampling: the reply judge runs on one Stop in five. Stop n
-# of a session is judged when (n - 1) % 5 == 0: Stops 1, 6, 11, so a short session is judged
-# once. The count is a file in the state folder under CLAUDE_CONFIG_DIR, one per session, the
-# home decision_watch.py uses. Every Stop writes it back, skipped Stops included. A skipped Stop
-# returns at once: no model call, no output, exit 0.
+# Sampling: the older rules run on one Stop in five. Stop n of a session carries the older rules when
+# (n - 1) % 5 == 0: Stops 1, 6, 11, so a short session carries them once. Every other Stop with a reply
+# still makes one model call, for the two new rules only. The count is a
+# file in the state folder under CLAUDE_CONFIG_DIR, one per session, the home decision_watch.py uses. Every
+# Stop writes it back, Stops the older rules skip included. An empty Stop makes no call and writes nothing.
 #
 # Assumptions pinned here:
 #   (a) the file holds the Stops so far; this Stop is n = stored + 1.
@@ -694,34 +1047,53 @@ def damage_counter(config, how):
 
 
 # --------------------------------------------------------------------------- case 8
-# The model is called on Stops 1, 6 and 11 of one session, once each, and on no other Stop.
+# Every Stop with a reply makes one model call. The older rules ride only on
+# Stops 1, 6 and 11 of one session, the sampled ones.
 
 def case_sampling_judges_stops_1_6_11():
     config = sample_config("eleven")
     codes = []
     called = {}
+    older = []
     for n in range(1, 12):
         run = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)
         codes.append(run.code)
-        if run.calls:
-            called[n] = len(run.calls)
+        called[n] = len(run.calls)
+        if carries_older_rules(run):
+            older.append(n)
     check("sampling: exit 0 on each of 11 Stops", all(c == 0 for c in codes), codes)
-    check("sampling: claude called once on Stops 1, 6 and 11, never on the others",
-          called == {1: 1, 6: 1, 11: 1}, called)
+    check("sampling: one model call on each of the 11 Stops", called == {n: 1 for n in range(1, 12)}, called)
+    check("sampling: the older rules ride only on Stops 1, 6 and 11", older == [1, 6, 11], older)
 
 
 # --------------------------------------------------------------------------- case 9
-# A skipped Stop: no model call, nothing on stdout or stderr, exit 0. The stubbed answer on
-# Stop 2 is a finding, so a hook that called the model would print a note and fail this case.
+# A Stop the older rules skip: one model call for the new rules, nothing on stdout or stderr, exit 0. The stubbed
+# answer on Stop 2 is a new-rule finding: it writes a guard.log line and prints nothing.
 
 def case_skipped_stop_is_silent():
     config = sample_config("skip")
-    run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, judged
-    skipped = run_hook(MARK, answer=FINDING_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2
+    run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, sampled
+    skipped = run_hook(MARK, answer=NEW_FINDING_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2
     check("skip: Stop 2 exit 0", skipped.code == 0, skipped.code)
-    check("skip: Stop 2 never calls the model", skipped.calls == [], skipped.calls)
+    check("skip: Stop 2 makes one model call, for the new rules only", new_rules_only(skipped), skipped.calls)
     check("skip: Stop 2 prints nothing on stdout", skipped.out.strip() == "", skipped.out)
     check("skip: Stop 2 prints nothing on stderr", skipped.err.strip() == "", skipped.err)
+
+
+# --------------------------------------------------------------------------- every-reply: a skipped Stop's failed verdict
+# A Stop the older rules skip sends the new rules only. Its answer may say `ok` false with a reason, but the older rules
+# did not judge this reply, so nothing prints and nothing logs. The gate is `if older and verdict.get("ok") is False:`
+# in hooks/reply_judge.py; without `older and`, Stop 2 prints the reason, and this case goes red.
+
+def case_skipped_stop_with_ok_false_and_a_reason_prints_nothing():
+    config = sample_config("skip-ok-false")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, sampled
+    skipped = run_hook(MARK, answer=FINDING_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 2: new rules only
+    check("skip, ok false: Stop 2 exit 0", skipped.code == 0, skipped.code)
+    check("skip, ok false: Stop 2 makes one model call, for the new rules only", new_rules_only(skipped), skipped.calls)
+    check("skip, ok false: Stop 2 prints nothing on stdout", skipped.out.strip() == "", skipped.out)
+    check("skip, ok false: Stop 2 logs no line, since the older rules did not judge it",
+          guard_rules(config) == [], guard_rules(config))
 
 
 # --------------------------------------------------------------------------- case 10
@@ -730,14 +1102,19 @@ def case_skipped_stop_is_silent():
 
 def case_sessions_keep_separate_counters():
     config = sample_config("two-sessions")
-    called = {SESSION_ALPHA: [], SESSION_BETA: []}
+    older = {SESSION_ALPHA: [], SESSION_BETA: []}
+    new_only = {SESSION_ALPHA: [], SESSION_BETA: []}
     for n in range(1, 7):
         for session in (SESSION_ALPHA, SESSION_BETA):
             run = run_hook(MARK, answer=OK_ANSWER, config=config, session=session)
-            if run.calls:
-                called[session].append(n)
-    check("sessions: each session judged on its own Stops 1 and 6",
-          called == {SESSION_ALPHA: [1, 6], SESSION_BETA: [1, 6]}, called)
+            if carries_older_rules(run):
+                older[session].append(n)
+            elif new_rules_only(run):
+                new_only[session].append(n)
+    check("sessions: each session judged on its own Stops 1 and 6 with the older rules",
+          older == {SESSION_ALPHA: [1, 6], SESSION_BETA: [1, 6]}, older)
+    check("sessions: Stops 2 to 5 of each session carry the new rules only",
+          new_only == {SESSION_ALPHA: [2, 3, 4, 5], SESSION_BETA: [2, 3, 4, 5]}, new_only)
 
 
 # --------------------------------------------------------------------------- case 11
@@ -753,8 +1130,8 @@ def case_counter_is_a_file_that_survives_between_processes():
     copied = os.path.join(ROOT, "sample-survives-copy", "config")
     shutil.copytree(config, copied)
     second = run_hook(MARK, answer=OK_ANSWER, config=copied, session=SESSION_ALPHA)  # Stop 2
-    check("counter: Stop 2 reads the count back from the copied file and is skipped",
-          second.calls == [], second.calls)
+    check("counter: Stop 2 reads the count back from the copied file, so it is a new-rules-only Stop",
+          new_rules_only(second), second.calls)
     fresh = run_hook(MARK, answer=OK_ANSWER, session=SESSION_ALPHA)  # empty config, no state
     check("counter: an empty config dir has no count, so its Stop is judged",
           len(fresh.calls) == 1, fresh.calls)
@@ -780,8 +1157,8 @@ def case_damaged_counter_fails_open():
         check("damaged %s: Stop 2 prints nothing on stdout" % how, second.out.strip() == "", second.out)
         if how != "unreadable":
             third = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 3
-            check("damaged %s: the write repaired the counter, so Stop 3 is skipped" % how,
-                  third.calls == [], third.calls)
+            check("damaged %s: the write repaired the counter, so Stop 3 is a new-rules-only Stop" % how,
+                  new_rules_only(third), third.calls)
 
 
 # --------------------------------------------------------------------------- case 13
@@ -816,13 +1193,16 @@ def case_failed_write_does_not_freeze_the_count():
     check("write refused: Stop 1 wrote a counter", bool(counter_files(config)), counter_files(config))
     codes = []
     called = {}
+    stop2 = None
     for n in range(2, 10):
         run = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA, fail_replace=True)
         codes.append(run.code)
         called[n] = len(run.calls)
+        if n == 2:
+            stop2 = run
     check("write refused: exit 0 on Stops 2 to 9", all(c == 0 for c in codes), codes)
-    check("write refused: Stop 2 is skipped, its read was good", called[2] == 0, called)
-    check("write refused: Stops 3 to 9 are each judged, none skipped forever",
+    check("write refused: Stop 2 is a new-rules-only Stop, its read was good", new_rules_only(stop2), called)
+    check("write refused: Stops 3 to 9 each make a call, none skipped forever",
           all(called[n] == 1 for n in range(3, 10)), called)
 
 
@@ -860,6 +1240,7 @@ def case_empty_stop_writes_nothing_and_counts_nothing():
 def case_empty_stops_between_replies_do_not_shift_samples():
     config = sample_config("empty-between")
     judged = []
+    older = []
     bad_empty = []
     for i in range(1, 12):  # 11 replies, each after one empty Stop of a different kind
         kind = EMPTY_REPLIES[i % len(EMPTY_REPLIES)]
@@ -870,10 +1251,13 @@ def case_empty_stops_between_replies_do_not_shift_samples():
         reply = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)
         if reply.calls:
             judged.append(i)
+        if carries_older_rules(reply):
+            older.append(i)
     check("empty between replies: each empty Stop is silent and changes no counter",
           bad_empty == [], bad_empty)
-    check("empty between replies: the model is called on reply 1, 6 and 11 only",
-          judged == [1, 6, 11], judged)
+    check("empty between replies: every reply makes one model call", judged == list(range(1, 12)), judged)
+    check("empty between replies: the older rules ride on reply 1, 6 and 11 only",
+          older == [1, 6, 11], older)
 
 
 # --------------------------------------------------------------------------- cases 17-20
@@ -882,7 +1266,7 @@ def case_empty_stops_between_replies_do_not_shift_samples():
 # be skipped. When the write and the remove both fail, the Stop is judged, as a damaged
 # counter is (n = 1). Stops 1 to 3 with good writes leave the stored count at 3, so Stop 4 reads 3.
 
-FREEZE_SETUP_JUDGED = [1]  # Stop 1 is judged; Stops 2 and 3 are skipped by sampling
+FREEZE_SETUP_JUDGED = [1]  # Stop 1 carries the older rules; Stops 2 and 3 carry the new rules only
 
 
 def freeze_counter_at_three(config):
@@ -890,9 +1274,9 @@ def freeze_counter_at_three(config):
     judged = []
     for n in range(1, 4):
         run = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)
-        if run.calls:
+        if carries_older_rules(run):
             judged.append(n)
-    check("freeze setup: Stops 1 to 3 judged on Stop 1 only", judged == FREEZE_SETUP_JUDGED, judged)
+    check("freeze setup: the older rules ride on Stop 1 only", judged == FREEZE_SETUP_JUDGED, judged)
 
 
 def case_write_and_remove_both_fail_judges_the_stop():
@@ -942,6 +1326,7 @@ def case_write_fails_remove_ok_judges_the_next_stop():
 def case_good_write_path_judges_stops_1_6_11():
     config = sample_config("good-path")
     judged = []
+    older = []
     bad = []
     for n in range(1, 12):  # no fault injected: the good write path must keep its sampling
         run = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)
@@ -949,8 +1334,11 @@ def case_good_write_path_judges_stops_1_6_11():
             bad.append(n)
         if run.calls:
             judged.append(n)
+        if carries_older_rules(run):
+            older.append(n)
     check("good path: exit 0 and no stderr on Stops 1 to 11", bad == [], bad)
-    check("good path: judged on Stops 1, 6 and 11 only", judged == [1, 6, 11], judged)
+    check("good path: one model call on each of Stops 1 to 11", judged == list(range(1, 12)), judged)
+    check("good path: the older rules ride on Stops 1, 6 and 11 only", older == [1, 6, 11], older)
 
 
 # --------------------------------------------------------------------------- imports on an ignored Stop
@@ -974,7 +1362,7 @@ def probe_ignored_stop(payload, config=None, starts=None, answer=FINDING_ANSWER)
     The model is the stub, so a Stop that is wrongly judged reaches no real claude. A shared
     `config` carries the sampling counter from an earlier Stop. A list passed as `starts` is filled
     with one entry per process start in the hook process (the stub's spy); None leaves the spy off.
-    `answer` is the stub's answer, so a judged Stop with an ok answer writes no guard.log line."""
+    `answer` is the stub's answer. A judged Stop writes its judge-call line to guard.log whatever the answer (ruling 107a)."""
     RUNS[0] += 1
     base = os.path.join(ROOT, "probe-%03d" % RUNS[0])
     config = config or os.path.join(base, "config")
@@ -1019,13 +1407,15 @@ def case_ignored_stop_imports_no_guard_family_module():
 
 def case_sampling_skipped_stop_imports_no_guard_family_module():
     config = sample_config("skip-imports")
-    seed = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, judged
-    check("skip imports: Stop 1 is judged, so Stop 2 is sampled out", len(seed.calls) == 1, seed.calls)
+    seed = run_hook(MARK, answer=OK_ANSWER, config=config, session=SESSION_ALPHA)  # Stop 1, sampled
+    check("skip imports: Stop 1 carries the older rules, so Stop 2 is a new-rules-only Stop",
+          carries_older_rules(seed), seed.calls)
     payload = {"session_id": SESSION_ALPHA, "stop_hook_active": False, "last_assistant_message": MARK}
-    out, imported, called = probe_ignored_stop(payload, config=config)  # Stop 2, skipped
-    check("skip imports: Stop 2 prints nothing and calls no model", out.strip() == "" and not called, out)
-    check("skip imports: Stop 2 imports no guard-family module", imported == [],
-          "imported before it had work to do: %s" % imported)
+    out, imported, called = probe_ignored_stop(payload, config=config, answer=OK_ANSWER)  # Stop 2: new rules only
+    check("skip imports: Stop 2 prints nothing and makes its one model call", out.strip() == "" and called, out)
+    check("skip imports: Stop 2 loads only guard and decision_watch, no lint module",
+          set(imported) <= {"guard", "decision_watch"},
+          "imported beyond guard and decision_watch: %s" % imported)
 
 
 # Row tables. A row is one case body from above. A row that raises is red and names
@@ -1067,8 +1457,11 @@ def second_stop(text, answer=OK_ANSWER, label="c45", session="c45-session", fail
     """Stop 1 is a sample Stop with a plain reply; the returned run is Stop 2, which is not."""
     config = sample_config(label)
     run_hook(MARK, answer=OK_ANSWER, config=config, session=session)
-    if fail_log:  # a directory where guard.log would go: every append fails
-        os.makedirs(os.path.join(config, "guard.log"), exist_ok=True)
+    if fail_log:  # a directory where guard.log goes: every append fails, Stop 2's judge-call line and finding alike
+        log = os.path.join(config, "guard.log")
+        if os.path.isfile(log):  # Stop 1's judge-call line is a file; the folder takes its place
+            os.remove(log)
+        os.makedirs(log, exist_ok=True)
     return run_hook(text, answer=answer, config=config, session=session), config
 
 
@@ -1080,8 +1473,8 @@ def case_input_needed_label_is_judged_off_sample():
 
 
 def case_no_input_needed_off_sample_is_not_judged():
-    run, _ = second_stop(NO_IN, answer=json.dumps(FINDING), label="c45-none")
-    check("no Input Needed label: Stop 2 never calls the model", not run.calls, run.calls)
+    run, _ = second_stop(NO_IN, answer=NEW_FINDING_ANSWER, label="c45-none")
+    check("no Input Needed label: Stop 2 makes one call, for the new rules only", new_rules_only(run), run.calls)
     check("no Input Needed label: Stop 2 is silent", run.out == "" and run.code == 0, (run.code, run.out))
 
 
@@ -1089,6 +1482,9 @@ def case_label_forms_judged_and_non_labels_not():
     judged = {
         "quoted lower-case": "Done: x.\n> **Input needed:**\n> - Delete the test App IDs.",
         "colon inside bold": "Done: x.\n**Input Needed:** delete the test App IDs.",
+        # The plain item of a pick, read by the same reader as a quoted one (the item runs to the next report label).
+        "plain pick": ("Done: x.\n**Input Needed** Two ways:\nA (my pick): fold the guard\n"
+                       "B: add a second hook\n**Next** wait"),
     }
     for name, text in judged.items():
         run, _ = second_stop(text, label="c45-form-" + name.split()[0])
@@ -1098,10 +1494,23 @@ def case_label_forms_judged_and_non_labels_not():
         "none inline": "Done: x.\n**Input Needed:** none",
         "none on next line": "Done: x.\n> **Input Needed**\n> None.\n> **Next**\n> Go on.",
         "empty": "Done: x.\n**Input Needed**\n\n**Next**\nGo on.",
+        "item after the next label": "Done: x.\n**Input Needed**\n**Next** go on.\nA (my pick): fold the guard",
+        "quoted none inline": "Done: x.\n> **Input Needed** none\n> **Next** go on.",
     }
     for name, text in not_judged.items():
         run, _ = second_stop(text, label="c45-non-" + name.split()[0] + name[-2:])
-        check("not a label hand-off (%s): not judged off-sample" % name, not run.calls, run.calls)
+        check("not a label hand-off (%s): the older rules are not judged; one call, new rules only" % name,
+              new_rules_only(run), run.calls)
+    # The two readers agree on a quoted none item: input_needed_item reads the word, and has_input_needed says no item.
+    module = reference_module()
+    quoted = not_judged["quoted none inline"]
+    item = module.input_needed_item(quoted)
+    check("quoted none item: input_needed_item reads the one word none (scope)", item == ["none"], item)
+    check("quoted none item: has_input_needed agrees that the item is empty", module.has_input_needed(quoted) is False,
+          item)
+    real = "Done: x.\n> **Input Needed** Keep the caps?\n> a) about 2x\n> b) under 80%\n> **Next** wait"
+    check("quoted real item (control): has_input_needed reads an item", module.has_input_needed(real) is True,
+          module.input_needed_item(real))
 
 
 def case_prompt_asks_for_reason_and_check():
@@ -1119,13 +1528,28 @@ def guard_lines(config):
         return [l for l in f.read().split("\n") if l]
 
 
+# The judge-call lines (pick 94b, one per judge call) are apart from the finding lines: a finding is what the case reads.
+def judge_lines(config):
+    return [line for line in guard_lines(config) if line.split("\t")[3:4] == ["judge-call"]]
+
+
+def finding_lines(config):
+    return [line for line in guard_lines(config) if line.split("\t")[3:4] != ["judge-call"]]
+
+
 def case_finding_writes_one_guard_log_line():
     # Line shape: <iso time> TAB Stop TAB noted TAB <rule id> TAB stop=<n> <reason> TAB <session>.
     # Decision "noted" is one the reader counts; the rule is the first known rule id the reason
-    # names, else "reply-judge".
-    run, config = second_stop(IN_BOLD, answer=json.dumps(FINDING), label="c45-log")
-    lines = guard_lines(config)
-    check("guard.log: one line for the finding", len(lines) == 1, lines)
+    # names, else "reply-judge". Pick 94b: the finding's call also writes its judge-call line, so the log holds two lines.
+    config = sample_config("c45-log")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="c45-session")  # Stop 1, the sample: its own lines come first
+    before = len(guard_lines(config))
+    run = run_hook(IN_BOLD, answer=json.dumps(FINDING), config=config, session="c45-session")  # Stop 2: the finding
+    added = guard_lines(config)[before:]
+    lines = [line for line in added if line.split("\t")[3:4] != ["judge-call"]]
+    check("guard.log: one line for the finding", len(lines) == 1, added)
+    check("guard.log: Stop 2 writes two lines, the finding and one judge-call line", len(added) == 2
+          and len([line for line in added if line.split("\t")[3:4] == ["judge-call"]]) == 1, added)
     line = lines[0] if lines else ""
     parts = line.split("\t")
     check("guard.log: six tab fields", len(parts) == 6, parts)
@@ -1133,6 +1557,8 @@ def case_finding_writes_one_guard_log_line():
         check("guard.log: tool Stop, decision noted", parts[1:3] == ["Stop", "noted"], parts)
         check("guard.log: rule is the id the reason names", parts[3] == "output-never-hand-off-doable-step", parts)
         check("guard.log: matched carries the Stop number", "stop=2" in parts[4].split(), parts)
+        check("guard.log: matched opens with the envelope's durations (ruling 86e)",
+              parts[4].startswith(cost_probe.LINE_DURATIONS), parts)
         check("guard.log: session is the last field", parts[5] == "c45-session", parts)
     sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
     import guard_log_report
@@ -1144,15 +1570,54 @@ def case_finding_writes_one_guard_log_line():
           run.code == 0 and parse_stdout(run) is not None, (run.code, run.out))
 
 
+def case_finding_line_keeps_the_durations_under_the_log_cut():
+    # The log cuts matched at its end (guard_core LOG_MAX_MATCHED), so the durations sit at the front: a long reason still
+    # leaves them in the line (ruling 86e, the cost reader reads them there).
+    long_reason = "output-never-hand-off-doable-step: " + "name the reason and the check. " * 12
+    run, config = second_stop(IN_BOLD, answer=json.dumps({"ok": False, "reason": long_reason}), label="c45-cut")
+    parts = (finding_lines(config) or [""])[0].split("\t")
+    check("guard.log cut: one line for the long finding", len(parts) == 6, parts)
+    if len(parts) == 6:
+        check("guard.log cut: matched still opens with the envelope's durations",
+              parts[4].startswith(cost_probe.LINE_DURATIONS), parts)
+        import guard_core  # the one home of the matched field's limit (LOG_MAX_MATCHED)
+        check("guard.log cut: matched is cut to the log's limit",
+              0 < len(parts[4]) <= guard_core.LOG_MAX_MATCHED and len(long_reason) > guard_core.LOG_MAX_MATCHED,
+              (len(parts[4]), guard_core.LOG_MAX_MATCHED))
+
+
 def case_finding_without_known_rule_logs_the_judge_id():
     run, config = second_stop(IN_BOLD, answer=json.dumps({"ok": False, "reason": "fix it"}), label="c45-log2")
-    parts = (guard_lines(config) or [""])[0].split("\t")
+    parts = (finding_lines(config) or [""])[0].split("\t")
     check("guard.log: no rule named, rule is reply-judge", len(parts) == 6 and parts[3] == "reply-judge", parts)
 
 
-def case_ok_verdict_writes_no_guard_log_line():
-    _, config = second_stop(IN_BOLD, answer=OK_ANSWER, label="c45-ok")
-    check("guard.log: ok true writes nothing", guard_lines(config) == [], guard_lines(config))
+def case_ok_verdict_writes_one_judge_call_line():
+    # Pick 94b: one judge-call line per judge call, written after the verdict, even when the verdict is ok. Its matched field
+    # opens with the envelope's durations (ruling 86e) and names the limit the call waited: the command-hook-timeout row,
+    # since the Stop entry takes it whole. Only Stop 2's lines count: Stop 1 is the sample and its lines come before.
+    config = sample_config("c45-ok")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="c45-session")  # Stop 1, the sample
+    before = len(guard_lines(config))
+    run = run_hook(IN_BOLD, answer=OK_ANSWER, config=config, session="c45-session")  # Stop 2
+    added = guard_lines(config)[before:]
+    check("judge-call, ok true: Stop 2 makes one model call", len(run.calls) == 1, run.calls)
+    check("judge-call, ok true: Stop 2 writes one line and it is a judge-call line", len(added) == 1
+          and added[0].split("\t")[3:4] == ["judge-call"], added)
+    if len(added) != 1:
+        return
+    parts = added[0].split("\t")
+    check("judge-call, ok true: six tab fields", len(parts) == 6, parts)
+    if len(parts) != 6:
+        return
+    check("judge-call, ok true: tool Stop, decision noted, session is the Stop's", parts[1:3] == ["Stop", "noted"]
+          and parts[5] == "c45-session", parts)
+    row = limits.limit(limits.COMMAND_HOOK_ROW)
+    check("judge-call, ok true: matched opens with the envelope's durations", parts[4].startswith(cost_probe.LINE_DURATIONS),
+          parts[4])
+    tokens = parts[4].split()
+    check("judge-call, ok true: matched names the row as the limit and the verdict as the outcome",
+          "limit=%d" % row in tokens and "outcome=verdict" in tokens, parts[4])
 
 
 def case_guard_log_failure_fails_open():
@@ -1191,7 +1656,7 @@ def case_table_reply_is_judged_off_sample():
 
 def case_pipes_without_table_not_judged_off_sample():
     run, _ = second_stop(PIPES_NO_TABLE, label="c93-pipes", session="c93-pipes-session")
-    check("pipes with no separator row: Stop 2 never calls the model", not run.calls, run.calls)
+    check("pipes with no separator row: Stop 2 makes one call, for the new rules only", new_rules_only(run), run.calls)
 
 
 def case_prompt_asks_for_gold_column():
@@ -1213,7 +1678,10 @@ UNDOABLE_ASK = (
     "Done: built the waiting page.\n"
     "Input Needed: link the waiting page now with a folder move, or later? Later changes nothing.\n"
 )
-UNDOABLE_FINDING = {"ok": False, "reason": ASK_RULE + ": the pick can be undone; take it and name it under Done."}
+UNDOABLE_FINDING = {"ok": False, "reason": ASK_RULE + ": the pick can be undone; ask the consultant when one is "
+                                          "reachable, else a refuter, before you take it; name it under Done."}
+# The phrases that would send a pick to the owner. The rule id itself holds "owner", so a case reads the phrases.
+ASK_TO_OWNER_PHRASES = ("ask the owner", "ask the user", "ask me", "ask you", "to the owner", "to me")
 
 
 def case_undoable_pick_question_is_judged_off_sample():
@@ -1228,8 +1696,14 @@ def case_prompt_notes_an_undoable_pick():
           run.prompt()[:300])
     check("prompt: a sentence flags an Input Needed pick that can be undone",
           has_pin(sentences, ("input needed",), ("undo",), ("flag",)), sentences)
-    check("prompt: a sentence says the session takes the pick and names it under Done",
-          has_pin(sentences, ("take",), ("done",)), sentences)
+    check("prompt: a sentence has the session ask the consultant when one is reachable, else a refuter",
+          has_pin(sentences, (ASK_RULE,), ("consult",), ("reachable",), ("refuter",)), sentences)
+    check("prompt: that sentence has the consultant asked before the session takes the pick",
+          has_pin(sentences, (ASK_RULE,), ("consult",), ("before",), ("take",)), sentences)
+    check("prompt: that sentence says the session names the pick under Done",
+          has_pin(sentences, (ASK_RULE,), ("name",), ("done",)), sentences)
+    check("prompt: that sentence never tells the session to ask the owner or the user",
+          not any(ASK_RULE in s and any(p in s for p in ASK_TO_OWNER_PHRASES) for s in sentences), sentences)
 
 
 def case_prompt_spares_irreversible_and_goal_picks():
@@ -1248,7 +1722,7 @@ def case_prompt_spares_irreversible_and_goal_picks():
 def case_undoable_pick_finding_logs_its_rule():
     run, config = second_stop(UNDOABLE_ASK, answer=json.dumps(UNDOABLE_FINDING), label="c102-log",
                               session="c102-log")
-    parts = (guard_lines(config) or [""])[0].split("\t")
+    parts = (finding_lines(config) or [""])[0].split("\t")
     check("guard.log: rule is %s" % ASK_RULE, len(parts) == 6 and parts[3] == ASK_RULE, parts)
     out = parse_stdout(run)
     check("undoable pick: a note, never a block, exit 0",
@@ -1275,10 +1749,11 @@ def case_blocked_on_reply_is_judged_off_sample():
     check("blocked on: the words are read in any case", len(run.calls) == 1, run.calls)
     run, _ = second_stop("Plan: the work is blocking nothing; unblocked and moving.", label="c148-none",
                          session="c148-none")
-    check("blocked on: a reply without the words is not judged off-sample", len(run.calls) == 0, run.calls)
+    check("blocked on: a reply without the words gets one call, for the new rules only", new_rules_only(run),
+          run.calls)
     run, _ = second_stop("Plan: the test went green, unblocked on retry.", label="c148-unblocked",
                          session="c148-unblocked")
-    check("blocked on: unblocked on retry is not judged off-sample", len(run.calls) == 0, run.calls)
+    check("blocked on: unblocked on retry gets one call, for the new rules only", new_rules_only(run), run.calls)
 
 
 def case_prompt_flags_a_port_question_marked_blocking():
@@ -1308,7 +1783,7 @@ def case_prompt_spares_a_departure_not_marked_blocking():
 def case_port_finding_is_a_note_with_its_rule():
     run, config = second_stop(PORT_BLOCKED, answer=json.dumps(PORT_FINDING), label="c148-log",
                               session="c148-log")
-    parts = (guard_lines(config) or [""])[0].split("\t")
+    parts = (finding_lines(config) or [""])[0].split("\t")
     out = parse_stdout(run)
     check("port finding: guard.log rule is %s" % ASK_RULE, len(parts) == 6 and parts[3] == ASK_RULE, parts)
     check("port finding: a note, never a block, exit 0",
@@ -1331,7 +1806,8 @@ WIDENS_ASK = (
     "I recommend A.\n"
 )
 WIDENS_FINDING = {"ok": False, "reason": WIDENS_RULE + ": A widens a shared tool; label it and recommend B."}
-COUNT_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+COUNT_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+               "thirteen")
 
 
 def judged_rules():
@@ -1376,6 +1852,62 @@ def case_prompt_flags_a_recommended_option_that_widens():
           has_pin(sentences, ("never flag",), ("describes the rule",)), sentences)
 
 
+# A change to the shared tool that every repo gets alike is not widening, so the judge never flags it. Widening is a
+# form, allow entry or exception made so that one repo's differing form passes (decision uniform-over-variants: one
+# shared tool for every repo).
+def case_prompt_spares_a_tool_wide_change_with_no_repo_named():
+    run = run_hook(WIDENS_ASK, answer=OK_ANSWER)
+    sentences = rule_sentences(run, WIDENS_ASK)
+    check("prompt: a sentence never flags a tool-wide change with no repo named as its reason",
+          has_pin(sentences, ("never flag", "not flag", "not widen"), ("tool-wide", "every repo", "alike"),
+                  ("no repo", "names no", "repo named", "without a repo")),
+          sentences)
+
+
+def case_prompt_says_widening_is_a_form_that_passes_one_repos_variant():
+    run = run_hook(WIDENS_ASK, answer=OK_ANSWER)
+    sentences = rule_sentences(run, WIDENS_ASK)
+    check("prompt: a sentence says widening is a form, allow entry or exception made so that one repo's differing form passes",
+          has_pin(sentences, ("widen",), ("form", "allow", "exception"), ("differ", "variant"),
+                  ("pass", "accept", "through")),
+          sentences)
+
+
+# The settings repo is the shared tool's home, so a change that names only it is never widening. One sentence of the
+# prompt's rule says so with the repo's name, and the sentence that defines widening names the repo as the one other
+# than which a repo's differing form passes.
+def case_prompt_never_flags_a_change_that_names_only_the_settings_repo():
+    run = run_hook(WIDENS_ASK, answer=OK_ANSWER)
+    sentences = rule_sentences(run, WIDENS_ASK)
+    check("prompt: one sentence holds the settings repo value and a never-flag word ('never flag' or 'not widen')",
+          has_pin(sentences, ("never flag", "not widen"), (SETTINGS_REPO.lower(),)),
+          "missing words in one sentence: 'never flag' or 'not widen', with %r; rule sentences: %s"
+          % (SETTINGS_REPO.lower(), sentences))
+
+
+def case_prompt_defines_widening_as_other_than_the_settings_repo():
+    run = run_hook(WIDENS_ASK, answer=OK_ANSWER)
+    sentences = rule_sentences(run, WIDENS_ASK)
+    check("prompt: the sentence defining widening holds 'other than' and the settings repo value",
+          has_pin(sentences, ("widen",), ("other than",), (SETTINGS_REPO.lower(),)),
+          "missing words in one sentence: 'widen', 'other than', with %r; rule sentences: %s"
+          % (SETTINGS_REPO.lower(), sentences))
+
+
+def case_prompt_bounds_the_settings_repo_never_flag():
+    # The never-flag sentence for the settings repo is bounded: one sentence holds the repo value, a never-flag word,
+    # 'unless' and 'other than', so a change that lets another repo's differing form pass is still flagged.
+    run = run_hook(WIDENS_ASK, answer=OK_ANSWER)
+    sentences = rule_sentences(run, WIDENS_ASK)
+    holds = [s for s in sentences if ("never flag" in s or "not widen" in s) and SETTINGS_REPO.lower() in s]
+    closest = max(holds or [""], key=lambda s: sum(w in s for w in ("unless", "other than")))
+    missing = [w for w in ("unless", "other than") if w not in closest]
+    check("prompt: one sentence holds the settings repo value, 'never flag' or 'not widen', 'unless' and 'other than'",
+          has_pin(sentences, ("never flag", "not widen"), (SETTINGS_REPO.lower(),), ("unless",), ("other than",)),
+          "missing words in the never-flag sentence for the settings repo: %s; rule sentences: %s"
+          % (", ".join(repr(w) for w in missing) or "none, the words are in two sentences", sentences))
+
+
 # Roadmap c135, item 31's shape: options that can all be done together, asked as pick-one. The prompt
 # flags it and says to ask it as a multi-select item (`multi: true`). Options that exclude each other,
 # such as now or later, stay a pick-one question.
@@ -1395,14 +1927,14 @@ def case_prompt_flags_a_pick_one_question_whose_options_could_combine():
           sentences)
     check("prompt: a sentence never flags options that exclude each other",
           has_pin(sentences, ("never flag",), ("exclude",)), sentences)
-    check("prompt: the prompt judges against nine rules",
-          has_pin(sentences, ("against nine rules",)), sentences[:2])
+    check("prompt: the prompt judges against thirteen rules",
+          has_pin(sentences, ("against thirteen rules",)), sentences[:2])
 
 
 def case_widens_finding_logs_its_rule():
     run, config = second_stop(WIDENS_ASK, answer=json.dumps(WIDENS_FINDING), label="c139-log",
                               session="c139-log")
-    parts = (guard_lines(config) or [""])[0].split("\t")
+    parts = (finding_lines(config) or [""])[0].split("\t")
     out = parse_stdout(run)
     check("widens finding: guard.log rule is %s" % WIDENS_RULE, len(parts) == 6 and parts[3] == WIDENS_RULE, parts)
     check("widens finding: a note, never a block, exit 0",
@@ -1772,7 +2304,7 @@ def case_search_total_finding_is_a_note_logged_as_its_rule():
     check("search total finding: Stop 2 prints the reason as its note", note == SEARCH_FINDING["reason"], run.out)
     check("search total finding: exit 0", run.code == 0, run.code)
     check("search total finding: never a decision block", "decision" not in (got or {}), run.out)
-    lines = guard_lines(config)
+    lines = finding_lines(config)
     parts = lines[0].split("\t") if len(lines) == 1 else []
     check("search total finding: guard.log holds one line, with rule %s" % SEARCH_RULE,
           len(parts) == 6 and parts[3] == SEARCH_RULE, lines)
@@ -1781,7 +2313,7 @@ def case_search_total_finding_is_a_note_logged_as_its_rule():
 def case_rest_count_reply_is_not_judged_off_sample():
     run, _ = second_stop(REST_COUNT_REPLY, label="counts-b", session="counts-b")
     check("REST count: Stop 2 exit 0 and silent", run.code == 0 and run.out == "", (run.code, run.out))
-    check("REST count: Stop 2 never calls the model", not run.calls, run.calls)
+    check("REST count: Stop 2 makes one call, for the new rules only", new_rules_only(run), run.calls)
 
 
 def case_search_used_for_candidates_is_judged_off_sample():
@@ -1808,7 +2340,8 @@ def case_search_word_far_from_a_digit_is_not_judged_off_sample():
     for n, (name, text) in enumerate((("a digit %d characters past the search word" % gap, FAR_FROM_DIGIT),
                                       ("research, which holds the letters search", RESEARCH_REPLY))):
         run, _ = second_stop(text, label="counts-far-%02d" % n, session="counts-far-%02d" % n)
-        check("no search trigger, %s: Stop 2 never calls the model" % name, not run.calls, run.calls)
+        check("no search trigger, %s: Stop 2 makes one call, for the new rules only" % name, new_rules_only(run),
+              run.calls)
 
 
 def case_long_reply_search_total_past_the_clip_is_judged():
@@ -1858,38 +2391,52 @@ def case_prompt_never_flags_a_search_used_only_for_candidates():
           has_pin(sentences, ("never flag",), ("search",), ("candidate",)), sentences)
 
 
-def case_prompt_says_nine_rules_with_the_counts_rule():
+def case_prompt_says_thirteen_rules_with_the_new_rules():
     run = run_hook(SEARCH_COUNT_REPLY, answer=OK_ANSWER)
     sentences = rule_sentences(run, SEARCH_COUNT_REPLY)
-    check("nine rules: the prompt says against nine rules", has_pin(sentences, ("against nine rules",)),
+    check("thirteen rules: the prompt says against thirteen rules", has_pin(sentences, ("against thirteen rules",)),
           sentences[:2])
     rules = judged_rules()
-    check("nine rules: JUDGED_RULES holds nine rules", len(rules) == 9, rules)
-    check("nine rules: JUDGED_RULES holds %s" % SEARCH_RULE, SEARCH_RULE in rules, rules)
+    check("thirteen rules: JUDGED_RULES holds thirteen rules", len(rules) == 13, rules)
+    check("thirteen rules: JUDGED_RULES holds %s" % SEARCH_RULE, SEARCH_RULE in rules, rules)
     with open(MODULE_PATH, encoding="utf-8") as f:
         first = f.read().split("\n", 2)[1]
-    check("nine rules: the docstring says against nine rules", "against nine rules" in first, first[:120])
+    check("thirteen rules: the docstring says against thirteen rules", "against thirteen rules" in first,
+          first[:120])
 
 
-# Cost. A Stop that the trigger does not match starts no process and writes no file beyond the count file. Stop 1
-# is judged first, so the spy is seen to record a real start before a zero count means anything.
+# Cost. A judged Stop starts only the one claude call, and writes its one judge-call line to guard.log beside the count
+# file (ruling 107a, owner 23:12 CST Dec 4, 2026). Stop 1 is judged first, so the spy is seen to record a real start
+# before the count means anything.
 
-def case_rest_count_stop_starts_no_process_and_writes_no_file():
+def started_only_claude(starts):
+    """True when the spy saw exactly one process start and it is the claude call: its program's basename, lowercased,
+    is in CLAUDE_NAMES, so claude.EXE on Windows counts. A second start, or any other program, is False."""
+    if len(starts) != 1 or not starts[0]["argv"]:
+        return False
+    return os.path.basename(str(starts[0]["argv"][0])).lower() in CLAUDE_NAMES
+
+
+def case_rest_count_stop_starts_only_the_model_call_and_one_judge_line():
     config = sample_config("counts-cost-rest")
     judged = []
     probe_ignored_stop(stop_payload(MARK), config=config, starts=judged, answer=OK_ANSWER)  # Stop 1, judged
     check("cost, spy: the judged Stop 1 starts one process, the claude call",
-          [os.path.basename(s["argv"][0]) for s in judged] == ["claude"], judged)
+          started_only_claude(judged), judged)
     before = every_file(config)
-    check("cost, count file: Stop 1 leaves the count file and nothing else", before == counter_files(config)
-          and len(before) == 1, before)
+    check("cost, count file: Stop 1 leaves its count file and one judge-call line, nothing else",
+          before == sorted(counter_files(config) + ["guard.log"]) and len(counter_files(config)) == 1
+          and [line.split("\t")[3:4] for line in guard_lines(config)] == [[DW.JUDGE_CALL_RULE]], before)
     starts = []
-    out, imported, called = probe_ignored_stop(stop_payload(REST_COUNT_REPLY), config=config, starts=starts)  # Stop 2
-    check("cost, REST Stop 2: prints nothing and calls no model", out.strip() == "" and not called, (out, called))
-    check("cost, REST Stop 2: starts no process", starts == [], starts)
-    check("cost, REST Stop 2: imports no guard-family module", imported == [], imported)
-    check("cost, REST Stop 2: writes no file beyond the count file", every_file(config) == before,
-          every_file(config))
+    out, imported, called = probe_ignored_stop(stop_payload(REST_COUNT_REPLY), config=config, starts=starts,
+                                               answer=OK_ANSWER)  # Stop 2
+    check("cost, REST Stop 2: prints nothing and makes one model call", out.strip() == "" and called, (out, called))
+    check("cost, REST Stop 2: its only process start is the claude call", started_only_claude(starts), starts)
+    check("cost, REST Stop 2: loads only guard and decision_watch, no lint module",
+          set(imported) <= {"guard", "decision_watch"}, imported)
+    check("cost, REST Stop 2: adds its one judge-call line and no file beyond the count file and guard.log",
+          len(guard_lines(config)) == 2 and every_file(config) == before
+          and [line.split("\t")[3:4] for line in guard_lines(config)] == [[DW.JUDGE_CALL_RULE]] * 2, every_file(config))
 
 
 def case_search_total_stop_starts_only_the_judge_call():
@@ -1900,7 +2447,7 @@ def case_search_total_stop_starts_only_the_judge_call():
                                                 answer=OK_ANSWER)
     check("cost, search Stop 2: the model is called", called, (out, called))
     check("cost, search Stop 2: the trigger starts no process of its own, the only start is the claude call",
-          [os.path.basename(s["argv"][0]) for s in starts] == ["claude"], starts)
+          started_only_claude(starts), starts)
 
 
 # --------------------------------------------------------------------------- counts-from-rest: trigger words
@@ -1954,7 +2501,8 @@ def case_count_words_without_a_search_word_are_not_judged_off_sample():
     run, _ = second_stop(REST_COUNT_WORDS_REPLY, label="counts-d-rest", session="counts-d-rest")
     check("REST count words, no search word: Stop 2 exit 0 and silent", run.code == 0 and run.out == "",
           (run.code, run.out))
-    check("REST count words, no search word: Stop 2 never calls the model", not run.calls, run.calls)
+    check("REST count words, no search word: Stop 2 makes one call, for the new rules only", new_rules_only(run),
+          run.calls)
 
 
 def case_search_word_far_from_a_count_word_is_not_judged_off_sample():
@@ -1962,7 +2510,8 @@ def case_search_word_far_from_a_count_word_is_not_judged_off_sample():
     gap = FAR_FROM_COUNT_WORD.index("zero") - (FAR_FROM_COUNT_WORD.index("search") + len("search"))
     check("far count word: the count word sits more than 120 characters past the search word", gap > 120, gap)
     run, _ = second_stop(FAR_FROM_COUNT_WORD, label="counts-d-far", session="counts-d-far")
-    check("far count word, %d characters away: Stop 2 never calls the model" % gap, not run.calls, run.calls)
+    check("far count word, %d characters away: Stop 2 makes one call, for the new rules only" % gap,
+          new_rules_only(run), run.calls)
 
 
 # The window is 120 characters, in either order. The near fixtures sit past 60 and within 120, so only the
@@ -2025,7 +2574,8 @@ def case_search_word_121_characters_from_a_count_word_is_not_judged_off_sample()
         gap = gap_chars(text, first, second)
         check("window edge 121, %s: the words sit exactly 121 characters apart" % order, gap == 121, gap)
         run, _ = second_stop(text, label="counts-h-past-%02d" % n, session="counts-h-past-%02d" % n)
-        check("window edge 121, %s: Stop 2 never calls the model" % order, not run.calls, run.calls)
+        check("window edge 121, %s: Stop 2 makes one call, for the new rules only" % order, new_rules_only(run),
+              run.calls)
 
 
 def case_count_word_past_120_characters_is_not_judged_off_sample():
@@ -2035,7 +2585,8 @@ def case_count_word_past_120_characters_is_not_judged_off_sample():
         gap = gap_chars(text, first, second)
         check("far count word, %s: the gap is more than 120 characters" % name, gap > 120, gap)
         run, _ = second_stop(text, label="counts-i-far-%02d" % n, session="counts-i-far-%02d" % n)
-        check("far count word, %s: Stop 2 never calls the model" % name, not run.calls, run.calls)
+        check("far count word, %s: Stop 2 makes one call, for the new rules only" % name, new_rules_only(run),
+              run.calls)
 
 
 def case_prompt_never_flags_a_reply_that_refutes_a_search_total():
@@ -2106,16 +2657,22 @@ def case_searching_with_a_digit_is_judged_off_sample():
 # enough: the case also needs the "not a search" clause. No other test reads rule-line text, so this one lives here.
 COUNTS_ANCHOR = "<!-- rule:verification-counts-from-rest -->"
 CLAUDE_MD = os.path.join(REPO_ROOT, "CLAUDE.md")
+STYLE_FILE = os.path.join(REPO_ROOT, "output-styles", "shiv-stylisms.md")
 
 
-def counts_rule_text(text):
-    """The counts rule's words in CLAUDE.md, or "" when its anchor is absent."""
-    at = text.find(COUNTS_ANCHOR)
+def rule_text_before(text, anchor):
+    """The words of the rule that ends at `anchor` in `text`, or "" when the anchor is absent."""
+    at = text.find(anchor)
     if at < 0:
         return ""
     before = text[:at]
     prev = before.rfind("-->")  # the anchor of the rule before this one, if any
     return before[prev + 3:] if prev >= 0 else before
+
+
+def counts_rule_text(text):
+    """The counts rule's words in CLAUDE.md, or "" when its anchor is absent."""
+    return rule_text_before(text, COUNTS_ANCHOR)
 
 
 def case_claude_md_counts_rule_names_the_github_rest_api_and_not_a_search():
@@ -2140,8 +2697,415 @@ def case_glossary_check_passes_on_reply_judge():
           proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr))
 
 
+# --------------------------------------------------------------------------- cost rank
+# style-measure-before-priority: a reply that ranks a cost (the biggest cost, the most expensive lane, most of the
+# spend) is judged off-sample, as a search total is. Code finds the ranking words (COST_RANK in reply_judge.py);
+# the model decides whether the ranking names its measure. COST_RULE is the rule's anchor id, the one
+# output-styles/shiv-stylisms.md carries and JUDGED_RULES names.
+COST_RULE = "style-measure-before-priority"
+COST_REPLY = "Done: the biggest cost is wakes, from the run."
+COST_FINDING = {"ok": False, "reason": COST_RULE + ": a cost ranking names no measure; give the figure with its unit "
+                "and a date, run id or sample count."}
+MOST_OF_TIME_REPLY = "Done: the wake check passes most of the time, so the lane rarely retries."
+
+# (label, reply, kind). A "judged" row makes Stop 2 call the model once, with the older rules. Every other row makes
+# one call for the new rules only. The
+# "question" and "quoted" rows also check their scope first: a question ends in "?", a quote holds the phrase.
+# The controls sit beside a trigger row, so a regex that matches too much fails a control, and one that
+# matches too little fails a trigger.
+COST_ROWS = (
+    ("costs the most", "Done: the wake hook costs the most per turn.", "judged"),
+    ("spends the most", "Done: the Opus lane spends the most.", "judged"),
+    ("eats the most", "Done: the wake check eats the most of the run.", "judged"),
+    ("burns the most", "Done: the janitor burns the most.", "judged"),
+    ("takes the most", "Done: the doorbell takes the most.", "judged"),
+    ("biggest cost", "Done: the biggest cost is wakes.", "judged"),
+    ("largest spend", "Done: the largest spend is the Opus lanes.", "judged"),
+    ("main drain", "Done: the main drain is the janitor.", "judged"),
+    ("dominant sink", "Done: the dominant sink is the doorbell.", "judged"),
+    ("top driver", "Done: the top driver is the wake check.", "judged"),
+    ("top bottleneck", "Done: the top bottleneck is the merge lock.", "judged"),
+    ("top cost", "Done: the top cost is wakes.", "judged"),
+    ("most expensive", "Done: the most expensive lane is the Opus builder.", "judged"),
+    ("costliest", "Done: the costliest lane is the Opus builder.", "judged"),
+    ("bulk of the cost", "Done: the bulk of the cost is wakes.", "judged"),
+    ("most of the cost", "Done: most of the cost is wakes.", "judged"),
+    ("bulk of the spend", "Done: the bulk of the spend is the Opus lanes.", "judged"),
+    ("most of the spend", "Done: most of the spend is the Opus lanes.", "judged"),
+    ("bulk of the tokens", "Done: the bulk of the tokens go to wakes.", "judged"),
+    ("most of the tokens", "Done: most of the tokens go to wakes.", "judged"),
+    ("bulk of the money", "Done: the bulk of the money goes to the Opus lanes.", "judged"),
+    ("most of the money", "Done: most of the money goes to the Opus lanes.", "judged"),
+    ("top priority", "Done: the top priority is the Opus lane review.", "control"),
+    ("a question", "Which lane costs the most?", "question"),
+    ("quoted owner text", 'Done: the owner wrote "the biggest cost is wakes", so the lane took it as the task.', "quoted"),
+)
+
+FIGURE_WORDS = ("figure", "measure", "number")
+UNIT_WORDS = ("unit", "$", "usd", "token", "second", "minute", "hour", "percent", "%")
+FORM_WORDS = ("a date", "the date", "date,", "date:", "run id", "sample count", "sample size")
+
+
+def trigger_matches(module, name, reply):
+    """True when the module defines the trigger `name` and it matches the reply. A module without the name matches
+    nothing, so a case fails on its own assert, not on an AttributeError, before the trigger exists."""
+    fn = getattr(module, name, None)
+    return fn is not None and bool(fn(reply))
+
+
+def other_triggers(module, reply, own=""):
+    """The off-sample triggers that match the reply, by name, leaving out `own`, the trigger the caller tests. Empty
+    when only the cost trigger could match."""
+    found = []
+    if module.SEARCH_TOTAL.search(reply):
+        found.append("search total")
+    if module.TABLE_SEPARATOR.search(reply):
+        found.append("table")
+    if module.BLOCKED_ON.search(reply):
+        found.append("blocked on")
+    if module.has_input_needed(reply):
+        found.append("input needed")
+    if trigger_matches(module, "has_main_claim", reply):
+        found.append("main claim")
+    if trigger_matches(module, "has_state_claim", reply):
+        found.append("state claim")
+    return [name for name in found if name != own]
+
+
+def case_cost_rank_phrase_table_is_judged_off_sample():
+    module = reference_module()
+    for n, (phrase, reply, kind) in enumerate(COST_ROWS):
+        label = "cost-rank-%02d" % n
+        # Scope first: no other trigger matches the row, so a call here, or none, comes from the cost trigger alone.
+        others = other_triggers(module, reply)
+        check("cost rank, %s: no other trigger matches the reply" % phrase, not others, others)
+        if kind == "question":
+            check("cost rank, %s: the reply ends in a question mark" % phrase, reply.endswith("?"), reply)
+        if kind == "quoted":
+            check("cost rank, %s: the ranking phrase sits between double quotes" % phrase,
+                  re.search(r'"[^"]*biggest cost[^"]*"', reply) is not None, reply)
+        run, _ = second_stop(reply, label=label, session=label)
+        if kind == "judged":
+            check("cost rank, %s: Stop 2 calls the model once" % phrase, len(run.calls) == 1, run.calls)
+        else:
+            check("cost rank, %s: Stop 2 makes one call, for the new rules only" % phrase, new_rules_only(run),
+                  run.calls)
+
+
+def case_cost_rank_reply_is_judged_off_sample():
+    run, _ = second_stop(COST_REPLY, label="cost-a", session="cost-a")
+    check("cost rank: Stop 2 exit 0", run.code == 0, run.code)
+    check("cost rank: Stop 2 calls the model once", len(run.calls) == 1, run.calls)
+
+
+def case_cost_rank_finding_is_a_note_logged_as_its_rule():
+    # Stop 1 is judged, so the finding prints here with no trigger involved: only the log line can name the wrong rule.
+    config = sample_config("cost-finding")
+    run = run_hook(COST_REPLY, answer=json.dumps(COST_FINDING), config=config, session="cost-finding")
+    got = parse_stdout(run)
+    specific = got.get("hookSpecificOutput") if got else None
+    note = specific.get("additionalContext") if isinstance(specific, dict) else None
+    check("cost rank finding: Stop 1 prints the reason as its note", note == COST_FINDING["reason"], run.out)
+    check("cost rank finding: exit 0", run.code == 0, run.code)
+    check("cost rank finding: never a decision block", "decision" not in (got or {}), run.out)
+    lines = finding_lines(config)
+    parts = lines[0].split("\t") if len(lines) == 1 else []
+    check("cost rank finding: guard.log holds one line, with rule %s" % COST_RULE,
+          len(parts) == 6 and parts[3] == COST_RULE, lines)
+
+
+def case_most_of_the_time_is_not_judged_off_sample():
+    run, _ = second_stop(MOST_OF_TIME_REPLY, label="cost-time", session="cost-time")
+    check("most of the time: Stop 2 exit 0 and silent", run.code == 0 and run.out == "", (run.code, run.out))
+    check("most of the time: Stop 2 makes one call, for the new rules only", new_rules_only(run), run.calls)
+
+
+def case_cost_rank_phrase_past_the_clip_is_judged():
+    reply = "Done: shipped the check.\n" + LONG_FILLER + COST_REPLY + "\n" + LONG_FILLER
+    module = reference_module()
+    check("cost rank long reply: the reply is longer than the prompt clip", len(reply) > module.REPLY_MAX, len(reply))
+    check("cost rank long reply: the prompt clip cuts the phrase out of the prompt",
+          COST_REPLY not in module.build_prompt(reply), "the clip kept the phrase")
+    run, _ = second_stop(reply, label="cost-long", session="cost-long")
+    check("cost rank long reply: Stop 2 calls the model once, so the trigger read the whole reply",
+          len(run.calls) == 1, run.calls)
+
+
+def case_cost_rank_prompt_names_the_measure_forms():
+    run = run_hook(COST_REPLY, answer=OK_ANSWER)
+    sentences = rule_sentences(run, COST_REPLY)
+    check("cost rank prompt: names %s with a colon before the reply" % COST_RULE,
+          any(COST_RULE + ":" in s for s in sentences), run.prompt()[:300])
+    check("cost rank prompt: %s is one of the judged rules" % COST_RULE, COST_RULE in judged_rules(), judged_rules())
+    check("cost rank prompt: a sentence names a figure with its unit",
+          has_pin(sentences, FIGURE_WORDS, UNIT_WORDS), sentences)
+    check("cost rank prompt: a sentence names the date, run id or sample count of the figure",
+          has_pin(sentences, FIGURE_WORDS, FORM_WORDS), sentences)
+
+
+UNMEASURED_RANK_REPLY = ("Done: the likely biggest cost (unmeasured) is wakes. "
+                         "Next: cut the wake check first, then the janitor.")
+
+
+def case_unmeasured_cost_rank_is_judged_off_sample():
+    # The "(unmeasured)" marker does not hide the ranking: the trigger still fires, and the model judges the reply.
+    module = reference_module()
+    check("unmeasured cost rank: the reply holds the ranking verbatim",
+          "the likely biggest cost (unmeasured)" in UNMEASURED_RANK_REPLY, UNMEASURED_RANK_REPLY)
+    others = other_triggers(module, UNMEASURED_RANK_REPLY)
+    check("unmeasured cost rank: no other trigger matches the reply", not others, others)
+    run, _ = second_stop(UNMEASURED_RANK_REPLY, label="cost-unmeasured", session="cost-unmeasured")
+    check("unmeasured cost rank: Stop 2 calls the model once", len(run.calls) == 1, run.calls)
+
+
+def case_cost_rank_prompt_says_unmeasured_ranks_no_work():
+    run = run_hook(COST_REPLY, answer=OK_ANSWER)
+    sentences = rule_sentences(run, COST_REPLY)
+    check("unmeasured cost rank prompt: one sentence says an unmeasured ranking may stand",
+          has_pin(sentences, ("unmeasured",), ("may stand",)), sentences)
+    check("unmeasured cost rank prompt: one sentence flags a reply that ranks, orders or cuts work on it",
+          has_pin(sentences, ("unmeasured",), ("flag",), ("ranks",), ("orders",), ("cuts",), ("work",)), sentences)
+
+
+# A ranking with no measure, and no mark, is flagged only when the same reply ranks, orders or cuts work on it
+# (the session pick, 23:44 CST). One sentence of the prompt and one bullet of the output style each say it.
+NO_MEASURE_ONLY_WORK = (("no measure",), ("only",), ("ranks",), ("orders",), ("cuts",), ("work",))
+STYLE_COST_ANCHOR = "<!-- rule:style-measure-before-priority -->"
+
+
+def case_cost_rank_prompt_flags_no_measure_only_when_work_is_steered():
+    run = run_hook(COST_REPLY, answer=OK_ANSWER)
+    sentences = rule_sentences(run, COST_REPLY)
+    check("no measure cost rank prompt: the rule's own sentence is read (control)",
+          any(COST_RULE + ":" in s for s in sentences), run.prompt()[:300])
+    check("no measure cost rank prompt: one sentence flags a ranking with no measure only when the same reply "
+          "ranks, orders or cuts work on it",
+          has_pin(sentences, *NO_MEASURE_ONLY_WORK), sentences)
+
+
+def case_cost_rank_style_flags_no_measure_only_when_work_is_steered():
+    with open(STYLE_FILE, encoding="utf-8") as f:
+        bullet = rule_text_before(f.read(), STYLE_COST_ANCHOR).lower()
+    check("no measure cost rank style: the output style holds the style-measure-before-priority bullet (control)",
+          bullet.strip() != "", "the anchor %s is absent" % STYLE_COST_ANCHOR)
+    sentences = [s for s in bullet.split(".") if s.strip()]
+    check("no measure cost rank style: one sentence flags a ranking with no measure only when the same reply "
+          "ranks, orders or cuts work on it",
+          has_pin(sentences, *NO_MEASURE_ONLY_WORK), " ".join(bullet.split()))
+
+
+# A bold or a parenthesized question is a question, so its ranking words never fire the cost trigger. The plain
+# question is the control: it is already scoped out (it ends in a question mark) and must stay that way.
+PLAIN_QUESTION = "Which lane costs the most?"
+BOLD_QUESTION = "**Which lane costs the most?**"
+PAREN_QUESTION = "(Which lane costs the most?)"
+
+
+def case_bold_or_parenthesized_cost_question_is_not_judged_off_sample():
+    module = reference_module()
+    check("cost question control: the plain question is not a cost ranking",
+          not module.has_cost_rank(PLAIN_QUESTION), PLAIN_QUESTION)
+    for label, reply in (("bold", BOLD_QUESTION), ("parenthesized", PAREN_QUESTION)):
+        others = other_triggers(module, reply)
+        check("cost question, %s: no other trigger matches the reply" % label, not others, others)
+        check("cost question, %s: the ranking words in a question are not a cost ranking" % label,
+              not module.has_cost_rank(reply), reply)
+        run, _ = second_stop(reply, label="cost-q-" + label, session="cost-q-" + label)
+        check("cost question, %s: Stop 2 makes one call, for the new rules only" % label, new_rules_only(run),
+              run.calls)
+
+
+# verification-report-unknown-reads: a reply that says a change matches main, is main's own, or is no worse than main is
+# judged, unless the reply cites a read of origin/main (a path:line on main or a main screenshot). The judge reads the
+# claim; a regex on reply prose cries wolf (decision reply-judge-samples-never-refuses).
+MAIN_RULE = "verification-report-unknown-reads"
+MAIN_CLAIM_REPLY = (  # the claim, with no read of main behind it
+    "> **Done**\n> BUILT: the settings layout, commit abc1234. It is main's own layout, no worse than main.\n"
+)
+MAIN_FINDING = {"ok": False, "reason": MAIN_RULE + ": the layout is called main's own with no read of origin/main; cite the read."}
+
+
+def case_judged_rules_names_the_main_claim_rule():
+    rules = judged_rules()
+    check("main claim: JUDGED_RULES holds %s" % MAIN_RULE, MAIN_RULE in rules, rules)
+
+
+def case_prompt_flags_a_main_claim_with_no_read():
+    run = run_hook(MAIN_CLAIM_REPLY, answer=OK_ANSWER)
+    sentences = rule_sentences(run, MAIN_CLAIM_REPLY)
+    check("main claim: a sentence of the prompt names %s" % MAIN_RULE,
+          any(MAIN_RULE + ":" in s for s in sentences), sentences[:2])
+    check("main claim: a sentence flags a claim that a change matches main, is main's own, or is no worse than main, "
+          "with no read of origin/main, and names the read: a path:line on main or a main screenshot",
+          has_pin(sentences, ("flag",), ("origin/main",), ("match", "main's own", "no worse", "regression"),
+                  ("path:line", "screenshot")), sentences)
+    check("main claim: a sentence never flags a claim that cites a read of origin/main",
+          has_pin(sentences, ("never flag", "not flag", "unless"), ("origin/main",), ("cit",)), sentences)
+
+
+def case_main_claim_finding_logs_its_rule():
+    config = sample_config("main-claim-log")
+    run = run_hook(MAIN_CLAIM_REPLY, answer=json.dumps(MAIN_FINDING), config=config, session="main-claim-log")
+    parts = (finding_lines(config) or [""])[0].split("\t")
+    check("main claim finding: guard.log rule is %s" % MAIN_RULE, len(parts) == 6 and parts[3] == MAIN_RULE, parts)
+    out = parse_stdout(run)
+    check("main claim finding: a note, never a block, exit 0",
+          run.code == 0 and isinstance(out, dict) and "decision" not in out
+          and out.get("hookSpecificOutput", {}).get("additionalContext") == MAIN_FINDING["reason"],
+          (run.code, run.out))
+
+
+# --------------------------------------------------------------------------- main claim, off sample
+# verification-report-unknown-reads: a reply that says a change matches main is judged on every Stop, so the model
+# can check it cites a read of origin/main. Code finds the phrase (MAIN_CLAIM in reply_judge.py); quoted text and the
+# words domain and maintain never match. The rows mirror the cost-rank table above.
+MAIN_CLAIM_JUDGED = (  # (phrase, reply): each alternative of MAIN_CLAIM, and its case-insensitive and curly forms
+    ("main's own", "Done: the settings layout is main's own."),
+    ("curly main's own", "Done: the settings layout is main’s own."),
+    ("same as main", "Done: the layout is the same as main."),
+    ("matches main", "Done: the layout matches main."),
+    ("matched main", "Done: the layout matched main on the run."),
+    ("no worse than main", "Done: the layout is no worse than main."),
+    ("not worse than main", "Done: the layout is not worse than main."),
+    ("no regression", "Done: the layout ships with no regression."),
+    ("capitals, No Regression", "Done: the layout ships. No Regression."),
+)
+MAIN_CLAIM_QUOTED = (  # the phrase inside quotes is the owner's words, not the session's claim
+    ("straight quotes", 'Done: the owner wrote "the settings layout is main\'s own", so the lane took it as the task.'),
+    ("curly quotes", "Done: the owner wrote “no regression”, so the lane took it as the task."),
+)
+MAIN_CLAIM_CONTROLS = (  # the words domain and maintain, with no main claim
+    ("domain", "Done: the domain name check passes."),
+    ("domain's own", "Done: the domain's own check passes."),
+    ("maintain regression", "Done: the maintain regression job passes."),
+)
+
+
+def run_off_sample_rows(scope, rows, judged, own=""):
+    """Each row's reply on Stop 2. A judged row makes its one call with the older rules; every other row makes one
+    call for the new rules only. `own` is the trigger a judged table tests: its match is expected, and no other
+    trigger may match any row."""
+    module = reference_module()
+    for n, (phrase, reply) in enumerate(rows):
+        label = "%s-%02d" % (scope.replace(" ", "-"), n)
+        others = other_triggers(module, reply, own)
+        check("%s, %s: no other trigger matches the reply" % (scope, phrase), not others, others)
+        check("%s, %s: no cost ranking matches the reply" % (scope, phrase), not module.has_cost_rank(reply), reply)
+        run, _ = second_stop(reply, label=label, session=label)
+        if judged:
+            check("%s, %s: Stop 2 sends the older rules in its one model call" % (scope, phrase),
+                  carries_older_rules(run), run.calls)
+        else:
+            check("%s, %s: Stop 2 makes one call, for the new rules only" % (scope, phrase), new_rules_only(run),
+                  run.calls)
+
+
+def case_main_claim_reply_is_judged_off_sample():
+    run, _ = second_stop(MAIN_CLAIM_REPLY, label="main-claim-reply", session="main-claim-reply")
+    check("main claim: Stop 2 exit 0", run.code == 0, run.code)
+    check("main claim: Stop 2 calls the model once", len(run.calls) == 1, run.calls)
+
+
+def case_main_claim_phrases_are_judged_off_sample():
+    run_off_sample_rows("main claim", MAIN_CLAIM_JUDGED, judged=True, own="main claim")
+
+
+def case_main_claim_inside_quotes_is_not_judged_off_sample():
+    run_off_sample_rows("main claim quoted", MAIN_CLAIM_QUOTED, judged=False)
+
+
+def case_domain_and_maintain_are_not_judged_off_sample():
+    run_off_sample_rows("main claim control", MAIN_CLAIM_CONTROLS, judged=False)
+
+
+# --------------------------------------------------------------------------- state claim, off sample
+# verification-report-unknown-reads: a reply that states tool, check or store state as fact, with no read of it cited in
+# the reply itself (a command, a path:line or a tool result), is judged on every Stop. Code finds the shape (STATE_CLAIM
+# in reply_judge.py); the model judges whether a cited read backs the claim. Quoted text never matches. The control rows
+# are checks that pass: a result, not a state read as fact. The prompt case reads its own reply, so the example text in
+# the rule's instructions cannot cut the prompt head that rule_sentences reads.
+STATE_CLAIM_JUDGED = (  # (shape, reply): each shape of STATE_CLAIM, and its curly and capitalised forms
+    ("has no stored login", "Done: GCM has no stored login here, so the push used the default account."),
+    ("no stored ... here", "Done: there is no stored token here, so the helper asked for one."),
+    ("can't say anything true", "Done: a Case: line can't say anything true, so the trailer is refused."),
+    ("curly can't", "Done: a Case: line can’t say anything true, so the trailer is refused."),
+    ("capitals, Has No Stored Login", "Done: GCM Has No Stored Login Here, so the push used the default account."),
+    ("a Case line says nothing true", "Done: a Case: line says nothing true, so the trailer is refused."),
+    ("says nothing true", "Done: the trailer check says nothing true, so the push is refused."),
+    ("can say nothing true", "Done: a Case: line can say nothing true, so the trailer is refused."),
+    ("cannot say anything true", "Done: a Case: line cannot say anything true, so the trailer is refused."),
+)
+STATE_CLAIM_QUOTED = (  # the claim sits inside quotes: the owner's words, not the session's claim
+    ("straight quotes", 'Done: the owner wrote "GCM has no stored login here", so the lane took it as the task.'),
+    ("curly quotes", "Done: the owner wrote “a Case: line can’t say anything true”, so the lane took it as the task."),
+)
+STATE_CLAIM_CONTROLS = (  # checks that pass, with the words stored login, domain name and Case line in them
+    ("stored login check", "Done: the stored login check passes."),
+    ("domain name check", "Done: the domain name check passes."),
+    ("Case line check", "Done: the Case line check passes."),
+)
+STATE_PROMPT_REPLY = "> **Done**\n> BUILT: the push step, commit abc1234. The push used the default account.\n"
+
+
+def case_prompt_flags_a_state_claim_with_no_read():
+    run = run_hook(STATE_PROMPT_REPLY, answer=OK_ANSWER)
+    sentences = rule_sentences(run, STATE_PROMPT_REPLY)
+    check("state claim prompt: a sentence of the prompt names %s" % MAIN_RULE,
+          any(MAIN_RULE + ":" in s for s in sentences), sentences[:2])
+    check("state claim prompt: one sentence flags a reply that states tool, check or store state as fact with no read "
+          "of it cited in the reply itself: a command, a path:line or a tool result",
+          has_pin(sentences, ("flag",), ("fact",), ("path:line", "command", "tool result")), sentences)
+    check("state claim prompt: no sentence exempts a read in the turn or in the handoff premises, which the judge cannot see",
+          not has_pin(sentences, ("flag",), ("state claim", "fact"), ("handoff", "premise", " turn")), sentences)
+    check("state claim prompt: the examples name a stored login",
+          has_pin(sentences, ("stored login",)), sentences)
+    check("state claim prompt: the examples name a Case line that can't say anything true",
+          has_pin(sentences, ("anything true",)), sentences)
+    # The last group is the new clause's own words. "state" is left out: the counts rule says "quoted as a state", which
+    # would pass a quoted-text pin on the old prompt.
+    check("state claim prompt: one sentence never flags a question",
+          has_pin(sentences, ("never flag", "not flag"), ("question",), ("fact", "handoff", "premise", "turn")),
+          sentences)
+    check("state claim prompt: one sentence never flags quoted text",
+          has_pin(sentences, ("never flag", "not flag"), ("quot",), ("fact", "handoff", "premise", "turn")), sentences)
+    check("state claim prompt: one sentence never flags a claim that cites a read in the reply: a command, a path:line "
+          "or a tool result",
+          has_pin(sentences, ("never flag", "not flag"), ("state claim",), ("cit",), ("path:line", "command", "tool result")),
+          sentences)
+
+
+def case_state_claim_phrases_are_judged_off_sample():
+    run_off_sample_rows("state claim", STATE_CLAIM_JUDGED, judged=True, own="state claim")
+
+
+def case_state_claim_inside_quotes_is_not_judged_off_sample():
+    run_off_sample_rows("state claim quoted", STATE_CLAIM_QUOTED, judged=False)
+
+
+def case_state_claim_controls_are_not_judged_off_sample():
+    run_off_sample_rows("state claim control", STATE_CLAIM_CONTROLS, judged=False)
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
+    case_reply_with_no_older_trigger_makes_one_call,
+    case_older_trigger_and_new_rule_text_make_one_call,
+    case_new_rule_finding_logs_one_line_and_prints_nothing,
+    case_older_rule_finding_still_prints_its_note,
+    case_failed_new_rules_call_prints_nothing_and_exits_zero,
+    case_new_rules_are_judged_rules_and_counted,
+    case_new_rules_prompt_names_the_exemptions,
+    case_note_holds_older_reason_and_no_new_entry_text,
+    case_full_prompt_answer_carries_note_and_new_entry,
+    case_both_prompts_ask_for_the_two_fields,
+    case_two_new_entries_and_no_older_reason_log_two_lines_and_print_nothing,
+    case_malformed_new_field_prints_nothing_and_logs_nothing_for_it,
+    case_new_rules_only_answer_without_ok_still_logs_its_line,
+    case_new_rules_only_answer_with_ok_still_logs_its_line,
+    case_reason_naming_an_older_and_a_newer_id_is_logged_and_prints_no_note,
+    case_reason_naming_only_newer_ids_prints_no_note,
+    case_newer_only_reason_on_the_older_prompt_is_logged_under_its_newer_id,
+    case_new_rule_ids_are_the_claude_md_anchors,
     case_ignored_stop_imports_no_guard_family_module,
     case_sampling_skipped_stop_imports_no_guard_family_module,
     case_model_ok_is_silent,
@@ -2163,6 +3127,7 @@ CASES = (
     case_child_cannot_retrigger_hook,
     case_settings_reply_judge_is_async_and_report_guard_is_not,
     table_sampling,
+    case_skipped_stop_with_ok_false_and_a_reason_prints_nothing,
     case_sessions_keep_separate_counters,
     case_damaged_counter_fails_open,
     case_counter_write_failure_never_blocks,
@@ -2175,8 +3140,9 @@ CASES = (
     case_label_forms_judged_and_non_labels_not,
     case_prompt_asks_for_reason_and_check,
     case_finding_writes_one_guard_log_line,
+    case_finding_line_keeps_the_durations_under_the_log_cut,
     case_finding_without_known_rule_logs_the_judge_id,
-    case_ok_verdict_writes_no_guard_log_line,
+    case_ok_verdict_writes_one_judge_call_line,
     case_guard_log_failure_fails_open,
     case_input_needed_finding_never_blocks,
     case_table_reply_is_judged_off_sample,
@@ -2195,6 +3161,11 @@ CASES = (
     case_port_finding_is_a_note_with_its_rule,
     case_prompt_count_matches_judged_rules,
     case_prompt_flags_a_recommended_option_that_widens,
+    case_prompt_spares_a_tool_wide_change_with_no_repo_named,
+    case_prompt_says_widening_is_a_form_that_passes_one_repos_variant,
+    case_prompt_never_flags_a_change_that_names_only_the_settings_repo,
+    case_prompt_defines_widening_as_other_than_the_settings_repo,
+    case_prompt_bounds_the_settings_repo_never_flag,
     case_widens_finding_logs_its_rule,
     case_prompt_flags_a_pick_one_question_whose_options_could_combine,
     case_route_cite_carries_cited_same_act_and_alternate_rows,
@@ -2219,8 +3190,8 @@ CASES = (
     case_prompt_never_flags_a_count_read_from_rest,
     case_prompt_names_the_fix_confirm_with_rest,
     case_prompt_never_flags_a_search_used_only_for_candidates,
-    case_prompt_says_nine_rules_with_the_counts_rule,
-    case_rest_count_stop_starts_no_process_and_writes_no_file,
+    case_prompt_says_thirteen_rules_with_the_new_rules,
+    case_rest_count_stop_starts_only_the_model_call_and_one_judge_line,
     case_search_total_stop_starts_only_the_judge_call,
     case_searched_word_with_a_digit_is_judged_off_sample,
     case_search_with_a_count_word_is_judged_off_sample,
@@ -2241,6 +3212,28 @@ CASES = (
     case_prompt_flag_sentence_exempts_only_a_search_rest_confirms,
     case_claude_md_counts_rule_names_the_github_rest_api_and_not_a_search,
     case_glossary_check_passes_on_reply_judge,
+    case_cost_rank_reply_is_judged_off_sample,
+    case_cost_rank_phrase_table_is_judged_off_sample,
+    case_cost_rank_finding_is_a_note_logged_as_its_rule,
+    case_most_of_the_time_is_not_judged_off_sample,
+    case_cost_rank_phrase_past_the_clip_is_judged,
+    case_cost_rank_prompt_names_the_measure_forms,
+    case_unmeasured_cost_rank_is_judged_off_sample,
+    case_cost_rank_prompt_says_unmeasured_ranks_no_work,
+    case_cost_rank_prompt_flags_no_measure_only_when_work_is_steered,
+    case_cost_rank_style_flags_no_measure_only_when_work_is_steered,
+    case_bold_or_parenthesized_cost_question_is_not_judged_off_sample,
+    case_judged_rules_names_the_main_claim_rule,
+    case_prompt_flags_a_main_claim_with_no_read,
+    case_main_claim_finding_logs_its_rule,
+    case_main_claim_reply_is_judged_off_sample,
+    case_main_claim_phrases_are_judged_off_sample,
+    case_main_claim_inside_quotes_is_not_judged_off_sample,
+    case_domain_and_maintain_are_not_judged_off_sample,
+    case_prompt_flags_a_state_claim_with_no_read,
+    case_state_claim_phrases_are_judged_off_sample,
+    case_state_claim_inside_quotes_is_not_judged_off_sample,
+    case_state_claim_controls_are_not_judged_off_sample,
 )
 
 
@@ -2254,8 +3247,9 @@ def run_case(case):
         RED_CASES.append(case.__name__)
 
 
-# The cost of one Stop (decision reply-judge). The first Stop of a session is judged: one model call, no child of
-# its own. A Stop sampled out makes no call and writes only its counter. A finding is a note, and adds one guard line.
+# The cost of one Stop (decision reply-judge). Every Stop with a reply makes one model call and no child of its own.
+# The first Stop of a session also carries the older rules, and a Stop the older rules skip carries the new rules
+# only. An older-rule finding is a note and one guard line. A new-rule finding is one guard line and no note.
 REPLY = "Done. The change is in place."
 JUDGED_REASON = "output-start-with-point: start with the point."
 
@@ -2269,10 +3263,7 @@ class CostTests(unittest.TestCase):
     def setUpClass(cls):
         cls.base = os.path.join(ROOT, "cost")  # a subfolder of this run's ROOT: the run removes ROOT, not this
         os.makedirs(cls.base, exist_ok=True)
-        spec = importlib.util.spec_from_file_location("reply_judge_cost", MODULE_PATH)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        cls.model_timeout = module.MODEL_TIMEOUT
+        cls.model_timeout = limits.limit("command-hook-timeout")  # the hook reads this row at call time (ruling 86e)
 
     @classmethod
     def tearDownClass(cls):
@@ -2293,23 +3284,94 @@ class CostTests(unittest.TestCase):
         self.assertEqual((run["code"], run["models"], run["children"], run["files"]), (0, [], [], []))
 
     def test_a_judged_stop_costs_one_model_call_and_no_child(self):
-        run = self.stop(self.folder(), stop_hook(), [[{"ok": True}, None]])
+        folder = self.folder()
+        run = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "Stop 1 is judged: one model call, got %r" % run["models"])
-        self.assertEqual(run["models"][0]["timeout"], self.model_timeout)
+        self.assertEqual(run["models"][0]["timeout"], self.model_timeout,
+                         "the one call waits %r s, want the command-hook-timeout row's %r s (ruling 86e)"
+                         % (run["models"][0]["timeout"], self.model_timeout))
         self.assertEqual(run["children"], [], "the judge starts no child of its own")
         self.assertEqual(run["out"].strip(), "", "an allow prints nothing")
-        self.assertEqual(len(run["files"]), 1, "a judged allow writes the counter only; got %r" % run["files"])
-        self.assertTrue(run["files"][0].startswith("state/reply-judge/"), run["files"])
+        counters = [f for f in run["files"] if f.startswith("state/reply-judge/")]
+        self.assertEqual(len(counters), 1, "a judged allow writes one counter; got %r" % run["files"])
+        self.assertEqual(sorted(set(run["files"]) - set(counters)), ["guard.log"],
+                         "a judged allow writes its one judge-call line to guard.log, and nothing else; got %r"
+                         % run["files"])
+        lines = judge_lines(os.path.join(folder, "config"))
+        self.assertEqual(len(lines), 1, "one model call writes one judge-call line (pick 94b); got %r" % lines)
 
-    def test_a_sampled_out_stop_costs_no_model_call_and_writes_only_the_counter(self):
+    def test_the_reply_judge_settings_row_allows_the_command_hook_timeout_row(self):
+        row = cost_probe.settings_timeout("reply_judge.py", "Stop")
+        self.assertEqual(row, self.model_timeout,
+                         "the reply judge's Stop row allows %r s, want the command-hook-timeout row's %r s (ruling 86e)"
+                         % (row, self.model_timeout))
+
+    def test_the_one_call_fits_the_reply_judge_settings_row_timeout(self):
+        row = cost_probe.settings_timeout("reply_judge.py", "Stop")
+        self.assertIsNotNone(row, "settings.json has a Stop row for reply_judge.py")
+        # The Stop entry is async: the app does not enforce its timeout (the hooks doc), so the call may equal the row.
+        self.assertLessEqual(self.model_timeout, row,
+                             "the model call's %r s outlasts the reply judge's Stop row, %r s (ruling 86e)"
+                             % (self.model_timeout, row))
+
+    def test_a_missing_limit_row_fails_open_with_one_stderr_line(self):
+        folder = self.folder()
+        root = os.path.join(folder, "root")  # hooks/ and lint/ side by side, as install_root reads them
+        skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
+        shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
+        shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
+        hooks = os.path.join(root, "hooks")  # the copy's limit row is taken out; the repo's limits file is not touched
+        limits_file = os.path.join(hooks, "limits.json")
+        with open(limits_file, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["rows"] = [row for row in data["rows"] if row.get("id") != "command-hook-timeout"]
+        with open(limits_file, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        # COST_HOOKS names the copy, so the probe imports the copy's decision_watch and, through it, the copy's limits
+        run = cost_probe.run_hook(os.path.join(hooks, "reply_judge.py"), stop_hook(), folder,
+                                  [[{"ok": True}, None]], env={"COST_HOOKS": hooks})
+        self.assertEqual(run["code"], 0, "a missing limit row must fail open: want exit 0, got %r" % run["code"])
+        lines = [line for line in run["err"].splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1,
+                         "the reply judge reads the command-hook-timeout row (ruling 86e), so a copy without it fails open "
+                         "with one stderr line; got %r" % lines)
+
+    def test_a_stop_the_older_rules_skip_costs_one_model_call_and_writes_one_judge_line(self):
+        # The older-rules skip does not avoid the model call: Stop 2 sends the newer two rules alone, in one call (build_prompt
+        # with older False). So Stop 2 writes one judge-call line too, and the two Stops write two in all.
         folder = self.folder()
         first = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
-        second = self.stop(folder, stop_hook(), [[{"ok": False, "reason": JUDGED_REASON}, None]])
+        second = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
         self.assertEqual(len(first["models"]), 1, "Stop 1 is judged")
-        self.assertEqual(second["models"], [], "Stop 2 is sampled out: no model call")
-        self.assertEqual(second["children"], [])
-        self.assertEqual(len(second["files"]), 1, "a sampled-out Stop writes the counter only; got %r" % second["files"])
-        self.assertTrue(second["files"][0].startswith("state/reply-judge/"), second["files"])
+        self.assertEqual(len(second["models"]), 1, "Stop 2 makes one model call, for the new rules: %r" % second["models"])
+        self.assertEqual(second["children"], [], "the one call is the only process the Stop starts")
+        self.assertEqual(second["out"].strip(), "", "an allow prints nothing")
+        counters = [f for f in second["files"] if f.startswith("state/reply-judge/")]
+        self.assertEqual(len(counters), 1, "a Stop the older rules skip writes one counter; got %r" % second["files"])
+        self.assertEqual(sorted(set(second["files"]) - set(counters)), ["guard.log"],
+                         "a Stop the older rules skip writes its judge-call line to guard.log, and nothing else; got %r"
+                         % second["files"])
+        lines = judge_lines(os.path.join(folder, "config"))
+        self.assertEqual(len(lines), 2, "two model calls write two judge-call lines, one per Stop (pick 94b); got %r" % lines)
+
+    def test_a_new_rule_finding_appends_one_guard_line_and_prints_nothing(self):
+        folder = self.folder()
+        # The verdict carries the envelope's durations, as decision_watch.invoke_model returns them (ruling 86e).
+        answer = dict({"ok": True, "new_rules": [{"rule": NEW_FINDING_RULE, "reason": "no home."}]},
+                      **cost_probe.ENVELOPE_DURATIONS)
+        run = self.stop(folder, stop_hook(), [[answer, None]])
+        self.assertEqual(len(run["models"]), 1, "Stop 1 makes one model call")
+        self.assertEqual(run["out"], "", "a new-rule finding prints no note")
+        self.assertEqual(run["children"], [], "the finding starts no process of its own")
+        config = os.path.join(folder, "config")
+        self.assertEqual(len(judge_lines(config)), 1, "the one call writes one judge-call line (pick 94b); got %r"
+                         % guard_lines(config))
+        lines = finding_lines(config)
+        self.assertEqual(len(lines), 1, "one finding, one guard.log append; got %r" % lines)
+        self.assertEqual(lines[0].split("\t")[3], NEW_FINDING_RULE, lines)
+        self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
+                        "the finding line's matched field opens with the durations %r: %r"
+                        % (cost_probe.LINE_DURATIONS, lines[0]))
 
     def test_a_judged_stop_with_a_finding_adds_the_guard_log_line(self):
         run = self.stop(self.folder(), stop_hook(), [[{"ok": False, "reason": JUDGED_REASON}, None]])
@@ -2320,18 +3382,26 @@ class CostTests(unittest.TestCase):
 
 
 def main():
+    if case_runner_test.no_cases_exit(CASES, "test_reply_judge"):
+        return 1
+    # Named cases run alone, as `python3 hooks/test_reply_judge.py case_x`; no name runs the whole file.
+    names = sys.argv[1:]
+    picked = [case for case in CASES if not names or case.__name__ in names]
+    if names and len(picked) != len(names):
+        print("test_reply_judge FAIL: no such case among %s" % ", ".join(names))
+        return 1
     _write_stub()
     try:
-        for case in CASES:
+        for case in picked:
             run_case(case)
-        if not cost_probe.run_class(CostTests):
+        if not names and not cost_probe.run_class(CostTests):
             RED_CASES.append("CostTests")
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
     if RED_CASES:
-        print("test_reply_judge FAIL: %d of %d cases red" % (len(RED_CASES), len(CASES)))
+        print("test_reply_judge FAIL: %d of %d cases red" % (len(RED_CASES), len(picked)))
         return 1
-    print("test_reply_judge PASS: all %d cases green" % len(CASES))
+    print("test_reply_judge PASS: all %d cases green" % len(picked))
     return 0
 
 

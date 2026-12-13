@@ -1,0 +1,1 @@
+- page-only-copy-case-name-empty: Nit. skills/waiting-page/test_export_page.py:2305 comment says the page-only copy "reads holds no docs, not the checkout refusal". That holds only under the RUNNER. The case name still says "empty", and no test runs an empty folder now. Seen: 2026-12-03 x1

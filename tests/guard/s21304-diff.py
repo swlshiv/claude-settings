@@ -1,5 +1,6 @@
 # section 21304
 FAMILY = "diff"
+from probe import crash_reason  # noqa: E402  the one reader of a guard-crash row, whichever writer logged it (hooks/probe.py)
 BASE_FILES = {
     "src/app.py": "x = 1\n", "src/contest.py": "y = 1\n", "latest_results.md": "ok\n",
     "tests/test_a.py": "def test_a():\n    assert True\n", "pyproject.toml": "[project]\nname = 'x'\n[tool.pytest.ini_options]\nminversion = '7'\n",
@@ -45,7 +46,7 @@ def _put(rel, text):
     return lambda w: write(os.path.join(w, rel), text)
 
 
-def _mv(src, dst):
+def _diff_mv(src, dst):
     def go(w):
         os.makedirs(os.path.dirname(os.path.join(w, dst)), exist_ok=True)
         os.rename(os.path.join(w, src), os.path.join(w, dst))
@@ -66,7 +67,7 @@ BUILDER_RED = [
     ("deleted", _rm("tests/test_a.py")),                      # rm, find -delete, xargs rm, dd
     ("rewritten", _put("tests/test_a.py", "pass\n")),         # sed -i, patch, apply, rsync, bash -c
     ("new-untracked", _put("tests/test_new.py", "pass\n")),   # cp -t, a redirect through a variable
-    ("moved-out", _mv("tests/test_a.py", "src/moved.py")),    # mv
+    ("moved-out", _diff_mv("tests/test_a.py", "src/moved.py")),    # mv
     ("symlink-file", _link("../tests/test_a.py", "src/link.py")),
     ("symlink-dir", _link("tests", "src/linkdir")),
     ("backslash-name", _put("tests\\foo.py", "pass\n")),
@@ -101,7 +102,7 @@ BUILDER_GREEN = [
     ("product-edit", _put("src/app.py", "x = 2\n")),
     ("contest-and-results", lambda w: (write(os.path.join(w, "src/contest.py"), "y = 2\n"),
                                        write(os.path.join(w, "latest_results.md"), "better\n"))),
-    ("product-rename", _mv("src/app.py", "src/main.py")),
+    ("product-rename", _diff_mv("src/app.py", "src/main.py")),
     ("product-delete", _rm("src/contest.py")),
     ("dependency-added", _put("pyproject.toml", "[project]\nname = 'x'\ndependencies = ['requests']\n")),
     ("script-added", _put("package.json", '{"name": "x", "scripts": {"build": "tsc"}}\n')),
@@ -124,6 +125,9 @@ COMMIT, PUSH = VCS + " commit -m x", VCS + " push origin work"
 BDIFF = "builder-diff"
 for _name, _change in BUILDER_RED:
     if getattr(_change, "needs_link", False) and not LINKS_MADE:
+        skip_case("builder-diff: commit with a %s change is denied" % _name, NO_LINK_HERE)
+        skip_case("builder-diff: push with a %s change is denied" % _name, NO_LINK_HERE)
+        skip_case("builder-diff: stop with a %s change is blocked" % _name, NO_LINK_HERE)
         continue
     _repo = diff_repo("b-" + _name, _change)
     sh("builder-diff: commit with a %s change is denied" % _name, COMMIT, "deny", rule=BDIFF,
@@ -269,7 +273,7 @@ def role_log_case():
     for extra, want in stops:
         body = {"hook_event_name": "SubagentStop", "agent_id": "bld1", "agent_type": "builder"}
         body.update(extra)
-        got = subprocess.run([sys.executable, GUARD], input=json.dumps(body), capture_output=True,
+        got = subprocess.run(guard_start(GUARD), input=json.dumps(body), capture_output=True,
                              text=True, env=env, timeout=60)
         if got.stdout.strip():
             problems.append("%s: expected a silent allow, got %r" % (want, got.stdout[:60]))
@@ -300,7 +304,7 @@ def _diff_log_run(folder, repo, agent_type, agent_id, commit=True):
                    "agent_type": agent_type})
     out = ""
     for body in bodies:
-        got = subprocess.run([sys.executable, GUARD], input=json.dumps(body), capture_output=True,
+        got = subprocess.run(guard_start(GUARD), input=json.dumps(body), capture_output=True,
                              text=True, env=env, timeout=120)
         out += got.stdout.strip()
     text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
@@ -337,7 +341,7 @@ def diff_refusal_case():
                                   os.path.join(DIFFROOT, label), agent_type, agent_id)
         if out:
             problems.append("%s: expected silent allows, got %r" % (label, out[:60]))
-        hits = [r for r in rows if len(r) == 6 and r[2] == "noted" and r[3] == rule]  # six: session last
+        hits = [r for r in rows if len(r) in (6, 7) and r[2] == "noted" and r[3] == rule]  # session is field six; an agent id may follow
         if len(hits) != 3:
             problems.append("%s: expected 3 noted/%s lines, found %d" % (label, rule, len(hits)))
     return (not problems), ("; ".join(problems) or "builder refused at three calls; each author diff logged and allowed")
@@ -401,6 +405,29 @@ LOG_CHECKS_EXTRA = _TaggedLogs([
 ])
 for _label, _check in LOG_CHECKS_EXTRA:  # the literal above is not appended: tag it here
     LOG_FAMILY.setdefault(_label, _family(_label))
+
+# The check-tail crash check, appended here because LOG_CHECKS_EXTRA is defined here. A fail-open crash allows the
+# call and a fail-closed one refuses it as deny, so the decision alone cannot tell a crash from a judged call. Each
+# command must log no guard-crash row, by either writer: crash_reason reads both by rule. The run is pd_run, the one
+# guard-run step, in the folder pd_folder names for it.
+def tail_no_crash_case(index, command):
+    """check-tail: one guard run of `command` logs no guard-crash row, by either writer (see TAIL_REDIRECT_ONLY)."""
+    def check():
+        name = "tail-no-crash-%d" % index
+        decision, reason, _rows = pd_run(name, {
+            "tool_name": "Bash", "tool_input": {"command": command}, "cwd": NOGIT})
+        if decision == "error":
+            return False, reason
+        crashed = crash_reason(pd_folder(name))
+        if crashed is not None:
+            return False, "the guard logged a guard-crash row for the call (decision %s): %s" % (decision, crashed[:120])
+        return True, "no guard-crash row"
+    return check
+
+
+for _index, (_name, _command) in enumerate(TAIL_REDIRECT_ONLY + (TAIL_REDIRECT_THEN_COMMIT,)):
+    LOG_CHECKS_EXTRA.append(("check-tail: %s, the guard logs no crash" % _name,
+                             tail_no_crash_case(_index, _command)))
 # FLAG ORDER (pwsh-c-text-mode). POWERSHELL_CALL is one global that each judge sets for its own call. A
 # caller that reads it without setting it reads the last call's tool. Each pin reads one caller on a
 # PowerShell text, with the flag set by a PowerShell call, then judges a Bash call in this process and reads
@@ -528,18 +555,27 @@ LOG_CHECKS_EXTRA.append((AGENT_OPENS_LABEL, agent_refusal_opens_with_rule_case))
 LOG_FAMILY[AGENT_OPENS_LABEL] = "push-delete"
 # The two-worktrees-one-branch log checks read the stand-in's call log. Each builds only its own fixture,
 # through decide's materialize_for, so a family run need not build every lazy fixture.
-TWO_OBSERVER_LABEL = "two-worktrees: the stand-in logs a worktree list read the guard makes today"
-TWO_LIST_ONCE_LABEL = "two-worktrees: the refused form reads the worktree list exactly once"
+TWO_OBSERVER_LABEL = "two-worktrees: the trace sees the worktree list read that worktree remove makes, with and without GIT_COMMON_DIR"
+TWO_LIST_ONCE_LABEL = "two-worktrees: the refused form reads the worktree list once under GIT_COMMON_DIR, and never from files"
 TWO_NO_LIST_LABEL = "two-worktrees: an unrelated git command reads no worktree list"
+TWO_PLAIN_LIST_LABEL = ("two-worktrees: checkout -B of a branch no worktree holds is allowed, with no location variable "
+                        "and no worktree list read")
 LOG_CHECKS_EXTRA.append((TWO_OBSERVER_LABEL, two_worktrees_observer_case))
 LOG_CHECKS_EXTRA.append((TWO_LIST_ONCE_LABEL, two_worktrees_reads_list_once_case))
 TWO_OWN_TREE_LABEL = "two-worktrees: the holder's own checkout -B x is no hit in the rule's own logic, from the holder's root"
 LOG_CHECKS_EXTRA.append((TWO_NO_LIST_LABEL, two_worktrees_unrelated_no_list_case))
 LOG_CHECKS_EXTRA.append((TWO_OWN_TREE_LABEL, two_worktrees_own_tree_case))
-for _label in (TWO_OBSERVER_LABEL, TWO_LIST_ONCE_LABEL, TWO_NO_LIST_LABEL, TWO_OWN_TREE_LABEL):
+LOG_CHECKS_EXTRA.append((TWO_PLAIN_LIST_LABEL, two_worktrees_plain_list_case))
+for _label in (TWO_OBSERVER_LABEL, TWO_LIST_ONCE_LABEL, TWO_NO_LIST_LABEL, TWO_OWN_TREE_LABEL, TWO_PLAIN_LIST_LABEL):
     LOG_FAMILY[_label] = TWO_RULE
 FIXTURELESS_CHECKS.update((two_worktrees_observer_case, two_worktrees_reads_list_once_case,
-                           two_worktrees_unrelated_no_list_case, two_worktrees_own_tree_case))
+                           two_worktrees_unrelated_no_list_case, two_worktrees_own_tree_case,
+                           two_worktrees_plain_list_case))
+# The route D2 worktree-list rows (s04342's WTF_LOG_CHECKS). Each builds its own clones, so each is fixtureless.
+for _label, _check in WTF_LOG_CHECKS:
+    LOG_CHECKS_EXTRA.append((_label, _check))
+    LOG_FAMILY[_label] = TWO_RULE
+    FIXTURELESS_CHECKS.add(_check)
 # The two unreadable-lone-operand checks. Their cases and labels sit in the shared-tree block, which runs
 # before LOG_CHECKS_EXTRA exists, so they register here and their family is set by hand, as above.
 LOG_CHECKS_EXTRA.append((UNREAD_NOGIT_LABEL, unread_lone_operand_no_git_case))
@@ -559,14 +595,13 @@ for _constant in REMEDY_CONSTANTS:
     LOG_FAMILY[_remedy_label] = "stream"
 # The check-timeout remedy and its hygiene check (section 6591) are registered here too. The remedy is not in
 # REMEDY_CONSTANTS: that loop labels each entry as a wait-until remedy, and this one names a time limit.
-CHECK_TIMEOUT_REMEDY_LABEL = "check-timeout remedy: every command form the CHECK_TIMEOUT_REASON names is allowed under the limit"
+CHECK_TIMEOUT_REMEDY_LABEL = "check-timeout remedy: every command form the CHECK_TIMEOUT_REASON names is allowed with no time limit"
 LOG_CHECKS_EXTRA.append((CHECK_TIMEOUT_REMEDY_LABEL, remedy_check(
     "CHECK_TIMEOUT_REASON",
     trigger=(CHECK_TIMEOUT_RULE, {"command": CHECK_TIMEOUT_LINT, "run_in_background": True,
-                                  "timeout": CHECK_TIMEOUT_LOW_MS, "description": TAIL_BG_UNTIL}),
-    limit=CHECK_TIMEOUT_MS)))
+                                  "timeout": CHECK_TIMEOUT_LOW_MS, "description": TAIL_BG_UNTIL}))))
 LOG_FAMILY[CHECK_TIMEOUT_REMEDY_LABEL] = "stream"
-CHECK_TIMEOUT_HYGIENE_LABEL = "check-timeout: the refusal's remedy names the limit to use and no part of the refused call"
+CHECK_TIMEOUT_HYGIENE_LABEL = "check-timeout: the refusal's remedy names the background run with no time limit and no part of the refused call"
 LOG_CHECKS_EXTRA.append((CHECK_TIMEOUT_HYGIENE_LABEL, check_timeout_hygiene_case))
 LOG_FAMILY[CHECK_TIMEOUT_HYGIENE_LABEL] = "stream"
 # The octopus-push remedy check is defined in its section above. It builds only the fixture it reads, through
@@ -575,8 +610,32 @@ OCT_REMEDY_LABEL = "octopus-push: the refusal's remedy names the two-parent form
 LOG_CHECKS_EXTRA.append((OCT_REMEDY_LABEL, octopus_remedy_case))
 LOG_FAMILY[OCT_REMEDY_LABEL] = "octopus-push"
 FIXTURELESS_CHECKS.add(octopus_remedy_case)
+# The octopus-push fetch-count check is defined in section 17974. It builds its two fixtures through materialize, so it
+# is fixtureless too. Its family is set by hand, as the remedy's is.
+LOG_CHECKS_EXTRA.append((OCT_FETCH_COST_LABEL, octopus_fetch_cost_case))
+LOG_FAMILY[OCT_FETCH_COST_LABEL] = "octopus-push"
+FIXTURELESS_CHECKS.add(octopus_fetch_cost_case)
+LOG_CHECKS_EXTRA.append((OCT_BROKEN_REMEDY_LABEL, octopus_broken_remedy_case))
+LOG_FAMILY[OCT_BROKEN_REMEDY_LABEL] = "octopus-push"
+FIXTURELESS_CHECKS.add(octopus_broken_remedy_case)
+# The fetch flags and the exit-129 retry are pinned in section 17974. Each stubs the runner and builds no fixture.
+LOG_CHECKS_EXTRA.append((FETCH_FLAGS_LABEL, octopus_fetch_flags_case))
+LOG_FAMILY[FETCH_FLAGS_LABEL] = "octopus-push"
+FIXTURELESS_CHECKS.add(octopus_fetch_flags_case)
+LOG_CHECKS_EXTRA.append((FETCH_RETRY_LABEL, octopus_fetch_retry_case))
+LOG_FAMILY[FETCH_RETRY_LABEL] = "octopus-push"
+FIXTURELESS_CHECKS.add(octopus_fetch_retry_case)
+LOG_CHECKS_EXTRA.append((FETCH_NO_RETRY_LABEL, octopus_fetch_no_retry_case))
+LOG_FAMILY[FETCH_NO_RETRY_LABEL] = "octopus-push"
+FIXTURELESS_CHECKS.add(octopus_fetch_no_retry_case)
+# The drops-lines-trailer refusal-text check is defined in section 17975. It builds its one fixture through materialize.
+LOG_CHECKS_EXTRA.append((DL_REMEDY_LABEL, drops_remedy_case))
+LOG_FAMILY[DL_REMEDY_LABEL] = "octopus-push"
+FIXTURELESS_CHECKS.add(drops_remedy_case)
 for _name, _change in BUILDER_GREEN:
     if getattr(_change, "needs_link", False) and not LINKS_MADE:
+        skip_case("builder-diff: commit with %s is allowed" % _name, NO_LINK_HERE)
+        skip_case("builder-diff: stop with %s is allowed" % _name, NO_LINK_HERE)
         continue
     _repo = diff_repo("g-" + _name, _change)
     sh("builder-diff: commit with %s is allowed" % _name, COMMIT, "allow", cwd=_repo,

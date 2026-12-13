@@ -1,0 +1,1 @@
+- octopus-push-rule-constants: Prose-judge candidate, not a finding. The octopus-push check in tests/guard/s17973-octopus-push.py takes its id from `OCT_RULE` (line 4), so a grep for the literal id misses uses through the constant. The grep the candidate names was not found in this pass, so its scope is unverified. Seen: 2026-12-05 x1

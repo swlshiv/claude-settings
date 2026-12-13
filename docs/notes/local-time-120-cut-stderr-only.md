@@ -1,0 +1,1 @@
+- local-time-120-cut-stderr-only: hooks/local_time.py line 459, a stderr-only print, cuts its error text to 120 characters by copying the cut at line 448. Decision `local-time-central` sets the hook's one stderr line on an internal error. Seen: 2026-12-03 x1

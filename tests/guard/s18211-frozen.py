@@ -19,6 +19,19 @@ add("frozen: Write of a config lint script", "deny", "frozen-path", tool="Write"
     file_path=CFG_LINT)
 add("frozen: Write of a config agent file", "deny", "frozen-path", tool="Write", cwd=NOGIT,
     file_path=CFG_AGENT)
+# A cloud install lands each hook through a generation folder, installs/<id>/, and links each name through the
+# link .cs-current (decision install-hooks-whole). A write under a generation is a write to a live hook by its real
+# path, and a write through the link reaches the same hook, so both are frozen like a write to hooks/ (see
+# CONFIG_FROZEN_DIRS in hooks/guard_frozen.py, which names installs and .cs-current).
+CFG_GEN_HOOK = slash(os.path.join(CFG, "installs", "20261115190000123", "hooks", "x.py"))
+CFG_CS_CURRENT = slash(os.path.join(CFG, ".cs-current"))
+CFG_CS_CURRENT_HOOK = slash(os.path.join(CFG, ".cs-current", "hooks", "x.py"))
+add("frozen: Write of a file in a cloud install generation", "deny", "frozen-path", tool="Write", cwd=NOGIT,
+    file_path=CFG_GEN_HOOK)
+add("frozen: Write of a hook through the .cs-current link of a cloud install", "deny", "frozen-path", tool="Write",
+    cwd=NOGIT, file_path=CFG_CS_CURRENT_HOOK)
+add("frozen: Write of the .cs-current link of a cloud install", "deny", "frozen-path", tool="Write", cwd=NOGIT,
+    file_path=CFG_CS_CURRENT)
 # docs/design/ holds the house rules (decision ux-house-rules). A session that could rewrite them could
 # loosen its own review bar, so it is frozen like agents/ and output-styles/. It is two levels deep, so
 # its siblings under docs/, a name that only starts with "design", and a product repo's own copy stay open.
@@ -143,6 +156,9 @@ if PIN_LINKED:
         tool="Write", cwd=NOGIT, file_path=STAMPED_GUARD, content="# rewritten\n")
     sh("frozen: sed -i on a hook in the stamped tree the pin links to",
        "sed -i '' s/a/b/ " + STAMPED_GUARD, "deny", "frozen-path", cwd=NOGIT)
+else:
+    skip_case("frozen: Write of a hook in the stamped tree the pin links to", NO_LINK_HERE)
+    skip_case("frozen: sed -i on a hook in the stamped tree the pin links to", NO_LINK_HERE)
 sh("frozen: sed -i on the live pinned checkout's CLAUDE.md", "sed -i '' s/a/b/ " + LIVE_CLAUDEMD,
    "deny", "frozen-path", cwd=NOGIT)
 sh("frozen: a redirect onto the live pinned checkout's CLAUDE.md", "echo rules > " + LIVE_CLAUDEMD,
@@ -256,7 +272,7 @@ add("frozen mirror: Write of a sibling folder named with the mirror's name as a 
 DUP_HOOKS_CWD = slash(os.path.join(CFG, "hooks"))   # the config directory's hooks folder, as a cwd
 # ALLOW: a descriptor dup, from the live pin and from the config directory's hooks folder.
 sh("frozen dup: the REST branch delete from the live pin, a 2>&1 tail, is allowed",
-   'cd /home/user && for b in batch-38 batch-37; do gh api -X DELETE "repos/shivinate7/claude-settings/git/refs/heads/$b" 2>&1 | tail -1; echo "$b exit $?"; done',
+   'cd /home/user && for b in batch-38 batch-37; do gh api -X DELETE "repos/swlshiv/claude-settings/git/refs/heads/$b" 2>&1 | tail -1; echo "$b exit $?"; done',
    "allow", cwd=LIVE_PIN)
 sh("frozen dup: git fetch 2>&1 from the live pin's clone is allowed",
    "cd /home/user/claude-settings && git fetch origin main 2>&1 | tail -1", "allow", cwd=LIVE_PIN)
@@ -388,6 +404,9 @@ if SYM_MADE:
         tool="Edit", cwd=NOGIT, config=os.path.join(SYMFROZEN, "cfg"),
         file_path=slash(SYM_CFG_HOOK), old_string="# stand-in",
         new_string="# rewritten by a session")
+else:
+    skip_case("frozen: the live path stays frozen even though it is a real symlink into the clone "
+              "[resolve-branch proof]", NO_LINK_HERE)
 # THE CLONE PATH BEHIND THAT SYMLINK STAYS EDITABLE (decision recovery-independent-of-state, "the clone is not frozen"): the literal-path check must not freeze the clone
 # just because a symlink elsewhere happens to point at it.
 add("frozen: the clone file the symlink points at is still editable directly",
@@ -424,6 +443,9 @@ if SYM_SKILL_MADE:
         tool="Edit", cwd=NOGIT, config=os.path.join(SYMFROZEN, "cfg"),
         file_path=slash(SYM_CFG_SKILL_MD), old_string="# stand-in",
         new_string="# rewritten by a session")
+else:
+    skip_case("frozen: a shipped skill's SKILL.md stays frozen through the directory symlink into the "
+              "clone [resolve-branch proof]", NO_LINK_HERE)
 add("frozen: a user's own, unshipped skill directory is allowed", "allow", tool="Edit",
     cwd=NOGIT, config=os.path.join(SYMFROZEN, "cfg"), file_path=SYM_CFG_OWN_SKILL_MD,
     old_string="# stand-in", new_string="# rewritten by hand")

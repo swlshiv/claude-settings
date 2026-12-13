@@ -70,7 +70,8 @@ PD_FILE = "docs/design/item48/a.html"  # a design's file: inside the checkout's 
 
 def pd_item(designs=None, **over):
     """A decision that every other waiting-page rule passes. Option a carries the picture, option b has none."""
-    item = {"id": PD_DOC, "kind": "decision", "status": "open", "repo": PD_REPO,
+    item = {"id": PD_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "repo": PD_REPO,
+            "recommended": "a", "why": "The full card shows the stock the owner asked about.",
             "title": "Which fill should the volume card show?",
             "context": "The volume card shows the stock level.",
             "options": [{"key": "a", "label": "Full card", "how": "The card shows the full stock.", "design": "m1"},
@@ -83,7 +84,8 @@ def pd_item(designs=None, **over):
 
 def pd_plain():
     """A decision with no picture. Its text says design, so a check that reads words would run the checker."""
-    return with_stake({"id": PD_DOC, "kind": "decision", "status": "open", "repo": PD_REPO,
+    return with_stake({"id": PD_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "repo": PD_REPO,
+                       "recommended": "a", "why": "A review first catches the design before the build.",
                        "title": "Which design review comes first?", "context": "The design review of the volume card is due.",
                        "options": [{"key": "a", "label": "Review first", "how": "A design review before the build."},
                                    {"key": "b", "label": "Build first", "how": "The build before any design review."}]},
@@ -96,15 +98,20 @@ def pd_body(repo, data, action="set"):
                            "data": with_shown(data)}}
 
 
+def pd_folder(name):
+    """The config folder of the run `name`, under ROOT: its guard.log holds that run's rows and no other run's."""
+    return os.path.join(ROOT, "pd", "cfg-" + name)
+
+
 def pd_run(name, body):
     """One guard run on `body`, with a config folder of the case's own. Returns (decision, reason, guard.log rows)."""
-    folder = os.path.join(ROOT, "pd", "cfg-" + name)
+    folder = pd_folder(name)
     os.makedirs(folder, exist_ok=True)
     env = dict(os.environ, CLAUDE_CONFIG_DIR=folder, CLAUDE_GUARD_ROOT_PID=str(os.getpid()))
     env.pop("CLAUDE_CODE_REMOTE", None)
     env.pop("CLAUDE_CODE_SESSION_ID", None)
     env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
-    got = subprocess.run([sys.executable, GUARD], input=json.dumps(body), capture_output=True, text=True,
+    got = subprocess.run(guard_start(GUARD), input=json.dumps(body), capture_output=True, text=True,
                          env=env, timeout=120)
     if got.returncode != 0:
         return "error", "exit %d: %s" % (got.returncode, got.stderr.strip()[:200]), []
@@ -137,6 +144,7 @@ def pd_case(label, name, stamp, data, want, fragment="", action="set", note=Fals
 
 
 # The deny cases read the checker's answer, so they run only where the checker can render.
+NO_NODE_CHROMIUM = "no node with playwright and Chromium on this host, so the checker's deny case does not run here"
 if PD_NEEDS_NODE:
     pd_case("a focus the mockup does not draw is denied, with the page's sentence", "focus", PD_PAGE,
             pd_item(designs=[{"slug": "m1", "label": "Full card", "option": "a", "focus": "#fill", "state": "full",
@@ -154,6 +162,12 @@ if PD_NEEDS_NODE:
             pd_item(designs=[{"slug": "m1", "label": "Full card", "option": "a", "focus": "#fill", "state": "full",
                               "file": PD_FILE}]),
             "deny", fragment="shows nothing the focus names", action="update")
+else:
+    for _pd_label in ("a focus the mockup does not draw is denied, with the page's sentence",
+                      "a state the mockup does not draw is denied, with the page's sentence",
+                      "a strip mockup below the picture floor is denied, naming option A",
+                      "an update that carries a missed picture is denied, with the page's sentence"):
+        skip_case("page-item-design: " + _pd_label, NO_NODE_CHROMIUM)
 
 pd_case("a good picture, focus #vol and state full, is allowed", "good", PD_PAGE, pd_item(), "allow")
 pd_case("a picture whose mockup slug is missing is allowed: the page warns in the frame", "missing", PD_PAGE,
@@ -214,12 +228,20 @@ def pd_noted(rows):
     return [r for r in rows if len(r) == 6 and r[2] == "noted" and r[3] == "page-item-design"]
 
 
+def pd_page_rules():
+    """The module the page-item-design rules live in. _load_guard_module pops and re-imports guard_pages, so this is
+    read after a load, never cached at section top."""
+    return sys.modules["guard_pages"]
+
+
 def pd_judged(payload, name, seam=None, patches=None):
     """(seam calls, printed output, guard.log rows) for one call, judged in this process with its own config folder.
-    The seam is the real _run_check_designs unless `seam` replaces it. `patches` sets module constants, created when absent."""
+    The seam is the real _run_check_designs unless `seam` replaces it. `patches` replaces constants of the page rules,
+    which must exist there: a name missing from guard_pages fails the patch, it is not created on guard."""
     from unittest import mock
     module = _load_guard_module()
-    real = module._run_check_designs
+    pages = pd_page_rules()
+    real = pages._run_check_designs
     calls = []
 
     def spy(*args, **kwargs):
@@ -231,9 +253,9 @@ def pd_judged(payload, name, seam=None, patches=None):
     os.environ["CLAUDE_CONFIG_DIR"] = folder
     try:
         with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch.object(module, "_run_check_designs", spy))
+            stack.enter_context(mock.patch.object(pages, "_run_check_designs", spy))
             for key, value in (patches or {}).items():
-                stack.enter_context(mock.patch.object(module, key, value, create=True))
+                stack.enter_context(mock.patch.object(pages, key, value))
             out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             try:
                 module.judge(payload)
@@ -249,9 +271,9 @@ def pd_judged(payload, name, seam=None, patches=None):
 
 def pd_seam_case():
     """The guard calls _run_check_designs once for a write with designs, and never for a write without them."""
-    module = _load_guard_module()
-    if not hasattr(module, "_run_check_designs"):
-        return False, "the guard has no _run_check_designs seam"
+    _load_guard_module()
+    if not hasattr(pd_page_rules(), "_run_check_designs"):
+        return False, "guard_pages has no _run_check_designs seam"
     repo = pd_repo("seam", PD_PAGE)
     with_calls, with_out, _ = pd_judged(pd_body(repo, pd_item()), "seam-with")
     without_calls, without_out, _ = pd_judged(pd_body(repo, pd_plain()), "seam-without")

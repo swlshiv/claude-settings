@@ -1,0 +1,1 @@
+- owner-override-unbacked-lines: Prose-judge candidate, not a finding. Lines 39, 40, 45, 48, 49 and 51 of docs/decisions/owner-override.md carry no code or test cite. Line 45 matches `ONCE_WINDOW` at hooks/override.py line 133. The other five need a cite to hooks/override.py or hooks/guard_core.py before the next review. Seen: 2026-12-05 x1

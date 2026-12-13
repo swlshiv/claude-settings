@@ -1,0 +1,1 @@
+- ready-lines-say-records-page: From PR 4285. `READY_RECORDS_PUSHED_FMT`, `READY_RECORDS_CURRENT_FMT` and `READY_PAGE_FIRST_FMT` (merge/merge.py, lines 6134 to 6136) say "records page". The ready pass also uses them for catalog and concept pushes, as the send step does (line 6702). Decision `records-index-at-merge` holds the ready pass. Seen: 2026-12-04 x1

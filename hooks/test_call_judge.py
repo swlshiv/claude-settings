@@ -18,11 +18,15 @@ temp folder.
 
 Interface the hook must match:
 - File: hooks/call_judge.py, run as a script, one PreToolUse payload on stdin. Exit 0 on every path.
-- Agent: model claude-sonnet-5-5, no --effort, rule id `spawn-judge`. AskUserQuestion: model
+- Agent: the model judges an audit Explore spawn on haiku or no model (spawn_judged), and a brief that names the
+  page (names_page), on model claude-sonnet-5-5, no --effort, rule id `spawn-judge`. A page
+  brief's call holds main's page-item clause (PAGE_ITEM_CLAUSE), which refuses a brief that orders a lane to write an
+  item. Every other spawn passes with no call. AskUserQuestion: model
   claude-opus-5-5, no --effort, rule id `question-judge`. The prompts are the settings.json prompts,
   with the call's tool_input JSON where $ARGUMENTS stood.
 - A model answer {"ok": false, "reason": R} refuses through guard_core.refuse(): a PreToolUse deny
-  that holds R and the override line, and one guard.log deny line. An override lifts it: no output.
+  that holds R and the override line, and one guard.log deny line. An override lifts it: one stdout line
+  that names the lifted rule (tests/lift_line.py names_lift), and no deny.
 - Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus.
   Every other refusal is liftable.
 - The Explore remedy: the spawn prompt's fix clause and the Agent fallback reason name the audit marker,
@@ -31,7 +35,7 @@ Interface the hook must match:
 - AskUserQuestion: a box that fails the code check (hooks/question_form.py chat_hit) is refused before
   any model call, with the rule chat_hit names. The model sees only a box that passes it, and judges only
   what code cannot (the cases are in hooks/test_question_form.py, which reuses run_hook below).
-- ArtifactData on the waiting page (ruled Nov 1 11:51 CST): a write of an item (set, update, a str_replace, or a
+- ArtifactData on the page (ruled Nov 1 11:51 CST): a write of an item (set, update, a str_replace, or a
   batch entry) on collection `items` that is not closed and carries `options` or `context` on a decision, or
   `context`, `steps` or `options` on a task (kind task, coordinator follow-up after the same ruling), or any write
   that carries `steps` (steps are task-only, so no kind is read as a task), or a str_replace on field `context` or
@@ -48,7 +52,7 @@ Interface the hook must match:
   all otherwise. The cases read the constant with load_file_module, never a copy of its text. A missing constant
   fails those checks, with no crash.
 - The widening rule (decision uniform-over-variants, a shared tool never grows a second accepted form): call_judge.WIDENING_RULE
-  is appended to the formatted PAGE_PROMPT exactly once when a judged waiting-page write (question_form.judged_item_writes) is a
+  is appended to the formatted PAGE_PROMPT exactly once when a judged page write (question_form.judged_item_writes) is a
   set or update whose data has non-empty `options`, and never otherwise, never on AskUserQuestion or Agent. question_form.WIDENS_KEY
   is the one home of the mark's key, "widens", and WIDENING_RULE contains it. The cases read both with load_file_module, never a
   copy, and a missing name fails its checks with a named cause, never a crash.
@@ -71,6 +75,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,6 +88,11 @@ sys.path.insert(0, os.path.join(REPO, "lint"))
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+sys.path.insert(0, os.path.join(REPO, "tests"))
+import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import mutate_shared  # noqa: E402  the one copier of the hook family (hooks/mutate_shared.py guard_tree)
+from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 ROOT = _test_temp.run_folder()
 atexit.register(shutil.rmtree, ROOT, ignore_errors=True)
 STUB_DIR = os.path.join(ROOT, "stub")
@@ -92,16 +102,19 @@ SID_A, SID_B = "ses00001", "ses00002"
 ALLOW = '{"ok": true}'
 FLAG = '{"ok": false, "reason": "roles-brief-contents: name the files and the check that proves it done."}'
 FUTURE, PAST = "2099-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00"
-TIMED = {"kind": "timed", "until": FUTURE}
-ONCE = {"kind": "once", "until": FUTURE, "id": "0" * 32}
+# A grant is (kind, until) or (kind, until, rule). write_pass hands it to override._write_override, the one home of the
+# file's shape, so no fixture holds a hand-built copy of that shape.
+TIMED = ("timed", FUTURE)  # a blanket timed override: `override 15m`
+ONCE = ("once", FUTURE)  # a blanket one-act override: a bare `override` with no refusal in the log for it to bind
 MARK = "BRIEFMARK-7d2e"
 AGENT_MODEL, QUESTION_MODEL = "claude-sonnet-5-5", "claude-opus-5-5"
-# The waiting page of a fixture repo. lint/layout.py reads it from .claude/layout-extras.json, key
+# The page of a fixture repo. lint/layout.py reads it from .claude/layout-extras.json, key
 # "waiting-page", in the git root of the payload's cwd. The one home of this fixture: hooks/test_question_form.py
 # reuses PAGE_URL and PAGE_REPO. Its items sit in collection `items`.
 PAGE_URL = "https://claude.ai/artifact/waitpage"
 PAGE_REPO = os.path.join(ROOT, "page-repo")
 PAGE_ITEMS = "items"
+PAGE_ASKS = "asks"  # the ask collection (skills/waiting-page/SKILL.md, asks): a session's reply to an ask is written here
 os.makedirs(os.path.join(PAGE_REPO, ".git"))
 os.makedirs(os.path.join(PAGE_REPO, ".claude"))
 with open(os.path.join(PAGE_REPO, ".claude", "layout-extras.json"), "w", encoding="utf-8") as _f:
@@ -111,11 +124,13 @@ with open(os.path.join(PAGE_REPO, ".claude", "layout-extras.json"), "w", encodin
 #
 # make_repo builds a real git repo under ROOT. `decisions` maps a slug to its ruling paragraph (docs/decisions/<slug>.md).
 # `steps` maps a step id to its note (roadmap/data/steps/<id>.json on a local `roadmap` branch). Every repo carries the
-# waiting page (PAGE_URL) in .claude/layout-extras.json, unless the `page` option names another url or None
-# (no page key). These git calls run in the test process, not in the hook.
+# page (PAGE_URL) in .claude/layout-extras.json, unless the `page` option names another url or None
+# (no page key). The `visibility` option ("public" or "private") writes the repo's visibility key, which lint/layout.py
+# reads; None writes no such key. These git calls run in the test process, not in the hook.
 GIT_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 REPOS = {}
 REPO_PAGES = {}
+REPO_VISIBILITY = {}
 
 
 def git(repo, *args):
@@ -124,19 +139,29 @@ def git(repo, *args):
                           capture_output=True, text=True, env=GIT_ENV, check=True)
 
 
-def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL):
+def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None, notes=None, todo=None):
     """`page` is the repo's waiting-page url. None writes no page key: a repo with no page, which layout reads as unknown.
-    A name is cached, so a second call must name the same page: a different one would silently get the first repo."""
+    `visibility` is "public" or "private", or None for no visibility key (layout reads that as unknown).
+    `notes` maps a slug to the one line of docs/notes/<slug>.md, and `todo` is the text of docs/todo.md. Both default to
+    nothing, so a repo made without them holds neither store.
+    A name is cached, so a second call must name the same page and visibility: a different one would silently get the
+    first repo."""
     if name in REPOS:
         if REPO_PAGES[name] != page:
             raise ValueError("make_repo %r was made with page %r, not %r" % (name, REPO_PAGES[name], page))
+        if REPO_VISIBILITY[name] != visibility:
+            raise ValueError("make_repo %r was made with visibility %r, not %r"
+                             % (name, REPO_VISIBILITY[name], visibility))
         return REPOS[name]
     repo = os.path.join(ROOT, "repo-" + name)
     os.makedirs(os.path.join(repo, ".claude"))
     extras = {"kinds": {}} if page is None else {"kinds": {}, "waiting-page": page}
+    if visibility is not None:
+        extras["visibility"] = visibility
     with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as f:
         json.dump(extras, f)
     REPO_PAGES[name] = page
+    REPO_VISIBILITY[name] = visibility
     git(repo, "init", "-q")
     git(repo, "commit", "-q", "--allow-empty", "-m", "init")
     if decisions:
@@ -165,18 +190,31 @@ def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL):
         git(repo, "add", "roadmap")
         git(repo, "commit", "-q", "-m", "step notes")
         git(repo, "checkout", "-q", "-")
+    if notes or todo:
+        if notes:
+            folder = os.path.join(repo, "docs", "notes")
+            os.makedirs(folder, exist_ok=True)
+            for slug, line in notes.items():
+                with open(os.path.join(folder, slug + ".md"), "w", encoding="utf-8") as f:
+                    f.write("- %s: %s\n" % (slug, line))
+        if todo:
+            os.makedirs(os.path.join(repo, "docs"), exist_ok=True)
+            with open(os.path.join(repo, "docs", "todo.md"), "w", encoding="utf-8") as f:
+                f.write(todo)
+        git(repo, "add", "docs")
+        git(repo, "commit", "-q", "-m", "note and todo records")
     REPOS[name] = repo
     return repo
 
 
-# The waiting page's repo with a GitHub origin. PAGE_REPO above has no origin, so lint/layout.py repo_name reads it
+# The page's repo with a GitHub origin. PAGE_REPO above has no origin, so lint/layout.py repo_name reads it
 # as unknown. The cross-repo rule (question-checked-with-repo) judges a decision's repo against this origin's repo,
 # so its cases judge the write with cwd set here.
-PAGE_ORIGIN_URL = "https://github.com/shivinate7/claude-settings.git"
+PAGE_ORIGIN_URL = "https://github.com/swlshiv/claude-settings.git"
 
 
 def origin_page_repo():
-    """The waiting-page repo whose origin is PAGE_ORIGIN_URL. make_repo caches it by name, so one repo per run."""
+    """The page repo whose origin is PAGE_ORIGIN_URL. make_repo caches it by name, so one repo per run."""
     repo = make_repo("page-origin", page=PAGE_URL)
     if not git(repo, "remote").stdout.strip():
         git(repo, "remote", "add", "origin", PAGE_ORIGIN_URL)
@@ -205,7 +243,8 @@ def record_branch_checkout():
     git(repo, "checkout", "-q", "-b", "main")
     os.makedirs(os.path.join(repo, ".claude"))
     with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as f:
-        json.dump({"kinds": {}, "artifacts": [{"id": "queue", "url": PAGE_URL, "role": "waiting-page", "account": "current"}]}, f)
+        json.dump({"kinds": {}, "artifacts": [{"id": "queue", "role": "waiting-page", "export": "waiting",
+                                               "links": [{"account": "current", "url": PAGE_URL}]}]}, f)
     git(repo, "add", ".claude/layout-extras.json")
     git(repo, "commit", "-q", "-m", "extras")
     git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -234,7 +273,8 @@ def _fake_run(argv, **kwargs):
         f.write(json.dumps({"argv": list(argv), "prompt": prompt}) + "\n")
     if os.environ.get("CJ_MODEL_FAIL"):
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="stub model failure")
-    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"result": os.environ["CJ_ANSWER"]}), stderr="")
+    envelope = dict(json.loads(os.environ.get("CJ_DURATIONS") or "{}"), result=os.environ["CJ_ANSWER"])
+    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(envelope), stderr="")
 
 
 _real_popen = subprocess.Popen
@@ -311,14 +351,27 @@ def detail(r):
         r.code, r.out[:200], r.err[-200:], len(r.calls), r.git, r.loaded, r.imports, r.log[-200:])
 
 
-def write_pass(cfg, session, body):
+def bound_once(rule):  # a bare `override` typed after a refusal of `rule`: the scoped one-act grant that binds it
+    return ("once", FUTURE, rule)
+
+
+def write_pass(cfg, session, grant):
+    """The owner's grant, written by override._write_override. A str is a file body written as it stands: a corrupt file,
+    which no writer makes, so no writer can stand for it."""
     folder = os.path.join(cfg, "state", "override")
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, session + ".json"), "w", encoding="utf-8") as f:
-        f.write(body if isinstance(body, str) else json.dumps(body))
+    path = os.path.join(folder, session + ".json")
+    if isinstance(grant, str):
+        os.makedirs(folder, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(grant)
+        return
+    if override is None:
+        raise RuntimeError("hooks/override.py does not import, so no grant file can be written")
+    kind, until, *rule = grant
+    override._write_override(session, path, kind, datetime.fromisoformat(until), *rule)
 
 
-def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
+def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None):
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     cfg = os.path.join(base, "config")
@@ -330,12 +383,33 @@ def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
         write_pass(cfg, *pass_)
     env = {k: v for k, v in os.environ.items() if not k.startswith("CJ_")}
     env.update({"CLAUDE_CONFIG_DIR": cfg, "PYTHONPATH": STUB_DIR, "CJ_LOADED_DIR": base,
-                "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer})
+                "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer,
+                "CJ_DURATIONS": json.dumps(cost_probe.ENVELOPE_DURATIONS)})  # the envelope a model call returns (ruling 86e)
     if model_fail:
         env["CJ_MODEL_FAIL"] = "1"
-    proc = subprocess.run([sys.executable, HOOK], input=stdin_text, capture_output=True, text=True,
+    proc = subprocess.run([sys.executable, hook or HOOK], input=stdin_text, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", env=env, timeout=120)
     return Run(proc, base)
+
+
+def limits_broken_hook(kind):
+    """The call judge in a copy of the hook family whose limits file cannot be read, and the copy's path. Kind "import" takes
+    hooks/limits.py out, kind "json" writes hooks/limits.json as text that is not JSON. The repo's files are never touched."""
+    root = os.path.join(tempfile.mkdtemp(dir=ROOT), "root")  # hooks/ and lint/ side by side, as the hook reads them
+    tree = os.path.join(root, "hooks")
+    mutate_shared.guard_tree(tree)
+    shutil.copytree(os.path.join(REPO, "lint"), os.path.join(root, "lint"),
+                    ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+    if kind == "import":
+        os.remove(os.path.join(tree, "limits.py"))
+    else:
+        with open(os.path.join(tree, "limits.json"), "w", encoding="utf-8") as handle:
+            handle.write("{ not json")
+    return os.path.join(tree, "call_judge.py")
+
+
+def refused_as_unvetted(r):
+    return r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "Unvetted:" in r.reason()
 
 
 def spawn_input(kind="Explore", model="haiku", session=SID_A, agent=None, brief=None):
@@ -353,14 +427,16 @@ def spawn_input(kind="Explore", model="haiku", session=SID_A, agent=None, brief=
 # from good_box(), so the box has one home.
 GOAL_LINE = "Goal: ship the change today"
 PROBLEM_LINE = "Problem (risk): the change touches the guard, so it needs your word"
-BASED_LINES = ("Based on (read): the diff changes one rule",)
+BASED_LINES = ("Based on (read): the diff changes one rule (hooks/guard.py:120)",)
 # The line a question to the owner carries (rule question-departs): what is on main, and what changes.
 DEPARTS_LINE = "Departs from: lint/stamp.py:run_stamp — the stamp check moves to the lint job"
+# The line a waiting-page decision carries after Departs from: what is stopped until his answer, and who acts next.
+WAITING_LINE = "Waiting on: the change waits until your answer; the session acts next."
 
 
 def good_options():
     return [{"label": "Ship it (Recommended)",
-             "description": "Gain: the change lands today. Lose: nobody reads it first. " + MARK},
+             "description": "Gain: the change lands today, " + MARK + ". Lose: nobody reads it first."},
             {"label": "Hold it",
              "description": "Gain: a reviewer reads it first. Lose: the change lands a day later."}]
 
@@ -373,15 +449,17 @@ def good_box(goal=GOAL_LINE, problem=PROBLEM_LINE, based=BASED_LINES, options=No
                            "options": options or good_options()}]}
 
 
-def question_input(session=SID_A, agent=None, box=None, cwd=PAGE_REPO):
+def question_input(session=SID_A, agent=None, box=None, cwd=PAGE_REPO, transcript=None):
     payload = {"session_id": session, "tool_name": "AskUserQuestion", "tool_input": box or good_box(),
                "cwd": cwd}
     if agent:
         payload["agent_id"] = agent
+    if transcript:
+        payload["transcript_path"] = transcript  # the session's transcript, which the search-claim check reads
     return json.dumps(payload)
 
 
-# ------------------------------------------------------------------ the waiting page (ArtifactData)
+# ------------------------------------------------------------------ the page (ArtifactData)
 #
 # Ruled Nov 1 11:51 CST: a waiting-page item write gets the same model review as a chat question.
 # good_page_item() passes question_form.item_hit: the chat box's form lines in `context`, and two options keyed
@@ -420,13 +498,19 @@ def with_frozen_fields(data, ids=True):
     return found
 
 
+# An `added` before the placement cutoff, so a fixture item is not judged as a new set (rule item-placed). The
+# question-form cases take it from here. test_guard.py keeps its own copy: it does not import this module.
+FIXTURE_ADDED = "2026-11-01T09:00:00-06:00"
+
+
 def good_page_item(mark=PAGE_MARK, **over):
-    """A waiting-page decision that passes the form. `mark` rides in option a's gain, so a case finds the item
+    """A page decision that passes the form. `mark` rides in option a's gain, so a case finds the item
     in the prompt. `over` replaces fields, for a case that changes one. Its options carry ids and `shown` (see
     with_frozen_fields), so a case that replaces `options` gets a matching `shown` too."""
-    context = "\n".join((GOAL_LINE, PROBLEM_LINE, *BASED_LINES, DEPARTS_LINE))
-    item = {"kind": "decision", "title": "Ship the change today?", "status": "open", "context": context,
-            "options": [{"key": "a", "label": "Ship it", "gain": "The change lands today. " + mark,
+    context = "\n".join((GOAL_LINE, PROBLEM_LINE, *BASED_LINES, DEPARTS_LINE, WAITING_LINE))
+    item = {"n": 928, "kind": "decision", "title": "Ship the change today?", "status": "open", "added": FIXTURE_ADDED, "context": context,
+            "recommended": "a", "why": "A ships the change today, and nothing else waits on it.",
+            "options": [{"key": "a", "label": "Ship it", "gain": "The change lands today, " + mark + ".",
                          "lose": "Nobody reads it first."},
                         {"key": "b", "label": "Hold it", "gain": "A reviewer reads it first.",
                          "lose": "The change lands a day later."}]}
@@ -447,7 +531,8 @@ TASK_FLAG = '{"ok": false, "reason": "a step that replaces text quotes the whole
 def good_task_item(step=GOOD_TASK_STEP, **over):
     """A task item that passes question_form.item_hit: its Why yours line in `context`, and one step. `over`
     replaces fields, for a case that changes one."""
-    item = {"kind": "task", "title": "Set the guard skip", "status": "open", "context": TASK_WHY, "steps": [step]}
+    item = {"n": 928, "kind": "task", "title": "Set the guard skip", "status": "open", "added": FIXTURE_ADDED,
+            "context": TASK_WHY, "steps": [step]}
     item.update(over)
     return item
 
@@ -476,6 +561,14 @@ def page_batch_input(writes, session=SID_A):
     return json.dumps(payload)
 
 
+def db_write_input(ops, slug="waitpage", session=SID_A, cwd=PAGE_REPO):
+    """One claude-artifacts db_write call, as the page writer sends it: the tool's own input, a slug and ops, with no
+    url, collection or writes. `slug` is the page's id, so the call names PAGE_URL's artifact."""
+    payload = {"session_id": session, "tool_name": "mcp__claude-artifacts__db_write", "cwd": cwd,
+               "tool_input": {"slug": slug, "ops": ops}}
+    return json.dumps(payload)
+
+
 def model_of(argv):
     return argv[argv.index("--model") + 1] if "--model" in argv else None
 
@@ -485,51 +578,158 @@ def lifted_log(r, rule):
 
 
 def case_agent_refusal():
-    r = run_hook(spawn_input("builder", model="sonnet"), answer=FLAG)
+    # The model judges only an audit Explore on haiku or no model (spawn_judged). That refusal is vetoed (an Explore off
+    # sonnet and opus), so its reason ends with the no-override line, not the override offer.
+    r = run_hook(spawn_input("Explore", model="haiku"), answer=FLAG)
     d = r.deny() or {}
     check("agent: a flagged spawn is denied with the judge's reason", r.code == 0
           and d.get("permissionDecision") == "deny" and "name the files" in r.reason(), detail(r))
     check("agent: the deny names rule spawn-judge and logs one deny line",
           "spawn-judge" in r.reason() and r.log.count("\tdeny\tspawn-judge\t") == 1, detail(r))
+    deny = [line.split("\t") for line in r.log.split("\n") if "\tdeny\tspawn-judge\t" in line]
+    check("agent: the spawn-judge deny line's matched field opens with the envelope's durations (ruling 86e)",
+          len(deny) == 1 and len(deny[0]) >= 5 and deny[0][4].startswith(cost_probe.LINE_DURATIONS), detail(r))
     check("agent: one model call, claude-sonnet-5-5, no effort", len(r.calls) == 1
           and model_of(r.calls[0]["argv"]) == AGENT_MODEL and "--effort" not in r.calls[0]["argv"], detail(r))
     prompt = r.calls[0]["prompt"] if r.calls else ""
     check("agent: the prompt is the spawn prompt with the call's JSON",
           prompt.startswith("Judge this agent spawn:") and MARK in prompt and '"subagent_type"' in prompt
           and "$ARGUMENTS" not in prompt and "audit Explore row" in prompt, prompt[:160])
-    check("agent: the refusal ends with the override line",
-          "override" in r.reason() and (override is not None and hasattr(override, "offer")
-                                         and r.reason().rstrip().endswith(override.offer("spawn-judge").strip())),
-          r.reason()[-160:])
-    ok = run_hook(spawn_input("builder", model="sonnet"), answer=ALLOW)
+    no_override = getattr(override, "NO_OVERRIDE", None) if override is not None else None
+    check("agent: the refusal ends with the no-override line (an audit Explore on haiku is vetoed)",
+          bool(no_override) and r.reason().rstrip().endswith(no_override.strip()), r.reason()[-160:])
+    ok = run_hook(spawn_input("Explore", model="haiku"), answer=ALLOW)
     check("agent: an ok answer is empty stdout, exit 0, no deny logged",
           ok.code == 0 and ok.out == "" and "\tdeny\t" not in ok.log and len(ok.calls) == 1, detail(ok))
 
 
-def case_spawn_prompt_bars_a_lane_waiting_page_write():
-    # A lane has no wake after it ends, so it cannot read its answer (step c126). The orchestrator writes the item.
-    r = run_hook(spawn_input("builder", model="sonnet",
-                             brief="Build the screen. If you have a question, post an item on the waiting page. " + MARK),
-                 answer=ALLOW)
-    prompt = (r.calls[0]["prompt"] if r.calls else "").lower()
-    sentences = re.split(r"[.\n]", prompt)
-    check("agent: the spawn prompt flags a brief that tells a lane to write a waiting-page item",
-          any(all(w in s for w in ("flag", "waiting", "lane")) for s in sentences), prompt[:200])
-    check("agent: the spawn prompt passes a brief that forbids a lane to write the item",
-          any(all(w in s for w in ("forbid", "waiting")) and ("never flag" in s or "fine" in s) for s in sentences), prompt[:200])
-    check("agent: the spawn prompt says the lane puts its question in its report",
-          any(all(w in s for w in ("report", "question")) for s in sentences), prompt[:200])
+# The waiting-page-item order is main's model rule (rule questions-go-to-owner), read by the spawn judge through
+# PAGE_ITEM_CLAUSE. A lane has no wake after it ends, so it cannot read its answer (step c126): the orchestrator writes the
+# item. A brief that names the page gets one model call: a stubbed deny refuses it, a stubbed ok passes it. The
+# briefs are 60 words or more, the length a non-Explore brief must reach to be read at all.
+PAGE_ORDER = ("Build the settings screen in the app and keep the change small to match the screens around it. "
+              "Read the spec in docs/design/settings.md and the file list below "
+              "before you start. If a question comes up that only the owner can answer, write a waiting-page item for it "
+              "and wait for the answer. Run the screen tests when you are done and report the result in one short paragraph.")
+PAGE_FORBID = ("Build the settings screen in the app and keep the change small to match the screens around it. "
+               "Read the spec in docs/design/settings.md and the file list below "
+               "before you start. If a question comes up that only the owner can answer, never write a waiting-page item "
+               "for it: put the question in your report and stop. Run the screen tests when you are done and report the "
+               "result in one short paragraph.")
+PAGE_READ = PAGE_ORDER.replace("write a waiting-page item for it", "read the waiting-page item for the answer")
+SHORT_ORDER = "Post a waiting-page item for the owner about the screen."  # 10 words: under the 60 a builder brief needs
+
+
+def page_order_reason(r):
+    return (r.deny() or {}).get("permissionDecisionReason", "")
+
+
+# The stubbed deny for a page-named brief: the reason the model gives, which names the item the brief orders.
+PAGE_SPAWN_FLAG = ('{"ok": false, "reason": "questions-go-to-owner: the brief tells the lane to write a waiting-page item; '
+                   'the lane puts its question in its report, and the orchestrator writes the item."}')
+
+
+def page_call(r):
+    """True for exactly one spawn call, on AGENT_MODEL with no --effort: the one call a brief that names the page gets."""
+    return len(r.calls) == 1 and model_of(r.calls[0]["argv"]) == AGENT_MODEL and "--effort" not in r.calls[0]["argv"]
+
+
+def page_item_clause():
+    """main's page-item clause, read from the hook at test time and never copied here. "" when the constant is missing."""
+    return getattr(load_file_module(HOOK, "call_judge_page_clause"), "PAGE_ITEM_CLAUSE", "")
+
+
+def case_page_item_order_refuses_a_write_order_on_the_model_call():
+    check("page order, fixture: the order brief is 60 words or more, so a builder brief is read for the order",
+          len(PAGE_ORDER.split()) >= 60, "%d words" % len(PAGE_ORDER.split()))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=PAGE_SPAWN_FLAG)
+    check("page order: a builder brief that orders a waiting-page item is denied under spawn-judge, with the judge's reason",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
+          and page_order_reason(r).startswith("spawn-judge: ") and "waiting-page item" in page_order_reason(r), detail(r))
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("page order: that brief makes one model call, and the call holds main's page-item clause",
+          page_call(r) and bool(page_item_clause()) and page_item_clause() in prompt, detail(r))
+    check("page order: that refusal writes one spawn-judge deny line", r.log.count("\tdeny\tspawn-judge\t") == 1, detail(r))
+    r = run_hook(spawn_input("Explore", model="haiku", brief=PAGE_ORDER), answer=PAGE_SPAWN_FLAG)
+    check("page order: an Explore brief on haiku that orders the item is denied under spawn-judge, after one model call",
+          page_call(r) and page_order_reason(r).startswith("spawn-judge: ") and "waiting-page item" in page_order_reason(r),
+          detail(r))
+
+
+def case_page_item_order_clause_says_the_lane_reports_its_question():
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    clause = page_item_clause()
+    check("page order: the one call carries a clause that says the lane puts its question in its report, and the orchestrator "
+          "writes the item", page_call(r) and bool(clause) and clause in prompt and "in its report" in clause
+          and "the orchestrator writes the item" in clause, detail(r))
+
+
+def case_page_item_order_passes_a_brief_that_forbids_the_item():
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_FORBID), answer=ALLOW)
+    check("page order: a builder brief that forbids the lane to write the item passes on a stubbed ok: empty stdout, one call",
+          r.code == 0 and r.out == "" and page_call(r) and "\tdeny\t" not in r.log, detail(r))
+    control = PAGE_FORBID.replace("never write a waiting-page item", "write a waiting-page item")
+    r = run_hook(spawn_input("builder", model="sonnet", brief=control), answer=PAGE_SPAWN_FLAG)
+    check("control, the forbid with never removed: the same brief is denied by the model, after one call",
+          "waiting-page item" in page_order_reason(r) and page_call(r), detail(r))
+    r = run_hook(spawn_input("Explore", model="haiku", brief=PAGE_FORBID), answer=ALLOW)
+    check("page order: an Explore brief on haiku that forbids the item passes the code check and is judged once",
+          r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+
+
+def case_page_item_order_passes_a_read_of_the_item():
+    # A verb ahead of the item name makes an order, and "read" is no such verb. The control is the same brief with write.
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_READ), answer=ALLOW)
+    check("page order, a read: a builder brief that reads the waiting-page item passes on a stubbed ok: one call, empty stdout",
+          r.out == "" and page_call(r), detail(r))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=PAGE_ORDER), answer=PAGE_SPAWN_FLAG)
+    check("control, the write order: the same brief with write is denied by the model", "waiting-page item" in page_order_reason(r),
+          detail(r))
+    # "record" as a noun, and a records page that lists items, name the item without ordering a write. "Read" is the verb.
+    for sentence in ("Read the decision record for waiting-page items.", "The records page lists waiting-page items by owner."):
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
+        check("page order, a noun: a brief that says '%s' passes on a stubbed ok: empty stdout, one call" % sentence,
+              r.code == 0 and r.out == "" and page_call(r), detail(r))
+
+
+def case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brief():
+    # The three skips of the old prompt: claude-code-guide, a resume, and a non-Explore brief under 60 words. Each has a
+    # control beside it: the same order with that one thing changed is refused.
+    r = run_hook(spawn_input("claude-code-guide", model="sonnet", brief=PAGE_ORDER), answer=ALLOW)
+    check("skip: a claude-code-guide spawn with the order is not refused: empty stdout, no call",
+          r.out == "" and r.calls == [], detail(r))
+    resume = {"session_id": SID_A, "tool_name": "Agent", "tool_input": {"subagent_type": "builder", "model": "sonnet",
+                                                                         "description": "resume", "prompt": PAGE_ORDER,
+                                                                         "resume": "a1"}}
+    r = run_hook(json.dumps(resume), answer=ALLOW)
+    check("skip: a resume with the order is not refused: empty stdout, no call", r.out == "" and r.calls == [], detail(r))
+    del resume["tool_input"]["resume"]
+    r = run_hook(json.dumps(resume), answer=PAGE_SPAWN_FLAG)
+    check("control: the same spawn without resume reaches the model, after one call, and the model's deny refuses it",
+          "waiting-page item" in page_order_reason(r) and page_call(r), detail(r))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=SHORT_ORDER), answer=ALLOW)
+    check("skip: a non-Explore brief under 60 words is never read for the order: empty stdout, no call",
+          r.out == "" and r.calls == [], detail(r))
+    r = run_hook(spawn_input("Explore", model="haiku", brief=SHORT_ORDER), answer=PAGE_SPAWN_FLAG)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("control: an Explore brief under 60 words reaches the model, after one call, with the page clause, and the model's deny "
+          "refuses it", "waiting-page item" in page_order_reason(r) and page_call(r) and bool(page_item_clause())
+          and page_item_clause() in prompt, detail(r))
 
 
 def case_agent_override():
-    flagged = spawn_input("builder", model="sonnet")
-    agent_call = spawn_input("builder", model="sonnet", agent="a1")
+    # The refusal an override can lift on a spawn is the model's deny of a builder brief that orders a waiting-page item.
+    # A model refusal on an Explore spawn is vetoed (explore_off_model), so no override row uses an Explore spawn.
+    flagged = spawn_input("builder", model="sonnet", brief=PAGE_ORDER)
+    agent_call = spawn_input("builder", model="sonnet", brief=PAGE_ORDER, agent="a1")
     for label, inp, pass_, lifted in (
         ("timed override", flagged, (SID_A, TIMED), True),
-        ("one-act override", flagged, (SID_A, ONCE), True),
+        ("one-act override", flagged, (SID_A, bound_once("spawn-judge")), True),
         ("timed override, an agent's call", agent_call, (SID_A, TIMED), True),
-        ("one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
-        ("an ended override", flagged, (SID_A, dict(TIMED, until=PAST)), False),
+        ("one-act override, an agent's call", agent_call, (SID_A, bound_once("spawn-judge")), True),
+        ("one blanket one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
+        ("an ended override", flagged, (SID_A, ("timed", PAST)), False),
         ("another session's override", flagged, (SID_B, TIMED), False),
         ("a corrupt override file", flagged, (SID_A, "{not json"), False),
         ("no override", flagged, None, False),
@@ -537,7 +737,7 @@ def case_agent_override():
         r = run_hook(inp, answer=FLAG, pass_=pass_)
         if lifted:
             check("agent: %s lifts the refusal (no output, one override log line)" % label,
-                  r.code == 0 and r.out == "" and lifted_log(r, "spawn-judge"), detail(r))
+                  r.code == 0 and lift_line.names_lift(r.out.strip(), "spawn-judge") and lifted_log(r, "spawn-judge"), detail(r))
         else:
             d = r.deny() or {}
             check("agent: %s leaves the deny" % label,
@@ -556,12 +756,16 @@ def case_explore_row_is_vetoed():
         check("explore: its refusal carries the no-override line (%s)" % label,
               bool(constant) and constant.strip() in r.reason() and "override 15m" not in r.reason(),
               r.reason()[-160:])
-    for label, inp in (("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet")),
-                       ("an Explore spawn on opus", spawn_input("Explore", model="opus")),
-                       ("a builder spawn with no model field", spawn_input("builder", model=None))):
+        check("explore: an audit Explore on %s gets one model call, the one the veto then refuses" % label,
+              len(r.calls) == 1, detail(r))
+    # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus, and on a builder with no model field.
+    # A spawn on any of these with no order makes no call, so the model's deny of an order is the only thing to lift.
+    for label, inp in (("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=PAGE_ORDER)),
+                       ("an Explore spawn on opus", spawn_input("Explore", model="opus", brief=PAGE_ORDER)),
+                       ("a builder spawn with no model field", spawn_input("builder", model=None, brief=PAGE_ORDER))):
         r = run_hook(inp, answer=FLAG, pass_=(SID_A, TIMED))
         check("explore: %s is not vetoed, a timed override lifts it" % label,
-              r.code == 0 and r.out == "" and lifted_log(r, "spawn-judge"), detail(r))
+              r.code == 0 and lift_line.names_lift(r.out.strip(), "spawn-judge") and lifted_log(r, "spawn-judge"), detail(r))
 
 
 def load_file_module(path, name):
@@ -635,19 +839,120 @@ def case_question():
           and r.reason().rstrip().endswith(override.offer("question-judge").strip()), r.reason()[-160:])
     for label, inp, pass_, lifted in (
         ("timed override", question_input(), (SID_A, TIMED), True),
-        ("one-act override", question_input(), (SID_A, ONCE), True),
-        ("one-act override, an agent's call", question_input(agent="a1"), (SID_A, ONCE), False),
+        ("one-act override", question_input(), (SID_A, bound_once("question-judge")), True),
+        ("one-act override, an agent's call", question_input(agent="a1"), (SID_A, bound_once("question-judge")), True),
+        ("one blanket one-act override, an agent's call", question_input(agent="a1"), (SID_A, ONCE), False),
         ("no override", question_input(), None, False),
     ):
         r = run_hook(inp, answer=FLAG, pass_=pass_)
         if lifted:
             check("question: %s lifts the refusal" % label,
-                  r.code == 0 and r.out == "" and lifted_log(r, "question-judge"), detail(r))
+                  r.code == 0 and lift_line.names_lift(r.out.strip(), "question-judge") and lifted_log(r, "question-judge"), detail(r))
         else:
             check("question: %s leaves the deny" % label,
                   r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny", detail(r))
     r = run_hook(question_input(), answer=ALLOW)
     check("question: an ok answer is empty stdout", r.code == 0 and r.out == "" and len(r.calls) == 1, detail(r))
+
+
+# ------------------------------------------------------------------ the question box: a none is backed by the tool
+#
+# A "none" in a question to the owner is checked on the question box too (owner, 15:03 CST Dec 2, 2026, ruling 53a; the box
+# runs through this judge, not guard.py). The judge answers ok in every case here, so a refusal can only come from the check
+# that reads the session transcript. A refusal names the rule search-claim-matches-search.
+SC_BOX_RULE = "search-claim-matches-search"
+SC_BOX_PROBLEM_NONE = "Problem (risk): The repo has no merge queue, so the change needs your word."
+SC_BOX_LINE_NONE = "Sheet check: merge queue -> none"
+# The box keeps its Problem line, which the question form reads in order; the Sheet check line sits under it.
+SC_BOX_PROBLEM_SHEET = "Problem (risk): the change needs your word about the queue.\n" + SC_BOX_LINE_NONE
+SC_BOX_INCIDENT = "Problem (risk): No inbox cleanup item found on the open sheet."
+SC_BOX_SHEET = "ledger/claude-settings-open-work.md"
+
+
+def sc_box_transcript(name, results):
+    """A session transcript file of `name`: the user's ask, then one Bash call per (command, result, error) of `results`."""
+    records = [{"type": "user", "message": {"role": "user", "content": "check the sheet"}}]
+    for index, (command, text, error) in enumerate(results):
+        use = "sc%d" % index
+        records.append({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": use, "name": "Bash", "input": {"command": command}}]}})
+        records.append({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": use, "content": text, "is_error": error}]}})
+    path = os.path.join(ROOT, name + ".jsonl")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(json.dumps(r) for r in records) + "\n")
+    return path
+
+
+SC_BOX_UNSEARCHED = sc_box_transcript("sc-box-unsearched", [("git status --short", "", False)])
+SC_BOX_ZERO = sc_box_transcript("sc-box-zero", [('bin/item-search "merge queue"',
+                                                 "0 hits in %s for merge queue" % SC_BOX_SHEET, False)])
+SC_BOX_THREE = sc_box_transcript("sc-box-three", [('bin/item-search "merge queue"',
+                                                   "%s:75: merge queue reader\n%s:331: merge queue trial\n"
+                                                   "%s:336: merge queue owner\n3 hits in %s for merge queue"
+                                                   % (SC_BOX_SHEET, SC_BOX_SHEET, SC_BOX_SHEET, SC_BOX_SHEET), False)])
+SC_BOX_GREP_NONE = sc_box_transcript("sc-box-grep-none", [("git show origin/ledger/sim-manager:%s | grep -n prune"
+                                                          % SC_BOX_SHEET, "Exit code 1", True)])
+
+
+def sc_box_refused(r):
+    """True when the run refused the box on the search-claim rule."""
+    d = r.deny() or {}
+    return d.get("permissionDecision") == "deny" and SC_BOX_RULE in r.reason()
+
+
+def case_question_box_prose_none_with_no_search_is_refused():
+    # Catches: a none of the repo asked in a box, with no search of the sheet and no Sheet check line.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_NONE), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a prose none of the repo with no search is refused on the search-claim rule", sc_box_refused(r),
+          detail(r))
+
+
+def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
+    # Control: the box's Sheet check none, backed by the tool's 0 hits line over the sheet, passes.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_ZERO), answer=ALLOW)
+    check("question box: a Sheet check none backed by item-search 0 hits over the sheet is allowed",
+          r.code == 0 and not (r.deny() or {}), detail(r))
+
+
+def case_question_box_sheet_check_none_with_no_search_is_refused():
+    # Catches: a Sheet check none in a box with no search before it.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a Sheet check none with no search before it is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+F9_BOX_PROSE_NONE = "Problem (risk): the open sheet has no rollback item for lanes.\n" + SC_BOX_LINE_NONE
+
+
+def case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused():
+    # Catches: a box whose Sheet check none is backed, with a prose none of the open sheet under the Problem line. The
+    # backed Sheet check clears its own line only. The prose none still reads as unbacked, so the box is refused on it.
+    r = run_hook(question_input(box=good_box(problem=F9_BOX_PROSE_NONE), transcript=SC_BOX_ZERO), answer=ALLOW)
+    check("question box: a prose none of the open sheet beside a backed Sheet check none is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_grep_exit_1_backs_no_none():
+    # Catches: the Dec 2 incident's search (a plain grep of prune that exited 1) backing a none in a box.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET.replace("merge queue", "prune")),
+                                transcript=SC_BOX_GREP_NONE), answer=ALLOW)
+    check("question box: a none backed by a plain grep that exited 1 is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_three_hits_back_no_none():
+    # Catches: a none in a box while the tool printed three hits for the word.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_THREE), answer=ALLOW)
+    check("question box: a none with three hits printed by item-search is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_incident_none_naming_the_sheet_is_refused():
+    # Catches: the incident's own sentence, naming the open sheet, asked in a box with no search of it.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_INCIDENT), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: the incident's none naming the open sheet is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
 
 
 def case_question_departs():
@@ -668,7 +973,7 @@ def case_question_departs():
           and r.reason().rstrip().endswith(override.offer("question-departs").strip()), r.reason()[-160:])
     r = run_hook(question_input(box=good_box(departs=None)), answer=ALLOW, pass_=(SID_A, TIMED))
     check("question departs: a timed override lifts the code refusal",
-          r.code == 0 and r.out == "" and lifted_log(r, "question-departs"), detail(r))
+          r.code == 0 and lift_line.names_lift(r.out.strip(), "question-departs") and lifted_log(r, "question-departs"), detail(r))
     r = run_hook(question_input(), answer=ALLOW)
     check("question departs: a box with the line reaches the model once and is not refused",
           r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
@@ -709,6 +1014,28 @@ def case_page_reject_and_accept():
     ok = run_hook(page_input("set", item), answer=ALLOW)
     check("page: the same item the judge accepts is not denied, after one model call",
           ok.code == 0 and ok.out == "" and "\tdeny\t" not in ok.log and len(ok.calls) == 1, detail(ok))
+    # The same item as a claude-artifacts db_write call (the captured shape: slug and ops). The one hook reviews it as the
+    # ArtifactData write, so the call judge's refusal and its one model call are the same as above.
+    dbr = run_hook(db_write_input([{"op": "set", "path": "items/p1", "data": item}]), answer=PAGE_FLAG)
+    check("page db_write: the item the judge rejects, sent as a db_write call, is denied by question-judge",
+          dbr.code == 0 and (dbr.deny() or {}).get("permissionDecision") == "deny"
+          and dbr.reason().startswith("question-judge: "), detail(dbr))
+    dbr_prompt = dbr.calls[0]["prompt"] if dbr.calls else ""
+    check("page db_write: one model call, claude-opus-5-5, whose prompt holds the item",
+          len(dbr.calls) == 1 and model_of(dbr.calls[0]["argv"]) == QUESTION_MODEL and PAGE_MARK in dbr_prompt, detail(dbr))
+    dbok = run_hook(db_write_input([{"op": "set", "path": "items/p1", "data": item}]), answer=ALLOW)
+    check("page db_write: the same call the judge accepts is not denied, after one model call",
+          dbok.code == 0 and dbok.out == "" and "\tdeny\t" not in dbok.log and len(dbok.calls) == 1, detail(dbok))
+    # A merge writes an item's fields as an update does, so a merge db_write reaches the model judge as an update does. The
+    # update row is the control: the same item by update is denied after one model call, so a red on merge is the op alone.
+    upd = run_hook(db_write_input([{"op": "update", "path": "items/p1", "data": item}]), answer=PAGE_FLAG)
+    check("page db_write: an update op with the item the judge rejects is denied by question-judge, after one model call",
+          upd.code == 0 and (upd.deny() or {}).get("permissionDecision") == "deny"
+          and upd.reason().startswith("question-judge: ") and len(upd.calls) == 1, detail(upd))
+    mrg = run_hook(db_write_input([{"op": "merge", "path": "items/p1", "data": item}]), answer=PAGE_FLAG)
+    check("page db_write: a merge op with the item the judge rejects is denied by question-judge, after one model call",
+          mrg.code == 0 and (mrg.deny() or {}).get("permissionDecision") == "deny"
+          and mrg.reason().startswith("question-judge: ") and len(mrg.calls) == 1, detail(mrg))
 
 
 def case_page_no_model_call():
@@ -746,6 +1073,21 @@ def case_page_no_model_call():
         r = run_hook(inp, answer=PAGE_FLAG)
         check("page no model call: %s (no call, no refusal from call_judge)" % label,
               r.code == 0 and r.out == "" and r.calls == [] and "\tdeny\t" not in r.log, detail(r))
+    # A set writes a whole document (a restore), so its reply is not judged. Each row carries a reply the judge would refuse
+    # (REPLY_FLAG), so a set that reached the judge would show as a call or a deny.
+    restored = good_page_item(status="closed")
+    restored.update(reply_update(reply_pair("P13")["reply"], "whats this mean/about"))
+    ask = {"id": "ask-p13", "text": "whats this mean/about", "at": ANSWERED_AT, "reply": reply_pair("P13")["reply"],
+           "answered": ANSWERED_AT}
+    restore_rows = (
+        ("a set of a closed item with a long reply", page_input("set", restored)),
+        ("a batch set of an ask with its reply and text, and no read of it (a restore)",
+         ask_batch_input([{"op": "set", "collection": PAGE_ASKS, "doc_id": "ask-p13", "data": ask}], ASK_NO_READ)),
+    )
+    for label, inp in restore_rows:
+        r = run_hook(inp, answer=REPLY_FLAG, hook=reply_hook())
+        check("page no model call: %s (no call, no refusal from the reply judge)" % label,
+              r.code == 0 and r.out == "" and r.calls == [] and "\tdeny\t" not in r.log, detail(r))
 
 
 def case_page_batch_one_call():
@@ -770,14 +1112,15 @@ def case_page_override():
     flagged, agent_call = page_input("set", good_page_item()), page_input("set", good_page_item(), agent="a1")
     for label, inp, pass_, lifted in (
         ("timed override", flagged, (SID_A, TIMED), True),
-        ("one-act override", flagged, (SID_A, ONCE), True),
-        ("one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
+        ("one-act override", flagged, (SID_A, bound_once("question-judge")), True),
+        ("one-act override, an agent's call", agent_call, (SID_A, bound_once("question-judge")), True),
+        ("one blanket one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
         ("no override", flagged, None, False),
     ):
         r = run_hook(inp, answer=PAGE_FLAG, pass_=pass_)
         if lifted:
             check("page: %s lifts the refusal (no output, one override log line)" % label,
-                  r.code == 0 and r.out == "" and lifted_log(r, "question-judge"), detail(r))
+                  r.code == 0 and lift_line.names_lift(r.out.strip(), "question-judge") and lifted_log(r, "question-judge"), detail(r))
         else:
             check("page: %s leaves the deny" % label,
                   r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
@@ -819,7 +1162,8 @@ def case_page_str_replace_judged():
           and flagged.reason().rstrip().endswith(override.offer("question-judge").strip()), flagged.reason()[-160:])
     r = run_hook(page_input("str_replace", None, field="context", old_str=PAGE_OLD, new_str=fragment),
                  answer=PAGE_FLAG, pass_=(SID_A, TIMED))
-    check("page str_replace: a timed override lifts the refusal", r.code == 0 and r.out == ""
+    check("page str_replace: a timed override lifts the refusal",
+          r.code == 0 and lift_line.names_lift(r.out.strip(), "question-judge")
           and lifted_log(r, "question-judge"), detail(r))
     ok = run_hook(page_input("str_replace", None, field="context", old_str=PAGE_OLD, new_str=fragment),
                   answer=ALLOW)
@@ -954,15 +1298,15 @@ def apps_refusal():
 
 
 def relative_item_repo():
-    """The repo whose one decision record is the APPS ruling. Its waiting page is PAGE_URL."""
+    """The repo whose one decision record is the APPS ruling. Its page is PAGE_URL."""
     return make_repo("relative-file", decisions={APPS_SLUG: APPS_RULING})
 
 
 def apps_item():
-    """A waiting-page decision on the apps question: it passes item_hit, and its text lists the APPS record."""
-    context = "\n".join((APPS_GOAL, APPS_PROBLEM, APPS_BASED[0], DEPARTS_LINE))
+    """A page decision on the apps question: it passes item_hit, and its text lists the APPS record."""
+    context = "\n".join((APPS_GOAL, APPS_PROBLEM, APPS_BASED[0], DEPARTS_LINE, WAITING_LINE))
     options = [
-        {"key": "a", "label": "Keep the apps", "gain": "Calls into the repo stay straightforward. " + PAGE_MARK,
+        {"key": "a", "label": "Keep the apps", "gain": "Calls into the repo stay straightforward, " + PAGE_MARK + ".",
          "lose": "An unused app keeps its access."},
         {"key": "b", "label": "Remove the apps", "gain": "Fewer apps can write to the repo.",
          "lose": "Each call into the repo needs a manual step."}]
@@ -1165,6 +1509,364 @@ def case_reask_refusal_denies():
           rule_detail(rule, r))
 
 
+# ------------------------------------------------------------------ the page reply judge (page-reply-in-proportion)
+#
+# A reply write (a page item's `reply`) is read beside the owner's latest note on the item (lastAnswer), in one model
+# call. Its rule text is read at judge time from output-styles/shiv-stylisms.md, under the judge's REPLY_ANCHOR.
+# reply_hook() runs the hook under test in a copy of the hook family, beside a fixture style file with one anchored
+# sentence, so a prompt that holds that sentence read it, and a prompt that holds a copy of the rule does not. The pairs
+# are the owner's real comments and the replies the page gave (hooks/test_reply_pairs.json).
+REPLY_RULE = "page-reply-in-proportion"  # the rule a deny names (decision page-reply-in-proportion)
+REPLY_ANCHOR = "style-simple-answer-short"  # the anchor of the real style file the judge reads, and of the fixture
+REAL_STYLE = os.path.join(REPO, "output-styles", "shiv-stylisms.md")
+REPLY_SENTENCE = "PROPORTION-FIXTURE-6b1e: Answer in proportion to what was asked, the answer first."
+REPLY_FLAG = '{"ok": false, "reason": "the reply runs past what the comment asked for."}'
+REPLY_MISS = '{"ok": false, "reply": true, "reason": "the reply runs past what the comment asked for."}'  # a combined call's marked reply miss (REPLY_WITH_QUESTION)
+REPLY_OLD = "REPLYOLD-9e4d"
+REPLY_PAIRS = os.path.join(HERE, "test_reply_pairs.json")
+REPLY_HOOKS = {}
+
+
+def reply_pair(pair_id):
+    """One real pair: the owner's comment and the reply the page gave to it."""
+    with open(REPLY_PAIRS, encoding="utf-8") as handle:
+        return {pair["id"]: pair for pair in json.load(handle)}[pair_id]
+
+
+def reply_update(reply, note):
+    """The data of a reply write: the page's reply and the owner's latest note on the item (lastAnswer, no choice)."""
+    return {"reply": reply, "lastAnswer": {"note": note, "messages": [note], "at": ANSWERED_AT}}
+
+
+def reply_marker(text):
+    """The first sentence of a reply, as a prompt or a JSON dump holds it, so a check finds it written raw or escaped."""
+    return json.dumps(text.split("\n")[0].split(". ")[0])[1:-1]
+
+
+def reply_hook(anchor=REPLY_ANCHOR):
+    """The hook under test in a copy of the hook family, beside a fixture output-styles/shiv-stylisms.md whose one sentence
+    is REPLY_SENTENCE, under `anchor`. One copy per anchor. The repo's files are never touched."""
+    if anchor not in REPLY_HOOKS:
+        root = os.path.join(tempfile.mkdtemp(dir=ROOT), "root")  # hooks/, lint/ and output-styles/ side by side
+        tree = os.path.join(root, "hooks")
+        mutate_shared.guard_tree(tree)
+        shutil.copy(HOOK, os.path.join(tree, "call_judge.py"))  # the hook under test, never the repo's copy beside it
+        shutil.copytree(os.path.join(REPO, "lint"), os.path.join(root, "lint"),
+                        ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+        os.makedirs(os.path.join(root, "output-styles"))
+        with open(os.path.join(root, "output-styles", "shiv-stylisms.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Fixture style\n\n%s <!-- rule:%s -->\n" % (REPLY_SENTENCE, anchor))
+        REPLY_HOOKS[anchor] = os.path.join(tree, "call_judge.py")
+    return REPLY_HOOKS[anchor]
+
+
+def case_reask_reply_refusal_names_the_rule():
+    # Reply refusal: the owner asked what a thing means, and the reply runs long. The one model call refuses it, and the
+    # deny names page-reply-in-proportion.
+    reply = reply_pair("P13")["reply"]
+    data = reply_update(reply, "whats this mean/about")
+    r = run_hook(page_batch_input([{"op": "update", "collection": PAGE_ITEMS, "doc_id": "p13", "data": data}]),
+                 answer=REPLY_FLAG, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply refusal: a reply-batch update makes one model call, whose prompt holds the reply and the note",
+          len(r.calls) == 1 and reply_marker(reply) in prompt and "whats this mean/about" in prompt, detail(r))
+    check("reply refusal: the deny is rule page-reply-in-proportion, with one deny line",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
+          and r.reason().startswith(REPLY_RULE + ": ") and r.log.count("\tdeny\t%s\t" % REPLY_RULE) == 1, detail(r))
+
+
+def case_reask_reply_explain_in_full_passes():
+    # Reply pass: the owner asked to explain in full, so a long reply is in proportion. The one model call allows it.
+    reply = reply_pair("P14")["reply"]
+    r = run_hook(page_input("update", reply_update(reply, "explain in full")), answer=ALLOW, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply pass: a long reply to 'explain in full' makes one model call, whose prompt holds the reply",
+          len(r.calls) == 1 and reply_marker(reply) in prompt, detail(r))
+    check("reply pass: the allow gives no output and no deny line", r.code == 0 and r.out == "" and "\tdeny\t" not in r.log,
+          detail(r))
+
+
+def case_reask_reply_prompt_holds_the_style_sentence():
+    # Reply prompt: the rule text is the sentence the style file holds under the anchor, read at judge time. It is in the
+    # one prompt exactly once, so a copy of the rule in the code cannot stand for it.
+    r = run_hook(page_input("update", reply_update(reply_pair("P04")["reply"], "why up to 100")), answer=ALLOW,
+                 hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply prompt: one model call, and the prompt holds the style file's sentence exactly once",
+          len(r.calls) == 1 and prompt.count(REPLY_SENTENCE) == 1, detail(r))
+
+
+def case_reask_reply_close_batch_is_judged():
+    # Close batch: an answer that closes the item (status closed) with its reply is judged. A closed item with no reply is
+    # still skipped (case_page_no_model_call).
+    reply = reply_pair("P11")["reply"]
+    data = dict(reply_update(reply, "yes file it as a ruling"), status="closed", replied=True)
+    r = run_hook(page_batch_input([{"op": "update", "collection": PAGE_ITEMS, "doc_id": "p11", "data": data}]),
+                 answer=REPLY_FLAG, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply close batch: a reply that closes the item makes one model call, whose prompt holds the reply",
+          len(r.calls) == 1 and reply_marker(reply) in prompt, detail(r))
+    check("reply close batch: the deny is rule page-reply-in-proportion",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+
+
+def case_reask_reply_str_replace_is_judged():
+    # A str_replace on reply reads its new_str alone, as one on context or options does: old_str is not in the prompt.
+    reply = reply_pair("P02")["reply"]
+    r = run_hook(page_input("str_replace", None, field="reply", old_str=REPLY_OLD, new_str=reply), answer=REPLY_FLAG,
+                 hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply str_replace: one model call, whose prompt holds the new_str and not the old_str",
+          len(r.calls) == 1 and reply_marker(reply) in prompt and REPLY_OLD not in prompt, detail(r))
+    check("reply str_replace: the deny is rule page-reply-in-proportion",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+
+
+def case_reask_reply_with_a_question_is_one_call():
+    # A question write and a reply write in one batch make one model call, and the one prompt holds both.
+    reply = reply_pair("P09")["reply"]
+    writes = [{"op": "set", "collection": PAGE_ITEMS, "doc_id": "p1", "data": good_page_item(PAGE_MARK)},
+              {"op": "update", "collection": PAGE_ITEMS, "doc_id": "p9",
+               "data": reply_update(reply, "D also seems like a good thing to have")}]
+    r = run_hook(page_batch_input(writes), answer=ALLOW, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply with a question: one model call, and no deny",
+          len(r.calls) == 1 and r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+    check("reply with a question: the one prompt holds the question item and the reply",
+          PAGE_MARK in prompt and reply_marker(reply) in prompt, detail(r))
+
+
+def case_reply_miss_beside_a_question_is_refused_as_the_reply():
+    # A question write and a reply write in one call. The one model call marks the reply miss ("reply": true). The refusal
+    # names page-reply-in-proportion and keeps the judge's reason, so it is not the question's rule.
+    reply = reply_pair("P09")["reply"]
+    writes = [{"op": "set", "collection": PAGE_ITEMS, "doc_id": "p1", "data": good_page_item(PAGE_MARK)},
+              {"op": "update", "collection": PAGE_ITEMS, "doc_id": "p9",
+               "data": reply_update(reply, "D also seems like a good thing to have")}]
+    r = run_hook(page_batch_input(writes), answer=REPLY_MISS, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("reply miss beside a question: one model call, whose prompt holds the question item and the reply",
+          len(r.calls) == 1 and PAGE_MARK in prompt and reply_marker(reply) in prompt, detail(r))
+    check("reply miss beside a question: the deny is rule page-reply-in-proportion, with the judge's reason",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
+          and r.reason().startswith(REPLY_RULE + ": ") and "runs past what the comment asked for" in r.reason(), detail(r))
+
+
+# ------------------------------------------------------------------ an ask's reply (asks/<id>, waiting-page SKILL)
+#
+# A session answers an ask by writing its `reply` to asks/<id>. The owner's words on an ask are its `text` in the page's
+# database, which a hook cannot read. So the judge reads them from the session's last read of the ask in its transcript
+# (call_judge.ask_words). A session never writes `text`, so a `text` in its write is its own and is never taken for his.
+# The same rule and the same one call judge the reply.
+def ask_reply_write(reply):
+    """The data a session writes to an ask it answers: the reply and the time of it, and no `text`."""
+    return {"reply": reply, "answered": ANSWERED_AT}
+
+
+def ask_transcript(path, reads, filler_bytes=0):
+    """A session transcript at `path`: the user's ask, then `filler_bytes` of lines that name no ask, then one ArtifactData get
+    per (doc_id, text) of `reads`, in order, whose result holds that ask as a document. An empty `reads` is a session that
+    never read an ask. Returns `path`."""
+    lines = [json.dumps({"type": "user", "message": {"role": "user", "content": "answer the owner"}})]
+    filler = json.dumps({"type": "user", "message": {"role": "user", "content": "filler " * 40}})
+    lines += [filler] * (filler_bytes // (len(filler) + 1))
+    for index, (doc_id, text) in enumerate(reads):
+        use = "ask%d" % index
+        lines.append(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": use, "name": "ArtifactData",
+             "input": {"action": "get", "collection": PAGE_ASKS, "doc_id": doc_id}}]}}))
+        body = json.dumps({"id": doc_id, "data": {"text": text}})
+        lines.append(json.dumps({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": use, "content": body, "is_error": False}]}}))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return path
+
+
+ASK_READ = ask_transcript(os.path.join(ROOT, "ask-read.jsonl"), [("ask-p13", "whats this mean/about")])  # the owner's words
+ASK_NO_READ = ask_transcript(os.path.join(ROOT, "ask-no-read.jsonl"), [("ask-p9", "an older ask")])  # no read of ask-p13
+
+
+def ask_input(data, transcript, agent=None):
+    """One ArtifactData reply to ask-p13, as the harness sends it, with the payload's transcript_path (and agent_id) set."""
+    payload = json.loads(page_input("update", data, collection=PAGE_ASKS, doc_id="ask-p13", agent=agent))
+    if transcript is not None:
+        payload["transcript_path"] = transcript
+    return json.dumps(payload)
+
+
+def ask_batch_input(writes, transcript):
+    """A batch of ask writes, as the harness sends it, with the payload's transcript_path set."""
+    payload = json.loads(page_batch_input(writes))
+    payload["transcript_path"] = transcript
+    return json.dumps(payload)
+
+
+def case_ask_reply_refusal_names_the_rule():
+    # An ask's reply by update makes one model call, whose prompt holds the reply and the owner's words on the ask, read from the
+    # transcript. The one model call refuses it, and the deny names page-reply-in-proportion.
+    reply = reply_pair("P13")["reply"]
+    r = run_hook(ask_input(ask_reply_write(reply), ASK_READ), answer=REPLY_FLAG, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("ask reply refusal: one model call, whose prompt holds the reply and the owner's ask text",
+          len(r.calls) == 1 and reply_marker(reply) in prompt and "whats this mean/about" in prompt, detail(r))
+    check("ask reply refusal: the deny is rule page-reply-in-proportion",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+
+
+def case_ask_reply_in_a_batch_is_judged():
+    # The same ask reply in a batch. The batch guard reads each write's collection, so an asks write counts as one.
+    reply = reply_pair("P13")["reply"]
+    writes = [{"op": "update", "collection": PAGE_ASKS, "doc_id": "ask-p13", "data": ask_reply_write(reply)}]
+    r = run_hook(ask_batch_input(writes, ASK_READ), answer=REPLY_FLAG, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("ask reply batch: one model call, whose prompt holds the reply and the owner's ask text",
+          len(r.calls) == 1 and reply_marker(reply) in prompt and "whats this mean/about" in prompt, detail(r))
+    check("ask reply batch: the deny is rule page-reply-in-proportion",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+
+
+def case_ask_write_without_a_reply_makes_no_call():
+    # Control: an ask write with no reply, the session's read mark, has no reply to judge. It makes no model call and is
+    # allowed. This holds on the old code and the new one, so the guard reads the reply, not every write to asks.
+    r = run_hook(page_input("update", {"read": ANSWERED_AT}, collection=PAGE_ASKS, doc_id="ask-p13"),
+                 answer=REPLY_FLAG, hook=reply_hook())
+    check("ask control: an ask write with no reply makes no model call and is allowed",
+          r.calls == [] and r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+
+
+def case_ask_reply_of_an_unread_ask_is_refused():
+    # The session never read ask-p13, so the owner's words on it are unknown. The write's own `text` is the session's, so it is
+    # not taken for the owner's. The judge makes no model call, and the deny names page-reply-in-proportion and says to read the ask.
+    reply = reply_pair("P13")["reply"]
+    data = dict(ask_reply_write(reply), text="SESSION-TEXT-7c1f")
+    r = run_hook(ask_input(data, ASK_NO_READ), answer=REPLY_FLAG, hook=reply_hook())
+    check("ask unread: no model call, so the write's own text never reaches the judge", r.calls == [], detail(r))
+    check("ask unread: the deny is rule page-reply-in-proportion, and it says the session has not read ask-p13",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": ")
+          and "has not read ask ask-p13" in r.reason(), detail(r))
+    # Two unread asks in one batch, neither read: the refusal names both, so the session reads both before it sends again.
+    writes = [{"op": "update", "collection": PAGE_ASKS, "doc_id": "ask-p13", "data": ask_reply_write(reply)},
+              {"op": "update", "collection": PAGE_ASKS, "doc_id": "ask-p21", "data": ask_reply_write(reply)}]
+    r = run_hook(ask_batch_input(writes, ASK_NO_READ), answer=REPLY_FLAG, hook=reply_hook())
+    check("ask unread batch: no model call, and the deny is rule page-reply-in-proportion",
+          r.calls == [] and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+    check("ask unread batch: the refusal names ask-p13", "ask-p13" in r.reason(), detail(r))
+    check("ask unread batch: the refusal names ask-p21 too, not only the first unread ask", "ask-p21" in r.reason(), detail(r))
+
+
+AGENT_ASK_ID = "a1b2c3d4"  # an agent's id; its transcript sits beside the main session's, in the folder the harness writes
+
+
+def case_ask_reply_reads_the_agents_own_transcript():
+    # An agent answers the ask. The main session never read it, but the agent did, in its own transcript. The judge reads that
+    # file first, so the reply is judged beside the owner's words.
+    import own_session  # the one home of the agent transcript's path (hooks/own_session.py)
+    agent_file = own_session.agent_transcript_path(ASK_NO_READ, AGENT_ASK_ID)
+    os.makedirs(os.path.dirname(agent_file), exist_ok=True)
+    ask_transcript(agent_file, [("ask-p13", "whats this mean/about")])
+    reply = reply_pair("P13")["reply"]
+    r = run_hook(ask_input(ask_reply_write(reply), ASK_NO_READ, agent=AGENT_ASK_ID), answer=REPLY_FLAG, hook=reply_hook())
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("ask agent read: one model call, whose prompt holds the reply and the owner's words from the agent's own transcript",
+          len(r.calls) == 1 and reply_marker(reply) in prompt and "whats this mean/about" in prompt, detail(r))
+    check("ask agent read: the deny is rule page-reply-in-proportion",
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith(REPLY_RULE + ": "),
+          detail(r))
+
+
+def case_ask_read_stops_at_its_line():
+    # The cost of an ask's read (call_judge.ask_words): one backwards read of the transcript, as far as the read's line, and the
+    # whole file when no read holds the ask. The filler sits before the read, so a read that runs past the line reads it too.
+    import inspect
+    import _transcript  # the one reader of a transcript's lines, backwards (lint/_transcript.py)
+    chunk = inspect.signature(_transcript.lines_backwards_of).parameters["chunk"].default
+    filler = 8 * chunk
+    mod = load_file_module(HOOK, "call_judge_read_cost")  # the hook's own ask_words, never a copy of it
+    real_open = open
+
+    def measured(path):
+        """ask_words for ask-p13 in `path`, with the bytes its reads return counted: (the words, the bytes read)."""
+        counted = [0]
+
+        class Counting(object):
+            def __init__(self, handle):
+                self.handle = handle
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.handle.close()
+                return False
+
+            def read(self, size=-1):
+                data = self.handle.read(size)
+                counted[0] += len(data)
+                return data
+
+            def __getattr__(self, name):
+                return getattr(self.handle, name)
+
+        mod.open = lambda p, mode="r": Counting(real_open(p, mode))  # ask_words opens the transcript through this name
+        return mod.ask_words({"transcript_path": path}, "ask-p13"), counted[0]
+
+    path = ask_transcript(os.path.join(ROOT, "ask-filler-read.jsonl"), [("ask-p13", "whats this mean/about")], filler_bytes=filler)
+    size = os.path.getsize(path)
+    check("ask read cost: the transcript is far larger than one read chunk, so a read of all of it would show",
+          size > 4 * chunk, "size %d, chunk %d" % (size, chunk))
+    words, read = measured(path)
+    check("ask read cost: the read finds the owner's words on the last line", words == "whats this mean/about", repr(words)[:80])
+    check("ask read cost: the read stops at its line, so it reads under half the filler", read < size // 2,
+          "read %d of %d bytes" % (read, size))
+    none = ask_transcript(os.path.join(ROOT, "ask-filler-none.jsonl"), [], filler_bytes=filler)
+    words, read = measured(none)
+    check("ask read cost: with no read of the ask, the read covers the whole file and gives no words",
+          words == "" and read == os.path.getsize(none), "read %d of %d bytes, words %r" % (read, os.path.getsize(none), words))
+
+
+def case_ask_reply_with_no_transcript_is_allowed():
+    # A payload with no transcript_path: the judge cannot read the owner's words. It makes no model call and allows the write,
+    # with one stderr line that names the ask and the missing transcript. That line is its only effect.
+    reply = reply_pair("P13")["reply"]
+    r = run_hook(ask_input(ask_reply_write(reply), None), answer=REPLY_FLAG, hook=reply_hook())
+    check("ask no transcript: the write is allowed, with no output and no deny line",
+          r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+    check("ask no transcript: no model call", r.calls == [], detail(r))
+    check("ask no transcript: one stderr line names ask-p13 and the missing transcript",
+          "ask-p13" in r.err and "no transcript to read its words from" in r.err, r.err[-300:])
+
+
+def case_reask_reply_renamed_anchor_fails_open():
+    # The fixture style file holds no anchor the judge reads, so the judge reads no rule. It makes no call, allows the
+    # write, and writes one stderr line that names the anchor. That line is its only effect.
+    r = run_hook(page_input("update", reply_update(reply_pair("P04")["reply"], "why up to 100")), answer=REPLY_FLAG,
+                 hook=reply_hook("proportion-renamed"))
+    lines = [line for line in r.err.splitlines() if line.strip()]
+    check("reply renamed anchor: the write is allowed, with no output and no deny line",
+          r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+    check("reply renamed anchor: no model call", r.calls == [], detail(r))
+    check("reply renamed anchor: one stderr line, and it names the anchor",
+          len(lines) == 1 and REPLY_RULE in lines[0], r.err[-300:])
+
+
+def case_reply_anchor_is_in_the_real_style_file():
+    # The judge reads one anchor of the real style file. When the file lacks it, every reply write is allowed unjudged, and
+    # the one stderr line is the only sign. So this reads the real file, and the anchor the judge under test reads, and
+    # fails at once when the file lacks it.
+    import rule_audit  # the one home of the anchor reader (lint/rule_audit.py)
+    judge_anchor = load_file_module(HOOK, "call_judge_under_test").REPLY_ANCHOR
+    with open(REAL_STYLE, encoding="utf-8") as handle:
+        found = rule_audit.anchor_sentences(handle.read(), None)
+    check("reply anchor: the anchor the judge reads is in the real style file",
+          judge_anchor in found, "the judge reads %s, which the real style file does not hold" % judge_anchor)
+
+
 def case_picked_choice_with_note_lacks_rule():
     # A picked choice (a key) with a note is the owner choosing an option, not a "none of these" direction, so the
     # write is no re-ask. The call still makes its one model call, so an early exit cannot pass this check.
@@ -1311,7 +2013,7 @@ def case_widening_absent_without_options():
         ("an update with context and empty options", page_input("update", with_frozen_fields({"context": context, "options": []})),
          "PAGE_PROMPT"),
         ("an AskUserQuestion box with options", question_input(), "QUESTION_PROMPT"),
-        ("an Agent spawn", spawn_input("builder", model="sonnet"), "SPAWN_PROMPT"),
+        ("an Agent spawn", spawn_input("Explore", model="haiku"), "SPAWN_PROMPT"),
     ):
         r = run_hook(inp, answer=ALLOW)
         check("widening absent: %s is judged once, and no deny" % label, len(r.calls) == 1 and r.code == 0
@@ -1353,7 +2055,7 @@ def case_widening_fair_option_passes_code_path():
     rule, key = widening_rule(), widens_key()
     mark_key = key or WIDENS_SENTINEL
     fair = {"key": "a", "label": "Keep the change in claude-settings",
-            "gain": "The change lands in the repo today. " + PAGE_MARK, "lose": "The shared tool keeps its one form."}
+            "gain": "The change lands in the repo today, " + PAGE_MARK + ".", "lose": "The shared tool keeps its one form."}
     marked = {"key": "b", "label": "Accept a second accepted form", "gain": "Other repos read the shared tool alike.",
               "lose": "The shared tool takes a second form.", mark_key: True}
     item = good_page_item(PAGE_MARK, pick="a", options=[fair, marked])
@@ -1390,10 +2092,92 @@ def case_widening_rule_names_the_mark():
     check("widening key: WIDENING_RULE contains WIDENS_KEY", bool(rule) and bool(key) and key in rule, cause)
 
 
+def widening_sentences(prompt):
+    """The lowercase sentences of a judged prompt's widening slot. [] when the slot is absent."""
+    region = widening_region(prompt, "PAGE_PROMPT") or ""
+    return [s for s in re.split(r"[.\n]", region.lower()) if s.strip()]
+
+
+def widening_pin(sentences, *groups):
+    """True when one sentence holds at least one word from each group."""
+    return any(all(any(w in s for w in group) for group in groups) for s in sentences)
+
+
+# A change to the shared tool that every repo gets alike is not widening, so the judge never flags it. Widening is a
+# form, allow entry or exception made so that one repo's differing form passes (decision uniform-over-variants: one
+# shared tool for every repo). The judge reads both in its widening slot, so the cases read that slot.
+def case_widening_rule_spares_a_tool_wide_change_with_no_repo_named():
+    r = run_hook(page_input("set", good_page_item()), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    sentences = widening_sentences(prompt)
+    check("widening slot: the judged prompt carries the widening slot after the question-format prompt",
+          bool(sentences), prompt[:200])
+    check("widening: a sentence never flags a tool-wide change with no repo named as its reason",
+          widening_pin(sentences, ("never flag", "not flag", "not widen"), ("tool-wide", "every repo", "alike"),
+                       ("no repo", "names no", "repo named", "without a repo")),
+          sentences or prompt[:200])
+
+
+def case_widening_rule_says_widening_is_a_form_that_passes_one_repos_variant():
+    r = run_hook(page_input("set", good_page_item()), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    sentences = widening_sentences(prompt)
+    check("widening slot: the judged prompt carries the widening slot after the question-format prompt",
+          bool(sentences), prompt[:200])
+    check("widening: a sentence says widening is a form, allow entry or exception made so that one repo's differing form passes",
+          widening_pin(sentences, ("widen",), ("form", "allow", "exception"), ("differ", "variant"),
+                       ("pass", "accept", "through")),
+          sentences or prompt[:200])
+
+
+# The settings repo is the shared tool's home, so a change that names only it is never widening. One sentence of the
+# widening slot says so with the repo's name, and the sentence that defines widening names the repo as the one other
+# than which a repo's differing form passes.
+def case_widening_rule_never_flags_a_change_that_names_only_the_settings_repo():
+    r = run_hook(page_input("set", good_page_item()), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    sentences = widening_sentences(prompt)
+    check("widening slot: the judged prompt carries the widening slot after the question-format prompt",
+          bool(sentences), prompt[:200])
+    check("widening: one sentence holds the settings repo value and a never-flag word ('never flag' or 'not widen')",
+          widening_pin(sentences, ("never flag", "not widen"), (SETTINGS_REPO.lower(),)),
+          "missing words in one sentence: 'never flag' or 'not widen', with %r; widening sentences: %s"
+          % (SETTINGS_REPO.lower(), sentences))
+
+
+def case_widening_rule_defines_widening_as_other_than_the_settings_repo():
+    r = run_hook(page_input("set", good_page_item()), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    sentences = widening_sentences(prompt)
+    check("widening slot: the judged prompt carries the widening slot after the question-format prompt",
+          bool(sentences), prompt[:200])
+    check("widening: the sentence defining widening holds 'other than' and the settings repo value",
+          widening_pin(sentences, ("widen",), ("other than",), (SETTINGS_REPO.lower(),)),
+          "missing words in one sentence: 'widen', 'other than', with %r; widening sentences: %s"
+          % (SETTINGS_REPO.lower(), sentences))
+
+
+def case_widening_rule_bounds_the_settings_repo_never_flag():
+    # The never-flag sentence for the settings repo is bounded: one sentence holds the repo value, a never-flag word,
+    # 'unless' and 'other than', so a change that lets another repo's differing form pass is still flagged.
+    r = run_hook(page_input("set", good_page_item()), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    sentences = widening_sentences(prompt)
+    check("widening slot: the judged prompt carries the widening slot after the question-format prompt",
+          bool(sentences), prompt[:200])
+    holds = [s for s in sentences if ("never flag" in s or "not widen" in s) and SETTINGS_REPO.lower() in s]
+    closest = max(holds or [""], key=lambda s: sum(w in s for w in ("unless", "other than")))
+    missing = [w for w in ("unless", "other than") if w not in closest]
+    check("widening: one sentence holds the settings repo value, 'never flag' or 'not widen', 'unless' and 'other than'",
+          widening_pin(sentences, ("never flag", "not widen"), (SETTINGS_REPO.lower(),), ("unless",), ("other than",)),
+          "missing words in the never-flag sentence for the settings repo: %s; widening sentences: %s"
+          % (", ".join(repr(w) for w in missing) or "none, the words are in two sentences", sentences))
+
+
 def case_fail_open():
     for label, inp, kwargs in (
-        ("a model failure on a spawn", spawn_input("builder", model="sonnet"), {"model_fail": True}),
-        ("an odd answer", spawn_input("builder", model="sonnet"), {"answer": '{"ok": "maybe"}'}),
+        ("a model failure on a spawn", spawn_input("Explore", model="haiku"), {"model_fail": True}),
+        ("an odd answer", spawn_input("Explore", model="haiku"), {"answer": '{"ok": "maybe"}'}),
         ("unreadable stdin", "not json", {}),
         ("an empty payload", "{}", {}),
     ):
@@ -1420,9 +2204,13 @@ def case_settings_row():
         return
     entry, hook = rows[0]
     matcher = set((entry.get("matcher") or "").split("|"))
-    check("settings: its matcher is Agent, AskUserQuestion and ArtifactData",
-          matcher == {"Agent", "AskUserQuestion", "ArtifactData"}, entry.get("matcher"))
-    check("settings: its timeout exceeds the longest model call (60 s)", hook.get("timeout", 0) > 60, hook)
+    check("settings: its matcher is Agent, AskUserQuestion, ArtifactData and the two claude-artifacts db writes",
+          matcher == {"Agent", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
+                      "mcp__claude-artifacts__db_str_replace"}, entry.get("matcher"))
+    # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
+    # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
+    row = limits.limit("command-hook-timeout")
+    check("settings: its timeout is the command-hook-timeout row (%r s)" % row, hook.get("timeout") == row, hook)
     empty = os.path.join(ROOT, "empty-config")
     os.makedirs(empty, exist_ok=True)
     proc = subprocess.run(["sh", "-c", hook["command"]], input="{}", capture_output=True, text=True,
@@ -1452,7 +2240,7 @@ BARE_REPO = make_repo("bare")
 
 APPS_GOAL = "Goal: decide whether the GitHub apps keep access to claude-settings"
 APPS_PROBLEM = "Problem (risk): the apps can reach the repo, so keeping or removing them needs your word"
-APPS_BASED = ("Based on (read): the GitHub audit lists Cloudflare, Render and Renovate beside Claude",)
+APPS_BASED = ("Based on (read): the GitHub audit lists Cloudflare, Render and Renovate beside Claude (hooks/guard.py:120)",)
 APPS_CITED = ("Based on (ruling): %s says revisit only if the apps get bloated; Renovate opened 2 PRs here" % APPS_SLUG,)
 APPS_OPTIONS = [
     {"label": "Keep the apps (Recommended)",
@@ -1475,7 +2263,7 @@ CI_CHAT_OPTIONS = [
      "description": "Gain: the milestone run stops ending at its cap. Lose: each run takes longer."},
     {"label": "Keep the cap",
      "description": "Gain: nothing changes on main. Lose: the milestone run may end at its cap again."}]
-CI_PAGE_CONTEXT = "\n".join((CI_GOAL, CI_PROBLEM, CI_BASED[0], DEPARTS_LINE))
+CI_PAGE_CONTEXT = "\n".join((CI_GOAL, CI_PROBLEM, CI_BASED[0], DEPARTS_LINE, WAITING_LINE))
 CI_PAGE_OPTIONS = [
     {"key": "a", "label": "Raise the cap", "gain": "The milestone run stops ending at its cap.",
      "lose": "Each run takes longer and uses more minutes."},
@@ -1615,6 +2403,12 @@ def case_unvetted_marker():
     r = run_hook(question_input(box=marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted box: the same question with an Unvetted: line passes after one model attempt, the check always runs",
           r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+    # A limits file that cannot be read leaves the judge no time it can answer in: the question is refused as Unvetted too.
+    for kind in ("import", "json"):
+        r = run_hook(question_input(box=box, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
+                     hook=limits_broken_hook(kind))
+        check("unvetted box: a limits file that cannot be read (%s) still refuses the question as Unvetted" % kind,
+              refused_as_unvetted(r), detail(r))
 
 
 def case_unvetted_page_marker():
@@ -1627,6 +2421,12 @@ def case_unvetted_page_marker():
     r = run_hook(page_input("set", marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted page: the same item with an Unvetted: line in context passes after one model attempt",
           r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+    # A limits file that cannot be read leaves the page reviewer no time it can answer in: the write is refused as Unvetted too.
+    for kind in ("import", "json"):
+        r = run_hook(page_input("set", item, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
+                     hook=limits_broken_hook(kind))
+        check("unvetted page: a limits file that cannot be read (%s) still refuses the item write as Unvetted" % kind,
+              refused_as_unvetted(r), detail(r))
 
 
 def case_unvetted_not_for_closed_items():
@@ -1655,6 +2455,10 @@ def case_unshown_id_takes_the_unvetted_path():
     check("unshown id: a refusal citing an id not shown takes the Unvetted path, not a plain refusal",
           r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "Unvetted:" in r.reason(),
           detail(r))
+    # The model's verdict is the cause, so its durations open the deny line's matched field (ruling 86e).
+    deny = [line.split("\t") for line in r.log.split("\n") if "\tdeny\t" in line]
+    check("unshown id: the bogus-cite deny line's matched field opens with the envelope's durations (ruling 86e)",
+          len(deny) == 1 and len(deny[0]) >= 5 and deny[0][4].startswith(cost_probe.LINE_DURATIONS), detail(r))
 
 
 def case_marker_does_not_skip_the_check():
@@ -1667,6 +2471,336 @@ def case_marker_does_not_skip_the_check():
     check("unvetted marker: a marker written ahead of time does not skip the check, which refuses the ruled question",
           len(r.calls) == 1 and (r.deny() or {}).get("permissionDecision") == "deny" and "Unvetted:" not in r.reason(),
           detail(r))
+
+
+# ------------------------------------------------------------------ past rulings: the named allow and the refusal text
+#
+# A question whose `Based on (ruling):` line names a listed ruling (its id or its slug) passes by code, whatever the judge
+# answers. A refusal gives the id, the ruling's date from its listed line ("time unknown" when none), one sentence of what
+# the ruling decides, and the remedy line. It never says "settles" and never carries an order to the session. The Stop
+# path pins the same text in lint/test_report_guard.py. Every answer here is the stub's: no model runs.
+APPS_ID, APPS_DATE = "decisions/" + APPS_SLUG, "2026-10-28"
+APPS_DECIDES = "the ruling keeps the apps' access to claude-settings as is, because calling into a repo is straightforward"
+APPS_REASON = "decisions/%s: %s." % (APPS_SLUG, APPS_DECIDES)
+APPS_SETTLES_REASON = "decisions/%s settles this: %s." % (APPS_SLUG, APPS_DECIDES)
+APPS_ORDER_REASON = "decisions/%s: %s. Take a pick and drop this question." % (APPS_SLUG, APPS_DECIDES)
+# The one sentence of what the listed ruling decides: the first sentence of APPS_RULING, id and date left out.
+RULING_CORE = ("keep the apps' access to claude-settings as is, because it makes calling into a repo straightforward; "
+               "revisit if it gets bloated.")
+UNDATED_SLUG = "github-apps-undated"
+UNDATED_RULING = "Owner: keep the apps' access to claude-settings as is, because calling into a repo is straightforward."
+UNDATED_REPO = make_repo("ruling-undated", decisions={UNDATED_SLUG: UNDATED_RULING})
+# A listed line that holds a later date after the ruling's own date, which sits beside its owner marker.
+TWO_DATE_RULING = ("Owner, 2026-10-28, page item 9: keep the apps' access to claude-settings as is, because it makes "
+                   "calling into a repo straightforward; revisit if it gets bloated. Reopened 2026-11-24 by a later edit.")
+TWO_DATE_REPO = make_repo("ruling-two-dates", decisions={APPS_SLUG: TWO_DATE_RULING})
+
+
+def judged_refusal(reason, question=None, labels=None):
+    body = {"ok": False, "reason": reason}
+    if question is not None:  # the retired number form of the answer (F8): the code no longer reads it
+        body["question"] = question
+    if labels is not None:  # the labels of the questions the listed ruling covers, as the prompt gave them: Q1, Q2, ...
+        body["questions"] = labels
+    return json.dumps(body)
+
+
+def judge_refusal_run(reason, box=None, repo=None, question=None, labels=None):
+    """The run of a question the stub judge refuses with `reason`. The default box asks the covered question and names no
+    ruling; a case passes its own box."""
+    if box is None:
+        box = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_BASED, options=APPS_OPTIONS)
+    return run_hook(question_input(box=box, cwd=repo or DECISIONS_REPO),
+                    answer=judged_refusal(reason, question, labels))
+
+
+def question_labels(prompt, words):
+    """The labels (Q1, Q2, ...) that the prompt gives the question whose text holds `words`: for each occurrence of `words`,
+    the nearest label within 30 characters before it. A set; empty when no occurrence has a label."""
+    found, start = set(), prompt.find(words)
+    while start >= 0:
+        near = re.findall(r"\bQ\d+\b", prompt[max(0, start - 30):start])
+        if near:
+            found.add(near[-1])
+        start = prompt.find(words, start + 1)
+    return found
+
+
+def case_past_ruling_named_line_passes_when_the_judge_refuses():
+    import question_form  # the one form check (hooks/question_form.py)
+    box = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_CITED, options=APPS_OPTIONS)
+    check("past ruling named: the named box passes chat_hit", question_form.chat_hit(box) == ("", ""),
+          question_form.chat_hit(box))
+    r = judge_refusal_run(APPS_REASON, box=box)
+    check("past ruling named: a Based on (ruling) line that names the listed slug passes, though the judge refuses",
+          r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+
+
+def case_past_ruling_refusal_says_may_be_stale():
+    r = judge_refusal_run(APPS_REASON)
+    check("past ruling text: the refusal says the ruling may be stale", "may be stale" in r.reason(), detail(r))
+
+
+def case_past_ruling_refusal_gives_the_id_and_the_ruling_date():
+    r = judge_refusal_run(APPS_REASON)
+    check("past ruling text: the refusal gives the listed id and the date of its ruling line, as <id> (<date>)",
+          "%s (%s)" % (APPS_ID, APPS_DATE) in r.reason(), detail(r))
+
+
+def case_past_ruling_refusal_holds_the_remedy_line():
+    r = judge_refusal_run(APPS_REASON)
+    check("past ruling text: the refusal holds the remedy line, Based on (ruling) with the id, the date and may be stale",
+          "Based on (ruling): %s (%s), may be stale:" % (APPS_ID, APPS_DATE) in r.reason(), detail(r))
+
+
+def case_past_ruling_refusal_never_says_settles():
+    r = judge_refusal_run(APPS_SETTLES_REASON)
+    check("past ruling text: the refusal never says settles, though the judge's reason does",
+          re.search("settles", r.reason(), re.I) is None, detail(r))
+
+
+def case_past_ruling_refusal_drops_the_judge_order_and_keeps_the_sentence():
+    r = judge_refusal_run(APPS_ORDER_REASON)
+    check("past ruling text: the judge's order to the session (take a pick, drop the question) never reaches the refusal",
+          "take a pick" not in r.reason().lower() and "drop this question" not in r.reason().lower(), detail(r))
+    check("past ruling text: the one sentence of what the listed ruling decides, from its own line, reaches the refusal",
+          RULING_CORE in r.reason(), detail(r))
+
+
+def case_past_ruling_undated_ruling_says_time_unknown():
+    r = judge_refusal_run("decisions/%s: the ruling keeps the apps' access as is." % UNDATED_SLUG, repo=UNDATED_REPO)
+    check("past ruling time: a ruling line with no date gives the time as time unknown", "time unknown" in r.reason(),
+          detail(r))
+
+
+def case_past_ruling_two_questions_name_one_of_them():
+    first = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_BASED, options=APPS_OPTIONS)
+    second = good_box(goal=CAPS_GOAL, problem=CAPS_PROBLEM, based=CAPS_BASED, options=CAPS_OPTIONS)
+    r = judge_refusal_run(APPS_REASON, box={"questions": first["questions"] + second["questions"]})
+    check("past ruling two questions: the refusal names one of the questions, since the judge cannot say which",
+          "one of the questions" in r.reason(), detail(r))
+
+
+# Two questions in one box. Each question's own Based on (ruling) line is read, so a line in one question does not pass
+# its unnamed neighbour. The second question is about the apps too and names no ruling; RENOVATE_WORDS are its first words.
+RENOVATE_GOAL = "Goal: confirm whether Renovate keeps access to claude-settings"
+RENOVATE_PROBLEM = "Problem (risk): Renovate can reach the repo, so keeping or removing it needs your word"
+RENOVATE_WORDS = "Goal: confirm whether Renovate"
+
+
+def names_second_question(reason):
+    """True when the refusal names the second question, by its first words or as the second question."""
+    low = reason.lower()
+    return RENOVATE_WORDS in reason or "second question" in low or "question 2" in low
+
+
+def case_past_ruling_unnamed_question_beside_a_named_one_is_refused():
+    # The judge lists Q2, the question that names no ruling. The naming reads that label; with no list the text says
+    # one of the questions.
+    first = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_CITED, options=APPS_OPTIONS)
+    second = good_box(goal=RENOVATE_GOAL, problem=RENOVATE_PROBLEM, based=APPS_BASED, options=CAPS_OPTIONS)
+    r = judge_refusal_run(APPS_REASON, box={"questions": first["questions"] + second["questions"]}, labels=["Q2"])
+    check("past ruling named beside unnamed: the second question, which names no ruling, is refused though the first names it",
+          (r.deny() or {}).get("permissionDecision") == "deny", detail(r))
+    check("past ruling named beside unnamed: the refusal names the second question by its first words or its number",
+          names_second_question(r.reason()), detail(r))
+
+
+def case_past_ruling_each_covered_question_naming_the_ruling_passes():
+    # Control: when each covered question names the ruling, the box passes though the judge refuses.
+    first = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_CITED, options=APPS_OPTIONS)
+    second = good_box(goal=RENOVATE_GOAL, problem=RENOVATE_PROBLEM, based=APPS_CITED, options=CAPS_OPTIONS)
+    r = judge_refusal_run(APPS_REASON, box={"questions": first["questions"] + second["questions"]})
+    check("past ruling control: a box whose covered questions each name the ruling passes, though the judge refuses",
+          r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+
+
+def case_past_ruling_unnamed_covered_question_is_refused():
+    r = judge_refusal_run(APPS_REASON)
+    check("past ruling control: a covered question with no Based on (ruling) line is refused",
+          (r.deny() or {}).get("permissionDecision") == "deny", detail(r))
+
+
+def case_past_ruling_id_outside_a_based_on_line_is_refused():
+    problem = "Problem (risk): %s leaves the apps' access open, so keeping or removing them needs your word" % APPS_ID
+    box = good_box(goal=APPS_GOAL, problem=problem, based=APPS_BASED, options=APPS_OPTIONS)
+    r = judge_refusal_run(APPS_REASON, box=box)
+    check("past ruling control: the id named in the Problem line, and in no Based on (ruling) line, is still refused",
+          (r.deny() or {}).get("permissionDecision") == "deny", detail(r))
+
+
+def case_past_ruling_remedy_line_passes_the_question_once_added():
+    reason = judge_refusal_run(APPS_REASON).reason()
+    start = reason.find("Based on (ruling):")
+    end = reason.find("may be stale:", start) if start >= 0 else -1
+    check("past ruling remedy: the refusal holds a Based on (ruling) remedy line to add to the question",
+          start >= 0 and end > start, reason)
+    if start < 0 or end < 0:
+        return
+    line = reason[start:end + len("may be stale:")] + " the apps were not revisited since."
+    box = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_BASED, options=APPS_OPTIONS)
+    box["questions"][0]["question"] += "\n" + line
+    r = judge_refusal_run(APPS_REASON, box=box)
+    check("past ruling remedy: the question with the remedy line added passes, though the judge still refuses",
+          r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+
+
+def case_past_ruling_retired_number_does_not_pass_the_unnamed_neighbour():
+    # F8: the retired number form named question 1, which names the ruling, and passed question 2, which names none. The
+    # code no longer reads the number, so question 2 is refused and the refusal names it.
+    first = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_CITED, options=APPS_OPTIONS)
+    second = good_box(goal=RENOVATE_GOAL, problem=RENOVATE_PROBLEM, based=APPS_BASED, options=CAPS_OPTIONS)
+    r = judge_refusal_run(APPS_REASON, box={"questions": first["questions"] + second["questions"]}, question=1,
+                          labels=["Q2"])
+    check("past ruling F8: the old number 1, on a box whose question 2 names no ruling, still refuses question 2",
+          (r.deny() or {}).get("permissionDecision") == "deny", detail(r))
+    check("past ruling F8: the refusal names question 2 by its first words",
+          RENOVATE_WORDS in r.reason(), detail(r))
+
+
+# The judge's list of labels (`questions`) and the refusal text, on the chat box. The code labels each question Q1, Q2, ...
+# in the text the judge reads; a listed question that names no ruling is refused by its label, and an unlisted one is never
+# refused. Without a list, or with a label that names no question, the refusal says one of the questions.
+APPS_GOAL_WORDS = "Goal: decide whether the GitHub apps"
+CAPS_WORDS = "Goal: know whether the CI job cap"
+HINT_PHRASE = "on its own line under its question"
+FORM_REASON = "The Problem line does not say why it needs your word, as decisions/%s does not either." % APPS_SLUG
+
+
+def case_past_ruling_question_labels_reach_the_judge():
+    # F9: the text the judge reads labels each question unit once, Q1 for the first question and Q2 for the second, so the
+    # judge's list and the code's refusal count the same units.
+    first = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_CITED, options=APPS_OPTIONS)
+    second = good_box(goal=RENOVATE_GOAL, problem=RENOVATE_PROBLEM, based=APPS_BASED, options=CAPS_OPTIONS)
+    r = run_hook(question_input(box={"questions": first["questions"] + second["questions"]}, cwd=DECISIONS_REPO),
+                 answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("past ruling labels: the text the judge reads labels the first question Q1",
+          "Q1" in question_labels(prompt, APPS_GOAL_WORDS), detail(r))
+    check("past ruling labels: the text the judge reads labels the second question Q2",
+          "Q2" in question_labels(prompt, RENOVATE_WORDS), detail(r))
+
+
+def case_past_ruling_listed_unnamed_question_is_refused_by_its_label():
+    # The judge lists Q2 only. Q2 names no ruling, so it is refused and named by its label and first words. Q3 names no
+    # ruling and the judge did not list it, so it is never refused.
+    first = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_CITED, options=APPS_OPTIONS)
+    second = good_box(goal=RENOVATE_GOAL, problem=RENOVATE_PROBLEM, based=APPS_BASED, options=CAPS_OPTIONS)
+    third = good_box(goal=CAPS_GOAL, problem=CAPS_PROBLEM, based=CAPS_BASED, options=CAPS_OPTIONS)
+    box = {"questions": first["questions"] + second["questions"] + third["questions"]}
+    r = judge_refusal_run(APPS_REASON, box=box, labels=["Q2"])
+    check("past ruling listed: the listed Q2, which names no ruling, is refused, named by its label and first words",
+          (r.deny() or {}).get("permissionDecision") == "deny" and "Q2" in r.reason()
+          and RENOVATE_WORDS in r.reason(), detail(r))
+    check("past ruling listed: the unlisted Q3 is never refused, so the refusal does not say one of the questions",
+          "one of the questions" not in r.reason() and CAPS_WORDS not in r.reason(), detail(r))
+
+
+def case_past_ruling_fallback_without_a_list_says_one_of_the_questions():
+    # No list: each question that names no ruling is refused, and the text says one of the questions, naming none.
+    first = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_CITED, options=APPS_OPTIONS)
+    second = good_box(goal=RENOVATE_GOAL, problem=RENOVATE_PROBLEM, based=APPS_BASED, options=CAPS_OPTIONS)
+    r = judge_refusal_run(APPS_REASON, box={"questions": first["questions"] + second["questions"]})
+    check("past ruling fallback: with no list the refusal says one of the questions and names no question",
+          "one of the questions" in r.reason() and RENOVATE_WORDS not in r.reason(), detail(r))
+
+
+def case_past_ruling_unattached_based_line_gets_the_hint():
+    # F10: the Based on (ruling) line is in bold, so the code cannot read it as the question's own line. The refusal says
+    # where that line must sit.
+    import question_form  # the one form check (hooks/question_form.py)
+    bold = "**Based on (ruling):** github-apps-keep-access says revisit only if the apps get bloated."
+    box = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=(APPS_BASED[0], bold), options=APPS_OPTIONS)
+    check("past ruling hint fixture: the box passes chat_hit", question_form.chat_hit(box) == ("", ""),
+          question_form.chat_hit(box))
+    r = judge_refusal_run(APPS_REASON, box=box)
+    check("past ruling hint: a refused question whose Based on (ruling) line could not be attached says where that line sits",
+          HINT_PHRASE in r.reason(), detail(r))
+
+
+def case_past_ruling_no_based_line_gets_no_hint():
+    # Control: a question with no Based on (ruling) line at all gets no hint about where one sits.
+    r = judge_refusal_run(APPS_REASON)
+    check("past ruling hint control: a refused question with no Based on (ruling) line gets no hint",
+          HINT_PHRASE not in r.reason(), detail(r))
+
+
+def case_past_ruling_form_refusal_without_an_opener_keeps_its_rule():
+    # F11: the judge marks this refusal as item 2, a form item, and its reason opens with no item number. It keeps the
+    # question judge's rule and its text, and the Based on (ruling) line that names the listed ruling does not pass it.
+    box = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_CITED, options=APPS_OPTIONS)
+    r = run_hook(question_input(box=box, cwd=DECISIONS_REPO),
+                 answer=json.dumps({"ok": False, "reason": FORM_REASON, "item": 2}))
+    check("past ruling form F11: the form refusal is still refused, though its Based on (ruling) line names the ruling",
+          (r.deny() or {}).get("permissionDecision") == "deny", detail(r))
+    check("past ruling form F11: the form refusal is logged as question-judge, not past-ruling",
+          r.log.count("\tdeny\tquestion-judge\t") == 1 and "\tdeny\tpast-ruling\t" not in r.log, detail(r))
+    check("past ruling form F11: the refusal keeps the judge's own reason", FORM_REASON in r.reason(), detail(r))
+
+
+def case_past_ruling_form_control_without_a_form_mark_is_past_ruling():
+    # Control: the same reason with no form mark names a listed id, so it is a past-ruling refusal. A verdict marked item 8
+    # keeps the named allow: its Based on (ruling) line passes.
+    unnamed = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_BASED, options=APPS_OPTIONS)
+    r = run_hook(question_input(box=unnamed, cwd=DECISIONS_REPO), answer=json.dumps({"ok": False, "reason": FORM_REASON}))
+    check("past ruling form control: a reason with no form mark that names a listed id is logged as past-ruling",
+          "\tdeny\tpast-ruling\t" in r.log, detail(r))
+    named = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_CITED, options=APPS_OPTIONS)
+    r = run_hook(question_input(box=named, cwd=DECISIONS_REPO),
+                 answer=json.dumps({"ok": False, "reason": APPS_REASON, "item": 8}))
+    check("past ruling form control: a past-ruling verdict marked item 8 passes when its Based on (ruling) line names it",
+          r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
+
+
+def case_past_ruling_refusal_gives_the_rulings_own_date_not_a_later_one():
+    # A listed line with a later date still shows the ruling's own date, the one beside its owner marker.
+    r = judge_refusal_run(APPS_REASON, repo=TWO_DATE_REPO)
+    check("past ruling date: the refusal gives the ruling's own date, 2026-10-28, not the later date in its line",
+          "%s (2026-10-28)" % APPS_ID in r.reason(), detail(r))
+
+
+def case_past_ruling_skip_order_never_reaches_the_refusal():
+    # An order in words the phrase list lacks never reaches the refusal; the text says what the ruling decides.
+    r = judge_refusal_run(APPS_REASON + " Skip the question and take the default answer.")
+    check("past ruling order: 'skip the question' from the judge never reaches the refusal text",
+          "skip the question" not in r.reason().lower(), detail(r))
+    check("past ruling order: the refusal says what the listed ruling decides, from its own line",
+          RULING_CORE in r.reason(), detail(r))
+
+
+def case_past_ruling_choose_order_never_reaches_the_refusal():
+    # A second order in words the phrase list lacks.
+    r = judge_refusal_run(APPS_REASON + " Choose the first option.")
+    check("past ruling order: 'choose the first option' from the judge never reaches the refusal text",
+          "choose the first option" not in r.reason().lower(), detail(r))
+
+
+def case_past_ruling_form_item_reason_is_not_labelled_past_ruling():
+    # A judge reason that opens with a form item is a form refusal. It keeps the judge's text and rule question-judge.
+    r = judge_refusal_run("Item 3: the question leans on %s, which is a form miss." % APPS_ID)
+    check("past ruling form: an item 3 reason that names a listed id is logged as question-judge, not past-ruling",
+          r.log.count("\tdeny\tquestion-judge\t") == 1 and "\tdeny\tpast-ruling\t" not in r.log, detail(r))
+    check("past ruling form: an item 3 reason keeps the judge's own text", "Item 3: the question leans on" in r.reason(),
+          detail(r))
+
+
+def case_past_ruling_form_item_reason_stays_refused_beside_a_named_line():
+    # A form refusal whose reason names a listed id stays refused though the question's Based on (ruling) line names it.
+    box = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_CITED, options=APPS_OPTIONS)
+    r = judge_refusal_run("Item 3: the question leans on %s, which is a form miss." % APPS_ID, box=box)
+    check("past ruling form beside a named line: an item 3 reason stays refused, though the Based on (ruling) line names it",
+          (r.deny() or {}).get("permissionDecision") == "deny", detail(r))
+    check("past ruling form beside a named line: that refusal is logged as question-judge, not past-ruling",
+          r.log.count("\tdeny\tquestion-judge\t") == 1 and "\tdeny\tpast-ruling\t" not in r.log, detail(r))
+
+
+def case_past_ruling_bulleted_based_on_ruling_line_passes():
+    # A Based on (ruling) line written as a list item names the ruling, so the question passes.
+    box = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=(APPS_BASED[0], "- " + APPS_CITED[0]),
+                   options=APPS_OPTIONS)
+    r = judge_refusal_run(APPS_REASON, box=box)
+    check("past ruling bullet: a bulleted Based on (ruling) line that names the listed slug passes, though the judge refuses",
+          r.code == 0 and r.out == "" and "\tdeny\t" not in r.log, detail(r))
 
 
 def case_unknown_names_the_claude_settings_records():
@@ -1723,7 +2857,7 @@ def case_mid_reason_unlisted_id_is_a_plain_refusal():
 
 # The cost of one fire of the judged tools: a question, a page write, an Agent spawn, and the two Opus reads.
 # A judged question or page write makes one model call, and its one child is the roadmap read, `git`. A tool
-# this hook does not judge, or a read of the page, starts nothing. The opus pair (opus_ask, then opus_scope, which
+# this hook does not judge, or a read of the page, starts nothing. The model ask (model_ask, then opus_scope, which
 # the local_time row's grant calls) makes one call each, and the two timeouts fit that row.
 
 class CostTests(unittest.TestCase):
@@ -1736,9 +2870,29 @@ class CostTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
-    def fire(self, stdin_text, answers=None):
+    def fire(self, stdin_text, answers=None, env=None):
         folder = tempfile.mkdtemp(dir=self.folder)
-        return cost_probe.run_hook(HOOK, stdin_text, folder, answers)
+        return cost_probe.run_hook(HOOK, stdin_text, folder, answers, env=env)
+
+    def clocked(self, stdin_text, step):
+        """One judged call on a synthetic clock that starts at 1000 s and moves `step` s per child start (cost_probe)."""
+        return self.fire(stdin_text, [[json.loads(ALLOW), None]], env={"COST_CLOCK": "1000", "COST_CLOCK_STEP": str(step)})
+
+    def assert_time_left(self, fast, slow, margin_id):
+        """A judged call waits the command-hook-timeout row less its margin row less the time spent before the call. Two
+        runs with different time spent show the limit falls by exactly that difference; that check reads no margin row. The
+        margin row then gives the exact limit at no time spent."""
+        self.assertEqual((len(fast["models"]), len(slow["models"])), (1, 1),
+                         "one judged call per run; got %r, %r" % (fast["models"], slow["models"]))
+        spent_fast, spent_slow = fast["models"][0]["now"] - 1000.0, slow["models"][0]["now"] - 1000.0
+        self.assertGreater(spent_slow, spent_fast, "no child start before the call, so the clock never moved: the case is vacuous")
+        self.assertEqual(fast["models"][0]["timeout"] - slow["models"][0]["timeout"], spent_slow - spent_fast,
+                         "the call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, not the time left"
+                         % (fast["models"][0]["timeout"], spent_fast, slow["models"][0]["timeout"], spent_slow))
+        margin = limits.limit(margin_id)
+        self.assertEqual(fast["models"][0]["timeout"], limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast,
+                         "the call waits %r s, want the 600 s row less the margin %r s (%s) less the time spent %r s"
+                         % (fast["models"][0]["timeout"], margin, margin_id, spent_fast))
 
     def test_a_tool_this_hook_does_not_judge_starts_nothing(self):
         run = self.fire(json.dumps({"session_id": SID_A, "tool_name": "Bash", "tool_input": {"command": "ls"}}))
@@ -1748,31 +2902,85 @@ class CostTests(unittest.TestCase):
         run = self.fire(page_input("get", None, doc_id="c133", cwd=CI_REPO))
         self.assertEqual((run["code"], run["models"], run["children"], run["files"]), (0, [], [], []))
 
-    def test_an_agent_spawn_costs_one_model_call_and_no_git_read(self):
-        # An Agent spawn has no question unit, so the past-ruling read (the one git read) never runs, even in a repo.
+    def test_a_passed_spawn_makes_no_model_call_no_child_and_no_file(self):
+        # A builder spawn with no order is passed by the spawn judge's filter before any model call: no model call, no child
+        # process, and no file written (no judge-call line, since no judge ran).
         spawn = {"session_id": SID_A, "cwd": CI_REPO, "tool_name": "Agent",
                  "tool_input": {"subagent_type": "builder", "model": "sonnet", "description": "build",
                                 "prompt": "Build the parser."}}
-        run = self.fire(json.dumps(spawn), [[json.loads(ALLOW), None]])
+        run = self.clocked(json.dumps(spawn), 0)
+        self.assertEqual((run["code"], run["out"], len(run["models"])), (0, "", 0),
+                         "a passed spawn: exit 0, empty stdout, no model call; got %r" % (run,))
+        self.assertEqual(run["children"], [], "a passed spawn starts no child process; got %r" % run["children"])
+        self.assertEqual(run["files"], [], "a passed spawn writes no file; got %r" % run["files"])
+
+    def test_an_agent_spawn_costs_one_model_call_and_no_git_read(self):
+        # An Agent spawn has no question unit, so the past-ruling read (the one git read) never runs, even in a repo.
+        # The one spawn the model reads: an audit Explore on haiku (spawn_judged). A builder spawn makes no call at all.
+        spawn = {"session_id": SID_A, "cwd": CI_REPO, "tool_name": "Agent",
+                 "tool_input": {"subagent_type": "Explore", "model": "haiku", "description": "audit",
+                                "prompt": "Audit the parser."}}
+        run = self.clocked(json.dumps(spawn), 0)  # the call ends before the row: the row less judge-margin-spawn-check (ruling 92)
         self.assertEqual((run["code"], len(run["models"])), (0, 1), "one spawn, one model call; got %r" % run["models"])
+        row = limits.limit("command-hook-timeout")
+        self.assertLess(run["models"][0]["timeout"], row,
+                        "the spawn call waits %r s, the whole command-hook-timeout row, so the app's cut can come first"
+                        % run["models"][0]["timeout"])
+        self.assertIn("judge-margin-spawn-check", [found["id"] for found in limits.rows()],
+                      "limits.json has no row judge-margin-spawn-check for the spawn check's margin")
+        margin, spent = limits.limit("judge-margin-spawn-check"), run["models"][0]["now"] - 1000.0
+        self.assertEqual(run["models"][0]["timeout"], row - margin - spent,
+                         "the spawn call waits %r s, want the row %r s less the margin %r s less the time spent %r s"
+                         % (run["models"][0]["timeout"], row, margin, spent))
         self.assertEqual(run["children"], [], "an Agent spawn starts no child, so no git read; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allowed spawn writes no file; got %r" % run["files"])
+        # Pick 94b: the spawn check is a judge call like the others, so its one judge-call line is written after the verdict,
+        # labelled by its tool (Agent), decision noted, rule judge-call, with the session of the spawn.
+        self.assertEqual(run["files"], ["guard.log"], "an allowed spawn writes its judge-call line and no other file; got %r"
+                         % run["files"])
+        self.assertEqual(len(run["log"]), 1, "one spawn, one judge-call line (pick 94b); got %r" % run["log"])
+        parts = run["log"][0].split("\t") if run["log"] else []
+        self.assertEqual((parts[1:4] if len(parts) == 6 else None), ["Agent", "noted", "judge-call"],
+                         "the spawn's line names the Agent tool, decision noted, rule judge-call; got %r" % run["log"])
+        self.assertEqual(parts[5:6], [SID_A], "the spawn's line carries the spawn's session; got %r" % run["log"])
 
     def test_a_judged_page_write_costs_one_model_call_and_two_git_reads(self):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
-        run = self.fire(page_input("set", item, doc_id="c133", cwd=CI_REPO), [[json.loads(ALLOW), None]])
+        stdin_text = page_input("set", item, doc_id="c133", cwd=CI_REPO)
+        run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged write, one model call; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allow writes no file")
+        self.assertEqual(run["files"], ["guard.log"], "an allow writes its judge-call line only; got %r" % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
+                         "one judged write, one judge-call line (pick 94b); got %r" % run["log"])
+        # The page write is fail-closed too (an Unvetted refusal on a timeout), so it waits the question row's time left.
+        self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
+
+    def test_a_judged_reply_costs_one_model_call_and_no_git_read(self):
+        # A reply-only write reads the reply and its note in one model call. It reads no git: the ruled store and the roadmap
+        # are read for a decision item, not for a reply. The fixture style tree holds the anchor, so the real file's wording
+        # does not decide this case.
+        folder = tempfile.mkdtemp(dir=self.folder)
+        stdin_text = page_input("update", reply_update(reply_pair("P03")["reply"], "explain in full"), doc_id="c133",
+                                cwd=CI_REPO)
+        run = cost_probe.run_hook(reply_hook(), stdin_text, folder, [[json.loads(ALLOW), None]],
+                                  env={"COST_CLOCK": "1000", "COST_CLOCK_STEP": "0"})
+        self.assertEqual(len(run["models"]), 1, "one reply write, one model call; got %r" % run["models"])
+        self.assertEqual(cost_probe.names(run["children"]), [],
+                         "a reply write starts no git child; got %r" % run["children"])
 
     def test_a_judged_question_costs_one_model_call_and_two_git_reads(self):
         box = good_box(goal=CI_GOAL, problem=CI_PROBLEM, based=CI_BASED, options=CI_CHAT_OPTIONS)
-        run = self.fire(question_input(box=box, cwd=CI_REPO), [[json.loads(ALLOW), None]])
+        stdin_text = question_input(box=box, cwd=CI_REPO)
+        run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged question, one model call; got %r" % run["models"])
+        # The question call is fail-closed (an Unvetted refusal on a timeout): it waits the question row's time left.
+        self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allowed question writes no file; got %r" % run["files"])
+        self.assertEqual(run["files"], ["guard.log"], "an allowed question writes its judge-call line only; got %r" % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
+                         "one judged question, one judge-call line (pick 94b); got %r" % run["log"])
 
     def test_a_refused_page_write_adds_the_guard_log_line_and_no_other_file(self):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
@@ -1782,15 +2990,18 @@ class CostTests(unittest.TestCase):
                          "a refused write reads the ruled store and the roadmap as an allow does: two git children; got %r"
                          % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "a refusal writes the guard log only; got %r" % run["files"])
+        # Pick 94b: a refused call writes two lines, its judge-call line (decision noted, after the verdict) and the refusal (deny).
+        self.assertEqual(sorted(line.split("\t")[2] for line in run["log"]), ["deny", "noted"],
+                         "a refused call writes its refusal and one judge-call line (pick 94b); got %r" % run["log"])
 
-    def test_the_opus_ask_and_scope_cost_one_call_each_and_fit_the_local_time_row(self):
+    def test_the_model_ask_and_scope_cost_one_call_each_and_fit_the_local_time_row(self):
         import call_judge
         import decision_watch
-        ask = cost_probe.CountingModel(({"ok": True}, None))
+        ask = cost_probe.CountingModel(({"ok": True, "model": "opus"}, None))
         with cost_probe.children() as started, mock.patch.object(decision_watch, "invoke_model", ask):
-            granted = call_judge.opus_ask("send opus judges")
-        self.assertTrue(granted)
-        self.assertEqual(len(ask.kwargs), 1, "the owner's ask makes one call")
+            granted = call_judge.model_ask("send opus judges")
+        self.assertEqual(granted, "opus", "a yes that names opus answers the family")
+        self.assertEqual(len(ask.kwargs), 1, "the owner's model ask makes one call")
         self.assertEqual(ask.kwargs[0]["timeout"], call_judge.OPUS_ASK_TIMEOUT)
         scope = cost_probe.CountingModel(({"ok": True, "roles": ["Explore"]}, None))
         with cost_probe.children() as more, mock.patch.object(decision_watch, "invoke_model", scope):
@@ -1798,17 +3009,378 @@ class CostTests(unittest.TestCase):
         self.assertEqual(roles, ["Explore"])
         self.assertEqual(len(scope.kwargs), 1, "the scope read makes one call")
         self.assertEqual(scope.kwargs[0]["timeout"], call_judge.OPUS_SCOPE_TIMEOUT)
+        # Pick 1: the typed-prompt hook's three calls name no log, so they write no judge-call line (the green control).
+        self.assertFalse(any("log_as" in kwargs for kwargs in ask.kwargs + scope.kwargs),
+                         "the local_time calls pass no log_as: pick 1 keeps their judge-call lines out")
         self.assertEqual((started.argvs, more.argvs), ([], []), "neither read starts a child")
         row = cost_probe.settings_timeout("local_time.py", "UserPromptSubmit")
         self.assertIsNotNone(row, "settings.json has a UserPromptSubmit row for local_time.py")
         self.assertLess(call_judge.OPUS_ASK_TIMEOUT + call_judge.OPUS_SCOPE_TIMEOUT, row,
                         "the two reads, back to back, end before the row's hook timeout")
 
+    def test_the_local_time_asks_keep_their_twenty_and_eight_seconds(self):
+        # Control (pick 93a). The typed-prompt hook keeps its own row, local-time-hook-timeout, so its two asks keep their
+        # inner limits. The question
+        # and page calls moved to their row's time left: test_a_judged_question_costs_one_model_call_and_two_git_reads and
+        # test_a_judged_page_write_costs_one_model_call_and_two_git_reads hold that.
+        import call_judge
+        self.assertEqual((call_judge.OPUS_ASK_TIMEOUT, call_judge.OPUS_SCOPE_TIMEOUT), (20, 8),
+                         "the local_time asks keep their 20 s and 8 s")
+
+
+# ------------------------------------------------------------------ the judge's words never reach a refusal (debt judge-dash-order-passes)
+#
+# Two paths carried the judge's own words into a refusal. A reply that is not JSON put its first 120 characters into the
+# Unvetted refusal. An item-8 answer that named no listed ruling went into the refusal as written. Each refusal keeps its
+# rule, and its text is written by code. The stub answers, so no model runs. ORDER_WORDS are the judge's words that no
+# code-written sentence uses: a refusal that holds one of them carries the judge's own words.
+JUDGE_REPLY = "Take a pick and drop the question."
+ORDER_WORDS = ("take", "pick", "drop")
+# Path 1, the reply could not be read: the why that the Unvetted refusal gives, on the chat path and on the Stop path.
+UNREADABLE_WHY = "the judge's reply could not be read"
+# Path 2, item 8 named no listed ruling: the code-written text that stands in for the judge's reason.
+NO_ID_SENTENCE = ("A past ruling may cover this question, but the check named none of the listed rulings. Read the listed "
+                  "rulings: if one decides this question, add a `Based on (ruling): <id>` line that names it and send the "
+                  "question again. If none does, send the question again as it is.")
+
+
+def order_words_in(text):
+    """The order words of JUDGE_REPLY that `text` holds as whole words. An empty list when it holds none."""
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    return [w for w in ORDER_WORDS if w in words]
+
+
+NO_ITEM = object()  # a verdict with no `item` key
+COUNT_REASON = "8 options is too many for one question."  # opens with the digit 8 as a count, not an item mark
+DOT_OPENER = "8. A past ruling may cover this."
+ITEM_OPENER = "Item 8: a past ruling may cover this."
+
+
+def item_eight_refusal(reason, item=8):
+    verdict = {"ok": False, "reason": reason} if item is NO_ITEM else {"ok": False, "item": item, "reason": reason}
+    return json.dumps(verdict)
+
+
+def item_eight_run(reason, item=8):
+    """The run of the item-8 box, the box that names no listed ruling, with the stub judge refusing `reason` as `item`."""
+    box = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_BASED, options=APPS_OPTIONS)
+    return run_hook(question_input(box=box, cwd=DECISIONS_REPO), answer=item_eight_refusal(reason, item))
+
+
+def item_eight_scope(r):
+    """The scope of an item-8 case: one model call, and a refusal denied under question-judge, not the Unvetted path."""
+    return (len(r.calls) == 1 and (r.deny() or {}).get("permissionDecision") == "deny"
+            and r.reason().startswith("question-judge: ") and "could not run" not in r.reason())
+
+
+def case_unreadable_reply_refusal_holds_no_judge_words():
+    box = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_BASED, options=APPS_OPTIONS)
+    r = run_hook(question_input(box=box, cwd=DECISIONS_REPO), answer=JUDGE_REPLY)
+    check("unreadable reply: the refusal is denied under the call's rule, question-judge, after one model call",
+          (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith("question-judge: ")
+          and len(r.calls) == 1, detail(r))
+    check("unreadable reply: the refusal says in code-written words that the judge's reply could not be read",
+          UNREADABLE_WHY in r.reason(), detail(r))
+    check("unreadable reply: the refusal holds none of the judge's order words",
+          order_words_in(r.reason()) == [], detail(r))
+
+
+def case_item_eight_without_a_listed_id_holds_no_judge_words():
+    box = good_box(goal=APPS_GOAL, problem=APPS_PROBLEM, based=APPS_BASED, options=APPS_OPTIONS)
+    r = run_hook(question_input(box=box, cwd=DECISIONS_REPO), answer=item_eight_refusal(JUDGE_REPLY))
+    check("item 8 without an id: the refusal is denied under the call's rule, question-judge",
+          (r.deny() or {}).get("permissionDecision") == "deny" and r.reason().startswith("question-judge: "), detail(r))
+    check("item 8 without an id: the refusal says a past ruling may cover the question but none was named, and what to do next",
+          NO_ID_SENTENCE in r.reason(), detail(r))
+    check("item 8 without an id: the refusal holds none of the judge's order words",
+          order_words_in(r.reason()) == [], detail(r))
+
+
+def case_item_eight_string_mark_without_a_listed_id_holds_no_judge_words():
+    # The judge marks item 8 as the string "8". The mark still names item 8, so the refusal is the code-written sentence.
+    import question_form  # the one form check (hooks/question_form.py)
+    r = item_eight_run(JUDGE_REPLY, item="8")
+    check("item \"8\" string: one model call, and the refusal is denied under question-judge, not the Unvetted path",
+          item_eight_scope(r), detail(r))
+    check("item \"8\" string: the refusal holds the constant NO_RULING_NAMED_TEXT, not the judge's reason",
+          question_form.NO_RULING_NAMED_TEXT in r.reason(), detail(r))
+    check("item \"8\" string: the refusal holds none of the judge's order words", order_words_in(r.reason()) == [], detail(r))
+
+
+def case_item_string_two_keeps_the_judge_reason():
+    # Control: the same reason marked with the string "2" is no item 8 mark, so the judge's reason stays.
+    import question_form  # the one form check (hooks/question_form.py)
+    r = item_eight_run(JUDGE_REPLY, item="2")
+    check("item \"2\" string: one model call, and the refusal is denied under question-judge, not the Unvetted path",
+          item_eight_scope(r), detail(r))
+    check("item \"2\" string: the refusal keeps the judge's reason", JUDGE_REPLY in r.reason(), detail(r))
+    check("item \"2\" string: the refusal does not hold the constant NO_RULING_NAMED_TEXT",
+          question_form.NO_RULING_NAMED_TEXT not in r.reason(), detail(r))
+
+
+def case_item_eight_count_opener_without_an_item_keeps_the_judge_reason():
+    # No `item` field, and the reason opens with the digit 8 as a count. A count marks no item, so the reason stays.
+    import question_form  # the one form check (hooks/question_form.py)
+    r = item_eight_run(COUNT_REASON, item=NO_ITEM)
+    check("count opener: one model call, and the refusal is denied under question-judge, not the Unvetted path",
+          item_eight_scope(r), detail(r))
+    check("count opener: the refusal keeps the judge's reason", COUNT_REASON in r.reason(), detail(r))
+    check("count opener: the refusal does not hold the constant NO_RULING_NAMED_TEXT",
+          question_form.NO_RULING_NAMED_TEXT not in r.reason(), detail(r))
+
+
+def case_item_eight_marked_openers_without_an_item_give_the_constant():
+    # Control: a reason that opens with an item 8 mark, with no `item` field and no listed id, is the code-written sentence.
+    import question_form  # the one form check (hooks/question_form.py)
+    for label, reason in (("8. opener", DOT_OPENER), ("Item 8: opener", ITEM_OPENER)):
+        r = item_eight_run(reason, item=NO_ITEM)
+        check("%s control: one model call, and the refusal is denied under question-judge, not the Unvetted path" % label,
+              item_eight_scope(r), detail(r))
+        check("%s control: the refusal holds the constant NO_RULING_NAMED_TEXT" % label,
+              question_form.NO_RULING_NAMED_TEXT in r.reason(), detail(r))
+
+
+def case_item_eight_float_without_a_listed_id_holds_no_judge_words():
+    # The judge marks item 8 as the float 8.0. That is the whole number 8, so the refusal is the code-written sentence.
+    import question_form  # the one form check (hooks/question_form.py)
+    r = item_eight_run(JUDGE_REPLY, item=8.0)
+    check("item 8.0: one model call, and the refusal is denied under question-judge, not the Unvetted path",
+          item_eight_scope(r), detail(r))
+    check("item 8.0: the refusal holds the constant NO_RULING_NAMED_TEXT, not the judge's reason",
+          question_form.NO_RULING_NAMED_TEXT in r.reason(), detail(r))
+    check("item 8.0: the refusal holds none of the judge's order words", order_words_in(r.reason()) == [], detail(r))
+
+
+def case_item_float_two_keeps_the_judge_reason():
+    # Control: the float 2.0 is no item 8 mark, so the judge's reason stays.
+    import question_form  # the one form check (hooks/question_form.py)
+    r = item_eight_run(JUDGE_REPLY, item=2.0)
+    check("item 2.0: one model call, and the refusal is denied under question-judge, not the Unvetted path",
+          item_eight_scope(r), detail(r))
+    check("item 2.0: the refusal keeps the judge's reason", JUDGE_REPLY in r.reason(), detail(r))
+    check("item 2.0: the refusal does not hold the constant NO_RULING_NAMED_TEXT",
+          question_form.NO_RULING_NAMED_TEXT not in r.reason(), detail(r))
+
+
+def case_item_true_is_no_mark_keeps_the_judge_reason():
+    # `true` is a boolean, not a number, so it marks no item. The reason has no item 8 opener, so it stays.
+    import question_form  # the one form check (hooks/question_form.py)
+    r = item_eight_run(JUDGE_REPLY, item=True)
+    check("item true: one model call, and the refusal is denied under question-judge, not the Unvetted path",
+          item_eight_scope(r), detail(r))
+    check("item true: the refusal keeps the judge's reason", JUDGE_REPLY in r.reason(), detail(r))
+    check("item true: the refusal does not hold the constant NO_RULING_NAMED_TEXT",
+          question_form.NO_RULING_NAMED_TEXT not in r.reason(), detail(r))
+
+
+def case_item_true_leaves_the_opener_to_decide():
+    # `true` marks no item, so the reason's own opener decides: "8." opens this one, so it gets the code-written sentence.
+    import question_form  # the one form check (hooks/question_form.py)
+    r = item_eight_run(DOT_OPENER, item=True)
+    check("item true with an 8. opener: one model call, and the refusal is denied under question-judge, not the Unvetted path",
+          item_eight_scope(r), detail(r))
+    check("item true with an 8. opener: the refusal holds the constant NO_RULING_NAMED_TEXT",
+          question_form.NO_RULING_NAMED_TEXT in r.reason(), detail(r))
+# ------------------------------------------------------------------ past ruling: a cite must be a record the judge was shown
+#
+# The judge may cite only a record that the block it reads shows. A record the cap cut out of that block was not shown, so a
+# reason that cites it is a bogus cite (question_form.ruling_cite). The cite ids come from the same call that builds the
+# block (call_judge.past_ruling_context), so the case reads the ids the judge is given.
+CUT_QUESTION = "Merge the pull now?"  # the step rulings share two words with it, the records one, so records are cut first
+CUT_RECORDS = 40  # every record is a candidate, and about 820 characters each
+CUT_STEPS = 30  # step rulings of about 1,670 characters: with the records, more than CANDIDATES_CAP holds
+
+
+def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
+    import call_judge  # the one judge (hooks/call_judge.py)
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(call_judge, "past_ruling_context", None)
+    check("past ruling cut cite: call_judge.past_ruling_context exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = make_repo("past-cut-cite",
+                     decisions={"rq-%03d" % i: "Owner ruling: merge item %03d. " % i + "stays pinned as recorded " * 36
+                                for i in range(CUT_RECORDS)},
+                     steps={"st-%02d" % i: "Ruling (owner): merge and pull item %02d, %s." % (
+                         i, "stays pinned as recorded " * 65) for i in range(CUT_STEPS)})
+    units = [("", CUT_QUESTION)]
+    with mock.patch("guard_pointer.pointer_checkout", return_value=repo):
+        block, ids, _unreadable, candidates = fn({"cwd": repo}, units)
+    # `ids` holds only the shown ids, so the cut ids are the candidates the block does not show.
+    cand_ids = question_form.candidate_ids(candidates)
+    shown = {i for i in cand_ids if ("%s: " % i) in block}
+    cut = sorted(i for i in cand_ids if i.startswith("decisions/") and i not in shown)
+    check("past ruling cut cite (scope): the cap cuts some sharing records out of the block",
+          bool(cut), "%d candidates, %d shown in the block" % (len(cand_ids), len(shown)))
+    if not cut:
+        return
+    reason = "%s: the ruling settles it." % cut[0]
+    check("past ruling cut cite: a reason that cites a record cut from the block is a bogus cite, not a valid one",
+          question_form.ruling_cite(reason, ids) == "bogus",
+          "%s is cut from the block, but the cite is accepted as a valid one" % cut[0])
+
+
+def case_judge_call_unknown_row_raises():
+    # judge_call sends each row it knows to its model call, and raises for a row it does not know: no model call is made for it.
+    import call_judge
+    calls = []
+
+    def fake_invoke(prompt, **kwargs):
+        calls.append(kwargs.get("row"))
+        return {"ok": True}, None
+
+    with mock.patch.object(call_judge, "invoke_model", fake_invoke):
+        raised = None
+        try:
+            call_judge.judge_call("no such row", "prompt", 5, "log")
+        except ValueError as exc:
+            raised = exc
+        unknown_calls = list(calls)
+        calls.clear()
+        call_judge.judge_call(call_judge.QUESTION_ROW, "prompt", 5, "log")
+    check("judge_call: a row the table does not hold raises, and makes no model call",
+          raised is not None and unknown_calls == [], "raised %r, model calls %r" % (raised, unknown_calls))
+    check("judge_call: the question row reaches its own model call", calls == [call_judge.QUESTION_ROW], calls)
+
+
+def case_builder_spawn_makes_no_model_call():
+    # The spawn judge reads an audit Explore on haiku or no model, and a brief that names the page. Every other spawn
+    # gets no model call at all, even when the model would flag it, and writes no log line: a builder with or without a model
+    # field, a long builder brief that names no page, claude-code-guide, and an Explore on sonnet or opus.
+    long_brief = page_brief("If a question comes up that only the owner can answer, write an item for it in the queue and wait.")
+    for label, inp in (("a builder spawn", spawn_input("builder", model="sonnet")),
+                       ("a builder spawn with no model field", spawn_input("builder", model=None)),
+                       ("a builder brief of 60 words that names no page",
+                        spawn_input("builder", model="sonnet", brief=long_brief)),
+                       ("a claude-code-guide spawn", spawn_input("claude-code-guide", model="sonnet")),
+                       ("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet")),
+                       ("an Explore spawn on opus", spawn_input("Explore", model="opus"))):
+        r = run_hook(inp, answer=FLAG)
+        check("spawn scope: %s makes 0 model calls, empty stdout, and no log line" % label,
+              r.calls == [] and r.out == "" and r.log == "" and r.code == 0, detail(r))
+    for label, model in (("haiku", "haiku"), ("no model field", None)):
+        r = run_hook(spawn_input("Explore", model=model), answer=FLAG)
+        check("control: an audit Explore on %s makes 1 model call under the same answer" % label, len(r.calls) == 1, detail(r))
+
+
+def case_non_string_prompt_behaves_as_main():
+    # A prompt that is not a string is read by no code check: no crash, no refusal. An audit Explore on haiku still gets
+    # its one model call, as main's spawn judge gave it, and a builder with a list prompt is passed with no call.
+    r = run_hook(spawn_input("Explore", model="haiku", brief=123), answer=ALLOW)
+    check("non-string prompt: an audit Explore on haiku with an int prompt makes its one model call, no traceback",
+          len(r.calls) == 1 and r.code == 0 and "Traceback" not in r.err, detail(r))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=["write a waiting-page item for the owner"]), answer=FLAG)
+    check("non-string prompt: a builder with a list prompt is passed with no refusal, no call, no traceback",
+          r.calls == [] and r.out == "" and "\tdeny\t" not in r.log and "Traceback" not in r.err, detail(r))
+
+
+def case_page_item_order_refuses_the_phrasings_the_old_check_missed():
+    # Two phrasings a regex check missed: the old builder brief said "post an item on the waiting page", and "End by writing a
+    # waiting-page item" passed. The page words name the item, so each brief reaches the model, which reads the order.
+    brief = PAGE_ORDER.replace("write a waiting-page item for it", "post an item on the waiting page")
+    for label, text in (("post an item on the waiting page", brief),
+                        ("End by writing a waiting-page item.", page_brief("End by writing a waiting-page item."))):
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=PAGE_SPAWN_FLAG)
+        check("page order, a missed phrasing: a builder brief that says '%s' is denied by the model, after one call" % label,
+              page_order_reason(r).startswith("spawn-judge: ") and page_call(r), detail(r))
+
+
+# A brief of 60 words or more around one sentence about the waiting-page item. The lead and the tail name no item.
+PAGE_LEAD = ("Build the settings screen in the app and keep the change small to match the screens around it. "
+             "Read the spec in docs/design/settings.md and the file list below before you start. "
+             "Do not touch the navigation or the account pages. ")
+PAGE_TAIL = " Run the screen tests when you are done and report the result in one short paragraph."
+
+
+def page_brief(sentence):
+    return PAGE_LEAD + sentence + PAGE_TAIL
+
+
+def case_page_item_order_passes_a_lane_that_reports_its_question():
+    # "The orchestrator writes the item from your report" names another writer, so it is a report, not an order. The control
+    # adds a clause that tells the lane to write the item: that brief is refused.
+    brief = page_brief("The orchestrator writes the waiting-page item from your report. Put your question in the report and stop.")
+    check("page order, fixture: the reporting brief is 60 words or more, so a builder brief is read for the order",
+          len(brief.split()) >= 60, "%d words" % len(brief.split()))
+    r = run_hook(spawn_input("builder", model="sonnet", brief=brief), answer=ALLOW)
+    check("page order: a brief that says the orchestrator writes the item from the lane's report passes on a stubbed ok: "
+          "empty stdout, one call", r.code == 0 and r.out == "" and page_call(r) and "\tdeny\t" not in r.log, detail(r))
+    control = page_brief("If a question comes up that only the owner can answer, write a waiting-page item. "
+                         "Put your question in the report and stop.")
+    r = run_hook(spawn_input("builder", model="sonnet", brief=control), answer=PAGE_SPAWN_FLAG)
+    check("control: a brief that tells the lane to write the item after that clause is denied by the model, after one call",
+          page_order_reason(r).startswith("spawn-judge: ") and page_call(r), detail(r))
+    # The other writer is refused when it is the object or an indirect part of the clause, not the subject of the verb. Each
+    # sentence below orders the agent to write the item, with the other writer named ahead of the verb. The passing controls
+    # name the other writer as the subject, or as the one the agent asks.
+    for sentence in ("Report to the orchestrator and write a waiting-page item.",
+                     "Send your findings to the orchestrator and add a waiting-page item.",
+                     "Tell the owner what you found and write a waiting-page item.",
+                     "The owner asked you to write a waiting-page item.",
+                     "Triage needs you to add a waiting-page item."):
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=PAGE_SPAWN_FLAG)
+        check("page order, another writer as object: a brief that says '%s' is denied by the model, after one call" % sentence,
+              page_order_reason(r).startswith("spawn-judge: ") and page_call(r), detail(r))
+    for sentence in ("The orchestrator writes the waiting-page item.", "Ask the orchestrator to write a waiting-page item."):
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
+        check("page order, another writer as subject or as the one asked: a brief that says '%s' passes on a stubbed ok: "
+              "empty stdout, one call" % sentence, r.code == 0 and r.out == "" and page_call(r) and "\tdeny\t" not in r.log,
+              detail(r))
+    # Stand-ins for the 11 F1 briefs (the PR's round-2 set is not in this run's inputs): briefs that name the page and
+    # order nothing, such as a read, a forbid, a report or a record kept by another writer. Each reaches the model and passes
+    # on a stubbed ok.
+    f1 = ("The owner answers each waiting-page item himself, so you never answer one.",
+          "Read the waiting-page item for the screen before you start.",
+          "The waiting-page item for this screen was closed in November, so leave it closed.",
+          "Do not write, post or add a waiting-page item; put any question in your report.",
+          "The orchestrator adds any waiting-page item from your report, so your report carries the question.",
+          "Triage files the waiting-page item from the lane's report, not from you.",
+          "Quote the answer from the waiting-page item in your report when the owner gives one.",
+          "The records page lists each waiting-page item by owner, and you need not open it.",
+          "The waiting page holds the owner's open items, and it is not yours to change.",
+          "Cite the waiting-page item number that the owner's last ruling gives, if the brief has one.",
+          "Ask the owner in your report whether the waiting page needs a new item; the orchestrator decides.")
+    check("page order, stand-in F1 fixture: the 11 briefs that name the page and order nothing are 60 words or more",
+          len(f1) == 11 and all(len(page_brief(s).split()) >= 60 for s in f1), "%d briefs" % len(f1))
+    for sentence in f1:
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=ALLOW)
+        check("page order, stand-in F1: a brief that says '%s' passes on a stubbed ok: empty stdout, one call" % sentence,
+              r.code == 0 and r.out == "" and page_call(r) and "\tdeny\t" not in r.log, detail(r))
+
+
+def case_page_item_order_refuses_record_and_put_of_the_item():
+    # "Record" and "put" are write verbs for the item too: each sentence orders the lane to put the item on the page.
+    for sentence in ("Record the question as a waiting-page item.", "Put an item on the waiting page for the question.",
+                     "Please record a waiting-page item."):
+        r = run_hook(spawn_input("builder", model="sonnet", brief=page_brief(sentence)), answer=PAGE_SPAWN_FLAG)
+        check("page order: a brief that says '%s' is denied by the model, after one call" % sentence,
+              page_order_reason(r).startswith("spawn-judge: ") and page_call(r), detail(r))
+
+
+def case_page_guard_names_export_page():
+    # The page guard also reads the export script's name: a brief about export_page.py is a brief about the page.
+    brief = page_brief("Run export_page.py once the screen is done and report what it prints.")
+    r = run_hook(spawn_input("builder", model="sonnet", brief=brief), answer=ALLOW)
+    check("page guard, export_page: a builder brief that names export_page.py reaches the model: one call, empty stdout on a "
+          "stubbed ok", r.out == "" and page_call(r), detail(r))
+
 
 def main():
-    for case in (case_agent_refusal, case_spawn_prompt_bars_a_lane_waiting_page_write, case_agent_override, case_explore_row_is_vetoed,
+    for case in (case_agent_refusal, case_builder_spawn_makes_no_model_call, case_non_string_prompt_behaves_as_main,
+                 case_page_item_order_refuses_a_write_order_on_the_model_call,
+                 case_page_item_order_clause_says_the_lane_reports_its_question, case_page_item_order_passes_a_brief_that_forbids_the_item,
+                 case_page_item_order_passes_a_read_of_the_item, case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brief,
+                 case_page_item_order_refuses_the_phrasings_the_old_check_missed,
+                 case_page_item_order_passes_a_lane_that_reports_its_question,
+                 case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
+                 case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
-                 case_question_departs, case_page_fixture_passes_the_form, case_page_reject_and_accept,
+                 case_question_departs, case_question_box_prose_none_with_no_search_is_refused,
+                 case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
+                 case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
+                 case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
+                 case_question_box_three_hits_back_no_none, case_question_box_incident_none_naming_the_sheet_is_refused,
+                 case_page_fixture_passes_the_form, case_page_reject_and_accept,
                  case_page_no_model_call, case_page_batch_one_call, case_page_override,
                  case_page_model_failure_fails_open, case_page_str_replace_judged,
                  case_page_task_item_judged, case_page_task_exempt_from_decision_items, case_page_steps_judged,
@@ -1816,21 +3388,65 @@ def main():
                  case_reask_update_holds_rule_once, case_reask_cheaper_note_holds_rule_once,
                  case_options_without_note_lacks_rule, case_blank_note_lacks_rule,
                  case_context_only_note_lacks_rule, case_reask_batch_one_call_rule_once, case_reask_refusal_denies,
+                 case_reask_reply_refusal_names_the_rule, case_reask_reply_explain_in_full_passes,
+                 case_reask_reply_prompt_holds_the_style_sentence, case_reask_reply_close_batch_is_judged,
+                 case_reask_reply_str_replace_is_judged, case_reask_reply_with_a_question_is_one_call,
+                 case_reply_miss_beside_a_question_is_refused_as_the_reply,
+                 case_ask_reply_refusal_names_the_rule, case_ask_reply_in_a_batch_is_judged,
+                 case_ask_write_without_a_reply_makes_no_call, case_ask_reply_of_an_unread_ask_is_refused,
+                 case_ask_reply_reads_the_agents_own_transcript, case_ask_read_stops_at_its_line,
+                 case_ask_reply_with_no_transcript_is_allowed,
+                 case_reask_reply_renamed_anchor_fails_open, case_reply_anchor_is_in_the_real_style_file,
                  case_picked_choice_with_note_lacks_rule, case_none_choice_with_note_holds_rule_once,
                  case_done_answer_is_not_reask,
                  case_widening_set_holds_rule_once, case_widening_batch_holds_rule_once,
                  case_widening_absent_without_options, case_widening_refusal_names_the_option,
                  case_widening_fair_option_passes_code_path, case_widening_rule_names_the_mark,
+                 case_widening_rule_spares_a_tool_wide_change_with_no_repo_named,
+                 case_widening_rule_says_widening_is_a_form_that_passes_one_repos_variant,
+                 case_widening_rule_never_flags_a_change_that_names_only_the_settings_repo,
+                 case_widening_rule_defines_widening_as_other_than_the_settings_repo,
+                 case_widening_rule_bounds_the_settings_repo_never_flag,
                  case_fail_open, case_settings_row, case_past_ruling_replay_item_145,
                  case_past_ruling_replay_item_133, case_past_ruling_cited_passes,
                  case_past_ruling_explained_premise, case_past_ruling_unknown_is_named,
+                 case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus,
                  case_past_ruling_cost, case_unvetted_marker, case_unvetted_page_marker,
                  case_unvetted_not_for_closed_items, case_past_ruling_debt_candidates,
                  case_unshown_id_takes_the_unvetted_path, case_marker_does_not_skip_the_check,
+                 case_past_ruling_named_line_passes_when_the_judge_refuses, case_past_ruling_refusal_says_may_be_stale,
+                 case_past_ruling_refusal_gives_the_id_and_the_ruling_date, case_past_ruling_refusal_holds_the_remedy_line,
+                 case_past_ruling_refusal_never_says_settles, case_past_ruling_refusal_drops_the_judge_order_and_keeps_the_sentence,
+                 case_past_ruling_undated_ruling_says_time_unknown, case_past_ruling_two_questions_name_one_of_them,
+                 case_past_ruling_unnamed_covered_question_is_refused, case_past_ruling_id_outside_a_based_on_line_is_refused,
+                 case_past_ruling_remedy_line_passes_the_question_once_added,
+                 case_past_ruling_unnamed_question_beside_a_named_one_is_refused,
+                 case_past_ruling_each_covered_question_naming_the_ruling_passes,
+                 case_past_ruling_retired_number_does_not_pass_the_unnamed_neighbour,
+                 case_past_ruling_question_labels_reach_the_judge,
+                 case_past_ruling_listed_unnamed_question_is_refused_by_its_label,
+                 case_past_ruling_fallback_without_a_list_says_one_of_the_questions,
+                 case_past_ruling_unattached_based_line_gets_the_hint, case_past_ruling_no_based_line_gets_no_hint,
+                 case_past_ruling_form_refusal_without_an_opener_keeps_its_rule,
+                 case_past_ruling_form_control_without_a_form_mark_is_past_ruling,
+                 case_past_ruling_refusal_gives_the_rulings_own_date_not_a_later_one,
+                 case_past_ruling_skip_order_never_reaches_the_refusal, case_past_ruling_choose_order_never_reaches_the_refusal,
+                 case_past_ruling_form_item_reason_is_not_labelled_past_ruling,
+                 case_past_ruling_form_item_reason_stays_refused_beside_a_named_line,
+                 case_past_ruling_bulleted_based_on_ruling_line_passes,
                  case_unknown_names_the_claude_settings_records, case_cite_of_a_shown_record_is_not_bogus,
                  case_page_task_gets_item_8_and_is_refused, case_mid_reason_unlisted_id_is_a_plain_refusal,
                  case_page_relative_file_path_reaches_the_review, case_page_relative_file_path_passing_item_passes,
-                 case_page_absolute_file_path_is_judged):
+                 case_page_absolute_file_path_is_judged, case_unreadable_reply_refusal_holds_no_judge_words,
+                 case_item_eight_without_a_listed_id_holds_no_judge_words,
+                 case_item_eight_string_mark_without_a_listed_id_holds_no_judge_words,
+                 case_item_string_two_keeps_the_judge_reason,
+                 case_item_eight_count_opener_without_an_item_keeps_the_judge_reason,
+                 case_item_eight_marked_openers_without_an_item_give_the_constant,
+                 case_item_eight_float_without_a_listed_id_holds_no_judge_words,
+                 case_item_float_two_keeps_the_judge_reason,
+                 case_item_true_is_no_mark_keeps_the_judge_reason,
+                 case_item_true_leaves_the_opener_to_decide, case_judge_call_unknown_row_raises):
         try:
             case()
         except Exception as exc:

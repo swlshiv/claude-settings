@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
@@ -239,11 +240,15 @@ class Scaffold(TempDest):
             with self.subTest(stale=stale):
                 self.assertNotIn(stale, flat.lower(), f"the rotation section still names {stale!r}")
 
-    def test_roster_has_no_exemptions_line(self):
-        # session-tiers (owner): no usage limit, so the roster has no exemption line.
+    def test_roster_has_no_exemptions_line_and_no_hand_rows(self):
+        # session-tiers (owner): no usage limit, so the roster has no exemption line. decision lease: a standing session
+        # appears by taking its hat lease, so the roster template names no hand row. A hatless role keeps none.
         text = tree(SKILL)["templates/roster.md"]
         self.assertIn("## Standing sessions", text, "the roster has no standing sessions section")
         self.assertNotRegex(text, r"(?m)^Exemptions:", "the roster still has an Exemptions line")
+        self.assertRegex(text, r"(?i)takes? (its|a) hat lease", "the roster does not say a standing session takes its hat lease to appear")
+        self.assertNotRegex(text, r"(?m)^- (Coordinator|Triage|Batch runner|Arbiter|Consultant)\b",
+                            "the roster template still holds a hand row for a standing role")
 
     def test_skill_names_no_usage_tally(self):
         # session-tiers (owner): rotation runs until autocompact, not by a usage tally.
@@ -356,6 +361,15 @@ class Scaffold(TempDest):
         self.assertIn("Run `merge --lane-lint` from the main checkout, never from a session or agent "
                       "isolated in a worktree: Claude Code's worktree check can refuse it there.", flat,
                       "templates/brief.md does not say where lane lint runs")
+
+    def test_brief_has_a_prior_work_placeholder_line(self):
+        files = tree(SKILL)
+        self.assertIn("templates/brief.md", files)  # the scope first: a missing brief fails here, once
+        prior = [line.strip() for line in files["templates/brief.md"].splitlines()
+                 if line.strip().startswith("Prior work:")]
+        self.assertEqual(len(prior), 1, "templates/brief.md has %d Prior work lines, want one placeholder" % len(prior))
+        self.assertRegex(prior[0], r"^Prior work:\s*<[^>]+>$",
+                         "the Prior work line of templates/brief.md is not a placeholder the coordinator fills")
 
     def test_writes_nothing_private(self):
         run("--dest", self.dest, "--repo", "acme/widgets")
@@ -691,6 +705,26 @@ class Protect(unittest.TestCase):
 
     def test_the_required_check_is_the_rollup(self):
         self.assertEqual(protect.REQUIRED_CHECK, "all-jobs-passed")  # the one literal of the name in this file
+
+    def gh_reply(self, code, stdout, stderr):
+        """run_gh with _nowindow.run stubbed to give one reply: gh's stdout and stderr as the child process would have them."""
+        reply = subprocess.CompletedProcess(["gh"], code, stdout, stderr)
+        with unittest.mock.patch.object(protect._nowindow, "run", return_value=reply):
+            return protect.run_gh(["repos/acme/widgets/rulesets"])
+
+    def test_run_gh_gives_the_json_reply_alone_when_gh_exits_0_with_stderr_text(self):
+        code, out = self.gh_reply(0, '{"id": 7}', "hint: gh is running in an agent session\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, '{"id": 7}', "run_gh gave gh's stderr text after its JSON reply, so the JSON parse of the caller fails")
+
+    def test_run_gh_gives_the_json_reply_when_stderr_is_empty(self):  # control: green on the old code
+        code, out = self.gh_reply(0, '{"id": 7}', "")
+        self.assertEqual((code, out), (0, '{"id": 7}'))
+
+    def test_run_gh_keeps_the_stderr_text_of_a_failed_call(self):  # control: green on the old code, and must stay green
+        code, out = self.gh_reply(1, "", "HTTP 404: Not Found")
+        self.assertEqual(code, 1)
+        self.assertIn("HTTP 404: Not Found", out, "a failed run_gh dropped the stderr text its caller shows")
 
     def test_preview_changes_nothing_and_names_the_call(self):
         code, out, calls = self.run_protect("--repo", "acme/widgets", "--check", self.required())

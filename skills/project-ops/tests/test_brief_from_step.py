@@ -9,7 +9,8 @@ a real git repo under this run's folder (lint/_test_temp.py) with the store help
 this file imports as `fixture`. BRIEF_FROM_STEP_UNDER_TEST overrides the module path, as a stub or mutant run needs.
 
 The module loads inside each case, after the case asserts that the file exists. A checkout without the module fails
-each case on that assert, never on an import error. The template cases read templates/brief.md and need no module.
+each case on that assert, never on an import error. The template cases read templates/brief.md and BRIEF_FIELDS
+(hooks/shared_names.py, the one home of a brief's header fields), and need no brief module.
 """
 import importlib.util
 import json
@@ -23,9 +24,12 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 sys.path.insert(1, os.path.join(SKILL, "..", "..", "lint"))
+sys.path.append(os.path.join(SKILL, "..", "..", "hooks"))  # appended: a hook module never shadows a lint module
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import test_ruled_store as fixture  # noqa: E402  the store helpers, the one home (lint/test_ruled_store.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import search_claims  # noqa: E402  the one matcher of a none's backing searches (lint/search_claims.py)
+import shared_names  # noqa: E402  the one home of a brief's header fields, BRIEF_FIELDS (hooks/shared_names.py)
 from test_scaffold import NEGATION, has_sentence, sentences  # noqa: E402  the one home of sentence splitting
 
 MODULE = os.path.abspath(os.environ.get("BRIEF_FROM_STEP_UNDER_TEST")
@@ -40,6 +44,7 @@ TITLE = "Fill the lane brief from a step file"
 WHY = "Hand-written briefs drop the owner's rulings, so lanes rebuild decided work."
 SOURCE = "page item 412, Nov 13"
 GRANT = "Grant: <owner words>, <time>"
+GRANT_WHY = "Grant: opus for the lane, owner, 10:05 CST."  # a grant line a step's Why holds: a lane's brief prints it
 FILES_MARKER = "<coordinator names the files>"
 CHECK_MARKER = "<coordinator names the check that proves done>"
 PARAPHRASE = "(paraphrase, no owner quote)"
@@ -49,7 +54,6 @@ FULL = 30  # the full-size store: one step with this many rulings
 BASELINE_WORDS = 821
 PASTED_LINES = 40  # a pasted file body in a step note: the brief never carries it
 PATH_IN_NOTE = "skills/project-ops/scripts/brief_from_step.py"  # a path in a note: Files keeps it
-SECTIONS = ["Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap"]  # after Grant and Lane brief
 # What a spawn already gets from hooks/agent_brief.py. The brief never restates these.
 # Co-Authored-By comes only to the types that commit.
 RESTATED = ["Standing rules for this agent", "Co-Authored-By", "git stash", "Never run git"]
@@ -103,6 +107,15 @@ MARKER_FORMS = ("Guard or check: yes", "Fix check", "Round 2 of 3", "Round 3 of 
 GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.abspath(os.path.join(HERE, "..", "..", "..", "hooks", "guard.py"))
 # The real decision record the guard reads for the role table and the round rows.
 DECISION_RECORD = os.path.abspath(os.path.join(HERE, "..", "..", "..", "docs", "decisions", "agent-model-cap.md"))
+# The --role flag (plan R2). Each role below prints a brief that the real guard passes on the model the printer names.
+ROLES = ("builder", "test-author", "reviewer", "fix-verifier", "plan", "explore")
+PRIOR = "#4373 (open)"  # the --prior-work text a build role's brief needs
+PRIOR_RULE = "spawn-searches-existing-builds"  # the rule a build brief with no Prior work line is refused under
+GUARD_FILE = "hooks/guard_kill.py"  # a guard module (mutate_guard GUARD_MODULE_FAMILIES): its brief carries Guard or check
+PLAIN_FILE = "skills/project-ops/scripts/brief_from_step.py"  # not a guard module
+SUITE = "skills/project-ops/tests/test_brief_from_step.py"  # the suite `mutate_guard.py --tests-for` names for PLAIN_FILE
+UNLISTED_FILES = ("merge/merge.py", "lint/x.py", ".github/workflows/x.yml", "hooks/mutate_x.py")  # no guard module row lists these
+REVIEW_GUARD_LINE = "Guard or check: yes"  # the line a guard module's brief opens with, after its marker
 
 
 def setUpModule():
@@ -126,6 +139,22 @@ def cli(*args):
                          timeout=60)
 
 
+def role_args(repo, role, *extra):
+    """The printer's arguments for one role's brief on step SLUG, with any extra flags."""
+    return [SLUG, "--repo", repo, "--ref", REF, "--role", role] + list(extra)
+
+
+def role_json(out, case):
+    """The object a --json run printed. Anything else fails the case with its cause."""
+    try:
+        data = json.loads(out)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        case.fail("--json did not print a JSON object: %r" % out[:200])
+    return data
+
+
 def step_doc(**over):
     """A step file with the fields the tool reads. It has no files, done-check or failure-class field."""
     body = {"title": TITLE, "why": WHY, "source": SOURCE, "status": "ready", "phase": "next", "order": 1,
@@ -139,6 +168,15 @@ def read_template():
         return f.read()
 
 
+def brief_fields(case):
+    """The brief's header fields, BRIEF_FIELDS from hooks/shared_names.py: the one home, read and never copied here.
+    A missing or non-tuple name fails the case with its cause."""
+    fields = getattr(shared_names, "BRIEF_FIELDS", None)
+    if not isinstance(fields, tuple):
+        case.fail("hooks/shared_names.py has no BRIEF_FIELDS tuple, so the brief's header fields have no one home")
+    return list(fields)
+
+
 def section(text, heading):
     """The body of the `## <heading>` section of a brief, or None."""
     m = re.search(r"^## %s\n(.*?)(?=^## |\Z)" % re.escape(heading), text, re.M | re.S)
@@ -148,6 +186,11 @@ def section(text, heading):
 def headings(text):
     """The `## ` headings of a brief or a template, in order."""
     return re.findall(r"^## (.+?)\s*$", text, re.M)
+
+
+def has_premise_line(text):
+    """True when a line of a brief is the premise form of decision premise-format: it names its Source: and its Checked."""
+    return any("Source:" in line and "Checked" in line for line in text.splitlines())
 
 
 def two_rulings():
@@ -225,6 +268,48 @@ def tail_has(*patterns):
     return has_sentence(sentences(template_tail()), *patterns)
 
 
+# A builder's none is backed by the transcript's searches (lint/search_claims.py). These records are written in the shape
+# that matcher reads, JSON lines of tool calls and their results. The guard's record builders sit in a tests/guard script
+# this suite cannot import, so the few lines here are the one copy of that shape in this file.
+PRIOR_WORDS = "brief printer roles"
+PRIOR_NONE = "none found for %s" % PRIOR_WORDS  # a builder's none, whose words the session must search
+PR_LISTING = 'gh pr list --state all --search "%s"' % PRIOR_WORDS  # the every-state pull-request listing
+BRANCH_SEARCH = 'git log --all --grep="%s"' % PRIOR_WORDS  # one branch or main search of the same words
+
+
+def call_record(tool_id, name, tool_input):
+    return json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": tool_id, "name": name, "input": tool_input}]}})
+
+
+def result_record(tool_id, text):
+    return json.dumps({"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": text}]}]}})
+
+
+def shell_call(tool_id, command, text):
+    return [call_record(tool_id, "Bash", {"command": command}), result_record(tool_id, text)]
+
+
+# A session that ran a git status and a Read, and no search: a none it is asked to back is unbacked.
+UNSEARCHED = ([json.dumps({"type": "user", "message": {"role": "user", "content": "Start the build."}})]
+              + shell_call("s0", "git status --short", "")
+              + [call_record("s9", "Read", {"file_path": "README.md"}), result_record("s9", "# claude-settings")])
+# The same session's two searches: an every-state listing and one branch or main search. They back no none on their own.
+SEARCHED_NO_RUN = UNSEARCHED + shell_call("s1", PR_LISTING, "[]") + shell_call("s2", BRANCH_SEARCH, "")
+# The same session, with a --prior-work run of the none's words that printed every source (decision
+# shared-savings-every-surface, Read A): the run is what backs the none.
+PRIOR_RUN = "bin/item-search --prior-work %s" % PRIOR_WORDS
+SEARCHED = SEARCHED_NO_RUN + shell_call("s3", PRIOR_RUN, "sources searched: 9/9\n0 hits in docs/decisions for %s" % PRIOR_WORDS)
+
+
+def backing(lines):
+    """True when the session holds a --prior-work run that backs PRIOR_NONE, as lint/search_claims.py reads it. The control
+    for a case."""
+    records = [json.loads(line) for line in lines]
+    return search_claims.prior_none_backed(search_claims.none_claim(PRIOR_NONE), search_claims.searches(records))
+
+
 class BriefCase(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="brief_from_step_", dir=RUN_FOLDER)
@@ -239,6 +324,15 @@ class BriefCase(unittest.TestCase):
         files.update(fixture.ruling_files(rulings or {}))
         fixture.point_ref(repo, "refs/heads/" + REF, files, self.root)
         return repo
+
+    def transcript(self, name, lines):
+        """A session transcript of JSON lines, in a folder of its own under this case's root, so no sibling is read."""
+        folder = os.path.join(self.root, name)
+        os.makedirs(folder)
+        path = os.path.join(folder, "session.jsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+        return path
 
     def store_state(self, repo):
         return fixture.ruled_store.read_store(repo, REF)[1]
@@ -396,6 +490,14 @@ class StepFields(BriefCase):
         invented = sorted(set(PATH.findall(out)) - allowed)
         self.assertEqual(invented, [], "the brief names a file that no input holds")
 
+    def test_prior_work_placeholder_prints_and_the_tool_fills_no_search(self):
+        out = self.build(self.make_repo(step=step_doc()))
+        prior = [line.strip() for line in out.splitlines() if line.strip().startswith("Prior work:")]
+        self.assertEqual(len(prior), 1, "the brief has %d Prior work lines, want one placeholder for the coordinator"
+                         % len(prior))
+        self.assertRegex(prior[0], r"^Prior work:\s*<[^>]+>$",
+                         "the Prior work line is not a placeholder the coordinator fills: %r" % prior[0])
+
 
 class StoreStates(BriefCase):
 
@@ -433,10 +535,121 @@ class Cli(BriefCase):
         self.assertEqual(done.returncode, 1, "an unknown slug did not exit 1 (exit %d)" % done.returncode)
         self.assertIn("no-such-step", done.stdout + done.stderr, "the message does not name the unknown slug")
 
+    def test_default_brief_names_no_line_count(self):
+        # No --cap given: the Report cap section lists the labels and names no size.
+        repo = self.make_repo(step=step_doc())
+        self.assertTrue(os.path.exists(MODULE), "the brief module is missing: %s" % MODULE)
+        done = cli(SLUG, "--repo", repo, "--ref", REF)
+        self.assertEqual(done.returncode, 0, "a known slug did not exit 0: %s" % done.stderr.strip())
+        report = section(done.stdout, "Report cap")
+        self.assertTrue(report and "Done," in report, "the brief has no Report cap section with the label order")
+        self.assertIsNone(re.search(r"\b\d+\s+lines?\b", report),
+                          "the default brief names a line count in its Report cap: %s" % report.strip())
+
+    def test_cap_names_its_line_count(self):
+        repo = self.make_repo(step=step_doc())
+        self.assertTrue(os.path.exists(MODULE), "the brief module is missing: %s" % MODULE)
+        done = cli(SLUG, "--repo", repo, "--ref", REF, "--cap", "7")
+        self.assertEqual(done.returncode, 0, "a known slug with --cap 7 did not exit 0: %s" % done.stderr.strip())
+        report = section(done.stdout, "Report cap") or ""
+        self.assertIn("7 lines", report, "--cap 7 does not name 7 lines in the Report cap section")
+
+    def test_lane_role_prints_the_same_brief_as_no_role_flag(self):
+        repo = self.make_repo(step=step_doc())
+        default = cli(SLUG, "--repo", repo, "--ref", REF)
+        self.assertEqual(default.returncode, 0,
+                         "control: the brief with no --role did not exit 0: %s" % default.stderr.strip())
+        lane = cli(*role_args(repo, "lane"))
+        self.assertEqual(lane.returncode, 0,
+                         "--role lane did not exit 0 (exit %d): %s" % (lane.returncode, lane.stderr.strip()))
+        self.assertEqual(lane.stdout, default.stdout, "--role lane does not print the default brief, byte for byte")
+
+    def test_refuter_role_prints_nothing_and_exits_2_naming_the_refuter(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "refuter"))
+        self.assertNotIn("unrecognized", done.stderr, "the printer takes no --role flag on this checkout")
+        self.assertEqual(done.returncode, 2, "--role refuter did not exit 2 (exit %d)" % done.returncode)
+        self.assertEqual(done.stdout, "", "--role refuter printed a brief; the refuter's brief is the task and the plan")
+        self.assertIn("refuter", done.stderr, "the refusal does not name the refuter as having no printed brief")
+
+    def test_build_role_without_prior_work_exits_3_and_names_the_rule(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder"))
+        self.assertNotIn("unrecognized", done.stderr, "the printer takes no --role flag on this checkout")
+        self.assertEqual(done.returncode, 3,
+                         "a builder brief with no --prior-work did not exit 3 (exit %d)" % done.returncode)
+        self.assertIn(PRIOR_RULE, done.stderr, "the refusal does not name the rule %s" % PRIOR_RULE)
+        # A none the session's transcript does not back is refused, as the live guard refuses it: exit 3 and the rule.
+        self.assertTrue(backing(SEARCHED) and not backing(UNSEARCHED) and not backing(SEARCHED_NO_RUN),
+                        "control: the transcripts do not read as backed, unbacked, and searched with no run")
+        unbacked = self.transcript("unsearched", UNSEARCHED)
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR_NONE, "--transcript", unbacked))
+        self.assertEqual(done.returncode, 3, "a builder none that its transcript does not back did not exit 3 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        self.assertIn(PRIOR_RULE, done.stderr, "the refusal of an unbacked none does not name the rule %s" % PRIOR_RULE)
+        # Both searches with no --prior-work run back no none: the run is what the rule reads.
+        no_run = self.transcript("searched-no-run", SEARCHED_NO_RUN)
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR_NONE, "--transcript", no_run))
+        self.assertEqual(done.returncode, 3, "a builder none with both searches and no --prior-work run did not exit 3 (exit %d)"
+                         % done.returncode)
+        self.assertIn(PRIOR_RULE, done.stderr, "the refusal of a none with no --prior-work run does not name the rule %s" % PRIOR_RULE)
+
+    def test_build_role_with_prior_work_fills_the_prior_work_line(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR))
+        self.assertEqual(done.returncode, 0, "a builder brief with --prior-work did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        lines = [line.strip() for line in done.stdout.splitlines()]
+        self.assertIn("Prior work: %s" % PRIOR, lines, "--prior-work does not fill the Prior work line")
+        # A none that the transcript backs passes, and fills the Prior work line (the green half of the refusal above).
+        self.assertTrue(backing(SEARCHED), "control: the searched transcript does not back the none")
+        backed = self.transcript("searched", SEARCHED)
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR_NONE, "--transcript", backed))
+        self.assertEqual(done.returncode, 0, "a builder none that its transcript backs did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        lines = [line.strip() for line in done.stdout.splitlines()]
+        self.assertIn("Prior work: %s" % PRIOR_NONE, lines,
+                      "a backed none does not fill the Prior work line")
+
+    def test_round_two_builder_brief_opens_with_its_round_marker(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--round", "2"))
+        self.assertEqual(done.returncode, 0, "--round 2 did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        first = done.stdout.splitlines()[0] if done.stdout.strip() else ""
+        self.assertEqual(first, "Round 2 of 3", "the try 2 builder brief does not open with its round marker")
+
+    def test_lane_refusal_of_round_names_the_round_flag_once(self):
+        # The lane takes no --round. The refusal is exit 2 (control), and it names --round one time, not two.
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "lane", "--round", "2"))
+        self.assertEqual(done.returncode, 2, "--role lane --round 2 did not exit 2 (exit %d)" % done.returncode)
+        named = done.stderr.count("--round")
+        self.assertEqual(named, 1, "the refusal names --round %d times, not once: %s" % (named, done.stderr.strip()))
+
+    def test_plan_role_prints_the_premise_form_and_exits_0(self):
+        # A plan's brief prints the premise form of decision premise-format: a line with its Source: and its Checked.
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "plan", "--prior-work", PRIOR))
+        self.assertEqual(done.returncode, 0, "--role plan did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        self.assertTrue(has_premise_line(done.stdout), "the plan brief prints no premise-form line with Source: and Checked")
+
+    def test_json_names_the_agent_type_model_and_effort_of_the_role(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--json"))
+        self.assertEqual(done.returncode, 0, "--json did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        data = role_json(done.stdout, self)
+        self.assertEqual(data.get("subagent_type"), "builder", "--json does not name the agent type")
+        self.assertRegex(str(data.get("model")), MODEL_NAME, "--json names no model from the round table")
+        self.assertTrue(data.get("effort"), "--json names no effort from the round table")
+
 
 class FixedLayout(BriefCase):
 
     def test_section_headings_are_the_fixed_list_in_order_for_any_step(self):
+        fields = brief_fields(self)
         cases = [
             ("bare", step_doc(), None),
             ("pasted-note", step_doc(note=note_with_block()), None),
@@ -444,8 +657,8 @@ class FixedLayout(BriefCase):
         ]
         for label, step, rulings in cases:
             out = self.build(self.make_repo(step=step, rulings=rulings))
-            self.assertEqual(headings(out), SECTIONS,
-                             "the brief's headings are not the fixed list in order, for step %s" % label)
+            self.assertEqual(headings(out), fields,
+                             "the brief's headings are not BRIEF_FIELDS in order, for step %s" % label)
 
     def test_files_holds_the_path_and_no_pasted_block_reaches_the_output(self):
         out = self.build(self.make_repo(step=step_doc(note=note_with_block())))
@@ -469,13 +682,94 @@ class FixedLayout(BriefCase):
                              "the brief has %d words, over 60%% of the %d-word baseline"
                              % (out_words, BASELINE_WORDS))
 
+    def test_each_role_brief_has_its_headings_in_brief_fields_order(self):
+        fields = brief_fields(self)
+        repo = self.make_repo(step=step_doc())
+        for role in ROLES:
+            if role == "explore":
+                continue  # explore's brief has no Done-check: its headings are checked below the loop
+            with self.subTest(role=role):
+                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                got = headings(done.stdout)
+                self.assertEqual([name for name in fields if name in got], got,
+                                 "the %s brief's headings are not BRIEF_FIELDS in order: %s" % (role, got))
+                self.assertIn("Done-check", got, "the %s brief has no ## Done-check section" % role)
+        # Explore's brief has no Done-check section, so its headings are checked here, apart from the loop above.
+        explore = cli(*role_args(repo, "explore"))
+        self.assertEqual(explore.returncode, 0, "--role explore did not exit 0 (exit %d): %s"
+                         % (explore.returncode, explore.stderr.strip()))
+        got = headings(explore.stdout)
+        for name in ("Task", "Files", "Rulings", "Report cap"):
+            self.assertIn(name, got, "the explore brief has no ## %s section" % name)
+        self.assertEqual(got, ["Task", "Files", "Rulings", "Report cap"],
+                         "the explore brief's headings are not exactly Task, Files, Rulings and Report cap: %s" % got)
+
+    def test_files_flag_puts_the_path_under_the_files_heading(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", PLAIN_FILE))
+        self.assertEqual(done.returncode, 0, "--files did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        files = section(done.stdout, "Files")
+        self.assertIsNotNone(files, "the brief has no ## Files section")
+        self.assertIn(PLAIN_FILE, files, "--files %s is not under the Files heading" % PLAIN_FILE)
+
+    def test_role_brief_drops_the_lane_grant_line_that_the_step_why_holds(self):
+        # The lane's brief prints the grant line from the step's Why (control). No other role's brief prints it.
+        repo = self.make_repo(step=step_doc(why=WHY + "\n" + GRANT_WHY))
+        lane = cli(*role_args(repo, "lane"))
+        self.assertEqual(lane.returncode, 0, "control: the lane brief did not exit 0 (exit %d)" % lane.returncode)
+        self.assertIn(GRANT_WHY, lane.stdout, "control: the lane brief does not print the grant line from Why")
+        for role in ROLES:
+            with self.subTest(role=role):
+                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                self.assertNotIn(GRANT_WHY, done.stdout,
+                                 "the %s brief prints the lane's grant line from the step's Why" % role)
+
+    def test_agent_report_cap_names_no_triage_coordinator_or_port_line(self):
+        # The lane's Report cap names triage, the coordinator and the port line (control). No agent role's Report cap does.
+        repo = self.make_repo(step=step_doc())
+        lane = cli(*role_args(repo, "lane"))
+        self.assertEqual(lane.returncode, 0, "control: the lane brief did not exit 0 (exit %d)" % lane.returncode)
+        lane_report = section(lane.stdout, "Report cap") or ""
+        self.assertIn("Port to other repos", lane_report, "control: the lane's Report cap does not name the port line")
+        for role in ROLES:
+            with self.subTest(role=role):
+                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                report = section(done.stdout, "Report cap")
+                self.assertIsNotNone(report, "the %s brief has no ## Report cap section" % role)
+                for lane_text in ("triage", "coordinator", "Port to other repos"):
+                    self.assertNotIn(lane_text, report,
+                                     "the %s brief's Report cap names %r, a lane line" % (role, lane_text))
+
+    def test_plan_premise_line_prints_only_in_the_plan_brief(self):
+        # The plan's premise line is the control: the plan brief prints it. No other role's brief does.
+        repo = self.make_repo(step=step_doc())
+        plan = cli(*role_args(repo, "plan", "--prior-work", PRIOR))
+        self.assertEqual(plan.returncode, 0, "control: the plan brief did not exit 0 (exit %d)" % plan.returncode)
+        self.assertTrue(has_premise_line(plan.stdout), "control: the plan brief prints no premise-form line")
+        for role in ROLES:
+            if role == "plan":
+                continue
+            with self.subTest(role=role):
+                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                self.assertFalse(has_premise_line(done.stdout),
+                                 "the %s brief prints the plan's premise-form line" % role)
+
 
 class TemplateTail(unittest.TestCase):
-    """The template's tail, read as text. These cases need no module: the template is the old code's."""
+    """The template's tail, read as text. These cases need no brief module: the template is the old code's."""
 
     def test_template_keeps_the_section_headings_in_order(self):
-        self.assertEqual(headings(read_template()), SECTIONS,
-                         "the template's section headings are not the fixed list in order")
+        self.assertEqual(headings(read_template()), brief_fields(self),
+                         "the template's section headings are not BRIEF_FIELDS in order")
         lines = read_template().splitlines()
         self.assertTrue(lines and lines[0].startswith("Grant:"), "the template does not open with the Grant line")
         self.assertTrue(any(line.startswith("Lane brief:") for line in lines), "the template has no Lane brief line")
@@ -497,10 +791,6 @@ class TemplateTail(unittest.TestCase):
     def test_questions_go_to_triage(self):
         self.assertTrue(tail_has(r"\bquestions?\b", r"\btriage\b"),
                         "the template does not send questions to triage")
-
-    def test_report_cap_in_lines_is_named(self):
-        # Already in the template on the base commit: a guard that the rewritten template keeps the cap.
-        self.assertTrue(tail_has(r"\bcap\b", r"\blines\b"), "the template does not cap the report in lines")
 
 
 class TemplateRules(unittest.TestCase):
@@ -632,10 +922,18 @@ class SpawnBriefHead(BriefCase):
 
     def test_spawn_brief_from_the_block_passes_the_real_guard_with_each_marker(self):
         block = self.block()
-        for marker in ("Guard or check: yes", "Fix check", "Round 2 of 3"):
-            reason = guard_reason(self.config, spawn_brief(block, marker))
-            self.assertEqual(reason, "", "the real guard refused a sonnet reviewer whose first line is %r: %s"
-                             % (marker, reason[:200]))
+        # A guard-marked reviewer runs the round-1 model, per decision `agent-model-cap`; a sonnet spawn with only that marker is refused.
+        for marker, model in (("Guard or check: yes", "haiku"), ("Fix check", "sonnet"), ("Round 2 of 3", "sonnet")):
+            with self.subTest(marker=marker, model=model):
+                reason = guard_reason(self.config, spawn_brief(block, marker), model=model)
+                self.assertEqual(reason, "", "the real guard refused a %s reviewer whose first line is %r: %s"
+                                 % (model, marker, reason[:200]))
+
+    def test_the_real_guard_refuses_a_sonnet_reviewer_whose_first_line_is_the_guard_marker(self):
+        reason = guard_reason(self.config, spawn_brief(self.block(), "Guard or check: yes"), model="sonnet")
+        self.assertTrue(reason.startswith("agent-role-model:"),
+                        "the guard marker lifted a sonnet reviewer above the `1 guard` row, which is haiku: %r"
+                        % reason[:200])
 
     def test_the_real_guard_refuses_the_same_spawn_without_a_marker(self):
         reason = guard_reason(self.config, spawn_brief(self.block()))
@@ -655,6 +953,22 @@ class SpawnBriefHead(BriefCase):
         self.assertEqual(reason, "",
                          "the real guard refused a haiku reviewer for the pasted block, its marker forms inline: %r"
                          % reason[:200])
+
+    def test_each_role_brief_passes_the_real_guard_on_its_printed_model(self):
+        repo = self.make_repo(step=step_doc())
+        for role in ROLES:
+            with self.subTest(role=role):
+                as_json = cli(*role_args(repo, role, "--prior-work", PRIOR, "--json"))
+                self.assertEqual(as_json.returncode, 0, "--role %s --json did not exit 0 (exit %d)"
+                                 % (role, as_json.returncode))
+                meta = role_json(as_json.stdout, self)
+                printed = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                self.assertEqual(printed.returncode, 0, "--role %s did not exit 0 (exit %d)"
+                                 % (role, printed.returncode))
+                reason = guard_reason(self.config, printed.stdout, model=meta.get("model"),
+                                      role=meta.get("subagent_type"))
+                self.assertEqual(reason, "", "the real guard refused the printed %s brief on %s: %s"
+                                 % (role, meta.get("model"), reason[:200]))
 
 
 class DoneCheckFields(BriefCase):
@@ -687,6 +1001,63 @@ class DoneCheckFields(BriefCase):
         out = self.build(self.make_repo(step=step_doc(note=note)))
         self.assertIn(CHECK_MARKER, self.done_check_body(out), "the note's prose replaced the Done-check marker")
         self.assertNotIn(PROVED, out, "the note's prose set the proved at batch CI form")
+
+    def test_build_role_done_check_names_the_suite_tests_for_gives_the_file(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", PLAIN_FILE))
+        self.assertEqual(done.returncode, 0, "--files did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        self.assertIn(SUITE, self.done_check_body(done.stdout),
+                      "the Done-check does not name %s, the suite mutate_guard --tests-for gives for %s"
+                      % (SUITE, PLAIN_FILE))
+
+    def test_guard_module_brief_has_a_guard_or_check_line_and_a_plain_file_has_none(self):
+        repo = self.make_repo(step=step_doc())
+        guard = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", GUARD_FILE))
+        self.assertEqual(guard.returncode, 0, "--files %s did not exit 0 (exit %d)" % (GUARD_FILE, guard.returncode))
+        guard_lines = [line.strip() for line in guard.stdout.splitlines()]
+        self.assertTrue(any(line.startswith("Guard or check:") for line in guard_lines),
+                        "a brief for %s, a guard module, has no Guard or check: line" % GUARD_FILE)
+        plain = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", PLAIN_FILE))
+        self.assertEqual(plain.returncode, 0, "--files %s did not exit 0 (exit %d)" % (PLAIN_FILE, plain.returncode))
+        plain_lines = [line.strip() for line in plain.stdout.splitlines()]
+        self.assertFalse(any(line.startswith("Guard or check:") for line in plain_lines),
+                         "a brief for %s, not a guard module, has a Guard or check: line" % PLAIN_FILE)
+
+    def fix_verifier_lines(self, path=PLAIN_FILE):
+        """The lines of a fix-verifier brief for `path`, after its control: the brief opens with Fix check."""
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "fix-verifier", "--files", path))
+        self.assertEqual(done.returncode, 0, "--role fix-verifier --files %s did not exit 0 (exit %d): %s"
+                         % (path, done.returncode, done.stderr.strip()))
+        lines = done.stdout.splitlines()
+        self.assertEqual(lines[0].strip() if lines else "", "Fix check",
+                         "control: the fix-verifier brief for %s does not open with its Fix check marker" % path)
+        return lines[1:]
+
+    def test_fix_verifier_brief_names_guard_or_check_for_a_plain_file(self):
+        # A path that no guard module row lists gets the coordinator's placeholder, never `no`: the printer cannot tell a
+        # check from a plain file. A guard module's line is `yes`, the control.
+        after = self.fix_verifier_lines()
+        self.assertTrue(any(line.strip().startswith("Guard or check:") for line in after),
+                        "a fix-verifier brief for %s, a plain file, has no Guard or check: line" % PLAIN_FILE)
+        for path in UNLISTED_FILES:
+            with self.subTest(path=path):
+                lines = [line.strip() for line in self.fix_verifier_lines(path) if line.strip().startswith("Guard or check:")]
+                self.assertEqual(len(lines), 1, "a fix-verifier brief for %s has %d Guard or check: lines, not one"
+                                 % (path, len(lines)))
+                self.assertIsNotNone(re.fullmatch(r"Guard or check: <[^<>]+>", lines[0]),
+                                     "a fix-verifier brief for %s does not print the placeholder for its guard line: %r"
+                                     % (path, lines[0]))
+        guard = [line.strip() for line in self.fix_verifier_lines(GUARD_FILE)]
+        self.assertIn(REVIEW_GUARD_LINE, guard,
+                      "control: the fix-verifier brief for %s, a guard module, has no %r line" % (GUARD_FILE, REVIEW_GUARD_LINE))
+
+    def test_fix_verifier_brief_names_a_finding_below_its_marker(self):
+        # A placeholder line that names the finding follows Fix check, so the verifier's brief names what it checks.
+        after = "\n".join(self.fix_verifier_lines())
+        self.assertIsNotNone(re.search(r"^\s*\W*finding\b.*<[^<>]+>", after, re.I | re.M),
+                             "the fix-verifier brief has no named-finding placeholder line after Fix check")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,1 @@
+- audit-scratch-files-unguarded: Read-only audit agents wrote scratch files through the shell, and no guard stops that. Seen: 2026-11-29 x1

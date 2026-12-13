@@ -17,6 +17,8 @@ def lane_cost_run(body):
         env.pop("CLAUDE_CODE_SESSION_ID", None)
         env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())
         spec = {"mode": "judge", "reading": LB_NORMAL}
+        # The default Prior work line goes on a build spawn here too, as decide() adds it (see with_prior_work).
+        body = dict(body, tool_input=with_prior_work(body["tool_name"], body["tool_input"]))
         done = subprocess.run([sys.executable, "-c", LB_PROBE, GUARD, side_file, json.dumps(spec)],
                               input=json.dumps(body), capture_output=True, text=True, env=env, timeout=120)
         try:
@@ -54,7 +56,7 @@ lane_cost_check("lane-repo-tag: a lane create_session starts one git process, to
                                 "tags": OWN_LANE_TAGS, "model": "sonnet", "source_url": LANE_SOURCE_URL}}, 1, "allow")
 lane_cost_check("lane-repo-tag: a non-lane create_session starts no git process",
                 {"tool_name": LANE_TOOL, "session_id": "lane-cost-triage", "cwd": LANE_REPO,
-                 "tool_input": {"prompt": "/effort medium", "tags": ["cs-build:triage"]}}, 0, "allow")
+                 "tool_input": {"prompt": "/effort high", "tags": ["cs-build:triage"]}}, 0, "allow")
 lane_cost_check("lane-repo-tag: a Read call starts no git process",
                 {"tool_name": "Read", "session_id": "lane-cost-read", "cwd": LANE_REPO,
                  "tool_input": {"file_path": os.path.join(LANE_REPO, "README.md")}}, 0, "allow")
@@ -64,7 +66,7 @@ lane_cost_check("lane-repo-tag: a Read call starts no git process",
 # starts from (`source_url`). A lane call with no model, or no source_url, or either as an empty or blank string or as
 # a value that is not text (null, a number, a list), is denied.
 # A lane call with both passes. A call with no lane tag is never judged by this rule. Each lane case below carries
-# the grant line, effort medium and the origin repo tag, so the other lane rules pass it and only this rule decides it.
+# the grant line, effort high and the origin repo tag, so the other lane rules pass it and only this rule decides it.
 add("lane-start-settings: lane tag with no model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS, source_url=LANE_SOURCE_URL)
 add("lane-start-settings: lane tag with no source_url is denied", "deny", "lane-start-settings",
@@ -112,10 +114,7 @@ add("lane-start-settings: lane tag with a no-break-space-only source_url is deni
     model="sonnet", source_url="\u00a0")
 add("lane-start-settings: upper-case lane tag with no model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["CS-BUILD:LANE", "cs-repo:shivinate7/claude-settings"], source_url=LANE_SOURCE_URL)
-add("lane-start-settings: lane tag among several tags with no source_url is denied", "deny", "lane-start-settings",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-repo:shivinate7/claude-settings", "cs-step:lane-start-settings", "cs-build:lane"], model="sonnet")
+    tags=["CS-BUILD:LANE", "cs-repo:" + ARCH_REPO_SETTINGS], source_url=LANE_SOURCE_URL)
 add("lane-start-settings: a denied lane with no source_url names source_url in its reason", "deny",
     "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
     model="sonnet", carries="source_url")
@@ -125,16 +124,79 @@ add("lane-start-settings: a denied lane with no model names model in its reason"
 add("lane-start-settings: lane tag with a model and a source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
     model="sonnet", source_url=LANE_SOURCE_URL)
+# The open pull requests of the lane's cs-repo, for lane-step-dup-pr: a stand-in for claude-settings with none open.
+LANE_START_GH = os.path.join(ROOT, "lanestart-gh")
+
+
+def build_lane_start_gh():
+    """The stand-in pull request tool for claude-settings: it answers only that repo, and holds no open pull request."""
+    make_fake_gh(LANE_START_GH, "main", need=[ARCH_REPO_SETTINGS])
+
+
+lazy_fixture([LANE_START_GH], build_lane_start_gh)
+# The step tag makes lane-step-dup judge this start too. With no transcript, or a gh that does not answer, lane-step-dup
+# is refused first and prints its own rule. The transcript and the stand-in gh (as the allow case below) hold no carrier
+# and no open pull request, so lane-start-settings is the one broken rule and its refusal prints.
+add("lane-start-settings: lane tag among several tags with no source_url is denied", "deny", "lane-start-settings",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
+    tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"], model="sonnet",
+    transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
 add("lane-start-settings: lane tag among several tags with a model and a source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-repo:shivinate7/claude-settings", "cs-step:lane-start-settings", "cs-build:lane"],
-    model="sonnet", source_url=LANE_SOURCE_URL)
+    tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"],
+    model="sonnet", source_url=LANE_SOURCE_URL,
+    transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
 add("lane-start-settings: coordinator call with no model and no source_url is allowed", "allow",
     tool=LANE_TOOL, tags=["cs-build:coordinator"], prompt="do the task")
 add("lane-start-settings: triage call with no model and no source_url is allowed", "allow",
     tool=LANE_TOOL, tags=["cs-build:triage"], prompt="do the task")
 add("lane-start-settings: batch-runner call with no model and no source_url is allowed", "allow",
     tool=LANE_TOOL, tags=["cs-build:batch-runner"], prompt="do the task")
+
+
+# The settings rule's own contract: a call with no lane tag is not judged (lane_start_settings_hit's docstring). The judge
+# reaches the function only through lane_start_hits, which gates on the same tag first, so a judged case cannot see that
+# inner gate go. This check calls the function on the guard under test, loaded from the folder GUARD sits in.
+def _guard_under_test():
+    """guard.py loaded from the folder of GUARD, with that folder first on sys.path, so its sibling modules come from
+    the same copy."""
+    import importlib.util
+    folder = os.path.dirname(GUARD)
+    spec = importlib.util.spec_from_file_location("guard_settings_direct", os.path.join(folder, "guard.py"))
+    module = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, folder)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(folder)
+    return module
+
+
+def lane_settings_direct_case():
+    """A call with no lane tag reads no missing settings, whatever it leaves out. The scope is asserted first: the
+    coordinator input must not be a lane start. The control beside it is a lane start with no model or source_url,
+    which must read both."""
+    guard = _guard_under_test()
+    coordinator = {"tags": ["cs-build:coordinator"], "prompt": "do the task"}
+    if guard.is_lane_create_session(LANE_TOOL, coordinator):
+        return False, "scope: the coordinator tag reads as a lane start, so this case proves nothing"
+    got = guard.lane_start_settings_hit(LANE_TOOL, coordinator)
+    if got:
+        return False, "lane_start_settings_hit reads %r for a call with no lane tag, want an empty reading" % got
+    lane = {"tags": ["cs-build:lane"], "prompt": "do the task"}
+    if not guard.is_lane_create_session(LANE_TOOL, lane):
+        return False, "control: the lane tag reads as no lane start, so the control proves nothing"
+    control = guard.lane_start_settings_hit(LANE_TOOL, lane)
+    if control != "model, source_url":
+        return False, ("lane_start_settings_hit reads %r for a lane start with no model or source_url, "
+                       "want 'model, source_url'" % control)
+    return True, "a call with no lane tag reads no missing settings, and a lane start reads model, source_url"
+
+
+FIXTURELESS_CHECKS.add(lane_settings_direct_case)
+LOG_CHECKS_EXTRA.append((
+    "lane-start-settings: coordinator call with no model and no source_url is allowed, read straight from "
+    "lane_start_settings_hit", lane_settings_direct_case))
 
 # ---- The floor's remedy for a lane start. A lane create_session below the floor is refused, and its reason must not
 # tell the caller to name no model: with no model, rule lane-start-settings refuses the lane again. The reason names
@@ -149,13 +211,13 @@ add("floor lane: a lane refused below the floor names source_url in its reason",
     model="haiku", source_url=LANE_SOURCE_URL, carries="source_url")
 add("floor lane: an upper-case lane tag on haiku gets the lane remedy", "deny", "agent-model-floor",
     tool=LANE_TOOL, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["CS-BUILD:LANE", "cs-repo:shivinate7/claude-settings"],
+    tags=["CS-BUILD:LANE", "cs-repo:" + ARCH_REPO_SETTINGS],
     model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
 add("floor lane: a lane tag given as one string on haiku gets the lane remedy", "deny", "agent-model-floor",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags="cs-build:lane",
     model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
 add("floor lane: a lane start on the remedy's inputs, model sonnet, source_url, the repo tag, the grant line and "
-    "effort medium, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+    "effort high, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
     model="sonnet", source_url=LANE_SOURCE_URL)
 # Controls: the no-model remedy holds wherever no lane is. These pass on the old code and must keep passing.
 for _name, _call in (
@@ -241,6 +303,8 @@ FORBIDDEN_IN_A_REASON = (ENV, ROOT, slash(ROOT),"settings.json", "CLAUDE.md", "g
 # rule 8's reason too.
 REASON_MAY_NAME = {
     "agent-model-cap": (ROOT, slash(ROOT), "settings.json", ".claude"),
+    # The role row names the owner's held haiku ceiling: haiku is the remedy here, not the forbidden target.
+    "agent-role-model": ("haiku",),
     # The refusal names the handoff the session must read: under the config folder, which is ROOT here
     # and ~/.claude in a session. That path is the remedy, so the rule may name its folder.
     "handoff-unread": (ROOT, slash(ROOT), ".claude"),
@@ -256,6 +320,9 @@ REASON_MAY_NAME = {
     # The refusal names the premises it refuses and their Source tokens, and may name the handoff it judges, under the
     # config folder, as handoff-sections does.
     "handoff-checked-stamp": (ROOT, slash(ROOT), ".claude"),
+    # The refusal names the output file of a background `merge <pr> --ready` run the session never read. That file is
+    # the remedy, and it sits under the run folder, which is ROOT here, as the handoff sits under ROOT for handoff-unread.
+    "ready-mcp-mark-guard": (ROOT, slash(ROOT)),
 }
 
 
@@ -283,6 +350,10 @@ def playwright_remedy_case():
     if named:
         return False, "the remedy names %r, a forbidden target or another path" % named[0]
     return True, "refused, and the remedy names the stale __dirlock and pgrep -f playwright"
+
+
+# decide names no lazy fixture for this case, so it reads none: the result is the same with every fixture built.
+FIXTURELESS_CHECKS.add(playwright_remedy_case)
 
 
 def powershell_backslash_case():
@@ -359,7 +430,7 @@ def merge_tool_missing_case():
     env["CLAUDE_CONFIG_DIR"] = os.path.join(folder, "cfg")
     env["PATH"] = GHMAIN + os.pathsep + PY_PATH
     result = subprocess.run(
-        [sys.executable, copy],
+        guard_start(copy),
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 12"},
                           "cwd": NOGIT}),
         capture_output=True, text=True, env=env, timeout=60)
@@ -367,7 +438,7 @@ def merge_tool_missing_case():
         return False, "expected a deny that names the unloadable tool, got %r" % result.stdout[:120]
     # The same copy cannot read the record folders either. The cite rule stands down, and the log says so.
     result = subprocess.run(
-        [sys.executable, copy],
+        guard_start(copy),
         input=json.dumps({"tool_name": "Bash", "cwd": NOGIT, "tool_input": {
             "command": VCS + ' commit -m "cites decisions/one-shared-record-stamp.md"'}}),
         capture_output=True, text=True, env=env, timeout=60)
@@ -406,7 +477,7 @@ def merge_import_exits_case():
     env["CLAUDE_CONFIG_DIR"] = os.path.join(folder, "cfg")
     env["PATH"] = GHPEND + os.pathsep + PY_PATH
     result = subprocess.run(
-        [sys.executable, os.path.join(hooks, "guard.py")],
+        guard_start(os.path.join(hooks, "guard.py")),
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 12"},
                           "cwd": NOGIT}),
         capture_output=True, text=True, env=env, timeout=60)
@@ -442,16 +513,16 @@ def guard_merge_read_timeout():
 
 def merge_hang_timeout_case():
     """A `gh` that never answers must still end in a deny, and that deny must not depend on the
-    hook's 60s budget being outlived first.
+    hook's timeout being outlived first.
 
     The "denies as unknown" half holds on every OS: THAT is the subject (git-wait-for-required-
     checks), and this is pinned everywhere.
 
-    The wall-time half -- the read must finish well inside the 60s hook budget -- is bounded in two
+    The wall-time half -- the read must finish well inside the guard hook's timeout -- is bounded in two
     parts. The read ends within MERGE_READ_TIMEOUT (read from the guard under test) plus
     HANG_MARGIN_S, so a read that outlives its own budget fails. And that budget plus its margin
     stays under HANG_CEILING_S, on every OS, so a bound that follows the constant cannot bless a
-    budget that nears the hook's 60s. The first part is asserted on POSIX only. On
+    budget that nears the hook's timeout. The first part is asserted on POSIX only. On
     Windows, GHHANG is a `.cmd` fake, and subprocess.run's kill on timeout only reaches the
     cmd.exe it directly spawned, never the
     ping it wraps for the wait -- Windows hands that ping an inherited duplicate of the real
@@ -467,8 +538,8 @@ def merge_hang_timeout_case():
     if budget is None:
         return False, "MERGE_READ_TIMEOUT cannot be read as a number from the guard_merge.py beside the guard under test"
     bound = budget + HANG_MARGIN_S
-    if bound > HANG_CEILING_S:   # no run: a read budget this long is not inside the hook's 60s, whatever the fake does
-        return False, ("MERGE_READ_TIMEOUT %gs plus %gs of margin is over %gs: a hung gh could outlive the hook's 60s budget"
+    if bound > HANG_CEILING_S:   # no run: a read budget this long is not inside the hook's timeout, whatever the fake does
+        return False, ("MERGE_READ_TIMEOUT %gs plus %gs of margin is over %gs: a hung gh could outlive the hook's timeout"
                        % (budget, HANG_MARGIN_S, HANG_CEILING_S))
     started = time.time()
     got, reason = decide({
@@ -490,7 +561,7 @@ def merge_hang_timeout_case():
     note = ("denied as unknown in %.1fs; the wall-time bound is skipped on Windows, a `.cmd` "
             "fake gh cannot be killed on time here (see this case's docstring)" % elapsed
             if os.name == "nt" else
-            "denied as unknown in %.1fs, inside the %gs bound and the 60s hook budget" % (elapsed, bound))
+            "denied as unknown in %.1fs, inside the %gs bound and the command-hook-timeout row" % (elapsed, bound))
     return True, note
 
 
@@ -560,7 +631,7 @@ def log_env_case():
     env.pop("CLAUDE_CODE_REMOTE", None)
     env["CLAUDE_CONFIG_DIR"] = folder
     result = subprocess.run(
-        [sys.executable, GUARD],
+        guard_start(GUARD),
         input=json.dumps({"tool_name": "Write",
                           "tool_input": {"file_path": "C:/repo/" + ENV},
                           "cwd": "C:/repo"}),
@@ -791,10 +862,12 @@ def process_start_ms_repeated_hour_cst_case():
 
 
 def _fake_kernel32(open_process_result, get_last_error=0, get_process_times_ok=True,
-                    creation_high=0, creation_low=0):
+                    creation_high=0, creation_low=0, exit_code=259, exit_code_ok=True):
     """A stand-in for `ctypes.windll.kernel32`, built the same way `make_blind_git` stands in
     for a real `git`: the real target (Windows) is unavailable on this machine, so the CALL
-    SURFACE is stubbed instead, which still drives the Windows arm's own branching logic."""
+    SURFACE is stubbed instead, which still drives the Windows arm's own branching logic.
+    `exit_code` is what GetExitCodeProcess reports: 259 (STILL_ACTIVE) for a live process.
+    `exit_code_ok=False` makes that call fail."""
     closed = []
 
     class Kernel32:
@@ -811,6 +884,14 @@ def _fake_kernel32(open_process_result, get_last_error=0, get_process_times_ok=T
             ptr.contents.dwLowDateTime = creation_low
             return 1
 
+        def GetExitCodeProcess(self, handle, code_ref):
+            if not exit_code_ok:
+                return 0
+            import ctypes
+            ptr = ctypes.cast(code_ref, ctypes.POINTER(ctypes.c_ulong))
+            ptr.contents.value = exit_code
+            return 1
+
         def CloseHandle(self, handle):
             closed.append(handle)
             return 1
@@ -821,62 +902,94 @@ def _fake_kernel32(open_process_result, get_last_error=0, get_process_times_ok=T
     return Windll(), closed, (lambda: get_last_error)
 
 
+def _filetime_of_epoch_ms_1():
+    """(high, low) dwords of the FILETIME for epoch millisecond 1: 10,000 100ns ticks past the 1601-01-01 UTC epoch a
+    FILETIME counts from."""
+    ticks = 11644473600000 * 10000 + 10000
+    return (ticks >> 32) & 0xFFFFFFFF, ticks & 0xFFFFFFFF
+
+
+def _windows_start_answer(guard, open_result, error, times_ok=True, high=0, low=0, exit_code=259, exit_code_ok=True):
+    """`guard._process_start_ms_windows(4321)` on a stubbed `ctypes.windll` and GetLastError -> (its answer, the handles
+    CloseHandle got). `guard` is the caller's module, so a sentinel the caller compares is the same object."""
+    import ctypes
+
+    fake_windll, closed, get_last_error = _fake_kernel32(
+        open_result, error, times_ok, high, low, exit_code, exit_code_ok)
+    real_windll = getattr(ctypes, "windll", None)
+    real_get_last_error = getattr(ctypes, "GetLastError", None)
+    ctypes.windll = fake_windll
+    ctypes.GetLastError = get_last_error
+    try:
+        return guard._process_start_ms_windows(4321), closed
+    finally:
+        if real_windll is None:
+            del ctypes.windll
+        else:
+            ctypes.windll = real_windll
+        if real_get_last_error is None:
+            del ctypes.GetLastError
+        else:
+            ctypes.GetLastError = real_get_last_error
+
+
 def process_start_ms_windows_case():
     """Drive `_process_start_ms_windows`'s own branches with a stubbed `ctypes.windll`, since
     this machine has no real kernel32. A NULL handle with error 87 (no such process) reads as
     CONFIRMED dead. A NULL handle with error 5 (access denied) reads as unreadable, never as
-    dead. A valid handle's FILETIME converts to the same epoch millisecond the formula in the
-    code names.
+    dead. A valid handle whose exit code is STILL_ACTIVE (259) converts its FILETIME to the
+    same epoch millisecond the formula in the code names.
     """
-    import ctypes
-
     guard = _load_guard_module()
     problems = []
-    real_windll = getattr(ctypes, "windll", None)
-    real_get_last_error = getattr(ctypes, "GetLastError", None)
-
-    def run(open_result, error, times_ok=True, high=0, low=0):
-        fake_windll, closed, get_last_error = _fake_kernel32(
-            open_result, error, times_ok, high, low)
-        ctypes.windll = fake_windll
-        ctypes.GetLastError = get_last_error
-        try:
-            return guard._process_start_ms_windows(4321), closed
-        finally:
-            if real_windll is None:
-                del ctypes.windll
-            else:
-                ctypes.windll = real_windll
-            if real_get_last_error is None:
-                del ctypes.GetLastError
-            else:
-                ctypes.GetLastError = real_get_last_error
 
     # error 87, ERROR_INVALID_PARAMETER: no such process at all -> CONFIRMED dead.
-    got, closed = run(open_result=0, error=87)
+    got, closed = _windows_start_answer(guard, open_result=0, error=87)
     if got is not None:
         problems.append("windows dead (error 87): got %r want None" % (got,))
     if closed:
         problems.append("windows dead (error 87): CloseHandle called on a NULL handle")
 
     # error 5, ERROR_ACCESS_DENIED: the process exists, but this read cannot see into it.
-    got, closed = run(open_result=0, error=5)
+    got, closed = _windows_start_answer(guard, open_result=0, error=5)
     if got is not guard.PROCESS_START_UNREADABLE:
         problems.append(
             "windows access-denied (error 5): got %r want PROCESS_START_UNREADABLE" % (got,))
 
-    # A valid handle: 10,000 100ns ticks past the epoch-zero FILETIME (1601-01-01 UTC) is one
-    # millisecond past that same instant, so this converts to epoch millisecond 1.
-    ticks = 11644473600000 * 10000 + 10000
-    high = (ticks >> 32) & 0xFFFFFFFF
-    low = ticks & 0xFFFFFFFF
-    got, closed = run(open_result=99, error=0, times_ok=True, high=high, low=low)
+    # A valid handle, live (exit code 259): the FILETIME converts to epoch millisecond 1.
+    high, low = _filetime_of_epoch_ms_1()
+    got, closed = _windows_start_answer(guard, open_result=99, error=0, high=high, low=low, exit_code=259)
     if got != 1:
         problems.append("windows alive: FILETIME converted to %r want %r" % (got, 1))
     if not closed:
         problems.append("windows alive: CloseHandle was never called on the valid handle")
 
     return (not problems), "; ".join(problems) if problems else "windows arm splits dead/unreadable/alive"
+
+
+def process_start_ms_windows_exited_case():
+    """A valid handle whose exit code is not STILL_ACTIVE (259) is a CONFIRMED dead process. The handle stays openable and
+    GetProcessTimes still answers with a start time, so only the exit code tells it is dead: exit code 1 stands for any other
+    code, and the answer is None, not the start time.
+    """
+    guard = _load_guard_module()
+    high, low = _filetime_of_epoch_ms_1()
+    got, _ = _windows_start_answer(guard, open_result=99, error=0, high=high, low=low, exit_code=1)
+    if got is not None:
+        return False, "windows exited (exit code 1, valid handle): got %r want None" % (got,)
+    return True, "windows exit code other than 259 reads as CONFIRMED dead (None)"
+
+
+def process_start_ms_windows_exit_code_unreadable_case():
+    """A valid handle whose GetExitCodeProcess call fails is unreadable, never dead: `_process_start_ms_windows` returns the
+    `PROCESS_START_UNREADABLE` sentinel, the answer `_process_start_ms` gives for "cannot tell".
+    """
+    guard = _load_guard_module()
+    high, low = _filetime_of_epoch_ms_1()
+    got, _ = _windows_start_answer(guard, open_result=99, error=0, high=high, low=low, exit_code_ok=False)
+    if got is not guard.PROCESS_START_UNREADABLE:
+        return False, "windows exit code read failed: got %r want PROCESS_START_UNREADABLE" % (got,)
+    return True, "a failed GetExitCodeProcess reads as PROCESS_START_UNREADABLE, never as dead"
 
 
 def session_is_live_case():
@@ -1034,6 +1147,198 @@ def worktree_live_session_path_unresolvable_case():
     return (not problems), "; ".join(problems) if problems else "unresolvable identity propagates as None"
 
 
+# ------------------------------------------------------------ a session record whose folder is gone
+#
+# A removal verdict opts in with `worktree_live_session(target, absent_is_out=True)`: a record whose cwd
+# the disk no longer holds stands in no tree (owner, 20:53 CST 11-24, 2026). Without the opt-in the answer
+# is unchanged. `_stale_answer` calls the opt-in and, on code that has no such keyword, reads the default
+# answer instead, so a missing opt-in reads as the verdict it gets, never as a TypeError.
+
+def _made_folder(name):
+    """A folder under this run's ROOT, made when it is not there yet."""
+    path = os.path.join(ROOT, name)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _removed_folder(name):
+    """A folder made under this run's ROOT and then removed: a session record's folder that is gone."""
+    path = _made_folder(name)
+    shutil.rmtree(path)
+    return path
+
+
+def _stale_answer(guard, target):
+    """-> (answer, accepted). `worktree_live_session(target, absent_is_out=True)`; on code without the
+    keyword, the default answer with accepted False. Only a TypeError that names the keyword is caught."""
+    try:
+        return guard.worktree_live_session(target, absent_is_out=True), True
+    except TypeError as error:
+        if "absent_is_out" not in str(error):
+            raise
+        return guard.worktree_live_session(target), False
+
+
+def _opt_in_note(accepted):
+    return "" if accepted else " (absent_is_out is not accepted on this code)"
+
+
+def worktree_live_session_absent_folder_case():
+    """With the opt-in, a live session whose folder was made and then removed stands in no tree, so the
+    answer is False, never None. Scope first: the record's folder is absent and the target is a folder,
+    so only the record can decide the answer."""
+    guard = _load_guard_module()
+    gone = _removed_folder("stale-live-gone")
+    tree = _made_folder("stale-live-tree")
+    try:
+        if os.path.exists(gone) or not os.path.isdir(tree):
+            return False, "fixture: the record's folder must be absent and the target a folder"
+        sys.modules["git_reads"].session_records = lambda: [{"pid": 1, "startedAt": 1, "cwd": gone}]
+        sys.modules["git_reads"].session_is_live = lambda record: True
+        got, accepted = _stale_answer(guard, tree)
+    finally:
+        shutil.rmtree(tree, ignore_errors=True)
+    if got is not False:
+        return False, ("a live record whose folder was removed reads as %r, not False: the removed "
+                       "folder is taken as unreadable%s" % (got, _opt_in_note(accepted)))
+    return True, "a live record whose folder was removed stands in no tree"
+
+
+def worktree_live_session_removed_parent_case():
+    """With the opt-in, a record whose cwd sits under a removed folder (`<removed>/a/b`) reads None: a removed
+    parent cannot be told from a missing mount, so the read is unknown and the removal stays refused. Scope
+    first: the cwd and its parent are absent, the target a folder."""
+    guard = _load_guard_module()
+    gone = _removed_folder("stale-parent-gone")
+    cwd = os.path.join(gone, "a", "b")
+    tree = _made_folder("stale-parent-tree")
+    try:
+        if os.path.exists(gone) or not os.path.isdir(tree):
+            return False, "fixture: the record's parent must be absent and the target a folder"
+        sys.modules["git_reads"].session_records = lambda: [{"pid": 1, "startedAt": 1, "cwd": cwd}]
+        sys.modules["git_reads"].session_is_live = lambda record: True
+        got, accepted = _stale_answer(guard, tree)
+    finally:
+        shutil.rmtree(tree, ignore_errors=True)
+    if got is not None:
+        return False, ("a record under a removed folder reads as %r, not None: the missing parent is "
+                       "read as a removed folder%s" % (got, _opt_in_note(accepted)))
+    return True, "a record under a removed folder stays unknown (None) with the opt-in"
+
+
+def worktree_live_session_permission_denied_case():
+    """A record whose cwd sits below a folder this user cannot search: the read cannot tell, so the
+    answer is None with or without the opt-in. A PermissionError is never read as a removed folder."""
+    if os.name == "nt" or not hasattr(os, "geteuid"):
+        return SKIP, "a mode-000 folder is a POSIX permission check"
+    if os.geteuid() == 0:
+        return SKIP, "root searches a mode-000 folder, so no permission error can be read"
+    guard = _load_guard_module()
+    locked = _made_folder("stale-denied-parent")
+    cwd = os.path.join(locked, "wt")
+    tree = _made_folder("stale-denied-tree")
+    try:
+        os.makedirs(cwd, exist_ok=True)
+        os.chmod(locked, 0o000)
+        try:
+            os.stat(cwd)
+        except PermissionError:
+            pass
+        else:
+            return SKIP, "this filesystem does not deny a stat below a mode-000 folder"
+        sys.modules["git_reads"].session_records = lambda: [{"pid": 1, "startedAt": 1, "cwd": cwd}]
+        sys.modules["git_reads"].session_is_live = lambda record: True
+        got, accepted = _stale_answer(guard, tree)
+    finally:
+        os.chmod(locked, 0o755)
+        shutil.rmtree(locked, ignore_errors=True)
+        shutil.rmtree(tree, ignore_errors=True)
+    if got is not None:
+        return False, ("a record under a folder this user cannot search reads as %r, not None%s"
+                       % (got, _opt_in_note(accepted)))
+    return True, "a record under a folder this user cannot search stays unreadable (None)"
+
+
+def worktree_live_session_absent_target_case():
+    """A target that is itself gone stays None with the opt-in: no record can match a folder that is not
+    there. The record's own cwd is a folder that exists and sits outside the target."""
+    guard = _load_guard_module()
+    target = os.path.join(ROOT, "stale-absent-target")
+    cwd = _made_folder("stale-absent-cwd")
+    try:
+        if os.path.exists(target):
+            return False, "fixture: the target must be absent"
+        sys.modules["git_reads"].session_records = lambda: [{"pid": 1, "startedAt": 1, "cwd": cwd}]
+        sys.modules["git_reads"].session_is_live = lambda record: True
+        got, accepted = _stale_answer(guard, target)
+    finally:
+        shutil.rmtree(cwd, ignore_errors=True)
+    if got is not None:
+        return False, "an absent target reads as %r, not None%s" % (got, _opt_in_note(accepted))
+    return True, "an absent target stays unreadable (None) with the opt-in"
+
+
+def worktree_live_session_removed_folder_default_case():
+    """Without the opt-in, a record whose folder is gone still answers None: the default is unchanged."""
+    guard = _load_guard_module()
+    gone = _removed_folder("stale-default-gone")
+    tree = _made_folder("stale-default-tree")
+    try:
+        sys.modules["git_reads"].session_records = lambda: [{"pid": 1, "startedAt": 1, "cwd": gone}]
+        sys.modules["git_reads"].session_is_live = lambda record: True
+        got = guard.worktree_live_session(tree)
+    finally:
+        shutil.rmtree(tree, ignore_errors=True)
+    if got is not None:
+        return False, "without the opt-in a removed record folder reads as %r, not None" % (got,)
+    return True, "without the opt-in a removed record folder still reads None"
+
+
+def worktree_live_session_parent_absent_case():
+    """With the opt-in, a record whose cwd is `<no-such-volume>/wt`, where the parent folder is absent too, reads
+    None (unknown), never False. `os.stat` reports a missing parent the same way whether the folder was removed
+    or a volume or mount is gone, so a missing parent does not confirm the record's folder gone. Keep is the safe
+    direction. Scope first: the parent is absent and the target a folder, so only the record can decide."""
+    guard = _load_guard_module()
+    parent = os.path.join(ROOT, "no-such-volume")
+    cwd = os.path.join(parent, "wt")
+    tree = _made_folder("no-such-volume-tree")
+    try:
+        if os.path.exists(parent) or not os.path.isdir(tree):
+            return False, "fixture: the record's parent must be absent and the target a folder"
+        sys.modules["git_reads"].session_records = lambda: [{"pid": 1, "startedAt": 1, "cwd": cwd}]
+        sys.modules["git_reads"].session_is_live = lambda record: True
+        got, accepted = _stale_answer(guard, tree)
+    finally:
+        shutil.rmtree(tree, ignore_errors=True)
+    if got is not None:
+        return False, ("a record whose parent folder is absent reads as %r, not None: the missing parent is "
+                       "read as a removed folder%s" % (got, _opt_in_note(accepted)))
+    return True, "a record whose parent folder is absent stays unknown (None) with the opt-in"
+
+
+def worktree_live_session_leaf_absent_case():
+    """The control for the parent-absent case: with the opt-in, a record whose cwd is an absent leaf under a folder
+    that exists reads not under the target, so the answer is False. Scope first: the parent and the target are
+    folders, and only the leaf is absent."""
+    guard = _load_guard_module()
+    parent = _made_folder("stale-leaf-parent")
+    cwd = os.path.join(parent, "wt")
+    tree = _made_folder("stale-leaf-tree")
+    try:
+        if os.path.exists(cwd) or not os.path.isdir(parent) or not os.path.isdir(tree):
+            return False, "fixture: the leaf must be absent, the parent and the target folders"
+        sys.modules["git_reads"].session_records = lambda: [{"pid": 1, "startedAt": 1, "cwd": cwd}]
+        sys.modules["git_reads"].session_is_live = lambda record: True
+        got, accepted = _stale_answer(guard, tree)
+    finally:
+        shutil.rmtree(tree, ignore_errors=True)
+    if got is not False:
+        return False, ("a record under an existing parent with an absent leaf reads as %r, not False: the "
+                       "absent leaf is not read as a removed folder%s" % (got, _opt_in_note(accepted)))
+    return True, "a record under an existing parent whose leaf is absent reads not under (False) with the opt-in"
+
+
 def session_is_live_backwards_clock_step_case():
     """A backwards clock step landing between the two ORIGINAL measurements (the kernel's own
     process-creation FILETIME, fixed forever once recorded, and the record's `startedAt`,
@@ -1074,18 +1379,19 @@ def session_is_live_backwards_clock_step_case():
     return (not problems), "; ".join(problems) if problems else "backwards-step direction reads unreadable"
 
 
-def _decide_full(tool, cwd, agent_id=None, process_cwd=None, session=None, temp=None, **tool_input):
+def _decide_full(tool, cwd, agent_id=None, process_cwd=None, session=None, temp=None, env=None, **tool_input):
     """`decide`, but for a hand-built payload naming every key `decide` reads by index.
 
     `process_cwd` sets the GUARD PROCESS's own cwd, distinct from the payload `cwd` above: a
     relative `file_path` must resolve against the payload `cwd`, never against wherever the
     guard subprocess happens to run from. `session` is the payload's session_id. `temp` is the
     temp folder the guard run reads as its own (see TEMP_DIR), or None for the system temp.
+    `env` names the guard run's environment variables, such as SCRATCH_BASE_ENV.
     """
     return decide({
         "raw": None, "tool": tool, "cwd": cwd, "session": session, "env_path": None,
         "config": None, "agent_id": agent_id, "process_cwd": process_cwd, "temp": temp,
-        "tool_input": tool_input,
+        "env": env, "tool_input": tool_input,
     })
 
 
@@ -1452,7 +1758,7 @@ def worktree_home_scratchpad_case():
         # a. Incident 2's shape, top-level. A leading variable names the own worktree, and the
         # branch, mkdir, cp, add and commit run inside it, then the shell returns to the primary.
         def incident_2(worktree):
-            return ('W=%s; cd "$W" && git branch --show-current && mkdir -p docs/plans/trial-briefs'
+            return ('W=%s; set -euo pipefail; cd "$W" && git branch --show-current && mkdir -p docs/plans/trial-briefs'
                     ' && cp %s docs/plans/trial-briefs/q.md && git add docs/plans/trial-briefs/q.md'
                     ' && git commit -m "x" 2>&1 | tail -2; git rev-parse --short HEAD; cd %s'
                     % (slash(worktree), slash(brief), slash(primary)))
@@ -1482,18 +1788,20 @@ def worktree_home_scratchpad_case():
 
 
 def worktree_home_cross_checkout_cost_case():
-    """other-checkout's stated cost: one `git worktree list` per write call and per `cd` into another
-    checkout; none for a Read, a Grep, a shell call that writes no file (a `2>&1` or `/dev/null`
+    """other-checkout's stated cost: one `git worktree list` per write call and per `cd` into another checkout when
+    a git location variable is set (git answers the list then). With none, route D2 reads the list from files, so the
+    plain arm spawns none; each row runs both arms. None for a Read, a Grep, a shell call that writes no file (a `2>&1` or `/dev/null`
     redirect included), a git verb that stays in its own checkout (`commit`, `checkout -b`, `stash list`),
     a `cd` within its own checkout, or a write from a cwd with no `.git` at or above it. A `git -C` into a
     separate clone spends its one list. A python heredoc that prints spends none; one that opens a
-    file in another checkout spends one. A stand-in git on PATH logs each spawn."""
-    if os.name == "nt":
-        return SKIP, "skipped: a stand-in git is not reached through CreateProcess"
+    file in another checkout spends one. Each start is counted from git's own trace (GIT_TRACE), so the case runs on
+    every platform: a stand-in on PATH is not reached through CreateProcess on Windows."""
     primary, lane_a, lane_b, scratch = _cross_checkout_fixture("xcocost")
-    log, path = _stand_in_git("xcocost")
-    if path is None:
-        return False, "no git on PATH"
+    trace = os.path.join(ROOT, "xcocost.trace")
+    # An unrelated folder for GIT_CEILING_DIRECTORIES, the located arm's location variable: it sits above no checkout here,
+    # so git answers as it does with no variable, and only the guard's read changes.
+    ceiling = os.path.join(ROOT, "xcocost-ceiling")
+    os.makedirs(ceiling, exist_ok=True)
     problems = []
     for label, tool, cwd, tool_input, want_all, want_list, *pin in (
         ("Read", "Read", lane_a, {"file_path": os.path.join(lane_b, "src", "app.py")}, 0, 0),
@@ -1537,21 +1845,34 @@ def worktree_home_cross_checkout_cost_case():
         ("shell python heredoc that opens a file in another checkout", "Bash", lane_a,
          {"command": "python3 - <<'PY'\nopen('" + slash(lane_b) + "/x','w')\nPY"}, None, 1),
     ):
-        if os.path.exists(log):
-            os.remove(log)
-        decide({"raw": None, "tool": tool, "cwd": cwd, "session": None, "env_path": path,
-                "config": None, "agent_id": None, "tool_input": tool_input,
-                "temp": os.path.join(ROOT, "tmp"),  # a separate clone must sit outside the temp folder
-                "env": pin[0] if pin else None})
-        spawns = open(log, encoding="utf-8").read().splitlines() if os.path.exists(log) else []
-        listed = sum(1 for line in spawns if "worktree list" in line)
-        if (want_all is not None and len(spawns) != want_all) or listed != want_list:
-            problems.append("%s: %d git spawn(s), %d worktree list, want %s and %d" % (
-                label, len(spawns), listed, "any" if want_all is None else want_all, want_list))
+        for arm, location in (("plain", {}), ("located", {"GIT_CEILING_DIRECTORIES": ceiling})):
+            if os.path.exists(trace):
+                os.remove(trace)
+            env = {name: None for name in GIT_ENV_NAMES}  # the runner's own git variables never reach the run
+            env.update(pin[0] if pin else {})
+            env.update(location)
+            env["GIT_TRACE"] = trace
+            decide({"raw": None, "tool": tool, "cwd": cwd, "session": None, "env_path": None,
+                    "config": None, "agent_id": None, "tool_input": tool_input,
+                    "temp": os.path.join(ROOT, "tmp"),  # a separate clone must sit outside the temp folder
+                    "env": env})
+            spawns = _rolemark_git_calls(trace)
+            listed = sum(1 for call in spawns if call.startswith("worktree list"))
+            if arm == "plain":
+                # Route D2: the files give the list, so a plain call spawns no worktree list, and its total is as before.
+                if (want_all is not None and len(spawns) != want_all) or listed != 0:
+                    problems.append("%s (plain arm): %d git spawn(s), %d worktree list, want %s and 0" % (
+                        label, len(spawns), listed, "any" if want_all is None else want_all))
+            elif listed != want_list:
+                # GIT_CEILING_DIRECTORIES is a git location variable: the files give no answer, so the list is git's,
+                # one read where the old code made one. A mutant that adds or drops the read shows here.
+                problems.append("%s (located arm, GIT_CEILING_DIRECTORIES set): %d worktree list, want %d" % (
+                    label, listed, want_list))
     if problems:
         return False, "; ".join(problems)
-    return True, ("Read, Grep, quiet shell, own-checkout git verbs and no-repo writes spawn no worktree list; "
-                  "a write, a cd or a git -C into a separate clone spawns one list, and a read of one spawns none")
+    return True, ("Read, Grep, quiet shell, own-checkout git verbs and no-repo writes spawn no worktree list, with no location "
+                  "variable; a write, a cd or a git -C into a separate clone reads the list once with one set, and a read of one "
+                  "reads none either way")
 
 
 def worktree_home_cross_checkout_override_case():
@@ -1769,6 +2090,17 @@ def worktree_home_cd_exempt_case():
     return True, "the recorded home, the own red-run folder and the session's recorded home pass"
 
 
+def _names_outside_own_home(reason, home, paths):
+    """True when REASON names one of PATHS, or a path under the test root other than HOME, the caller's own
+    recorded home. A worktree-home refusal may name that home (gripe fix 62a item 5, owner, 22:49 CST Dec 2),
+    in any of its spellings. The home is cut only where it ends, so a folder whose name starts with the same
+    text, such as `agent-<id>b-red`, still counts as named."""
+    rest = reason
+    for form in (home, os.path.realpath(home), slash(home), slash(os.path.realpath(home))):
+        rest = re.sub(re.escape(form) + r"(?![\w-])", "", rest)
+    return any(text in rest for text in tuple(paths) + (ROOT, slash(ROOT)))
+
+
 def worktree_home_red_write_case():
     """Rule 0, other-checkout, the write act's exemption for the caller's own red-run folder: an
     agent's writes into `agent-<its id>-red` pass from its home, as a `cd` chained to a write, a `cp`,
@@ -1809,8 +2141,8 @@ def worktree_home_red_write_case():
     for target in (sibling_red, prefix_trap, primary):
         for tool, tool_input in writes_into(target):
             got, reason = _decide_full(tool, home, agent_id=CD_AGENT_HOME, **tool_input)
-            if got != "deny" or any(text in reason for text in (ROOT, slash(ROOT), target, slash(target))):
-                problems.append("%s: want deny naming no path, got %s (%s)"
+            if got != "deny" or _names_outside_own_home(reason, home, (target, slash(target))):
+                problems.append("%s: want deny naming no path but its own home, got %s (%s)"
                                 % (label(tool, tool_input), got, reason[:120]))
     for tool, tool_input in writes_into(red):
         got, reason = _decide_full(tool, home, **tool_input)
@@ -1847,8 +2179,8 @@ def worktree_home_red_root_case():
         got, reason = _decide_full(tool, home, agent_id=CD_AGENT_HOME, **tool_input)
         if tool == "Bash":
             problems += _other_checkout_problems(label, got, reason, paths)
-        elif got != "deny" or any(text in reason for text in paths):
-            problems.append("%s: want deny naming no path, got %s (%s)" % (label, got, reason[:120]))
+        elif got != "deny" or _names_outside_own_home(reason, home, (red, slash(red))):
+            problems.append("%s: want deny naming no path but its own home, got %s (%s)" % (label, got, reason[:120]))
     for label, tool, tool_input in (
         ("cp t.py <red>/", "Bash", {"command": "cp t.py %s/" % slash(red)}),
         ("cd <red> && cp x .", "Bash", {"command": "cd %s && cp x ." % slash(red)}),
@@ -1885,8 +2217,8 @@ def worktree_home_red_nested_case():
         got, reason = _decide_full(tool, home, agent_id=CD_AGENT_HOME, **tool_input)
         if tool == "Bash":
             problems += _other_checkout_problems(label, got, reason, paths)
-        elif got != "deny" or any(text in reason for text in paths):
-            problems.append("%s: want deny naming no path, got %s (%s)" % (label, got, reason[:120]))
+        elif got != "deny" or _names_outside_own_home(reason, home, (nested, slash(nested), lane_b, slash(lane_b))):
+            problems.append("%s: want deny naming no path but its own home, got %s (%s)" % (label, got, reason[:120]))
     if problems:
         return False, "; ".join(problems)
     return True, "a red-run folder nested under another linked worktree is refused to a cd, a shell write and a Write"
@@ -2400,14 +2732,20 @@ def _slash_c_builder_hit(name, target):
     primary = _c_form_fixture(name)
     cwd = "/c/" + os.path.basename(primary)
     guard = _load_guard_module()
-    real_expanded, real_name = guard._expanded, os.name
-    guard._expanded = _slash_c_expanded(real_expanded, ROOT)
+    # role_write_hit reads `_expanded` in guard_paths, where the move put it, and drive_form_cwd reads
+    # the one in guard_checkout.py. Both are wrapped, so the probe and the target read the `/c/` cwd the same way.
+    paths = guard.role_write_hit.__globals__
+    checkout = guard.drive_form_cwd.__globals__
+    real_expanded, real_checkout, real_name = paths["_expanded"], checkout["_expanded"], os.name
+    paths["_expanded"] = _slash_c_expanded(real_expanded, ROOT)
+    checkout["_expanded"] = _slash_c_expanded(real_checkout, ROOT)
     os.name = "nt"
     try:
         return guard.role_write_hit("builder", {"content": "x"}, target, cwd, "")
     finally:
         os.name = real_name
-        guard._expanded = real_expanded
+        paths["_expanded"] = real_expanded
+        checkout["_expanded"] = real_checkout
 
 
 def worktree_home_cwd_builder_refuse_case():

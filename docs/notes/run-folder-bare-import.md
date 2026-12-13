@@ -1,0 +1,1 @@
+- run-folder-bare-import: `from _test_temp import run_folder` followed by `run_folder()` still reads as a repo path, so a builder gets a false refusal: `_py_temp_head` in `hooks/guard_frozen.py` takes `run_folder` as a temp call only as `_test_temp.run_folder()`. It has no repo caller. Seen: 2026-12-02 x1

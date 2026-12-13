@@ -1,0 +1,1 @@
+- checkout-refusal-reads-abspath: Nit. skills/waiting-page/export_page.py:980-991 `in_checkout` reads the path lexically (`abspath`), not `realpath`. A scratch symlink into this checkout's `skills/waiting-page/reference` is refused as "sits in no git checkout". Safe side. Fix: `realpath`. Seen: 2026-12-03 x1

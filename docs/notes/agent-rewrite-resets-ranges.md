@@ -1,0 +1,1 @@
+- agent-rewrite-resets-ranges: (decision `precompact-handoff`, rule 3) an agent's in-window write of the handoff resets the read ranges even when the new text equals the old, so one extra whole read is owed; this fits the owner's 12:50 CST Nov 30, 2026 "approved" (one whole read after the rewrite). Seen: 2026-11-30 x1

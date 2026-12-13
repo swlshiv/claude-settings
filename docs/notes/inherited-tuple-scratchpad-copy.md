@@ -1,0 +1,1 @@
+- inherited-tuple-scratchpad-copy: hooks/test_scratchpad_owner.py line 11 holds its own `INHERITED = ("GUARD_SHARD", "GUARD_TESTS", "MUTATE_ONLY")`, a copy of the same tuple in hooks/test_guard_beat.py (its comment says so), not an import; the two lists drift when one gains a name (rule building-one-home-per-capability). Seen: 2026-12-06 x1

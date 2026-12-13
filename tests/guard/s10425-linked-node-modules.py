@@ -42,6 +42,21 @@ def _make_dir_link(target, link):
         sys.exit("fixture setup failed: %r is not a link to %r" % (link, target))
 
 
+
+def pr2015__build_linked_nm():
+    """The four working folders of this section, and the shim folder. One folder is a link to the target,
+    one holds a real folder."""
+    for folder in (NMTARGET, NMLINKED, NMREAL, NMABSENT):
+        write(os.path.join(folder, "package.json"), NM_PKG)
+    write(os.path.join(NMTARGET, "pkg.js"), "module.exports = {};\n")
+    _make_dir_link(NMTARGET, os.path.join(NMLINKED, "node_modules"))
+    write(os.path.join(NMREAL, "node_modules", "pkg.js"), "module.exports = {};\n")
+    write(os.path.join(NMSHIM, "sitecustomize.py"), NM_SHIM_SOURCE)
+
+
+lazy_fixture([NMTARGET, NMLINKED, NMREAL, NMABSENT, NMSHIM], pr2015__build_linked_nm)
+
+
 def _build_linked_nm():
     """The five working folders of this section, and the shim folder. NMLINKED and NMTILDE hold a link to
     the target, NMREAL holds a real folder, NMABSENT holds none."""
@@ -249,8 +264,9 @@ NM_READ_ONLY = (
 for _command in NM_READ_ONLY:
     nm_case("linked-nm: " + _command + " (Bash) in a linked folder is allowed", _command, "allow", NMLINKED)
 
-# THE JUNCTION WITHOUT os.path.isjunction. Python 3.11, the CI interpreter, has no os.path.isjunction, so
-# the link test must read the junction itself. This case runs the guard with that function removed.
+# THE JUNCTION WITHOUT os.path.isjunction. os.path.isjunction exists only from Python 3.12, and the 3.9 floor
+# lacks it, so the link test must read the junction itself. CI runs 3.15, which has it, so this case removes it
+# with NMSHIM. The guard reads a junction the same way on either interpreter.
 def nm_case_without_isjunction(name, command, expected, cwd, tool="Bash"):
     """nm_case, run with os.path.isjunction removed from the guard's interpreter by NMSHIM."""
     nm_case(name, command, expected, cwd, tool)

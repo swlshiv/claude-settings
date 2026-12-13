@@ -1,0 +1,6 @@
+# `SECRET_SHAPES` lacks bare hf_, pypi-, npm_, GOCSPX- and SG. tokens
+
+- **What.** `SECRET_SHAPES` has no pattern for a bare Hugging Face (`hf_`), PyPI (`pypi-`), npm (`npm_`), Google OAuth client secret (`GOCSPX-`) or SendGrid (`SG.`) token. A token of one of those kinds, with no key name beside it, is read as clean. The list was built for the waiting page. The janitor's dirty-tree archive now reads it too, through `_token_kind` in `janitor/sweep.py`: a file with one of those tokens is pushed to origin, not kept. This PR is the list's second consumer, and a miss there is a leak to a remote.
+- **Where.** `SECRET_SHAPES` in `skills/waiting-page/export_page.py`. Its consumers: the page export, and `_content_scan` in `janitor/sweep.py`.
+- **Decision.** `when-a-worktree-may-be-removed`, "A dirty tree", the token keep.
+- **Retire.** `SECRET_SHAPES` holds one pattern for each of the five prefixes, each with a lookbehind like its neighbours and a length floor that plain prose does not reach. `python3 skills/waiting-page/test_export_page.py` passes with a case for each, and with a prose line that holds the prefix and is not matched. Then the archive's keep reads the new patterns with no edit in `janitor/sweep.py`.

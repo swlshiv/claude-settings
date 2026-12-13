@@ -180,8 +180,8 @@ try {
 
 # ---- copy-mode case: settings.json repeat run (D: copy-mode-overwrites-no-backup) -------------
 # Same shape as copymode1, for the settings.json branch at the tail of install.ps1, not the
-# skills branch. Each repeat run backs the live file up to settings.json.bak.<time>.<pid>, and only
-# the newest such backup stays (the settings.json exception in that ruling).
+# skills branch. settings.json is written in place. A repeat run over the copy the last run wrote
+# backs nothing up, because nobody edited it. The edited case is origkeep1.
 $Tmp3 = Join-Path ([IO.Path]::GetTempPath()) ("claude-settings-settingsrepeat-" + [guid]::NewGuid().ToString('N'))
 $Co3  = Join-Path $Tmp3 'clone'
 $Cfg3 = Join-Path $Tmp3 'claude'
@@ -207,22 +207,18 @@ try {
 
     $GotFile = Join-Path $Cfg3 'settings.json'
     $Baks2   = @(Find-ByName $Cfg3 $PidBakRe)
-    $Bak2V   = if ($Baks2.Count -eq 1) { Get-JsonField $Baks2[0].FullName 'v' } else { $null }
-    Check "settingsrepeat1: run 2 leaves exactly one settings.json.bak.<time>.<pid> under the config dir" ($Baks2.Count -eq 1)
-    Check "settingsrepeat1: that backup holds run 1's content (v 1)" ($Bak2V -eq 1)
-    Check "settingsrepeat1: settings.json lands after run 2" (Test-Path $GotFile)
+    Check "settingsrepeat1: run 2 leaves no settings.json.bak.<time>.<pid> (the copy was not edited)" ($Baks2.Count -eq 0)
+    Check "settingsrepeat1: settings.json is a regular file, not a link, after run 2" ((Test-Path $GotFile) -and -not (Test-ReparsePoint $GotFile))
     Check "settingsrepeat1: settings.json holds run 2's content (v 2)" ((Get-JsonField $GotFile 'v') -eq 2)
 
-    # Run 3: its backup replaces run 2's, so one backup stays, now holding run 2's content.
+    # Run 3 has the same shape: the copy run 2 wrote is unedited, so still no backup.
     Set-Content -Path (Join-Path $Co3 'settings.json') -Value '{"v":3}' -Encoding utf8
     & $PsHost -NoProfile -File (Join-Path $Co3 'install.ps1') *> $null
     if ($LASTEXITCODE -ne 0) { Write-Host "FAIL: settingsrepeat1 run 3 exited $LASTEXITCODE"; $Failed++ }
 
     Remove-Item Env:\CLAUDE_CONFIG_DIR, Env:\CLAUDE_SETTINGS_FORCE_COPY -ErrorAction SilentlyContinue
     $Baks3 = @(Find-ByName $Cfg3 $PidBakRe)
-    $Bak3V = if ($Baks3.Count -eq 1) { Get-JsonField $Baks3[0].FullName 'v' } else { $null }
-    Check "settingsrepeat1: run 3 still leaves exactly one settings.json.bak.<time>.<pid>" ($Baks3.Count -eq 1)
-    Check "settingsrepeat1: that backup holds run 2's content (v 2)" ($Bak3V -eq 2)
+    Check "settingsrepeat1: run 3 leaves no settings.json.bak.<time>.<pid>" ($Baks3.Count -eq 0)
     Check "settingsrepeat1: settings.json holds run 3's content (v 3)" ((Get-JsonField $GotFile 'v') -eq 3)
 } finally {
     Remove-Item Env:\CLAUDE_CONFIG_DIR, Env:\CLAUDE_SETTINGS_FORCE_COPY -ErrorAction SilentlyContinue
@@ -232,7 +228,7 @@ try {
 # ---- copy-mode case: a person's settings.json is kept as .orig (D: copy-mode-overwrites-no-backup)
 # Plants a person's own settings.json and an older installer's no-pid backup before run 1, the first
 # local install. Run 1 keeps the person's file as settings.json.orig, for good, and adds no other
-# settings backup. Run 2 is a repeat run: it backs the live file up to a pid-form name, and the no-pid
+# settings backup. Run 2 is a repeat run over an unedited copy: it backs nothing up, and the no-pid
 # backup is never pruned.
 $Tmp6 = Join-Path ([IO.Path]::GetTempPath()) ("claude-settings-settingsorig-" + [guid]::NewGuid().ToString('N'))
 $Co6  = Join-Path $Tmp6 'clone'
@@ -271,11 +267,9 @@ try {
     Remove-Item Env:\CLAUDE_CONFIG_DIR, Env:\CLAUDE_SETTINGS_FORCE_COPY -ErrorAction SilentlyContinue
 
     $Baks6 = @(Find-ByName $Cfg6 $PidBakRe)
-    $Bak6V = if ($Baks6.Count -eq 1) { Get-JsonField $Baks6[0].FullName 'v' } else { $null }
     Check "settingsorig1: settings.json.orig still exists after run 2" (Test-Path -LiteralPath $Orig6)
     Check "settingsorig1: settings.json.orig still holds the person's settings.json after run 2" ((Get-JsonField $Orig6 'mine') -eq 1)
-    Check "settingsorig1: run 2 leaves exactly one settings.json.bak.<time>.<pid>" ($Baks6.Count -eq 1)
-    Check "settingsorig1: that backup holds run 1's settings.json (v 1)" ($Bak6V -eq 1)
+    Check "settingsorig1: run 2 leaves no settings.json.bak.<time>.<pid> (the copy was not edited)" ($Baks6.Count -eq 0)
     Check "settingsorig1: settings.json holds the shipped content (v 1) after run 2" ((Get-JsonField (Join-Path $Cfg6 'settings.json') 'v') -eq 1)
     Check "settingsorig1: the older installer's no-pid backup is still there after run 2" ((Get-JsonField $Legacy6 'old') -eq 1)
 } finally {
@@ -285,20 +279,24 @@ try {
 
 # ---- copy-mode case: a forward-slash config dir keeps the newest backup (slash1) -----------------
 # install.ps1 prunes the older pid-form backups by leaf name, not by path. A CLAUDE_CONFIG_DIR given
-# with forward slashes still keeps the backup the run has just made. Same shape as settingsrepeat1.
+# with forward slashes still keeps the backup the run has just made. Run 2 follows a user edit, so
+# it makes a backup, and two older pid-form backups are planted for it to prune.
 $F7 = New-SettingsFixture
 try {
     $CfgEnv7 = $F7.Cfg -replace '\\', '/'
     $rc7a = Invoke-CopyModeInstall $F7.Co $CfgEnv7
     if ($rc7a -ne 0) { Write-Host "FAIL: slash1 run 1 exited $rc7a"; $Failed++ }
+    Set-Content -Path (Join-Path $F7.Cfg 'settings.json') -Value '{"edit":1}' -Encoding utf8
+    Set-Content -Path (Join-Path $F7.Cfg 'settings.json.bak.20260101000000.1001') -Value '{"older":"a"}' -Encoding utf8
+    Set-Content -Path (Join-Path $F7.Cfg 'settings.json.bak.20260301000000.1002') -Value '{"older":"b"}' -Encoding utf8
     Set-Content -Path (Join-Path $F7.Co 'settings.json') -Value '{"v":2}' -Encoding utf8
     $rc7b = Invoke-CopyModeInstall $F7.Co $CfgEnv7
     if ($rc7b -ne 0) { Write-Host "FAIL: slash1 run 2 exited $rc7b"; $Failed++ }
 
     $Baks7 = @(Find-ByName $F7.Cfg $PidBakRe)
-    $Bak7V = if ($Baks7.Count -eq 1) { Get-JsonField $Baks7[0].FullName 'v' } else { $null }
+    $Bak7E = if ($Baks7.Count -eq 1) { Get-JsonField $Baks7[0].FullName 'edit' } else { $null }
     Check "slash1: run 2 with a forward-slash config dir leaves exactly one settings.json.bak.<time>.<pid>" ($Baks7.Count -eq 1)
-    Check "slash1: that backup holds run 1's content (v 1)" ($Bak7V -eq 1)
+    Check "slash1: that backup holds the user's edit (edit 1)" ($Bak7E -eq 1)
     Check "slash1: settings.json holds run 2's content (v 2)" ((Get-JsonField (Join-Path $F7.Cfg 'settings.json') 'v') -eq 2)
 } finally {
     Remove-Item -Recurse -Force $F7.Tmp -ErrorAction SilentlyContinue
@@ -326,11 +324,12 @@ try {
 }
 
 # ---- copy-mode case: a settings.json another process holds open is not replaced (lockfail1) -----
-# Run 1 succeeds. Then a handle opened with FileShare.Delete holds settings.json while run 2 runs. The
-# share denies the backup copy's read but lets a delete or rename open through, which FileShare.None
-# does not, so a run that carried on would reach the swap. Run 2 must stop at the backup error: a
-# non-zero exit, the file unchanged, no new pid-form backup, and install.ps1's ERROR line with nothing
-# printed after it. The handle is closed in finally, before the file is read.
+# Run 1 succeeds. A user edit then changes settings.json, so run 2 has a backup to make. Then a handle
+# opened with FileShare.Delete holds settings.json while run 2 runs. The share denies the backup copy's
+# read but lets a delete or rename open through, which FileShare.None does not, so a run that carried
+# on would reach the swap. Run 2 must stop at the backup error: a non-zero exit, the edit left in place,
+# no new pid-form backup, and install.ps1's ERROR line with nothing printed after it. The handle is
+# closed in finally, before the file is read.
 $F9 = New-SettingsFixture
 $Lock9 = $null
 try {
@@ -339,6 +338,7 @@ try {
     $Live9 = Join-Path $F9.Cfg 'settings.json'
     $Out9 = Join-Path $F9.Tmp 'lockfail1-run2.txt'
     $Baks9Before = @(Find-ByName $F9.Cfg $PidBakRe).Count
+    Set-Content -Path $Live9 -Value '{"edit":9}' -Encoding utf8
     Set-Content -Path (Join-Path $F9.Co 'settings.json') -Value '{"v":2}' -Encoding utf8
 
     $rc9b = $null
@@ -354,7 +354,7 @@ try {
         Check "lockfail1: run 2 exits non-zero while settings.json is held open" ($rc9b -ne 0)
         Check "lockfail1: run 2 prints install.ps1's ERROR line for the failed backup" $Err9.Success
         Check "lockfail1: run 2 prints nothing after that ERROR line (no carry-on to the swap)" ($Err9.Success -and $Text9.Substring($Err9.Index + $Err9.Length).Trim() -eq '')
-        Check "lockfail1: settings.json still holds run 1's content (v 1)" ((Get-JsonField $Live9 'v') -eq 1)
+        Check "lockfail1: settings.json still holds the user's edit (edit 9)" ((Get-JsonField $Live9 'edit') -eq 9)
         Check "lockfail1: run 2 adds no settings.json.bak.<time>.<pid>" (@(Find-ByName $F9.Cfg $PidBakRe).Count -eq $Baks9Before)
     }
 } finally {
@@ -772,8 +772,9 @@ try {
 # post-merge-hook-is-a-fallback, copied files keep refreshing); hookkeepagents1b is the rerun.
 # hookgonefail1: a marked hook that cannot be deleted must not stop the run summary line, and the
 # install log must say the delete failed.
-# Link mode needs symlink rights. The run itself is the probe: a settings.json that is no link after it
-# prints SKIP, unknown and not red. hookgone and hookkeep clear CLAUDE_SETTINGS_FORCE_COPY, so a
+# Link mode needs symlink rights. The run itself is the probe: a skill that is no link after it
+# (skills\sample-skill) prints SKIP, unknown and not red. settings.json is never a link, so it is
+# checked as a regular file. hookgone and hookkeep clear CLAUDE_SETTINGS_FORCE_COPY, so a
 # copy-mode run cannot stand in for a link run.
 
 $HookMarker = '# claude-settings post-merge hook'
@@ -852,18 +853,20 @@ try {
     Remove-Item Env:\CLAUDE_SETTINGS_FORCE_COPY -ErrorAction SilentlyContinue
     $hgMain  = New-PinFixture $HgRoot
     $hgSet   = Join-Path $HgCfg 'settings.json'
+    $hgSkill = Join-Path $HgCfg 'skills\sample-skill'
     $hgStale = $HookUtf8.GetBytes("#!/bin/sh`n$HookMarker`n# stale body`nexit 0`n")
     foreach ($hgRun in @(@{ Name = 'hookgone1'; Say = 'first run, which makes the links' }, @{ Name = 'hookgone1b'; Say = 'rerun over links already made' })) {
         Set-HookFile $hgMain $hgStale
         $hgRes    = Invoke-InstallProc (Join-Path $hgMain 'install.ps1') $HgCfg $HgHome $HgLogs
-        $hgLinked = Test-ReparsePoint $hgSet
+        $hgLinked = Test-ReparsePoint $hgSkill
         if (-not $hgLinked) {
-            Write-Host "SKIP: $($hgRun.Name): settings.json is no link after the run, so this account cannot make symlinks (unknown, not red)"
+            Write-Host "SKIP: $($hgRun.Name): skills\sample-skill is no link after the run, so this account cannot make symlinks (unknown, not red)"
             break
         }
         $hgText = Get-HookFileText $hgMain
         $hgMode = Get-InstallLogHookMode $HgCfg
-        Check "$($hgRun.Name) fixture: settings.json is a link, so link mode ran ($($hgRun.Say))" $hgLinked
+        Check "$($hgRun.Name) fixture: skills\sample-skill is a link, so link mode ran ($($hgRun.Say))" $hgLinked
+        Check "$($hgRun.Name): settings.json is a regular file, not a link (the install writes it in place)" ((Test-Path -LiteralPath $hgSet -PathType Leaf) -and -not (Test-ReparsePoint $hgSet))
         Check "$($hgRun.Name): install.ps1 exits 0" ($hgRes.Exit -eq 0)
         Check "$($hgRun.Name): the marked post-merge hook is gone from the clone's .git\hooks" ($null -eq $hgText)
         Check "$($hgRun.Name): the install log's hook= field says removed" ($hgMode -eq 'removed')
@@ -883,20 +886,22 @@ try {
     Remove-Item Env:\CLAUDE_SETTINGS_FORCE_COPY -ErrorAction SilentlyContinue
     $hkMain = New-PinFixture $HkRoot
     $hkSet  = Join-Path $HkCfg 'settings.json'
+    $hkSkill = Join-Path $HkCfg 'skills\sample-skill'
     # A Git LFS style hook: a shell hook, no marker, a CR inside and no final newline, so a rewrite shows.
     $hkOwn  = $HookUtf8.GetBytes("#!/bin/sh`ncommand -v git-lfs >/dev/null 2>&1 || exit 2`r`ngit lfs post-merge `"`$@`"")
     $hkWant = [Convert]::ToBase64String($hkOwn)
     Set-HookFile $hkMain $hkOwn
     foreach ($hkName in 'hookkeep1', 'hookkeep1b') {
         $hkRes    = Invoke-InstallProc (Join-Path $hkMain 'install.ps1') $HkCfg $HkHome $HkLogs
-        $hkLinked = Test-ReparsePoint $hkSet
+        $hkLinked = Test-ReparsePoint $hkSkill
         if (-not $hkLinked) {
-            Write-Host "SKIP: ${hkName}: settings.json is no link after the run, so this account cannot make symlinks (unknown, not red)"
+            Write-Host "SKIP: ${hkName}: skills\sample-skill is no link after the run, so this account cannot make symlinks (unknown, not red)"
             break
         }
         $hkPath = Join-Path $hkMain '.git\hooks\post-merge'
         $hkGot  = if (Test-Path -LiteralPath $hkPath) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($hkPath)) } else { '' }
-        Check "$hkName fixture: settings.json is a link, so link mode ran" $hkLinked
+        Check "$hkName fixture: skills\sample-skill is a link, so link mode ran" $hkLinked
+        Check "${hkName}: settings.json is a regular file, not a link (the install writes it in place)" ((Test-Path -LiteralPath $hkSet -PathType Leaf) -and -not (Test-ReparsePoint $hkSet))
         Check "${hkName}: install.ps1 exits 0" ($hkRes.Exit -eq 0)
         Check "${hkName}: a post-merge hook without the marker stays, byte for byte" ($hkGot -eq $hkWant)
         Check "${hkName}: the install log's hook= field does not state a removal" ((Get-InstallLogHookMode $HkCfg) -ne 'removed')
@@ -906,8 +911,8 @@ try {
     Remove-Item -Recurse -Force $HkRoot -ErrorAction SilentlyContinue
 }
 
-# hookkeepagents1: settings.json links but a skill is copied (the skills\ folder refuses a directory
-# link, see Add-NoSubdirRule), so the copy still needs the hook to refresh it after a pull. The marked
+# hookkeepagents1: settings.json is written in place and a skill is copied (the skills\ folder refuses a
+# directory link, see Add-NoSubdirRule), so the copy still needs the hook to refresh it after a pull. The marked
 # hook stays, rewritten, and the log says hook=installed. hookkeepagents1b is the rerun, the early exit.
 # The cfg holds an earlier copy of the skill and the install marker, so the run is a repeat install:
 # it refreshes that copy in place and makes no .bak.
@@ -933,14 +938,9 @@ try {
         foreach ($kaName in 'hookkeepagents1', 'hookkeepagents1b') {
             Set-HookFile $kaMain $kaStale
             $kaRes    = Invoke-InstallProc (Join-Path $kaMain 'install.ps1') $KaCfg $KaHome $KaLogs
-            $kaLinked = Test-ReparsePoint $kaSet
-            if (-not $kaLinked) {
-                Write-Host "SKIP: ${kaName}: settings.json is no link after the run, so this account cannot make symlinks (unknown, not red)"
-                break
-            }
             $kaText = Get-HookFileText $kaMain
             $kaMode = Get-InstallLogHookMode $KaCfg
-            Check "$kaName fixture: settings.json is a link, so link mode ran" $kaLinked
+            Check "${kaName}: settings.json is a regular file, not a link (the install writes it in place)" ((Test-Path -LiteralPath $kaSet -PathType Leaf) -and -not (Test-ReparsePoint $kaSet))
             Check "$kaName fixture: skills\sample-skill is a real directory, so the skill was copied" ((Test-Path -LiteralPath $KaSkill -PathType Container) -and -not (Test-ReparsePoint $KaSkill))
             Check "${kaName}: install.ps1 exits 0" ($kaRes.Exit -eq 0)
             Check "${kaName}: the marked post-merge hook stays in the clone's .git\hooks" ($null -ne $kaText -and $kaText.Contains($HookMarker))
@@ -972,16 +972,17 @@ try {
     $HfHold = [IO.File]::Open((Join-Path $hfMain '.git\hooks\post-merge'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
     try { $hfRes = Invoke-InstallProc (Join-Path $hfMain 'install.ps1') $HfCfg $HfHome $HfLogs }
     finally { $HfHold.Dispose(); $HfHold = $null }
-    $hfLinked = Test-ReparsePoint $hfSet
+    $hfLinked = Test-ReparsePoint (Join-Path $HfCfg 'skills\sample-skill')
     $hfText   = Get-HookFileText $hfMain
     $hfMode   = Get-InstallLogHookMode $HfCfg
     $hfLines  = @(Get-InstallLogLines $HfCfg)
     if (-not $hfLinked) {
-        Write-Host "SKIP: hookgonefail1: settings.json is no link after the run, so this account cannot make symlinks (unknown, not red)"
+        Write-Host "SKIP: hookgonefail1: skills\sample-skill is no link after the run, so this account cannot make symlinks (unknown, not red)"
     } elseif ($null -eq $hfText) {
         Write-Host "SKIP: hookgonefail1: the hook was deleted although a handle held it open, so this runner cannot make a delete fail (unknown, not red)"
     } else {
-        Check "hookgonefail1 fixture: settings.json is a link, so link mode ran" $hfLinked
+        Check "hookgonefail1 fixture: skills\sample-skill is a link, so link mode ran" $hfLinked
+        Check "hookgonefail1: settings.json is a regular file, not a link (the install writes it in place)" ((Test-Path -LiteralPath $hfSet -PathType Leaf) -and -not (Test-ReparsePoint $hfSet))
         Check "hookgonefail1 fixture: the hook is still there, so its delete failed" ($null -ne $hfText)
         $hfNamed = @($hfLines | Where-Object { $_ -match '(?i)hook.*(fail|could not|cannot|error)' }).Count -ge 1
         Check "hookgonefail1: install.ps1 still writes its run summary line to the install log" ($null -ne $hfMode)

@@ -1,0 +1,1 @@
+- lease-read-before-lane-handoff: From PR 4256. `record_writer_hit` (hooks/guard_merge.py) runs `_own_role_proved` before `_lane_handoff_holds`. So each lane handoff push pays an extra lease read, which starts an ls-remote, before the lane check runs. Decision `lease` holds the lease rules. Seen: 2026-12-04 x1

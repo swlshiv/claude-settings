@@ -35,7 +35,7 @@ Why:
 Wake routes under study. All unmeasured.
 
 - (a) Doorbell (open, see above): `mail send` also fires a short `send_message`. Works cloud to cloud. Cloud to the owner's computer is refused.
-- (b) One long-lived pull request per session in shivinate7/session-mailbox. Each message is also a
+- (b) One long-lived pull request per session in swlshiv/session-mailbox. Each message is also a
   comment. The receiver subscribes with `subscribe_pr_activity` (the tool that watches PR activity).
 - (c) A GitHub webhook to a session's `watch_url`. Likely blocked: the signing secret is sealed to the
   artifact service.
@@ -51,7 +51,7 @@ Timed check-ins: Q4, see its bullet.
 Ruling: owner, 2026-11-12 14:17 CST, "I'm okay with A for Q1"; plan R57 (the mail doorbell is a background mail-wait) in plans/restart-plan.md on origin/restart-plan. Wake routes (a) `send_message` doorbell and the trusted-device route are rejected (owner, 14:14 CST); (b) and (c) are not built.
 Rule: CLAUDE.md rule `outcomes-mechanize-rules` bans timers and long-lived processes. Ruling 3.15 (owner, 2026-11-11 13:22 CST; step timer-rule-reason-only) allows a waiting process whose record shows it costs less than it saves. This section is that record.
 
-What it is. `mail wait [--interval S] [--max-seconds S]` in `bin/mail`, with the code in `hooks/mail.py`. A session starts it with `run_in_background` when its turn ends idle. It blocks until a message it has not seen is open under the session's own addresses. Then it prints one line for each new message, up to 5, and exits 0. A poll with more than 5 new messages adds one last line, `mail: <K> more new; read: `mail read``. Each message line reads `mail: new <id> from <addr> kind <kind>; untrusted subject "<first body line>"; read: <mail read command>; take: <mail take command>`. Claude Code wakes the session on the exit. This works the same on cloud, Mac and Windows. A message has no subject field, so the first body line is the subject.
+What it is. `mail wait [--interval S] [--max-seconds S]` in `bin/mail`, with the code in `hooks/mail.py`. A session starts it with `run_in_background` when its turn ends idle. It blocks until a message it has not seen is open under the session's own addresses. Then it prints one line for each new message, up to 5, and exits 0. A poll with more than 5 new messages adds one last line, `mail wait: showing 5 of <N> new messages; read: `mail read``. Each message line reads `mail: new <id> from <addr> kind <kind>; untrusted subject "<first body line>"; read: <mail read command>; take: <mail take command>`. Claude Code wakes the session on the exit. This works the same on cloud, Mac and Windows. A message has no subject field, so the first body line is the subject.
 How it reads. At start, one fetch and `open_messages` give the baseline of open ids. Then it runs one `git ls-remote` per interval. The mail ref moves on every send and take by any session. So a moved sha alone is not mail. Only after a move does it fetch and run `open_messages`. It wakes on an id that is not in the baseline. It writes no `listing-*.json`.
 Before each start. Mail that is open at a start never wakes the waiter, because the baseline holds it. So a session runs `mail read` and handles what it lists before it starts `mail wait`. Mail that lands during the turn is listed by that read or at the next turn start. Mail that lands after the read and before the baseline is the one gap, as long as the handling takes. The next turn start lists it. Reading last, just before the start, keeps the gap short.
 Exit codes: 0 new mail. 2 not started, printing `mail wait: not started: <reason>`. 3 ended at `--max-seconds` with no mail, printing `mail wait: ended, no mail`. A poll that fails keeps polling.
@@ -153,7 +153,7 @@ Ruling: every message goes through the git mailbox, read at turn start (owner, p
 Not built, doorbell open: a doorbell for a local computer (option B) and a local relay (option C). Owner note: "i think
 B and C can still work too though probably."
 Store: answered. Page item 308 (the store), owner pick a, relayed by triage 2026-11-06: a private repo,
-shivinate7/session-mailbox. The owner allowed Cloudflare if it is faster. Lane verdict: git.
+swlshiv/session-mailbox. The owner allowed Cloudflare if it is faster. Lane verdict: git.
 - The per-turn check is one `ls-remote`: 391 to 608 ms over 5 runs from a cloud session.
 - A Worker would save about 0.3 s. It adds a server, a secret on every machine and a network allowlist.
 - Cloudflare stays a later swap behind `MAILBOX_REPO`.
@@ -171,6 +171,9 @@ Design:
     `pc/<host-slug>/<owner>-<repo>`. The host slug is the lower-case hostname, with each run of other
     characters as `-`. The repo slug is `<owner>-<repo>` from the origin URL in `.git/config`, found by
     walking up.
+  - Page address: `repo/<owner>-<repo>`, with no host. Its reader is the page writer, which starts its doorbell as
+    `mail wait --also repo/<owner>-<repo>` and runs `mail read --addr repo/<owner>-<repo>` at each turn start. No
+    session lists it as its own address.
   A hook cannot read session tags (`hooks/session_start.sh`). So an address uses only what the hook gets
   from the payload and the environment.
 - Send. `mail send --to <addr> --kind request|inform|reply [--re <id>] --body-file <file|->`, in
@@ -190,7 +193,7 @@ Design:
   `git log` for the ages. Unread = a file still under `mail/<addr>/`. It keeps no log. On a move it
   writes one listing file to the cache, `listing-<hash>.json`. It prints one line per open message: id,
   from, kind, re, age, and the `mail read --addr` and `mail take --addr` commands. The four git bounds sum
-  to 10 s: ls-remote 3 s, fetch 4 s, grep 2 s, log 1 s. A timeout prints `mail unknown: timeout`. A failed
+  to 10 s: ls-remote 3 s, fetch 4 s, grep 2 s, log 1 s. A timeout prints `mail unknown: timeout in <step>`, naming the git step that timed out. A failed
   age lookup prints "age unknown" and keeps the line. No prompt can open: GIT_TERMINAL_PROMPT=0,
   GCM_INTERACTIVE=never, and ssh in BatchMode with a 3 s ConnectTimeout, unless the caller set its own
   ssh command. A failure prints "mail unknown: <reason>", never "no mail". Cost per turn: one git start
@@ -216,7 +219,7 @@ Design:
 
 ## Reach across GitHub accounts
 
-- The store is the private repo shivinate7/session-mailbox. A cloud session under the owner's second
+- The store is the private repo swlshiv/session-mailbox. A cloud session under the owner's second
   account, ssemwal-cdc, reaches it only if that account can read and write it.
 - Done by the owner. Owner's words, 2026-11-10 10:19 CST: "ssemwal-cdc long has been invited and accepted."
   The invite date is unknown.

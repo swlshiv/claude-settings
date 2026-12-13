@@ -1,0 +1,1 @@
+- inside-case-unc-temp-fixture: From PR 4325 (janitor sweep outside-link rule; decision `when-a-worktree-may-be-removed`, on when a worktree may be removed). The inside_case fixture in janitor/test_sweep.py strips the `\\?\` and `\??\` prefixes but not `\\?\UNC\`. A UNC TEMP would fail loudly. Unlikely. Seen: 2026-12-05 x1

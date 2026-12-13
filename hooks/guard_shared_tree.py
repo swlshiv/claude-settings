@@ -337,7 +337,7 @@ def shared_tree_hit(segment: str) -> str:
 #
 # The outcome this rule protects is the OTHER session's tree, so the reflog does not make the
 # named-commit form safe: it makes it whole for one tree only. `git reset --hard HEAD~1` therefore
-# keeps today's answer, deny in a shared checkout and ask in a worktree, whatever the tree holds.
+# keeps today's answer, deny in a shared checkout and a refusal to commit on a branch in a worktree, whatever the tree holds.
 # (MEASURED on 1be660c in a pristine repository with an empty
 # porcelain: `git reset --hard HEAD` answered allow, and so did `git reset --hard HEAD~1`.)
 RESTORE_OPT_WITH_VALUE = {"-s", "--source", "--conflict", "--pathspec-from-file"}
@@ -554,22 +554,61 @@ def session_id_of(payload) -> str:
     return value if SESSION_ID_RE.match(value or "") else ""
 
 
+# Names the harness base for a test run, the one place the real default can be replaced (the guard's own environment
+# is Claude Code's, which a `Bash` call cannot change). It lets a test build its scratchpads inside the repo's one
+# test temp root and not under `/tmp/claude-<uid>`.
+SCRATCHPAD_BASE_ENV = "CLAUDE_SCRATCHPAD_BASE"
+
+
+def scratchpad_temp_bases() -> tuple:
+    """The real folders a scratchpad lives under: Python's own temp folder, and the harness base, which is
+    `<realpath of /tmp>/claude-<uid>` unless `SCRATCHPAD_BASE_ENV` names another folder (macOS keeps scratchpads in
+    /private/tmp, never under the `/var/folders/.../T` that `tempfile.gettempdir()` names). `os.getuid` is absent
+    on Windows, so only the first base applies there. The one home of the scratchpad-root test: every caller reads
+    it from here."""
+    bases = []
+    try:
+        bases.append(os.path.realpath(tempfile.gettempdir()))
+        override = os.environ.get(SCRATCHPAD_BASE_ENV, "")
+        getuid = getattr(os, "getuid", None)
+        if override:
+            bases.append(os.path.realpath(override))
+        elif getuid:
+            bases.append(os.path.realpath(os.path.join("/tmp", "claude-%d" % getuid())))
+    except Exception:
+        pass
+    return tuple(bases)
+
+
+def _scratchpad_shapes(real: str):
+    """Yield `(root, session)` for each base that `real` lies under as `<base>/.../<session>/scratchpad`, `root`
+    being that folder. Under the harness base (every base after Python's temp folder) a project folder comes
+    first, `<base>/<project>/<session>/scratchpad`. No base's own folder counts as a session: the harness
+    base's `claude-<uid>` name fits the session id's shape, and on Linux it lies inside Python's temp folder."""
+    shown = os.path.normcase(real)
+    bases = scratchpad_temp_bases()
+    skip = {os.path.normcase(base) for base in bases}
+    for number, base in enumerate(bases):
+        prefix = os.path.normcase(base) + os.sep
+        if not shown.startswith(prefix):
+            continue
+        rel = real[len(prefix):].split(os.sep)
+        for index in range(1 if number else 0, len(rel) - 1):
+            if SESSION_ID_RE.match(rel[index]) and os.path.normcase(rel[index + 1]) == "scratchpad":
+                root = os.sep.join([real[:len(prefix) - 1]] + rel[:index + 2])
+                if os.path.normcase(os.path.dirname(root)) not in skip:
+                    yield root, rel[index]
+
+
 def session_scratchpad_root(where: str, session_id: str) -> str:
     """The scratchpad folder of this session that `where` resolves into (the folder itself counts), else ''."""
     if not where or not session_id or not SESSION_ID_RE.match(session_id):
         return ""
     try:
         real = os.path.realpath(where)
-        temp = os.path.realpath(tempfile.gettempdir())
     except Exception:
         return ""
-    if not (os.path.normcase(real) + os.sep).startswith(os.path.normcase(temp) + os.sep):
-        return ""
-    parts = real.split(os.sep)
-    for index in range(len(parts) - 1):
-        if parts[index] == session_id and os.path.normcase(parts[index + 1]) == "scratchpad":
-            return os.sep.join(parts[:index + 2])
-    return ""
+    return next((root for root, sid in _scratchpad_shapes(real) if sid == session_id), "")
 
 
 def under_session_scratchpad(where: str, session_id: str) -> bool:
@@ -761,17 +800,12 @@ def scratchpad_clear_writer(where: str, session_id: str) -> None:
 
 
 def in_any_session_scratchpad(where: str) -> bool:
-    """True when `where` resolves into the scratchpad of ANY session under the temp folder."""
+    """True when `where` resolves into the scratchpad of ANY session under a scratchpad base."""
     try:
         real = os.path.realpath(where)
-        temp = os.path.realpath(tempfile.gettempdir())
     except Exception:
         return False
-    if not (os.path.normcase(real) + os.sep).startswith(os.path.normcase(temp) + os.sep):
-        return False
-    parts = real.split(os.sep)
-    return any(os.path.normcase(parts[i + 1]) == "scratchpad" and SESSION_ID_RE.match(parts[i])
-               for i in range(len(parts) - 1))
+    return any(True for _ in _scratchpad_shapes(real))
 
 
 TREE_DENY_REASON = (
@@ -780,7 +814,9 @@ TREE_DENY_REASON = (
     "Remedy: copy the file to a name ending in .bak and change the copy. "
     "Commit work you must set aside on your own branch, never a stash: a stash entry "
     "belongs to no branch, and it outlives no session that holds its tag. "
-    "Run the command in a worktree of your own when the tree must change."
+    "Run the command in a worktree of your own when the tree must change. "
+    "(decision guard-remedy-not-to-owner, a guard never asks the owner) "
+    + guard_core.COMPLY_TAIL
 )
 _MOVES_SHELL = re.compile(
     r"(?<![\w.-])(?:cd|pushd|popd|set-location|sl|chdir|push-location|pop-location)(?![\w-])"
@@ -850,13 +886,14 @@ def names_only_files(subcommand: str, args, root: str, segment: str = "") -> boo
     return True
 
 
-TREE_ASK_REASON = (
-    "Rule (shared trees): this command throws away work in a working tree. "
-    "This checkout is a worktree, so the loss is limited to this lane. "
-    "Commit work you must set aside on your own branch, never a stash. "
-    "A per-file discard in a worktree runs with no ask when the command holds no cd: "
+TREE_WORKTREE_REFUSE_REASON = (
+    "Rule (shared trees): this command throws away uncommitted work in a working tree, and no step "
+    "puts it back. "
+    "Remedy: commit the work on a branch of your own, never a stash. "
+    "A per-file discard in a worktree runs when the command holds no cd: "
     "git -C <lane> restore <file>. "
-    "The click in this prompt is the grant."
+    "(decision guard-remedy-not-to-owner, a guard never asks the owner) "
+    + guard_core.COMPLY_TAIL
 )
 
 
@@ -881,9 +918,9 @@ STACK_DENY_REASON = (
 # `push`, `save` and a bare `git stash` PUT work onto that same one ref. A worktree limits a
 # `reset --hard` or a `restore`, because those write the WORKTREE's own tree. They do not limit
 # a stash push, because `refs/stash` is not the worktree's own ref: it is the one the primary
-# checkout and every other linked worktree already share (MEASURED above, TREE_ASK_REASON's own
+# checkout and every other linked worktree already share (shown above, TREE_WORKTREE_REFUSE_REASON's own
 # comment). A push from a worktree lands on the same branchless, one-entry-wide stack a `pop` or
-# an `apply` would take from, so the worktree exemption that TREE_ASK_REASON grants never
+# an `apply` would take from, so the worktree exemption that TREE_WORKTREE_REFUSE_REASON grants never
 # applies here.
 PUSH_DENY_REASON = (
     "Rule (shared trees): this command puts work onto the stash stack, and that stack is one "

@@ -13,7 +13,7 @@ Claude Code only sees the process's own exit code, so that is the fact each arm 
 
 Every fixture repository is a REAL git repository built with real git calls, the same way
 janitor/test_sweep.py's own fixtures are: a fake or mocked git would prove nothing about
-`guard.primary_checkout`, which shells out to git twice.
+`git_reads.primary_checkout`, which reads the checkout's files and shells out to git only where they do not answer.
 """
 import atexit
 import contextlib
@@ -42,7 +42,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import guard  # noqa: E402
-from guard_env import names_env_file  # noqa: E402  the one predicate every form of the env rule reads
+from guard_env import names_env_file, names_secret_file  # noqa: E402  the one predicate every form of the env rule reads, and the secret-name list the dirty-tree archive asks
 
 VCS = "g" + "it"
 IDENT = ["-c", "user.email=session-end-cases@example.invalid", "-c", "user.name=session-end-cases"]
@@ -106,7 +106,7 @@ def run_capped(argv, timeout, input_text="", cwd=None, env=None, start_after=Non
                 proc.wait(timeout=30)
                 raise AssertionError("%s did not write %s in %s s, so it was killed (a start guard)"
                                      % (argv[0], start_after, START_CAP_SECONDS))
-            time.sleep(0.05)
+            time.sleep(0.05)  # poll step: the start wait is a condition, and START_CAP_SECONDS above caps it
         try:
             code = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -226,11 +226,13 @@ class RaisingOrHangingSweepFailsOpen(unittest.TestCase):
             raise RuntimeError("this fake sweep always raises")
         """))
 
+        cls.hanging_started = os.path.join(ROOT, "fake_sweep_hangs.started")
         cls.hanging_sweep = os.path.join(ROOT, "fake_sweep_hangs.py")
         write(cls.hanging_sweep, textwrap.dedent("""\
             import time
+            open(%r, "w").close()  # the start marker: the hook really ran this sweep
             time.sleep(600)
-        """))
+        """) % cls.hanging_started)
 
     def test_raising_sweep_still_exits_0(self):
         result = run_hook(
@@ -240,17 +242,24 @@ class RaisingOrHangingSweepFailsOpen(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_hanging_sweep_still_exits_0_and_does_not_wait_out_the_hang(self):
-        start = time.monotonic()
-        result = run_hook(
-            {"hook_event_name": "SessionEnd", "cwd": self.repo},
-            env_extra={"JANITOR_SWEEP_PATH": self.hanging_sweep, "JANITOR_SWEEP_TIMEOUT": "1"},
-            timeout=20,
-        )
-        elapsed = time.monotonic() - start
+        # The fuse is 3 s, the hook's own sweep timeout. It must clear MIN_USEFUL_SWEEP_SECONDS (2 s), or
+        # the hook skips the sweep and this case passes without testing the hang. The start marker proves
+        # the sweep ran. The 10 s cap counts from that marker, so a slow start cannot spend it. The fuse
+        # must end the hook well inside the cap: a fuse honoured late reads as the hang, and the cap ends it.
+        try:
+            result = run_hook(
+                {"hook_event_name": "SessionEnd", "cwd": self.repo},
+                env_extra={"JANITOR_SWEEP_PATH": self.hanging_sweep, "JANITOR_SWEEP_TIMEOUT": "3"},
+                timeout=10,
+                start_after=self.hanging_started,
+            )
+        except AssertionError as hang:
+            if not os.path.exists(self.hanging_started):
+                raise  # no sweep ever started: a start guard, which names itself
+            self.fail("hook did not honor its own sweep timeout: %s" % hang)
+        self.assertTrue(os.path.exists(self.hanging_started),
+                        "the hook never started the sweep, so the hang was never tested")
         self.assertEqual(result.returncode, 0, result.stderr)
-        # the fake sweep sleeps 600s; the hook's own internal timeout (set to 1s above) must
-        # have cut it off, never the outer test harness timeout (20s).
-        self.assertLess(elapsed, 10, "hook did not honor its own sweep timeout")
 
 
 class SweepsOnlyTheEndingSessionsRepository(unittest.TestCase):
@@ -825,7 +834,7 @@ class SessionEndStopsOnlyServersInItsRepository(unittest.TestCase):
                                                   lambda paths: []))
             stack.enter_context(mock.patch.object(self.sweep, "sim_tier",
                                                   lambda confirm, record_path=None: []))
-            stack.enter_context(mock.patch.object(self.sweep, "temp_tier", lambda confirm: 0))
+            stack.enter_context(mock.patch.object(self.sweep, "temp_pass", lambda confirm: 0))
             stack.enter_context(mock.patch.object(self.sweep, "print_grace_period_report",
                                                   lambda *a, **k: None))
             self.hook.handle({"hook_event_name": "SessionEnd", "cwd": repo}, elapsed_seconds=0.0)
@@ -876,26 +885,54 @@ class SessionEndHookStartsOneSweepProcess(unittest.TestCase):
     """Cost of the SessionEnd path (rule outcomes-mechanize-rules: a test proves the cost a hook
     states). One payload with a cwd and no scratchpad, the case every session end takes.
 
-    Measured with `hook_starts(..., every_call=True)`, one fixture repository with one commit: 3 process starts
-    in all, 2 git (`git_reads.primary_checkout`) and 1 sweep subprocess, with 0 `ps` reads (no scratchpad in
-    the payload). The sweep's own pid-list reads are measured by SessionEndScopeTests in janitor/test_sweep.py.
+    Measured with `hook_starts(..., every_call=True)`, one fixture repository with one commit. In a plain
+    checkout `git_reads.primary_checkout` reads the files, so the hook starts 0 git reads, 1 sweep subprocess
+    and 0 `ps` reads (no scratchpad in the payload). With a git location variable set (GIT_DIR) the reader
+    falls back to git, and the git reads come back: GIT_FALLBACK_GIT_READS of them, naming the same repository.
+    The sweep's own pid-list reads are measured by SessionEndScopeTests in janitor/test_sweep.py.
     """
 
+    GIT_FALLBACK_GIT_READS = 2  # git_reads._read_common_dir's two git calls: --show-toplevel, then --git-common-dir
+
     def setUp(self):
+        import git_reads
         import session_end_sweep
         self.mod = session_end_sweep
+        self.git_reads = git_reads
 
-    def test_the_hook_starts_exactly_one_sweep_subprocess_and_no_ps(self):
-        repo = os.path.join(ROOT, "cost_one_sweep_repo")
-        make_repo(repo)
+    def starts_for(self, repo):
+        """(sweep argvs, ps argvs, git argvs) that one session end starts on `repo`."""
         starts = hook_starts(self.mod, repo, 0.0, every_call=True)
         sweeps = [a for a in starts if isinstance(a, list) and self.mod.SWEEP_PATH in a]
         ps = [a for a in starts if isinstance(a, list) and a and a[0] == "ps"]
         git = [a for a in starts if isinstance(a, list) and a and a[0] == "git"]
+        return sweeps, ps, git
+
+    def test_the_hook_starts_exactly_one_sweep_subprocess_and_no_ps(self):
+        repo = os.path.join(ROOT, "cost_one_sweep_repo")
+        make_repo(repo)
+        with mock.patch.dict(os.environ):
+            for name in getattr(self.git_reads, "_GIT_LOCATION_ENV", ()):
+                os.environ.pop(name, None)  # a plain checkout: no git location variable from the caller's shell
+            sweeps, ps, git = self.starts_for(repo)
         self.assertEqual(len(sweeps), 1, "the hook started %d sweep subprocesses" % len(sweeps))
         self.assertEqual(len(ps), 0, "the hook started %d ps reads with no scratchpad" % len(ps))
-        self.assertEqual(len(git), 2, "the hook started %d git reads, expected the 2 of "
-                                      "git_reads.primary_checkout" % len(git))
+        self.assertEqual(len(git), 0, "the hook started %d git reads, expected 0: the plain checkout's "
+                                      "primary read is by file" % len(git))
+
+    def test_a_git_location_variable_makes_the_hook_read_git_again(self):
+        repo = os.path.join(ROOT, "cost_git_fallback_repo")
+        make_repo(repo)
+        with mock.patch.dict(os.environ, {"GIT_DIR": os.path.join(repo, ".git")}):
+            sweeps, ps, git = self.starts_for(repo)
+        self.assertEqual(len(sweeps), 1, "the hook started %d sweep subprocesses with GIT_DIR set" % len(sweeps))
+        self.assertEqual(len(ps), 0, "the hook started %d ps reads with no scratchpad" % len(ps))
+        self.assertEqual(len(git), self.GIT_FALLBACK_GIT_READS,
+                         "the hook started %d git reads with GIT_DIR set, expected the %d of the git fallback"
+                         % (len(git), self.GIT_FALLBACK_GIT_READS))
+        root = sweeps[0][sweeps[0].index(self.mod.SWEEP_PATH) + 1]
+        self.assertEqual(os.path.normcase(os.path.realpath(root)), os.path.normcase(os.path.realpath(repo)),
+                         "the git fallback named %r as the primary checkout, expected %r" % (root, repo))
 
 
 from sweep import FETCH_THROTTLE_SECONDS  # noqa: E402  the window, read from its one home
@@ -926,6 +963,8 @@ class SessionEndFetchThrottle(unittest.TestCase):
     real git."""
 
     RECORD_DIR = ("state", "sweep-fetch")
+    # a fixed wall-clock second, well behind the real clock: a record written from the real clock cannot pass for it
+    PINNED_WALL_CLOCK = 1_500_000_000.0
 
     def setUp(self):
         import _nowindow
@@ -968,6 +1007,13 @@ class SessionEndFetchThrottle(unittest.TestCase):
     def session_end(self, cwd):
         self.hook.handle({"hook_event_name": "SessionEnd", "cwd": cwd}, elapsed_seconds=0.0)
 
+    def pinned_clock(self):
+        """The sweep's wall clock, pinned to PINNED_WALL_CLOCK. A fixture stamped from that value and the
+        sweep that judges it read one instant, so a stall between the stamp and the judge cannot flip it."""
+        pinned = mock.MagicMock(wraps=time)
+        pinned.time.return_value = self.PINNED_WALL_CLOCK
+        return mock.patch.object(self.sweep, "time", pinned)
+
     def counts(self, repo):
         where = os.path.normcase(os.path.realpath(repo))
         mine = [kind for kind, path in self.calls if path == where]
@@ -990,14 +1036,16 @@ class SessionEndFetchThrottle(unittest.TestCase):
 
     def test_first_session_end_fetches_and_records_the_time(self):
         repo = self.repo("throttle_first")
-        before = time.time()
-        self.session_end(repo)
+        # pinned, so the record can be checked for exact equality with the sweep's own clock reading
+        with self.pinned_clock():
+            self.session_end(repo)
         fetches, listings = self.counts(repo)
         self.assertEqual(fetches, 1, "the first SessionEnd must fetch once")
         self.assertGreaterEqual(listings, 1, "the first SessionEnd must run ls-remote (counter check)")
         self.assertEqual(len(self.records()), 1, "one record per repository in the state folder")
         with open(self.records()[0], encoding="utf-8") as handle:
-            self.assertGreaterEqual(float(handle.read().strip()), before - 1)
+            self.assertEqual(float(handle.read().strip()), self.PINNED_WALL_CLOCK,
+                             "the fetch record is not the sweep's own clock reading")
 
     def test_second_session_end_within_10_minutes_runs_no_fetch_and_no_ls_remote(self):
         repo = self.repo("throttle_second")
@@ -1009,27 +1057,30 @@ class SessionEndFetchThrottle(unittest.TestCase):
 
     def test_a_record_just_inside_the_window_still_throttles(self):
         repo = self.repo("throttle_inside")
-        self.session_end(repo)
-        first = self.counts(repo)
-        self.set_records(repr(time.time() - (FETCH_THROTTLE_SECONDS - 60)))
-        self.session_end(repo)
+        with self.pinned_clock():
+            self.session_end(repo)
+            first = self.counts(repo)
+            self.set_records(repr(self.PINNED_WALL_CLOCK - (FETCH_THROTTLE_SECONDS - 60)))
+            self.session_end(repo)
         self.assertEqual(self.counts(repo), first)
 
     def test_after_10_minutes_it_fetches_again(self):
         repo = self.repo("throttle_after")
-        self.session_end(repo)
-        self.set_records(repr(time.time() - (FETCH_THROTTLE_SECONDS + 60)))
-        self.session_end(repo)
+        with self.pinned_clock():
+            self.session_end(repo)
+            self.set_records(repr(self.PINNED_WALL_CLOCK - (FETCH_THROTTLE_SECONDS + 60)))
+            self.session_end(repo)
         fetches, listings = self.counts(repo)
         self.assertEqual(fetches, 2, "a record older than 10 minutes must allow a new fetch")
         self.assertGreaterEqual(listings, 2)
 
     def test_the_fetch_after_the_window_renews_the_record(self):
         repo = self.repo("throttle_renew")
-        self.session_end(repo)
-        self.set_records(repr(time.time() - (FETCH_THROTTLE_SECONDS + 60)))
-        self.session_end(repo)
-        self.session_end(repo)
+        with self.pinned_clock():
+            self.session_end(repo)
+            self.set_records(repr(self.PINNED_WALL_CLOCK - (FETCH_THROTTLE_SECONDS + 60)))
+            self.session_end(repo)
+            self.session_end(repo)
         self.assertEqual(self.counts(repo)[0], 2, "the renewed record must throttle the third call")
 
     def test_two_repositories_each_get_their_own_fetch(self):
@@ -1052,24 +1103,26 @@ class SessionEndFetchThrottle(unittest.TestCase):
             ("garbage", "not a time"),
             ("nan", "nan"),
             ("inf", "inf"),
-            ("future", repr(time.time() + 3600)),
+            ("future", repr(self.PINNED_WALL_CLOCK + 3600)),
         )
-        for label, text in rows:
-            with self.subTest(record=label):
-                repo = self.repo("throttle_damaged_" + label)
-                self.session_end(repo)
-                self.assertEqual(len(self.records()), 1, "fixture: the first fetch left a record")
-                if text is None:
+        # pinned, so "future" is judged against the same clock that makes it future
+        with self.pinned_clock():
+            for label, text in rows:
+                with self.subTest(record=label):
+                    repo = self.repo("throttle_damaged_" + label)
+                    self.session_end(repo)
+                    self.assertEqual(len(self.records()), 1, "fixture: the first fetch left a record")
+                    if text is None:
+                        for path in self.records():
+                            os.remove(path)
+                    else:
+                        self.set_records(text)
+                    before = self.counts(repo)[0]
+                    self.session_end(repo)
+                    self.assertEqual(self.counts(repo)[0], before + 1,
+                                     "a %s record must fail toward fetching" % label)
                     for path in self.records():
                         os.remove(path)
-                else:
-                    self.set_records(text)
-                before = self.counts(repo)[0]
-                self.session_end(repo)
-                self.assertEqual(self.counts(repo)[0], before + 1,
-                                 "a %s record must fail toward fetching" % label)
-                for path in self.records():
-                    os.remove(path)
 
     def test_an_unwritable_record_folder_still_fetches_and_still_exits(self):
         repo = self.repo("throttle_unwritable")
@@ -1134,8 +1187,9 @@ class SessionEndFetchThrottle(unittest.TestCase):
                       "a throttled call reaped a branch holding the only copy, on a stale ref")
         self.assertIn("still-pushed", local_branches(repo),
                       "a throttled call reaped a branch on the strength of an on-remote read")
-        self.set_records(repr(time.time() - (FETCH_THROTTLE_SECONDS + 60)))
-        self.session_end(repo)
+        with self.pinned_clock():
+            self.set_records(repr(self.PINNED_WALL_CLOCK - (FETCH_THROTTLE_SECONDS + 60)))
+            self.session_end(repo)
         self.assertEqual(self.counts(repo)[0], first[0] + 1, "fixture: the third call fetched")
         self.assertIn("gone-upstream", local_branches(repo),
                       "a fetching run must keep the only copy once the stale ref is pruned")
@@ -1215,7 +1269,7 @@ def assert_heartbeat_stops(case, path, what):
     case.assertIsNotNone(last, "%s never wrote a heartbeat, so this case proved nothing" % what)
     deadline = time.time() + 10
     while True:
-        time.sleep(1.0)
+        time.sleep(1.0)  # the holder writes every 0.1 s, so a 1 s hold with no write is a stop; no pid decides it
         now = read_beat(path)
         if now == last:
             return
@@ -1262,7 +1316,7 @@ def spawn_orphan(cwd, env_entries=()):
     HOLDERS.append((pid, beat))  # before the ppid check, so the holder is stopped even when the case skips
     start_by = time.time() + 30  # each read below judges a holder that runs, not one still starting
     while read_beat(beat) is None and time.time() < start_by:
-        time.sleep(0.05)
+        time.sleep(0.05)  # poll step: the first beat is a condition, and start_by above caps the wait
     try:
         parent = run_capped(["ps", "-o", "ppid=", "-p", str(pid)], timeout=5).stdout.strip()
     except OSError:
@@ -1316,7 +1370,7 @@ class ScratchpadReap(unittest.TestCase):
     def assert_stopped(self, pid):
         deadline = time.time() + 5
         while still_running(pid) and time.time() < deadline:
-            time.sleep(0.1)
+            time.sleep(0.1)  # poll step: exit is a condition of the pid, and deadline above caps the wait
         self.assertFalse(still_running(pid), "the hook left pid %d running" % pid)
 
     def test_tagged_orphan_in_scratchpad_is_stopped(self):
@@ -1548,6 +1602,29 @@ class HookRunIsCapped(unittest.TestCase):
                      env_extra={"JANITOR_SWEEP_PATH": patient, "JANITOR_SWEEP_TIMEOUT": "60",
                                 "FAKE_SWEEP_PID": pid_path}, timeout=2, start_after=beat)
         self.assertIn("hang guard", str(caught.exception))
+
+
+class SecretFileNameTests(unittest.TestCase):
+    """guard_env.names_secret_file, read on a basename. janitor/sweep.py keeps a dirty tree that holds one."""
+
+    def test_secret_names_are_true(self):
+        # id_rsa.pub is pinned True: the id_rsa* glob takes the public half too, and a keep costs only a tree.
+        for name in (".env", ".env.local", "id_rsa", "id_rsa.pub", "server.pem", "credentials.json"):
+            with self.subTest(name=name):
+                self.assertTrue(names_secret_file(name), "%s is a secret file name, not read as one" % name)
+
+    def test_dirty_tree_archive_wider_names_are_true(self):
+        # The credential stores, keys, cloud keys and infra state that janitor/sweep.py keeps a dirty tree for.
+        for name in (".netrc", ".pypirc", ".git-credentials", "cert.p12", "cert.pfx", "trust.jks",
+                     "release.keystore", "server.key", "kubeconfig", "service-account.json",
+                     "gcp-service-account-prod.json", "id_ed25519", "id_ecdsa", "id_dsa", "terraform.tfstate"):
+            with self.subTest(name=name):
+                self.assertTrue(names_secret_file(name), "%s is a secret file name, not read as one" % name)
+
+    def test_other_names_are_false(self):
+        for name in (".env.example", "README.md", "pem.txt"):
+            with self.subTest(name=name):
+                self.assertFalse(names_secret_file(name), "%s is read as a secret file name" % name)
 
 
 if __name__ == "__main__":

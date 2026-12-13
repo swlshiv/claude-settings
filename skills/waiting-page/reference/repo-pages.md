@@ -14,7 +14,7 @@ key. It never reuses main's.
 1. Load the `artifact-capabilities` skill.
 2. Publish `page.html` from this skill folder as a new private artifact with the capabilities
    `db` and `comments` (the full form, `{comments: {}}`). Before you publish, set the page's
-   `<title>` to "<repo> Cockpit" (owner ruling, 2026-11-02 11:12 CST). Change nothing else. A republish keeps the title, and renames an old "Queue" or "Roadmap" title to "<repo> Cockpit" (`splice.carry`). A page
+   `<title>` to "CNS: <repo>" (owner, 16:39 CST Dec 10, 2026). Change nothing else. A republish (`splice.carry`) renames an old "Queue", "Roadmap", "Cockpit" or "Queue · Status" title, bare or after a repo name, to "CNS: <repo>" (bare "CNS" when there is no repo name). A title already in the new form, and any other title, carries as is. A page
    published with `db` only keeps working and wakes no one. Republish it with both capabilities
    to turn this on.
 3. Triage writes `meta/page` with `checked`, an empty `parked` and `identity`. Take `brand` and `icon` from
@@ -22,12 +22,25 @@ key. It never reuses main's.
    `waiting-page-colour` (#rrggbb) and `waiting-page-icon` (an .svg or .png path in the repo) first,
    then `docs/design/repo-colours.json`. Exit 2 means the colour is unknown: leave `brand` out. Never
    invent a colour. The page still checks each text colour for 4.5:1 contrast.
-4. Set the URL once: `python3 ~/.claude/lint/layout.py set-waiting-page <repo root> <url>`. It writes the
-   `waiting-page` key of the repo's extras file, `.claude/layout-extras.json`. Exit 0 wrote it. Exit 1 means
-   the key is already set: it prints the URL and writes nothing. Exit 2 means the URL is not an artifact
-   link, or the extras file cannot be read or written. The file alone does not mark the repo as rolled
-   out; that is its own key, `"rolled-out": true`, added only in the repo's roll-out.
+4. Set the URL: `python3 ~/.claude/lint/layout.py set-waiting-page <repo root> <url> [<label>]`. `label` is a
+   plain name for your Claude account, such as `work`, never an email. With no `label`, it uses this session's
+   account label (see "This session's account" below) and exits 2 when there is none. When the repo's extras file,
+   `.claude/layout-extras.json`, has a `waiting-page` role entry in `artifacts`, it sets that account's link in the
+   entry's `links`: it replaces the account's link, in place, or adds a new account's link first (a read with no account returns this session's account link when the session map names one, else the first link, which is the account added last). With no such entry, it writes the
+   old `waiting-page` key once. Exit 0 wrote it. Exit 1 means nothing changed: the account's link names the same
+   artifact, or the old key is already set. It prints the URL and writes nothing. Exit 2 means the URL is not an
+   artifact link, the account is not a plain label, or the extras file cannot be read or written. The file alone
+   does not mark the repo as rolled out; that is its own key, `"rolled-out": true`, added only in the repo's roll-out.
 5. Check with `python3 ~/.claude/lint/layout.py waiting-page <repo root>`.
+
+This session's account. A session reads the link of its own account, not the first link. Its account UUID is
+the environment value `CLAUDE_CODE_ACCOUNT_UUID`. The map `account-labels.json` (`{"<uuid>": "<label>"}`) sits in
+`${CLAUDE_CONFIG_DIR:-~/.claude}`, never in a repo, and maps that UUID to the account label used in `links`.
+Record it once per account with `python3 ~/.claude/lint/layout.py account-label <label>`: exit 0 wrote the entry
+(other entries stay, and a changed label for the same UUID replaces the old one); exit 2 means the session has no
+UUID, the label is not a plain label (never an email), or the map cannot be read or written. `layout.waiting_page(root)`
+with no account, and so the `waiting-page` verb, the session-start line and the feedback guard, uses that label. With no UUID, no map, a map
+that cannot be read, or no entry for the UUID, it reads the first link as before. It never reads `~/.claude.json`.
 
 A local session can write to the database (measured on the Mac, Oct 26). A Windows session is
 unmeasured.
@@ -40,10 +53,11 @@ The Status tab draws each phase id that its steps use, and a step with no phase 
 
 1. Build the roadmap block: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --block --out <block file>`
    (add `--live <file>` as the skill roadmap says). The live file's pull rows carry `createdAt` (GitHub's
-   `created_at`), `held` and `reviewLog`. A pull is `held` when the batch runner's hand-in or hold list names it.
+   `created_at`), `held` and `reviewLog`. Only the joint line (`stale_draft_pull`) reads `createdAt`.
+   A pull is `held` when the batch runner's hand-in or hold list names it.
    A pull is `reviewLog` when it has a posted review log. Both are JSON bools, omitted when false or unknown.
    Its item rows carry `lane` when the page item has one. Its `landedPulls` rows are the pull requests
-   closed in the last 14 days with the default branch as base, each with `number`, `branch`, `head` and `merged`. Exit 1 with `todo step with an open PR`
+   closed in the last 14 days with the default branch as base, each with `number`, `branch`, `head` and `merged`, and `replacedBy` on a pull the tool closed as replaced (the number in its newest pointer comment, `Replaced by #N`). Exit 1 with `todo step with an open PR`
    lines still writes a valid block: splice and publish as usual, then set each named step to `doing`. Exit 1
    with `stalled step:` lines does the same: splice, publish, then dispose each one (a step: set it `todo` or
    `done`, or write its `paused` field; an item: re-route it, close it, or resume its lane). The unknown
@@ -67,8 +81,10 @@ Page URL keys and the retired roadmap URL: skill `roadmap`, first paragraph.
 ## Update a repo's pages
 
 A batch that changes `page.html` republishes each waiting page this account can reach, before the
-batch report. The pages are the `waiting-page` keys of the repos' extras files, read by
-`live_pages()` in `~/.claude/lint/layout.py`.
+batch report. The pages are every link of the waiting-page entries in the repos' extras files,
+else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/layout.py`. Fetch each link:
+`stale_pages.py` judges a repo by the links it could read, and lists an unread link of a read repo as
+`other-account` (a page this account could not read: no re-file line, no exit 1).
 
 1. Fetch each page with `Artifact` action `read` into one folder, as `<artifact id>.html`. A page
    that cannot be read gets an empty `<artifact id>.unreadable`. A read that gives a summary, not
@@ -97,8 +113,9 @@ batch report. The pages are the `waiting-page` keys of the repos' extras files, 
    republish routes (exit 4 a held item, exit 3 `checks unknown`, exit 2 no page file). Republish `<new page>` to the same URL
    with the capabilities `db` and `{comments: {}}`, one publish at a time, never with `force`. A
    republish of plain `page.html` drops the open items' designs and the Status tab.
-   `stale_pages.py` empties both blocks before it compares, so it cannot tell that they were lost: it
-   reads such a page current. After the publish, re-read the republished page (`Artifact` action
+   `stale_pages.py` empties both blocks before it compares, so it cannot tell that `designData` was lost: it
+   reads such a page current. It does flag an empty roadmap block (`roadmap block: empty on <owner> page`, exit 1):
+   bake it ("Update the roadmap block"). After the publish, re-read the republished page (`Artifact` action
    `read`) and check that its `designData` block equals the one in the page you fetched in step 1.
 4. Update one page first, then read its items: they must all still be there. That the database and
    its saved answers survive a republish is unmeasured until this live check is run.

@@ -1,0 +1,1 @@
+- undo-failed-probe-not-unknown: PR 4070 (concept silent-undo), finding F5 (nit): a failed probe prints as a reversed hunk, not as UNKNOWN. It fails closed. Seen: 2026-11-29 x1

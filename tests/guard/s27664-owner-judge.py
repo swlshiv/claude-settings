@@ -5,13 +5,198 @@ FAMILY = "owner-judge"   # the family the cases after this section have always r
 # --------------------------------------------------------------------------- the runner
 
 
+# ---- The Prior work line a spawn carries (rule spawn-searches-existing-builds). A spawn not on the exempt list that names
+# no prior work is refused, and most cases here probe another rule, so decide() adds the default line to each such spawn
+# that names none. A case that names this rule keeps its spawn as written: its absent or empty line is what it tests.
+# A spawn whose text mentions prior work at all is also kept as written, so a near-miss line (`**Prior work**: ...`)
+# reaches the guard unchanged, and the guard's reader decides it.
+# The lane reading is the guard's own (shared_names.is_lane_create_session), so the default follows the guard exactly.
+from shared_names import LANE_GRANT_MARKER, is_lane_create_session  # noqa: E402  the one reading of the lane tag and the Grant line
+from guard import SPAWN_TOOLS, role_key  # noqa: E402  the guard's own spawn tools and role reader
+from guard_core import PRIOR_WORK_EXEMPT_ROLES, SHELL_TOOLS, split_segments, strip_heredoc_bodies  # noqa: E402  the one home of the roles that make nothing and name no prior work, and the shell tools and the heredoc and segment splits the brake reads
+from guard_load_brake import RUNNING_AGENT_TOOLS, cpu_full_limit, cpu_limit  # noqa: E402  the brake's own agent and shell tools, and its CPU rows (one per platform, none on Linux)
+from guard_stream import cpu_heavy_hit  # noqa: E402  the one reader of a heavy shell command (cpu_shell_hit reads the same)
+from guard_merge import BRIEF_TOOL, PRIOR_WORK_LINE, _BRIEF_MARKER_LINE  # noqa: E402  the guard's own lane brief tool, lane brief line and marker word
+from probe import crash_reason  # noqa: E402  the one reader of a guard-crash row, whichever writer logged it (hooks/probe.py)
+import shutil  # noqa: E402
+import tempfile  # noqa: E402
+
+PRIOR_WORK_RULE = "spawn-searches-existing-builds"
+# A named line, not a none. A named line passes only after a --prior-work run in the session (decision
+# shared-savings-every-surface), so a defaulted case whose transcript is a file reads a copy of it with that run first (see
+# backed_transcript). A defaulted case with no transcript passes as it did: the guard reads no transcript it was not given.
+PRIOR_WORK_DEFAULT = "Prior work: fixture default, no real build"
+PRIOR_WORK_WORDS = re.compile(re.escape(PRIOR_WORK_LINE.rstrip(":")), re.IGNORECASE)
+
+
+def _is_build_spawn(tool, tool_input):
+    """True for an Agent or Task spawn of any role but a reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, and a lane
+    brief (its first line after any Grant line). Each reading is the guard's: its spawn tools, its role reader, its
+    exempt roles, its lane tag and its lane brief line."""
+    if tool in SPAWN_TOOLS:
+        return role_key(tool_input.get("subagent_type")) not in PRIOR_WORK_EXEMPT_ROLES
+    if is_lane_create_session(tool, tool_input):
+        return True
+    if tool == BRIEF_TOOL:
+        lines = [line.strip() for line in str(tool_input.get("message") or "").splitlines() if line.strip()]
+        if lines and lines[0].startswith(LANE_GRANT_MARKER):
+            lines = lines[1:]
+        return bool(lines) and _BRIEF_MARKER_LINE.match(lines[0]) is not None
+    return False
+
+
+def _with_default_line(text):
+    """The brief text with PRIOR_WORK_DEFAULT on a line of its own, at the end. When the last line is a command, the
+    default goes above it: brief-claim-has-probe reads the line right under a command as that command's result, so a
+    default line under a trailing probe would make the probe pass. A closing fence stays last, so the line is outside it."""
+    lines = text.split("\n") if text else []
+    last = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].strip()), None)
+    probe = lines[last].strip() if last is not None else ""
+    is_command = (probe.startswith("`") and not probe.startswith("```")) or probe.startswith(("$ ", "> "))
+    lines.insert(last if is_command else len(lines), PRIOR_WORK_DEFAULT)
+    return "\n".join(lines)
+
+
+# A Workflow script's agent() calls get the same default line, on the prompt literal of each call the check judges. The guard
+# reads a call as guard_rule9.script_agent_calls does: one literal first argument, or the `prompt` key of an options object.
+# A prompt that is not one literal (a variable, a concatenation) is not read by the guard, so it is left as written.
+_WF_CALL = re.compile(r"\bagent\s*\(\s*")
+_WF_PROMPT_KEY = re.compile(r"\bprompt\s*:\s*")
+_WF_AGENT_TYPE = re.compile(r"\bagentType\s*:\s*(['\"`])([^'\"`]*)\1")
+_WF_AFTER_LITERAL = re.compile(r"\s*[,)}]")
+
+
+def _literal_end(script, start):
+    """The index of the quote that closes the string literal opened at `start`, or -1 when none closes. A `${...}` in a
+    template is skipped, and a plain quote may not span a line."""
+    quote, i = script[start], start + 1
+    while i < len(script):
+        ch = script[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == quote:
+            return i
+        if ch == "\n" and quote != "`":
+            return -1
+        if quote == "`" and script.startswith("${", i):
+            i += 1
+            depth = 0
+            while i < len(script):
+                depth += {"{": 1, "}": -1}.get(script[i], 0)
+                if depth == 0:
+                    break
+                i += 1
+        i += 1
+    return -1
+
+
+def _workflow_with_default_lines(script):
+    """The script with PRIOR_WORK_DEFAULT added at the end of the prompt literal of each agent() call the check judges. A call
+    whose role is a reader's, and a prompt that already names prior work, is left as written."""
+    calls = list(_WF_CALL.finditer(script))
+    ends = []
+    for n, call in enumerate(calls):
+        region = script[call.end():calls[n + 1].start() if n + 1 < len(calls) else len(script)]
+        at = call.end()
+        if script.startswith("{", at):
+            key = _WF_PROMPT_KEY.search(region)
+            if key is None:
+                continue
+            at += key.end()
+        if at >= len(script) or script[at] not in "'\"`":
+            continue
+        end = _literal_end(script, at)
+        if end < 0 or not _WF_AFTER_LITERAL.match(script, end + 1) or PRIOR_WORK_WORDS.search(script[at + 1:end]):
+            continue
+        agent_type = _WF_AGENT_TYPE.search(region)
+        if role_key(agent_type.group(2) if agent_type else "").rsplit(":", 1)[-1] in PRIOR_WORK_EXEMPT_ROLES:
+            continue
+        ends.append(end)
+    for end in reversed(ends):
+        script = script[:end] + "\\n" + PRIOR_WORK_DEFAULT + script[end:]
+    return script
+
+
+def with_prior_work(tool, tool_input, rule=None):
+    """The tool input a case judges. A spawn the check covers that never mentions prior work gets the default line (see
+    _with_default_line), and so does each agent() prompt the check covers in a Workflow script (see
+    _workflow_with_default_lines). A case that names this rule, a spawn that mentions prior work, and every other call
+    keep their input as written. Returns a copy when it changes one."""
+    if (rule or "").startswith(PRIOR_WORK_RULE):
+        return tool_input
+    if tool == "Workflow" and isinstance(tool_input.get("script"), str):
+        script = _workflow_with_default_lines(tool_input["script"])
+        return dict(tool_input, script=script) if script != tool_input["script"] else tool_input
+    if not _is_build_spawn(tool, tool_input):
+        return tool_input
+    key = "message" if tool == BRIEF_TOOL else "prompt"
+    text = tool_input.get(key)
+    if isinstance(text, str) and PRIOR_WORK_WORDS.search(text):
+        return tool_input
+    named = dict(tool_input)
+    named[key] = _with_default_line(text if isinstance(text, str) else "")
+    return named
+
+
+def backed_transcript(path, brief):
+    """The transcript a defaulted case reads: `path` with a --prior-work run first, whose words are the brief's own words (the
+    run shares a root with the brief the guard judges, less its Prior work lines). The default line names a build the fixture
+    never made, so the fixture's own session holds the run that backs it (decision shared-savings-every-surface: a Prior work
+    line passes only after a full run in the session). A path that is not a file, such as an unreadable case's folder, is
+    returned as it is, so that case still reads as unreadable. Written beside `path`, in the run folder."""
+    if not os.path.isfile(path):
+        return path
+    body = "\n".join(line for line in (brief or "").split("\n") if not line.lstrip(" *-#>").lower().startswith("prior work"))
+    words = []
+    for word in re.findall(r"[A-Za-z0-9]{2,}", body):
+        if word.lower() not in words:
+            words.append(word.lower())
+    shown = " ".join(words[:8]) or "fixture"
+    run = [json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "prior-default", "name": "Bash",
+         "input": {"command": "bin/item-search --prior-work " + shown}}]}}),
+        json.dumps({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "prior-default",
+             "content": [{"type": "text", "text": "sources searched: 9/9\n0 hits in docs/decisions for " + shown}]}]}})]
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read().rstrip("\n")
+    backed = os.path.splitext(path)[0] + ".default-run.jsonl"
+    with open(backed, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(run + ([text] if text else [])) + "\n")
+    return backed
+
+
+def _reads_the_cpu(case):
+    """True when the brake may read the CPU on this call, so it runs under the neutral reading. A start call (LB_TOOLS) and a
+    case that names its own reading (`load`) always do. A platform with no CPU row (Linux and Windows have none) judges no
+    CPU, so nothing else does there. On a row platform the reads are the brake's own: a heavy shell command (cpu_shell_hit),
+    and a running agent's or a lane's shell and write at CPU Full (running_agent_hit, lane_session_hit). A lane is named
+    by the remote session id the case's env sets; decide() drops the runner's own id."""
+    tool = case.get("tool")
+    if case.get("load") is not None or tool in dict(LB_TOOLS).values():
+        return True
+    if cpu_limit() is None and cpu_full_limit() is None:
+        return False
+    lane = (case.get("env") or {}).get("CLAUDE_CODE_REMOTE_SESSION_ID")
+    if tool in RUNNING_AGENT_TOOLS and (case.get("agent_id") or lane):
+        return True
+    if tool in SHELL_TOOLS:
+        command = (case.get("tool_input") or {}).get("command")
+        return isinstance(command, str) and bool(cpu_heavy_hit(split_segments(strip_heredoc_bodies(command))))
+    return False
+
+
 def decide(case):
     """Return (decision, reason) for one case."""
     materialize_for(case)
+    defaulted = False
     if case["raw"] is not None:
         payload = case["raw"]
     else:
-        body = {"tool_name": case["tool"], "tool_input": dict(case["tool_input"])}
+        judged = with_prior_work(case["tool"], dict(case["tool_input"]), case.get("rule"))
+        defaulted = judged != case["tool_input"]
+        body = {"tool_name": case["tool"], "tool_input": judged}
         if case.get("event"):
             body = {"hook_event_name": case["event"]}
             if case.get("stop_active"):
@@ -21,7 +206,8 @@ def decide(case):
         if case["session"]:
             body["session_id"] = case["session"]
         if case.get("transcript"):
-            body["transcript_path"] = case["transcript"]
+            brief = next((judged[key] for key in ("prompt", "message", "script") if isinstance(judged.get(key), str)), "")
+            body["transcript_path"] = backed_transcript(case["transcript"], brief) if defaulted else case["transcript"]
         if case.get("agent_id"):
             body["agent_id"] = case["agent_id"]
         if case.get("agent_type"):
@@ -42,15 +228,15 @@ def decide(case):
     # environment only when the payload carries none. A real session id in the runner's own
     # environment would leak into every case, so it is dropped here and each case names its own.
     env.pop("CLAUDE_CODE_SESSION_ID", None)
-    # The launcher's role variable (rule (c) of the local confirm reads it): a run from a `claude-role` session would otherwise
-    # hand every case the launcher's role. A case that sets it names it through `env`.
-    env.pop("CS_SESSION_ROLE", None)
     # The runner's own lane id (CLAUDE_CODE_REMOTE_SESSION_ID) would bind every case to a lane, so it is
     # dropped here too. A step-grant case sets its own through `env`.
     env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
     # The home clone that other-checkout's stranded-cwd act reads from CLAUDE_PROJECT_DIR. The runner's own
     # value would reach every case, so it is dropped here, and a case that names one sets it through `env`.
     env.pop("CLAUDE_PROJECT_DIR", None)
+    # The scratchpad base the guard reads from CLAUDE_SCRATCHPAD_BASE. The runner's own value would move the base of
+    # every case, so it is dropped here, and a case that names one sets it through `env` (SCRATCH_BASE_ENV).
+    env.pop("CLAUDE_SCRATCHPAD_BASE", None)
     # A cloud session (CLAUDE_CODE_REMOTE "true") skips the load brake. Every run judges a
     # local machine, as lb_run does.
     env.pop("CLAUDE_CODE_REMOTE", None)
@@ -66,14 +252,62 @@ def decide(case):
     if case["env_path"]:
         env["PATH"] = case["env_path"]
     guard_file = case.get("guard") or GUARD
-    command = [sys.executable, guard_file]
-    if case.get("tool") in dict(LB_TOOLS).values():
-        # A start call makes the guard read the machine's load. A case about another rule must
-        # not meet this host's load, or a busy host turns it red (the load brake refuses a
-        # background lane). The lane call runs in the load-brake probe with a neutral reading, unless
-        # the case names one (`load`). Only the load-brake family sets a busy or full reading.
+    command = guard_start(guard_file)
+    if case.get("raw") is None and _reads_the_cpu(case):
+        # A call the brake may judge by the CPU runs in the load-brake probe with a neutral reading (CPU normal: no CPU key),
+        # unless the case names its own (`load`), so a busy host cannot turn another rule's case red. Every other call starts
+        # the guard as settings.json does: the launcher's loader cache is what those calls test (hooks/test_guard_beat.py).
         command = [sys.executable, "-c", LB_PROBE, guard_file, os.devnull,
                    json.dumps({"mode": "judge", "reading": case.get("load") or LB_NORMAL})]
+    # A crash row this run appended to its config's guard.log is a failure, unless the case declares one (`crash=True`).
+    # Both writers log one under rule `guard-crash`: the fail-open write (decision `crash`) and the fail-closed refusal
+    # (decision `deny`). crash_reason reads either by that rule. The log is read only where this run wrote.
+    # A case that unsets CLAUDE_CONFIG_DIR (None above) leaves no key in `env`, so the folder is the guard's own
+    # default, read from the case's HOME as hooks/guard.py does: $CLAUDE_CONFIG_DIR, else ~/.claude. shared_names
+    # config_dir() reads the runner's environment, not this case's, so it cannot stand in here.
+    config = env.get("CLAUDE_CONFIG_DIR") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude")
+    log = os.path.join(config, "guard.log")
+    before = _log_size(log)
+    got, reason = _judged(case, command, payload, env)
+    crashed = _crash_reason_since(log, before)
+    if crashed is not None and not case.get("crash"):
+        return "crash", "the guard logged a crash row this case does not declare, guard-crash: %s" % crashed[:120]
+    return got, reason
+
+
+def _log_size(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def _crash_reason_since(path, before):
+    """The reason of the first guard-crash row the log at `path` gained after it was `before` bytes long, else None. A log
+    now shorter than that was rewritten, so all of it is read. crash_reason reads one whole log, so the new bytes go to a
+    folder of their own first: a crash row an earlier case left in the shared config folder is never this run's. A run
+    that appends nothing costs two stats and no read."""
+    after = _log_size(path)
+    if after == before:
+        return None
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0 if after < before else before)
+            added = handle.read()
+    except OSError:
+        return None
+    folder = tempfile.mkdtemp(dir=ROOT)
+    try:
+        with open(os.path.join(folder, "guard.log"), "wb") as handle:
+            handle.write(added)
+        return crash_reason(folder)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _judged(case, command, payload, env):
+    """The (decision, reason) of one guard run: "slow" past the case's limit, "error" on a nonzero exit, else what the
+    guard printed."""
     started = time.monotonic()
     limit = case.get("max_seconds")
     try:
@@ -86,6 +320,7 @@ def decide(case):
         if not limit:
             raise
         return "slow", "still judging after %s s, over the %s s limit" % (limit + 1, limit)
+    case["stderr"] = result.stderr or ""  # what the run printed to stderr: a case's stderr_carries reads it (see add)
     elapsed = time.monotonic() - started
     if case.get("max_seconds") and elapsed > case["max_seconds"]:
         return "slow", "judged in %.2f s, over the %s s limit" % (elapsed, case["max_seconds"])
@@ -122,7 +357,7 @@ def log_case():
     env["CLAUDE_CONFIG_DIR"] = LOGDIR
     for command in ("pkill -f node", VCS + " status"):
         subprocess.run(
-            [sys.executable, GUARD],
+            guard_start(GUARD),
             input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
                               "cwd": NOGIT}),
             capture_output=True, text=True, env=env, timeout=60,
@@ -164,7 +399,7 @@ def config_edit_log_case():
     ]
     for payload in calls:
         result = subprocess.run(
-            [sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
+            guard_start(GUARD), input=json.dumps(payload), capture_output=True, text=True,
             env=env, timeout=60,
         )
         if result.returncode != 0:
@@ -209,7 +444,7 @@ def cap_log_case():
     ]
     for payload in calls:
         result = subprocess.run(
-            [sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
+            guard_start(GUARD), input=json.dumps(payload), capture_output=True, text=True,
             env=env, timeout=60,
         )
         if result.returncode != 0:
@@ -259,7 +494,7 @@ def cap_deep_path_log_case():
                "tool_input": {"file_path": deep, "content": cap_settings()},
                "cwd": NOGIT}
     result = subprocess.run(
-        [sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
+        guard_start(GUARD), input=json.dumps(payload), capture_output=True, text=True,
         env=env, timeout=60,
     )
     if result.returncode != 0:
@@ -306,7 +541,7 @@ def cap_reason_bound_case():
     env.pop("CLAUDE_CODE_REMOTE", None)
     env["CLAUDE_CONFIG_DIR"] = os.path.join(ROOT, "capbound")
     result = subprocess.run(
-        [sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
+        guard_start(GUARD), input=json.dumps(payload), capture_output=True, text=True,
         env=env, timeout=60,
     )
     if result.returncode != 0:
@@ -386,7 +621,7 @@ def subject_unread_log_case(command=None, expect_note=True, cwd=SUBJDIRTY, searc
     env["PATH"] = search_path
     env.pop("CLAUDE_CODE_SESSION_ID", None)
     result = subprocess.run(
-        [sys.executable, GUARD],
+        guard_start(GUARD),
         input=json.dumps({"tool_name": "Bash",
                           "tool_input": {"command": command or VCS + " reset --hard HEAD"},
                           "cwd": cwd}),
@@ -442,7 +677,7 @@ def agent_worktree_noted_case(command):
     env["CLAUDE_CONFIG_DIR"] = folder
     env.pop("CLAUDE_CODE_SESSION_ID", None)
     result = subprocess.run(
-        [sys.executable, GUARD],
+        guard_start(GUARD),
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": AGENTWT}),
         capture_output=True, text=True, env=env, timeout=60,
     )
@@ -506,7 +741,7 @@ def branch_base_unread_log_case():
     env["CLAUDE_CONFIG_DIR"] = folder
     env.pop("CLAUDE_CODE_SESSION_ID", None)
     result = subprocess.run(
-        [sys.executable, GUARD],
+        guard_start(GUARD),
         input=json.dumps({"tool_name": "Bash",
                           "tool_input": {"command": VCS + " branch -D orphan-work"},
                           "cwd": BRANCHNOBASE}),

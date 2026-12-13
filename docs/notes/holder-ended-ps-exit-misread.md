@@ -1,0 +1,1 @@
+- holder-ended-ps-exit-misread: `holder_ended` in hooks/test_guard.py reads a ps that runs and exits non-zero as ended. Its stdout is empty, so `not state` is true, and a live holder prints no "still alive" line. Same pattern as note holder-start-needs-ps-lstart, in another function. Seen: 2026-11-28 x1

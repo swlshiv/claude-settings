@@ -13,6 +13,9 @@ very objects, and `config_watch.py` holds no literal copy of a watched name.
 
 It also holds `MACHINE_TAGS`, the tags that mark a prompt as a notice. `local_time.py` reads it
 from here, so its UserPromptSubmit path loads no guard module. No other file holds a literal copy.
+
+It also holds `BRIEF_FIELDS`, the header fields every agent brief carries. Its cases read the tuple and check it
+against the items roles-brief-contents asks a brief to carry. The brief template's own case reads it from here too.
 """
 
 import ast
@@ -20,6 +23,7 @@ import glob
 import importlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.append(os.path.join(HERE, "..", "lint"))  # appended: a lint module never shadows a hook module
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 RUN = _test_temp.run_folder()  # removed when the suite ends
 # settings.json env sets MAILBOX_REPO for every session; local_time would read the live mailbox and print a second
 # line. These cases compare its one Central line, so no child sees a store.
@@ -67,9 +72,9 @@ GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN = "shivinate7", "ssemwal-cdc"  # the default
 CLOCK = "2026-07-04T10:30:00-05:00"
 TIME_LINE = "Local time: 2026-07-04 10:30 CDT (UTC-05:00)\n"
 # What local_time may load beyond the standard library: itself, shared_names, and the light
-# siblings it already loaded before this lane (stdlib only at import: precompact_handoff,
-# override, _nowindow).
-LIGHT = {"local_time", "shared_names", "precompact_handoff", "override", "_nowindow"}
+# siblings its prompt path loads (stdlib only at import: swlshiv_precompaction, override, _nowindow;
+# hook_text, which imports sys and limits; limits, which imports json, os and re).
+LIGHT = {"local_time", "shared_names", "swlshiv_precompaction", "override", "_nowindow", "hook_text", "limits"}
 PROBE = r"""
 import json, runpy, sys
 before = set(sys.modules)
@@ -134,6 +139,59 @@ def case_gh_logins_pinned():
     fallback = getattr(shared, "GH_FALLBACK_LOGIN", None)
     return (default == GH_DEFAULT_LOGIN and fallback == GH_FALLBACK_LOGIN,
             "GH_DEFAULT_LOGIN=%r GH_FALLBACK_LOGIN=%r" % (default, fallback))
+
+
+def case_settings_repo_is_the_org_repo():
+    """The settings repo moved from shivinate7 to the swlshiv org: every emitted settings slug names the org repo."""
+    repo = getattr(_shared(), "SETTINGS_REPO", None)
+    return repo == "swlshiv/claude-settings", "SETTINGS_REPO=%r" % (repo,)
+
+
+def case_login_stays_with_the_person():
+    """The org move renames the repo owner only. The person's gh login stays shivinate7."""
+    login = getattr(_shared(), "GH_DEFAULT_LOGIN", None)
+    return login == "shivinate7", "GH_DEFAULT_LOGIN=%r" % (login,)
+
+
+def case_old_owner_slug_is_no_shared_name():
+    """The old owner is dropped: no name shared_names holds is the old settings slug, in any letter case."""
+    held = sorted(name for name, value in vars(_shared()).items()
+                  if isinstance(value, str) and value.casefold() == "shivinate7/claude-settings")
+    return not held, "shared_names still holds the old settings slug as %s" % (held,)
+
+
+def _guard_merge_parse():
+    """The parsed guard_merge.py: the names it imports from shared_names, and each module-level binding of one name
+    as (name, value node). One parse serves the lane repo case and the tag prefix case."""
+    with open(os.path.join(HERE, "guard_merge.py"), encoding="utf-8") as handle:
+        tree = ast.parse(handle.read())
+    imported = {alias.asname or alias.name for node in ast.walk(tree)
+                if isinstance(node, ast.ImportFrom) and node.module == "shared_names" for alias in node.names}
+    bindings = [(node.targets[0].id, node.value) for node in tree.body
+                if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)]
+    return imported, bindings
+
+
+def case_lane_merge_repo_is_the_org_repo():
+    """guard_merge.py binds LANE_MERGE_REPO to SETTINGS_REPO, imported from shared_names: the one home of the org repo
+    name, which must hold the org repo. A literal binding fails, the org name included, since a copy is a second home
+    (building-one-home-per-capability). Read from the parsed module; one cause per failure."""
+    imported, bindings = _guard_merge_parse()
+    own = [value for name, value in bindings if name == "LANE_MERGE_REPO"]
+    if len(own) != 1:
+        return False, "guard_merge.py binds LANE_MERGE_REPO %d times at module level, want once" % len(own)
+    value = own[0]
+    if isinstance(value, ast.Constant):
+        return False, "guard_merge.py LANE_MERGE_REPO binds the literal %r at line %d, not SETTINGS_REPO" % (
+            value.value, value.lineno)
+    if not (isinstance(value, ast.Name) and value.id == "SETTINGS_REPO"):
+        return False, "guard_merge.py LANE_MERGE_REPO binds something other than SETTINGS_REPO at line %d" % value.lineno
+    if "SETTINGS_REPO" not in imported:
+        return False, "guard_merge.py does not import SETTINGS_REPO from shared_names"
+    if any(name == "SETTINGS_REPO" for name, _ in bindings):
+        return False, "guard_merge.py rebinds SETTINGS_REPO at module level, which hides the shared name"
+    repo = getattr(_shared(), "SETTINGS_REPO", None)
+    return repo == "swlshiv/claude-settings", "shared_names.SETTINGS_REPO=%r, want swlshiv/claude-settings" % (repo,)
 
 
 def case_config_dir_answers_as_guard():
@@ -361,7 +419,7 @@ def case_precompact_builds_its_digest_without_shared_names():
     with open(transcript, "w", encoding="utf-8") as handle:
         handle.write(json.dumps({"type": "user", "message": {"role": "user", "content": "hello"}}) + "\n")
     payload = {"session_id": "s-nosh", "transcript_path": transcript, "cwd": repo, "hook_event_name": "PreCompact"}
-    done = subprocess.run([sys.executable, os.path.join(hooks, "precompact_handoff.py")], input=json.dumps(payload),
+    done = subprocess.run([sys.executable, os.path.join(hooks, "swlshiv_precompaction.py")], input=json.dumps(payload),
                           capture_output=True, text=True, env=dict(os.environ, CLAUDE_CONFIG_DIR=cfg), cwd=repo)
     digest = os.path.join(cfg, "state", "handoff", "s-nosh.digest.md")
     return (done.returncode == 0 and os.path.isfile(digest)), "rc=%s digest written=%s stderr=%r" % (
@@ -370,7 +428,7 @@ def case_precompact_builds_its_digest_without_shared_names():
 
 # The four hook modules that may hold a config dir copy (debt config-dir-copies). HOOKS_UNDER_TEST, when set,
 # names a fixture copy of hooks/, so the scan can be shown red on a copy outside the fallback.
-CONFIG_DIR_MODULES = ("daily_note.py", "override.py", "precompact_handoff.py", "sim_boot_record.py")
+CONFIG_DIR_MODULES = ("daily_note.py", "override.py", "swlshiv_precompaction.py", "sim_boot_record.py")
 CONFIG_DIR_ENV = "CLAUDE_CONFIG_DIR"
 HOME_DIRS = (".claude", "~/.claude")  # the default folder that shared_names.config_dir falls back to
 
@@ -497,13 +555,16 @@ def case_scan_passes_a_fallback_copy_whose_default_sits_in_a_helper():
 
 
 def case_guard_lane_tag_is_the_shared_object():
-    """hooks/guard.py holds LANE_TAG as shared_names.LANE_TAG, the one object. A literal copy of the same string
-    reads equal to it, so the case asks for identity."""
+    """hooks/guard_load_brake.py holds LANE_TAG as shared_names.LANE_TAG, the one object. The lane-session brake reads
+    it there. A literal copy of the same string reads equal to it, so the case asks for identity."""
     shared = _shared()
-    guard = importlib.import_module("guard")
-    got = getattr(guard, "LANE_TAG", None)
-    return got is shared.LANE_TAG, "guard.LANE_TAG=%r is shared_names.LANE_TAG: %s" % (
-        got, got is shared.LANE_TAG)
+    brake = importlib.import_module("guard_load_brake")
+    got = getattr(brake, "LANE_TAG", None)
+    if got is None:
+        return False, "guard_load_brake binds no LANE_TAG"
+    if got is not shared.LANE_TAG:
+        return False, "guard_load_brake.LANE_TAG=%r is a second home, not shared_names.LANE_TAG" % (got,)
+    return True, "guard_load_brake.LANE_TAG is shared_names.LANE_TAG"
 
 
 def case_report_guard_lane_tag_is_the_shared_object():
@@ -519,12 +580,8 @@ def case_report_guard_lane_tag_is_the_shared_object():
 def case_guard_merge_binds_tag_prefixes_to_shared_names():
     """hooks/guard_merge.py binds ROLE_TAG_PREFIX and TOPIC_TAG_PREFIX to the shared_names tags, by an imported name,
     not to a copied literal. TOPIC_TAG_PREFIX already reads TOPIC_TAG, so it is the green control beside ROLE_TAG_PREFIX."""
-    with open(os.path.join(HERE, "guard_merge.py"), encoding="utf-8") as handle:
-        tree = ast.parse(handle.read())
-    imported = {alias.asname or alias.name for node in ast.walk(tree)
-                if isinstance(node, ast.ImportFrom) and node.module == "shared_names" for alias in node.names}
-    bound = {node.targets[0].id: node.value for node in tree.body
-             if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)}
+    imported, bindings = _guard_merge_parse()
+    bound = dict(bindings)
     problems = []
     for name, tag in (("ROLE_TAG_PREFIX", "BUILD_TAG"), ("TOPIC_TAG_PREFIX", "TOPIC_TAG")):
         value = bound.get(name)
@@ -535,12 +592,69 @@ def case_guard_merge_binds_tag_prefixes_to_shared_names():
     return not problems, "; ".join(problems) or "both prefixes read the shared tags"
 
 
+# The items roles-brief-contents asks every brief to carry, in the rule's order: the task, the files, the governing
+# rulings, the failure classes, the check that proves the task done, and the report ask. Each item is a pattern its
+# field name must match, so BRIEF_FIELDS may word its names; the template case pins the exact names.
+BRIEF_ITEMS = (
+    ("the task", r"\btask\b"),
+    ("the files", r"\bfiles?\b"),
+    ("the governing rulings", r"\brulings?\b"),
+    ("the failure classes", r"\bfailure\b"),
+    ("the check that proves it done", r"\bdone\b|\bcheck\b"),
+    ("the report ask", r"\breport\b"),
+)
+
+
+def _brief_fields():
+    """shared_names.BRIEF_FIELDS, or None while the name is missing or is not a tuple. A missing name ends its case
+    with a reason; it never raises."""
+    fields = getattr(_shared(), "BRIEF_FIELDS", None)
+    return fields if isinstance(fields, tuple) else None
+
+
+def case_brief_fields_is_a_tuple_of_names():
+    fields = _brief_fields()
+    if fields is None:
+        return False, "shared_names has no BRIEF_FIELDS tuple, so a brief's header fields have no one home"
+    if not fields:
+        return False, "BRIEF_FIELDS is empty"
+    plain = [name for name in fields if not (isinstance(name, str) and name and name == name.strip())]
+    if plain:
+        return False, "BRIEF_FIELDS holds a name that is not a plain non-empty string: %r" % (plain[0],)
+    repeated = sorted({name for name in fields if fields.count(name) > 1})
+    if repeated:
+        return False, "BRIEF_FIELDS repeats %s" % ", ".join(repeated)
+    return True, "BRIEF_FIELDS=%r" % (fields,)
+
+
+def case_brief_fields_cover_the_brief_contents_in_rule_order():
+    fields = _brief_fields()
+    if fields is None:
+        return False, "shared_names has no BRIEF_FIELDS tuple, so a brief's header fields have no one home"
+    first = []
+    for item, pattern in BRIEF_ITEMS:
+        hits = [index for index, name in enumerate(fields) if re.search(pattern, name, re.I)]
+        if not hits:
+            return False, "BRIEF_FIELDS has no field for %s, which roles-brief-contents asks every brief to carry" % item
+        first.append((hits[0], item))
+    for (before, earlier), (after, later) in zip(first, first[1:]):
+        if after <= before:
+            return False, "BRIEF_FIELDS puts %s ahead of %s, against the order roles-brief-contents names" % (
+                later, earlier)
+    return True, "every roles-brief-contents item has a field, in the rule's order"
+
+
 CASES = [
     ("(a) shared_names.py exists", case_module_exists),
     ("(a) shared_names.py imports only the standard library", case_stdlib_only),
     ("(b) shared_names holds today's watched names and config_dir", case_values_pinned),
     ("(b) shared_names.config_dir answers as the guard's does", case_config_dir_answers_as_guard),
     ("(b2) shared_names holds the gh login pair: shivinate7 default, ssemwal-cdc fallback", case_gh_logins_pinned),
+    ("(b3) shared_names.SETTINGS_REPO is swlshiv/claude-settings after the org move", case_settings_repo_is_the_org_repo),
+    ("(b4) the gh login stays shivinate7 after the org move", case_login_stays_with_the_person),
+    ("(b6) no name shared_names holds is the old owner's settings slug", case_old_owner_slug_is_no_shared_name),
+    ("(b5) guard_merge.py's LANE_MERGE_REPO binds shared_names' SETTINGS_REPO, the org repo after the move",
+     case_lane_merge_repo_is_the_org_repo),
     ("(c) the guard's names are shared_names' own objects", case_guard_reexports_same_objects),
     ("(d) config_watch.py holds no literal watched name", case_config_watch_has_no_literal_copy),
     ("(e) guard_frozen.py and guard_core.py hold no literal copy of a watched name or config_dir",
@@ -558,7 +672,7 @@ CASES = [
     ("(k) shared_names holds lane_head_refs: the bare step slug and lane/<slug>", case_lane_head_refs_pinned),
     ("(k2) build.py and the archive guard import lane_head_refs, with no copy of it or the lane/ prefix",
      case_one_home_for_lane_heads),
-    ("(l) guard.py holds LANE_TAG as shared_names' own object", case_guard_lane_tag_is_the_shared_object),
+    ("(l) guard_load_brake.py holds LANE_TAG as shared_names' own object", case_guard_lane_tag_is_the_shared_object),
     ("(l2) lint/report_guard.py holds LANE_TAG as shared_names' own object",
      case_report_guard_lane_tag_is_the_shared_object),
     ("(l3) guard_merge binds ROLE_TAG_PREFIX and TOPIC_TAG_PREFIX to shared_names' tags, not literals",
@@ -566,16 +680,22 @@ CASES = [
     ("(m) every config dir copy in the four hook modules sits only in an ImportError fallback of shared_names",
      case_config_dir_copies_sit_only_in_the_import_fallback),
     ("(n) sim_boot_record exits 0 with shared_names.py absent", case_sim_boot_record_exits_zero_without_shared_names),
-    ("(o) precompact_handoff still writes its digest with shared_names.py absent",
+    ("(o) swlshiv_precompaction still writes its digest with shared_names.py absent",
      case_precompact_builds_its_digest_without_shared_names),
     ("(p) a copy whose .claude default sits in a helper, outside the import fallback, is flagged",
      case_scan_flags_a_copy_whose_default_sits_in_a_helper),
     ("(q) a fallback copy whose .claude default sits in a helper is not flagged",
      case_scan_passes_a_fallback_copy_whose_default_sits_in_a_helper),
+    ("(r) shared_names holds BRIEF_FIELDS: a non-empty tuple of plain names, none repeated",
+     case_brief_fields_is_a_tuple_of_names),
+    ("(r2) BRIEF_FIELDS has a field for each item roles-brief-contents asks a brief to carry, in the rule's order",
+     case_brief_fields_cover_the_brief_contents_in_rule_order),
 ]
 
 
 def main() -> int:
+    if case_runner_test.no_cases_exit(CASES, "test_shared_names"):
+        return 1
     print("shared_names cases, %d in all" % len(CASES))
     failed = 0
     for name, run in CASES:

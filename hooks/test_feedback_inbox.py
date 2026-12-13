@@ -25,9 +25,19 @@ Capture: hooks/local_time.py (env LOCAL_TIME_UNDER_TEST overrides the path). A U
     were working:`, the CLI's mid-turn frame), then a newline and that tag.
   - A peer session's message is never captured. It starts with `<cross-session-message`, the tag
     the harness puts on a send_message from another session. A tag quoted mid-message is owner text.
+  - A bash-input echo is never captured. It is a prompt that is only the record a `!` command leaves:
+    a `<bash-input>` block, or `<bash-stdout>` and `<bash-stderr>` blocks, with whitespace around.
+    A tag quoted mid-message is owner text, and owner words after an echo are saved.
+  - A bare paste is captured verbatim. It is a prompt that is only `<pasted_content>` blocks and
+    whitespace. Owner words around a paste are saved verbatim too.
   - A lone surrogate in the text (JSON escape `\\ud800`) is either saved with U+FFFD (the
     replacement character) in its place, or stdout carries a line that says `not saved`. Never
     silent. The inbox stays strict UTF-8.
+  - A session's own timed check-in is never saved. Its prompt matches a record of transcript_path that is isMeta, has
+    promptSource "system", or has a turnOrigin other than absent or "human" (the owner check of hooks/override.py). The
+    match is the last record with the same words, after the app block is stripped. Unknown saves: no transcript_path, an
+    unreadable transcript, no matching record, or an error inside the check.
+  - Cost: a notice or a bash-input echo opens no transcript. An ordinary prompt with a transcript_path opens it once.
   - State is per session_id. Another session's prompts are never captured.
   - `--agent` (a SubagentStart payload) prints the hookSpecificOutput JSON and never captures.
   - Fail open: empty stdin, non-JSON stdin, or a payload with no session_id gives exit 0, one
@@ -95,7 +105,8 @@ Guard: hooks/feedback_guard.py (env FEEDBACK_GUARD_UNDER_TEST overrides the path
     or closed, names a path: relative to the repo of the payload's cwd, or absolute. The file sits
     under a home of its kind in lint/layout.json, read through lint/layout.py: ruling under the
     keys decisions, rules, claude-md or agents-md; task under todo, debts or
-    debt-notes. Some branch's tree in that file's repo holds it. Else the reason names the id. The
+    notes, the notes folder. The frozen debt-notes file is refused. Some branch's tree in that
+    file's repo holds it. Else the reason names the id. The
     handoff never counts for these two kinds. A repo with no home of the kind gets a reason that
     names the layout keys, todo first for a task.
   - Step homes. A task item, open or closed, may instead name `step:<slug>`: it passes when
@@ -202,6 +213,8 @@ Page note: hooks/local_time.py `--page-note`, a mode of the same file. A PostToo
 
 The expected strings are hardcoded here. The reader in this file follows the format above.
 """
+import contextlib
+import datetime
 import importlib.util
 import json
 import os
@@ -224,10 +237,17 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+from app_notice_fixture import (  # noqa: E402  the one app block (testing/app_notice_fixture.py)
+    app_owner_content, app_prompt, app_view_content, app_view_prompt)
+import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
+import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
+import ruling_home  # noqa: E402  the one home of a ruling's git reads (hooks/ruling_home.py)
+import _transcript  # noqa: E402  the send tools the guard reads, and send_remedy() (lint/_transcript.py)
 LT_PATH =os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 GUARD_PATH = os.environ.get("FEEDBACK_GUARD_UNDER_TEST") or os.path.join(HERE, "feedback_guard.py")
 PRECOMPACT_PATH = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
-    HERE, "precompact_handoff.py")
+    HERE, "swlshiv_precompaction.py")
 ROOT = _test_temp.run_folder()
 FAILED = []
 RED_CASES = []
@@ -282,6 +302,21 @@ SEND = "mcp__claude-code-remote__send_message"
 REPO_ITEM = "- fb-0958-21 [repo] -> repo:acme/widgets"
 REPO_SLUG = "acme/widgets"
 REPO_FAIL_OPEN = "Feedback guard: repo sends not checked"
+DESKTOP_SESSION = "local_6f1c2a7e-0b8d-4c3e-9a51-2d7f4e8b9c01"  # a desktop session the send names
+DESKTOP_MSG_ID = "5c1e9d20-3b7a-4f8e-a6d4-0b2c9e7f1a35"
+
+
+def desktop_result(delivery):
+    """A desktop send's tool result text in the measured form: JSON whose message ends with the delivery state and the
+    message id. A literal, not an import from lint/test_report_guard_page_writer.py: importing that module runs the
+    report file's module-level setup (a run folder and the git opt-out), and this file runs without it."""
+    if delivery == "delivered":
+        middle = 'Message delivered to session %s ("triage"); its turn has started on it.' % DESKTOP_SESSION
+    else:
+        middle = 'Message to session %s ("triage").' % DESKTOP_SESSION
+    text = "Forwarded to Claude Desktop's session messaging: %s (delivery: %s; message_id: %s)" % (
+        middle, delivery, DESKTOP_MSG_ID)
+    return json.dumps({"success": True, "message": text}, separators=(",", ":"))
 
 
 
@@ -386,11 +421,15 @@ def git(where, *args, env=None, stdin=None):
     return cp.stdout.decode("utf-8", "replace")
 
 
-def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False):
+SIDE_BRANCH = "side-homes"  # the branch `side` files are committed on; no fast ref names it
+
+
+def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False, side=()):
     """A git repo under this run's scratch folder. `tracked` files are committed on main, with
     the text "x"; `untracked` files are written and never added. `extras` (a string) is the
     repo's .claude/layout-extras.json, committed. `unreadable` writes a packed-refs file git cannot
-    parse: rev-parse still names the repo, and for-each-ref, the repo-wide ref listing, exits 128."""
+    parse: rev-parse still names the repo, and for-each-ref, the repo-wide ref listing, exits 128.
+    `side` files are committed on SIDE_BRANCH only: the branch the repo starts on does not hold them."""
     root = os.path.join(ROOT, "repos", name)
     os.makedirs(root)
     git(root, "init", "-q")
@@ -401,6 +440,13 @@ def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False):
     write_file(os.path.join(root, "README.md"), "fixture\n")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "fixture")
+    if side:
+        git(root, "checkout", "-q", "-b", SIDE_BRANCH)
+        for rel in side:
+            write_file(os.path.join(root, *rel.split("/")), "x\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "side homes")
+        git(root, "checkout", "-q", "-")
     for rel in untracked:
         write_file(os.path.join(root, *rel.split("/")), "x\n")
     if unreadable:
@@ -408,10 +454,10 @@ def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False):
     return root
 
 
-def lane_file(root, rel):
-    """Commits `rel` on a lane branch only, then checks main out again: a branch's tree holds the file,
-    main's work tree does not. Returns the file's absolute path."""
-    git(root, "checkout", "-q", "-b", "lane")
+def lane_file(root, rel, branch="lane"):
+    """Commits `rel` on `branch` (a lane branch by default) only, then checks main out again: a branch's tree
+    holds the file, main's work tree does not. Returns the file's absolute path."""
+    git(root, "checkout", "-q", "-b", branch)
     path = os.path.join(root, *rel.split("/"))
     write_file(path, "x\n")
     git(root, "add", "-A")
@@ -452,11 +498,23 @@ def reorient(cfg, sid, ok_state=False):
                args=("--reorient",))
 
 
+def size_sentence():
+    """The reorient message's closing sentence on the handoff size limit (decision precompact-handoff, rule 1; owner
+    ruling 19:07 CST Nov 23, 2026). The number is read from reread_check.HANDOFF_MAX_TOKENS, its one home."""
+    sys.path.insert(0, HERE)
+    try:
+        from reread_check import HANDOFF_MAX_TOKENS
+    finally:
+        sys.path.remove(HERE)
+    return (" The handoff holds at most %d estimated tokens; step 4 of that prompt says what to cut first."
+            % HANDOFF_MAX_TOKENS)
+
+
 def ends_with_note(p, note):
-    """Exit 0, one reorient message, and the message ends with `note` ("" when there is none)."""
+    """Exit 0, one reorient message, and the message ends with `note` ("" when there is none), then the size sentence."""
     out = p.out.rstrip()  # Windows prints CRLF, so strip all trailing whitespace, not only "\n"
     return p.code == 0 and out.count("Context was compacted") == 1 and out.endswith(
-        "continue the last task." + note)
+        "continue the last task." + note + size_sentence())
 
 
 def inbox_of(cfg, sid):
@@ -548,7 +606,7 @@ def block_reason(p):
     return None
 
 
-def stamp_of(header):
+def heading_time_of(header):
     return STAMP.search(header).group(0)
 
 
@@ -722,6 +780,25 @@ def case_guard_message_without_items_blocks_and_names_it():
           names_message(reason, "2026-10-13 10:09", text_b), reason)
     check("guard: the reason does not name the jotted first message",
           "2026-10-13 10:04" not in reason, reason)
+
+
+REMEDY_LEAD = "Send each page ruling to the page writer"
+
+
+def case_block_reason_remedy_first():
+    """A block reason opens with the remedy, which says where the items go, and lists the reasons after it. The move
+    cuts nothing: each message's reason and the end of the remedy are still there."""
+    cfg, sid = new_cfg(), "block-remedy-first"
+    write_inbox(cfg, sid, [(HOLD_HEADERS[0], HOLD_TEXTS[0], ()), (HOLD_HEADERS[1], HOLD_TEXTS[1], ())])
+    p = guard(cfg, sid)
+    expect_block("block remedy first", p)
+    reason = block_reason(p) or ""
+    remedy_at, first_reason_at = reason.find(REMEDY_LEAD), reason.find("the message at ")
+    check("block remedy first: the reason carries the remedy", remedy_at >= 0, reason)
+    check("block remedy first: the remedy comes before the first reason", 0 <= remedy_at < first_reason_at, reason)
+    check("block remedy first: the remedy keeps its last clause", "put open standing ids in the handoff" in reason,
+          reason)
+    hold_names_each_message("block remedy first", reason, cfg, sid)
 
 
 BAD_ITEMS = (
@@ -949,7 +1026,7 @@ def case_guard_task_home_from_the_todo_kind():
                   homed(cfg, "t-todo", ("- fb-8 [task] -> docs/todo.md",
                                         "- fb-9 [ruling] -> docs/decisions/r.md"), cwd=repo))
     kept = make_repo("q_max", tracked=("specs/todo.md",))
-    git(kept, "remote", "add", "origin", "https://github.com/shivinate7/q_max.git")
+    git(kept, "remote", "add", "origin", "https://github.com/swlshiv/q_max.git")
     cfg = new_cfg()
     expect_silent("homes: a task homed to the todo path legacy-repos keeps for its repo passes",
                   homed(cfg, "t-kept", ("- fb-8 [task] -> specs/todo.md",), cwd=kept))
@@ -1067,6 +1144,195 @@ def case_guard_router_home_names_the_tracked_ruling_homes():
           FIXTURE_RULING_HOME in reason, reason)
 
 
+# --------------------------------------------------------------------------- spare items (minute match)
+# An empty burst message counts as covered by an item whose id minute (fb-HHMM-N) is its heading's minute, when the
+# item sits lower in the file, under a later message. An item under a later message of the same minute never covers
+# it, and one item covers one message only. The heading that holds the item must be under 12 hours after the message.
+# The covering cases are red on the old code; the controls beside them pass on it.
+
+SPARE_DAY = "2026-12-12 %s CST (UTC-06:00)"  # a message heading's stamp, by its HH:MM
+
+
+def spare_header(hhmm):
+    return SPARE_DAY % hhmm
+
+
+def spare_stop(cfg, sid, rows):
+    """Writes the inbox from (HH:MM, text, items) rows and an empty handoff, then runs the guard. Two or more rows make
+    a burst, so a row with no items is an empty burst message."""
+    write_inbox(cfg, sid, [(spare_header(hhmm), text, items) for hhmm, text, items in rows])
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    return guard(cfg, sid)
+
+
+def no_items_for(reason, hhmm):
+    """How many reasons say the message stamped `hhmm` has no items. Each such reason opens with that stamp."""
+    return reason.count("the message at %s (" % spare_header(hhmm))
+
+
+def dated_stop(cfg, sid, rows):
+    """Writes the inbox from (when, text, items) rows, `when` being 'YYYY-MM-DD HH:MM' in CST, and an empty handoff,
+    then runs the guard. Use it where the rows span more than one day."""
+    write_inbox(cfg, sid, [("%s CST (UTC-06:00)" % when, text, items) for when, text, items in rows])
+    write_file(handoff_of(cfg, sid), "# Handoff\n")
+    return guard(cfg, sid)
+
+
+def no_items_at(reason, when):
+    """How many reasons say the message stamped `when` ('YYYY-MM-DD HH:MM') has no items."""
+    return reason.count("the message at %s CST (UTC-06:00) (" % when)
+
+
+def case_spare_item_below_covers_its_empty_message():
+    """An empty burst message stamped 10:09 is covered by a `fb-1009-N` item under the later 10:20 message, so the Stop
+    passes. Controls, green on the old code too: an item of another minute does not cover it, and an item above it
+    never counts."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-below", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_silent("spare below: an item of the empty message's minute under a later message passes", p)
+    check("spare below: the 10:09 message is covered, so it is not reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-other-minute", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1015-1 [note] -> noted")),
+    ))
+    expect_block("spare control: an item of another minute does not cover the 10:09 message", p)
+    check("spare control: the 10:09 message is still reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-above", (
+        ("10:05", "earlier message", ("- fb-1009-1 [note] -> noted",)),
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("spare control: an item above its message, of the message's minute, does not cover it", p)
+    check("spare control: the 10:09 message is still reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+
+
+def case_spare_items_cover_one_empty_message_each():
+    """Two empty burst messages stamped 10:09 need two items of that minute below them. One item covers one of the
+    two, so one is still reported. Two items cover both, and the Stop passes."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-pair-one", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09, no items", ()),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("spare pair, one item: blocks", p)
+    check("spare pair, one item: one of the two 10:09 messages is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-pair-two", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09, no items", ()),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [note] -> noted",
+                                   "- fb-1009-2 [note] -> noted")),
+    ))
+    expect_silent("spare pair, two items: both 10:09 messages are covered, so the Stop passes", p)
+    check("spare pair, two items: no 10:09 message is reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_same_minute_block_keeps_its_own_item():
+    """Items under a later message of the same minute never cover an empty message, however many it holds. An empty
+    10:09 message above a 10:09 message with two items still blocks, and a 10:09 item under a 10:20 message covers it.
+    Control, green on the old code: one same-minute item does not cover it either."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-two", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted", "- fb-1009-2 [note] -> noted")),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("same minute, two items: the items of a later 10:09 message do not cover the empty 10:09 message", p)
+    check("same minute, two items: the empty 10:09 message is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-one", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted",)),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted",)),
+    ))
+    expect_block("same minute, one item: a later 10:09 item does not cover the empty 10:09 message", p)
+    check("same minute, one item: the empty 10:09 message is still reported",
+          no_items_for(block_reason(p) or "", "10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "keeps-own-spare", (
+        ("10:09", "first message at 10:09, no items", ()),
+        ("10:09", "second message at 10:09", ("- fb-1009-1 [note] -> noted", "- fb-1009-2 [note] -> noted")),
+        ("10:20", "third message", ("- fb-1020-1 [note] -> noted", "- fb-1009-3 [note] -> noted")),
+    ))
+    expect_silent("same minute, spare: a 10:09 item under the 10:20 message covers the empty 10:09 message", p)
+    check("same minute, spare: the empty 10:09 message is covered, so it is not reported",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_spare_covers_only_within_twelve_hours():
+    """A spare covers an empty message only when its block's heading is under 12 hours after that message. An empty
+    12-12 10:09 message is not covered from under a 12-13 10:11 heading, so it still blocks. An empty 12-12 23:59
+    message is covered from under a 12-13 00:01 heading, 2 minutes later, so the Stop passes. That pass is a control:
+    the window must not cut a midnight crossing short."""
+    cfg = new_cfg()
+    p = dated_stop(cfg, "twelve-late", (
+        ("2026-12-12 10:09", "first message, no items", ()),
+        ("2026-12-13 10:11", "second message", ("- fb-1011-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("twelve hours: a spare under a heading 24 hours later blocks", p)
+    check("twelve hours: the 12-12 10:09 message is still reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "twelve-midnight", (
+        ("2026-12-12 23:59", "first message, no items", ()),
+        ("2026-12-13 00:01", "second message", ("- fb-0001-1 [note] -> noted", "- fb-2359-1 [note] -> noted")),
+    ))
+    expect_silent("twelve hours: a 23:59 message is covered from under a 00:01 heading, so it passes", p)
+    check("twelve hours: the 12-12 23:59 message is not reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-12-12 23:59") == 0, block_reason(p))
+
+
+def case_spare_item_keeps_its_home_check():
+    """A spare item is checked as any item is. A ruling homed to a tracked decision covers the empty 10:09 message,
+    and the Stop passes. A ruling homed to README.md, no ruling home, still blocks and names its id. The 10:09 message
+    it would cover is then not reported as having no items."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-home-ok", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [ruling] -> decisions/a-ruling.md")),
+    ))
+    expect_silent("spare home: a spare ruling homed to a tracked decision passes", p)
+    check("spare home: the tracked-decision spare covers the 10:09 message, so it is not reported",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-home-bad", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message", ("- fb-1020-1 [note] -> noted", "- fb-1009-1 [ruling] -> README.md")),
+    ))
+    expect_block("spare home: a spare ruling homed to README.md blocks", p, named=("fb-1009-1",))
+    check("spare home: the 10:09 message is covered, so it is not reported as having no items",
+          no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
+
+
+def case_spare_item_covers_only_its_own_empty_message():
+    """Two empty burst messages, at 10:09 and 10:20. An item of 10:09 under the later 10:30 message covers the 10:09
+    message only, so the 10:20 message is still reported."""
+    cfg = new_cfg()
+    p = spare_stop(cfg, "spare-only-own", (
+        ("10:09", "first message, no items", ()),
+        ("10:20", "second message, no items", ()),
+        ("10:30", "third message", ("- fb-1030-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_block("spare only own: blocks", p)
+    reason = block_reason(p) or ""
+    check("spare only own: the 10:20 message is still reported as having no items",
+          no_items_for(reason, "10:20") == 1, reason)
+    check("spare only own: the 10:09 message is covered, so it is not reported",
+          no_items_for(reason, "10:09") == 0, reason)
+
+
 # --------------------------------------------------------------------------- page cases
 
 def transcript_of(cfg, sid):
@@ -1077,12 +1343,58 @@ def write_transcript(cfg, sid, records):
     write_file(transcript_of(cfg, sid), "".join(json.dumps(rec) + "\n" for rec in records))
 
 
-def owner_rec(text):
-    return {"type": "user", "message": {"content": text}}
+def owner_rec(text, at=None):
+    """An owner message record. `at`, a transcript timestamp, is set only when a case reads the message's time."""
+    rec = {"type": "user", "message": {"content": text}}
+    if at is not None:
+        rec["timestamp"] = at
+    return rec
 
 
-def peer_rec(text):
-    return {"type": "user", "origin": {"kind": "peer"}, "message": {"content": text}}
+def owner_content_rec(content):
+    """An owner prompt as the transcript holds it: a typed user record with the message content given."""
+    return {"type": "user", "origin": {"kind": "human"}, "promptSource": "sdk", "turnOrigin": "human",
+            "message": {"role": "user", "content": content}}
+
+
+def app_owner_rec(text):
+    """An owner prompt an app block leads, as the transcript holds it: a typed user record whose content is the block and
+    the typed words as two text blocks (app_owner_content). The hook strips the block, so the typed words are the text."""
+    return owner_content_rec(app_owner_content(text))
+
+
+# A started session's seed: the brief the host writes as that session's first prompt. The host opens it with one of two
+# heads, Background or Task. Each head is cased below, so a head the guard misses fails its own check.
+SEED_BRIEF = ("Background (from the session that started this one):\n"
+              "Run the page check on the open item, then reply with the result.")
+TASK_SEED_BRIEF = ("Task (from the session that started this one):\n"
+                   "Run the page check on the open item, then reply with the result.")
+SEED_BRIEFS = (("background head", SEED_BRIEF), ("task head", TASK_SEED_BRIEF))
+
+
+def seed_app_rec(text):
+    """A started session's seed as the transcript holds it behind an app block: the host's record (turnOrigin
+    host_synthetic), not the owner's."""
+    return {"type": "user", "promptSource": "sdk", "turnOrigin": "host_synthetic",
+            "message": {"role": "user", "content": app_owner_content(text)}}
+
+
+def peer_rec(text, sender=None, shape="top"):
+    """A peer message record. Without `sender` it is the bare peer record, which names no sender. With `sender`, the
+    record names the session that sent it, in one of three shapes: "top", a top-level record whose origin.fromSession
+    names it (a cloud peer); "desktop", a top-level record with no fromSession whose text holds a cross-session tag with
+    `from` (the desktop peer, lint/test_report_guard_page_writer.py); "attachment", a queued_command attachment whose
+    origin names it, the shape _transcript.owner_text reads as a peer's words."""
+    if sender is None:
+        return {"type": "user", "origin": {"kind": "peer"}, "message": {"content": text}}
+    if shape == "top":
+        return {"type": "user", "origin": {"kind": "peer", "fromSession": sender}, "message": {"content": text}}
+    if shape == "desktop":
+        tag = '<cross-session-message from="%s" from-name="triage">%s</cross-session-message>' % (sender, text)
+        return {"type": "user", "origin": {"kind": "peer"}, "message": {"content": tag}}
+    return {"type": "attachment", "isSidechain": False,
+            "attachment": {"type": "queued_command", "prompt": text,
+                           "origin": {"kind": "peer", "fromSession": sender}}}
 
 
 def queued_rec(text):
@@ -1105,16 +1417,24 @@ def result_rec(tool_id="t1", content="ok", is_error=False, tool_use_result=None)
     return rec
 
 
-def said_rec(text):
-    return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+def said_rec(text, at=None):
+    """An assistant text record. `at`, a transcript timestamp, is set only when a case reads the record's time."""
+    rec = {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+    if at is not None:
+        rec["timestamp"] = at
+    return rec
 
 
-def used_rec(name, tool_input, tool_id=None):
-    """An assistant record with one tool_use of `name`. `tool_id` is set only when a result must pair with it."""
+def used_rec(name, tool_input, tool_id=None, at=None):
+    """An assistant record with one tool_use of `name`. `tool_id` is set only when a result must pair with it. `at`, a
+    transcript timestamp, is set only when a case reads the record's time (the audit hold reads a spawn's time)."""
     block = {"type": "tool_use", "name": name, "input": tool_input}
     if tool_id is not None:
         block["id"] = tool_id
-    return {"type": "assistant", "message": {"content": [block]}}
+    rec = {"type": "assistant", "message": {"content": [block]}}
+    if at is not None:
+        rec["timestamp"] = at
+    return rec
 
 
 def send_rec(message):
@@ -1157,6 +1477,21 @@ def expect_repo_unsent(name, p, item_id, slug):
     check("%s: names %s" % (name, slug), slug in reason, reason)
 
 
+def expect_names_send_tools(name, reason):
+    """The refusal reason names each tool in SEND_TOOLS, one check per tool, so a miss names the tool it lacks.
+    The names come from the constant the guard reads, never from a copy of the list."""
+    for tool in _transcript.SEND_TOOLS:
+        check("%s: names %s" % (name, tool), tool in reason, reason)
+
+
+def expect_paused_ignored(name, p, item_id):
+    """A block that names the item id and `paused`, so the reason says the field was ignored. The wording is not pinned."""
+    reason = block_reason(p) or ""
+    check(name + ": blocks", p.code == 0 and block_reason(p) is not None, p.desc())
+    check("%s: names %s" % (name, item_id), item_id in reason, reason)
+    check("%s: the reason names paused" % name, "paused" in reason.lower(), reason)
+
+
 def expect_stand_down(name, p, word, prefix=PAGE_FAIL_OPEN):
     """No block, and a systemMessage that starts with `prefix` and names `word`."""
     obj = guard_json(p) or {}
@@ -1164,6 +1499,79 @@ def expect_stand_down(name, p, word, prefix=PAGE_FAIL_OPEN):
     check(name + ": exit 0, no block", p.code == 0 and not is_block(obj), p.desc())
     check("%s: a systemMessage starts with %r and names the %s" % (name, prefix, word),
           msg.startswith(prefix) and word in msg.lower(), p.desc())
+
+
+# A queued send's clearing reads record times from this fixed base, never from the clock: line_at(s) is s seconds after it.
+QUEUED_BASE = datetime.datetime(2026, 12, 7, 20, 0, 0, tzinfo=datetime.timezone.utc)
+OTHER_SESSION = "local_0a4e5c6d-7f8e-4a9b-8c1d-2e3f4a5b6c7d"  # a second desktop session that no case's target names
+
+
+def line_at(seconds):
+    return (QUEUED_BASE + datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def item_kinds():
+    """The three kinds a desktop send can prove, each a row of (kind, owner text, the inbox items, the send's message,
+    the session's cwd). A case loops over the rows, so the page, repo and answer items behave alike."""
+    return (
+        ("page", "98: a", (PAGE_ITEM,), "Ruling on page item 98: a", None),
+        ("repo", "rename", (REPO_ITEM,), "Filed the rename in `acme/widgets`", None),
+        ("pick", "143 b", (), "Ruling on page item 143: b", waiting_repo()),
+    )
+
+
+def expect_kind_refused(name, kind, p):
+    """A block that leaves the kind's item unproved, by that kind's own check."""
+    if kind == "page":
+        expect_send_missing(name, p, "fb-0958-7", "98")
+    elif kind == "repo":
+        expect_repo_unsent(name, p, "fb-0958-21", REPO_SLUG)
+    else:
+        expect_numbers_named(name, p, ("143",))
+
+
+def desktop_sends(message, target=DESKTOP_SESSION):
+    """The input of each desktop send tool, each naming `target` in its own target field: (tool name, input) pairs."""
+    return (
+        ("SendMessage", {"to": target, "summary": "ruling", "message": message}),
+        ("mcp__ccd_session_mgmt__send_message", {"session_id": target, "message": message}),
+    )
+
+
+def queued_send(name, tool_input, tool_id="q1"):
+    """A desktop send whose result says queued: its session holds the message and has not run it."""
+    return [used_rec(name, tool_input, tool_id=tool_id), result_rec(tool_id, desktop_result("queued"))]
+
+
+def checkin_recs(tool_input, at, tool_id="c1", name="ScheduleWakeup"):
+    """A check-in call set at the transcript time `at`, with its result. Its input carries its own delay (delaySeconds)."""
+    return [used_rec(name, tool_input, tool_id=tool_id, at=at), result_rec(tool_id, "scheduled")]
+
+
+def escalation(target=DESKTOP_SESSION, at=None):
+    """One send to the parent that names the stuck `target` and no item number, so it proves no item on its own. `at`, a
+    transcript timestamp, is set only when a case reads the send's own record time."""
+    return [used_rec(SEND, {"to": "coordinator",
+                            "message": "The queued message to %s has no reply; escalating." % target},
+                     tool_id="e1", at=at), result_rec("e1", "ok")]
+
+
+def expect_escalation_route(name, reason):
+    """A refusal that names the escalation route: the parent first, then the owner, in one sentence."""
+    low = reason.lower()
+    check("%s: names the escalation route" % name, "escalat" in low, reason)
+    check("%s: names the parent, then the owner" % name, re.search(r"parent[^.]*\bowner", low) is not None, reason)
+
+
+def expect_queued_refusal(name, reason):
+    """A queued send's refusal: it says to send once and not to resend, names each one-time check-in tool (the one
+    home is shared_names.CI_CHECKIN_TOOLS), and names the escalation route."""
+    low = reason.lower()
+    check("%s: says to send once" % name, "send once" in low, reason)
+    check("%s: says not to resend" % name, "do not resend" in low, reason)
+    for tool in shared_names.CI_CHECKIN_TOOLS:
+        check("%s: names check-in tool %s" % (name, tool), tool in reason, reason)
+    expect_escalation_route(name, reason)
 
 
 def case_page_send_message_proof_passes():
@@ -1270,15 +1678,15 @@ def case_page_artifactdata_error_result_does_not_count():
 def case_page_artifactdata_n_proof_passes():
     for label, name, tool_input in (
             ("doc_id items/disk-cleanup, data n 98", "ArtifactData",
-             {"action": "update", "doc_id": "items/disk-cleanup", "data": {"n": 98}}),
+             {"action": "update", "url": PAGE_URL, "doc_id": "items/disk-cleanup", "data": {"n": 98}}),
             ("collection items, data n \"98\"", "ArtifactData",
-             {"action": "update", "collection": "items", "doc_id": "disk-cleanup",
+             {"action": "update", "url": PAGE_URL, "collection": "items", "doc_id": "disk-cleanup",
               "data": {"n": "98"}}),
             ("set, doc_id items/disk-cleanup, data n 98", "ArtifactData",
-             {"action": "set", "doc_id": "items/disk-cleanup", "data": {"n": 98}}),
+             {"action": "set", "url": PAGE_URL, "doc_id": "items/disk-cleanup", "data": {"n": 98}}),
             ("batch, op with data n 98", "mcp__ArtifactData",
-             {"action": "batch", "batch": [{"op": "update", "doc_id": "items/disk-cleanup",
-                                           "data": {"n": 98}}]})):
+             {"action": "batch", "url": PAGE_URL, "writes": [{"op": "update", "collection": "items",
+                                                             "doc_id": "disk-cleanup", "data": {"n": 98}}]})):
         p = page_run(new_cfg(), "page-artifact", [("98: a", (PAGE_ITEM,))],
                      [owner_rec("98: a"), used_rec(name, tool_input)])
         expect_silent("page: %s, %s, passes" % (name, label), p)
@@ -1307,13 +1715,14 @@ def case_page_send_naming_other_numbers_blocks():
 
 
 def case_page_artifactdata_n_other_numbers_blocks():
+    """Each write names the page url the schema requires, so only its n can block it."""
     for label, tool_input in (
-            ("data n 980 on items/disk-cleanup", {"action": "update", "doc_id": "items/disk-cleanup",
-                                                 "data": {"n": 980}}),
-            ("data n 198 in a batch op", {"action": "batch", "batch": [{"op": "update",
-                                                    "doc_id": "items/disk-cleanup", "data": {"n": 198}}]}),
-            ("collection items and doc_id 98, no n key", {"action": "update", "collection": "items",
-                                                          "doc_id": "98"})):
+            ("data n 980 on items/disk-cleanup", {"action": "update", "url": PAGE_URL,
+                                                 "doc_id": "items/disk-cleanup", "data": {"n": 980}}),
+            ("data n 198 in a batch op", {"action": "batch", "url": PAGE_URL, "writes": [{"op": "update",
+                                          "collection": "items", "doc_id": "disk-cleanup", "data": {"n": 198}}]}),
+            ("collection items and doc_id 98, no n key", {"action": "update", "url": PAGE_URL,
+                                                          "collection": "items", "doc_id": "98"})):
         p = page_run(new_cfg(), "page-artifact-other", [("98: a", (PAGE_ITEM,))],
                      [owner_rec("98: a"), used_rec("ArtifactData", tool_input)])
         expect_send_missing("page: ArtifactData, %s, does not prove item 98" % label, p,
@@ -1385,6 +1794,13 @@ def case_page_each_identical_block_needs_its_own_send():
                         p, "fb-0958-8", "98")
     check("page: the first identical block passes, so its item is not named",
           "fb-0958-7" not in (block_reason(p) or ""), p.desc())
+    # The second owner record is an app-led prompt: it is a turn of its own, so it anchors the second block (debt
+    # feedback-guard-skips-app-strip). A send after the first record does not prove the second block.
+    p = page_run(new_cfg(), "page-kth-app",
+                 [("98: a", (PAGE_ITEM,)), ("98: a", ("- fb-0958-8 [page] -> page:98",))],
+                 [owner_rec("98: a"), send_rec("98: a"), app_owner_rec("98: a")])
+    expect_send_missing("page: the second identical block, its owner prompt app-led, has no send after it",
+                        p, "fb-0958-8", "98")
 
 
 def case_page_artifactdata_other_actions_block():
@@ -1453,13 +1869,42 @@ def case_page_owner_after_peer_passes():
                   p)
 
 
-def case_page_queued_owner_record_anchors():
-    """An owner message typed while the session runs is an attachment, not a user record. It anchors."""
+def case_page_queued_and_app_led_owner_records_anchor():
+    """An owner message typed while the session runs is an attachment, not a user record. It anchors. An owner prompt
+    that an app block leads anchors too (debt feedback-guard-skips-app-strip): its block is stripped, so its typed words
+    are the anchor's text, and a send before it does not count, as for any owner record."""
     p = page_run(new_cfg(), "page-queued", [("98: a", (PAGE_ITEM,))], [queued_rec("98: a")])
     expect_send_missing("page: a queued owner record with no send blocks", p, "fb-0958-7", "98")
     p = page_run(new_cfg(), "page-queued-send", [("98: a", (PAGE_ITEM,))],
                  [queued_rec("98: a"), send_rec("98: a")])
     expect_silent("page: a queued owner record with a later send passes", p)
+    p = page_run(new_cfg(), "page-app", [("98: a", (PAGE_ITEM,))], [app_owner_rec("98: a")])
+    expect_send_missing("page: an owner prompt an app block leads, with no send, blocks", p, "fb-0958-7", "98")
+    p = page_run(new_cfg(), "page-app-send", [("98: a", (PAGE_ITEM,))],
+                 [app_owner_rec("98: a"), send_rec("98: a")])
+    expect_silent("page: an owner prompt an app block leads, with a later send, passes", p)
+    p = page_run(new_cfg(), "page-app-early", [("98: a", (PAGE_ITEM,))],
+                 [send_rec("98: a"), app_owner_rec("98: a"), said_rec("Noted.")])
+    expect_send_missing("page: a send before an owner prompt an app block leads blocks", p, "fb-0958-7", "98")
+
+
+def expect_seed_anchors_nothing(name, p, item_id):
+    """No block names the item. The seed is no owner message, so the page check finds no owner record for its text and
+    stands down with a systemMessage that names the owner (expect_stand_down)."""
+    reason = block_reason(p) or ""
+    check("%s: does not block on %s" % (name, item_id), item_id not in reason, reason)
+    expect_stand_down(name, p, "owner")
+
+
+def case_app_led_seed_anchors_no_page_item():
+    """A started session's seed behind an app block is the session that started it speaking, not the owner, under either
+    head. An inbox block with the seed's text anchors no item: its record is on disk, and the page check reads it as no
+    owner message. Control: the owner's own prompt that an app block leads, with no send, still blocks."""
+    p = page_run(new_cfg(), "page-seed-control", [("98: a", (PAGE_ITEM,))], [app_owner_rec("98: a")])
+    expect_send_missing("page: control, an owner prompt an app block leads, with no send, blocks", p, "fb-0958-7", "98")
+    for head, brief in SEED_BRIEFS:
+        p = page_run(new_cfg(), "page-seed-" + head.split()[0], [(brief, (PAGE_ITEM,))], [seed_app_rec(brief)])
+        expect_seed_anchors_nothing("page: a %s seed behind an app block anchors no item" % head, p, "fb-0958-7")
 
 
 # --------------------------------------------------------------------------- page filing (the waiting copy)
@@ -1489,22 +1934,23 @@ def copy_files(items):
     return {"waiting/items/%s.json" % item_id: json.dumps({"id": item_id, "n": n}) for item_id, n in items}
 
 
-def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None):
+def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None, history=None):
     """A waiting-page repo. `files` ({path: text}) are committed on `branch` only. The branch's
     remote-tracking ref holds them, as after a fetch, and the local branch is gone. Main holds the
     ruling home and no copy. `torn` points the ref at no object, so git cannot read it. `origin` (a
     URL) is added as the remote named origin, when given: layout.repo_name reads the slug from it.
-    Built once per run for each key."""
+    `history` ((date, {path: text, or None to delete}), ...) is one dated commit each, in order, in place
+    of `files`: a case that reads commit times needs every commit dated (commit_files). Built once per run for each key."""
     def build():
         root = make_repo(key, tracked=("decisions/a-ruling.md",),
                          extras=filing_extras() if extras is None else extras)
         if origin is not None:
             git(root, "remote", "add", "origin", origin)
         git(root, "checkout", "-q", "-b", branch)
-        for rel, text in files.items():
-            write_file(os.path.join(root, *rel.split("/")), text)
-        git(root, "add", "-A")
-        git(root, "commit", "-q", "-m", "record branch")
+        if history is None:
+            commit_files(root, files, "record branch")
+        for when, changes in history or ():
+            commit_files(root, changes, "waiting copy " + when, when)
         git(root, "checkout", "-q", "main")
         if torn:
             write_file(os.path.join(root, ".git", "refs", "remotes", "origin", *branch.split("/")),
@@ -1553,10 +1999,94 @@ def case_page_filed_number_still_needs_its_send():
     expect_send_missing("page filing: n 98 filed, no send, blocks on the send", p, "fb-0958-7", "98")
 
 
+ITEM_398 = "rename-item"  # the waiting item the replay files as n 398; its doc id is a slug, never the number
+FILLER = ("sweep-notes", 99)  # an item the tip keeps, so the copy is not empty (99, not 98: "398" contains "98")
+ADDED_AT = "2026-10-13 14:00:00 +0000"  # git's date format; every history commit is before or after OWNER_AT
+CLOSED_AT = "2026-10-13 14:30:00 +0000"
+BEFORE_OWNER_AT = "2026-10-13 14:45:00 +0000"
+DELETED_AT = "2026-10-13 15:20:00 +0000"
+OWNER_AT = "2026-10-13T15:04:00Z"  # the owner's message: block 0 of page_run, 10:04 CDT
+OWNER_EPOCH = datetime.datetime(2026, 10, 13, 15, 4, tzinfo=datetime.timezone.utc).timestamp()
+NEUTRAL_398 = "rename item 398 now"  # no pick: "398 n" is no answer letter
+SENT_398 = "Ruling on item 398 now"  # a send that names 398 as a whole token
+PAGE_ITEM_398 = "- fb-0958-7 [page] -> page:398"
+
+
+def item_path(doc_id):
+    return "waiting/items/%s.json" % doc_id
+
+
+def full_item(doc_id, n, status="open", **fields):
+    """A waiting item with the keys a full export item has, and synthetic values. `n` is the item number, an int or a
+    digit string as an export may write it. `fields` add keys or replace them (a reply and its times). The filing read
+    takes n from it, so the file is of real length, not a two-key stub."""
+    num = int(n)
+    item = {
+        "id": doc_id, "n": n, "kind": "decision", "status": status, "title": "Item %d" % num,
+        "short": "Item %d" % num, "ref": "R-%03d" % num, "home": "queue", "owner": "Test Owner",
+        "added": "2026-10-13T14:00:00Z", "context": "Synthetic item %d." % num, "why": "Synthetic reason %d." % num,
+        "options": [{"key": k, "label": "Option " + k.upper(), "gain": "Gain", "lose": "Loss", "how": "Pick " + k}
+                    for k in "ab"],
+        "links": [{"label": "Record", "url": "https://example.invalid/record"}],
+        "pick": "a", "rank": 4}
+    item.update(fields)
+    return json.dumps(item, indent=2)
+
+
+def replay_history():
+    """Item 398 added, closed, then deleted by an export after the owner's message: the replay of item 398."""
+    item = item_path(ITEM_398)
+    return [
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item: full_item(ITEM_398, 398)}),
+        (CLOSED_AT, {item: full_item(ITEM_398, 398, status="closed")}),
+        (DELETED_AT, {item: None}),
+    ]
+
+
+def untouched_history():
+    """Item 398 added, closed and deleted before the owner's message, so no commit after it touches 398. A commit
+    after the message adds item 3980, whose number starts with 398: a prefix is no filing."""
+    item = item_path(ITEM_398)
+    return [
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item: full_item(ITEM_398, 398)}),
+        (CLOSED_AT, {item: full_item(ITEM_398, 398, status="closed")}),
+        (BEFORE_OWNER_AT, {item: None}),
+        (DELETED_AT, {item_path("item-3980"): full_item("item-3980", 3980)}),
+    ]
+
+
+def in_tree_history():
+    """Item 398 added and still in the tip, beside FILLER."""
+    return [(ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item_path(ITEM_398): full_item(ITEM_398, 398)})]
+
+
+def fixture_scope(name, root, item_id, held, touched_after):
+    """Asserts the fixture before the guard runs (P7): the tip holds FILLER, holds item_id's file only when `held`, and
+    the newest commit that touches that file is after the owner's message when `touched_after`, else before it."""
+    ref = "refs/remotes/origin/" + RECORD_BRANCH
+    tip = git(root, "ls-tree", "-r", "--name-only", ref, "waiting/items/").split()
+    newest = int(git(root, "log", "-1", "--format=%ct", ref, "--", item_path(item_id)).strip())
+    check("%s: scope, the tip holds the filler" % name, item_path(FILLER[0]) in tip, " ".join(tip))
+    check("%s: scope, the tip %s %s" % (name, "holds" if held else "holds no", item_path(item_id)),
+          (item_path(item_id) in tip) == held, " ".join(tip))
+    check("%s: scope, the newest commit on the item is %s the owner's message"
+          % (name, "after" if touched_after else "before"), (newest > OWNER_EPOCH) == touched_after, newest)
+
+
+def expect_blocks(name, p, item_id):
+    """The Stop outcome of a refusal: exit 0 and a block that names the item. The wording is not pinned."""
+    reason = block_reason(p) or ""
+    check("%s: blocks" % name, p.code == 0 and block_reason(p) is not None, p.desc())
+    check("%s: the block names %s" % (name, item_id), item_id in reason, reason)
+
+
 def case_page_unfiled_number_refuses_with_the_export_remedy():
-    """A page item whose number the copy does not hold is refused, though the send is there. Numbers 980 and
-    198 do not satisfy 98, so the check is equality, not a prefix or a substring. Red today: no filing check
-    runs, so the send alone passes it."""
+    """A page item's number counts as filed when the waiting copy holds it, or when a commit after the owner's message
+    touched that item's file: an export deletes a closed item, so that delete is the commit that files it. Numbers 980
+    and 198 do not satisfy 98, so the check is equality, not a prefix or a substring. Item 398, added, closed and then
+    deleted by a commit after the owner's message, passes. The same item touched only before the message, and a later
+    commit that adds 3980, still blocks. Item 398 in the tip passes. Red today: the replayed item blocks, as the copy
+    holds no n 398."""
     repo = record_repo("unfiled", copy_files(UNFILED))
     p = page_run(new_cfg(), "page-unfiled", [(NEUTRAL, (PAGE_ITEM,))],
                  [owner_rec(NEUTRAL), send_rec(SENT)], cwd=repo)
@@ -1564,6 +2094,21 @@ def case_page_unfiled_number_refuses_with_the_export_remedy():
     p = page_run(new_cfg(), "page-unfiled-closed", [(NEUTRAL, ("- fb-0958-7 [page] -> page:98 [closed]",))],
                  [owner_rec(NEUTRAL), said_rec("Noted.")], cwd=repo)
     expect_silent("page filing: a closed page item with an unfiled number is never checked", p)
+    records = [owner_rec(NEUTRAL_398, at=OWNER_AT), send_rec(SENT_398)]
+    repo = record_repo("replayed-398", {}, history=replay_history())
+    fixture_scope("page filing: item 398 replayed", repo, ITEM_398, held=False, touched_after=True)
+    p = page_run(new_cfg(), "page-replayed", [(NEUTRAL_398, (PAGE_ITEM_398,))], records, cwd=repo)
+    expect_silent("page filing: n 398 closed and deleted after the owner's message, with its send, passes", p)
+    repo = record_repo("untouched-398", {}, history=untouched_history())
+    fixture_scope("page filing: item 398 untouched since the owner's message", repo, ITEM_398,
+                  held=False, touched_after=False)
+    p = page_run(new_cfg(), "page-untouched", [(NEUTRAL_398, (PAGE_ITEM_398,))], records, cwd=repo)
+    expect_blocks("page filing: n 398 touched only before the owner's message, 3980 after, refuses",
+                  p, "fb-0958-7")
+    repo = record_repo("in-tree-398", {}, history=in_tree_history())
+    fixture_scope("page filing: item 398 in the tip", repo, ITEM_398, held=True, touched_after=False)
+    p = page_run(new_cfg(), "page-in-tree", [(NEUTRAL_398, (PAGE_ITEM_398,))], records, cwd=repo)
+    expect_silent("page filing: n 398 in the tip, with its send, passes", p)
 
 
 def case_page_unreadable_copy_is_unknown_and_checks_the_send():
@@ -1646,12 +2191,19 @@ def case_page_filing_reads_do_not_grow_with_the_copy():
 CORRUPT_ITEM = '{"id": "disk-cleanup", "n": 98'  # an item file cut short: not JSON
 
 
-def commit_files(root, files, message):
-    """Writes {path: text} into `root` and commits them in one commit."""
+def commit_files(root, files, message, when=None):
+    """Writes {path: text} into `root` and commits them in one commit. A text of None deletes the path. `when`
+    (git's date format) is the author and committer date: a history commit takes one, since an undated
+    commit carries the real clock."""
     for rel, text in files.items():
-        write_file(os.path.join(root, *rel.split("/")), text)
+        path = os.path.join(root, *rel.split("/"))
+        if text is None:
+            os.remove(path)
+        else:
+            write_file(path, text)
     git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", message)
+    env = None if when is None else dict(os.environ, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+    git(root, "commit", "-q", "-m", message, env=env)
 
 
 def stale_origin_repo():
@@ -1755,10 +2307,10 @@ def case_page_read_back_proves_the_filing():
 
 
 def case_page_read_back_that_misses_n_does_not_prove_the_filing():
-    """A read proves the filing only as an ArtifactData get, list or query of the waiting page's items
-    collection, with no out_dir, no error, a result that returns item 98, and a send after the owner's message.
-    Each case here misses one of those. The copy lacks item 98, so each one must be refused. The case guards the
-    proof against over-accepting: a read that misses any one condition does not file the number."""
+    """A read proves the filing only as an ArtifactData or claude-artifacts get, list or query of the waiting
+    page's items collection, with no out_dir, no error, a result that returns item 98, and a send after the
+    owner's message. Each case here misses one of those. The copy lacks item 98, so each one must be refused.
+    The case guards the proof against over-accepting: a read that misses any one condition does not file the number."""
     repo = record_repo("unfiled", copy_files(UNFILED))
     get98 = tool_input("get", collection="items", doc_id="disk-cleanup")
     misses = (
@@ -1807,6 +2359,349 @@ def case_page_unfiled_remedy_offers_the_read_back():
           "read item 98 back from the page" in reason and "ArtifactData" in reason, reason)
 
 
+TWO_LINK_URL = "https://claude.ai/artifact/7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d"  # the waiting page's link in another account
+
+
+def two_link_extras():
+    """The extras file of a waiting page with two account links: one registry entry holds PAGE_URL and TWO_LINK_URL."""
+    entry = {"id": "queue", "role": "waiting-page", "export": "waiting",
+             "links": [{"account": "current", "url": PAGE_URL}, {"account": "gmail", "url": TWO_LINK_URL}]}
+    return json.dumps({"kinds": {}, "artifacts": [entry]})
+
+
+def case_page_read_back_of_a_second_account_link_proves_the_filing():
+    """A read of item 98 through the waiting page's link in another account, after the owner's message, proves the
+    filing exactly as a read through the first link does. The copy lacks item 98, so only the read-back can pass it.
+    The check reads every link of the waiting page, not the first alone."""
+    repo = record_repo("unfiled-two-links", copy_files(UNFILED), extras=two_link_extras())
+    get98 = tool_input("get", collection="items", doc_id="disk-cleanup", url=TWO_LINK_URL)
+    p = page_run(new_cfg(), "page-readback-link2", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL), send_rec(SENT), used_rec("ArtifactData", get98, tool_id="rb1"),
+                  result_rec("rb1", response_of([ITEM_98]))], cwd=repo)
+    expect_silent("page filing: n 98 read back through the waiting page's gmail link proves the filing", p)
+
+
+CLAUDE_ARTIFACTS = "mcp__claude-artifacts__"  # the claude-artifacts page tools; the read verb is the tool's name
+
+
+def claude_artifacts_reads(action):
+    """(verb, tool_input, docs, form) for a claude-artifacts db_get, db_list and db_query of the items collection,
+    with `action` in the input (None leaves it out). The list is the full 40-item fixture with item 98 last."""
+    forty = [(item_id, {"id": item_id, "n": n}) for item_id, n in reversed(FORTY)]
+    return (
+        ("db_get", tool_input(action, collection="items", doc_id="disk-cleanup"), [ITEM_98], "string"),
+        ("db_list", tool_input(action, collection="items", doc_id=None), forty, "blocks"),
+        ("db_query", tool_input(action, collection="items", doc_id=None, query={"where": [["n", "==", 98]]}),
+         [ITEM_98], "nested"),
+    )
+
+
+def case_page_claude_artifacts_read_back_proves_the_filing():
+    """A claude-artifacts db_get, db_list or db_query of the waiting page's items collection, after the owner's
+    message, whose result returns item 98, proves the filing as an ArtifactData read does. The tool's name carries
+    the verb, so the input has no action key. The copy lacks item 98, so only the read-back can pass the item. The
+    list is the full 40-item fixture with item 98 last, so the item is found past the head of a full result."""
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    for verb, inp, docs, form in claude_artifacts_reads(None):
+        p = page_run(new_cfg(), "page-ca-readback", [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL), send_rec(SENT), used_rec(CLAUDE_ARTIFACTS + verb, inp, tool_id="rb1"),
+                      result_rec("rb1", response_of(docs, form=form))], cwd=repo)
+        expect_silent("page filing: n 98 proved by a claude-artifacts %s of items, with its send" % verb, p)
+
+
+def case_page_claude_artifacts_read_of_another_collection_does_not_prove_the_filing():
+    """A claude-artifacts db_get, db_list or db_query of a collection other than the waiting page's items does not
+    prove item 98, even when its result returns n 98. The copy lacks item 98, so each read must be refused. This is
+    a control: the old code counts no claude-artifacts read, so it passes there, and it must stay green once such
+    reads count, because the collection must still be items."""
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    reads = (
+        ("db_get", tool_input(None, collection="answers", doc_id="disk-cleanup")),
+        ("db_list", tool_input(None, collection="answers", doc_id=None)),
+        ("db_query", tool_input(None, collection="answers", doc_id=None, query={"where": [["n", "==", 98]]})),
+    )
+    for verb, inp in reads:
+        p = page_run(new_cfg(), "page-ca-other", [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL), send_rec(SENT), used_rec(CLAUDE_ARTIFACTS + verb, inp, tool_id="rb1"),
+                      result_rec("rb1", response_of([ITEM_98]))], cwd=repo)
+        expect_unfiled("page filing: a claude-artifacts %s of answers does not prove n 98" % verb, p,
+                       "fb-0958-7", "98")
+
+
+CA_TIME = "2026-10-13T10:05:00Z"  # a transcript time: the export scan reads a record's time and skips a record without one
+
+
+def timed_rec(rec):
+    """`rec` with the transcript timestamp the export scan needs before it counts a write."""
+    return dict(rec, timestamp=CA_TIME)
+
+
+def export_writes(records):
+    """The export writes the Stop scan finds in `records` for the items collection, as (epoch, id, url) each."""
+    writes, _, _ = guard_module()._scan_transcript([timed_rec(rec) for rec in records], ("items",))
+    return writes
+
+
+def case_page_claude_artifacts_db_write_proves_the_send():
+    """A claude-artifacts db_write of the waiting page's items with n 98, after the owner's message, proves the send
+    of item 98, as an ArtifactData write of the same input does. The tool's name carries the verb, so the input has
+    no action key. The copy holds item 98, so the filing passes and only the send check can block."""
+    write = tool_input(None, collection="items", doc_id="disk-cleanup", data={"n": 98})
+    p = page_run(new_cfg(), "page-ca-write", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + "db_write", write, tool_id="w1"),
+                  result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
+    expect_silent("page send: a claude-artifacts db_write of items with n 98 proves the send", p)
+
+
+def case_export_scan_counts_a_claude_artifacts_db_write_of_items():
+    """The export scan counts a claude-artifacts db_write of the items collection as one export write to the page, as
+    it counts an ArtifactData update of the same input. The ArtifactData control runs first, so a failure on the
+    claude-artifacts write names that write alone."""
+    data = {"n": 98}
+    control = export_writes([used_rec("ArtifactData", tool_input("update", collection="items",
+                                                                  doc_id="disk-cleanup", data=data))])
+    check("export scan: control, an ArtifactData update of items is one export write to the page",
+          len(control) == 1 and control[0][2] == PAGE_URL, control)
+    found = export_writes([used_rec(CLAUDE_ARTIFACTS + "db_write", tool_input(
+        None, collection="items", doc_id="disk-cleanup", data=data))])
+    check("export scan: a claude-artifacts db_write of items is one export write to the page",
+          len(found) == 1 and found[0][2] == PAGE_URL, found)
+
+
+def case_export_scan_counts_a_claude_artifacts_db_delete_of_items():
+    """The export scan counts a claude-artifacts db_delete of the items collection as one export write to the page, as
+    it counts an ArtifactData delete of the same input. The ArtifactData control runs first, so a failure on the
+    claude-artifacts delete names that delete alone. The delete is no send, so only the export scan is checked."""
+    data = {"n": 98}
+    control = export_writes([used_rec("ArtifactData", tool_input("delete", collection="items",
+                                                                  doc_id="disk-cleanup", data=data))])
+    check("export scan: control, an ArtifactData delete of items is one export write to the page",
+          len(control) == 1 and control[0][2] == PAGE_URL, control)
+    found = export_writes([used_rec(CLAUDE_ARTIFACTS + "db_delete", tool_input(
+        None, collection="items", doc_id="disk-cleanup", data=data))])
+    check("export scan: a claude-artifacts db_delete of items is one export write to the page",
+          len(found) == 1 and found[0][2] == PAGE_URL, found)
+
+
+def case_export_scan_counts_a_claude_artifacts_db_write_batch_naming_items():
+    """The export scan counts a claude-artifacts db_write batch whose ops name their collections, with no top-level
+    collection, as one export write. Two ops write items and one writes answers, and the batch is still one write.
+    The ArtifactData batch of the same ops is the control, and it counts once on the old code too, so a failure on
+    the claude-artifacts batch names that batch alone."""
+    ops = [{"op": "update", "collection": "items", "doc_id": "disk-cleanup", "data": {"n": 98}},
+           {"op": "update", "collection": "items", "doc_id": "disk-cleanup-2", "data": {"n": 99}},
+           {"op": "set", "collection": "answers", "doc_id": "a-7k2", "data": {"n": 5}}]
+    control = export_writes([used_rec("ArtifactData", tool_input("batch", collection=None, doc_id=None, writes=ops))])
+    check("export scan: control, an ArtifactData batch whose ops name items is one export write to the page",
+          len(control) == 1 and control[0][2] == PAGE_URL, control)
+    found = export_writes([used_rec(CLAUDE_ARTIFACTS + "db_write", tool_input(
+        None, collection=None, doc_id=None, writes=ops))])
+    check("export scan: a claude-artifacts db_write batch whose ops name items is one export write to the page",
+          len(found) == 1 and found[0][2] == PAGE_URL, found)
+
+
+def case_page_claude_artifacts_read_with_action_set_proves_the_filing():
+    """A claude-artifacts db_get, db_list or db_query whose input says action "set" is a read: the tool's name carries
+    the verb, and the input's action does not override it. After the owner's send, its result returns item 98. The copy
+    lacks item 98, so only the read-back can pass the item."""
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    for verb, inp, docs, form in claude_artifacts_reads("set"):
+        p = page_run(new_cfg(), "page-ca-set-read", [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL), send_rec(SENT), used_rec(CLAUDE_ARTIFACTS + verb, inp, tool_id="rb1"),
+                      result_rec("rb1", response_of(docs, form=form))], cwd=repo)
+        expect_silent("page filing: n 98 read back by a claude-artifacts %s whose input says action set" % verb, p)
+
+
+def case_page_claude_artifacts_read_with_action_set_does_not_prove_the_send():
+    """A claude-artifacts db_get, db_list or db_query whose input says action "set" and carries n 98 is a read. It
+    does not prove the send of item 98, as a write of that input would, and the export scan counts it as no write."""
+    for verb in ("db_get", "db_list", "db_query"):
+        inp = tool_input("set", collection="items", doc_id="disk-cleanup", data={"n": 98})
+        p = page_run(new_cfg(), "page-ca-set-send", [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + verb, inp, tool_id="rb1"),
+                      result_rec("rb1", "ok")])
+        expect_send_missing("page send: a claude-artifacts %s whose input says action set does not prove 98" % verb,
+                            p, "fb-0958-7", "98")
+        found = export_writes([used_rec(CLAUDE_ARTIFACTS + verb, inp)])
+        check("export scan: a claude-artifacts %s whose input says action set is no export write" % verb,
+              found == [], found)
+
+
+def case_page_claude_artifacts_db_write_with_action_get_proves_the_send():
+    """A claude-artifacts db_write whose input says action get is a write: the tool's name carries the verb, and the
+    input's action does not make it a read. Its n 98 in items proves the send, and the export scan counts it. The copy
+    holds item 98, so only the send check can block."""
+    inp = tool_input("get", collection="items", doc_id="disk-cleanup", data={"n": 98})
+    p = page_run(new_cfg(), "page-ca-get-write", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + "db_write", inp, tool_id="w1"),
+                  result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
+    expect_silent("page send: a claude-artifacts db_write whose input says action get proves the send of 98", p)
+    found = export_writes([used_rec(CLAUDE_ARTIFACTS + "db_write", inp)])
+    check("export scan: a claude-artifacts db_write whose input says action get is one export write to the page",
+          len(found) == 1 and found[0][2] == PAGE_URL, found)
+
+
+def case_claude_artifacts_read_artifact_and_db_delete_do_not_prove_the_send():
+    """A claude-artifacts read_artifact or db_delete proves no send, so an input that proves item 98 as a write does not
+    prove it here. A db_delete is an export write, which its own case pins. The control is an ArtifactData delete of the same input: the delete action never proves a send, on
+    the old code too. The read_artifact is also no export write."""
+    data = {"n": 98}
+    p = page_run(new_cfg(), "page-ca-delete-control", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL), used_rec("ArtifactData", tool_input("delete", collection="items",
+                                                                       doc_id="disk-cleanup", data=data),
+                                               tool_id="d0"), result_rec("d0", "ok")])
+    expect_send_missing("page send: control, an ArtifactData delete of items with n 98 does not prove 98", p,
+                        "fb-0958-7", "98")
+    for name in (CLAUDE_ARTIFACTS + "read_artifact", CLAUDE_ARTIFACTS + "db_delete"):
+        p = page_run(new_cfg(), "page-ca-no-send", [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL), used_rec(name, tool_input(None, collection="items", doc_id="disk-cleanup",
+                                                                    data=data), tool_id="x1"),
+                      result_rec("x1", "ok")])
+        expect_send_missing("page send: %s of items with n 98 does not prove 98" % name[len(CLAUDE_ARTIFACTS):],
+                            p, "fb-0958-7", "98")
+    found = export_writes([used_rec(CLAUDE_ARTIFACTS + "read_artifact", tool_input(
+        None, collection="items", doc_id="disk-cleanup", data=data))])
+    check("export scan: a claude-artifacts read_artifact of items is no export write", found == [], found)
+
+
+def case_page_claude_artifacts_read_artifact_does_not_prove_the_filing():
+    """A claude-artifacts read_artifact of the items collection, after the owner's send, whose result returns item 98,
+    does not read item 98 back: the copy lacks it, so the item stays unfiled. This is a control, since the old code
+    counts no read_artifact as a read-back."""
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    p = page_run(new_cfg(), "page-ca-read-artifact", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL), send_rec(SENT),
+                  used_rec(CLAUDE_ARTIFACTS + "read_artifact", tool_input(None, collection="items",
+                                                                          doc_id="disk-cleanup"), tool_id="ra1"),
+                  result_rec("ra1", response_of([ITEM_98]))], cwd=repo)
+    expect_unfiled("page filing: a claude-artifacts read_artifact of items does not prove n 98", p,
+                   "fb-0958-7", "98")
+
+
+def case_export_scan_does_not_count_a_claude_artifacts_db_write_with_no_collection():
+    """The export scan counts no claude-artifacts db_write that names no collection. The ArtifactData schema requires
+    `collection` for every action but batch, so the tool refuses such a write. Two shapes are checked: a write with a
+    doc_id and data, and a write whose writes name only answers. The controls are a db_write naming items, which counts
+    once, and an ArtifactData set with no collection, which the export scan already leaves out."""
+    data = {"n": 98}
+    found = export_writes([used_rec(CLAUDE_ARTIFACTS + "db_write", tool_input(
+        None, collection="items", doc_id="disk-cleanup", data=data))])
+    check("export scan: control, a claude-artifacts db_write naming items is one export write to the page",
+          len(found) == 1 and found[0][2] == PAGE_URL, found)
+    control = export_writes([used_rec("ArtifactData", tool_input(
+        "set", collection=None, doc_id="disk-cleanup", data=data))])
+    check("export scan: control, an ArtifactData set with no collection is no export write", control == [], control)
+    no_collection = export_writes([used_rec(CLAUDE_ARTIFACTS + "db_write", tool_input(
+        None, collection=None, doc_id="disk-cleanup", data=data))])
+    check("export scan: a claude-artifacts db_write with no collection is no export write", no_collection == [],
+          no_collection)
+    names_answers = export_writes([used_rec(CLAUDE_ARTIFACTS + "db_write", tool_input(
+        None, collection=None, doc_id=None,
+        writes=[{"op": "set", "collection": "answers", "doc_id": "a-7k2", "data": data}]))])
+    check("export scan: a claude-artifacts db_write whose writes name only answers is no export write",
+          names_answers == [], names_answers)
+
+
+def case_export_scan_counts_an_artifactdata_str_replace_of_items():
+    """The export scan counts an ArtifactData str_replace of an items document as one export write to the page. The
+    schema lists str_replace as the action that changes a string field in place, and the guard's write verbs (set,
+    update, batch) leave it out. The ArtifactData update of the same document is the control."""
+    control = export_writes([used_rec("ArtifactData", tool_input(
+        "update", collection="items", doc_id="disk-cleanup", data={"n": 98}))])
+    check("export scan: control, an ArtifactData update of items is one export write to the page",
+          len(control) == 1 and control[0][2] == PAGE_URL, control)
+    found = export_writes([used_rec("ArtifactData", tool_input(
+        "str_replace", collection="items", doc_id="disk-cleanup", field="html", old_str="Ruling", new_str="Answer"))])
+    check("export scan: an ArtifactData str_replace of items is one export write to the page",
+          len(found) == 1 and found[0][2] == PAGE_URL, found)
+
+
+def case_export_scan_counts_a_claude_artifacts_db_str_replace_of_items():
+    """The export scan counts a claude-artifacts db_str_replace of the items collection as one export write to the page,
+    as it counts an ArtifactData str_replace of the same input. The tool's name carries the verb, so the input has no
+    action key. The ArtifactData str_replace is the control, and it counts once on the old code too, so a failure on the
+    claude-artifacts write names that write alone."""
+    control = export_writes([used_rec("ArtifactData", tool_input(
+        "str_replace", collection="items", doc_id="disk-cleanup", field="html", old_str="Ruling", new_str="Answer"))])
+    check("export scan: control, an ArtifactData str_replace of items is one export write to the page",
+          len(control) == 1 and control[0][2] == PAGE_URL, control)
+    found = export_writes([used_rec(CLAUDE_ARTIFACTS + "db_str_replace", tool_input(
+        None, collection="items", doc_id="disk-cleanup", field="html", old_str="Ruling", new_str="Answer"))])
+    check("export scan: a claude-artifacts db_str_replace of items is one export write to the page",
+          len(found) == 1 and found[0][2] == PAGE_URL, found)
+
+
+def case_artifactdata_get_list_and_query_of_items_are_reads():
+    """An ArtifactData get, list or query of the items collection is a read: the export scan counts no write, and the
+    page send check takes no read for the send. This is a control. The old code already reads these verbs, so it passes
+    there, and it must stay green once the write verbs grow."""
+    reads = (
+        ("get", tool_input("get", collection="items", doc_id="disk-cleanup")),
+        ("list", tool_input("list", collection="items", doc_id=None)),
+        ("query", tool_input("query", collection="items", doc_id=None, query={"where": [["n", "==", 98]]})),
+    )
+    for verb, inp in reads:
+        found = export_writes([used_rec("ArtifactData", inp)])
+        check("export scan: an ArtifactData %s of items is no export write" % verb, found == [], found)
+        p = page_run(new_cfg(), "page-ad-read-%s" % verb, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL), used_rec("ArtifactData", inp, tool_id="r1"), result_rec("r1", "ok")])
+        expect_send_missing("page send: an ArtifactData %s of items with n 98 does not prove 98" % verb,
+                            p, "fb-0958-7", "98")
+
+
+def case_page_write_without_a_url_is_no_send_proof():
+    """A write that names no url does not prove the send of item 98. The ArtifactData schema describes `url` as
+    required, so the tool refuses such a call and no page takes the write. The control is the same ArtifactData update
+    with its url, which proves the send. The copy holds item 98, so the filing passes and only the send check can block.
+    The claude-artifacts db_write case applies the same url rule the export scan already applies to db_write; the
+    claude-artifacts input shape is not verified against a schema. The export scan's own url rule is the control."""
+    filed = record_repo("filed", copy_files(FILED))
+    with_url = tool_input("update", collection="items", doc_id="disk-cleanup", data={"n": 98})
+    p = page_run(new_cfg(), "page-url-control", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL), used_rec("ArtifactData", with_url, tool_id="u1"), result_rec("u1", "ok")],
+                 cwd=filed)
+    expect_silent("page send: control, an ArtifactData update of items with its url and n 98 proves the send", p)
+    no_url = tool_input("update", collection="items", doc_id="disk-cleanup", data={"n": 98}, url=None)
+    p = page_run(new_cfg(), "page-url-none", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL), used_rec("ArtifactData", no_url, tool_id="u2"), result_rec("u2", "ok")],
+                 cwd=filed)
+    expect_send_missing("page send: an ArtifactData update of items with no url does not prove 98", p,
+                        "fb-0958-7", "98")
+    ca_no_url = tool_input(None, collection="items", doc_id="disk-cleanup", data={"n": 98}, url=None)
+    p = page_run(new_cfg(), "page-url-ca", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + "db_write", ca_no_url, tool_id="w2"),
+                  result_rec("w2", "ok")], cwd=filed)
+    expect_send_missing("page send: a claude-artifacts db_write of items with no url does not prove 98", p,
+                        "fb-0958-7", "98")
+    found = export_writes([used_rec("ArtifactData", no_url)])
+    check("export scan: control, an ArtifactData update of items with no url is no export write", found == [], found)
+
+
+def case_page_desktop_send_must_be_delivered_to_prove_the_item():
+    """A desktop send that names page item 98 proves the item only when its own result says delivered. An undelivered or
+    a queued result does not prove it, under either desktop tool name. The delivered send is the control."""
+    for label, name, tool_input in (
+            ("SendMessage", "SendMessage",
+             {"to": DESKTOP_SESSION, "summary": "ruling", "message": "Ruling on page item 98: a"}),
+            ("send_message", "mcp__ccd_session_mgmt__send_message",
+             {"session_id": DESKTOP_SESSION, "message": "Ruling on page item 98: a"})):
+        p = page_run(new_cfg(), "page-desk-ok-" + label, [("98: a", (PAGE_ITEM,))],
+                     [owner_rec("98: a"), used_rec(name, tool_input, tool_id="d1"),
+                      result_rec("d1", desktop_result("delivered"))])
+        expect_silent("page desktop: control, a delivered %s naming 98 proves the item" % label, p)
+        for delivery in ("undelivered", "queued"):
+            p = page_run(new_cfg(), "page-desk-%s-%s" % (delivery, label), [("98: a", (PAGE_ITEM,))],
+                         [owner_rec("98: a"), used_rec(name, tool_input, tool_id="d1"),
+                          result_rec("d1", desktop_result(delivery))])
+            expect_send_missing("page desktop: a %s %s naming 98 does not prove the item" % (delivery, label),
+                                p, "fb-0958-7", "98")
+            expect_names_send_tools("page desktop: the refusal for a %s %s naming 98" % (delivery, label),
+                                    block_reason(p) or "")
+            if delivery == "queued":
+                expect_queued_refusal("page desktop: the refusal for a queued %s naming 98" % label,
+                                      block_reason(p) or "")
+
+
 # --------------------------------------------------------------------------- repo cases
 
 def case_repo_send_naming_the_repo_passes():
@@ -1835,6 +2730,53 @@ def case_repo_send_with_error_result_does_not_count():
                        "fb-0958-21", REPO_SLUG)
 
 
+def case_repo_desktop_send_must_be_delivered_to_prove_the_repo():
+    """A desktop send that names the repo proves the repo item only when its own result says delivered. An undelivered or
+    a queued result does not prove it, under either desktop tool name. The delivered send is the control."""
+    for label, name, tool_input in (
+            ("SendMessage", "SendMessage",
+             {"to": DESKTOP_SESSION, "summary": "rename", "message": "Filed the rename in `acme/widgets`"}),
+            ("send_message", "mcp__ccd_session_mgmt__send_message",
+             {"session_id": DESKTOP_SESSION, "message": "Filed the rename in `acme/widgets`"})):
+        p = page_run(new_cfg(), "repo-desk-ok-" + label, [("rename", (REPO_ITEM,))],
+                     [owner_rec("rename"), used_rec(name, tool_input, tool_id="d1"),
+                      result_rec("d1", desktop_result("delivered"))])
+        expect_silent("repo desktop: control, a delivered %s naming the repo proves the item" % label, p)
+        for delivery in ("undelivered", "queued"):
+            p = page_run(new_cfg(), "repo-desk-%s-%s" % (delivery, label), [("rename", (REPO_ITEM,))],
+                         [owner_rec("rename"), used_rec(name, tool_input, tool_id="d1"),
+                          result_rec("d1", desktop_result(delivery))])
+            expect_repo_unsent("repo desktop: a %s %s naming the repo does not prove the item" % (delivery, label),
+                               p, "fb-0958-21", REPO_SLUG)
+            expect_names_send_tools("repo desktop: the refusal for a %s %s naming the repo" % (delivery, label),
+                                    block_reason(p) or "")
+            if delivery == "queued":
+                expect_queued_refusal("repo desktop: the refusal for a queued %s naming the repo" % label,
+                                      block_reason(p) or "")
+
+
+def case_send_remedy_names_every_send_tool_and_no_other():
+    """_transcript.send_remedy() returns one plain line that names each tool in SEND_TOOLS and no other tool. The
+    names come from the constant. Main has no send_remedy(), so the first check fails there; the refusal cases above
+    are the reds that name the missing tools on main."""
+    fn = getattr(_transcript, "send_remedy", None)
+    check("send_remedy: lint/_transcript.py defines send_remedy() beside SEND_TOOLS", callable(fn),
+          "no send_remedy in lint/_transcript.py")
+    if not callable(fn):
+        return
+    line = fn()
+    check("send_remedy: returns a str", isinstance(line, str), repr(line))
+    if not isinstance(line, str):
+        return
+    check("send_remedy: one non-empty line", bool(line.strip()) and "\n" not in line.strip(), repr(line))
+    for tool in _transcript.SEND_TOOLS:
+        check("send_remedy: names %s" % tool, tool in line, line)
+    outside = [t for t in re.findall(r"mcp__[A-Za-z0-9_-]+", line) if t not in _transcript.SEND_TOOLS]
+    check("send_remedy: names no mcp tool outside SEND_TOOLS", not outside, " ".join(outside))
+    for prefix in _transcript.ARTIFACT_DATA:
+        check("send_remedy: names no tool of the ArtifactData family (%s)" % prefix, prefix not in line, line)
+
+
 def case_repo_slug_match_ignores_case():
     p = page_run(new_cfg(), "repo-case", [("rename", ("- fb-0958-21 [repo] -> repo:Acme/Widgets",))],
                  [owner_rec("rename"), send_rec("the rename is filed in ACME/widgets now")])
@@ -1846,6 +2788,12 @@ def case_repo_send_before_the_owner_record_blocks():
                  [send_rec("acme/widgets rename"), owner_rec("rename"), said_rec("Noted.")])
     expect_repo_unsent("repo: a send naming the repo before the owner record", p, "fb-0958-21",
                        REPO_SLUG)
+    p = page_run(new_cfg(), "repo-app", [("rename", (REPO_ITEM,))], [app_owner_rec("rename")])
+    expect_repo_unsent("repo: an owner prompt an app block leads, with no send, blocks", p, "fb-0958-21", REPO_SLUG)
+    p = page_run(new_cfg(), "repo-app-early", [("rename", (REPO_ITEM,))],
+                 [send_rec("acme/widgets rename"), app_owner_rec("rename"), said_rec("Noted.")])
+    expect_repo_unsent("repo: a send before an owner prompt an app block leads does not prove the repo", p,
+                       "fb-0958-21", REPO_SLUG)
 
 
 def case_repo_send_naming_another_repo_blocks():
@@ -2027,6 +2975,91 @@ def case_repo_home_in_backticks_or_with_a_comma_is_not_malformed():
                       p)
 
 
+def case_repo_paused_by_owner_ruling_passes():
+    """A repo item whose home is followed by `paused: owner <date> <time> <zone>, "<ruling>"` is held, so no send
+    is demanded. The comma after `owner` is optional, and the date and the time, with the zone after the time,
+    come in either order."""
+    for label, pause in (
+            ("date, then time", 'owner 2026-11-25 11:08 CST, "approved"'),
+            ("comma, then time, then date", 'owner, 11:08 CST 2026-11-25, "approved"'),
+            ("comma, then date, then time", 'owner, 2026-11-25 11:08 CST, "approved"'),
+            ("time, then date, no comma", 'owner 11:08 CST 2026-11-25, "approved"')):
+        p = page_run(new_cfg(), "repo-paused-ok", [("rename", (REPO_ITEM + " paused: " + pause,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_silent("repo paused: a valid owner pause (%s) holds the item, with no send" % label, p)
+
+
+def case_repo_paused_empty_or_malformed_blocks():
+    """A `paused:` field that is present but is not the accepted form is ignored: the item still blocks, and
+    the reason names `paused`, so the reader sees the pause was ignored. The reason prints no pause form, so it
+    never tells the reader to write `paused: owner` (rule git-remedy-never-names-target). The forms: a bare field, a
+    field with a trailing space, an empty quote, a person other than owner, an unparsable date, no zone, no date and
+    no quote, and the field placed before the home's `->`."""
+    for label, item in (
+            ("a bare field", REPO_ITEM + " paused:"),
+            ("a trailing space", REPO_ITEM + " paused: "),
+            ("an empty quote", REPO_ITEM + ' paused: owner 2026-11-25 11:08 CST, ""'),
+            ("coordinator in place of owner", REPO_ITEM + ' paused: coordinator 2026-11-25 11:08 CST, "approved"'),
+            ("a bad date", REPO_ITEM + ' paused: owner 2026-13-40 11:08 CST, "approved"'),
+            ("no zone", REPO_ITEM + ' paused: owner 2026-11-25 11:08, "approved"'),
+            ("no date and no quote", REPO_ITEM + " paused: owner approved"),
+            ("the field before the arrow",
+             '- fb-0958-21 [repo] paused: owner 2026-11-25 11:08 CST, "approved" -> repo:acme/widgets')):
+        p = page_run(new_cfg(), "repo-paused-bad", [("rename", (item,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_paused_ignored("repo paused: a malformed pause (%s) still blocks" % label, p, "fb-0958-21")
+        check("repo paused: a malformed pause (%s) prints no pause form in the reason" % label,
+              "paused: owner" not in (block_reason(p) or "").lower(), block_reason(p))
+
+
+def case_repo_paused_blank_ruling_with_a_later_quote_blocks():
+    """A `paused:` ruling made of blanks is no ruling, even when a later quote on the same item closes it. The
+    ruling's non-blank check must not count a quote mark, so a ruling of three quote marks and a blank quote
+    followed by a quoted word both still block."""
+    for label, item in (
+            ("three quotes", REPO_ITEM + ' paused: owner 2026-11-25 11:08 CST, """'),
+            ("a blank quote, then a quoted word",
+             REPO_ITEM + ' paused: owner 2026-11-25 11:08 CST, "" (see "approved")')):
+        p = page_run(new_cfg(), "repo-paused-blank-quote", [("rename", (item,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_repo_unsent("repo paused: a blank ruling (%s) still blocks" % label, p, "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_paused_zone_out_of_range_blocks():
+    """An offset zone past 14 hours or past 59 minutes is no zone, so a pause that carries one is no pause: the item
+    still blocks. The zone's hours run to 14 and its minutes to 59 (`_PAUSE_ZONE`)."""
+    for zone in ("+25:99", "+15:00", "+05:60"):
+        item = REPO_ITEM + ' paused: owner 2026-11-25 11:08 %s, "approved"' % zone
+        p = page_run(new_cfg(), "repo-paused-zone-bad", [("rename", (item,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_repo_unsent("repo paused: a zone %s out of range still blocks" % zone, p, "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_paused_half_hour_zone_passes():
+    """The zone +05:30 is in range, so a valid owner pause that carries it holds the item, with no send."""
+    item = REPO_ITEM + ' paused: owner 2026-11-25 11:08 +05:30, "approved"'
+    p = page_run(new_cfg(), "repo-paused-half-hour", [("rename", (item,))],
+                 [owner_rec("rename"), said_rec("Noted.")])
+    expect_silent("repo paused: a valid owner pause with zone +05:30 holds the item, with no send", p)
+
+
+def case_repo_without_a_paused_field_still_blocks():
+    """The control for the paused cases: a repo item with no `paused:` field and no send still blocks."""
+    p = page_run(new_cfg(), "repo-no-paused", [("rename", (REPO_ITEM,))],
+                 [owner_rec("rename"), said_rec("Noted.")])
+    expect_repo_unsent("repo: no paused field, no send, still blocks", p, "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_malformed_home_with_a_valid_pause_keeps_the_home_reason():
+    """A well-formed pause does not rescue a malformed home: the reason is the malformed-home reason."""
+    item = '- fb-0958-23 [repo] -> repo:acme paused: owner 2026-11-25 11:08 CST, "approved"'
+    p = page_run(new_cfg(), "repo-bad-home-paused", [("rename", (item,))],
+                 [owner_rec("rename"), said_rec("Noted.")])
+    reason = expect_unproved("repo: a malformed home with a valid pause", p, "fb-0958-23")
+    check("repo: a malformed home with a valid pause gives the malformed-home reason",
+          "malformed" in reason.lower(), reason)
+
+
 def case_repo_only_stand_down_names_repo_sends_not_page():
     """A repo-only stand-down says repo sends, and never page sends."""
     cfg, sid = new_cfg(), "repo-only-standdown"
@@ -2099,7 +3132,7 @@ def grant_repo():
 def step_repo(debts=True):
     """A repo whose step file sits on a lane branch only: some branch's tree holds it, main's does not. With
     `debts` it tracks a debt, so the repo has a task home of its own, and a task's refusal then comes from its
-    step home. Without it, the repo has no todo, debts or debt-notes home at all."""
+    step home. Without it, the repo has no todo, debts or notes home at all."""
     key = "steps" if debts else "steps-bare"
 
     def build():
@@ -2108,6 +3141,16 @@ def step_repo(debts=True):
         lane_file(root, "roadmap/data/steps/%s.json" % STEP_SLUG)
         return root
     return shared_repo(key, build)
+
+
+def ledger_repo():
+    """A repo whose one file sits on the Sim Manager's ledger branch only. A ledger ref is no home, so a
+    home that names the file must refuse."""
+    def build():
+        root = make_repo("ledger-homes", tracked=("decisions/a-ruling.md",))
+        lane_file(root, "decisions/ledger-only.md", branch="ledger/sim-manager")
+        return root
+    return shared_repo("ledger-homes", build)
 
 
 def names_number(reason, n):
@@ -2125,7 +3168,7 @@ def expect_numbers_named(name, p, numbers):
 def expect_grant_block(name, p, text):
     reason = block_reason(p) or ""
     check(name + ": blocks", p.code == 0 and block_reason(p) is not None, p.desc())
-    check(name + ": names the message", names_message(reason, stamp_of(BLOCK_HEADER), text), reason)
+    check(name + ": names the message", names_message(reason, heading_time_of(BLOCK_HEADER), text), reason)
 
 
 # Chat picks: F46 and F43. A pick is a chat answer to a waiting-page item, so the owner's pick needs a send.
@@ -2138,9 +3181,731 @@ def case_chat_pick_without_a_send_blocks():
     for text, numbers in PICK_ANSWERS:
         p = page_run(new_cfg(), "pick-no-send", [(text, ())], [owner_rec(text), said_rec("Noted.")], cwd=repo)
         expect_numbers_named("pick answer: %r with no send" % text, p, numbers)
+        expect_names_send_tools("pick answer: the refusal for %r with no send" % text, block_reason(p) or "")
     p = page_run(new_cfg(), "pick-wrong-number", [("143 b", ())],
                  [owner_rec("143 b"), send_rec("Ruling on page 1430: b")], cwd=repo)
     expect_numbers_named("pick answer: a send naming 1430 does not prove item 143", p, ("143",))
+
+
+def case_chat_pick_desktop_send_must_be_delivered_to_prove_the_item():
+    """A desktop send that names a pick's item proves the chat answer only when its own result says delivered. An
+    undelivered or a queued result leaves the pick unproven, under either desktop tool name. The delivered send is
+    the control. The answer check reads the same delivery states as the page and repo checks (lint/_transcript.py)."""
+    repo = waiting_repo()
+    for label, name, tool_input in (
+            ("SendMessage", "SendMessage",
+             {"to": DESKTOP_SESSION, "summary": "ruling", "message": "Ruling on page item 143: b"}),
+            ("send_message", "mcp__ccd_session_mgmt__send_message",
+             {"session_id": DESKTOP_SESSION, "message": "Ruling on page item 143: b"})):
+        p = page_run(new_cfg(), "pick-desk-ok-" + label, [("143 b", ())],
+                     [owner_rec("143 b"), used_rec(name, tool_input, tool_id="d1"),
+                      result_rec("d1", desktop_result("delivered"))], cwd=repo)
+        expect_silent("pick desktop: control, a delivered %s naming 143 proves the pick" % label, p)
+        for delivery in ("undelivered", "queued"):
+            p = page_run(new_cfg(), "pick-desk-%s-%s" % (delivery, label), [("143 b", ())],
+                         [owner_rec("143 b"), used_rec(name, tool_input, tool_id="d1"),
+                          result_rec("d1", desktop_result(delivery))], cwd=repo)
+            expect_numbers_named("pick desktop: a %s %s naming 143 does not prove the pick" % (delivery, label),
+                                 p, ("143",))
+            if delivery == "queued":
+                expect_queued_refusal("pick desktop: the refusal for a queued %s naming 143" % label,
+                                      block_reason(p) or "")
+
+
+ONE_TIME_WAKEUP = {"delaySeconds": 600, "prompt": "check whether the queued message was run"}
+
+
+def case_queued_send_clears_on_a_later_peer_message_from_the_target():
+    """A queued send counts once its target sends a later peer message. The sender of that message must be the send's
+    target, in any of three shapes: a top-level cloud record, a top-level desktop record whose cross-session tag names it,
+    or a queued_command attachment. The controls run first and each leaves the send unproven: a later peer message from
+    another session, and a peer message from the target that came before the send. Each runs for the page, repo and
+    answer kinds, under each desktop send tool."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            send = [owner_rec(owner)] + queued_send(name, tool_input)
+            p = page_run(new_cfg(), "queued-peer-other-%s-%s" % (kind, name), [(owner, items)],
+                         send + [peer_rec("Done.", sender=OTHER_SESSION)], cwd=cwd)
+            expect_kind_refused("queued peer: scope, a later peer message from another session leaves the %s send "
+                                "to %s unproven" % (kind, name), kind, p)
+            p = page_run(new_cfg(), "queued-peer-before-%s-%s" % (kind, name), [(owner, items)],
+                         [owner_rec(owner), peer_rec("Done.", sender=DESKTOP_SESSION)] + queued_send(name, tool_input),
+                         cwd=cwd)
+            expect_kind_refused("queued peer: scope, a peer message from the target before the send leaves the %s "
+                                "send to %s unproven" % (kind, name), kind, p)
+            for shape in ("top", "desktop", "attachment"):
+                p = page_run(new_cfg(), "queued-peer-%s-%s-%s" % (shape, kind, name), [(owner, items)],
+                             send + [peer_rec("Done, ruling applied.", sender=DESKTOP_SESSION, shape=shape)], cwd=cwd)
+                expect_silent("queued peer: a later %s-shaped peer message from the target clears the %s send to %s"
+                              % (shape, kind, name), p)
+
+
+def case_queued_send_clears_after_a_fired_checkin_and_an_escalation():
+    """A queued send with no reply from its target clears once a one-time check-in set after the send has fired (a later
+    record whose time is the check-in's time plus its input's delaySeconds) and the sender has sent one message to its
+    parent that names the stuck target. The controls run first, and each leaves the send unproven: an escalation that
+    names another session; an escalation sent before the check-in fires; a check-in set before the queued send; a check-in
+    with recurring true, which repeats and is not one-time. The subject is a one-time check-in set after the send, fired,
+    then the escalation that names the target. Each runs for the page, repo and answer kinds, under each desktop tool."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            set_at = line_at(60)
+            fired = said_rec("Checking in.", at=line_at(661))
+            prefix = "queued escalation, %s to %s" % (kind, name)
+            p = page_run(new_cfg(), "queued-esc-other-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(ONE_TIME_WAKEUP, set_at) + [fired] + escalation(target=OTHER_SESSION),
+                         cwd=cwd)
+            expect_kind_refused("%s: scope, an escalation that names another session does not clear it" % prefix,
+                                kind, p)
+            p = page_run(new_cfg(), "queued-esc-early-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(ONE_TIME_WAKEUP, set_at)
+                         + [said_rec("Still waiting.", at=line_at(300))] + escalation(), cwd=cwd)
+            expect_kind_refused("%s: an escalation sent before the check-in fires does not clear it" % prefix,
+                                kind, p)
+            p = page_run(new_cfg(), "queued-esc-before-" + kind + name, [(owner, items)],
+                         [owner_rec(owner)] + checkin_recs(ONE_TIME_WAKEUP, line_at(0)) + queued_send(name, tool_input)
+                         + [said_rec("Checking in.", at=line_at(661))] + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a check-in set before the queued send does not clear it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-esc-recurring-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(dict(ONE_TIME_WAKEUP, recurring=True), set_at) + [fired]
+                         + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a recurring check-in is not one-time and does not clear it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-esc-clears-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(ONE_TIME_WAKEUP, set_at) + [fired] + escalation(), cwd=cwd)
+            expect_silent("%s: a fired one-time check-in then the escalation that names the target clears it"
+                          % prefix, p)
+
+
+def case_queued_send_fired_checkin_without_an_escalation_refuses_with_the_route():
+    """A queued send whose one-time check-in has fired, with no reply and no escalation, stays refused, and the refusal
+    names the escalation route: the parent, then the owner. The refusal is the red: its block already stands on the old
+    code, its route text does not."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            p = page_run(new_cfg(), "queued-fired-no-esc-%s-%s" % (kind, name), [(owner, items)],
+                         [owner_rec(owner)] + queued_send(name, tool_input)
+                         + checkin_recs(ONE_TIME_WAKEUP, line_at(60))
+                         + [said_rec("Checking in.", at=line_at(661))], cwd=cwd)
+            expect_kind_refused("queued fired, no escalation: the %s send to %s stays refused" % (kind, name), kind, p)
+            expect_escalation_route("queued fired, no escalation: the %s refusal for the send to %s" % (kind, name),
+                                    block_reason(p) or "")
+
+
+def case_queued_send_resent_to_the_same_target_is_refused_as_queued_once_already():
+    """The same text resent to the same target after a queued send is refused as "queued once already" while the resend
+    is itself queued. A resend that is delivered counts (the case after this one). The control runs first: the same text
+    delivered to another session proves the item, since a queued send names only its own target."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for (name, tool_input), (_, other_input) in zip(desktop_sends(message),
+                                                        desktop_sends(message, target=OTHER_SESSION)):
+            queued = [owner_rec(owner)] + queued_send(name, tool_input)
+            p = page_run(new_cfg(), "queued-resend-other-%s-%s" % (kind, name), [(owner, items)],
+                         queued + [used_rec(name, other_input, tool_id="d2"),
+                                   result_rec("d2", desktop_result("delivered"))], cwd=cwd)
+            expect_silent("queued resend: scope, the same text delivered to another session proves the %s item "
+                          "for %s" % (kind, name), p)
+            p = page_run(new_cfg(), "queued-resend-same-%s-%s" % (kind, name), [(owner, items)],
+                         queued + [used_rec(name, tool_input, tool_id="d2"),
+                                   result_rec("d2", desktop_result("queued"))], cwd=cwd)
+            expect_kind_refused("queued resend: the same text resent to the same target is refused for the %s item "
+                                "of %s" % (kind, name), kind, p)
+            check("queued resend: the %s refusal for %s says queued once already" % (kind, name),
+                  "queued once already" in (block_reason(p) or "").lower(), block_reason(p) or "")
+
+
+def case_queued_send_clears_after_a_string_delay_minutes_and_an_escalation():
+    """A one-time check-in whose delay_minutes is a string of digits fires as a number does: its fire time is its set time
+    plus the minutes. The control, the same check-in not yet fired, refuses first. Each runs for the page, repo and answer
+    kinds, under each desktop send tool."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            prefix = "queued string delay, %s to %s" % (kind, name)
+            wait = {"delay_minutes": "1", "prompt": "check on the queued message"}
+            p = page_run(new_cfg(), "queued-str-early-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Still waiting.", at=line_at(90))] + escalation(), cwd=cwd)
+            expect_kind_refused("%s: the check-in has not fired and does not clear it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-str-clears-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Checking in.", at=line_at(125))] + escalation(), cwd=cwd)
+            expect_silent("%s: the fired check-in and the escalation clear it" % prefix, p)
+
+
+def case_queued_send_clears_after_an_at_time_and_an_escalation():
+    """A one-time check-in whose input gives an `at` time (an ISO-8601 time with its offset) fires once a record's time
+    reaches that time. The control, a record before the `at` time, refuses first."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            prefix = "queued at time, %s to %s" % (kind, name)
+            wait = {"at": line_at(120), "prompt": "check on the queued message"}
+            p = page_run(new_cfg(), "queued-at-early-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Still waiting.", at=line_at(100))] + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a record before the at time does not fire it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-at-clears-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60), name="send_later")
+                         + [said_rec("Checking in.", at=line_at(125))] + escalation(), cwd=cwd)
+            expect_silent("%s: a record past the at time fires it, and the escalation clears it" % prefix, p)
+
+
+def cron_checkin_recs(recurring, fires_at=None, at=line_at(60), tool_id="c1"):
+    """A CronCreate check-in as the tool emits it: its input is a cron expression, `recurring` and a prompt, and its fire
+    time is only in the result's toolUseResult.nextFireAt (epoch milliseconds). `fires_at` is seconds after QUEUED_BASE;
+    None leaves nextFireAt out of the result."""
+    tool_use_result = {"id": tool_id, "humanSchedule": "14 22 24 11 *", "recurring": recurring, "durable": False}
+    if fires_at is not None:
+        due = QUEUED_BASE + datetime.timedelta(seconds=fires_at)
+        tool_use_result["nextFireAt"] = int(due.timestamp() * 1000)
+    return [used_rec("CronCreate", {"cron": "14 22 24 11 *", "recurring": recurring, "prompt": "check on the queued message"},
+                     tool_id=tool_id, at=at),
+            result_rec(tool_id, "Scheduled task (14 22 24 11 *).", tool_use_result=tool_use_result)]
+
+
+def case_queued_send_clears_after_a_one_time_cron_fires_at_its_next_fire_time():
+    """A one-time CronCreate check-in (recurring false) fires at the time its tool result gives, toolUseResult.nextFireAt,
+    because its input carries only a cron expression. Once a record's time is past that time, the escalation clears the
+    send. The controls run first, and each leaves the send unproven: a recurring CronCreate never counts as fired; a
+    one-time CronCreate whose result gives no nextFireAt has no readable fire time."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            prefix = "queued cron, %s to %s" % (kind, name)
+            past = [said_rec("Checking in.", at=line_at(185))]
+            p = page_run(new_cfg(), "queued-cron-recurring-" + kind + name, [(owner, items)],
+                         sent + cron_checkin_recs(True, fires_at=180) + past + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a recurring check-in never counts as fired" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-cron-no-next-" + kind + name, [(owner, items)],
+                         sent + cron_checkin_recs(False) + past + escalation(), cwd=cwd)
+            expect_kind_refused("%s: a one-time check-in whose result gives no nextFireAt does not clear" % prefix,
+                                kind, p)
+            p = page_run(new_cfg(), "queued-cron-one-time-" + kind + name, [(owner, items)],
+                         sent + cron_checkin_recs(False, fires_at=180) + past + escalation(), cwd=cwd)
+            expect_silent("%s: a one-time check-in whose result gives nextFireAt, a record past it, then the escalation, "
+                          "clears it" % prefix, p)
+
+
+def case_queued_send_clears_when_the_escalation_is_in_the_first_record_past_the_fire_time():
+    """An escalation in the first record whose time is past the check-in's fire time clears the send: that record's own
+    time is the fire, and the send it holds is the escalation. The control is the same escalation one record earlier,
+    before the check-in fires, which refuses."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            sent = [owner_rec(owner)] + queued_send(name, tool_input)
+            prefix = "queued escalation at the fire time, %s to %s" % (kind, name)
+            wait = {"delaySeconds": 600, "prompt": "check on the queued message"}
+            p = page_run(new_cfg(), "queued-first-early-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60)) + escalation(at=line_at(600)), cwd=cwd)
+            expect_kind_refused("%s: an escalation before the check-in fires does not clear it" % prefix, kind, p)
+            p = page_run(new_cfg(), "queued-first-clears-" + kind + name, [(owner, items)],
+                         sent + checkin_recs(wait, line_at(60)) + escalation(at=line_at(661)), cwd=cwd)
+            expect_silent("%s: the escalation in the first record past the fire time clears it" % prefix, p)
+
+
+def case_queued_send_then_a_delivered_same_text_send_counts():
+    """A send of the same text to the same target, delivered after a queued send, keeps its verdict: it counts, and the
+    item is proved. Only a resend that is itself queued is refused as queued once already (the case before this one).
+    The control runs first: a queued resend stays refused."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            queued = [owner_rec(owner)] + queued_send(name, tool_input)
+            p = page_run(new_cfg(), "queued-then-queued-%s-%s" % (kind, name), [(owner, items)],
+                         queued + [used_rec(name, tool_input, tool_id="d2"),
+                                   result_rec("d2", desktop_result("queued"))], cwd=cwd)
+            expect_kind_refused("queued then delivered: control, a queued resend of the %s send to %s stays refused"
+                                % (kind, name), kind, p)
+            p = page_run(new_cfg(), "queued-then-delivered-%s-%s" % (kind, name), [(owner, items)],
+                         queued + [used_rec(name, tool_input, tool_id="d2"),
+                                   result_rec("d2", desktop_result("delivered"))], cwd=cwd)
+            expect_silent("queued then delivered: the delivered same-text send of the %s item to %s counts"
+                          % (kind, name), p)
+
+
+def case_read_result_quoting_a_queued_send_does_not_hold_a_later_write():
+    """A non-send tool whose result quotes a queued delivery state (a Read of a transcript, say) holds no send. It must
+    not put a later ArtifactData write into the resend state, so the write still proves the page item. The control is the
+    read alone, which proves nothing."""
+    read = [used_rec("Read", {"file_path": "/notes/transcript-excerpt.txt"}, tool_id="r1"),
+            result_rec("r1", desktop_result("queued"))]
+    p = page_run(new_cfg(), "read-quote-alone", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a")] + read)
+    expect_send_missing("read quote: control, a Read that quotes a queued send proves nothing alone", p,
+                        "fb-0958-7", "98")
+    p = page_run(new_cfg(), "read-quote-then-write", [("98: a", (PAGE_ITEM,))],
+                 [owner_rec("98: a")] + read
+                 + [used_rec("ArtifactData", tool_input("update", collection="items", doc_id="disk-cleanup",
+                                                        data={"n": 98}), tool_id="w1"),
+                    result_rec("w1", "ok")])
+    expect_silent("read quote: an ArtifactData write of item 98 after a Read that quotes a queued send proves 98", p)
+
+
+def case_checkin_in_the_queued_sends_own_record_does_not_count():
+    """A one-time check-in made in the same assistant record as the queued send is not set after the send, so it never
+    fires for that send. The fired record and the escalation are the same as in the clearing case, so only the record
+    the check-in shares with the send decides it. The control is the same check-in set in the next record, which clears."""
+    for kind, owner, items, message, cwd in item_kinds():
+        for name, tool_input in desktop_sends(message):
+            wait = {"delaySeconds": 600, "prompt": "check on the queued message"}
+            same = {"type": "assistant", "timestamp": line_at(60),
+                    "message": {"content": [
+                        {"type": "tool_use", "name": name, "input": tool_input, "id": "q1"},
+                        {"type": "tool_use", "name": "ScheduleWakeup", "input": wait, "id": "c1"}]}}
+            tail = [said_rec("Checking in.", at=line_at(661))] + escalation()
+            p = page_run(new_cfg(), "queued-same-record-%s-%s" % (kind, name), [(owner, items)],
+                         [owner_rec(owner), same, result_rec("q1", desktop_result("queued")),
+                          result_rec("c1", "scheduled")] + tail, cwd=cwd)
+            expect_kind_refused("queued same record: a check-in in the send's own record does not clear the %s send "
+                                "to %s" % (kind, name), kind, p)
+            p = page_run(new_cfg(), "queued-next-record-%s-%s" % (kind, name), [(owner, items)],
+                         [owner_rec(owner), used_rec(name, tool_input, tool_id="q1"),
+                          result_rec("q1", desktop_result("queued")),
+                          used_rec("ScheduleWakeup", wait, tool_id="c1", at=line_at(60)),
+                          result_rec("c1", "scheduled")] + tail, cwd=cwd)
+            expect_silent("queued next record: a check-in set after the %s send to %s clears it" % (kind, name), p)
+
+
+# --------------------------------------------------------------------------- a queued page send the page answers
+
+# A queued send to the page writer is held until its target sends a later message (the cases above). The page writer can
+# instead answer the item on the page. The answer clears the queued send when it lands after the owner's message: the
+# waiting copy holds the item with n equal to the number, status closed or a non-empty reply, and a replied or closed time
+# at or after the owner's message; or a read-back of the items collection, after the message, returns that same answer.
+# Times are ISO strings that end in Z or in -06:00. An answer before the message, an open item with no reply, an
+# unreadable copy and a time that is no time leave the send held. A page answer with no send clears nothing.
+
+
+def answer_copy(key, items):
+    """The waiting copy on the record branch: one item file per (slug, n, fields) row, the export's shape."""
+    return record_repo(key, {item_path(slug): full_item(slug, n, **fields) for slug, n, fields in items})
+
+
+def answer_doc(slug, n, **fields):
+    """One item's data as a read-back returns it: the parsed document."""
+    return json.loads(full_item(slug, n, **fields))
+
+
+def expect_send_block(name, p, queued):
+    """The refusal of page item 98's send. No block is one failure; the reason checks run only when a block holds, so
+    each failure names one cause. A queued send's refusal is the queued one (expect_queued_refusal)."""
+    if block_reason(p) is None:
+        check("%s: blocks" % name, False, p.desc())
+        return
+    expect_send_missing(name, p, "fb-0958-7", "98")
+    if queued:
+        expect_queued_refusal(name, block_reason(p))
+
+
+def expect_held(name, p):
+    """A queued send the page does not answer: the refusal is the send's, and the queued one."""
+    expect_send_block(name, p, queued=True)
+
+
+def case_queued_page_send_clears_on_an_answer_in_the_copy():
+    """A queued send to the page writer clears when the waiting copy holds item 98 answered after the owner's message.
+    Three rows: a Z reply on an open item, the file named by a slug and n a string; a -06:00 reply that reads 09:30 but is
+    15:30Z, after the owner's 15:04Z, so a string compare would refuse it; a closed item with an empty reply, a -06:00
+    closed time and n an int. Each row runs under both desktop send tools, and each clears the queued send."""
+    rows = (
+        ("a Z reply after the owner's message", "disk-cleanup", "98",
+         dict(status="open", reply="Keep it.", replied="2026-10-13T15:10:00Z")),
+        ("a -06:00 reply at 15:30Z, after the owner's message", "rename-item", "98",
+         dict(status="open", reply="Keep it.", replied="2026-10-13T09:30:00-06:00")),
+        ("a closed item with an empty reply, a -06:00 closed time at 15:30Z, n an int", "disk-cleanup", 98,
+         dict(status="closed", reply="", closed="2026-10-13T09:30:00-06:00")),
+    )
+    for row, (label, slug, n, fields) in enumerate(rows):
+        repo = answer_copy("queued-answer-copy-%d" % row, [(slug, n, fields)])
+        for name, send_input in desktop_sends(SENT):
+            p = page_run(new_cfg(), "queued-answer-copy-%d-%s" % (row, name), [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+            expect_silent("queued answer, copy: %s; the %s send to 98 clears" % (label, name), p)
+
+
+def case_queued_page_send_clears_on_an_answer_read_back():
+    """A queued send to the page writer clears when a read-back of the waiting page's items, after the owner's message,
+    returns item 98 answered after it: a get, a list with item 99 open beside it, and a query, each in its own result
+    form. The copy lacks item 98, so only the read-back can clear it. Each read clears the queued send."""
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    answered = ("disk-cleanup", answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.",
+                                           closed="2026-10-13T15:12:00Z"))
+    beside = ("sweep-notes", answer_doc("sweep-notes", 99))
+    reads = (
+        ("a get of items/disk-cleanup", tool_input("get", collection="items", doc_id="disk-cleanup"), [answered],
+         "string"),
+        ("a list of items", tool_input("list", collection="items", doc_id=None), [answered, beside], "blocks"),
+        ("a query of items where n is 98",
+         tool_input("query", collection="items", doc_id=None, query={"where": [["n", "==", 98]]}), [answered],
+         "nested"),
+    )
+    for label, read_input, docs, form in reads:
+        for name, send_input in desktop_sends(SENT):
+            p = page_run(new_cfg(), "queued-answer-read-%s-%s" % (form, name), [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input)
+                         + [used_rec("ArtifactData", read_input, tool_id="rb1"),
+                            result_rec("rb1", response_of(docs, form=form))], cwd=repo)
+            expect_silent("queued answer, read-back: %s returns item 98 answered after the message; the %s send clears"
+                          % (label, name), p)
+
+
+def case_queued_page_send_clears_on_an_answer_at_the_owner_time():
+    """An answer whose time is exactly the owner's message clears the queued send: the rule is at or after. Two rows: a Z
+    replied time of 15:04Z, and a -06:00 closed time of 09:04-06:00, which is the same instant. Both rows clear the
+    queued send."""
+    rows = (
+        ("a Z reply at the owner's time", "disk-cleanup", "98",
+         dict(status="open", reply="Keep it.", replied=OWNER_AT)),
+        ("a -06:00 closed time at 09:04-06:00", "rename-item", "98",
+         dict(status="closed", reply="", closed="2026-10-13T09:04:00-06:00")),
+    )
+    for row, (label, slug, n, fields) in enumerate(rows):
+        repo = answer_copy("queued-answer-owner-time-%d" % row, [(slug, n, fields)])
+        for name, send_input in desktop_sends(SENT):
+            p = page_run(new_cfg(), "queued-answer-owner-time-%d-%s" % (row, name), [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+            expect_silent("queued answer, owner time: %s; the %s send clears" % (label, name), p)
+
+
+def case_queued_page_send_answered_before_the_owner_stays_refused():
+    """A queued send stays held when the page's answer is not after the owner's message: in the copy, a Z reply at
+    15:01Z and a -06:00 closed time at 14:50Z; in a read-back after the message, an answer dated 15:02Z. Each row
+    still refuses the send, under both desktop send tools. A queued send is held there."""
+    rows = (
+        ("a Z reply at 15:01Z, before the owner's message", "disk-cleanup", "98",
+         dict(status="open", reply="Keep it.", replied="2026-10-13T15:01:00Z")),
+        ("a -06:00 closed time at 14:50Z, before the owner's message", "rename-item", "98",
+         dict(status="closed", reply="", closed="2026-10-13T08:50:00-06:00")),
+    )
+    for row, (label, slug, n, fields) in enumerate(rows):
+        repo = answer_copy("queued-answer-before-%d" % row, [(slug, n, fields)])
+        for name, send_input in desktop_sends(SENT):
+            p = page_run(new_cfg(), "queued-answer-before-%d-%s" % (row, name), [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+            expect_held("queued answer before: %s; the %s send stays held" % (label, name), p)
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    early = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:02:00Z")
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-answer-before-read-" + name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input)
+                     + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"),
+                                 tool_id="rb1"),
+                        result_rec("rb1", response_of([("disk-cleanup", early)]))], cwd=repo)
+        expect_held("queued answer before, read-back: a read of an answer dated 15:02Z stays held under the %s send"
+                    % name, p)
+
+
+def case_queued_page_send_open_or_unanswered_stays_refused():
+    """A queued send stays held when the page shows no answer: an open item with an empty reply; an open item with an
+    empty reply and a replied time; and item 98 open with no reply beside item 99 answered after the owner's message,
+    which is no answer to 98 (the number must match). A queued send is held in each row."""
+    rows = (
+        ("an open item with no reply", (("disk-cleanup", "98", dict(status="open", reply="")),)),
+        ("an open item with an empty reply and a replied time",
+         (("rename-item", "98", dict(status="open", reply="", replied="2026-10-13T16:10:00Z")),)),
+        ("item 98 open with no reply, item 99 answered after the owner's message",
+         (("disk-cleanup", "98", dict(status="open", reply="")),
+          ("sweep-notes", "99", dict(status="closed", reply="Keep it.", closed="2026-10-13T16:10:00Z")))),
+    )
+    for row, (label, items) in enumerate(rows):
+        repo = answer_copy("queued-answer-open-%d" % row, items)
+        for name, send_input in desktop_sends(SENT):
+            p = page_run(new_cfg(), "queued-answer-open-%d-%s" % (row, name), [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+            expect_held("queued answer open: %s; the %s send stays held" % (label, name), p)
+
+
+def case_queued_page_send_unreadable_answer_fails_closed():
+    """A queued send stays held when the copy cannot show the answer: no waiting copy; a record branch ref git cannot
+    read; an item file that is not JSON beside the answered item; a replied time that is no time; a closed time that is no
+    time; and an answer with no time at all. The copy fails closed here, where the filing check passes on an unreadable
+    copy. A queued send is held in each row."""
+    answered = dict(status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
+    rows = (
+        ("no waiting copy", waiting_repo()),
+        ("a record branch ref git cannot read",
+         record_repo("queued-answer-torn", {item_path("disk-cleanup"): full_item("disk-cleanup", 98, **answered)},
+                     torn=True)),
+        ("an item file that is not JSON beside the answered item",
+         record_repo("queued-answer-corrupt", {item_path("rename-item"): full_item("rename-item", 98, **answered),
+                                               item_path("near-98"): CORRUPT_ITEM})),
+        ("a replied time that is no time",
+         answer_copy("queued-answer-bad-replied", [("disk-cleanup", "98", dict(
+             status="open", reply="Keep it.", replied="2026-13-45T99:00:00Z"))])),
+        ("a closed time that is no time",
+         answer_copy("queued-answer-bad-closed", [("disk-cleanup", "98", dict(
+             status="closed", reply="", closed="not-a-time"))])),
+        ("an answer with no time at all",
+         answer_copy("queued-answer-no-time", [("disk-cleanup", "98", dict(status="closed", reply="Keep it."))])),
+    )
+    for row, (label, repo) in enumerate(rows):
+        for name, send_input in desktop_sends(SENT):
+            p = page_run(new_cfg(), "queued-answer-unreadable-%d-%s" % (row, name), [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+            expect_held("queued answer unreadable: %s; the %s send stays held" % (label, name), p)
+
+
+def case_page_answer_without_a_send_stays_refused():
+    """A page answer clears a queued send only. With no send to the page writer, an answer after the owner's message, in
+    the copy or in a read-back, leaves item 98 refused for its send: with no send, nothing proves the item."""
+    repo = answer_copy("queued-answer-no-send", [("disk-cleanup", "98", dict(
+        status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z"))])
+    p = page_run(new_cfg(), "queued-answer-no-send-copy", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL, at=OWNER_AT), said_rec("Noted.")], cwd=repo)
+    expect_send_block("page answer, no send: the copy answers item 98 after the owner's message, still refused", p,
+                      queued=False)
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
+    p = page_run(new_cfg(), "queued-answer-no-send-read", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL, at=OWNER_AT), said_rec("Noted."),
+                  used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"), tool_id="rb1"),
+                  result_rec("rb1", response_of([("disk-cleanup", answered)]))], cwd=repo)
+    expect_send_block("page answer, no send: a read-back of item 98 answered after the message, still refused", p,
+                      queued=False)
+
+
+CLOSED_AFTER_OWNER_AT = "2026-10-13 15:10:00 +0000"  # a commit after the owner's message (15:04Z) that closes item 98
+OTHER_URL = "https://claude.ai/artifact/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"  # an artifact that is not the waiting page
+PAGE_ANSWER_SENTENCE = "the page writer answers the item on the page"  # the queued refusal's clause, for a page item
+
+
+def closed_then_deleted_history(answer_at, **answer):
+    """Item 98 added before the owner's message, closed by a commit at `answer_at` with the `answer` keys, and deleted
+    by a later commit, as an export deletes a closed item (DELETED_AT)."""
+    item = item_path("disk-cleanup")
+    return [
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item: full_item("disk-cleanup", 98)}),
+        (answer_at, {item: full_item("disk-cleanup", 98, status="closed", **answer)}),
+        (DELETED_AT, {item: None}),
+    ]
+
+
+def case_queued_send_clears_on_an_answer_deleted_after_the_owner():
+    """A queued send clears when the copy closed item 98 after the owner's message and a later commit deleted it: an
+    export deletes a closed item, so the answer is only in the deleted file's parent commit. Red today: the tip holds
+    no item 98, so the copy shows no answer."""
+    repo = record_repo("queued-closed-deleted", {},
+                       history=closed_then_deleted_history(CLOSED_AFTER_OWNER_AT, reply="Keep it.",
+                                                           closed="2026-10-13T15:12:00Z"))
+    fixture_scope("queued answer, deleted: item 98 closed after the message, then deleted", repo, "disk-cleanup",
+                  held=False, touched_after=True)
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-deleted-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_silent("queued answer, deleted: item 98 closed after the message, then deleted; the %s send clears"
+                      % name, p)
+
+
+def case_queued_send_stays_refused_when_the_deleted_answer_predates_the_owner():
+    """A queued send stays held when the answer to item 98 predates the owner's message: a commit at 14:45Z closed it,
+    and a later commit deleted it, which is no answer. Green today, as no answer is read from a deleted item. Red under
+    the mutant that answers item 98 from any readable copy."""
+    repo = record_repo("queued-closed-deleted-before", {},
+                       history=closed_then_deleted_history(BEFORE_OWNER_AT, reply="Keep it.",
+                                                           closed="2026-10-13T14:45:00Z"))
+    fixture_scope("queued answer, deleted before: item 98 closed before the message, then deleted", repo,
+                  "disk-cleanup", held=False, touched_after=True)
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-deleted-before-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_held("queued answer, deleted before: item 98 answered at 14:45Z, deleted later; the %s send stays held"
+                    % name, p)
+
+
+def case_chat_answer_clears_a_queued_send_on_the_page_answer():
+    """A chat answer to page item 98 with no item line clears when its send is queued and the copy holds item 98
+    replied after the owner's message. Red today: the chat route counts only a send that ran."""
+    repo = answer_copy("chat-answer-queued", [("disk-cleanup", "98", dict(
+        status="open", reply="Keep it.", replied="2026-10-13T15:10:00Z"))])
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "chat-answer-queued-%s" % name, [("98 b", ())],
+                     [owner_rec("98 b", at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_silent("chat answer, queued send: 98 b names item 98, its send is queued, the copy answers 98; the %s send "
+                      "clears" % name, p)
+
+
+def case_queued_repo_refusal_does_not_promise_a_page_answer():
+    """A queued send for a repo item refuses without the page clause: a repo item has no page, so the page writer's
+    answer clears nothing. Red today: the queued refusal adds the page clause to every queued refusal."""
+    for name, send_input in desktop_sends("acme/widgets rename"):
+        p = page_run(new_cfg(), "repo-queued-text-%s" % name, [("rename", (REPO_ITEM,))],
+                     [owner_rec("rename")] + queued_send(name, send_input))
+        reason = block_reason(p)
+        check("repo queued send: blocks (%s)" % name, p.code == 0 and reason is not None, p.desc())
+        if reason is not None:
+            check("repo queued send: the refusal does not say a page answer clears it (%s)" % name,
+                  PAGE_ANSWER_SENTENCE not in reason, reason)
+
+
+def case_queued_page_refusal_keeps_the_page_answer_sentence():
+    """A queued send for a page item that the page does not answer keeps the clause that says the page writer's answer
+    clears it. Green today; red when the clause is cut from the queued refusal."""
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-page-keeps-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=waiting_repo())
+        expect_held("queued page refusal, no answer: the %s send stays held" % name, p)
+        reason = block_reason(p) or ""
+        check("queued page refusal, no answer: the refusal keeps the page answer clause (%s)" % name,
+              PAGE_ANSWER_SENTENCE in reason, reason)
+
+
+def case_queued_send_ignores_another_artifacts_items():
+    """A queued send stays held when a read of another artifact's items shows item 98 answered after the owner's message:
+    only the waiting page's own items clear it. Green today; red when the read-back drops the waiting-page check."""
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-other-artifact-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input)
+                     + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup",
+                                                            url=OTHER_URL), tool_id="rb1"),
+                        result_rec("rb1", response_of([("disk-cleanup", answered)]))], cwd=repo)
+        expect_held("queued answer, another artifact: its items show 98 answered; the %s send stays held" % name, p)
+
+
+def case_queued_send_ignores_an_errored_read_back():
+    """A queued send stays held when the read-back of the waiting page's items is an error, though its content holds
+    item 98 answered after the owner's message. Green today; red when the error check is cut."""
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "queued-errored-read-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input)
+                     + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"),
+                                 tool_id="rb1"),
+                        result_rec("rb1", response_of([("disk-cleanup", answered)]), is_error=True)], cwd=repo)
+        expect_held("queued answer, errored read-back: the %s send stays held" % name, p)
+
+
+WAITS_ROW = {"repo": "swlshiv/claude-settings", "pr": 4640}  # the waits key an item carries while a PR watches it
+BLOCK_A = "rename item 555 now"  # an unfiled page item: its history read is the one the cache keeps
+BLOCK_A_AT = "2026-10-13T15:00:00Z"  # block A's owner message: 10:00 CDT
+BLOCK_B_AT = "2026-10-13T16:00:00Z"  # block B's owner message: 11:00 CDT
+BLOCK_A_EPOCH = datetime.datetime(2026, 10, 13, 15, 0, tzinfo=datetime.timezone.utc).timestamp()
+BLOCK_B_EPOCH = datetime.datetime(2026, 10, 13, 16, 0, tzinfo=datetime.timezone.utc).timestamp()
+
+
+def case_queued_send_stays_refused_when_a_waits_row_moves_replied():
+    """A queued send stays held when an item with a waits key shows a replied time after the owner's message but holds
+    no new answer: the waits write moves `replied` on its own (waiting-page SKILL; stale_pages.py refuses to trust
+    `replied` on an item with waits). Red today: _answer_after reads that time as an answer on an open item. Checked on
+    the copy and on a read-back of the item."""
+    repo = answer_copy("waits-open-copy", [("disk-cleanup", 98, dict(
+        status="open", reply="Keep it.", replied="2026-10-13T15:10:00Z", waits=WAITS_ROW))])
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "waits-open-copy-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_held("waits row, copy: an open item whose replied time moved after the message stays held; the %s send"
+                    % name, p)
+    row = answer_doc("disk-cleanup", 98, status="open", reply="Keep it.", replied="2026-10-13T15:10:00Z",
+                     waits=WAITS_ROW)
+    repo = record_repo("unfiled", copy_files(UNFILED))
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "waits-open-read-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input)
+                     + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"),
+                                 tool_id="rb1"),
+                        result_rec("rb1", response_of([("disk-cleanup", row)], form="string"))], cwd=repo)
+        expect_held("waits row, read-back: an open item whose replied time moved after the message stays held; the %s "
+                    "send" % name, p)
+
+
+def case_queued_send_clears_on_a_waits_row_closed_after_the_owner():
+    """A queued send clears when an item with a waits key is closed after the owner's message: a waits key does not hide
+    a real answer. Green today; the companion of the case above."""
+    repo = answer_copy("waits-closed-copy", [("disk-cleanup", 98, dict(
+        status="closed", reply="", closed="2026-10-13T15:12:00Z", waits=WAITS_ROW))])
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "waits-closed-copy-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_silent("waits row, copy: an item with waits closed after the message clears the queued send; the %s send"
+                      % name, p)
+
+
+def case_queued_send_stays_refused_when_another_number_closed_after_the_owner():
+    """A queued send to item 98 stays held when a commit after the owner's message closed item 99, and the tip holds no
+    item 98. The history read keeps only the items numbered 98, so another number's answer is no answer to 98. Green
+    today. Red under the mutant that drops the number filter in Homes.answered_after."""
+    repo = record_repo("waits-other-number", {}, history=[
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER)}),
+        (CLOSED_AFTER_OWNER_AT, {item_path(FILLER[0]): full_item(*FILLER, status="closed",
+                                                              closed="2026-10-13T15:12:00Z")}),
+    ])
+    fixture_scope("other number: item 99 closed after the message, in the tip", repo, FILLER[0], held=True,
+                  touched_after=True)
+    for name, send_input in desktop_sends(SENT):
+        p = page_run(new_cfg(), "other-number-%s" % name, [(NEUTRAL, (PAGE_ITEM,))],
+                     [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input), cwd=repo)
+        expect_held("other number: item 99 closed after the message, item 98 held; the %s send" % name, p)
+
+
+def case_page_filing_history_is_read_for_each_owner_time():
+    """Two owner blocks in one Stop: block A (10:00 CDT) reads the history of the waiting copy from its own time, and
+    block B (11:00 CDT) from its own time. Item 98 was deleted at 15:20Z, after A and before B, so the deletion files 98
+    for A and is no filing for B: B's refusal still names page:98. Green today. Red under the mutant that returns the
+    cached history of any time."""
+    repo = record_repo("filing-per-time", {}, history=[
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item_path("disk-cleanup"): full_item("disk-cleanup", 98)}),
+        (DELETED_AT, {item_path("disk-cleanup"): None}),
+    ])
+    deleted = int(git(repo, "log", "-1", "--format=%ct", "refs/remotes/origin/" + RECORD_BRANCH, "--",
+                      item_path("disk-cleanup")).strip())
+    check("filing per time: scope, the deletion of 98 is after block A and before block B",
+          BLOCK_A_EPOCH < deleted < BLOCK_B_EPOCH, str(deleted))
+    p = page_run(new_cfg(), "filing-per-time", [(BLOCK_A, ("- fb-0958-6 [page] -> page:555",)),
+                                                (NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(BLOCK_A, at=BLOCK_A_AT), send_rec("Ruling on item 555 now"),
+                  owner_rec(NEUTRAL, at=BLOCK_B_AT), send_rec(SENT)], cwd=repo)
+    expect_unfiled("filing per time: block B, with item 98 deleted before its message, is unfiled", p, "fb-0958-7", 98)
+
+
+def starts_of(sid, blocks, records, cwd):
+    """One page Stop run with a git-start log: its result and the logged starts."""
+    cfg = new_cfg()
+    env = git_counter(cfg)
+    return page_run(cfg, sid, blocks, records, cwd=cwd, extra_env=env), git_lines(env)
+
+
+def starts_with(lines, word):
+    """The logged starts whose argument list holds `word` as a whole token."""
+    return sum(1 for ln in lines if word in ln.split())
+
+
+def copy_starts(lines):
+    """The logged starts that read the waiting copy's items: a git grep, a git log on them, or a git cat-file."""
+    return [ln for ln in lines if "waiting/items/" in ln.split() or "cat-file" in ln.split()]
+
+
+def case_held_refusal_git_starts_match_the_docs():
+    """The git starts that read the waiting copy on a held send, as the guard's docs state them. A tip that holds item 98
+    unanswered starts one git grep of the items. A deleted answer that the history read reaches starts that grep, one git
+    log and one git cat-file: three in all. A read-back that answers first starts none. The repo-root and roadmap starts
+    of a Stop are not counted here. Red under the mutant that starts a second git cat-file in the history read."""
+    send_name, send_input = desktop_sends(SENT)[0]
+    p, lines = starts_of("cost-held-tip", [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
+                         answer_copy("cost-held-tip", [("disk-cleanup", 98, dict(status="open"))]))
+    expect_held("cost, tip holds item 98: the send stays held", p)
+    tip = copy_starts(lines)
+    check("cost, tip holds item 98: one git grep of the items, no history read", len(tip) == 1
+          and starts_with(tip, "grep") == 1, repr(lines))
+    p, lines = starts_of("cost-held-deleted", [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
+                         record_repo("cost-held-deleted", {}, history=closed_then_deleted_history(
+                             BEFORE_OWNER_AT, reply="Keep it.", closed="2026-10-13T14:45:00Z")))
+    expect_held("cost, deleted answer read from history: the send stays held", p)
+    deleted = copy_starts(lines)
+    check("cost, deleted answer: one git grep, one git log and one git cat-file, three in all", len(deleted) == 3
+          and starts_with(deleted, "grep") == 1 and starts_with(deleted, "log") == 1
+          and starts_with(deleted, "cat-file") == 1, repr(lines))
+    answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
+    p, lines = starts_of("cost-read-back", [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input)
+                         + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"),
+                                     tool_id="rb1"),
+                            result_rec("rb1", response_of([("disk-cleanup", answered)], form="string"))],
+                         record_repo("unfiled", copy_files(UNFILED)))
+    expect_silent("cost, read-back answers first: the send clears", p)
+    check("cost, read-back answers first: no git start reads the items", copy_starts(lines) == [], repr(lines))
 
 
 def case_chat_multi_pick_partial_send_blocks():
@@ -2190,7 +3955,7 @@ def case_chat_pick_with_a_send_passes():
             ("143 b", [owner_rec("143 b"), send_rec("Ruling on page item 143: b")]),
             ("137 a, 138 b", [owner_rec("137 a, 138 b"), send_rec("Ruling on pages 137 and 138: a, b")]),
             ("99 a (done)", [owner_rec("99 a (done)"), used_rec("ArtifactData", {
-                "action": "set", "collection": "items", "doc_id": "99", "data": {"n": 99}})])):
+                "action": "set", "url": PAGE_URL, "collection": "items", "doc_id": "99", "data": {"n": 99}})])):
         p = page_run(new_cfg(), "pick-sent", [(text, ())], records, cwd=repo)
         expect_silent("pick answer: %r with a send proving its numbers passes" % text, p)
 
@@ -2412,9 +4177,31 @@ def case_closed_note_without_a_home_blocks():
         expect_block("close home: %r blocks" % item, p, named=("fb-0958-4",))
 
 
+# A refusal's clauses are cut at a sentence stop, a semicolon, a colon or a line end. A clause that names the ledger
+# is the one a reader takes as the rule for the ledger.
+LEDGER_CLAUSE_END = re.compile(r"[.;:!]\s|\n")
+LEDGER_SENDS = re.compile(r"\b(push|pushed|commit|put|write|save|copy|move)\b", re.IGNORECASE)
+
+
+def ledger_clauses(reason):
+    return [c for c in LEDGER_CLAUSE_END.split(reason) if "ledger" in c.lower()]
+
+
+def says_ledger_sheet_is_no_home(reason):
+    """True when a clause that names the ledger also says it is no home."""
+    return any(re.search(r"\b(not|no|never)\b|n't\b", c, re.IGNORECASE) and re.search(r"\bhomes?\b", c, re.IGNORECASE)
+               for c in ledger_clauses(reason))
+
+
+def sends_a_note_to_ledger(reason):
+    """True when the reason names `push-ledger`, or a clause that names the ledger tells the reader to put content
+    there."""
+    return "push-ledger" in reason or any(LEDGER_SENDS.search(c) for c in ledger_clauses(reason))
+
+
 def case_closed_note_with_a_home_passes():
     """A closed note with a tracked file, a step on a lane branch, or a page passes. So do a closed question
-    and an open note. Each passes today too."""
+    and an open note. A file that exists only on the ledger branch is no home: a closed note homed to it blocks."""
     p = homed(new_cfg(), "close-file", ("- fb-0958-4 [note] -> decisions/a-ruling.md [closed]",))
     expect_silent("close home: a closed note homed to a tracked file passes", p)
     p = homed(new_cfg(), "close-step", ("- fb-0958-4 [note] -> step:%s [closed]" % STEP_SLUG,), cwd=step_repo())
@@ -2427,6 +4214,17 @@ def case_closed_note_with_a_home_passes():
     expect_silent("close home: a closed question homed to answered stays green", p)
     p = homed(new_cfg(), "open-note", ("- fb-0958-4 [note] -> noted",))
     expect_silent("close home: an open note homed to noted stays green", p)
+    p = homed(new_cfg(), "close-ledger", ("- fb-0958-4 [note] -> decisions/ledger-only.md [closed]",),
+              cwd=ledger_repo())
+    expect_block("close home: a closed note homed to a file only on a ledger branch blocks", p,
+                 named=("fb-0958-4",))
+    reason = block_reason(p) or ""
+    check("close home: the ledger refusal says a ledger sheet is not a home",
+          says_ledger_sheet_is_no_home(reason), reason)
+    check("close home: the ledger refusal still names the homes that are: a tracked file, a step, a page",
+          all(word in reason.lower() for word in ("tracked", "step", "page")), reason)
+    check("close home: the ledger refusal names no ledger write as its remedy",
+          not sends_a_note_to_ledger(reason), reason)
 
 
 # Task homes: a task may name a step, as a closed note may. A ruling may not: steps hold tasks, not rulings.
@@ -2442,9 +4240,9 @@ def expect_step_on_lane_only(name, root):
 
 
 def case_task_open_step_home_passes():
-    """An open task whose home is `step:<slug>` passes when the step file is a blob on a lane branch. Red
-    today: a task's home is read as a path under todo, debts or debt-notes, so the step home is refused as
-    not a tracked task home. The step is on a lane branch only, so the pass proves the branch read."""
+    """An open task whose home is `step:<slug>` passes when the step file is a blob on a lane branch. The step
+    home is read before the task paths under todo, debts or notes. The step is on a lane branch only, so the
+    pass proves the branch read."""
     repo = step_repo()
     expect_step_on_lane_only("task step home", repo)
     p = homed(new_cfg(), "task-step", ("- fb-0958-7 [task] -> step:%s" % STEP_SLUG,), cwd=repo)
@@ -2515,7 +4313,7 @@ def case_closed_note_backtick_step_home_passes():
 
 
 def case_task_step_home_without_a_task_layout_passes():
-    """A task whose home is `step:<slug>` passes in a repo with no todo, debts or debt-notes home, when the step
+    """A task whose home is `step:<slug>` passes in a repo with no todo, debts or notes home, when the step
     file is a blob on a lane branch. Green control: the step file is read before the layout's task homes."""
     repo = step_repo(debts=False)
     expect_step_on_lane_only("bare task step home", repo)
@@ -2709,7 +4507,7 @@ def case_long_or_bulleted_message_is_a_burst():
         expect_block("burst %s: blocks" % sid, p)
         block = read_blocks(read_file(inbox_of(cfg, sid)))[0]
         check("burst %s: the reason names the message" % sid,
-              names_message(block_reason(p) or "", stamp_of(block["header"]), text), block_reason(p))
+              names_message(block_reason(p) or "", heading_time_of(block["header"]), text), block_reason(p))
 
 
 def case_burst_jotted_passes():
@@ -2769,6 +4567,269 @@ def case_run_folder_sweep_removes_old_siblings_keeps_new():
     check("sweep: an old sibling run folder goes", not os.path.exists(old), old)
     check("sweep: a new sibling run folder stays", os.path.isdir(new), new)
     check("sweep: this run's own folder is made", os.path.isdir(own), own)
+
+
+# --------------------------------------------------------------------------- audit hold cases
+# The audit hold (decision precompact-handoff, item 16): while an Audit: agent runs, the audit flag reads `sent` and
+# reread_check.audit_held reads "held". The inbox Stop check then defers its reasons. They go out as a systemMessage with
+# no block, and the burst set stays in the turns file, so the first Stop after the hold opens raises it again. Every case
+# runs on a synthetic clock (LOCAL_TIME_NOW).
+
+HOLD_NOW = "2026-12-01T17:16:00+00:00"  # the Stop's clock in every hold case: 11:16 CST
+HOLD_SPAWN = "2026-12-01T17:10:00.000Z"  # the Audit: spawn, six minutes before HOLD_NOW: inside the 20-minute hold cap
+HOLD_AT = ("2026-12-01T17:14:00+00:00", "2026-12-01T17:15:00+00:00")  # the capture clock of each burst message
+HOLD_HEADERS = ("2026-12-01 11:14 CST (UTC-06:00)", "2026-12-01 11:15 CST (UTC-06:00)")
+HOLD_TEXTS = ("the audit hold should not block the inbox", "defer the inbox items while the audit runs")
+HOLD_TU = "hold-audit-1"  # the Audit: spawn's tool_use id
+HOLD_REPLY = "MISSING\n- `#40001` open PR with no line in the handoff\nDONE\n- `#40002` merged\n"
+HOLD_READ_SOURCE = r"""import json, sys
+sys.path.insert(0, sys.argv[1])
+import reread_check
+payload = json.loads(sys.stdin.read())
+if sys.argv[2] == "held":
+    print(reread_check.audit_held(payload)[0])
+else:
+    print(reread_check.audit_state(payload["transcript_path"])[0])
+"""
+
+
+def hold_read_probe():
+    """The child that prints reread_check's reading of the session: `held` (audit_held) or `state` (audit_state)."""
+    path = os.path.join(ROOT, "hold_read.py")
+    if not os.path.exists(path):
+        write_file(path, HOLD_READ_SOURCE)
+    return path
+
+
+def hold_read(cfg, sid, transcript, mode):
+    """reread_check's reading of the fixture: "held" for the hold, "state" for the transcript's audit state. A child
+    that crashes reads as its own text, which no case accepts. A "held" call expects a held fixture, where audit_held
+    writes nothing."""
+    p = run(hold_read_probe(), payload({"session_id": sid, "transcript_path": transcript}), cfg,
+            args=(HERE, mode), extra_env={"LOCAL_TIME_NOW": HOLD_NOW})
+    return p.out.strip() if p.code == 0 else "crashed: " + p.desc()
+
+
+def hold_spawn_rec():
+    """The session's Audit: spawn, with no result yet: a running agent. Its brief's first line carries the marker."""
+    brief = "%s compare the handoff with this session's transcript.\nName each MISSING and DONE item." % (
+        shared_names.EXPLORE_AUDIT_MARKER)
+    return used_rec("Agent", {"prompt": brief}, tool_id=HOLD_TU, at=HOLD_SPAWN)
+
+
+def hold_flag_of(cfg, sid):
+    """The audit flag, where precompact_handoff.audit_flag_path keeps it under the config folder."""
+    return os.path.join(cfg, "state", "handoff", sid + ".audit")
+
+
+def hold_transcript(cfg, sid, flag, results=()):
+    """The session's transcript: the running Audit: spawn, then `results`. `flag` is the audit flag's text, or None for
+    no flag file. Returns the transcript's path."""
+    write_transcript(cfg, sid, [hold_spawn_rec()] + list(results))
+    if flag is not None:
+        write_file(hold_flag_of(cfg, sid), flag)
+    return transcript_of(cfg, sid)
+
+
+def hold_burst(cfg, sid):
+    """Two messages, each captured at its own minute, with no items: a burst that needs items."""
+    for text, at in zip(HOLD_TEXTS, HOLD_AT):
+        p = capture(cfg, sid, text, extra_env={"LOCAL_TIME_NOW": at})
+        check("hold: message captured: %r" % text[:20], ran_central(p), p.desc())
+
+
+def hold_stop(cfg, sid, transcript, extra_env=None, cwd=None):
+    """One Stop with the guard's clock at HOLD_NOW and the session's transcript in the payload. `cwd` is the session's
+    folder: the fixture repo unless a case names one."""
+    return guard(cfg, sid, cwd=cwd, transcript=transcript, extra_env=dict(extra_env or {}, LOCAL_TIME_NOW=HOLD_NOW))
+
+
+def hold_opens(cfg, sid, transcript):
+    """One Stop, and the count of its opens of the transcript made from reread_check.py (the probe's FG_OPEN_LOG). The
+    other Stop checks read the same transcript, so a count of every open would not isolate the hold."""
+    log = os.path.join(os.path.dirname(cfg), "hold-opens-%s.log" % sid)
+    p = hold_stop(cfg, sid, transcript, extra_env={"FG_OPEN_LOG": log,
+                                                    "FG_OPEN_NAME": os.path.basename(transcript)})
+    return p, len(read_or_empty(log).splitlines())
+
+
+def hold_names_each_message(name, sysmsg, cfg, sid):
+    """Each message of the inbox is named in `sysmsg`, by its stamp or by the start of its text."""
+    for block in read_blocks(read_or_empty(inbox_of(cfg, sid))):
+        heading_time = heading_time_of(block["header"])
+        check("%s: names the message at %s" % (name, heading_time),
+              names_message(sysmsg, heading_time, block["text"] or ""), sysmsg)
+
+
+def case_held_hold_defers_a_burst_with_no_items():
+    """While the audit hold reads held, a burst with no items gives no block. Its reasons go out in a systemMessage
+    that says the hold defers them, so the agent still hears them."""
+    cfg, sid = new_cfg(), "hold-defer"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold defer: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    check("hold defer: the Stop exits 0", p.code == 0, p.desc())
+    obj = guard_json(p)
+    check("hold defer: no decision block while the hold reads held", not is_block(obj), p.desc())
+    sysmsg = str((obj or {}).get("systemMessage") or "")
+    check("hold defer: the systemMessage says the hold defers the reasons", "defer" in sysmsg.lower(), p.desc())
+    hold_names_each_message("hold defer", sysmsg, cfg, sid)
+
+
+HOLD_LIST_BLOCKS = 45  # no-item messages in one hold: their reasons run past 10,000 characters
+
+
+def hold_list_heading_time(i):
+    """A distinct Central heading time for each message of the long hold list, all before HOLD_NOW."""
+    return "2026-12-01 %02d:%02d CST (UTC-06:00)" % (10 + i // 60, i % 60)
+
+
+def hold_defer_lead():
+    """The text that HOLD_DEFER opens with, before its reasons. It is read from feedback_guard.py, the one home. None
+    when that module cannot load."""
+    try:
+        spec = importlib.util.spec_from_file_location("feedback_guard_for_inbox", GUARD_PATH)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.HOLD_DEFER.split("%s")[0]
+    except Exception:
+        return None
+
+
+def case_hold_defer_first():
+    """While the audit hold reads held, the systemMessage opens with the hold's line. A fail-open note that the same
+    Stop already carries (a ruling item whose repo is outside git) comes after that line, not before it."""
+    cfg, sid = new_cfg(), "hold-defer-first"
+    write_inbox(cfg, sid, [(HOLD_HEADERS[0], "a ruling with its home", ("- fb-1201-1 [ruling] -> decisions/a.md",)),
+                           (HOLD_HEADERS[1], HOLD_TEXTS[1], ())])
+    transcript = hold_transcript(cfg, sid, "sent")
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold defer first: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript, cwd=cfg)
+    obj = guard_json(p)
+    check("hold defer first: no decision block while the hold reads held", not is_block(obj), p.desc())
+    sysmsg = str((obj or {}).get("systemMessage") or "")
+    check("hold defer first: the fixture carries the fail-open note", FAIL_OPEN in sysmsg, p.desc())
+    lead = hold_defer_lead()
+    check("hold defer first: the hold's line is read from feedback_guard.py", bool(lead), p.desc())
+    check("hold defer first: the systemMessage opens with the hold's line, not the note",
+          bool(lead) and sysmsg.startswith(lead), sysmsg[:300])
+
+
+def case_hold_list_uncut():
+    """While the audit hold reads held, a long hold list is not cut. Every message in it is named, the last one too, and
+    the list runs past 10,000 characters. The row that would cut a systemMessage is unverified and not enforced."""
+    cfg, sid = new_cfg(), "hold-list-uncut"
+    write_inbox(cfg, sid, [(hold_list_heading_time(i), "message %d: no items jotted, and the audit hold defers it" % i, ())
+                           for i in range(HOLD_LIST_BLOCKS)])
+    transcript = hold_transcript(cfg, sid, "sent")
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold list uncut: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    obj = guard_json(p)
+    check("hold list uncut: no decision block while the hold reads held", not is_block(obj), p.desc())
+    sysmsg = str((obj or {}).get("systemMessage") or "")
+    check("hold list uncut: the systemMessage runs past 10,000 characters, so a cut at 10,000 would show",
+          len(sysmsg) > 10000, "%d characters" % len(sysmsg))
+    check("hold list uncut: the systemMessage row is not enforced", limits.field_cap("systemMessage") is None,
+          "field_cap reads %r" % (limits.field_cap("systemMessage"),))
+    hold_names_each_message("hold list uncut", sysmsg, cfg, sid)
+
+
+def case_hold_opened_by_report_blocks_the_burst_again():
+    """GREEN control: the held Stop keeps the burst set in the turns file. At the first Stop after the agent reports,
+    the hold opens and the burst blocks again."""
+    cfg, sid = new_cfg(), "hold-report"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    held = hold_stop(cfg, sid, transcript)
+    check("hold report: the held Stop exits 0", held.code == 0, held.desc())
+    state = turns_state(cfg, sid) or {}
+    check("hold report: the turns file keeps both burst messages through the held Stop",
+          {0, 1} <= set(state.get("burst", [])), state)
+    write_transcript(cfg, sid, [hold_spawn_rec(), result_rec(tool_id=HOLD_TU, content=HOLD_REPLY)])
+    reading = hold_read(cfg, sid, transcript, "state")
+    check("hold report: the transcript reads as reported", reading == "reported", "audit_state reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    expect_block("hold report: the first Stop after the report blocks the burst", p)
+    hold_names_each_message("hold report", block_reason(p) or "", cfg, sid)
+
+
+def case_hold_opened_by_cleared_flag_blocks_the_burst_again():
+    """GREEN control: the audit flag is gone at the next Stop, so the hold has opened, and the burst blocks."""
+    cfg, sid = new_cfg(), "hold-cleared"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    held = hold_stop(cfg, sid, transcript)
+    check("hold cleared: the held Stop exits 0", held.code == 0, held.desc())
+    if os.path.exists(hold_flag_of(cfg, sid)):
+        os.remove(hold_flag_of(cfg, sid))
+    p = hold_stop(cfg, sid, transcript)
+    expect_block("hold cleared: the first Stop with no audit flag blocks the burst", p)
+    hold_names_each_message("hold cleared", block_reason(p) or "", cfg, sid)
+
+
+def case_denied_audit_spawn_owes_the_audit_and_blocks():
+    """GREEN control: a denied Audit: spawn owes the audit, which is not a hold. The burst blocks at once."""
+    cfg, sid = new_cfg(), "hold-denied"
+    denied = result_rec(tool_id=HOLD_TU, content="Agent could not start.", is_error=True)
+    transcript = hold_transcript(cfg, sid, "sent", results=(denied,))
+    hold_burst(cfg, sid)
+    reading = hold_read(cfg, sid, transcript, "state")
+    check("hold denied: the transcript reads as denied", reading == "denied", "audit_state reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    expect_block("hold denied: a denied Audit: spawn owes the audit, so the burst blocks", p)
+    hold_names_each_message("hold denied", block_reason(p) or "", cfg, sid)
+
+
+def case_owed_or_no_audit_flag_still_blocks_the_burst():
+    """GREEN control: an owed audit flag ("1", as PostCompact writes it) and no audit flag at all both leave the burst
+    blocking. Neither is a hold."""
+    for sid, flag, label in (("hold-owed", "1", "owed flag"), ("hold-no-flag", None, "no flag")):
+        cfg = new_cfg()
+        transcript = hold_transcript(cfg, sid, flag)
+        hold_burst(cfg, sid)
+        p = hold_stop(cfg, sid, transcript)
+        expect_block("hold %s: the burst blocks" % label, p)
+        hold_names_each_message("hold %s" % label, block_reason(p) or "", cfg, sid)
+
+
+def case_held_stop_with_every_message_jotted_prints_nothing():
+    """GREEN, empty state: a held Stop with nothing to defer (every message has its items) prints nothing. A deferral
+    line on every held Stop would fail here."""
+    cfg, sid = new_cfg(), "hold-empty"
+    transcript = hold_transcript(cfg, sid, "sent")
+    write_file(inbox_of(cfg, sid), render_block(HOLD_TEXTS[0], header=HOLD_HEADERS[0], items=(ITEM_LINE,))
+               + render_block(HOLD_TEXTS[1], header=HOLD_HEADERS[1], items=(ITEM_LINE_2,)))
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold empty: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    expect_silent("hold empty: a held Stop with every message jotted prints nothing",
+                  hold_stop(cfg, sid, transcript))
+
+
+def case_stop_with_no_held_audit_reads_no_transcript_for_the_hold():
+    """Cost pin: a Stop with no audit flag, or an owed one, opens the transcript for the hold 0 times. The hold costs
+    one flag read there, so these Stops stay cheap."""
+    for sid, flag, label in (("hold-cost-none", None, "no flag"), ("hold-cost-owed", "1", "owed flag")):
+        cfg = new_cfg()
+        transcript = hold_transcript(cfg, sid, flag)
+        hold_burst(cfg, sid)
+        p, opens = hold_opens(cfg, sid, transcript)
+        check("hold cost, %s: the Stop exits 0" % label, p.code == 0, p.desc())
+        check("hold cost, %s: the hold opens the transcript 0 times" % label, opens == 0, "%d opens" % opens)
+
+
+def case_held_stop_reads_the_transcript_for_the_hold_once():
+    """Cost control: a held Stop opens the transcript for the hold exactly once, the one read the hold costs. A Stop
+    that skips that read counts 0 and fails here."""
+    cfg, sid = new_cfg(), "hold-cost-held"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    p, opens = hold_opens(cfg, sid, transcript)
+    check("hold cost control: the held Stop exits 0", p.code == 0, p.desc())
+    check("hold cost control: a held Stop opens the transcript for the hold once", opens == 1, "%d opens" % opens)
 
 
 # --------------------------------------------------------------------------- agent hand-back cases
@@ -2852,6 +4913,398 @@ def case_cross_session_tag_mid_line_is_owner_text():
           captured_texts(cfg, sid))
 
 
+# --------------------------------------------------------------------------- bash echo and bare paste cases
+
+# The records the harness writes for a `!` command: the typed command, then its output.
+BASH_ECHOES = (
+    ("the input record", "<bash-input>git status --short</bash-input>"),
+    ("the output record", "<bash-stdout>a.txt\nb.txt</bash-stdout><bash-stderr></bash-stderr>"),
+    ("an empty output record", "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"),
+    ("a multi-line input record", "<bash-input>cat <<'EOF'\nline one\nline two\nEOF</bash-input>"),
+    ("a multi-line output record with whitespace around",
+     "\n<bash-stdout>ok\nok\nok</bash-stdout>\n<bash-stderr></bash-stderr>\n"),
+)
+# A paste with no words of the owner's own around it. The owner pasted it, so it is the owner's message.
+BARE_PASTE = '<pasted_content index="1">please rewrite the billing module and add tests</pasted_content>'
+TYPED_TEXT_AROUND_PASTE = (
+    ("words before the paste", 'send opus now <pasted_content index="1">reviewers please audit</pasted_content>'),
+    ("words after the paste", '<pasted_content index="1">reviewers please audit</pasted_content>\nthen the refactor'),
+    ("words on both sides", 'look at this <pasted_content index="1">reviewers please audit</pasted_content> then the refactor'),
+    ("a line of words above a paste", 'the reviewers said:\n<pasted_content index="1">reviewers please audit</pasted_content>'),
+)
+BASH_TAGS_IN_OWNER_TEXT = (
+    ("a bash-input tag quoted mid-sentence", "the log shows a <bash-input> tag I did not expect"),
+    ("a bash-stdout tag quoted mid-line", "the output had <bash-stdout>ok</bash-stdout> in it, check why"),
+    ("owner words after an input record", "<bash-input>ls</bash-input>\nwhy is the list empty?"),
+)
+
+
+def case_bash_input_echo_is_not_filed():
+    """A prompt that is only a bash-input echo is not an owner message: it is not saved, and a turn
+    of it and one short owner note does not block Stop."""
+    for label, echo in BASH_ECHOES:
+        cfg, sid = new_cfg(), "bash-echo"
+        p = capture(cfg, sid, echo)
+        check("bash echo, %s: hook ran" % label, ran_central(p), p.desc())
+        check("bash echo, %s: not saved as an owner message" % label, captured_texts(cfg, sid) == [],
+              captured_texts(cfg, sid))
+        cfg, sid = new_cfg(), "bash-echo-turn"
+        p = turn(cfg, sid, echo, "a short owner note")
+        check("bash echo, %s: the owner's note is the only message saved" % label,
+              captured_texts(cfg, sid) == ["a short owner note"], captured_texts(cfg, sid))
+        expect_silent("bash echo, %s: a turn of the echo and one short note does not block Stop" % label, p)
+
+
+def case_bare_paste_is_filed():
+    """A prompt that is only a paste, with no words of the owner's own, is an owner message: it is saved
+    verbatim. Owner pick 983 a skips bash-input echoes only."""
+    cfg, sid = new_cfg(), "bare-paste"
+    p = capture(cfg, sid, BARE_PASTE)
+    check("bare paste: hook ran", ran_central(p), p.desc())
+    check("bare paste: saved verbatim as an owner message", captured_texts(cfg, sid) == [BARE_PASTE],
+          captured_texts(cfg, sid))
+
+
+def case_typed_text_around_a_paste_is_filed():
+    """Control: a turn with typed text around a paste is an owner message, saved verbatim."""
+    for label, text in TYPED_TEXT_AROUND_PASTE:
+        cfg, sid = new_cfg(), "paste-words"
+        p = capture(cfg, sid, text)
+        check("typed text around a paste, %s: hook ran" % label, ran_central(p), p.desc())
+        check("typed text around a paste, %s: saved verbatim" % label, captured_texts(cfg, sid) == [text],
+              captured_texts(cfg, sid))
+
+
+def case_bash_tags_in_owner_text_are_filed():
+    """Control: owner text that quotes a bash tag, or that follows an input record, is saved verbatim."""
+    for label, text in BASH_TAGS_IN_OWNER_TEXT:
+        cfg, sid = new_cfg(), "bash-tag-words"
+        p = capture(cfg, sid, text)
+        check("owner text with a bash tag, %s: hook ran" % label, ran_central(p), p.desc())
+        check("owner text with a bash tag, %s: saved verbatim" % label, captured_texts(cfg, sid) == [text],
+              captured_texts(cfg, sid))
+
+
+# --------------------------------------------------------------------------- scheduled prompt cases
+
+# A session's own timed check-in, as its transcript holds it: an isMeta record, promptSource "system", turnOrigin
+# "scheduled" and the wakeup fields. The owner never typed it, so capture does not save it (debt inbox-saves-other-notices).
+CHECK_IN = ("Check-in for PR 4428.\n"
+            "Read the PR's checks and reviews, and say which are still open.\n"
+            "Reply with the verdict and the next step.")
+TYPED_NOTE = "please also run the lint"
+# The cloud session variable that makes the owner-turn check read a seed record (hooks/override.py LANE_ENV). Cleared
+# here, so the cost case counts the owner-turn read alone.
+LANE_ENV = "CLAUDE_CODE_REMOTE_SESSION_ID"
+
+
+def scheduled_rec(text):
+    """A session's own cron-fired check-in as the transcript holds it."""
+    return {"type": "user", "isMeta": True, "promptSource": "system", "turnOrigin": "scheduled",
+            "wakeupSource": "schedule_wakeup", "wakeupText": text,
+            "message": {"role": "user", "content": text}}
+
+
+def typed_rec(text, turn_origin="human"):
+    """The owner's typed turn. `turn_origin` None leaves the key out, as an older transcript does."""
+    rec = {"type": "user", "message": {"role": "user", "content": text}}
+    if turn_origin is not None:
+        rec["turnOrigin"] = turn_origin
+    return rec
+
+
+def transcript_lines(cfg, *lines):
+    """A transcript beside the case's config folder: one line per record, a dict dumped as JSON and a str written as it is.
+    No lines make an empty file."""
+    path = os.path.join(os.path.dirname(cfg), "transcript.jsonl")
+    write_file(path, "".join((ln if isinstance(ln, str) else json.dumps(ln)) + "\n" for ln in lines))
+    return path
+
+
+def capture_from(cfg, sid, prompt, transcript=None, extra_env=None, probe=False):
+    """capture() with the payload's transcript_path, left out when `transcript` is None. `probe` runs the hook through the
+    probe, which counts the opens that FG_OPEN_LOG names."""
+    obj = {"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": prompt, "cwd": cfg}
+    if transcript is not None:
+        obj["transcript_path"] = transcript
+    if probe:
+        return run(probe_path(), payload(obj), cfg, args=(HERE, LT_PATH), extra_env=extra_env)
+    return run(LT_PATH, payload(obj), cfg, extra_env=extra_env)
+
+
+def owner_turn_opens(cfg, sid, prompt, transcript):
+    """(Proc, the opens of `transcript` made from hooks/override.py during one capture). The cloud seed variable is cleared,
+    so the list holds the owner-turn read alone."""
+    log = os.path.join(os.path.dirname(cfg), "owner-turn-opens.log")
+    env = {"FG_OPEN_LOG": log, "FG_OPEN_NAME": os.path.basename(transcript), "FG_OPEN_FRAME": "override.py",
+           LANE_ENV: ""}
+    p = capture_from(cfg, sid, prompt, transcript, extra_env=env, probe=True)
+    return p, read_or_empty(log).splitlines()
+
+
+def case_scheduled_check_in_is_not_saved():
+    """A session's own cron-fired check-in is a harness record, not the owner's words: capture does not save it, so the
+    Stop check has no message to file an item for."""
+    cfg, sid = new_cfg(), "sched-plain"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN)))
+    check("scheduled check-in: hook ran", ran_central(p), p.desc())
+    check("scheduled check-in: not saved to the inbox", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+
+
+def case_typed_check_in_words_are_saved():
+    """Control: the same words typed by the owner are saved once, whether the record says turnOrigin human or has no
+    turnOrigin. Words that look like a check-in are the owner's when the owner typed them."""
+    for label, rec in (("turnOrigin human", typed_rec(CHECK_IN, "human")),
+                       ("turnOrigin absent", typed_rec(CHECK_IN, None))):
+        cfg, sid = new_cfg(), "typed-check-in"
+        p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, rec))
+        check("typed check-in words, %s: hook ran" % label, ran_central(p), p.desc())
+        check("typed check-in words, %s: saved once" % label, captured_texts(cfg, sid) == [CHECK_IN],
+              captured_texts(cfg, sid))
+
+
+def case_app_led_seed_is_not_saved():
+    """A started session's seed behind an app block is no typed word, under either head. With no transcript record on disk
+    to read, capture saves nothing. Control: the owner's typed words behind an app block, with no record, are saved once."""
+    for head, brief in SEED_BRIEFS:
+        for label, transcript in (("no transcript path", None), ("an empty transcript", "empty")):
+            cfg, sid = new_cfg(), "seed-capture"
+            path = None if transcript is None else transcript_lines(cfg)
+            p = capture_from(cfg, sid, app_prompt(brief), path)
+            check("app-led seed, %s, %s: hook ran" % (head, label), ran_central(p), p.desc())
+            check("app-led seed, %s, %s: not saved" % (head, label), captured_texts(cfg, sid) == [],
+                  captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "seed-capture-control"
+    p = capture_from(cfg, sid, app_prompt(TYPED_NOTE))
+    check("app-led typed words, no record: hook ran", ran_central(p), p.desc())
+    check("app-led typed words, no record: saved once", captured_texts(cfg, sid) == [TYPED_NOTE],
+          captured_texts(cfg, sid))
+
+
+def case_app_view_element_is_cut_with_its_block():
+    """An app block, the artifact view element, then the owner's words: capture saves the words alone, because the element
+    is cut with the block (_transcript.strip_view_note). The element with no words saves nothing. Each prompt's typed
+    record is on disk. Control: an app block then words, with no element, saves the words."""
+    for label, prompt, content, want in (
+            ("control, an app block then words", app_prompt(TYPED_NOTE), app_owner_content(TYPED_NOTE), [TYPED_NOTE]),
+            ("an app block, the view element, then words", app_view_prompt(TYPED_NOTE),
+             app_view_content(TYPED_NOTE), [TYPED_NOTE]),
+            ("an app block and the view element alone", app_view_prompt(), app_view_content(), [])):
+        cfg, sid = new_cfg(), "view-element"
+        p = capture_from(cfg, sid, prompt, transcript_lines(cfg, owner_content_rec(content)))
+        check("view element, %s: hook ran" % label, ran_central(p), p.desc())
+        check("view element, %s: saves %r" % (label, want), captured_texts(cfg, sid) == want, captured_texts(cfg, sid))
+
+
+# An app-led prompt's capture (the block stripped, nothing saved for an empty or notice rest) is pinned in
+# hooks/test_local_time.py (check_app_led_capture, check_nothing_saved). The app-led owner records of the Stop check are
+# in case_page_queued_and_app_led_owner_records_anchor and case_page_each_identical_block_needs_its_own_send.
+
+
+def case_unknown_check_saves_the_prompt():
+    """Fail safe. No transcript_path, a transcript that cannot be read, no record that matches, a record the check cannot
+    read, or a line cut short: the owner's prompt is saved, as it is today. Unknown never drops the owner's words."""
+    shapes = (
+        ("no transcript_path in the payload", lambda cfg: None),
+        ("a path to a missing file", lambda cfg: os.path.join(os.path.dirname(cfg), "missing.jsonl")),
+        ("an empty file", lambda cfg: transcript_lines(cfg)),
+        ("no record matches the prompt", lambda cfg: transcript_lines(cfg, typed_rec("a different owner message"))),
+        ("a user record whose message is not a dict, after the check-in record",
+         lambda cfg: transcript_lines(cfg, scheduled_rec(CHECK_IN), {"type": "user", "message": "a bare string"})),
+        ("invalid JSON lines, then the check-in record cut short",
+         lambda cfg: transcript_lines(cfg, "{not json", "[1, 2", json.dumps(scheduled_rec(CHECK_IN))[:-25])),
+        ("invalid JSON lines, then the owner's typed record",
+         lambda cfg: transcript_lines(cfg, "{not json", typed_rec(CHECK_IN))),
+    )
+    for label, make in shapes:
+        cfg, sid = new_cfg(), "unknown-check"
+        p = capture_from(cfg, sid, CHECK_IN, make(cfg))
+        check("unknown check, %s: hook ran" % label, ran_central(p), p.desc())
+        check("unknown check, %s: the prompt is saved" % label, captured_texts(cfg, sid) == [CHECK_IN],
+              captured_texts(cfg, sid))
+
+
+def case_other_harness_records_are_not_saved():
+    """Each harness mark alone skips the prompt: isMeta, promptSource system, or turnOrigin scheduled. Each has a control,
+    the same words in the owner's record without that mark."""
+    shapes = (
+        ("isMeta alone", dict(owner_rec(CHECK_IN), isMeta=True), owner_rec(CHECK_IN)),
+        ("promptSource system alone", dict(owner_rec(CHECK_IN), promptSource="system"), owner_rec(CHECK_IN)),
+        ("turnOrigin scheduled alone", dict(owner_rec(CHECK_IN), turnOrigin="scheduled"),
+         typed_rec(CHECK_IN, "human")),
+    )
+    for label, rec, control in shapes:
+        cfg, sid = new_cfg(), "harness-mark"
+        p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, rec))
+        check("harness mark, %s: hook ran" % label, ran_central(p), p.desc())
+        check("harness mark, %s: not saved" % label, captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+        cfg, sid = new_cfg(), "harness-mark-control"
+        p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, control))
+        check("harness mark, control without it (%s): hook ran" % label, ran_central(p), p.desc())
+        check("harness mark, control without it (%s): saved once" % label, captured_texts(cfg, sid) == [CHECK_IN],
+              captured_texts(cfg, sid))
+
+
+def case_check_in_record_not_last_still_decides():
+    """The check-in's record is followed by an assistant reply, a tool call and its result. Under the settled rule a later
+    user or assistant record makes the check-in an old record, so the owner's prompt is saved, not skipped. Control: the
+    owner's typed record with the same records after it is saved."""
+    after = [said_rec("Checking the PR now."), used_rec("Bash", {"command": "gh pr view 4428"}, tool_id="t9"),
+             result_rec("t9", "open")]
+    cfg, sid = new_cfg(), "not-last"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), *after))
+    check("check-in record not last: hook ran", ran_central(p), p.desc())
+    check("check-in record not last: saved once", captured_texts(cfg, sid) == [CHECK_IN], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "not-last-control"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, typed_rec(CHECK_IN), *after))
+    check("typed record not last: hook ran", ran_central(p), p.desc())
+    check("typed record not last: saved once", captured_texts(cfg, sid) == [CHECK_IN], captured_texts(cfg, sid))
+
+
+def case_last_identical_record_decides():
+    """Two records hold the same words: a check-in and the owner's typed turn. The last matching record decides, as
+    _own_record does, and a matched check-in is skipped only when no later user or assistant record follows it. Order
+    typed then check-in: the check-in is the last conversation record, so the words are skipped, though the owner typed
+    them first. Order check-in then typed: the typed record matches last, so the words are saved. Order check-in then an
+    assistant record, with the owner's typed turn not yet written: a conversation record follows the check-in, so the
+    words are saved."""
+    cfg, sid = new_cfg(), "twin-typed-last"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), typed_rec(CHECK_IN)))
+    check("identical records, check-in then typed: hook ran", ran_central(p), p.desc())
+    check("identical records, check-in then typed: saved once", captured_texts(cfg, sid) == [CHECK_IN],
+          captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "twin-scheduled-last"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, typed_rec(CHECK_IN), scheduled_rec(CHECK_IN)))
+    check("identical records, typed then check-in: hook ran", ran_central(p), p.desc())
+    check("identical records, typed then check-in: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "twin-late-typed"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), said_rec("Checking the PR now.")))
+    check("identical records, check-in then assistant, typed not yet written: hook ran", ran_central(p), p.desc())
+    check("identical records, check-in then assistant, typed not yet written: saved once",
+          captured_texts(cfg, sid) == [CHECK_IN], captured_texts(cfg, sid))
+
+
+def case_check_in_then_an_owner_prompt_files_only_the_owner():
+    """The check-in fires, then the owner types one short line. The inbox holds exactly the typed line, and the Stop check
+    demands no item: the check-in is no message of the turn."""
+    cfg, sid = new_cfg(), "e2e-check-in"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN)))
+    check("end to end: the check-in's capture ran", ran_central(p), p.desc())
+    transcript = transcript_lines(cfg, scheduled_rec(CHECK_IN), typed_rec(TYPED_NOTE))
+    p = capture_from(cfg, sid, TYPED_NOTE, transcript)
+    check("end to end: the owner's capture ran", ran_central(p), p.desc())
+    check("end to end: the inbox holds exactly the typed line", captured_texts(cfg, sid) == [TYPED_NOTE],
+          captured_texts(cfg, sid))
+    expect_silent("end to end: the Stop check demands no item for the check-in", guard(cfg, sid, transcript=transcript))
+
+
+def case_early_skips_read_no_transcript():
+    """Cost and order. A task notice or a bash-input echo leaves before the owner-turn check, so it opens no transcript.
+    An ordinary typed prompt with a transcript_path opens that transcript once: the check reads it one time."""
+    for label, prompt in (("a task notice", NOTICE_TASK), ("a bash-input echo", "<bash-input>git status</bash-input>")):
+        cfg, sid = new_cfg(), "cost-early"
+        p, opens = owner_turn_opens(cfg, sid, prompt, transcript_lines(cfg, owner_rec(prompt)))
+        check("cost, %s: hook ran" % label, ran_central(p), p.desc())
+        check("cost, %s: the transcript is not opened" % label, opens == [], opens)
+    cfg, sid = new_cfg(), "cost-typed"
+    p, opens = owner_turn_opens(cfg, sid, TYPED_NOTE, transcript_lines(cfg, typed_rec(TYPED_NOTE)))
+    check("cost, a typed prompt: hook ran", ran_central(p), p.desc())
+    check("cost, a typed prompt: its transcript is opened once", len(opens) == 1, opens)
+
+
+# The records a session writes after a check-in, before any later user or assistant record, as measured on a transcript.
+OUTPUT_STYLE_REC = {"type": "attachment", "attachment": {"type": "output_style", "style": "default"}}
+HOOK_SUCCESS_REC = {"type": "attachment", "attachment": {"type": "hook_success", "hookName": "UserPromptSubmit"}}
+QUEUE_REC = {"type": "queue-operation", "operation": "enqueue"}
+HARNESS_TAIL = [OUTPUT_STYLE_REC, HOOK_SUCCESS_REC, QUEUE_REC, HOOK_SUCCESS_REC]
+
+
+def case_check_in_followed_only_by_harness_records_is_skipped():
+    """A check-in followed by attachment, queue-operation and hook_success records, and no later user or assistant record,
+    is still the session's last conversation record when its hook runs: the prompt is skipped. Control: the owner's typed
+    record with the same tail is saved, so the tail alone does not change the result."""
+    cfg, sid = new_cfg(), "harness-tail"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), *HARNESS_TAIL))
+    check("check-in with a harness-only tail: hook ran", ran_central(p), p.desc())
+    check("check-in with a harness-only tail: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "harness-tail-control"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, typed_rec(CHECK_IN), *HARNESS_TAIL))
+    check("typed record with a harness-only tail: hook ran", ran_central(p), p.desc())
+    check("typed record with a harness-only tail: saved once", captured_texts(cfg, sid) == [CHECK_IN],
+          captured_texts(cfg, sid))
+
+
+FIRED_WORDS = "Check the PR for the fired task."
+FIRED_BLOCK = "<system-reminder>\nThis task fired at 2026-12-06 09:00 CST.\n</system-reminder>"
+
+
+def case_fired_task_record_is_skipped():
+    """A fired scheduled task's block (hooks/override.py FIRED_TASK) marks its record as not the owner's. The block follows
+    owner words here: a prompt that starts with the block is dropped by the prefix test before its record is read, so only
+    this shape reaches the record check. Control: the same words typed with no block are saved."""
+    prompt = FIRED_WORDS + "\n" + FIRED_BLOCK
+    cfg, sid = new_cfg(), "fired-task"
+    p = capture_from(cfg, sid, prompt, transcript_lines(cfg, owner_rec(prompt)))
+    check("fired task record: hook ran", ran_central(p), p.desc())
+    check("fired task record: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "fired-task-control"
+    p = capture_from(cfg, sid, FIRED_WORDS, transcript_lines(cfg, owner_rec(FIRED_WORDS)))
+    check("fired task control, the words with no block: hook ran", ran_central(p), p.desc())
+    check("fired task control, the words with no block: saved once", captured_texts(cfg, sid) == [FIRED_WORDS],
+          captured_texts(cfg, sid))
+
+
+SUMMARY_TEXT = "This session is being continued from a previous conversation. Carry on with the PR check."
+
+
+def case_compact_summary_record_is_skipped():
+    """A compaction summary record (isCompactSummary) is not the owner's turn, so the prompt that matches it is skipped.
+    Control: the same words in an owner's record without the mark are saved."""
+    cfg, sid = new_cfg(), "compact-summary"
+    p = capture_from(cfg, sid, SUMMARY_TEXT, transcript_lines(cfg, dict(owner_rec(SUMMARY_TEXT), isCompactSummary=True)))
+    check("compaction summary record: hook ran", ran_central(p), p.desc())
+    check("compaction summary record: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "compact-summary-control"
+    p = capture_from(cfg, sid, SUMMARY_TEXT, transcript_lines(cfg, owner_rec(SUMMARY_TEXT)))
+    check("compaction summary control, no mark: hook ran", ran_central(p), p.desc())
+    check("compaction summary control, no mark: saved once", captured_texts(cfg, sid) == [SUMMARY_TEXT],
+          captured_texts(cfg, sid))
+
+
+COMMAND_TEXT = ("<command-name>/effort</command-name>\n<command-message>effort</command-message>\n"
+                "<command-args>high</command-args>")
+COMMAND_WORDS = "set the effort to high"
+
+
+def case_command_record_is_skipped():
+    """A command record (hooks/override.py COMMAND_RECORDS, a record whose text starts with a command tag) is not the
+    owner's turn: the prompt that matches it is skipped. Control: plain owner words are saved."""
+    cfg, sid = new_cfg(), "command-record"
+    p = capture_from(cfg, sid, COMMAND_TEXT, transcript_lines(cfg, owner_rec(COMMAND_TEXT)))
+    check("command record: hook ran", ran_central(p), p.desc())
+    check("command record: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "command-record-control"
+    p = capture_from(cfg, sid, COMMAND_WORDS, transcript_lines(cfg, owner_rec(COMMAND_WORDS)))
+    check("command record control, plain words: hook ran", ran_central(p), p.desc())
+    check("command record control, plain words: saved once", captured_texts(cfg, sid) == [COMMAND_WORDS],
+          captured_texts(cfg, sid))
+
+
+def case_non_string_transcript_path_saves():
+    """A transcript_path that is not a string (a number, a list) reads no transcript, so no record matches and the prompt is
+    saved. Control: a string path to a transcript that holds the check-in skips the same prompt."""
+    for label, value in (("a number", 5), ("a list", ["transcript.jsonl"])):
+        cfg, sid = new_cfg(), "non-str-path"
+        p = capture_from(cfg, sid, CHECK_IN, value)
+        check("non-string transcript_path, %s: hook ran" % label, ran_central(p), p.desc())
+        check("non-string transcript_path, %s: saved once" % label, captured_texts(cfg, sid) == [CHECK_IN],
+              captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "non-str-control"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN)))
+    check("string transcript_path control: hook ran", ran_central(p), p.desc())
+    check("string transcript_path control: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+
+
 # --------------------------------------------------------------------------- page note cases
 
 PAGE_URL = "https://claude.ai/artifact/3f9c1e2a-5b7d-4e8f-9a1b-2c3d4e5f6a7b"
@@ -2898,9 +5351,19 @@ def response_of(docs, form="string", extra=()):
     return "\n".join(lines)
 
 
-def tool_input(action, collection="answers", doc_id="a-7k2", **extra):
-    """The tool_input of an ArtifactData call. doc_id None leaves the key out, as a list does."""
-    obj = {"action": action, "url": PAGE_URL, "collection": collection}
+def tool_input(action, collection="answers", doc_id="a-7k2", url=PAGE_URL, **extra):
+    """The tool_input of an ArtifactData call, in the shape its schema gives: `url` is described as required, `action`
+    is the verb, `collection` is required for every action but batch, and a batch names its ops in `writes`. doc_id
+    None leaves the key out, as a list does. action None leaves it out too: a claude-artifacts db tool carries its
+    verb in its tool name, not in its input. collection None leaves the key out, as a batch names its collections in
+    its writes. url None leaves the key out."""
+    obj = {"action": action, "url": url, "collection": collection}
+    if action is None:
+        del obj["action"]
+    if url is None:
+        del obj["url"]
+    if collection is None:
+        del obj["collection"]
     if doc_id is not None:
         obj["doc_id"] = doc_id
     obj.update(extra)
@@ -3201,6 +5664,13 @@ PROBE_SOURCE = r"""import json, os, re, runpy, subprocess, sys
 sys.path.insert(0, sys.argv[1])
 import decision_watch
 
+# FG_CLOCK, when set, is a synthetic clock: time.monotonic reads it, and it moves FG_CLOCK_STEP s at each child start.
+CLOCK = None
+if os.environ.get("FG_CLOCK"):
+    import time as real_time
+    CLOCK = [float(os.environ["FG_CLOCK"])]
+    real_time.monotonic = lambda: CLOCK[0]
+
 
 # FG_STUB_PICK is a JSON list of [item id, phrase]. The answer names, for each pair, the first candidate line of
 # the prompt whose text holds the phrase, so a case names a candidate by its words, not by its ref.
@@ -3217,10 +5687,12 @@ def pick(prompt):
 
 
 def stub(prompt, model=decision_watch.MODEL, timeout=decision_watch.MODEL_TIMEOUT, shape=None,
-         effort="xhigh"):
+         effort="xhigh", **rest):
+    entry = {"prompt": prompt, "model": model, "timeout": timeout, "effort": effort}
+    if CLOCK is not None:
+        entry["now"] = CLOCK[0]  # the clock at the call: the time spent before it is this minus the start
     with open(os.environ["FG_STUB_LOG"], "a", encoding="utf-8") as f:
-        f.write(json.dumps({"prompt": prompt, "model": model, "timeout": timeout,
-                            "effort": effort}) + "\n")
+        f.write(json.dumps(entry) + "\n")
     if os.environ.get("FG_STUB_DROP"):
         path, prefix = json.loads(os.environ["FG_STUB_DROP"])
         with open(path, encoding="utf-8") as f:
@@ -3241,11 +5713,42 @@ class CountingPopen(subprocess.Popen):
         if log and argv and argv[0].replace("\\", "/").rsplit("/", 1)[-1].lower() in ("git", "git.exe"):
             with open(log, "a", encoding="utf-8") as f:
                 f.write(" ".join(argv) + "\n")
+        if CLOCK is not None:
+            CLOCK[0] += float(os.environ.get("FG_CLOCK_STEP") or 0)
         super().__init__(args, *rest, **kwargs)
 
 
 subprocess.Popen = CountingPopen
 decision_watch.invoke_model = stub
+
+
+# FG_OPEN_LOG names a file. Each open of the file named FG_OPEN_NAME, made from a frame of the file named FG_OPEN_FRAME
+# (default reread_check.py), appends its path to it. The audit hold's transcript read is counted apart from the reads the
+# other Stop checks make. The capture's owner-turn read names hooks/override.py as its frame.
+if os.environ.get("FG_OPEN_LOG"):
+    import builtins
+    real_open = builtins.open
+
+
+    def from_counted_frame():
+        want = os.environ.get("FG_OPEN_FRAME") or "reread_check.py"
+        frame = sys._getframe()
+        while frame is not None:
+            if os.path.basename(frame.f_code.co_filename) == want:
+                return True
+            frame = frame.f_back
+        return False
+
+
+    def counting_open(file, *args, **kwargs):
+        name = os.environ.get("FG_OPEN_NAME", "")
+        if name and os.path.basename(str(file)) == name and from_counted_frame():
+            with real_open(os.environ["FG_OPEN_LOG"], "a", encoding="utf-8") as log:
+                log.write(str(file) + "\n")
+        return real_open(file, *args, **kwargs)
+
+
+    builtins.open = counting_open
 sys.argv = [sys.argv[2]] + sys.argv[3:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
@@ -4011,15 +6514,29 @@ SECOND_DEBT_TEXT = "# Spin rate floor\n\nThe spin rate may not drop below six de
 BACKLOG_TODO = "# Todo\n\n- Wheel speed cap: raise the spin limit\n"
 BACKLOG_NOTES = "# Notes\n\n- keep the wheel speed setting in the reader\n"
 TODO_REF, NOTE_REF, DEBT_REF = "todo:3", "note:3", "debt:" + DEBT_SLUG
+OLD_NOTE_PHRASE = "keep the wheel speed setting in the reader"  # the words of the old notes file's line 3
+# One file per note: each file in the notes folder is one note, a candidate under `note:<slug>`.
+NOTE_FILE_SLUG, OTHER_NOTE_SLUG = "wheel-speed-setting", "wheel-speed-floor"
+NOTE_FILE_TEXT = "- wheel-speed-setting: the spin rate is held in the reader (lint/check_reader.py)\n"
+OTHER_NOTE_TEXT = "- wheel-speed-floor: the spin floor is set in the reader (lint/check_reader.py)\n"
+NOTE_FILE_PHRASE = "the spin rate is held in the reader"
+NOTE_FILE_REF = "note:" + NOTE_FILE_SLUG
+NOTES_README_TEXT = "# Notes\n\nOne note per file.\n"
 
 
-def backlog_repo(name):
-    """A rolled-out repo whose backlog holds each candidate kind, untracked: the todo file, the notes file and
-    two debts. A case names one of them as its item's home."""
+def backlog_repo(name, notes=(), commit=False):
+    """A rolled-out repo whose backlog holds each candidate kind: the todo file, the notes file and two debts,
+    untracked unless `commit`. `notes` (slug, text) pairs add one note file each to the notes folder. A case names
+    one of them as its item's home. `commit` puts the whole backlog on main, so a home read finds each file tracked."""
     root = repeat_repo(name, debt=True)
     write_file(os.path.join(root, "docs", "todo.md"), BACKLOG_TODO)
     write_file(os.path.join(root, "docs", "debts", "notes.md"), BACKLOG_NOTES)
     write_file(os.path.join(root, "docs", "debts", SECOND_DEBT_SLUG + ".md"), SECOND_DEBT_TEXT)
+    for slug, text in notes:
+        write_file(os.path.join(root, "docs", "notes", slug + ".md"), text)
+    if commit:
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "backlog")
     return root
 
 
@@ -4121,6 +6638,86 @@ def case_repeat_debt_home_is_never_a_candidate_for_its_item():
     check("debt home control: the item homed to another debt still marks against this debt",
           inbox_line(cfg, NEW_SID, "fb-1104-2") == other_line + " repeats " + DEBT_REF,
           inbox_line(cfg, NEW_SID, "fb-1104-2"))
+
+
+def case_repeat_note_file_is_a_backlog_candidate_under_its_own_ref():
+    """A file in the layout's notes folder is one note: a backlog candidate under `note:<slug>`. Controls: the old
+    notes file's line keeps its `note:<line>` ref, and the folder's README is no note."""
+    root = backlog_repo("repeat-notes-folder", notes=[(NOTE_FILE_SLUG, NOTE_FILE_TEXT)])
+    write_file(os.path.join(root, "docs", "notes", "README.md"), NOTES_README_TEXT)
+    cfg, sid = new_cfg(), "repeat-notes-folder"
+    capture(cfg, sid, MSG_ONE, cwd=root)
+    add_item(cfg, sid)
+    p, calls = stop(cfg, sid, root, answer=ANSWER_NONE)
+    prompt = calls[0]["prompt"] if len(calls) == 1 else ""
+    check("notes folder: one model call on the Stop", len(calls) == 1, p.desc())
+    check("notes folder: the note file is a backlog candidate under note:<slug>",
+          candidate_ref_of(prompt, NOTE_FILE_PHRASE) == NOTE_FILE_REF, prompt[-300:])
+    check("notes folder control: the old notes file's line still reads as note:<line>",
+          candidate_ref_of(prompt, OLD_NOTE_PHRASE) == NOTE_REF, prompt[-300:])
+    check("notes folder: the folder's README is no note", "note:README" not in candidate_refs(prompt), prompt[-300:])
+
+
+def case_repeat_note_file_is_never_a_candidate_for_its_own_item():
+    """A note file is its own home: an item homed to it is never marked against that note. Scope first: the note is
+    a candidate at all, so the own-home drop is what this judges. Control: an item homed to another note file still
+    marks against this one."""
+    root = backlog_repo("repeat-notes-home-file",
+                        notes=[(NOTE_FILE_SLUG, NOTE_FILE_TEXT), (OTHER_NOTE_SLUG, OTHER_NOTE_TEXT)])
+    cfg = new_cfg()
+    own_line = "- fb-1106-1 [task] -> docs/notes/%s.md" % NOTE_FILE_SLUG
+    other_line = "- fb-1106-2 [task] -> docs/notes/%s.md" % OTHER_NOTE_SLUG
+    write_inbox(cfg, NEW_SID, [(EARLY_HEADER, MSG_ONE, [own_line, other_line])])
+    answer = json.dumps({"repeats": [{"id": "fb-1106-1", "ref": NOTE_FILE_REF},
+                                     {"id": "fb-1106-2", "ref": NOTE_FILE_REF}]})
+    p, calls = stop(cfg, NEW_SID, root, answer=answer)
+    prompt = calls[0]["prompt"] if len(calls) == 1 else ""
+    check("notes home: one model call for both items", len(calls) == 1, p.desc())
+    check("notes home: the note file is a candidate before its own-home drop",
+          NOTE_FILE_REF in candidate_refs(prompt), prompt[-300:])
+    check("notes home: the item homed to the note file is not marked against its own note",
+          inbox_line(cfg, NEW_SID, "fb-1106-1") == own_line, inbox_line(cfg, NEW_SID, "fb-1106-1"))
+    check("notes home control: the item homed to another note still marks against this note",
+          inbox_line(cfg, NEW_SID, "fb-1106-2") == other_line + " repeats " + NOTE_FILE_REF,
+          inbox_line(cfg, NEW_SID, "fb-1106-2"))
+
+
+def case_notes_folder_absent_still_reads_the_old_notes_file():
+    """The empty state: a repo with no notes folder reads its old notes file's lines as `note:<line>`, as today."""
+    root = backlog_repo("repeat-no-notes-folder")
+    cfg, sid = new_cfg(), "repeat-no-notes-folder"
+    capture(cfg, sid, MSG_ONE, cwd=root)
+    add_item(cfg, sid)
+    p, calls = stop(cfg, sid, root, answer=ANSWER_NONE)
+    prompt = calls[0]["prompt"] if len(calls) == 1 else ""
+    check("no notes folder: the repo has no notes folder", not os.path.isdir(os.path.join(root, "docs", "notes")), root)
+    check("no notes folder: one model call on the Stop", len(calls) == 1, p.desc())
+    check("no notes folder: the old notes file's line still reads as note:<line>",
+          candidate_ref_of(prompt, OLD_NOTE_PHRASE) == NOTE_REF, prompt[-300:])
+
+
+def case_task_homes_drop_the_frozen_notes_file_and_keep_the_notes_folder():
+    """One file per note (decision notes-merge-union): the frozen notes file is refused as a task home, and a file in
+    the notes folder is accepted. Scope first: git tracks both files, so a refusal can only be the home rule, never an
+    untracked file. Subject: `_judge` refuses the frozen path. Controls: the same call accepts a note file, the notes
+    folder is still a task home, and a notes-folder file still reads as `note:<slug>` in the backlog."""
+    import layout  # lint/layout.py, the one home of where each kind lives
+    root = backlog_repo("task-homes-frozen-notes", notes=[(NOTE_FILE_SLUG, NOTE_FILE_TEXT)], commit=True)
+    frozen = "docs/debts/notes.md"
+    note = "docs/notes/%s.md" % NOTE_FILE_SLUG
+    check("task homes scope: the frozen notes file is on disk", os.path.isfile(os.path.join(root, *frozen.split("/"))),
+          root)
+    mod = guard_module()
+    check("task homes scope: git tracks the frozen notes file", mod.ruling_home.value_resolves(frozen, root), frozen)
+    check("task homes scope: git tracks the note file", mod.ruling_home.value_resolves(note, root), note)
+    refused = mod.Homes._judge(layout, "fb-1", "task", root, frozen, False)
+    check("task homes: the frozen notes file is refused as a task home", refused is not None, refused)
+    accepted = mod.Homes._judge(layout, "fb-1", "task", root, note, False)
+    check("task homes control: a note file is accepted as a task home", accepted is None, accepted)
+    homes = mod.kind_homes(layout, root, "task")
+    check("task homes control: the notes folder is still a task home", "docs/notes" in homes, homes)
+    refs = [ref for ref, label, text in mod.backlog_candidates(root)]
+    check("task homes control: a notes-folder file still reads as note:<slug>", NOTE_FILE_REF in refs, refs)
 
 
 def case_one_shot_grant_passes_with_its_home_and_blocks_without_one():
@@ -4356,8 +6953,9 @@ def case_standing_grant_without_a_once_item_keeps_today_reason():
 # session only. The step file is read from the record branch's remote-tracking ref, as the filing check reads
 # its copy. Every case captures the comment through the capture hook, so the block is the harness's shape.
 
-CLAUDE_SETTINGS_ORIGIN = "https://github.com/shivinate7/claude-settings.git"  # layout.repo_name reads the slug from it
-CLAUDE_SETTINGS_SLUG = "shivinate7/claude-settings"
+CLAUDE_SETTINGS_ORIGIN = "https://github.com/swlshiv/claude-settings.git"  # layout.repo_name reads the slug from it
+CLAUDE_SETTINGS_SLUG = "swlshiv/claude-settings"
+OLD_SETTINGS_ORIGIN = "https://github.com/shivinate7/claude-settings.git"  # a checkout made before the org move still names the old owner
 PAGE_CODE_URL = "https://claude.ai/code/artifact/3f9c1e2a-5b7d-4e8f-9a1b-2c3d4e5f6a7b"  # PAGE_URL's id, in the /code/ form
 PAGE_COMMENT = """[Artifact comment sent to Claude]
 Artifact: {url}
@@ -4399,13 +6997,14 @@ NOT_THE_WRITER = "session_000000000000000000000003"  # the writer a transcript n
 FORM_FAIL_OPEN = "Feedback guard: page form not checked"  # the systemMessage a page-form stand-down prints
 
 
-def claude_settings_repo():
+def claude_settings_repo(origin=CLAUDE_SETTINGS_ORIGIN, key="claude-settings"):
     """The claude-settings fixture: origin names the GitHub repo, the waiting page is PAGE_URL, and origin's record
-    branch holds two step files, one that names skills/waiting-page and one that does not."""
-    return shared_repo("claude-settings", lambda: record_repo(
-        "claude-settings", {"roadmap/data/steps/%s.json" % TEMPLATE_STEP: TEMPLATE_STEP_TEXT,
-                            "roadmap/data/steps/%s.json" % PLAIN_STEP: PLAIN_STEP_TEXT},
-        origin=CLAUDE_SETTINGS_ORIGIN))
+    branch holds two step files, one that names skills/waiting-page and one that does not. `origin` and `key` pick
+    another checkout of the same repo, such as one whose origin still names the old owner."""
+    return shared_repo(key, lambda: record_repo(
+        key, {"roadmap/data/steps/%s.json" % TEMPLATE_STEP: TEMPLATE_STEP_TEXT,
+              "roadmap/data/steps/%s.json" % PLAIN_STEP: PLAIN_STEP_TEXT},
+        origin=origin))
 
 
 def writer_records(sid):
@@ -4552,6 +7151,23 @@ def case_page_form_other_repo_passes():
         expect_silent(name, p)
 
 
+def case_page_form_old_origin_checkout_blocks():
+    """Red (ruling c164: a page comment is never answered by a thread reply). A checkout whose origin still names the
+    old owner is the settings repo for this rule, so the Stop blocks with the rule's reason. On head the scope comes
+    back None for it, and the rule passes silently."""
+    import layout  # lint/layout.py: the one home of the repo's slug
+    cfg, sid = new_cfg(), "page-form-old-origin"
+    root = claude_settings_repo(origin=OLD_SETTINGS_ORIGIN, key="claude-settings-old-origin")
+    name = "page-form red: Asked comment, [note], in a checkout whose origin names the old owner"
+    check(name + ": scope origin names the old owner", layout.repo_name(root) == "shivinate7/claude-settings",
+          layout.repo_name(root))
+    p = page_comment_run(cfg, sid, ASKED_WAKE, [NOTE_ITEM], cwd=root)
+    reason = block_reason(p)
+    check(name + ": blocks", p.code == 0 and reason is not None, p.desc())
+    if reason is not None:
+        check(name + ": reason names page-form-to-template", "page-form-to-template" in reason, reason)
+
+
 def case_page_form_not_the_writer_passes():
     """Green control. The same Asked comment in claude-settings, from a session that is not the page writer: the
     transcript names another session as writer. Silent, so the rule holds only in the writer's session."""
@@ -4669,13 +7285,66 @@ def case_fixture_git_has_no_wall_clock_bound():
     check(name + ": no call times out", not timed_out, "; ".join(timed_out))
 
 
+def case_repeat_check_waits_the_time_left_of_its_row():
+    """The repeat check is fail-soft: a timeout leaves a note that repeats are not checked, and its items count as judged.
+    It waits the command-hook-timeout row less its margin row judge-margin-repeat-check less the time spent (ruling 86e,
+    pick 92b). Two Stops on a synthetic clock, the second with 10 s more spent before its call, show the limit falls by that
+    difference; that check reads no margin row. The margin row then gives the exact limit at no time spent."""
+    runs = {}
+    for label, step in (("fast", 0), ("slow", 10)):
+        sid = "repeat-clock-" + label
+        root = repeat_repo(sid, step=True, debt=True)
+        cfg = new_cfg()
+        capture(cfg, sid, MSG_ONE, cwd=root)
+        add_item(cfg, sid, ITEM_LINE)
+        _, runs[label] = stop(cfg, sid, root, answer=repeat_answer(ITEM_ID),
+                              extra_env={"FG_CLOCK": "1000", "FG_CLOCK_STEP": str(step)})
+    fast, slow = runs["fast"], runs["slow"]
+    one_each = len(fast) == 1 and len(slow) == 1
+    check("repeat check, clock: one model call per Stop", one_each, (fast, slow))
+    if not one_each:
+        return
+    spent_fast, spent_slow = fast[0]["now"] - 1000.0, slow[0]["now"] - 1000.0
+    moved = spent_slow > spent_fast
+    check("repeat check, clock: the second Stop spends time before its call", moved, (spent_fast, spent_slow))
+    falls = fast[0]["timeout"] - slow[0]["timeout"] == spent_slow - spent_fast
+    check("repeat check: the limit falls by the time spent, so it is not a fixed limit", falls,
+          "%r s after %r s spent, %r s after %r s spent" % (fast[0]["timeout"], spent_fast, slow[0]["timeout"], spent_slow))
+    if not (moved and falls):
+        return
+    margin = limits.limit("judge-margin-repeat-check")
+    exact = fast[0]["timeout"] == limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast
+    check("repeat check: the limit is the 600 s row less its margin less the time spent", exact,
+          "%r s, margin %r s, spent %r s" % (fast[0]["timeout"], margin, spent_fast))
+
+
 CASES = (
+    case_repeat_check_waits_the_time_left_of_its_row,
     case_every_owner_message_is_captured,
     case_notices_are_never_captured,
     case_agent_hand_back_is_never_captured,
     case_owner_text_near_a_hand_back_is_captured,
     case_capture_skips_cross_session_frame,
     case_cross_session_tag_mid_line_is_owner_text,
+    case_bash_input_echo_is_not_filed,
+    case_bare_paste_is_filed,
+    case_typed_text_around_a_paste_is_filed,
+    case_bash_tags_in_owner_text_are_filed,
+    case_scheduled_check_in_is_not_saved,
+    case_typed_check_in_words_are_saved,
+    case_app_led_seed_is_not_saved,
+    case_app_view_element_is_cut_with_its_block,
+    case_unknown_check_saves_the_prompt,
+    case_other_harness_records_are_not_saved,
+    case_check_in_record_not_last_still_decides,
+    case_last_identical_record_decides,
+    case_check_in_then_an_owner_prompt_files_only_the_owner,
+    case_early_skips_read_no_transcript,
+    case_check_in_followed_only_by_harness_records_is_skipped,
+    case_fired_task_record_is_skipped,
+    case_compact_summary_record_is_skipped,
+    case_command_record_is_skipped,
+    case_non_string_transcript_path_saves,
     case_one_line_messages_never_trigger_the_guard,
     case_two_messages_in_a_turn_are_a_burst,
     case_long_or_bulleted_message_is_a_burst,
@@ -4692,6 +7361,7 @@ CASES = (
     case_guard_no_inbox_and_empty_inbox_pass_silently,
     case_guard_all_jotted_passes_silently,
     case_guard_message_without_items_blocks_and_names_it,
+    case_block_reason_remedy_first,
     case_guard_item_without_kind_or_home_blocks,
     case_guard_malformed_item_line_blocks_and_names_it,
     table_guard_handoff_drops,
@@ -4711,6 +7381,12 @@ CASES = (
     case_guard_apple_tv_burst_names_where_items_go,
     case_guard_burst_heading_after_a_jotted_message_names_its_line,
     case_guard_router_home_names_the_tracked_ruling_homes,
+    case_spare_item_below_covers_its_empty_message,
+    case_spare_items_cover_one_empty_message_each,
+    case_same_minute_block_keeps_its_own_item,
+    case_spare_item_keeps_its_home_check,
+    case_spare_item_covers_only_its_own_empty_message,
+    case_spare_covers_only_within_twelve_hours,
     case_page_send_message_proof_passes,
     case_page_sendmessage_proof_passes,
     case_page_send_with_error_result_does_not_count,
@@ -4731,7 +7407,8 @@ CASES = (
     case_page_each_block_is_checked_in_its_turn,
     case_page_stand_down_does_not_turn_off_later_blocks,
     case_page_owner_after_peer_passes,
-    case_page_queued_owner_record_anchors,
+    case_page_queued_and_app_led_owner_records_anchor,
+    case_app_led_seed_anchors_no_page_item,
     case_page_each_identical_block_needs_its_own_send,
     case_page_artifactdata_other_actions_block,
     case_page_closed_item_is_never_checked,
@@ -4752,8 +7429,28 @@ CASES = (
     case_page_read_back_proves_the_filing,
     case_page_read_back_that_misses_n_does_not_prove_the_filing,
     case_page_unfiled_remedy_offers_the_read_back,
+    case_page_read_back_of_a_second_account_link_proves_the_filing,
+    case_page_claude_artifacts_read_back_proves_the_filing,
+    case_page_claude_artifacts_read_of_another_collection_does_not_prove_the_filing,
+    case_page_claude_artifacts_db_write_proves_the_send,
+    case_export_scan_counts_a_claude_artifacts_db_write_of_items,
+    case_export_scan_counts_a_claude_artifacts_db_delete_of_items,
+    case_export_scan_counts_a_claude_artifacts_db_write_batch_naming_items,
+    case_page_claude_artifacts_read_with_action_set_proves_the_filing,
+    case_page_claude_artifacts_read_with_action_set_does_not_prove_the_send,
+    case_page_claude_artifacts_db_write_with_action_get_proves_the_send,
+    case_claude_artifacts_read_artifact_and_db_delete_do_not_prove_the_send,
+    case_page_claude_artifacts_read_artifact_does_not_prove_the_filing,
+    case_export_scan_does_not_count_a_claude_artifacts_db_write_with_no_collection,
+    case_export_scan_counts_an_artifactdata_str_replace_of_items,
+    case_export_scan_counts_a_claude_artifacts_db_str_replace_of_items,
+    case_artifactdata_get_list_and_query_of_items_are_reads,
+    case_page_write_without_a_url_is_no_send_proof,
+    case_page_desktop_send_must_be_delivered_to_prove_the_item,
     case_repo_send_naming_the_repo_passes,
     case_repo_send_with_error_result_does_not_count,
+    case_repo_desktop_send_must_be_delivered_to_prove_the_repo,
+    case_send_remedy_names_every_send_tool_and_no_other,
     case_repo_slug_match_ignores_case,
     case_repo_send_before_the_owner_record_blocks,
     case_repo_send_naming_another_repo_blocks,
@@ -4772,6 +7469,13 @@ CASES = (
     case_closed_repo_item_reads_no_transcript,
     case_repo_home_with_a_trailing_period_passes,
     case_repo_home_in_backticks_or_with_a_comma_is_not_malformed,
+    case_repo_paused_by_owner_ruling_passes,
+    case_repo_paused_empty_or_malformed_blocks,
+    case_repo_paused_blank_ruling_with_a_later_quote_blocks,
+    case_repo_paused_zone_out_of_range_blocks,
+    case_repo_paused_half_hour_zone_passes,
+    case_repo_without_a_paused_field_still_blocks,
+    case_repo_malformed_home_with_a_valid_pause_keeps_the_home_reason,
     case_repo_only_stand_down_names_repo_sends_not_page,
     case_page_and_repo_stand_downs_both_give_a_note,
     case_chat_pick_without_a_send_blocks,
@@ -4780,6 +7484,37 @@ CASES = (
     case_chat_pick_shapes_block,
     case_pick_letters_a_to_h_passes,
     case_chat_pick_with_a_send_passes,
+    case_chat_pick_desktop_send_must_be_delivered_to_prove_the_item,
+    case_queued_send_clears_on_a_later_peer_message_from_the_target,
+    case_queued_send_clears_after_a_fired_checkin_and_an_escalation,
+    case_queued_send_fired_checkin_without_an_escalation_refuses_with_the_route,
+    case_queued_send_resent_to_the_same_target_is_refused_as_queued_once_already,
+    case_queued_send_clears_after_a_string_delay_minutes_and_an_escalation,
+    case_queued_send_clears_after_an_at_time_and_an_escalation,
+    case_queued_send_clears_after_a_one_time_cron_fires_at_its_next_fire_time,
+    case_queued_send_clears_when_the_escalation_is_in_the_first_record_past_the_fire_time,
+    case_queued_send_then_a_delivered_same_text_send_counts,
+    case_read_result_quoting_a_queued_send_does_not_hold_a_later_write,
+    case_checkin_in_the_queued_sends_own_record_does_not_count,
+    case_queued_page_send_clears_on_an_answer_in_the_copy,
+    case_queued_page_send_clears_on_an_answer_read_back,
+    case_queued_page_send_clears_on_an_answer_at_the_owner_time,
+    case_queued_page_send_answered_before_the_owner_stays_refused,
+    case_queued_page_send_open_or_unanswered_stays_refused,
+    case_queued_page_send_unreadable_answer_fails_closed,
+    case_page_answer_without_a_send_stays_refused,
+    case_queued_send_clears_on_an_answer_deleted_after_the_owner,
+    case_queued_send_stays_refused_when_the_deleted_answer_predates_the_owner,
+    case_chat_answer_clears_a_queued_send_on_the_page_answer,
+    case_queued_repo_refusal_does_not_promise_a_page_answer,
+    case_queued_page_refusal_keeps_the_page_answer_sentence,
+    case_queued_send_ignores_another_artifacts_items,
+    case_queued_send_ignores_an_errored_read_back,
+    case_queued_send_stays_refused_when_a_waits_row_moves_replied,
+    case_queued_send_clears_on_a_waits_row_closed_after_the_owner,
+    case_queued_send_stays_refused_when_another_number_closed_after_the_owner,
+    case_page_filing_history_is_read_for_each_owner_time,
+    case_held_refusal_git_starts_match_the_docs,
     case_chat_prose_and_no_waiting_page_pass,
     case_grant_without_a_home_blocks,
     case_grant_with_a_home_passes,
@@ -4808,6 +7543,16 @@ CASES = (
     case_task_malformed_step_homes_refuse,
     case_page_check_reads_no_transcript_for_other_blocks,
     case_run_folder_sweep_removes_old_siblings_keeps_new,
+    case_held_hold_defers_a_burst_with_no_items,
+    case_hold_defer_first,
+    case_hold_list_uncut,
+    case_hold_opened_by_report_blocks_the_burst_again,
+    case_hold_opened_by_cleared_flag_blocks_the_burst_again,
+    case_denied_audit_spawn_owes_the_audit_and_blocks,
+    case_owed_or_no_audit_flag_still_blocks_the_burst,
+    case_held_stop_with_every_message_jotted_prints_nothing,
+    case_stop_with_no_held_audit_reads_no_transcript_for_the_hold,
+    case_held_stop_reads_the_transcript_for_the_hold_once,
     table_reorient_forms,
     case_reorient_unreadable_inbox_prints_message_and_one_stderr_line,
     case_page_note_get_saves_one_block,
@@ -4852,6 +7597,10 @@ CASES = (
     case_repeat_notes_home_is_never_a_candidate_for_its_item,
     case_repeat_dot_slash_debt_home_is_never_a_candidate_for_its_item,
     case_repeat_debt_home_is_never_a_candidate_for_its_item,
+    case_repeat_note_file_is_a_backlog_candidate_under_its_own_ref,
+    case_repeat_note_file_is_never_a_candidate_for_its_own_item,
+    case_notes_folder_absent_still_reads_the_old_notes_file,
+    case_task_homes_drop_the_frozen_notes_file_and_keep_the_notes_folder,
     case_one_shot_grant_passes_with_its_home_and_blocks_without_one,
     case_guard_ruling_home_is_judged_in_the_repo_the_session_worked_in,
     case_step_path_is_derived_from_override_step_dir,
@@ -4873,6 +7622,7 @@ CASES = (
     case_page_form_plain_saved_wake_passes,
     case_page_form_other_artifact_passes,
     case_page_form_other_repo_passes,
+    case_page_form_old_origin_checkout_blocks,
     case_page_form_not_the_writer_passes,
     case_page_form_failed_record_read_stands_down,
     case_page_form_saved_wake_with_a_note_blocks,
@@ -4966,19 +7716,289 @@ class CostTests(unittest.TestCase):
         self.assertEqual(bytes_written(before, snapshot(cfg)), set(),
                          "a quiet Stop changes no byte under the config folder")
 
+    def test_a_stop_with_many_ruling_homes_starts_git_a_fixed_number_of_times(self):
+        # Thirty ruling items, each homed on main, in one Stop. Their homes cost a fixed number of git starts,
+        # not two per item. The root read (rev-parse --show-toplevel) is not counted.
+        homes = tuple("docs/decisions/d-%02d.md" % i for i in range(30))
+        root = make_repo("cost-many-homes", tracked=homes, extras=ROLLED_OUT)
+        git(root, "checkout", "-q", "-B", "main")
+        cfg, sid = new_cfg(), "cost-many-homes"
+        env = git_counter(cfg)
+        captured = capture(cfg, sid, MSG_ONE, cwd=root)
+        for i in range(30):
+            add_item(cfg, sid, "- fb-0959-%d [ruling] -> docs/decisions/d-%02d.md" % (i + 1, i))
+        start = len(git_lines(env))
+        stopped, _ = stop(cfg, sid, root, answer=ANSWER_NONE, extra_env=env)
+        beyond = [ln for ln in git_lines(env, start)
+                  if not ("rev-parse" in ln.split() and "--show-toplevel" in ln.split())]
+        self.assertEqual(captured.code, 0, "the capture exits 0; got %r" % (captured.code,))
+        self.assertEqual(stopped.code, 0, "the Stop exits 0; got %r" % (stopped.code,))
+        self.assertGreaterEqual(len(beyond), 1,
+                                "the Stop checked the homes, so it starts git beyond the root read; got %r" % beyond)
+        self.assertLessEqual(len(beyond), 3,
+                             "30 ruling homes cost at most 3 git starts beyond the root read; got %d: %r"
+                             % (len(beyond), beyond))
+
+
+# --------------------------------------------------------------------------- the home reads' git starts
+# feedback_guard.problems() runs in this process. Each git start goes through ruling_home._nowindow.run, which
+# counted_git wraps: it counts the start by its argv, then raises the error a `fails` rule names, at once and with
+# no sleep. A timeout or a missing git is that error. A start counts before its rule runs, so a failed start counts.
+
+RULING_ANCHOR = "docs/decisions/anchor.md"  # one tracked file, so the repo has the ruling kind's folder (kind_homes)
+MALFORMED_ITEM = "- fb-"  # no id after `fb-`, so ITEM does not match and problems() names the line as malformed
+STOP_MESSAGE = "the carousel spins too slow"
+
+
+def ruling_paths(count):
+    """`count` ruling home paths, each under the ruling kind's folder."""
+    return tuple("docs/decisions/d-%02d.md" % i for i in range(count))
+
+
+def home_repo(name, on_main=(), on_side=()):
+    """A layout-rolled-out repo whose branch is main: `on_main` homes are committed on main, `on_side` homes on
+    SIDE_BRANCH only."""
+    root = make_repo(name, tracked=(RULING_ANCHOR,) + tuple(on_main), extras=ROLLED_OUT, side=on_side)
+    git(root, "checkout", "-q", "-B", "main")
+    return root
+
+
+def ruling_inbox(homes, extra_items=()):
+    """One inbox block with one ruling item per home, then `extra_items`."""
+    items = ["- fb-0959-%d [ruling] -> %s" % (i + 1, home) for i, home in enumerate(homes)]
+    return render_block(STOP_MESSAGE, items=items + list(extra_items))
+
+
+def malformed_inbox():
+    """A block with one valid relative ruling item, which makes the Stop's prefetch read the repo root, then a
+    malformed item. The root read is the only git start the malformed item's check reaches."""
+    return ruling_inbox(ruling_paths(1), extra_items=(MALFORMED_ITEM,))
+
+
+def describe(starts):
+    """The count of git starts and the verb of each (rev-parse, cat-file, for-each-ref), for a failure message."""
+    verbs = [argv[argv.index("-C") + 2] for argv in starts]
+    return "%d starts: %s" % (len(starts), ", ".join(verbs))
+
+
+def inbox_problems(cwd, text, worked_in=None):
+    """(problems, error): feedback_guard.problems() over `text`, in this process, with the Stop's homes read from
+    `cwd` and `worked_in` (the folder the inbox's sidecar binds). `error` is what it raised, if it raised, so an
+    escape is a failed check and never a crash."""
+    fg = guard_module()
+    try:
+        return fg.problems(fg.parse(text), "", fg.Homes(cwd, worked_in), pages=fg.Pages(None)), None
+    except Exception as exc:
+        return [], exc
+
+
+@contextlib.contextmanager
+def counted_git(fails=None):
+    """Yields the argv of each git start in the block. `fails(argv, kwargs)` names the error a start raises, or None."""
+    module = ruling_home._nowindow
+    real_run = module.run
+    starts = []
+
+    def run(argv, *args, **kwargs):
+        if os.path.basename(argv[0]) in ("git", "git.exe"):
+            starts.append(list(argv))
+            error = fails(list(argv), kwargs) if fails else None
+            if error is not None:
+                raise error
+        return real_run(argv, *args, **kwargs)
+
+    module.run = run
+    try:
+        yield starts
+    finally:
+        module.run = real_run
+
+
+def in_work_tree(root, home):
+    """Whether the repo's checked-out work tree holds `home`: the scope a case needs before it reads a home as a miss."""
+    return os.path.exists(os.path.join(root, *home.split("/")))
+
+
+def rev_parse_raises(error):
+    return lambda argv, kwargs: error if "rev-parse" in argv else None
+
+
+def timed_out_all_refs_read(argv, kwargs):
+    """The all-refs read of a home on SIDE_BRANCH: a cat-file whose input names that branch's ref. A read over every
+    ref runs past GIT_TIMEOUT, so that start raises TimeoutExpired."""
+    if "cat-file" in argv and ("refs/heads/" + SIDE_BRANCH) in (kwargs.get("input") or ""):
+        return subprocess.TimeoutExpired(argv, ruling_home.GIT_TIMEOUT)
+    return None
+
+
+def timing_out_all_refs_read():
+    """(fails, fired): `fails` is timed_out_all_refs_read, and `fired` lists the input of each start it timed out. A case
+    asserts `fired` names the side branch's ref, so the fake's timeout really fired and the case tests what it claims."""
+    fired = []
+
+    def fails(argv, kwargs):
+        error = timed_out_all_refs_read(argv, kwargs)
+        if error is not None:
+            fired.append(kwargs.get("input") or "")
+        return error
+
+    return fails, fired
+
+
+def fired_on_side_branch(fired):
+    return any(("refs/heads/" + SIDE_BRANCH) in text for text in fired)
+
+
+class HomeReadTests(unittest.TestCase):
+    def setUp(self):
+        ruling_home._answers.clear()  # the process's memo of home answers, kept across cases
+
+    # The safety case: a git that cannot read the root must not let a malformed item pass.
+
+    def test_rev_parse_timeout_still_reports_a_malformed_item(self):
+        root = home_repo("home-reads-timeout")
+        timeout = subprocess.TimeoutExpired(["git", "rev-parse"], ruling_home.GIT_TIMEOUT)
+        with counted_git(rev_parse_raises(timeout)):
+            found, error = inbox_problems(root, malformed_inbox())
+        self.assertIsNone(error, "problems() raised on a rev-parse timeout, so the Stop would pass; main still "
+                                 "reports the malformed item: %r" % (error,))
+        self.assertTrue(any("is malformed" in reason for reason in found),
+                        "a malformed item is reported when rev-parse times out; got %r" % (found,))
+
+    def test_missing_git_still_reports_a_malformed_item(self):
+        root = home_repo("home-reads-missing-git")
+        missing = FileNotFoundError(2, "No such file or directory", "git")
+        with counted_git(rev_parse_raises(missing)):
+            found, error = inbox_problems(root, malformed_inbox())
+        self.assertIsNone(error, "problems() raised with git missing, so the Stop would pass; main still reports "
+                                 "the malformed item: %r" % (error,))
+        self.assertTrue(any("is malformed" in reason for reason in found),
+                        "a malformed item is reported when git is missing; got %r" % (found,))
+
+    def test_a_malformed_item_is_reported_when_git_answers(self):
+        root = home_repo("home-reads-control")
+        with counted_git():
+            found, error = inbox_problems(root, malformed_inbox())
+        self.assertIsNone(error, "problems() raised with git answering: %r" % (error,))
+        self.assertTrue(any("is malformed" in reason for reason in found),
+                        "a malformed item is reported with git answering; got %r" % (found,))
+
+    # The cost case: a batch that times out costs no more git starts than main's per-item path.
+
+    def test_a_timed_out_batch_costs_no_more_git_starts_than_main_per_item(self):
+        root = home_repo("home-reads-misses", on_side=ruling_paths(3))
+        self.assertFalse(in_work_tree(root, ruling_paths(3)[0]),
+                         "scope: the homes are on the side branch only, so main's work tree misses them")
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails) as starts:
+            found, error = inbox_problems(root, ruling_inbox(ruling_paths(3)))
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
+        self.assertIsNone(error, "problems() raised on a timed-out batch: %r" % (error,))
+        # Main per item: 1 root read, then 2 starts (for-each-ref, all-refs read) per home that misses: 1 + 2 * 3.
+        self.assertLessEqual(len(starts), 1 + 2 * 3,
+                             "3 homes missed on the fast refs and the all-refs read timed out: main starts 7; "
+                             "got " + describe(starts))
+
+    def test_three_homes_on_main_cost_the_root_read_and_one_fast_read(self):
+        root = home_repo("home-reads-fast", on_main=ruling_paths(3))
+        with counted_git() as starts:
+            found, error = inbox_problems(root, ruling_inbox(ruling_paths(3)))
+        self.assertIsNone(error, "problems() raised on homes on main: %r" % (error,))
+        self.assertEqual(found, [], "three homes on main resolve, so nothing is reported; got %r" % (found,))
+        self.assertLessEqual(len(starts), 2, "the root read and one fast read are 2 starts; got " + describe(starts))
+        self.assertFalse(any("for-each-ref" in argv for argv in starts),
+                         "homes on main take no all-refs batch; got " + describe(starts))
+
+    # The bound after the fix, per root: a repo's homes cost at most 3 starts, however many items. An absolute home
+    # is read from the folder it names, one rev-parse per distinct folder, then its repo's batch.
+
+    def test_absolute_homes_cost_one_folder_read_and_one_batch(self):
+        homes = ruling_paths(5)
+        root = home_repo("home-reads-absolute", on_main=homes)
+        self.assertTrue(in_work_tree(root, homes[0]), "scope: the homes are on main, the branch the repo checks out")
+        absolute = [os.path.join(root, *home.split("/")) for home in homes]
+        with counted_git() as starts:
+            found, error = inbox_problems(root, ruling_inbox(absolute))
+        self.assertIsNone(error, "problems() raised on absolute homes: %r" % (error,))
+        self.assertEqual(found, [], "five absolute homes on main resolve, so nothing is reported; got %r" % (found,))
+        self.assertLessEqual(len(starts), 1 + 3,
+                             "5 absolute homes in one folder cost one folder read and at most 3 for the repo's batch, "
+                             "so 4 starts; got " + describe(starts))
+
+    def test_two_roots_with_completed_batches_cost_at_most_three_starts_per_root(self):
+        worked = home_repo("home-reads-two-ok-a", on_main=ruling_paths(3))
+        cwd = home_repo("home-reads-two-ok-b", on_side=ruling_paths(3))
+        with counted_git() as starts:
+            found, error = inbox_problems(cwd, ruling_inbox(ruling_paths(3)), worked_in=worked)
+        self.assertIsNone(error, "problems() raised with two roots: %r" % (error,))
+        self.assertEqual(found, [], "the homes resolve in one root, so nothing is reported; got %r" % (found,))
+        self.assertLessEqual(len(starts), 2 + 3 * 2,
+                             "two root reads, then at most 3 starts per root: 8 in all; got " + describe(starts))
+
+    def test_two_roots_with_a_timed_out_batch_cost_no_more_than_main_per_item(self):
+        worked = home_repo("home-reads-two-timeout-a", on_main=ruling_paths(3))
+        cwd = home_repo("home-reads-two-timeout-b", on_side=ruling_paths(3))
+        self.assertTrue(in_work_tree(worked, ruling_paths(3)[0]), "scope: the worked root holds the homes on main")
+        self.assertFalse(in_work_tree(cwd, ruling_paths(3)[0]),
+                         "scope: the second root holds the homes on its side branch only")
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails) as starts:
+            found, error = inbox_problems(cwd, ruling_inbox(ruling_paths(3)), worked_in=worked)
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
+        self.assertIsNone(error, "problems() raised with two roots on a timed-out batch: %r" % (error,))
+        self.assertEqual(found, [], "the homes resolve in the worked root, so nothing is reported; got %r" % (found,))
+        # Main per item: 2 root reads, then per home 2 starts in each root: 2 + 3 * (2 + 2) = 14.
+        self.assertLessEqual(len(starts), 2 + 3 * (2 + 2),
+                             "two roots, a timed-out all-refs read in the second, 3 homes: main starts 14; got "
+                             + describe(starts))
+
+    # The form check reads no git, so a home it refuses is reported even when its repo's batch failed. Only a home
+    # that needs a git answer stands down on a failed batch.
+
+    def test_a_bad_form_home_is_reported_when_the_batch_failed(self):
+        root = home_repo("home-reads-bad-form-failed", on_side=ruling_paths(3))
+        self.assertFalse(in_work_tree(root, ruling_paths(3)[0]),
+                         "scope: the valid homes are on the side branch only, so their all-refs read times out")
+        bad_form = "- fb-0959-9 [ruling] -> README.md"  # a README is no ruling home, so the form check refuses it
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails):
+            found, error = inbox_problems(root, ruling_inbox(ruling_paths(3), extra_items=(bad_form,)))
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
+        self.assertIsNone(error, "problems() raised on a timed-out batch with a bad-form home: %r" % (error,))
+        self.assertTrue(any("fb-0959-9" in reason and "README.md" in reason for reason in found),
+                        "a bad-form home is reported though its repo's batch failed; got %r" % (found,))
+
 
 def main():
+    if case_runner_test.no_cases_exit(CASES, "test_feedback_inbox"):
+        return 1
+    # Named cases: `test_feedback_inbox.py <case name> ...` runs only those, so a red run names its own cases. No name
+    # runs every case and CostTests, as CI does. An unknown name fails the run.
+    named = set(sys.argv[1:])
+    unknown = named - {case.__name__ for case in CASES}
+    if unknown:
+        print("test_feedback_inbox FAIL: no case named %s" % ", ".join(sorted(unknown)))
+        return 1
+    cases = [case for case in CASES if not named or case.__name__ in named]
     try:
-        for case in CASES:
+        for case in cases:
             run_case(case)
-        if not cost_probe.run_class(CostTests):
-            RED_CASES.append("CostTests")
+        if not named:
+            for case_class in (CostTests, HomeReadTests):
+                if not cost_probe.run_class(case_class):
+                    RED_CASES.append(case_class.__name__)
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
     if RED_CASES:
-        print("test_feedback_inbox FAIL: %d of %d cases red" % (len(RED_CASES), len(CASES)))
+        print("test_feedback_inbox FAIL: %d of %d cases red" % (len(RED_CASES), len(cases)))
         return 1
-    print("test_feedback_inbox PASS: all %d cases green" % len(CASES))
+    print("test_feedback_inbox PASS: all %d cases green" % len(cases))
     return 0
 
 

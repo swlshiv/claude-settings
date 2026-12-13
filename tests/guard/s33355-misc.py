@@ -13,7 +13,7 @@ LOG_CHECKS = (
      merge_import_exits_case),
     ("cite-by-id: a -F file that cannot be read is denied with the folders unread too",
      cite_unread_folders_case),
-    ("merge-checks: a gh that never answers still denies, well inside the hook's 60s budget",
+    ("merge-checks: a gh that never answers still denies, well inside the command-hook-timeout row",
      merge_hang_timeout_case),
     ("powershell: a backslash path survives tokenizing, a Bash one does not", powershell_backslash_case),
     ("wsl: a PowerShell script tag keeps its backslashes in segment_tokens", wsl_script_tag_keeps_backslash_case),
@@ -49,6 +49,10 @@ LOG_CHECKS = (
      process_start_ms_repeated_hour_cst_case),
     ("liveness: windows arm splits dead (error 87) from unreadable (error 5)",
      process_start_ms_windows_case),
+    ("liveness: windows arm reads an exit code other than 259 as CONFIRMED dead (None)",
+     process_start_ms_windows_exited_case),
+    ("liveness: windows arm reads a failed exit-code read as unreadable, never dead",
+     process_start_ms_windows_exit_code_unreadable_case),
     ("liveness: session_is_live carries True/False/None, never coercing unreadable to False",
      session_is_live_case),
     ("liveness: session_is_live says True for a repeated-hour start (01:30 CDT) in Chicago",
@@ -61,6 +65,20 @@ LOG_CHECKS = (
      worktree_live_session_two_spellings_case),
     ("liveness: worktree_live_session answers None when the identity fallback can't tell",
      worktree_live_session_path_unresolvable_case),
+    ("liveness: worktree_live_session answers False for a live record whose folder was removed, with the opt-in",
+     worktree_live_session_absent_folder_case),
+    ("liveness: worktree_live_session answers None for a record whose cwd sits under a removed folder, "
+     "with the opt-in", worktree_live_session_removed_parent_case),
+    ("liveness: worktree_live_session answers None for permission denied on a record's cwd, with or "
+     "without the opt-in", worktree_live_session_permission_denied_case),
+    ("liveness: worktree_live_session answers None for an absent target, with the opt-in",
+     worktree_live_session_absent_target_case),
+    ("liveness: worktree_live_session answers None for a removed record folder without the opt-in",
+     worktree_live_session_removed_folder_default_case),
+    ("liveness: worktree_live_session answers None for a record whose parent folder is also absent, "
+     "with the opt-in", worktree_live_session_parent_absent_case),
+    ("liveness: worktree_live_session answers False for a record whose parent folder exists and whose "
+     "leaf is absent, with the opt-in", worktree_live_session_leaf_absent_case),
     ("liveness: session_is_live reads an implied backwards clock step as unreadable, not dead",
      session_is_live_backwards_clock_step_case),
     ("worktree-home: orchestrator, no-record, home, outside-home, edit, read, removed-home, "
@@ -77,10 +95,10 @@ LOG_CHECKS = (
      worktree_home_cross_checkout_override_case),
     ("worktree-home: the cross-checkout read costs one git spawn per write call and none otherwise",
      worktree_home_cross_checkout_cost_case),
-    ("roadmap-one-writer: a push starts one rev-parse, one more for a stray push, symbolic-ref for a refspec, "
+    ("roadmap-one-writer: a push starts one rev-parse, symbolic-ref for a refspec, "
      "HEAD and bare, push.default for bare only, one config read of the remote for a literal main destination, "
      "no read for HEAD:<branch>, a --all or glob push reads the remote's URL and its tracking refs, "
-     "one rev-list for each pushed ref not to main or master, "
+     "one log for each pushed ref not to main or master, "
      "and reads the transcript only at the record branch",
      record_push_cost_case),
     ("conflict-markers: the cost probe judges a clean commit as no hit, under a stand-in git (the control)",

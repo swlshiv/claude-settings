@@ -1,0 +1,1 @@
+- guarded-run-full-path-unpinned: `guarded_run` in merge/test_merge.py refuses a claude start by its full path, but no case pins that refusal: reverting it to the exact name `claude` leaves the guard test and `test_a_claude_start_by_full_path_is_answered_by_the_fake` green. Found by PR #4497's round 1 review (claude-haiku-5-5, 2026-12-07). Seen: 2026-12-07 x1

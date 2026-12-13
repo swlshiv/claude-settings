@@ -25,6 +25,9 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 # A cloud session exports this, and install.sh then writes settings.json as a file, not a link.
 # Case 24 sets it itself.
 unset CLAUDE_CODE_REMOTE
+# The helper and the hook read this to choose the ref the pin follows. A caller's value must not reach a case; the cases
+# that mean it (49 and 57) set it themselves.
+unset CLAUDE_SETTINGS_REF
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lint/_test_git.sh"  # test-run signing opt-out
@@ -49,6 +52,7 @@ realpwd() { ( cd "$1" 2>/dev/null && pwd -P ); }
 # root and sweeps sibling run folders older than a day. Every temp path in this file sits under it.
 work=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' "$REPO_ROOT/lint") || work=""
 [ -n "$work" ] || { echo "FAIL - run folder: lint/_test_temp.py made no run folder"; exit 1; }
+mkdir -p "$work" || { echo "FAIL - run folder: the folder could not be made"; exit 1; }  # the python step above may have removed it at its exit
 work=$(realpwd "$work")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
@@ -93,9 +97,10 @@ payload_files() {
   done < "$1/landed-dirs.txt"
 }
 
-# Fake clone at $1 on branch main, with one commit. $2 is stub (marker installers) or payload
-# (the real install.sh and its manifest). autocrlf is off: this host sets it on, and that
-# would turn the scripts into CRLF.
+# Fake clone at $1 on branch main, with one commit. $2 is stub (marker installers), link (marker installers that
+# also link the config dir's settings.json, cases 68 to 70), file (a marker installer that writes the config dir's
+# settings.json in place, a regular file, case 68) or payload (the real install.sh and its manifest).
+# autocrlf is off: this host sets it on, and that would turn the scripts into CRLF.
 live_clone() {
   mkdir -p "$1"
   git -C "$1" init -q -b main
@@ -104,12 +109,51 @@ live_clone() {
   git -C "$1" config user.name t
   if [ "$2" = payload ]; then
     payload_files "$1"
-    git -C "$1" remote add origin https://github.com/shivinate7/claude-settings.git
+    git -C "$1" remote add origin https://github.com/swlshiv/claude-settings.git
+  elif [ "$2" = link ]; then
+    stub_installers "$1"
+    link_installer "$1"
+    printf '{}\n' > "$1/settings.json"
+  elif [ "$2" = file ]; then
+    file_installer "$1"
+    printf '{"clone": "%s"}\n' "$(basename "$1")" > "$1/settings.json"
   else
     stub_installers "$1"
   fi
   git -C "$1" add -A
   git -C "$1" commit -q -m init
+}
+
+# The marker installer for link: it also links the config dir's settings.json to its own folder, the act install.sh
+# makes (its ln -sfn to $SRC/settings.json). A stub stands in for install.sh because payload_files reads this repo's
+# git archive, and the copy red-run makes has no .git.
+link_installer() {
+  cat > "$1/install.sh" <<'EOF'
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+printf ran > "$here/ran-sh.txt"
+ln -sfn "$here/settings.json" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+EOF
+}
+
+# The marker installer for file: it writes the config dir's settings.json in place, as install.sh does now, so the
+# file is a regular copy of the clone's own settings.json and no link names the clone.
+file_installer() {
+  cat > "$1/install.sh" <<'EOF'
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+printf ran > "$here/ran-sh.txt"
+cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+mkdir -p "$cfg"
+cat "$here/settings.json" > "$cfg/settings.json"
+EOF
+}
+
+# Prints the folder the link $1 names, canonical, or its raw target when that folder is gone. Prints nothing when $1 is no link.
+link_dir() {
+  [ -L "$1" ] || return 0
+  ld_t=$(readlink "$1")
+  realpwd "${ld_t%/*}" || printf '%s' "$ld_t"
 }
 
 # pin_at_main CLONE: a pinned checkout at CLONE-live, detached at main's commit.
@@ -324,9 +368,9 @@ case7() {
   fi
 }
 
-# ---- Case 8: a branch switch in the clone does not change what the links point at ---------
+# ---- Case 8: a branch switch in the clone does not change the config's settings.json --------
 case8() {
-  name="case8: a branch switch in the clone does not change what the links point at"
+  name="case8: a branch switch in the clone does not change the config's settings.json, which is a regular file equal to the pin's"
   if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the link check cannot run"; return; fi
   d="$work/case8"; h="$d/home"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
   live_clone "$d/clone" payload
@@ -334,7 +378,7 @@ case8() {
   # This case pins the fail-open on a fetch failure only: the fetch fails here at once, with no network, and the
   # helper installs local main with its WARN line. A reachable origin is not this case: a local-only commit is
   # refused (case43), and an origin whose main is unrelated to local main is refused (case45).
-  git -C "$d/clone" config "url.$d/no-origin.git.insteadOf" https://github.com/shivinate7/claude-settings.git
+  git -C "$d/clone" config "url.$d/no-origin.git.insteadOf" https://github.com/swlshiv/claude-settings.git
   c0=$(git -C "$d/clone" rev-parse main)
   git -C "$d/clone" worktree add -q --detach "$d/clone-live" "$c0"
   git -C "$d/clone" worktree add -q -b feature "$d/linked"
@@ -345,7 +389,6 @@ case8() {
   git -C "$d/linked" commit -q -am main
   c1=$(git -C "$d/linked" rev-parse HEAD)
   git -C "$d/clone" branch -f main "$c1"
-  git -C "$d/clone" show "$c1:settings.json" > "$work/case8.want"
   # The real install.sh takes the install lock too. A helper that holds the lock while it runs
   # install.sh makes install.sh wait on it and fail, so the short wait turns that into a visible red.
   export CLAUDE_SETTINGS_LOCK_WAIT=5
@@ -365,10 +408,10 @@ case8() {
     bad "$name" "pinned checkout is on a branch, expected a detached HEAD"
   elif [ "$(git -C "$d/clone" symbolic-ref -q HEAD)" != refs/heads/lane ]; then
     bad "$name" "the helper changed the clone's branch"
-  elif [ ! -L "$cfg/settings.json" ]; then
-    bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a link: $out"
-  elif ! cmp -s "$cfg/settings.json" "$work/case8.want"; then
-    bad "$name" "the link does not read main's settings.json, so it follows the clone's branch"
+  elif [ -L "$cfg/settings.json" ] || [ ! -f "$cfg/settings.json" ]; then
+    bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a regular file, so the install did not write it in place: $out"
+  elif ! cmp -s "$cfg/settings.json" "$d/clone-live/settings.json"; then
+    bad "$name" "the config's settings.json is not a copy of the pin's settings.json, so it may follow the clone's branch"
   else
     ok "$name"
   fi
@@ -1036,6 +1079,28 @@ run_hook() {
   return 0
 }
 
+# The pull lock the SessionStart refresh holds: a directory in the config dir, made with mkdir and removed when the
+# child exits. pull_lock prints its path for the fixture DIR $1.
+pull_lock() { printf '%s' "$1/home/.claude-cfg/.claude-settings-pull.lock"; }
+
+# Polls, up to 10 s, until the pull lock at $1 is gone. The child removes it at exit, which can come after settle returns.
+wait_pull_lock_gone() {
+  i=0
+  while [ -e "$1" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+}
+
+# Puts a git shim first on the PATH run_hook gives the hook ($1/shim). It logs every git call to $HOME/git-all.txt,
+# then runs the real git, so the counts include the hook's own worktree list, its helper's calls and origin's fetches.
+log_all_git() {
+  real=$(command -v git)
+  cat > "$1/shim/git" <<EOF
+#!/bin/sh
+echo "\$*" >> "\$HOME/git-all.txt"
+exec "$real" "\$@"
+EOF
+  chmod +x "$1/shim/git"
+}
+
 # ---- Case 22: origin ahead -> local main and the pin move to origin/main, then the install runs from the pin ----
 case22() {
   name="case22: SessionStart hook with origin ahead moves local main to origin/main and the pinned checkout to origin/stable, then the installer runs from the pin"
@@ -1309,15 +1374,61 @@ case33() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# ---- Case 34: nothing moves -> the install log is unchanged, no installer starts, at most one fetch ----
+# Network calls of the hook, read from a git shim's log. origin_calls NAME LOG counts the logged calls of git NAME
+# whose remote is origin; origin_call_line NAME LOG prints the first of them. A call logs at the start of its line
+# when the hook runs it without a `-c` option, so the name may start the line or follow a space. A `fetch -q .` of the
+# clone's own refs (the local main move) names no origin, so it is not counted.
+origin_calls() { grep -cE "(^| )$1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null; }
+origin_call_line() { grep -E "(^| )$1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null | head -n 1; }
+
+# wanted_refs GIT_DIR: the refs the narrowed SessionStart fetch names for the origin in GIT_DIR. main is always named;
+# stable and roadmap are named only when origin holds them, since git fails a whole fetch on a refspec the remote lacks.
+wanted_refs() {
+  wr_out="refs/heads/main"
+  for wr_r in stable roadmap; do
+    git -C "$1" show-ref --verify -q "refs/heads/$wr_r" && wr_out="$wr_out refs/heads/$wr_r"
+  done
+  printf '%s\n' "$wr_out"
+}
+
+# narrow_fetch_problem LINE WANT: prints why the logged fetch LINE does not name exactly the full ref names WANT (as
+# wanted_refs prints them), and nothing when it does. Each refspec must also write its branch to origin's remote-tracking
+# ref, refs/remotes/origin/<branch>, so a destination under refs/heads/ is a problem too. A fetch that names no refspec
+# fetches every branch of origin. Flags are not pinned.
+narrow_fetch_problem() {
+  python3 -c '
+import sys
+tokens = sys.argv[1].split()
+rest = tokens[tokens.index("fetch") + 1:] if "fetch" in tokens else []
+refspecs = [token for token in rest if not token.startswith("-")][1:]
+want = sorted(sys.argv[2].split())
+if not refspecs:
+    sys.stdout.write("the fetch names no refspec, so it fetches every branch of origin: [%s]" % sys.argv[1])
+    sys.exit(0)
+pairs = sorted(tuple(token.lstrip("+").partition(":")[::2]) for token in refspecs)
+got = [src for src, _ in pairs]
+if got != want:
+    sys.stdout.write("the fetch names [%s], want [%s]: [%s]" % (" ".join(got), " ".join(want), sys.argv[1]))
+    sys.exit(0)
+for src, dst in pairs:
+    expect = "refs/remotes/origin/" + src[len("refs/heads/"):]
+    if dst != expect:
+        sys.stdout.write("the fetch writes %s to %s, want %s: [%s]" % (src, dst or "nothing", expect, sys.argv[1]))
+        break
+' "$1" "$2"
+}
+
+# ---- Case 34: nothing moves -> the install log is unchanged, no installer starts, one ls-remote and one narrowed fetch ----
 case34() {
-  name="case34: when nothing moves the hook writes nothing to the install log, starts no installer, and runs at most one fetch"
+  name="case34: when nothing moves the hook writes nothing to the install log, starts no installer, makes one ls-remote and one fetch of origin that names each of main, stable and roadmap that origin holds, and removes the pull lock at exit"
   d="$work/case34"; hook_fixture "$d" main same
-  # A git that counts its fetches and then runs the real git.
+  # origin also holds roadmap, which the roster reads, so the one fetch must keep naming it.
+  git -C "$d/origin.git" update-ref refs/heads/roadmap "$c0"
+  # A git that logs its fetch and ls-remote calls and then runs the real git.
   real=$(command -v git)
   cat > "$d/shim/git" <<EOF
 #!/bin/sh
-case " \$* " in *" fetch "*) echo fetch >> "\$HOME/git-fetches.txt" ;; esac
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
 exec "$real" "\$@"
 EOF
   chmod +x "$d/shim/git"
@@ -1327,9 +1438,18 @@ EOF
   log="$d/home/.claude-cfg/claude-settings-install.log"
   [ ! -s "$log" ] || why="$why; the install log was written: [$(cat "$log")]"
   [ ! -e "$d/home/ran-install.txt" ] || why="$why; the installer ran"
-  # Exactly one fetch: the count also shows the counting shim reached the hook at all.
-  fetches=$(grep -c . "$d/home/git-fetches.txt" 2>/dev/null)
-  [ "${fetches:-0}" -eq 1 ] || why="$why; the hook ran ${fetches:-0} fetches, want exactly 1"
+  # One fetch and one ls-remote of origin: the counts also show the counting shim reached the hook at all.
+  net="$d/home/git-net.txt"
+  fetches=$(origin_calls fetch "$net")
+  lsr=$(origin_calls ls-remote "$net")
+  if [ "${fetches:-0}" -ne 1 ]; then why="$why; the hook ran ${fetches:-0} fetches of origin, want exactly 1"
+  elif [ "${lsr:-0}" -ne 1 ]; then why="$why; the hook ran ${lsr:-0} ls-remote calls of origin, want exactly 1"
+  else
+    prob=$(narrow_fetch_problem "$(origin_call_line fetch "$net")" "$(wanted_refs "$d/origin.git")")
+    [ -z "$prob" ] || why="$why; $prob"
+  fi
+  wait_pull_lock_gone "$(pull_lock "$d")"
+  [ ! -e "$(pull_lock "$d")" ] || why="$why; the pull lock is still there after the run: the refresh did not remove it at exit"
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
@@ -1381,17 +1501,29 @@ case36() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# ---- Case 37: a pin whose settings.json changes one value is refused and not moved ----
+# ---- Case 37: a pin whose settings.json the app saved with one changed value moves; the app's copy is kept ----
+# The app rewrites the linked settings.json (a first-time prompt, /config), and that file is then the pin's only tracked
+# change. The move restores it, keeps the saved bytes as settings.json.bak in the pin, and names the changed key on stderr.
+# The saved file also reorders its keys: order alone is no change, so key "b" is not named. Cases 59 to 63 hold the other
+# key kinds, the target commit, and the refusals that stay.
 case37() {
-  name="case37: a pin whose settings.json changes a value is refused and not moved"
+  name="case37: a pin whose only change is a settings.json with a changed value moves to main, restores the file, keeps the app's copy as settings.json.bak and names the changed key"
+  command -v python3 >/dev/null 2>&1 || { skip "$name" "no python3"; return; }
   d="$work/case37"; settings_fixture "$d"
   printf '{"b": [1, 2], "a": 2}\n' > "$d/clone-live/settings.json"
+  cp "$d/clone-live/settings.json" "$d/app-saved.json"
   run_live "$d/clone"
   why=""
-  [ "$rc" -eq 1 ] || why="$why; helper exited $rc, want 1"
-  printf '%s' "$errs" | grep -q "tracked changes" || why="$why; no tracked-changes line: $errs"
-  [ "$(git -C "$d/clone-live" rev-parse HEAD)" = "$c0" ] || why="$why; the pin moved"
-  grep -q '"a": 2' "$d/clone-live/settings.json" || why="$why; the changed value was lost"
+  [ "$rc" -eq 0 ] || why="$why; helper exited $rc, want 0: $out"
+  [ "$(git -C "$d/clone-live" rev-parse HEAD 2>/dev/null)" = "$(git -C "$d/clone" rev-parse main)" ] || why="$why; the pin did not move to main"
+  cmp -s "$d/clone-live/settings.json" "$d/clone/settings.json" || why="$why; the pin's settings.json is not main's"
+  cmp -s "$d/clone-live/settings.json.bak" "$d/app-saved.json" || why="$why; settings.json.bak in the moved pin is not the app's saved file"
+  [ -e "$d/clone-live/ran-sh.txt" ] || why="$why; the installer did not run from the moved pin"
+  [ "$(printf '%s\n' "$errs" | grep -c 'WARN: settings.json key')" -eq 1 ] || why="$why; want one key line, got: $errs"
+  printf '%s\n' "$errs" | grep 'key "a"' | grep -q 'is changed' || why="$why; no line says key a is changed"
+  printf '%s\n' "$errs" | grep 'key "a"' | grep -q 'settings.json.bak' || why="$why; the key a line does not name settings.json.bak"
+  printf '%s\n' "$errs" | grep -q 'key "b"' && why="$why; key b was named though only its order differs: $errs"
+  [ -z "$(find "$h/.claude-cfg" -maxdepth 1 -name '*settings.json.bak*' 2>/dev/null)" ] || why="$why; a temp copy of the app's file is left in the config dir: $(ls -A "$h/.claude-cfg")"
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
@@ -1593,11 +1725,13 @@ case46() {
   else ok "$name"; fi
 }
 
-# ---- Case 47: the pin at origin's stable tip, main one commit past it -> one fetch of origin, no helper, no move ----
+# ---- Case 47: the pin at origin's stable tip, main one commit past it -> one narrowed fetch of origin, no helper, no move ----
 # The hook's compare is with stable, not main: main is ahead here, so a compare with main would start the helper.
 case47() {
-  name="case47: SessionStart hook with the pin at origin's stable tip and main one commit ahead runs one fetch of origin, no helper, no move"
+  name="case47: SessionStart hook with the pin at origin's stable tip and main one commit ahead runs one fetch of origin that names each of main, stable and roadmap that origin holds, no helper, no move"
   d="$work/case47"; hook_fixture "$d" trunk same
+  # origin also holds roadmap, which the roster reads, so the one fetch must keep naming it.
+  git -C "$d/origin.git" update-ref refs/heads/roadmap "$c0"
   git clone -q "$d/origin.git" "$d/pusher47"
   git -C "$d/pusher47" config user.email t@example.com
   git -C "$d/pusher47" config user.name t
@@ -1623,14 +1757,15 @@ EOF
   chmod +x "$d/shim/git"
   run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
   # The local main move is a fetch from the clone itself ("fetch -q . ..."), not from origin, so only origin's fetches count.
-  fetches=$(grep -c ' fetch -q origin' "$d/home/git-fetches.txt" 2>/dev/null)
-  last=$(grep ' fetch -q origin' "$d/home/git-fetches.txt" 2>/dev/null | tail -n 1)
+  fetches=$(origin_calls fetch "$d/home/git-fetches.txt")
+  last=$(origin_call_line fetch "$d/home/git-fetches.txt")
+  prob=$(narrow_fetch_problem "$last" "$(wanted_refs "$d/origin.git")")
   if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
   elif [ -e "$d/home/ran-install.txt" ]; then bad "$name" "the helper ran an install from $(tail -n 1 "$d/home/ran-install.txt"), want no helper with the pin at stable $c0"
   elif [ "$(git -C "$d/clone-live" rev-parse HEAD)" != "$c0" ]; then bad "$name" "the pinned checkout moved to $(git -C "$d/clone-live" rev-parse HEAD), want stable $c0"
   elif [ -s "$d/home/.claude-cfg/claude-settings-install.log" ]; then bad "$name" "the install log was written: [$(cat "$d/home/.claude-cfg/claude-settings-install.log")]"
   elif [ "${fetches:-0}" -ne 1 ]; then bad "$name" "the hook ran ${fetches:-0} fetches of origin, want exactly 1"
-  elif ! printf '%s\n' "$last" | grep -q ' fetch -q origin$'; then bad "$name" "the fetch of origin is [$last], want fetch -q origin with no refspec"
+  elif [ -n "$prob" ]; then bad "$name" "$prob"
   else ok "$name"; fi
 }
 
@@ -1863,7 +1998,7 @@ case57() {
 # The pin sits at the stale copy of stable (c0). Origin has no stable branch, so the helper pins local main (m1)
 # and prints one WARN line. Its install.sh is the real one, so it must read the commit the helper pinned, not the stale copy.
 case58() {
-  name="case58: the helper with origin's stable deleted and the clone's copy stale runs the real install.sh, which exits 0, links the config and prints one WARN naming stable"
+  name="case58: the helper with origin's stable deleted and the clone's copy stale runs the real install.sh, which exits 0, writes the config's settings.json in place and prints one WARN naming stable"
   if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the link check cannot run"; return; fi
   d="$work/case58"; h="$d/home"; SHIM="$d/shim"
   hook_fixture "$d" trunk ahead payload
@@ -1885,17 +2020,669 @@ case58() {
     bad "$name" "install.sh refused the pin: it read the stale origin/stable copy, not the commit the helper pinned: $out"
   elif [ "$rc" -ne 0 ]; then bad "$name" "helper exited $rc: $out"
   elif grep -q 'exit=[1-9]' "$cfg/claude-settings-install.log" 2>/dev/null; then bad "$name" "an install log end line exited non-zero: $(cat "$cfg/claude-settings-install.log")"
-  elif [ ! -L "$cfg/settings.json" ]; then bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a link, so the install wrote no config link: $out"
-  elif ! cmp -s "$cfg/settings.json" "$d/clone-live/settings.json"; then bad "$name" "the settings.json link does not read the pinned checkout's file"
+  elif [ -L "$cfg/settings.json" ] || [ ! -f "$cfg/settings.json" ]; then bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a regular file, so the install did not write it in place: $out"
+  elif ! cmp -s "$cfg/settings.json" "$d/clone-live/settings.json"; then bad "$name" "the config's settings.json is not a copy of the pinned checkout's file"
   elif [ "$(git -C "$d/clone-live" rev-parse HEAD)" != "$m1" ]; then bad "$name" "the pinned checkout is at $(git -C "$d/clone-live" rev-parse HEAD), want local main $m1 once origin's stable is gone"
   elif [ "$warns" -ne 1 ]; then bad "$name" "want one WARN line in the run's output, got $warns: $out"
   elif ! printf '%s\n' "$out" | grep -q 'WARN.*stable'; then bad "$name" "the one WARN line does not name stable: $out"
   else ok "$name"; fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58"
+# ---- Cases 59 to 63: a settings.json the app saved is the pin's only change (the rule case37 shows) ----
+# 59 and 60 are the moves: every key kind, and the target commit. 61 to 63 are the refusals that stay (a second dirty file,
+# bad JSON, JSON that is no object): the pin stays at its commit, the file keeps the app's bytes, no .bak is made, and no
+# key line says the file was restored. Each refusal has the same one-file change as a move, so it is the control for it.
+
+# no_key_lines: adds to why when $errs says a settings.json key was restored.
+no_key_lines() { if printf '%s\n' "$errs" | grep -q 'WARN: settings.json key'; then why="$why; a key line was printed for a refused pin: $errs"; fi; }
+
+# ---- Case 59: added, changed and removed keys each get one line ----
+case59() {
+  name="case59: an app-saved settings.json with a key added, one changed and one removed moves to main and names each key once"
+  command -v python3 >/dev/null 2>&1 || { skip "$name" "no python3"; return; }
+  d="$work/case59"; settings_fixture "$d"
+  printf '{"a": 2, "c": true}\n' > "$d/clone-live/settings.json"
+  run_live "$d/clone"
+  why=""
+  [ "$rc" -eq 0 ] || why="$why; helper exited $rc, want 0: $out"
+  [ "$(git -C "$d/clone-live" rev-parse HEAD 2>/dev/null)" = "$(git -C "$d/clone" rev-parse main)" ] || why="$why; the pin did not move to main"
+  [ "$(printf '%s\n' "$errs" | grep -c 'WARN: settings.json key')" -eq 3 ] || why="$why; want three key lines, got: $errs"
+  printf '%s\n' "$errs" | grep 'key "c"' | grep -q 'is added' || why="$why; no line says key c is added"
+  printf '%s\n' "$errs" | grep 'key "a"' | grep -q 'is changed' || why="$why; no line says key a is changed"
+  printf '%s\n' "$errs" | grep 'key "b"' | grep -q 'is missing' || why="$why; no line says key b is missing"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Case 60: the keys are read against the target commit, not against the pin's own commit ----
+# Main's tip adds key z after the pin's commit. The app's file has no z, so against the target z is missing; against the
+# pin's own commit it would be no difference. Each line names the target commit's short hash.
+case60() {
+  name="case60: the key lines compare the app's file with the commit the pin moves to, and name that commit"
+  command -v python3 >/dev/null 2>&1 || { skip "$name" "no python3"; return; }
+  d="$work/case60"; settings_fixture "$d"
+  printf '{"a": 1, "b": [1, 2], "z": 9}\n' > "$d/clone/settings.json"
+  git -C "$d/clone" add settings.json; git -C "$d/clone" commit -q -m "main adds z"
+  printf '{"a": 1, "b": [1, 2], "q": 1}\n' > "$d/clone-live/settings.json"
+  want_short=$(git -C "$d/clone" rev-parse --short main)
+  run_live "$d/clone"
+  why=""
+  [ "$rc" -eq 0 ] || why="$why; helper exited $rc, want 0: $out"
+  [ "$(git -C "$d/clone-live" rev-parse HEAD 2>/dev/null)" = "$(git -C "$d/clone" rev-parse main)" ] || why="$why; the pin did not move to main"
+  cmp -s "$d/clone-live/settings.json" "$d/clone/settings.json" || why="$why; the pin's settings.json is not main's"
+  printf '%s\n' "$errs" | grep 'key "q"' | grep -q 'is added' || why="$why; no line says key q is added"
+  printf '%s\n' "$errs" | grep 'key "z"' | grep -q 'is missing' || why="$why; no line says key z is missing against the target commit"
+  [ "$(printf '%s\n' "$errs" | grep 'WARN: settings.json key' | grep -c "$want_short")" -eq 2 ] || why="$why; each key line should name the target commit $want_short"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Case 61: a second dirty file refuses, and the app's file is left as the app saved it ----
+case61() {
+  name="case61: an app-saved settings.json plus a change to another tracked file is refused, not moved, and settings.json is not restored"
+  command -v python3 >/dev/null 2>&1 || { skip "$name" "no python3"; return; }
+  d="$work/case61"; settings_fixture "$d"
+  printf '{"a": 1, "b": [1, 2], "c": true}\n' > "$d/clone-live/settings.json"
+  cp "$d/clone-live/settings.json" "$d/app-saved.json"
+  printf 'edited\n' > "$d/clone-live/other.txt"
+  run_live "$d/clone"
+  why=""
+  [ "$rc" -eq 1 ] || why="$why; helper exited $rc, want 1"
+  printf '%s' "$errs" | grep -q "tracked changes" || why="$why; no tracked-changes line: $errs"
+  [ "$(git -C "$d/clone-live" rev-parse HEAD)" = "$c0" ] || why="$why; the pin moved"
+  [ "$(cat "$d/clone-live/other.txt")" = "edited" ] || why="$why; the other change was lost"
+  cmp -s "$d/clone-live/settings.json" "$d/app-saved.json" || why="$why; settings.json no longer holds the app's bytes"
+  [ ! -e "$d/clone-live/settings.json.bak" ] || why="$why; a settings.json.bak was made for a refused pin"
+  no_key_lines
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# settings_refused DIR CONTENT: the pin's settings.json is CONTENT, which the helper must refuse to save. Sets why.
+settings_refused() {
+  d="$1"; settings_fixture "$d"
+  printf '%s\n' "$2" > "$d/clone-live/settings.json"
+  cp "$d/clone-live/settings.json" "$d/app-saved.json"
+  run_live "$d/clone"
+  why=""
+  [ "$rc" -eq 1 ] || why="$why; helper exited $rc, want 1"
+  printf '%s' "$errs" | grep -q "tracked changes" || why="$why; no tracked-changes line: $errs"
+  [ "$(git -C "$d/clone-live" rev-parse HEAD)" = "$c0" ] || why="$why; the pin moved"
+  cmp -s "$d/clone-live/settings.json" "$d/app-saved.json" || why="$why; settings.json no longer holds the app's bytes"
+  [ ! -e "$d/clone-live/settings.json.bak" ] || why="$why; a settings.json.bak was made for a refused pin"
+  no_key_lines
+}
+
+# ---- Case 62: a settings.json that is not valid JSON refuses ----
+case62() {
+  name="case62: a settings.json that does not parse as JSON is refused as before, not moved, not restored, no .bak"
+  command -v python3 >/dev/null 2>&1 || { skip "$name" "no python3"; return; }
+  settings_refused "$work/case62" '{"a": 1, "b": [1, 2],'
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Case 63: a settings.json that parses but is no JSON object refuses ----
+# An empty list: no key of main's is in it, so a run that skipped the object check would save it and call every key removed.
+case63() {
+  name="case63: a settings.json that parses as JSON but is not an object is refused as before, not moved, not restored, no .bak"
+  command -v python3 >/dev/null 2>&1 || { skip "$name" "no python3"; return; }
+  settings_refused "$work/case63" '[]'
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Cases 64 to 67: every copy the pin move saves is kept, and a copy that cannot be made is said ----
+# The app saves settings.json again after each move, so a second save must not replace the first copy: the copies are
+# settings.json.bak, .bak.2, .bak.3 in the pin, and a move that saves nothing carries them to the new tree.
+
+# next_save CONTENT: main moves one commit on, the app saves CONTENT as the pin's settings.json (nothing when CONTENT is empty),
+# and the helper runs. Sets rc, errs and out. Needs $d, the settings_fixture folder.
+next_save() {
+  git -C "$d/clone" commit -q --allow-empty -m next
+  [ -z "$1" ] || printf '%s\n' "$1" > "$d/clone-live/settings.json"
+  run_live "$d/clone"
+}
+
+# ---- Case 64: a second save keeps the first copy and writes .bak.2 ----
+case64() {
+  name="case64: a second app-saved settings.json is saved as settings.json.bak.2 and the first settings.json.bak is kept"
+  command -v python3 >/dev/null 2>&1 || { skip "$name" "no python3"; return; }
+  d="$work/case64"; settings_fixture "$d"
+  why=""
+  next_save '{"a": 1, "b": [1, 2], "c": true}'
+  [ "$rc" -eq 0 ] || why="$why; the first move exited $rc: $out"
+  next_save '{"a": 1, "b": [1, 2], "d": 7}'
+  [ "$rc" -eq 0 ] || why="$why; the second move exited $rc: $out"
+  grep -q '"c": true' "$d/clone-live/settings.json.bak" 2>/dev/null || why="$why; settings.json.bak is not the first save"
+  grep -q '"d": 7' "$d/clone-live/settings.json.bak.2" 2>/dev/null || why="$why; settings.json.bak.2 is not the second save"
+  printf '%s\n' "$errs" | grep 'key "d"' | grep -q 'settings.json.bak.2' || why="$why; the second save's key line does not name settings.json.bak.2"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Case 65: a move that saves nothing keeps every copy and prints nothing ----
+case65() {
+  name="case65: a move with no app-saved settings.json keeps settings.json.bak and .bak.2 in the pin and prints nothing"
+  command -v python3 >/dev/null 2>&1 || { skip "$name" "no python3"; return; }
+  d="$work/case65"; settings_fixture "$d"
+  why=""
+  next_save '{"a": 1, "b": [1, 2], "c": true}'
+  next_save '{"a": 1, "b": [1, 2], "d": 7}'
+  next_save ""
+  [ "$rc" -eq 0 ] || why="$why; the move exited $rc: $out"
+  [ "$(git -C "$d/clone-live" rev-parse HEAD 2>/dev/null)" = "$(git -C "$d/clone" rev-parse main)" ] || why="$why; the pin did not move to main"
+  grep -q '"c": true' "$d/clone-live/settings.json.bak" 2>/dev/null || why="$why; settings.json.bak is gone from the moved pin"
+  grep -q '"d": 7' "$d/clone-live/settings.json.bak.2" 2>/dev/null || why="$why; settings.json.bak.2 is gone from the moved pin"
+  [ -z "$errs" ] || why="$why; a move that saved nothing printed: $errs"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Case 66: a third save of the same bytes is a new copy ----
+case66() {
+  name="case66: a third app-saved settings.json with the second save's bytes is saved as settings.json.bak.3"
+  command -v python3 >/dev/null 2>&1 || { skip "$name" "no python3"; return; }
+  d="$work/case66"; settings_fixture "$d"
+  why=""
+  next_save '{"a": 1, "b": [1, 2], "c": true}'
+  next_save '{"a": 1, "b": [1, 2], "d": 7}'
+  next_save '{"a": 1, "b": [1, 2], "d": 7}'
+  [ "$rc" -eq 0 ] || why="$why; the third move exited $rc: $out"
+  [ -f "$d/clone-live/settings.json.bak.3" ] || why="$why; no settings.json.bak.3 in the pin"
+  grep -q '"d": 7' "$d/clone-live/settings.json.bak.3" 2>/dev/null || why="$why; settings.json.bak.3 is not the third save"
+  grep -q '"c": true' "$d/clone-live/settings.json.bak" 2>/dev/null || why="$why; settings.json.bak is not the first save"
+  grep -q '"d": 7' "$d/clone-live/settings.json.bak.2" 2>/dev/null || why="$why; settings.json.bak.2 is not the second save"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Case 67: a copy that cannot be made is said, and the pin is refused as before ----
+# A dangling link at settings.json.bak makes the copy fail on any host, root or not: its target folder does not exist.
+case67() {
+  name="case67: when the copy of the app's settings.json cannot be made the run prints a WARN naming it and refuses, with the file and the pin as they were"
+  command -v python3 >/dev/null 2>&1 || { skip "$name" "no python3"; return; }
+  [ "$LINKS_OK" = yes ] || { skip "$name" "no symlink rights here, so the dangling link cannot be made"; return; }
+  d="$work/case67"; settings_fixture "$d"
+  printf '{"a": 1, "b": [1, 2], "c": true}\n' > "$d/clone-live/settings.json"
+  cp "$d/clone-live/settings.json" "$d/app-saved.json"
+  ln -s "$d/no-such-folder/copy" "$d/clone-live/settings.json.bak"
+  run_live "$d/clone"
+  why=""
+  [ "$rc" -eq 1 ] || why="$why; helper exited $rc, want 1"
+  printf '%s\n' "$errs" | grep 'WARN' | grep -q 'could not save a copy' || why="$why; no WARN says the copy could not be saved: $errs"
+  printf '%s' "$errs" | grep -q "tracked changes" || why="$why; no tracked-changes line"
+  [ "$(git -C "$d/clone-live" rev-parse HEAD)" = "$c0" ] || why="$why; the pin moved"
+  cmp -s "$d/clone-live/settings.json" "$d/app-saved.json" || why="$why; settings.json no longer holds the app's bytes"
+  no_key_lines
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Case 68: a run from a clone the live install does not name is refused; the install and the disk stay ----
+# The live install names clone A, as A's first install left it: a link to A's pin (mode link, an older install's
+# act), or a regular settings.json that A's install wrote in place (mode file, the install's act now). A run from
+# clone B must not move it: it must exit non-zero and run no install. The file-mode rows after it are the runs that
+# must still install: a rerun from clone A, a rerun from a linked worktree of A, and a regular settings.json that no
+# clone record names.
+case68() {
+  refused_from_clone_b link
+  refused_from_clone_b file
+  allowed_file_rerun root
+  allowed_file_rerun worktree
+  allowed_file_no_record
+}
+
+# refuse_names_a MODE DIR CFG: true when the live install names clone A ($DIR/clonea). Mode link: the link names A's
+# pin. Mode file: the regular settings.json holds A's copy (live_clone's file kind writes {"clone": "clonea"}).
+refuse_names_a() {
+  if [ "$1" = link ]; then
+    [ "$(link_dir "$3/settings.json")" = "$(realpwd "$2/clonea-live")" ]
+  else
+    [ -f "$3/settings.json" ] && [ ! -L "$3/settings.json" ] && [ "$(cat "$3/settings.json")" = '{"clone": "clonea"}' ]
+  fi
+}
+
+# refused_from_clone_b MODE: clone A installs, then clone B runs. Each row ends the same way: B's run is refused,
+# the live install still names A, and no install runs.
+refused_from_clone_b() {
+  mode="$1"
+  name="case68 ($mode): a run from a clone the live install does not name is refused, the live install still names that clone, and no install runs"
+  if [ "$mode" = link ] && [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case68-$mode"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" "$mode"
+  live_clone "$d/cloneb" "$mode"
+  run_live "$d/clonea"
+  if [ "$rc" -ne 0 ] || ! refuse_names_a "$mode" "$d" "$cfg"; then
+    bad "$name" "setup: the first install from clone A did not leave the live install naming A (exit $rc): $out"; return
+  fi
+  rm -f "$d/clonea-live/ran-sh.txt"
+  run_live "$d/cloneb"
+
+  if [ "$rc" -eq 0 ]; then
+    bad "$name" "the run from clone B was not refused: it exited 0: $out"
+  elif ! refuse_names_a "$mode" "$d" "$cfg"; then
+    bad "$name" "a run from clone B was refused, but the live install no longer names clone A"
+  elif [ -e "$d/clonea-live/ran-sh.txt" ] || [ -e "$d/cloneb-live/ran-sh.txt" ]; then
+    bad "$name" "an install ran although the run from clone B was refused"
+  else
+    ok "$name"
+  fi
+}
+
+# allowed_file_rerun KIND: clone A installs, then A reruns (KIND root), or a linked worktree of A reruns (KIND worktree).
+# Both runs come from clone A, so the record must not refuse them: exit 0, the install runs from A's pin, and the
+# record still names A. The setup check comes first, so a rerun that passes is a rerun past a record that names A.
+allowed_file_rerun() {
+  kind="$1"
+  name="case68 (file, same clone, $kind): a rerun from clone A, or from a linked worktree of A, is allowed, the install runs from A's pin, and the record still names A"
+  d="$work/case68-same-$kind"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" file
+  run_live "$d/clonea"
+  if [ "$rc" -ne 0 ] || [ "$(cat "$cfg/state/settings-clone" 2>/dev/null)" != "$(realpwd "$d/clonea/.git")" ]; then
+    bad "$name" "setup: the first install from clone A did not record clone A (exit $rc): $out"; return
+  fi
+  rm -f "$d/clonea-live/ran-sh.txt"
+  if [ "$kind" = worktree ]; then
+    git -C "$d/clonea" worktree add -q -b lane "$d/linked"
+    run_live "$d/linked"
+  else
+    run_live "$d/clonea"
+  fi
+  why=""
+  [ "$rc" -eq 0 ] || why="$why; the rerun exited $rc: $out"
+  [ -e "$d/clonea-live/ran-sh.txt" ] || why="$why; the install did not run from clone A's pin"
+  [ "$(cat "$cfg/state/settings-clone" 2>/dev/null)" = "$(realpwd "$d/clonea/.git")" ] || why="$why; the record no longer names clone A"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# allowed_file_no_record: a regular settings.json that no clone record names is no refusal. The run from clone A
+# installs and writes the record, as a first install does.
+allowed_file_no_record() {
+  name="case68 (file, no record): a regular settings.json that no clone record names does not refuse a run from clone A; the install runs and the record names A"
+  d="$work/case68-norecord"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$cfg"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" file
+  printf '{"person": 1}\n' > "$cfg/settings.json"
+  if [ -e "$cfg/state/settings-clone" ]; then bad "$name" "setup: a clone record exists before the first run"; return; fi
+  run_live "$d/clonea"
+  why=""
+  [ "$rc" -eq 0 ] || why="$why; the run exited $rc: $out"
+  [ -e "$d/clonea-live/ran-sh.txt" ] || why="$why; the install did not run from clone A's pin"
+  [ "$(cat "$cfg/state/settings-clone" 2>/dev/null)" = "$(realpwd "$d/clonea/.git")" ] || why="$why; the record does not name clone A"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Case 69: a run from the clone the live link names still installs from its pin ----
+# The control for case 68. The run comes from clone A's root and from a linked worktree of A, as a lane's run does.
+case69() {
+  name="case69: a run from the clone the live link names, from its root or from a linked worktree of it, still installs from its pin"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case69"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" link
+  git -C "$d/clonea" worktree add -q -b lane "$d/linked"
+  run_live "$d/clonea"
+  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
+    bad "$name" "setup: the first install from clone A did not leave the live link at A's pin (exit $rc): $out"; return
+  fi
+  why=""
+  for from in "$d/clonea" "$d/linked"; do
+    rm -f "$d/clonea-live/ran-sh.txt"
+    run_live "$from"
+    if [ "$rc" -ne 0 ]; then why="a run from $from exited $rc: $out"; break
+    elif [ ! -f "$d/clonea-live/ran-sh.txt" ]; then why="a run from $from did not install from clone A's pin"; break
+    elif [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then why="a run from $from moved the live link off clone A's pin"; break
+    fi
+  done
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "$why"; fi
+}
+
+# ---- Case 70: with no live link yet, a first run from a clone proceeds and makes the link ----
+# The control for case 68. Nothing names a clone yet, so the first install may come from any clone.
+case70() {
+  name="case70: with no live link yet, a first run from a clone installs from its pin and makes the live link name that pin"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case70"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/cloneb" link
+  if [ -e "$cfg/settings.json" ] || [ -L "$cfg/settings.json" ]; then
+    bad "$name" "setup: a live link exists before the first run"; return
+  fi
+  run_live "$d/cloneb"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a first run from clone B exited $rc: $out"
+  elif [ ! -f "$d/cloneb-live/ran-sh.txt" ]; then
+    bad "$name" "the first run did not install from clone B's pin: $out"
+  elif [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/cloneb-live")" ]; then
+    bad "$name" "the first run did not make the live link name clone B's pin: the link names $(link_dir "$cfg/settings.json")"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- Case 71: a live link whose pin is gone does not refuse a run from another clone ----
+# The control for case 68. A link that names a pin that is gone is dead, so a run from clone B must not be refused:
+# it installs from B's pin and points the link there.
+case71() {
+  name="case71: a live link whose pin is gone does not refuse a run from another clone: the install runs from its pin and the link names it"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case71"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" link
+  live_clone "$d/cloneb" link
+  run_live "$d/clonea"
+  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
+    bad "$name" "setup: the first install from clone A did not leave the live link at A's pin (exit $rc): $out"; return
+  fi
+  rm_err=$(git -C "$d/clonea" worktree remove -f -f "$d/clonea-live" 2>&1)
+  rm -rf "$d/clonea-live"
+  if [ ! -L "$cfg/settings.json" ] || [ -e "$cfg/settings.json" ]; then
+    bad "$name" "setup: the live link does not dangle once A's pin is removed: $rm_err"; return
+  fi
+  run_live "$d/cloneb"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a run from clone B was refused although the live link's pin is gone: exit $rc: $out"
+  elif [ ! -f "$d/cloneb-live/ran-sh.txt" ]; then
+    bad "$name" "no install ran from clone B's pin: $out"
+  elif [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/cloneb-live")" ]; then
+    bad "$name" "the link does not name clone B's pin after the run: it names $(link_dir "$cfg/settings.json")"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- Case 72: a live link through the cloud generation names no clone, so a run from a clone proceeds ----
+# On a cloud install settings.json links through .cs-current to installs/<id>, which is no git checkout. That link
+# names no clone's pin, so a run from a clone must not be refused for it.
+case72() {
+  name="case72: a live link through the cloud generation (.cs-current to installs/<id>, no git checkout) does not refuse a run from a clone"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case72"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$cfg/installs/abc"; SHIM="$d/shim"; make_shim "$SHIM"
+  printf '{}\n' > "$cfg/installs/abc/settings.json"
+  ln -s installs/abc "$cfg/.cs-current"
+  ln -s "$cfg/.cs-current/settings.json" "$cfg/settings.json"
+  if [ ! -L "$cfg/.cs-current" ] || [ ! -f "$cfg/settings.json" ]; then
+    bad "$name" "setup: the cloud generation does not resolve to a settings.json in installs/abc"; return
+  fi
+  live_clone "$d/cloneb" link
+  run_live "$d/cloneb"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a run from clone B was refused although the live link runs through the cloud generation: exit $rc: $out"
+  elif [ ! -f "$d/cloneb-live/ran-sh.txt" ]; then
+    bad "$name" "no install ran from clone B's pin: $out"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- Case 73: a clone moved since its install still runs, and its pin takes the live link ----
+# Install from clone R, then move R to S2. R-live stays on disk, but its git link to R is broken, so it is no working
+# checkout of this clone. A run from S2 must install from S2's pin and repoint the link there.
+case73() {
+  name="case73: a run from a clone moved since its install proceeds, installs from its new pin and repoints the live link there"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case73"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/r" link
+  run_live "$d/r"
+  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/r-live")" ]; then
+    bad "$name" "setup: the first install from clone R did not leave the live link at R's pin (exit $rc): $out"; return
+  fi
+  mv "$d/r" "$d/s2"
+  if git -C "$d/r-live" rev-parse --git-dir >/dev/null 2>&1; then
+    bad "$name" "setup: R-live still reads as a git checkout after R moved, so the moved clone does not hold its scope"; return
+  fi
+  run_live "$d/s2"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a run from the moved clone was refused: exit $rc: $out"
+  elif [ ! -f "$d/s2-live/ran-sh.txt" ]; then
+    bad "$name" "no install ran from the moved clone's pin: $out"
+  elif [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/s2-live")" ]; then
+    bad "$name" "the live link does not name the moved clone's pin after the run: it names $(link_dir "$cfg/settings.json")"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- Case 74: origin's roadmap force-moved to a commit with no history in common with the clone's copy -> the one fetch moves it ----
+# The roster reads origin/roadmap, so the refresh must keep naming it. The clone's copy starts at c0, and origin's roadmap is
+# rewritten to a commit that does not descend from c0. Only a forced refspec moves the copy; a fetch without the plus refuses
+# the update, and the refresh logs that failure.
+case74() {
+  name="case74: SessionStart hook with origin's roadmap force-moved past the clone's origin/roadmap moves origin/roadmap to origin's tip and logs no failed fetch"
+  d="$work/case74"; hook_fixture "$d" main same
+  git clone -q "$d/origin.git" "$d/pusher74"
+  git -C "$d/pusher74" config user.email t@example.com
+  git -C "$d/pusher74" config user.name t
+  r1=$(git -C "$d/pusher74" commit-tree "$(git -C "$d/pusher74" rev-parse "$c0^{tree}")" -m "roadmap rewritten")
+  git -C "$d/pusher74" push -q -f origin "$r1:refs/heads/roadmap"
+  git -C "$d/clone" update-ref refs/remotes/origin/roadmap "$c0"
+  if [ "$(git -C "$d/origin.git" rev-parse refs/heads/roadmap)" != "$r1" ] \
+     || git -C "$d/pusher74" merge-base --is-ancestor "$c0" "$r1"; then
+    bad "$name" "FIXTURE origin's roadmap is not $r1, or $r1 descends from $c0"
+    return
+  fi
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  got=$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/roadmap)
+  log=$(hook_log_lines "$d/home/.claude-cfg/claude-settings-install.log")
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "$got" != "$r1" ]; then bad "$name" "origin/roadmap is ${got:-absent} after the refresh, want origin's forced roadmap $r1"
+  elif printf '%s\n' "$log" | grep -q -F "fetch of origin/main failed"; then bad "$name" "the refresh's fetch failed on the forced roadmap: [$log]"
+  else ok "$name"; fi
+}
+
+# ---- Case 75: origin holds no main, but its stable and roadmap are one commit past the clone's copies -> the refresh moves both ----
+# A fetch that names a branch origin lacks fails as a whole, so the refresh names main only when origin holds it. The clone's
+# origin/stable and origin/roadmap start at c0, so the refresh must move both. The clone's origin/main is one commit ahead of
+# local main, as a copy left from an earlier fetch of a main that origin has since deleted. With origin holding no main, the
+# refresh must not fast-forward local main to that copy.
+case75() {
+  name="case75: SessionStart hook with origin holding no main moves origin/stable and origin/roadmap one commit ahead, logs no failed fetch of origin/main, and leaves local main"
+  d="$work/case75"; hook_fixture "$d" trunk ahead
+  git -C "$d/clone" fetch -q origin main
+  git -C "$d/origin.git" update-ref -d refs/heads/main
+  git -C "$d/pusher" push -q origin "$c1:refs/heads/roadmap"
+  git -C "$d/clone" update-ref refs/remotes/origin/stable "$c0"
+  git -C "$d/clone" update-ref refs/remotes/origin/roadmap "$c0"
+  if git -C "$d/origin.git" rev-parse -q --verify refs/heads/main >/dev/null \
+     || [ "$(git -C "$d/origin.git" rev-parse -q --verify refs/heads/stable)" != "$c1" ] \
+     || [ "$(git -C "$d/origin.git" rev-parse -q --verify refs/heads/roadmap)" != "$c1" ] \
+     || [ "$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/main)" != "$m1" ] \
+     || [ "$(git -C "$d/clone" rev-parse -q --verify refs/heads/main)" != "$c0" ] \
+     || [ "$c1" = "$c0" ]; then
+    bad "$name" "FIXTURE origin still holds main, or its stable or roadmap is not one commit past $c0, or the clone's origin/main is not $m1 over local main $c0"
+    return
+  fi
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  log=$(cat "$d/home/.claude-cfg/claude-settings-install.log" 2>/dev/null)
+  stable=$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/stable)
+  roadmap=$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/roadmap)
+  local_main=$(git -C "$d/clone" rev-parse -q --verify refs/heads/main)
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif printf '%s\n' "$log" | grep -q -F "fetch of origin/main failed"; then bad "$name" "the refresh named origin/main, which origin does not hold, so its fetch failed: $log"
+  elif [ "$stable" != "$c1" ]; then bad "$name" "origin/stable is ${stable:-absent} after the refresh, want origin's stable $c1"
+  elif [ "$roadmap" != "$c1" ]; then bad "$name" "origin/roadmap is ${roadmap:-absent} after the refresh, want origin's roadmap $c1"
+  elif [ "$local_main" != "$c0" ]; then bad "$name" "local main is ${local_main:-absent} after the refresh, want it left at $c0: origin holds no main to fast-forward it to"
+  else ok "$name"; fi
+}
+
+# ---- Case 76: CLAUDE_SETTINGS_REF=main -> one plain fetch of origin and no ls-remote ----
+# Under main the refresh names no branch to narrow to, so it keeps the plain fetch and makes no ls-remote call. Origin is
+# not ahead here, so the pin needs no installer: an installer runs its own origin fetch, which the count would include.
+case76() {
+  name="case76: SessionStart hook with CLAUDE_SETTINGS_REF=main makes one plain fetch of origin and no ls-remote"
+  d="$work/case76"; hook_fixture "$d" trunk same
+  # A git that logs its fetch and ls-remote calls and then runs the real git.
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  CLAUDE_SETTINGS_REF=main
+  export CLAUDE_SETTINGS_REF
+  run_hook "$d"
+  unset CLAUDE_SETTINGS_REF
+  net="$d/home/git-net.txt"
+  fetches=$(origin_calls fetch "$net")
+  last=$(origin_call_line fetch "$net")
+  lsr=$(grep -cE '(^| )ls-remote' "$net" 2>/dev/null)
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "${fetches:-0}" -ne 1 ]; then bad "$name" "the hook ran ${fetches:-0} fetches of origin, want exactly 1"
+  elif ! printf '%s\n' "$last" | grep -q ' fetch -q origin$'; then bad "$name" "the fetch of origin is [$last], want fetch -q origin with no refspec"
+  elif [ "${lsr:-0}" -ne 0 ]; then bad "$name" "the hook ran ${lsr:-0} ls-remote calls, want none under CLAUDE_SETTINGS_REF=main"
+  else ok "$name"; fi
+}
+
+# ---- Case 77: origin unreachable, CLAUDE_SETTINGS_REF unset -> one git network call, as main's one fetch makes ----
+# A failed ls-remote must not be followed by a second network call, so the refresh makes no more calls than main.
+case77() {
+  name="case77: SessionStart hook with origin unreachable and CLAUDE_SETTINGS_REF unset makes one git network call, as main's one fetch does"
+  d="$work/case77"; hook_fixture "$d" trunk
+  git -C "$d/clone" remote set-url origin "$d/no-such.git"
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  net="$d/home/git-net.txt"
+  lsr=$(origin_calls ls-remote "$net")
+  fetches=$(origin_calls fetch "$net")
+  calls=$(( ${lsr:-0} + ${fetches:-0} ))
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "$calls" -ne 1 ]; then bad "$name" "the hook made $calls git network calls to origin (${lsr:-0} ls-remote, ${fetches:-0} fetch), want 1 as main's one fetch does: [$(cat "$net" 2>/dev/null)]"
+  else ok "$name"; fi
+}
+
+# ---- Case 78: ls-remote fails, origin reachable -> no fetch, one install-log line naming the ls-remote error, no WARN ----
+# The shim fails the refresh's ls-remote with a named error and lets every other git call run.
+case78() {
+  name="case78: SessionStart hook whose ls-remote fails with origin reachable makes no fetch, logs one fetch-failed line naming the ls-remote error, and writes no WARN"
+  d="$work/case78"; hook_fixture "$d" trunk ahead
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+case " \$* " in *" ls-remote "*) echo "fatal: simulated ls-remote failure" >&2; exit 128 ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  net="$d/home/git-net.txt"
+  fetches=$(origin_calls fetch "$net")
+  wait_pull_lock_gone "$(pull_lock "$d")"
+  log=$(hook_log_lines "$d/home/.claude-cfg/claude-settings-install.log")
+  lines=$(printf '%s\n' "$log" | grep -c .)
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "${fetches:-0}" -ne 0 ]; then bad "$name" "the hook ran ${fetches:-0} fetches of origin after its ls-remote failed, want none"
+  elif ! printf '%s\n' "$log" | grep -q "fetch of origin/main failed: .*simulated ls-remote failure"; then bad "$name" "the install log has no line naming the failed ls-remote: [$log]"
+  elif [ "$lines" -ne 1 ]; then bad "$name" "the install log has $lines lines, want the one fetch-failed line: [$log]"
+  elif printf '%s\n' "$log" | grep -q "origin has no"; then bad "$name" "the install log has a WARN about a missing branch when ls-remote failed: [$log]"
+  elif [ -e "$(pull_lock "$d")" ]; then bad "$name" "the pull lock is still there after the failed fetch: the refresh did not remove it at exit"
+  else ok "$name"; fi
+}
+
+# ---- Case 79: the one refresh fetch writes main, stable and roadmap to origin's remote-tracking refs, and no local branch ----
+# Origin holds main, stable and roadmap one commit past the clone's copies. Local stable and roadmap start at c0 and must stay there.
+case79() {
+  name="case79: SessionStart hook with origin's main, stable and roadmap one commit ahead moves origin/main, origin/stable and origin/roadmap, and no local branch but main"
+  d="$work/case79"; hook_fixture "$d" trunk ahead
+  git -C "$d/origin.git" update-ref refs/heads/roadmap "$c1"
+  git -C "$d/clone" update-ref refs/remotes/origin/main "$c0"
+  git -C "$d/clone" update-ref refs/remotes/origin/stable "$c0"
+  git -C "$d/clone" update-ref refs/remotes/origin/roadmap "$c0"
+  git -C "$d/clone" update-ref refs/heads/stable "$c0"
+  git -C "$d/clone" update-ref refs/heads/roadmap "$c0"
+  real=$(command -v git)
+  cat > "$d/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$d/shim/git"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  ref() { git -C "$d/clone" rev-parse -q --verify "$1" 2>/dev/null || echo absent; }
+  net="$d/home/git-net.txt"
+  last=$(origin_call_line fetch "$net")
+  prob=$(narrow_fetch_problem "$last" "$(wanted_refs "$d/origin.git")")
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "$(ref refs/remotes/origin/main)" != "$m1" ]; then bad "$name" "origin/main is $(ref refs/remotes/origin/main) after the refresh, want origin's main $m1"
+  elif [ "$(ref refs/remotes/origin/stable)" != "$c1" ]; then bad "$name" "origin/stable is $(ref refs/remotes/origin/stable) after the refresh, want origin's stable $c1"
+  elif [ "$(ref refs/remotes/origin/roadmap)" != "$c1" ]; then bad "$name" "origin/roadmap is $(ref refs/remotes/origin/roadmap) after the refresh, want origin's roadmap $c1"
+  elif [ "$(ref refs/heads/stable)" != "$c0" ]; then bad "$name" "local stable moved to $(ref refs/heads/stable), want it unchanged at $c0"
+  elif [ "$(ref refs/heads/roadmap)" != "$c0" ]; then bad "$name" "local roadmap moved to $(ref refs/heads/roadmap), want it unchanged at $c0"
+  elif [ "$(ref refs/heads/main)" != "$m1" ]; then bad "$name" "local main is $(ref refs/heads/main) after the refresh, want the fast-forward to $m1"
+  elif [ -n "$prob" ]; then bad "$name" "$prob"
+  else ok "$name"; fi
+}
+
+# ---- Case 80: a fresh pull lock held by another refresh -> no fetch, one stamped skip line naming the lock, the lock kept ----
+# The refresh takes the pull lock with mkdir. A start that finds it held exits quietly. Its one skip line goes to the
+# install log through the hook's w function. The start did not take the lock, so it must not remove it. The shim logs
+# every git call, so the zero fetch and ls-remote counts are real: the hook's own worktree list reaches the shim.
+case80() {
+  name="case80: SessionStart hook with a fresh pull lock held by another refresh makes no fetch or ls-remote, exits 0, writes one stamped install-log line naming the lock, and keeps the lock"
+  d="$work/case80"; hook_fixture "$d" trunk ahead
+  lock=$(pull_lock "$d")
+  mkdir "$lock" || { bad "$name" "FIXTURE the held lock could not be made"; return; }
+  if [ -n "$(ls -A "$lock")" ] || [ -n "$(find "$lock" -maxdepth 0 -mmin +10)" ]; then
+    bad "$name" "FIXTURE the held lock is not an empty, fresh directory"; return
+  fi
+  log_all_git "$d"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  all="$d/home/git-all.txt"
+  fetches=$(origin_calls fetch "$all")
+  lsr=$(origin_calls ls-remote "$all")
+  log="$d/home/.claude-cfg/claude-settings-install.log"
+  line=$(cat "$log" 2>/dev/null)
+  n=$(cat "$log" 2>/dev/null | grep -c .)
+  why=""
+  [ "$hrc" -eq 0 ] || why="$why; hook exited $hrc: $hout"
+  [ -s "$all" ] || why="$why; the git shim was never reached, so the zero counts prove nothing"
+  [ "${fetches:-0}" -eq 0 ] || why="$why; the held start ran ${fetches} fetches of origin, want none"
+  [ "${lsr:-0}" -eq 0 ] || why="$why; the held start ran ${lsr} ls-remote calls of origin, want none"
+  [ ! -e "$d/home/ran-install.txt" ] || why="$why; the installer ran under a held lock"
+  if [ "${n:-0}" -ne 1 ]; then
+    why="$why; want one install-log line, got ${n:-0}: [$line]"
+  elif ! printf '%s\n' "$line" | grep -qE "$STAMP_RE"; then
+    why="$why; the skip line has no ISO 8601 stamp with its offset: [$line]"
+  else
+    case "$line" in *"session-start hook: refresh skipped: "*) ;; *) why="$why; the line is not 'session-start hook: refresh skipped: ...': [$line]" ;; esac
+    case "$line" in *claude-settings-pull.lock*) ;; *) why="$why; the line does not name the pull lock: [$line]" ;; esac
+  fi
+  [ -d "$lock" ] || why="$why; the skipped start removed the lock another refresh holds"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# ---- Case 81: a pull lock older than 10 minutes -> cleared, the refresh runs, no skip line, the lock removed at exit ----
+# settings.json clears a stale lock with the find -mmin +10 test, and this case pins that clear.
+# touch -t gives the lock a fixed old stamp, so the verdict reads no clock.
+case81() {
+  name="case81: SessionStart hook with a pull lock older than 10 minutes clears it, runs the refresh, writes no skip line, and removes the lock at exit"
+  d="$work/case81"; hook_fixture "$d" trunk ahead
+  lock=$(pull_lock "$d")
+  mkdir "$lock" && touch -t 200101010000 "$lock" || { bad "$name" "FIXTURE the stale lock could not be made"; return; }
+  log_all_git "$d"
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  wait_pull_lock_gone "$lock"
+  all="$d/home/git-all.txt"
+  fetches=$(origin_calls fetch "$all")
+  log="$d/home/.claude-cfg/claude-settings-install.log"
+  why=""
+  [ "$hrc" -eq 0 ] || why="$why; hook exited $hrc: $hout"
+  [ "${fetches:-0}" -ge 1 ] || why="$why; the stale lock was not cleared: the refresh made ${fetches:-0} fetches of origin, want at least 1"
+  if grep -q 'refresh skipped' "$log" 2>/dev/null; then why="$why; a skip line was written for a stale lock: [$(cat "$log")]"; fi
+  [ ! -e "$lock" ] || why="$why; the pull lock is still there after the run"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81"
+# A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
+# list cannot pass as a smaller suite.
+is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }
+for c in $ALL; do is_case "$c" || bad "$c" "ALL names it, but no case function has that name"; done
+for c in $(grep -o '^case[0-9][0-9]*()' "$0" 2>/dev/null | tr -d '()'); do
+  case " $ALL " in *" $c "*) ;; *) bad "$c" "the case is defined but ALL does not list it, so it never runs" ;; esac
+done
 if [ $# -gt 0 ]; then WANT="$*"; else WANT="$ALL"; fi
-for c in $WANT; do "$c"; done
+for c in $WANT; do
+  if is_case "$c"; then "$c"; else bad "$c" "no case function has that name"; fi
+done
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]

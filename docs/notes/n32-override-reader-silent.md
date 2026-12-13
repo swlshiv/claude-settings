@@ -1,0 +1,1 @@
+- n32-override-reader-silent: N32. `_refusal_rows` in hooks/override.py (line 298) returns [] when `_log_reader()` raises (lines 312 to 314). It writes no stderr line and no guard.log line, so a missing reader turns a typed override into nothing, with no sign. Fix: print one stderr line in that except, as `triage_hold` does in lint/report_guard.py. Seen: 2026-12-05 x1
