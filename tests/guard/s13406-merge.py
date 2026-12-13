@@ -1204,19 +1204,15 @@ ROLE_LINES = {
     "other-consultant": role_call("g1", CONSULTANT_TAGS, session=ROLE_OTHER),
     "consultant-title": role_call("g1", LANE_TAGS, title="handed to cs-build:consultant"),
     "consultant-then-tags": role_call("g1", CONSULTANT_TAGS) + role_tag_call("t1"),
-    # Ruling own-lanes-merge-claude-settings-prs: a lane records `--role lane --step <slug>`. The step is the slug that the lane's
-    # own newest record's title opens with, and its sources name the claude-settings repo (tags are retired, owner 16:04 CST Dec 12).
-    # Another session's record, or a title with no lane form, never gives it.
-    "lane-step": role_call("g1", None, title=LANE_RECORD_TITLE, sources=LANE_RECORD_SOURCES),
-    "lane-step-old": role_call("g1", None, title="Lane icon-b: colors", sources=LANE_RECORD_SOURCES),
-    # The lane-may-mark-ready record (section 29943): lane-step's lane with the tags the ready mark reads, cs-build:lane, the step's
-    # cs-step tag and the claude-settings cs-repo tag. lane-step keeps no tags, for the cases that prove an untagged record.
-    "lane-step-tagged": role_call("g1", ["cs-build:lane", "cs-step:" + ARCHIVE_SLUG, CS_REPO_TAG], title=LANE_RECORD_TITLE,
-                                  sources=LANE_RECORD_SOURCES),
+    # Ruling own-lanes-merge-claude-settings-prs: a lane records `--role lane --step <slug>`. The step must be a cs-step tag of the
+    # lane's own newest record; a title, another session's record, or a triage record never gives it.
+    "lane-step": role_call("g1", ARCH_LANE_TAGS + [CS_REPO_TAG]),
+    "lane-step-old": role_call("g1", STEP_OLD_TAGS + [CS_REPO_TAG]),
     # A lane whose own step is `own`, in another repo, and with no repo tag: the lane role is not proven by either.
     "lane-step-degen": role_call("g1", ["cs-build:lane", "cs-step:own", "cs-repo:shivinate7/degen"]),
     "lane-step-none": role_call("g1", ["cs-build:lane", "cs-step:own"]),
-    "lane-step-title": role_call("g1", LANE_TAGS, title="cs-step:" + ARCHIVE_SLUG),
+    # The step sits in a lane-form title, the claude-settings sources named, and no cs-step tag: the title alone never gives it.
+    "lane-step-title": role_call("g1", ["cs-build:lane", CS_REPO_TAG], title=LANE_RECORD_TITLE, sources=LANE_RECORD_SOURCES),
     "lane-step-foreign": role_call("g1", ARCH_LANE_TAGS, session=ROLE_OTHER),
     "lane-step-then-no-step": role_call("g1", ARCH_LANE_TAGS) + role_call("g2", LANE_TAGS),
     "triage-step": role_call("g1", ARCH_TRIAGE_SLUG_TAGS),
