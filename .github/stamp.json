@@ -18,6 +18,7 @@
       "Mutant anchor census",
       "Rules and records move together",
       "Hook catalog check",
+      "Decisions on a concept page",
       "Retired names, one word per meaning",
       "Silent undo check",
       "Red-run trailer",
@@ -55,6 +56,10 @@
     "readyDiffChecks": [
       "STE lint",
       "Comment narration check",
+      "Glossary homes and avoided names",
+      "Cost line pins",
+      "Rules and records move together",
+      "Decisions on a concept page",
       "Ruling kind check",
       "Silent undo check",
       "Red-run trailer"

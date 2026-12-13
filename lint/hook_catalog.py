@@ -10,6 +10,7 @@ the page cannot drift from it.
     python3 lint/hook_catalog.py            write every page the root owns
     python3 lint/hook_catalog.py --print    write the catalog page to stdout, exit 1 while a problem stands
     python3 lint/hook_catalog.py --check    exit 0 and print nothing when each page is current
+    python3 lint/hook_catalog.py --decisions-listed   exit 1 and name each decision that no docs/concepts page lists; no other read (bin/cheap-lints --diff runs it)
     python3 lint/hook_catalog.py --records-only   write docs/records.md alone (with --check, check it alone); the merge tool runs this
     python3 lint/hook_catalog.py --out DIR  write the pages under DIR, and change no file under the root
 
@@ -1380,11 +1381,25 @@ def _run_concepts(check):
                 handle.write(page)
             emit("wrote %s\n" % rel)
     if check:
-        for slug in decisions_on_no_page(pages):
-            emit("decision %s is a member of no concept page: add `- record: %s` to the Members list of the page that fits it, "
-                 "then run %s --concepts\n" % (slug, slug, REGEN))
-            code = max(code, 1)
+        lines = unlisted_decision_lines(pages)
+        emit("".join(lines))
+        code = max(code, 1 if lines else 0)
     return code
+
+
+def unlisted_decision_lines(pages):
+    """One problem line for each decision that no page in `pages` lists as a member (decisions_on_no_page). The one text of that problem, for `--check` and `--decisions-listed`."""
+    return ["decision %s is a member of no concept page: add `- record: %s` to the Members list of the page that fits it, then run %s --concepts\n"
+            % (slug, slug, REGEN) for slug in decisions_on_no_page(pages)]
+
+
+def run_decisions_listed():
+    """The exit code of `--decisions-listed`: 1 and one line per decision that no concept page lists, else 0. The part of `--check` that a lane fixes by hand, and
+    nothing else: it reads the concept pages' member lines and the decision folders, so it reads no ruled store, no git and no generated block, and a stale page never fails it. A repo with no concept page returns 0."""
+    pages = concept_pages()
+    lines = unlisted_decision_lines(pages) if pages else []
+    emit("".join(lines))
+    return 1 if lines else 0
 
 
 def pull_request_run():
@@ -1423,6 +1438,7 @@ def main(argv):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--print", action="store_true", dest="show", help="write the catalog page to stdout, exit 1 on a problem")
     mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text; it also checks each docs/concepts page, as --concepts --check does, and names each decision that no concept page lists. A repo with no docs/concepts page is not checked for either")
+    parser.add_argument("--decisions-listed", action="store_true", help="exit 1 and name each decision that no docs/concepts page lists as a member; no other read (no ruled store, no git, no stale-page check). A repo with no concept page is not checked")
     parser.add_argument("--concepts", action="store_true", help="rewrite the block of each docs/concepts page; with --check, exit 1 when one is stale. It writes no other page")
     parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
@@ -1430,6 +1446,8 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.out is not None and (args.check or args.show or args.concepts):
         parser.error("--out writes the pages under DIR, so it cannot go with --check, --print or --concepts")
+    if args.decisions_listed and (args.check or args.show or args.concepts or args.records_only or args.out is not None):
+        parser.error("--decisions-listed is a read of its own, so it cannot go with --check, --print, --concepts, --records-only or --out")
     if args.records_only and args.show:
         parser.error("--records-only and --print cannot go together: --print writes the catalog")
     if args.concepts and (args.show or args.records_only):
@@ -1439,6 +1457,8 @@ def main(argv):
         parser.error("--out %r resolves inside the repo root, so the pages would overwrite the tree. Give a folder outside it" % args.out)
     _begin_reads()
     try:
+        if args.decisions_listed:
+            return run_decisions_listed()
         if args.concepts:
             return run_concepts(args.check)
         pages, problems = {}, []

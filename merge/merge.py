@@ -1636,6 +1636,17 @@ class Host:
             raise Stop(f"{len(hits)} open pull requests have the head {branch}: close all but one {FREEZE_CITE}")
         return hits[0] if hits else None
 
+    def open_pr_of_head(self, sha):
+        """-> the pr() fields of the open pull request whose head is commit `sha`, or None when no open one has it (a commit not pushed yet, or one only a merged or closed pull request holds). One read, `GET commits/<sha>/pulls`,
+        matched on the head's sha, never on a branch name: a lane's checkout is often on a branch that is not the pushed one. A failed or unreadable read is a Stop. bin/cheap-lints reads the description of the PR it checks through it."""
+        c, out = self.api(f"commits/{sha}/pulls", memo=False)
+        if c:
+            raise Stop("reading the pull requests of commit " + sha + " failed " + READ_CITE + ": " + out)
+        try:
+            return next((self.info(d) for d in json.loads(out) if d.get("state") == "open" and d["head"]["sha"] == sha), None)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise Stop("the pull requests of commit " + sha + " could not be read " + READ_CITE)
+
     def cited_run(self, url):
         """-> (conclusion, head sha) of the workflow run at `url`, one read. A failed read is a Stop, never a green run."""
         import check_debt_retire as debt  # the one home of the run read's route and reply (lint/check_debt_retire.py); the lint dir is on sys.path from the records import

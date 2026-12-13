@@ -13,8 +13,9 @@
 # The list is the repo's own: this file names no check, and no number in this file decides which rows `--diff` runs.
 # It calls merge.pre_ready_rows, the one home of the per-job grouping, the bin/ci-job run (--pinned, one run per job) and the verdict per check, as merge/combine_train.py does. It prints no line that the
 # merge guard reads as a ready run (merge.READY_PASS_FMT).
-# PR_BODY: the PR description. Set, the records step (merge.RECORDS_STEP) runs with it and its verdict counts. Not set, that step is not run:
-# one `not run NAME: ...` line, no pass, no fail, no unknown, no weight on the exit code.
+# PR_BODY: the PR description. Set, the records step (merge.RECORDS_STEP) runs with it and its verdict counts. Not set, the tool reads the description of the open PR
+# whose head is HEAD (one `gh api` read, `read_pr_body`) and the step runs with that. With none to read (no commit pushed yet, no PR, no gh or no network), that step is
+# not run: one `not run NAME: ...` line and the `Rules checked:` lines the description will need, no pass, no fail, no unknown, no weight on the exit code.
 # Output: one `pass|fail|unknown NAME` line per check, then one summary line. Exit 0: no fail, no unknown, and at least one pass. A `skip` row (CI's scope job
 # skipping a step for this diff) counts with the passes, as the ready pass counts it (decision lanes-run-no-full-ci-job); a run of only skips exits 2.
 # Exit 1: any fail. Exit 2: any unknown. A read that
@@ -22,7 +23,7 @@
 # never 1: no list is no proof, never a pass. Report an exit 2 as unknown.
 # A check that FAILs also reads the base, the merge base of HEAD and origin/<base> (merge.base_read_phrases), not the base's tip: its row says `(passes on <sha9>: this change broke it)`, `(also fails on <sha9>)`
 # or `(base not read: <reason>)`, the last also when HEAD and origin/<base> share no merge base. The row stays `fail` and the exit stays 1.
-# Cost: one bin/ci-job run per job of the list (one process per check), one ci-job log; no push, no timer. Only a failing check adds a temporary
+# Cost: one bin/ci-job run per job of the list (one process per check), one ci-job log, one `gh api` read of the PR of HEAD when the list names the records step and PR_BODY is not set; no push, no timer. Only a failing check adds a temporary
 # worktree of the merge base and one git merge-base, and one more ci-job run of that check; a passing check adds none.
 # Windows: bin\cheap-lints.cmd. Checkout: this file's clone, else the one the global CLAUDE.md names (as bin/ste-changed).
 import json, os, re, subprocess, sys
@@ -63,6 +64,19 @@ def print_owed_lines(_nowindow, root, top, base):
         import guard_core  # noqa: E402  the one home of a UTF-8 stdout (hooks/guard_core.py)
         guard_core._force_utf8_streams()
         print(chr(10).join(owed))
+
+
+def read_pr_body(_nowindow, merge, top):
+    """-> the description of the open pull request whose head is this checkout's HEAD (merge.Host.open_pr_of_head), or None when it cannot be read: no commit pushed yet, no such PR, no gh, no network.
+    A failed read is never a verdict: the records step then runs as with no PR_BODY (not run, with the owed `Rules checked:` lines), so a lane with no PR yet reads that line, not a failure."""
+    head = _nowindow.run(["git", "-C", top, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    if not head:
+        return None
+    try:
+        info = merge.Host(cwd=top, pause=lambda _s: None).open_pr_of_head(head)  # no pause between the retries of a network error: a lane with no network reads the fallback at once
+    except (merge.Stop, OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return info["body"] if info else None
 
 
 def main(argv):
@@ -116,6 +130,8 @@ def main(argv):
             print("unknown cheap-lints: %s" % " ".join(str(e).split()))
             return 2
     body = os.environ.get("PR_BODY")
+    if body is None and any(merge.RECORDS_STEP in c for c in checks):  # no PR_BODY: read the description of the open PR whose head is HEAD; no PR yet, no network or no gh leaves it None, never a fail
+        body = read_pr_body(_nowindow, merge, top)
     if body is None:  # the records step reads the PR body; with none it cannot judge, and the merge tool's ready step (which has the body) is the gate for it
         kept = [c for c in checks if (merge.READY_JOB_PREFIX.match(c).group(2) if merge.READY_JOB_PREFIX.match(c) else c) != merge.RECORDS_STEP]
         if len(kept) != len(checks):

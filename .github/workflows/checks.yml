@@ -593,6 +593,11 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --check
 
+      # The one part of the check above that a lane fixes by hand, as its own step so `bin/cheap-lints --diff` can run it (merge.readyDiffChecks): a stale generated page is the merge tool's to rebuild and is no lane's fault.
+      - name: Decisions on a concept page
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
+        run: python3 lint/hook_catalog.py --decisions-listed
+
       # CI is set on the step so the merge tool's ready run, which has no CI variable, reads an unreadable git as red (decision ci-unknown-is-red).
       - name: Record slug length
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
