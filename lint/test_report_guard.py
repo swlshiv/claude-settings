@@ -1975,6 +1975,10 @@ class UnstartedItemsTests(unittest.TestCase):
         rows = [
             # Catches: "none" names no waiting item, so a "merged" after it must not refuse the line.
             (self.DONE + "> **Next** Unstarted: none, all merged", "Unstarted: none, all merged"),
+            # Catches: a "started after PR merged" note after "none" is read as a wait on that PR, so the
+            # turn is refused.
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: none - all started after PR #3679 merged",
+             "none, all started after PR #3679 merged"),
         ]
         for reply, cause in rows:
             with self.subTest(cause=cause):
@@ -2509,6 +2513,9 @@ class UnstartedItemsTests(unittest.TestCase):
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub, waits for the merge tool's ruling",
              "a wait on the merge tool's ruling"),
+            # Catches: a merge word in a cleanup step, with no waiting word, reads as a PR wait and is refused.
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: removing this worktree after merge",
+             "removing this worktree after merge"),
             (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits on the owner's ruling about the merge rule",
              "a wait on the owner's ruling about the merge rule"),
             # Catches: "every merge" names no merge, so a wait until it is no wait on a merge, and the turn passes.
@@ -2602,6 +2609,9 @@ class UnstartedItemsTests(unittest.TestCase):
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: the `pr-reader` check runs on the report; ready now",
              "control: pr-reader as a tool name with no wait word"),
+            # Catches: an owner named in brackets, with no wait word, is read as a wait on him, so the turn is refused.
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: simulator freeze (owner, 20:48 CST Dec 6)",
+             "control: an owner named in brackets, with no wait word"),
             (self.DONE + "> **Next** Unstarted: PRs merged today: none", "control: none after the PR word"),
             (self.DONE + self.ASKED + "> **Next** Unstarted: waits on the owner's answer to QAO",
              "control: waits on the owner's answer to QAO, with the owner asked"),
@@ -2680,6 +2690,17 @@ class UnstartedItemsTests(unittest.TestCase):
             (self.DONE + "> **Next** Unstarted: lint-stub waits on triage's answer", "triage's answer"),
             (self.DONE + "> **Next** Unstarted: lint-stub waits on the reviewer's answer", "the reviewer's answer"),
             (self.DONE + "> **Next** Unstarted: lint-stub waits on the coordinator's answer", "the coordinator's answer"),
+            # Catches: a wait on another party's step or answer is no wait on the owner, even where he is the one it
+            # reaches. Each row names no owner ask, and Input Needed is None.
+            (self.DONE + "> **Input Needed** None.\n"
+             "> **Next** Unstarted: lane waits for the H3 batch to reach your phone",
+             "the batch reaches the owner's phone"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits for the triage answer",
+             "waits for the triage answer"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: until the reviewer answers",
+             "until the reviewer answers"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: until the runner picks up the job",
+             "until the runner picks up the job"),
         ], turns=ALL_TURNS)
         self.assert_refused_for_shared_file([
             (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge and on your ruling",
