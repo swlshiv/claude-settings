@@ -9662,6 +9662,13 @@ class ReadyChecksRun(unittest.TestCase):
                 self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("checks", "records page")],
                                  "a name was dropped (%s): %s" % (where, calls))
 
+    def test_a_list_where_every_name_is_retired_drops_none(self):
+        """A head that retires every name of main's list drops none, so the run keeps them all and is never empty (ready_list_at_head)."""
+        calls = self.ci_job_calls(["records page", "debt retire"], head=stamp(["check invariants"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants")})
+        self.assertEqual(run_steps(calls), [("checks", "records page"), ("checks", "debt retire")],
+                         "a list that retires every name ran fewer names than it holds: %s" % (calls,))
+
 class ReadyRecordCites(Env):
     """`merge <pr> --ready` runs the records-and-rules check before the ready mark: the cites action's checks.yml step, named in the base's
     merge.readyChecks, run by ci-job on the head's tree with the PR's base and body. A PR that changes a record a rule sentence cites, leaves
