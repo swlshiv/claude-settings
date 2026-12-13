@@ -261,6 +261,7 @@ SCAN_SKIP_DIRS = ("node_modules", "__pycache__", "testing")  # a dot folder (.gi
 TEST_FILE = re.compile(r"(?:^|/)(?:test_[^/]*|_test[^/]*|[^/]*_test\.py|[^/]*\.test\.[a-z]+)$")
 MOD_FOLDER = "mods"  # a mod's source is read here; a mod cannot read the table
 JS_SUFFIXES = (".mjs", ".js", ".cjs")
+JS_REGEX_AFTER_CHARS = "(,=:[!&|?{;+-*<>%^~"  # a `/` after one of these opens a regex; after a name, a number, `)`, `]` or `}` it divides
 JS_REGEX_AFTER = ("return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do")
 MOD_CALL = re.compile(r"\$\s*\.\s*model\s*\.\s*complete\s*\(")
 MOD_MODEL_KEY = re.compile(r"model\s*:")
@@ -307,6 +308,14 @@ def source_files():
                 continue
             found.append((rel, text))
     return found
+
+
+def postfix_step(text, i):
+    """Whether the code just before text[i] ends in `++` or `--`, which ends an operand: a `/` after it divides."""
+    k = i - 1
+    while k >= 0 and text[k].isspace():
+        k -= 1
+    return k >= 1 and text[k] in "+-" and text[k - 1] == text[k]
 
 
 def js_code_only(text):
@@ -369,7 +378,7 @@ def js_code_only(text):
             if c == "`":
                 i, last_char, last_word = template(i + 1), c, ""
                 continue
-            if c == "/" and (last_char == "" or last_char in "(,=:[!&|?{};" or last_word in JS_REGEX_AFTER and last_char.isalnum()):
+            if c == "/" and (last_char == "" or last_char in JS_REGEX_AFTER_CHARS and not postfix_step(text, i) or last_word in JS_REGEX_AFTER and last_char.isalnum()):
                 j, in_class = i + 1, False
                 while j < n and text[j] != "\n":
                     if text[j] == "\\":
@@ -502,6 +511,9 @@ def model_aliases(tree):
     return found
 
 
+HANDOFF_CALLS = frozenset(("submit", "map", "starmap", "apply", "apply_async", "map_async", "run_in_executor", "to_thread", "partial", "Thread", "Process"))
+
+
 class CallScan(ast.NodeVisitor):
     """The invoke_model calls, the invoke_model definitions and the `--model` argument lists of one Python source, as (line, kind, text)
     findings, kind "red" or "unknown"."""
@@ -552,30 +564,52 @@ class CallScan(ast.NodeVisitor):
     visit_AsyncFunctionDef = visit_FunctionDef
 
     def visit_Call(self, node):
-        """A call of invoke_model, or of anything that is handed it (a pool's submit): the carrying call's keywords are the model call's."""
-        if callee_name(node.func) in self.aliases:
+        """A call of invoke_model, or a hand-off of it (a pool's submit and the like, a thread's target): the carrying call's keywords
+        are the model call's. A call that only takes the name (`callable(x)`, `functools.wraps(x)`) is no hand-off."""
+        name = callee_name(node.func)
+        if name in self.aliases:
             self.check_call(node, 0)
-        else:
+        elif name in HANDOFF_CALLS:
             for index, arg in enumerate(node.args):
                 if callee_name(arg) in self.aliases:
                     self.check_call(node, index + 1)
                     break
+            else:
+                if any(kw.arg == "target" and callee_name(kw.value) in self.aliases for kw in node.keywords):
+                    self.thread_call(node)
         self.generic_visit(node)
+
+    def thread_call(self, node):
+        """`Thread(target=x.invoke_model, args=(...), kwargs={...})`: the args tuple and the kwargs dict are the model call's. One that
+        is no literal tuple or dict cannot be read."""
+        given = {kw.arg: kw.value for kw in node.keywords if kw.arg}
+        args, kwargs = given.get("args"), given.get("kwargs")
+        args_read = args is None or isinstance(args, (ast.Tuple, ast.List)) and not any(isinstance(a, ast.Starred) for a in args.elts)
+        kwargs_read = kwargs is None or isinstance(kwargs, ast.Dict) and all(isinstance(k, ast.Constant) and isinstance(k.value, str) for k in kwargs.keys)
+        keys = [ast.keyword(arg=k.value, value=v) for k, v in zip(kwargs.keys, kwargs.values)] if kwargs is not None and kwargs_read else []
+        self.check_call(node, 0, (list(args.elts) if args is not None and args_read else [], keys, not (args_read and kwargs_read)))
 
     def own_spread(self, node):
         """(opaque, forwards): whether the call spreads an *args or **kwargs that is not its own function's, and whether it spreads its
-        function's own (a wrapper hands its caller's arguments on; its callers are judged)."""
+        function's own. A forward counts only inside invoke_model or an alias of it, which hands its caller's arguments on and has its
+        callers judged; a wrapper of any other name that forwards stays unreadable."""
         own = self.scopes[-1].args if self.scopes else None
         mine = (own.vararg.arg if own and own.vararg else None, own.kwarg.arg if own and own.kwarg else None)
         spread = [(a.value, mine[0]) for a in node.args if isinstance(a, ast.Starred)]
         spread += [(kw.value, mine[1]) for kw in node.keywords if kw.arg is None]
-        opaque = any(not (isinstance(value, ast.Name) and value.id == name) for value, name in spread)
+        home = bool(self.scopes) and self.scopes[-1].name in self.aliases
+        opaque = any(not (home and isinstance(value, ast.Name) and value.id == name) for value, name in spread)
         return opaque, bool(spread) and not opaque
 
-    def check_call(self, node, skip):
-        args = node.args[skip:]
-        keywords = {kw.arg: kw.value for kw in node.keywords if kw.arg}
-        opaque, forwards = self.own_spread(node)
+    def check_call(self, node, skip, given=None):
+        """`given` is (args, keywords, opaque) of the call that a carrying call hides, a thread's `args=` and `kwargs=`."""
+        if given:
+            args, carried, opaque = given
+            keywords, forwards = {kw.arg: kw.value for kw in carried}, False
+        else:
+            args = node.args[skip:]
+            keywords = {kw.arg: kw.value for kw in node.keywords if kw.arg}
+            opaque, forwards = self.own_spread(node)
         red = []
         for field in ("model", "effort"):
             if field in keywords:
