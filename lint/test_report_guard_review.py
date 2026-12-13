@@ -26,7 +26,7 @@ review record for its live head. Choices pinned here:
   files: the check finds merge/merge.py through the checkout the global rules file names.
 
 A lane is a session whose own get_session record names a parent id or carries a lane title (`Lane <slug>: ...`).
-Tags are retired (owner ruling, 16:04 CST Dec 12). A session with no such record is owner-facing, and is never read
+Tags are retired. A session with no such record is owner-facing, and is never read
 for this check.
 
 Each case runs the Stop hook as a subprocess. A stand-in `gh` comes first on PATH: it answers the REST reads from
@@ -522,8 +522,7 @@ class ReviewRecordTests(unittest.TestCase):
         self.assert_blocked(self.stop(self.lane_turn("OTHER: don't merge yet; round 2 PASS on PR #12. Won't re-run it.")))
 
     def test_lane_pass_blocks_under_either_lane_mark(self):
-        # Catches: a lane recognised by its title only, or by its parent only. A lane tag is no mark (owner ruling,
-        # 16:04 CST Dec 12).
+        # Catches: a lane recognised by its title only, or by its parent only. A lane tag is no mark.
         for label, marks in (("title only", {"parent": None, "title": LANE_TITLE}),
                              ("parent only", {"parent": PARENT})):
             with self.subTest(label):

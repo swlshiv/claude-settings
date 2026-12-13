@@ -4336,7 +4336,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
 
     def lane_record(self, tags=(), parent=PARENT, title=None):
         """This session's own get_session result. A lane is a record with a parent id, or a title that opens with
-        `Lane <slug>:`. Tags are retired (owner ruling, 16:04 CST Dec 12), so a tag marks nothing."""
+        `Lane <slug>:`. Tags are retired, so a tag marks nothing."""
         ccr = {"id": self.LANE_ID, "parent_session_id": parent}
         if tags:  # a fixture omits the tags key unless it names a tag (tags are retired; the key is read only when present)
             ccr["tags"] = list(tags)
@@ -4999,7 +4999,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
 
     def test_ln_red_lane_marked_by_tag_or_by_parent_blocks(self):
         # Catches: a lane marked by a title that opens with Lane, or by a parent id, not passing as a session. And a
-        # session tagged cs-build:lane with neither mark is no lane: tags are retired (owner ruling, 16:04 CST Dec 12).
+        # session tagged cs-build:lane with neither mark is no lane: tags are retired.
         for label, record in (("title only", self.lane_record(parent=None, title=self.LANE_TITLE)),
                               ("parent only", self.lane_record(parent=self.PARENT))):
             with self.subTest(mark=label):

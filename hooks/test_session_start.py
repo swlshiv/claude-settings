@@ -520,7 +520,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     @staticmethod
     def names_a_lane(sentence):
         """True when the sentence names the lane session by its parent_session_id or its title, and names no session tag
-        (owner ruling, 16:04 CST Dec 12: session tags are retired, so a lane is found by its record, never a tag)."""
+        (session tags are retired, so a lane is found by its record, never a tag)."""
         return ("lane session" in sentence and "cs-build:" not in sentence
                 and ("parent_session_id" in sentence or re.search(r"\btitle\b", sentence) is not None))
 
@@ -593,13 +593,13 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertEqual(len(take), 1, "expected one sentence that takes the hat lease, found %d: %r" % (len(take), take))
         self.assertNotIn("cs-build:batch-runner", take[0], "the hat-lease sentence names a tag as the proof: %r" % take[0])
 
-    # owner ruling (16:04 CST Dec 12, "I said everywhere"): session tags are retired. The tier line tells no session to set one.
+    # Session tags are retired. The tier line tells no session to set one.
     def test_the_tier_line_tells_no_session_to_set_a_tag(self):
         line = hook_role_line()
         self.assertNotIn("set_session_tags", line, "the tier line tells a session to set a session tag")
         self.assertNotIn("tags itself", line, "the tier line tells a session to tag itself")
 
-    # owner ruling (16:04 CST Dec 12): a lane is named by its parent_session_id or its title, never by a tag. Every sentence
+    # A lane is named by its parent_session_id or its title, never by a tag. Every sentence
     # that names a lane session passes names_a_lane, which reads neither a tag nor the words of an old form.
     def test_every_lane_session_sentence_names_a_parent_or_a_title_and_no_tag(self):
         told = [s for s in sentences(hook_role_line()) if "lane session" in s]
