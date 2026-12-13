@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking or a claim about main, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
+"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
 
 It is a command hook, not a `type: prompt` hook, because a prompt hook cannot exit on a field
 in code. This hook does: `stop_hook_active` true means this Stop is already a rewrite, so it
@@ -51,6 +51,12 @@ search that only finds candidates is exempt only when the reply says REST confir
 count with no REST confirmation is flagged. Cost: no new process start, no new file; the match is one regex
 over the reply and runs before the model module loads; a Stop that holds the trigger words sends the older
 rules' prompt, and every other Stop sends the two newer rules' prompt.
+
+State claim: a reply that, outside quoted text, matches STATE_CLAIM ("no stored <word>", "cannot say anything true",
+"says nothing true"; `has_state_claim`) is judged on every Stop too, so the model can check that the reply cites a read
+that backs a claim of tool, check or store state (rule verification-report-unknown-reads). Code finds the phrase; the
+model decides. Cost: no new model call and no new process; the match is one regex over the reply, outside quoted text, and
+on a hit the Stop sends the older rules' prompt instead of the two newer rules' prompt. Hit rate: unmeasured.
 
 A finding writes one line to guard.log through `guard_core.record` (decision `noted`; for the older reason, rule =
 the first older rule id it names, else the first newer rule id it names, else `reply-judge`; for a `new_rules` item, rule = its id; matched = `duration_ms=<n> duration_api_ms=<n> stop=<n> <reason>`, the two durations being the model call's own, in milliseconds, at the front so the log's cut at its end keeps them). The
@@ -136,6 +142,11 @@ QUOTED_TEXT = re.compile(r'"[^"\n]*"|“[^”\n]*”')
 # reply cites a read of origin/main. A hit only runs the judge.
 MAIN_CLAIM = re.compile(r"\bmain['’]s\s+own\b|\bsame\s+as\s+main\b|\bmatch(?:es|ed)?\s+main\b"
                         r"|\b(?:no|not)\s+worse\s+than\s+main\b|\bno\s+regression\b", re.I)
+# A claim that tool, check or store state is a fact (rule verification-report-unknown-reads): code finds the shape, the
+# model judges whether the reply itself cites a read that backs it. "no stored" needs the "no", so a
+# "stored login check" result never matches.
+STATE_CLAIM = re.compile(r"\bno\s+stored\s+\w+|\bcan(?:['’]?t|not)\s+say\s+anything\s+true\b"
+                         r"|\bsays?\s+nothing\s+true\b", re.I)
 # Markdown bold, italics, code and a closing bracket or quote may follow the end mark of a sentence.
 CLOSERS = "*_~`)]}\"' "
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])[*_~`)\]}\"']*\s+|\n")
@@ -152,6 +163,11 @@ def has_cost_rank(reply):
 def has_main_claim(reply):
     """True when the reply, outside quoted text, uses a phrase that says a change matches main."""
     return bool(MAIN_CLAIM.search(QUOTED_TEXT.sub("", reply)))
+
+
+def has_state_claim(reply):
+    """True when the reply, outside quoted text, states tool, check or store state as fact by a known phrase."""
+    return bool(STATE_CLAIM.search(QUOTED_TEXT.sub("", reply)))
 
 
 JUDGED_RULES = ("output-start-with-point", "style-cut-narration",
@@ -258,6 +274,12 @@ INSTRUCTIONS_OLDER = (
     "verification-report-unknown-reads: flag a reply that says a change matches main, is main's own, or is no worse than main "
     "(no regression) without citing a read of origin/main, a path:line on main or a main screenshot. "
     "Never flag such a claim that cites such a read: a path:line on main, a main screenshot or a read of origin/main. "
+    "Also flag a reply that states tool, check or store state as fact, such as GCM has no stored login here or a Case: "
+    "line can't say anything true, with no read of it cited in the reply itself: a command, a path:line or a tool result "
+    "named in it. "
+    "Never flag such a state claim that cites such a read in the reply: a command, a path:line or a tool result. "
+    "Never flag such a state claim that sits in quoted text, since quoted text states no fact of the reply's own. "
+    "Never flag such a state claim that is a question rather than a fact. "
 )
 
 INSTRUCTIONS_NEW = (
@@ -703,7 +725,8 @@ def main():
         stop_n = count_this_stop(hook.get("session_id"))
         older = not (stop_n - 1) % SAMPLE_EVERY or bool(
             TABLE_SEPARATOR.search(reply) or BLOCKED_ON.search(reply) or SEARCH_TOTAL.search(reply)
-            or has_cost_rank(reply) or has_main_claim(reply) or has_input_needed(reply))
+            or has_cost_rank(reply) or has_main_claim(reply) or has_state_claim(reply)
+            or has_input_needed(reply))
         import decision_watch
         # Cost of this call: one model call per Stop, whichever prompt it sends and never a second one; one
         # guard.log append for the call's own judge-call line (written by invoke_model), plus one per finding; no
