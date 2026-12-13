@@ -55,10 +55,7 @@ pass) until the agent reports or ends, and its end wakes you. Then rewrite the h
 that report. The rewrite owes no re-read: you wrote the text yourself (owner, 16:34 CST Dec 6, 2026). One agent
 per compaction, never per Stop checkpoint.
 
-After that rewrite, the next Stop checks it. Keep each owner's-words token of a MISSING line inside double
-quotes on its handoff line, so the next compaction stores it as a quote. Keep each quote of the owner word
-for word: it goes only when a DONE or STALE line names the landing of a token that the old handoff held
-once, inside that quote. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
+After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
 handoff held, each token the audit lists MISSING, and each job or agent that still runs. A token may
 go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
 closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
@@ -124,6 +121,11 @@ another file already holds; anything a tracked record on main already holds. A r
 write is fixed by summarizing more, never by dropping a ruling or an open id. A write that
 leaves the file smaller than it is now passes, even while it is still over the limit, so
 trim in steps.
+
+Quotes: keep the words token of each MISSING owner ask inside double quotes on its line, so the next
+compaction stores it as a quote. Keep each quote of the owner word for word until its work landed: every id
+on its line went that way, or a DONE or STALE line names the landing of a token that the old handoff held
+once, inside that quote.
 
 Summary lines: a ruling is one line with its home. A PR is `#N`, its head, and its next
 act. A server is its pid and port.

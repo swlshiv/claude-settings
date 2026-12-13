@@ -88,13 +88,14 @@ def inherited_ids(text):
 
 
 def owner_quotes(messages, handoff_text, parents=()):
-    """The double-quoted spans of `handoff_text`, each once, that read, folded, as whole words of one owner message: of
-    `messages` (owner_messages), or of a transcript of `parents` (the sessions this handoff was copied from, after /clear
-    or a fork). Each span is as the handoff writes it. The rewrite check keeps each one. A parent that cannot be read is
-    skipped, with a stderr line."""
+    """[(span, line)] for each double-quoted span on a line of `handoff_text` that reads, folded, as whole words of one
+    owner message: of `messages` (owner_messages), or of a transcript of `parents` (the sessions this handoff was copied
+    from, after /clear or a fork). Each span is as the handoff writes it. The rewrite check keeps each one. A parent that
+    cannot be read is skipped, with a stderr line."""
     import reread_check   # the one fold of quotes, dashes and white space
-    spans = list(dict.fromkeys(m.group(1) for line in handoff_text.splitlines() for m in _QUOTED.finditer(line)))
-    if not spans:
+    quoted = list(dict.fromkeys((m.group(1), line) for line in handoff_text.splitlines()
+                                for m in _QUOTED.finditer(line)))
+    if not quoted:
         return []
     said = [reread_check.fold(text) for _n, _when, _kind, text in messages]
     for parent in parents:
@@ -103,11 +104,11 @@ def owner_quotes(messages, handoff_text, parents=()):
         except OSError as e:
             sys.stderr.write("handoff_extract: a parent transcript cannot be read, so its quotes go unstored: %s\n" % e)
     found = []
-    for span in spans:
+    for span, line in quoted:
         words = reread_check.fold(span)
         whole = re.compile(r"(?<!\w)%s(?!\w)" % re.escape(words))
         if any(words in text and whole.search(text) for text in said):
-            found.append(span)
+            found.append((span, line))
     return found
 
 

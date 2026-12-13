@@ -835,23 +835,28 @@ def baseline(sid):
 
 
 def stored_quotes(sid):
-    """(spans, handoff text) that PreCompact stored: the quoted spans of the old handoff that are the owner's whole words,
-    and that handoff. ([], "") when the state file has none or cannot be read."""
+    """([(span, kept tokens of its line)], handoff text) that PreCompact stored: the quoted spans of the old handoff that
+    are the owner's whole words, and that handoff. ([], "") when the state file has none or cannot be read."""
     try:
         with open(ph.state_path(sid), "r", encoding="utf-8") as f:
             state = json.load(f)
-        spans = [q[0] for q in state.get("quotes", []) if isinstance(q, list) and q and isinstance(q[0], str)]
+        quotes = [(q[0], q[1]) for q in state.get("quotes", []) if isinstance(q, list) and len(q) == 2
+                  and isinstance(q[0], str) and isinstance(q[1], list) and all(isinstance(t, str) for t in q[1])]
         text = state.get("text")
-        return spans, text if isinstance(text, str) else ""
+        return quotes, text if isinstance(text, str) else ""
     except Exception:
         return [], ""
 
 
-def quote_freed(span, landed, old_text):
-    """True when the rewrite may lose `span`, a quote of the owner: a token of `landed` (done_landed) occurs once in
-    `old_text`, the handoff at compaction, and that one place is inside the quote."""
+def quote_freed(span, ids, text, landed, kept, old_text):
+    """True when the rewrite may lose `span`, a quote of the owner on a line that held `ids`: a token of `landed`
+    (done_landed) occurs once in `old_text`, the handoff at compaction, and that one place is inside the quote; or every
+    id of its line has gone from `text` with the work landed (none is in `kept`, the baseline items the rewrite may not
+    drop, judged against `landed` alone)."""
     old, inside = fold(old_text), fold(span)
-    return any(len(_word_rx(fold(t)).findall(old)) == 1 and _held(inside, t) for t in landed)
+    if any(len(_word_rx(fold(t)).findall(old)) == 1 and _held(inside, t) for t in landed):
+        return True
+    return bool(ids) and all(t not in kept and not _held(text, t) for t in ids)
 
 
 def absent_items(base, after_text, gone=()):
@@ -1027,8 +1032,8 @@ def rewrite_check(payload):
     """Judge the rewritten handoff once the audit spawn has set the rewrite flag. Returns the Stop block's reason, or
     "" to pass. Required in the handoff: the `#N`, `fb-`, `step:`, `lane:` and `plan:` ids it held at PreCompact (the
     state file's baseline), the tokens the audit's MISSING list names, the jobs and agents that still run
-    (stall_watch.scan_jobs), and each quote of the owner's words the old handoff held (stored_quotes; quote_freed is the
-    one way it goes). A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
+    (stall_watch.scan_jobs), and each quote of the owner's words the old handoff held (stored_quotes; quote_freed says
+    when one may go). A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
     at the write frees it (the .gone file; judge_items is the one judge), or, for a `plan:` id, when the record branch no
     longer gives the plan. An audit reply the transcript cannot give leaves the baseline and the
     live jobs, and no token may go on the audit's word. It stays quiet while the audit agent itself runs. A state file with no usable
@@ -1079,7 +1084,8 @@ def rewrite_check(payload):
         quotes, old_text = stored_quotes(sid)
         if quotes:
             landed = done_landed(reply)
-            need += [(q, "quote") for q in quotes if not quote_freed(q, landed, old_text)]
+            kept = judge_items(base, text, landed, lambda absent: read_proofs(sid) | gone_plans(absent, payload.get("cwd")))
+            need += [(q, "quote") for q, ids in quotes if not quote_freed(q, ids, text, landed, kept, old_text)]
         lacking = list(dict.fromkeys((t, REWRITE_WHY[why]) for t, why in need if not _held(text, t)))
         if not lacking:
             os.remove(flag)
@@ -1089,9 +1095,9 @@ def rewrite_check(payload):
             f.write(seen)
         shown = cut_list.joined(["`%s` (%s)" % pair for pair in lacking], REWRITE_SHOWN, "; ")
         why_none = "" if parsed else " (the audit's reply could not be read, so none may go on its account)"
-        quoted = (" A quote of the owner stays in his words, never cut or reworded. It may go only when the audit's DONE "
-                  "or STALE line names the landing of a token that the old handoff held once, inside that quote."
-                  ) if any(why == REWRITE_WHY["quote"] for _, why in lacking) else ""
+        quoted = (" A quote of the owner stays in his words, never cut or reworded. It may go only when its work landed: "
+                  "every id on its line went that way, or the audit's DONE or STALE line names the landing of a token that "
+                  "the old handoff held once, inside that quote.") if any(why == REWRITE_WHY["quote"] for _, why in lacking) else ""
         return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s. "
                 "Remedy: write the whole handoff again and keep each token, in a few words on its line. A token may go "
                 "only when the audit's DONE or STALE list names it%s, when the guard proved it done at your write (GitHub "
