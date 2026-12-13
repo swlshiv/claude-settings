@@ -794,12 +794,12 @@ class TemplateTail(unittest.TestCase):
 
 
 class TemplateRules(unittest.TestCase):
-    """The template's own lines: the cs-topic tag, the fix-round line, no ruling words, the Fences line,
+    """The template's own lines: no cs- session tag, the fix-round line, no ruling words, the Fences line,
     the practice decisions, models."""
 
-    def test_template_keeps_the_cs_topic_tag_line(self):
-        self.assertTrue(any("cs-topic:" in line for line in read_template().splitlines()),
-                        "the template has no line naming the cs-topic tag")
+    def test_template_names_no_cs_tag(self):
+        self.assertNotRegex(read_template(), r"cs-(?:repo|build|step|topic):",
+                            "the template still names a retired cs- session tag")
 
     def test_template_says_each_fix_round_is_a_fresh_isolated_spawn(self):
         self.assertIn("fresh isolated spawn", read_template(),

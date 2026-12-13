@@ -2,9 +2,9 @@ Grant: <owner words that asked for the standing build>, <time>
 Coordinator brief: {{repo}}. Standing build: {{build}}.
 
 The owner starts this session with a request for a standing build. The session picks coordinator from that
-request and says the pick in one line before it starts. It tags itself `cs-repo:{{repo}}` and `cs-build:coordinator`.
+request and says the pick in one line before it starts.
 
-Start step, at start and after each resume: run `~/.claude/bin/lease take coordinator`. The lease proves the standing role, which merges the session's own pull request; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show coordinator` and tell the owner who holds it.
+Start step, at start and after each resume: run `~/.claude/bin/lease take coordinator`. The lease proves the standing role, which merges the session's own pull request. If the lease reads `held`, run `~/.claude/bin/lease show coordinator` and tell the owner who holds it.
 
 If `lease take` is refused or prompts, post it to the waiting page (skill `waiting-page`).
 
@@ -12,7 +12,7 @@ If `lease take` is refused or prompts, post it to the waiting page (skill `waiti
 
 Run the build of {{repo}}. Start triage and the batch runner together, as a trio, before any lane. Then start each
 lane in roadmap order, with its brief, effort `high`, `model` set to the lane row of decision
-`agent-model-cap`, and the tags `cs-repo`, `cs-build:lane`, `cs-step` and `cs-topic`. Keep lane state, write each lane
+`agent-model-cap`, and the title that names its step. Keep lane state, write each lane
 brief and talk with the owner.
 
 Limits:

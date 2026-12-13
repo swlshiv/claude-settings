@@ -295,15 +295,23 @@ class Scaffold(TempDest):
         self.assertIn("starts triage and the batch runner together, as a trio, before any lane", flat)
         self.assertIn("checks whether that repo has an active coordinator", flat)
         self.assertIn("It does not wait for a reply.", flat)
-        self.assertIn("tags itself and each session it starts `cs-repo:<owner>/<name>` and `cs-build:<tier>`", flat)
-        self.assertIn("a live session tagged both `cs-repo:<other owner>/<other name>` and `cs-build:coordinator`", flat)
-        self.assertIn("filters the tags itself", flat)
+        with self.subTest(claim="the roster is derived from the hat leases"):
+            self.assertIn("The standing-sessions roster printed at session start is derived from the hat leases: "
+                          "no id is sent for it, and no row is written. It lists each holder by role, title and id.", flat)
+        with self.subTest(claim="the batch runner reads the coordinator from its lease"):
+            self.assertIn("it runs `~/.claude/bin/lease show coordinator` in a checkout of that repo and reads the session "
+                          "the lease names with `get_session`", flat)
+        self.assertNotRegex(flat, r"cs-(?:repo|build|step|topic):|set_session_tags",
+                            "the tiers section still names a retired session tag")
         coordinator = re.search(r"- \*\*Coordinator\.\*\*.*?(?=\n- \*\*)", tiers, re.S).group(0)
-        self.assertIn("`cs-step:<step id>`", " ".join(coordinator.split()))
+        with self.subTest(claim="a lane is found by its list row's title or branch"):
+            self.assertIn("A lane is found by its `list_sessions` row: its `title` `Lane <slug>: <topic>` (rule `lane-title-slug`) "
+                          "or its `branch` (its step), `cwd` (the repo) and `prNumber`.",
+                          " ".join(coordinator.split()))
 
-    def test_brief_carries_repo_tag(self):
+    def test_brief_names_the_lane_by_its_list_row(self):
         flat = " ".join(tree(SKILL)["templates/brief.md"].split())
-        self.assertIn("tags `cs-repo:<owner>/<name>`, `cs-build:lane` and `cs-step:<step id>`", flat)
+        self.assertIn("The coordinator starts the lane, and its `list_sessions` row (`title`, `branch`) names the step.", flat)
 
     def brief_sentences(self):
         """The lane brief as sentences. The scope comes first: a wrong file fails here, once."""
