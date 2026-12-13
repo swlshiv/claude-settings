@@ -1970,11 +1970,16 @@ def rollup_needs(text):
 SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?(?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh)\b")
 
 
+def step_commands(step):
+    """The command lines of a step's run: a comment line is no command. A block scalar's body is read through run_body, so each
+    line of a multi-line run is a command. The one home of that reading."""
+    return [line.strip() for line in (run_body(step) or "").split("\n") if line.strip() and not line.lstrip().startswith("#")]
+
+
 def runs_suite(step):
-    """True when a step runs a test suite: one of its command lines matches SUITE_CMD. A comment line is no command. A block
-    scalar's body is read through run_body, so a suite named in a multi-line run still counts. The one home of that reading."""
-    commands = [line for line in (run_body(step) or "").split("\n") if line.strip() and not line.lstrip().startswith("#")]
-    return any(SUITE_CMD.search(line) for line in commands)
+    """True when a step runs a test suite: one of its command lines matches SUITE_CMD, so a suite named in a multi-line run still
+    counts."""
+    return any(SUITE_CMD.search(line) for line in step_commands(step))
 
 
 def suite_steps(text, job):
@@ -2161,13 +2166,25 @@ class RecordsOnlyEveryJob(unittest.TestCase):
     # in all three.
     SUITE_JOBS = ("checks", "checks-hooks", "checks-rest")
 
-    # Control: the pattern reads each runner form the lint jobs use, and no lint, mod or mutation step.
+    # One suite file per runner form the lint jobs run. The case reads each form's command lines from checks.yml, so a form that
+    # leaves the workflow fails it, and the case holds no copy of those command lines.
+    SUITE_FILES = ("janitor/test_sweep.py", "actions/stamp/test_stamp.mjs", "lint/test_scanner_traps.mjs",
+                   "actions/stamp/test_action.sh", "lint/test_ios_ship.sh", "testing/skip-locally-fail-in-ci.test.mjs")
+
+    def command_lines(self):
+        """Every command line of every run step of checks.yml, in job order."""
+        text = self.workflow()
+        return [line for job in job_names(text) for step in step_blocks(job_block(text, job)) for line in step_commands(step)]
+
+    # Control: the pattern reads each runner form the lint jobs run, and no lint, mod or mutation step.
     def test_the_suite_pattern_reads_each_runner_form_and_no_lint_mod_or_mutation_step(self):
-        for line in ("python3 janitor/test_sweep.py", "node actions/stamp/test_stamp.mjs", "node lint/test_scanner_traps.mjs",
-                     "bash actions/stamp/test_action.sh", "/bin/bash lint/test_ios_ship.sh",
-                     "node --test testing/skip-locally-fail-in-ci.test.mjs"):
-            with self.subTest(line=line):
-                self.assertIsNotNone(SUITE_CMD.search(line), f"the pattern misses a suite command: {line}")
+        commands = self.command_lines()
+        for path in self.SUITE_FILES:
+            with self.subTest(path=path):
+                forms = [line for line in commands if path in line]
+                self.assertTrue(forms, f"checks.yml runs no command on {path}, so the pattern is not read on its runner form")
+                for form in forms:
+                    self.assertIsNotNone(SUITE_CMD.search(form), f"the pattern misses a suite command of checks.yml: {form}")
         for line in ("python3 lint/check_red_run.py", "bash .github/scripts/map-check.sh", "bash .github/scripts/mod-tests.sh",
                      "python3 janitor/mutate_sweep.py", "npm ci --ignore-scripts --no-audit --no-fund"):
             with self.subTest(line=line):
