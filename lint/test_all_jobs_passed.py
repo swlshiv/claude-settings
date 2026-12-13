@@ -1145,11 +1145,18 @@ class CheckCli(unittest.TestCase):
         self.assert_first_line(done.stdout, "UNKNOWN")
 
     def test_a_workflow_with_no_jobs_mapping_exits_2_and_the_unknown_line_names_it(self):
-        """A workflow whose jobs: key is renamed holds jobs this reader cannot judge: UNKNOWN, with the missing mapping named."""
-        code, out = child_check(GOOD.replace("jobs:\n", "job-list:\n", 1), cli=CHECK_CLI)
-        self.assertEqual(code, 2, out)
-        self.assert_first_line(out, "UNKNOWN")
-        self.assertIn("has no jobs: mapping", out.split("\n", 1)[0], "the UNKNOWN line does not name the missing jobs: mapping")
+        """A workflow whose jobs: line the reader cannot judge is UNKNOWN, with its cause named. A renamed or bare jobs: key holds
+        no jobs: mapping (the green controls). Text after jobs:, a comment or a flow mapping, is a cause of its own."""
+        cases = [(GOOD.replace("jobs:\n", "job-list:\n", 1), "has no jobs: mapping", "a renamed jobs: key"),
+                 ("name: checks\non: pull_request\njobs:\n", "has no jobs: mapping", "a bare jobs: line with no job"),
+                 (GOOD.replace("jobs:\n", "jobs: # c\n", 1), "writes text after jobs:", "a comment after jobs:"),
+                 (GOOD.replace("jobs:\n", "jobs: {}\n", 1), "writes text after jobs:", "a flow mapping after jobs:")]
+        for text, phrase, cause in cases:
+            with self.subTest(cause=cause):
+                code, out = child_check(text, cli=CHECK_CLI)
+                self.assertEqual(code, 2, out)
+                self.assert_first_line(out, "UNKNOWN")
+                self.assertIn(phrase, out.split("\n", 1)[0], "%s: the UNKNOWN line does not name %r" % (cause, phrase))
 
 
 if __name__ == "__main__":
