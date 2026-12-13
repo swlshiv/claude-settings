@@ -293,6 +293,7 @@
                           The open-PR clash reads the open PRs through the host's open_pulls (GitHub REST `GET pulls`, the read a lane or runner has),
                           and a failed list read prints `unknown open-PR clash`, never a pass. A clash counts only with a PR that is not a draft; a clash
                           with a draft is a report line `#N shares files: a, b`, read from the changed files alone, with no merge-tree (PRE_READY_CLASH_SCOPE: "ready", or "all" for every open PR).
+                          A conflict on the generated index alone (the records page and the catalog) is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, a concept page included, is still a clash.
                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
   merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the cs-step slug of the session's own record. The role file records the lane
@@ -4354,6 +4355,7 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
     this head's (paths_meet) is skipped before any merge-tree: with hundreds open, only an overlap can clash. A diff git cannot read does not skip.
     `draft_idle` (scope "ready" only; the pre-ready run sets it, the read-only fast-checks run does not): a counted clash with a non-draft PR whose head is red and idle on GitHub's clock (idle_prs.draft_one) returns that PR to draft with one comment, then reads as a report line, not a fail. Any other read of it (keep, unknown, a cloud route that cannot draft, an unread GitHub clock) leaves the clash counted.
     Cost of that read per counted clash with a non-draft PR: head_state's 2 check page reads and 1 `gh run list`, plus the base's required names once a run (idle_prs.py); one draft call and one comment when it drafts.
+    In scope "all" or "ready" a pair whose conflicted paths are all in GENERATED_PAGES (the records page and the catalog, which CI and the merge tool rebuild whole) is no clash, and one line names the skipped pages. A concept page is not skipped: its hand text outside the generated block is real. A pair with any other conflicted path, or none named, is still a clash; a mixed one names only the paths that are not in GENERATED_PAGES.
     A PR whose `draft` field is not true or false is an unknown in scope "ready", never a pass. So is a draft whose changed files cannot be read (its head, or this one, not in the clone).
     Cost of scope "all" or "ready": one list read (a REST page per 100 PRs), one fetch of every branch head, then per other open PR on the base one `git diff`
     start (PROBE_WORKERS at once), and for an overlap with a counted PR one merge-tree of the two heads (PROBE_WORKERS at once) and, for a clash only, merge_reason's. No file or process is kept."""
@@ -4419,6 +4421,7 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=PROBE_WORKERS) as pool:  # each merge-tree is its own git process, and writes only objects
         read = dict(zip(todo, pool.map(read_pair, todo)))
+    skipped_pages = set()
     for m in todo:
         (state, files), why = read[m]
         if state == "unknown":
@@ -4426,6 +4429,11 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
             continue
         if state == "clean":
             continue
+        if wide:  # the records page and the catalog are rebuilt whole by CI and the merge tool, so a conflict on them alone is no clash; a path of any other kind keeps the clash
+            if files and all(f in GENERATED_PAGES for f in files):  # a conflict that names no path is not skipped: it still reads as a clash with "(no file name read)"
+                skipped_pages.update(files)
+                continue
+            files = [f for f in files if f not in GENERATED_PAGES]  # a mixed clash names the real files only
         named = f"  #{m}: {', '.join(files) or '(no file name read)'}"
         if not head_clean:
             reports.append(f"{named}. Not counted: this head conflicts with {base}, so the clash comes through {base}.")
@@ -4444,6 +4452,8 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
                 reports.append(f"{named}. Not counted: #{m} is red and idle, so it went back to draft.")
             else:  # a cloud host that cannot draft printed the route on an earlier line; the fail line carries it too
                 conflicts.append(named + (f"\n  #{m} is red and idle but this session cannot draft it. {DRAFT_ROUTES}" if any(DRAFT_ROUTES in line for line in printed) else ""))
+    if skipped_pages:
+        say(f"open-PR clash: skipped generated pages, which CI and the merge tool rebuild: {', '.join(sorted(skipped_pages))}")
     fails = []
     if conflicts:
         fails.append("\n".join(["its head conflicts with another PR's head (git merge-tree), file by file:", *conflicts,
