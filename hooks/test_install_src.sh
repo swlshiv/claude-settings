@@ -4204,6 +4204,122 @@ lock1sh() {
   rm -rf "$h"
 }
 
+# ---- nested files: a file in a subfolder of a landed folder lands under the config folder, and a later install
+# removes it when main drops it, and leaves a person's own file or folder in that subfolder alone. install.ps1 lands a
+# landed folder whole, so install.sh must land its subfolders too.
+
+# Local mode: the nested file is a link under the config folder that resolves to its content.
+nest_local1() {
+  name="nest_local1: a local install lands a file in a subfolder of a landed folder under the config folder"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_local1-checkout"
+  retired_checkout "$co" nest_local1
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested\n' > "$co/hooks/sub/nested_hook.sh"
+
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  content=$(cat "$cfg/hooks/sub/nested_hook.sh" 2>/dev/null)
+
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh exited $rc: $out"
+  elif [ "$content" != "$(printf '#!/bin/sh\necho nested')" ]; then
+    bad "$name" "hooks/sub/nested_hook.sh did not land under $cfg/hooks/sub, found [$content]"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# Cloud mode: the same file lands through the generation, as the other files of a landed folder do.
+nest_cloud1() {
+  name="nest_cloud1: a cloud install lands a file in a subfolder of a landed folder under the config folder"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_cloud1-checkout"
+  retired_checkout "$co" nest_cloud1
+  mkdir -p "$co/hooks/sub"
+  printf '#!/bin/sh\necho nested cloud\n' > "$co/hooks/sub/nested_hook.sh"
+
+  out=$(retired_run "$co" "$h" "$cfg" cloud); rc=$?
+  content=$(cat "$cfg/hooks/sub/nested_hook.sh" 2>/dev/null)
+
+  if [ $rc -ne 0 ]; then
+    bad "$name" "install.sh --cloud exited $rc: $out"
+  elif [ "$content" != "$(printf '#!/bin/sh\necho nested cloud')" ]; then
+    bad "$name" "hooks/sub/nested_hook.sh did not land under $cfg/hooks/sub, found [$content]"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# Local mode prune. The link in the config folder stands for the one an earlier install made to the file; a build
+# that lands subfolders records it in its own run, so the seed does not decide the verdict. A person's own file and
+# a person's own folder sit beside it, and both must survive the second install.
+nest_prune_local1() {
+  name="nest_prune_local1: a local install removes a dropped file of a subfolder of a landed folder, and leaves a person's own file and folder there"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_prune_local1-checkout"
+  retired_checkout "$co" nest_prune_local1
+  mkdir -p "$co/hooks/sub" "$cfg/hooks/sub/mine"
+  printf '#!/bin/sh\necho gone\n' > "$co/hooks/sub/gone_hook.sh"
+  ln -sfn "$co/hooks/sub/gone_hook.sh" "$cfg/hooks/sub/gone_hook.sh"
+  printf 'a person wrote this\n' > "$cfg/hooks/sub/manual.sh"
+  printf 'a person wrote this too\n' > "$cfg/hooks/sub/mine/notes.txt"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  rm -f "$co/hooks/sub/gone_hook.sh"
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ -e "$cfg/hooks/sub/gone_hook.sh" ] || [ -L "$cfg/hooks/sub/gone_hook.sh" ]; then
+    bad "$name" "stale entry $cfg/hooks/sub/gone_hook.sh survived the second install"
+  elif [ ! -f "$cfg/hooks/sub/manual.sh" ] || [ -L "$cfg/hooks/sub/manual.sh" ] \
+       || [ "$(cat "$cfg/hooks/sub/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "a person's own file in hooks/sub was removed or changed"
+  elif [ ! -f "$cfg/hooks/sub/mine/notes.txt" ] || [ "$(cat "$cfg/hooks/sub/mine/notes.txt")" != "a person wrote this too" ]; then
+    bad "$name" "a person's own folder in hooks/sub was removed or changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# Cloud mode prune: the same claim through the generation. The seed is the same stand-in as in nest_prune_local1.
+nest_prune_cloud1() {
+  name="nest_prune_cloud1: a cloud install removes a dropped file of a subfolder of a landed folder, and leaves a person's own file and folder there"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/nest_prune_cloud1-checkout"
+  retired_checkout "$co" nest_prune_cloud1
+  mkdir -p "$co/hooks/sub" "$cfg/hooks/sub/mine"
+  printf '#!/bin/sh\necho gone cloud\n' > "$co/hooks/sub/gone_hook.sh"
+  ln -sfn "$co/hooks/sub/gone_hook.sh" "$cfg/hooks/sub/gone_hook.sh"
+  printf 'a person wrote this\n' > "$cfg/hooks/sub/manual.sh"
+  printf 'a person wrote this too\n' > "$cfg/hooks/sub/mine/notes.txt"
+
+  out1=$(retired_run "$co" "$h" "$cfg" cloud); rc1=$?
+  rm -f "$co/hooks/sub/gone_hook.sh"
+  out2=$(retired_run "$co" "$h" "$cfg" cloud); rc2=$?
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh --cloud exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ -e "$cfg/hooks/sub/gone_hook.sh" ] || [ -L "$cfg/hooks/sub/gone_hook.sh" ]; then
+    bad "$name" "stale entry $cfg/hooks/sub/gone_hook.sh survived the second cloud install"
+  elif [ ! -f "$cfg/hooks/sub/manual.sh" ] || [ -L "$cfg/hooks/sub/manual.sh" ] \
+       || [ "$(cat "$cfg/hooks/sub/manual.sh")" != "a person wrote this" ]; then
+    bad "$name" "a person's own file in hooks/sub was removed or changed"
+  elif [ ! -f "$cfg/hooks/sub/mine/notes.txt" ] || [ "$(cat "$cfg/hooks/sub/mine/notes.txt")" != "a person wrote this too" ]; then
+    bad "$name" "a person's own folder in hooks/sub was removed or changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames none over its old file ----
 # Decision install-hooks-whole: a refresh links each landed name through .cs-current and never writes a link for a name
 # that already has one, so the only rename over a live name is the switch of .cs-current. Install 2 is stalled while it
@@ -7756,6 +7872,10 @@ run xcdd_nodomain
 run xcdd_exit1_other
 run xcdd_exit2_missing
 run nested_exempt1
+run nest_local1
+run nest_cloud1
+run nest_prune_local1
+run nest_prune_cloud1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
