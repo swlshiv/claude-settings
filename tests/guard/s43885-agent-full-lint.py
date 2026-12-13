@@ -30,6 +30,9 @@ AL_RULE = "agent-full-lint"
 AL_CARRIES = ("--diff",)                      # the remedy names the diff-scoped flag
 AL_LACKS = ("--fast-checks", "--lint")       # the remedy never names a refused full form's flag
 AL_CWD = AGENTWT
+# A LONG suite is judged only where .github/scripts/suite-seconds.json stands beside the folder the run is in (`_elsewhere`), so
+# a LONG case runs from this checkout, which holds the table. AGENTWT holds none, and a run from it passes.
+AL_TABLE_CWD = REPO
 AL_SESSION = FAKE_SESSION
 AL_UNTIL = "until: the run prints its verdict"   # a background call says when it ends, as a background run does
 # The shapes an agent's call comes in. The first two are AGENT_SHAPES (section 29526); the third carries agent_type alone.
@@ -219,10 +222,10 @@ AL_SUITE_ALLOWED = (
 )
 
 
-def al_suite_add(name, expected, tool, command, background, carries=(), agent=True, lacks=()):
-    """One case on a shell call that runs or names a HEAVY or LONG suite. A refused case carries the rule and the fragments its
-    reason must hold, and lacks the fragments it must not hold; an allowed case prints nothing. `agent` False is the session
-    itself, which the rule never judges."""
+def al_suite_add(name, expected, tool, command, background, carries=(), agent=True, lacks=(), cwd=AL_CWD):
+    """One case on a shell call that runs or names a HEAVY or LONG suite, run from `cwd`. A refused case carries the rule and the
+    fragments its reason must hold, and lacks the fragments it must not hold; an allowed case prints nothing. `agent` False is the
+    session itself, which the rule never judges."""
     fields = {"command": command}
     if background:
         fields["run_in_background"] = True
@@ -232,7 +235,7 @@ def al_suite_add(name, expected, tool, command, background, carries=(), agent=Tr
     else:
         kind = {"silent": True}
     who = {"agent_id": AGENT_ID_VALUE, "agent_type": "general-purpose"} if agent else {}
-    add(name, expected, tool=tool, cwd=AL_CWD, session=AL_SESSION, **who, **kind, **fields)
+    add(name, expected, tool=tool, cwd=cwd, session=AL_SESSION, **who, **kind, **fields)
 
 
 for _label, _tool, _command, _background, _carries in AL_SUITE_FORMS:
@@ -254,19 +257,41 @@ for _label, _command, _carries, _lacks in (
          ("draft pull request's run runs",)),
 ):
     al_suite_add("agent-full-lint: a whole-file run of %s from an agent is refused" % _label, "deny", "Bash", _command, False,
-                 carries=_carries, lacks=_lacks)
+                 carries=_carries, lacks=_lacks, cwd=AL_TABLE_CWD)
 
 # A long suite narrowed to one class, or to one test of it, is a narrowing: the same forms as a HEAVY unittest file.
 for _label, _command in (("lint/test_ci_job.py narrowed to a class", "python3 lint/test_ci_job.py Steps"),
                          ("lint/test_ci_job.py narrowed to a test", "python3 lint/test_ci_job.py "
                           "Steps.test_a_passing_step_passes_and_the_job_exits_zero")):
-    al_suite_add("agent-full-lint: %s from an agent is allowed" % _label, "allow", "Bash", _command, False)
+    al_suite_add("agent-full-lint: %s from an agent is allowed" % _label, "allow", "Bash", _command, False, cwd=AL_TABLE_CWD)
 
 # The session itself runs the whole suite: the rule judges an agent's call only.
 al_suite_add("agent-full-lint: a whole-file run of hooks/test_guard.py from the session itself is allowed", "allow", "Bash",
              "python3 hooks/test_guard.py", False, agent=False)
 al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py from the session itself is allowed", "allow", "Bash",
-             "python3 lint/test_ci_job.py", False, agent=False)
+             "python3 lint/test_ci_job.py", False, agent=False, cwd=AL_TABLE_CWD)
+
+# ---- E2. The LONG table's own row forms: `cases` and `flags` (`_suite_narrowed`), and a runner's own form. Each runs from
+# AL_TABLE_CWD, where the table stands.
+# A file marked `cases` false takes no class or case name: a word after it, or --list, is the whole file.
+AL_NO_CASE_CARRIES = ("is a whole-file run", "takes no class or case name")
+AL_NO_CASE_FILES = (
+    ("sh lint/test_sim_test.sh", "lint/test_sim_test.sh"),
+    ("sh merge/test_install_from_main.sh", "merge/test_install_from_main.sh"),
+    ("python3 hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise.py"),
+    ("python3 hooks/test_wrappers.py", "hooks/test_wrappers.py"),
+    ("python3 hooks/test_stall_watch.py", "hooks/test_stall_watch.py"),
+    ("python3 hooks/test_stall_watch_stop.py", "hooks/test_stall_watch_stop.py"),
+    ("python3 hooks/test_scratchpad_owner.py", "hooks/test_scratchpad_owner.py"),
+    ("python3 hooks/test_ci_wake.py", "hooks/test_ci_wake.py"),
+    ("python3 hooks/test_handoff_wave2.py", "hooks/test_handoff_wave2.py"),
+    ("python3 actions/ste-lint/test_action.py", "actions/ste-lint/test_action.py"),
+    ("node --test skills/roadmap/tests/page.test.mjs", "skills/roadmap/tests/page.test.mjs"),
+)
+for _run, _path in AL_NO_CASE_FILES:
+    for _word in ("caseX", "--list"):
+        al_suite_add("agent-full-lint: a run of %s with %s from an agent is refused" % (_path, _word), "deny", "Bash",
+                     "%s %s" % (_run, _word), False, carries=AL_NO_CASE_CARRIES, cwd=AL_TABLE_CWD)
 
 # ---- F. The LONG table (.github/scripts/suite-seconds.json) against the selector (.github/scripts/touched-tests.py). Each check
 # reads the files of its own checkout (REPO) and no git read, so a copy with no .git runs it. Each one runs in-process, and
