@@ -46,6 +46,14 @@ class RedRunReasonTests(unittest.TestCase):
             self.assertIsNone(re.search(r"\band \d+ more\b", reason), "the refusal for %d commits says and N more: %r"
                               % (count, reason))
 
+    def test_no_flagged_commit_takes_no_total(self):
+        # No flagged row: the placeholder is no list, so the refusal ends its flagged text with the placeholder and no total.
+        reason = refusal(0)
+        self.assertTrue(reason.startswith("Rule (Git, red-run"), "the refusal is not the red-run refusal: %r" % reason)
+        self.assertIn("trailer: a pushed test commit. Remedy:", reason,
+                      "the placeholder does not end the flagged text with a period: %r" % reason)
+        self.assertNotIn("total:", reason, "the placeholder row takes a total: %r" % reason)
+
 
 if __name__ == "__main__":
     unittest.main()
