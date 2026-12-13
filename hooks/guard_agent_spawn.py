@@ -14,7 +14,7 @@ import re
 from guard_core import REFUTER_ROLE, layout_module as _layout_module
 from guard_model_cap import lift_past_deadline
 from guard_pointer import pointer_checkout
-from guard_rule9 import SPAWN_TOOLS, script_agent_calls
+from guard_rule9 import SCRIPT_BOUND, SPAWN_TOOLS, script_agent_calls, script_loop_hits, script_loop_roles
 
 
 # The one marker scanner reads shared_names.BRIEF_MARKERS; each row is compiled once, at import.
@@ -445,7 +445,7 @@ WORKFLOW_ROLELESS = "workflow_roleless"   # also set on a yield with no agentTyp
 BRIEF_LITERAL_REMEDY = "write the brief as a literal string so the marker is readable"
 
 
-def spawn_inputs(tool: str, tool_input, roleless=False):
+def spawn_inputs(tool: str, tool_input, roleless=False, loop_roles=False):
     """Yield each spawn a call makes, shaped as an Agent input (`subagent_type`, `model`, `prompt`). An Agent or Task
     call is one spawn. A Workflow script yields one per agent() call that names a model, with agentType as the role
     and the model read from the script, so the role and Opus checks judge it as they judge an Agent spawn
@@ -455,7 +455,8 @@ def spawn_inputs(tool: str, tool_input, roleless=False):
     BRIEF_LITERAL_REMEDY (but not a builder's Opus refusal), so the author can make the marker readable. A
     call whose model or agentType the scan cannot read is skipped, and so is one with no model and no literal
     agentType, or with a spread that may hold the model: a static read never guesses a role or a model. A shorthand or a spread with no literal agentType may set the role, so it is unread;
-    a literal agentType beside a spread is read. step_up_hit still skips an unread brief, as a marker it cannot read
+    a literal agentType beside a spread is read. With `loop_roles` (the Opus ceiling only), an agentType that is a bare name which a
+    `for (const NAME of ['a', 'b'])` loop, or a `['a', 'b'].map((NAME) => ...)` or `.forEach` call, of the script binds to string literals is read from it: one spawn per role. step_up_hit still skips an unread brief, as a marker it cannot read
     has no round to check. Other tools yield nothing. With `roleless`, a call with no `model` key, no spread and no
     agentType yields too (the general-purpose role, WORKFLOW_ROLELESS set), for the owner's model hold, which judges the
     model such a call is served; every other caller leaves it out."""
@@ -467,6 +468,13 @@ def spawn_inputs(tool: str, tool_input, roleless=False):
             for k, u, _ in bodies:
                 keys.update(k)
                 unseen |= u
+            if loop_roles and "model" not in unseen and keys.get("model"):
+                bound = next((item.split("=", 1)[1] for item in sorted(unseen) if item.startswith(SCRIPT_BOUND % ("agentType", ""))), None)
+                roles = script_loop_roles(tool_input["script"], bound) if bound else None
+                if roles:  # the role is a loop's literal, so each one is judged as the plain spawn it is
+                    for role in roles:
+                        yield {"subagent_type": role, "model": keys["model"], "prompt": prompt or "", BRIEF_UNREAD: prompt is None}
+                    continue
             if unseen & {"model", "agentType"}:
                 continue
             if not keys.get("model"):
@@ -483,6 +491,22 @@ def spawn_inputs(tool: str, tool_input, roleless=False):
                    BRIEF_UNREAD: prompt is None}
 
 
+def loop_where(tool_input, role) -> str:
+    """The sentence that names a role and the line of the script loop that binds it, for a refusal of a Workflow spawn whose role a literal
+    loop of the script binds (spawn_inputs reads it from there); "" when no loop binds that role."""
+    script = tool_input.get("script") if isinstance(tool_input, dict) else None
+    if not isinstance(script, str) or not role:
+        return ""
+    for _prompt, bodies in script_agent_calls(script):
+        for _keys, unseen, _literals in bodies:
+            for item in sorted(unseen):
+                if item.startswith(SCRIPT_BOUND % ("agentType", "")):
+                    for name, line in script_loop_hits(script, item.split("=", 1)[1]) or ():
+                        if name == role:
+                            return " The loop at line %d of the script binds the role %s." % (line, role)
+    return ""
+
+
 def role_model_check(tool: str, tool_input, hold=None):
     """(reason, matched, unread) for the spawns of an Agent, Task or Workflow call against their roles' rows: the
     first refusal, else the first unread. `hold` is the session's live model hold (override.model_override), which
@@ -492,7 +516,8 @@ def role_model_check(tool: str, tool_input, hold=None):
     for spawn in spawn_inputs(tool, tool_input, hold is not None):
         verdict = role_model_one(spawn, hold)
         if verdict[0]:
-            return verdict
+            reason, matched, unread_here = verdict
+            return reason, matched, unread_here
         if verdict[2] and not unread[2]:
             unread = verdict
     return unread
@@ -661,14 +686,14 @@ def role_model_one(tool_input, hold=None):
     return ROLE_NO_MODEL_REASON % ("" if row == ROLE_MODEL_RANK[0] else " (%s)" % row), ROLE_NO_MODEL_MATCH + role, False
 
 
-OPUS_STANDING_ROLES = ("Plan", "designer", "design-reviewer", REFUTER_ROLE)
+OPUS_STANDING_ROLES = ("Plan", "designer", REFUTER_ROLE)
 MODEL_SPAWN_HEAD = (
     "Rule (configuration): this spawn sets model %s, above its role's model. That model runs only on the owner's own "
     "typed words that name it for this spawn, or his `override`"
 )
-# Opus only: Plan, the designer, the design reviewer, the refuter and the Audit: Explore are Opus grants, and none covers Fable.
+# Opus only: Plan, the designer, the refuter and the Audit: Explore are Opus grants, and none covers Fable.
 MODEL_SPAWN_STANDING = (
-    ", except Plan, the designer, the design reviewer, the refuter and an Explore whose brief's first line carries the "
+    ", except Plan, the designer, the refuter and an Explore whose brief's first line carries the "
     "`%s` marker"
 )
 MODEL_SPAWN_TAIL = (
@@ -698,12 +723,12 @@ def opus_spawn_hit(tool: str, tool_input) -> tuple:
     """(model, role, brief_unread) of the first spawn in an Agent, Task or Workflow call that sets Opus with no standing grant,
     or sets Fable, else ("", "", False). `role` is the role the spawn names, "" for none. `brief_unread` is the spawn's BRIEF_UNREAD.
     A standing grant
-    is the role Plan, designer, design-reviewer or refuter, or an Explore whose brief's first non-blank line carries EXPLORE_AUDIT_MARKER (decision agent-model-cap).
+    is the role Plan, designer or refuter, or an Explore whose brief's first non-blank line carries EXPLORE_AUDIT_MARKER (decision agent-model-cap).
     It is an Opus grant: a spawn on Fable has none (opus_without_grant). Any other spawn above its role's model is
     refused (decision agent-model-cap), a reviewer on Opus too. The one rule is the same for both models: the refusal is
     lifted by a held model on the spawn's own model, by a step grant whose words name it, or by an override
     (override.take), so never_lifted does not read it."""
-    for spawn in spawn_inputs(tool, tool_input):
+    for spawn in spawn_inputs(tool, tool_input, loop_roles=True):
         if opus_without_grant(spawn):
             return str(spawn.get("model")), str(spawn.get("subagent_type") or ""), bool(spawn.get(BRIEF_UNREAD))
     return "", "", False
