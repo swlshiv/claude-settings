@@ -603,15 +603,18 @@ lazy_fixture([DESK_REPO], build_desk_repo)
 # The desktop lane's branch is read locally, in the lane's worktree (or the repo the guard runs in), against origin/main.
 # A branch that is not ahead of origin/main has no commits of its own to strand, so the archive is allowed. The same lane
 # with its branch ahead is refused for that missing pull request. A read that cannot run keeps the refusal.
+# The three cases below put GIT_PATH on the guard's PATH so git runs. Without it the behind case refuses on a read that
+# could not run, and the ahead and no-tree cases refuse for that same reason, so they test nothing about the branch.
+DESK_GIT_PATH = fake_gh_path(ARCHCLOSED) + os.pathsep + GIT_PATH
 archive_allow("a desktop-shaped record of a lane whose branch is behind origin/main, on no pull request, is allowed",
-              archive_steer_path("desk-lane-no-pr-behind"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS,
+              archive_steer_path("desk-lane-no-pr-behind"), DESK_GIT_PATH, target=DESK_LANE, tools=DESK_TOOLS,
               cwd=DESK_REPO)
 archive_refuse("a desktop-shaped record of a lane whose branch is ahead of origin/main, on no pull request, is refused for that missing pull request",
-               archive_steer_path("desk-lane-no-pr-ahead"), fake_gh_path(ARCHCLOSED), carries=ARCHIVE_NOPR_PIN,
+               archive_steer_path("desk-lane-no-pr-ahead"), DESK_GIT_PATH, carries=ARCHIVE_NOPR_PIN,
                lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_TAGS_PIN + ARCHIVE_NO_BRANCH, target=DESK_LANE,
                tools=DESK_TOOLS, cwd=DESK_REPO)
 archive_refuse("a desktop-shaped record of a lane whose branch is behind origin/main, on no pull request, is refused when no git tree can hold its read",
-               archive_steer_path("desk-lane-no-pr-no-tree"), fake_gh_path(ARCHCLOSED), carries=ARCHIVE_NOPR_PIN,
+               archive_steer_path("desk-lane-no-pr-no-tree"), DESK_GIT_PATH, carries=ARCHIVE_NOPR_PIN,
                lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_TAGS_PIN, target=DESK_LANE, tools=DESK_TOOLS,
                cwd=NOGIT)
 archive_allow("a desktop-shaped record of a lane whose pull request was MERGED is allowed",
