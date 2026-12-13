@@ -39,14 +39,12 @@ import shutil
 import subprocess
 import sys
 import unittest
-from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  the one home of the run folder and its sweep (lint/_test_temp.py)
-import check_copied_lists as product  # noqa: E402  the one home of the refusal sentences, second_way (lint/check_copied_lists.py)
 
 CHECK = os.path.join(REPO, "lint", "check_copied_lists.py")
 TIMEOUT = 120  # hang guard: each case runs in well under a second
@@ -918,10 +916,9 @@ def const_text(name, value):
 
 def value_line(path, line, name, value, home_path, home_line, as_name=None):
     """The refusal line of a constant that holds `value` as the home does: `as_name` is the home's name when it differs. The fix
-    ends with the second way out, built by the product's second_way (the one home of that sentence), so no case types it."""
-    way = product.second_way(SimpleNamespace(path=path), SimpleNamespace(path=home_path))
+    ends with the same second way out as a copied list: the python_second_way ending of a Python copy, naming `home_path`."""
     return "%s:%d: copied-values: %s = %r is also held by %s:%d%s. Fix: import or read the home.%s" % (
-        path, line, name, value, home_path, home_line, " as " + as_name if as_name else "", way)
+        path, line, name, value, home_path, home_line, " as " + as_name if as_name else "", python_second_way(home_path))
 
 
 def value_refusals(out):
