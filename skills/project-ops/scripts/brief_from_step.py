@@ -6,13 +6,7 @@
 
 The step is roadmap/data/steps/SLUG.json at REF in DIR (default: the current folder at origin/roadmap). The rulings
 are the store's entries (lint/ruled_store.py) whose step is SLUG, open or closed, plus each entry whose id or alias the
-step note names. Each ruling prints with its id, its time, its source and its plain statement (`ruling`), cut at a sentence
-end near 200 characters and its source cut at a clause end near 80, and `[cut]` at the part cut,
-then one line that gives the place of each whole text (`origin/roadmap:roadmap/rulings/<id>.json`).
-`[cut]` stands at the part that was cut: after the statement, or after the source inside the brackets.
-The store has no field that marks a grant: a ruling whose id, statement or `quote` names a grant or permission (grant,
-permit, permission, allow, approve, exception, go ahead) prints `[grant]`, its statement whole, then the store's `quote` (his exact
-words) as `His words: "..."` when the quote has a word of three or more letters the statement lacks, with its source whole. The tool prints no other `quote`.
+step note names. Each ruling prints with its quote word for word, its time and its source.
 
 A step file has no field for files or a topic, and an optional `done_check` (text) and `ci_only` (true). The tool prints
 a marker for each one missing, for the coordinator to fill, and invents nothing; `ci_only` adds `proved at batch CI`. Under Files it lists only the paths the step note names; it copies no other note text.
@@ -63,17 +57,9 @@ PROVED = "proved at batch CI"  # the Done-check form for a check only batch CI c
 # A template line that starts with one of these tags prints, tag cut off, only in the brief it names: `ci_only` when the
 # step sets ci_only, `lane` in the lane brief, `agent` in each role brief, `plan` in the plan's brief.
 LINE_TAG = re.compile(r"\[(ci_only|lane|agent|plan)\] ")
+PARAPHRASE = "(paraphrase, no owner quote)"
 # A file name in step-note text; the same shape the test reads as "a path".
 PATH = re.compile(r"[\w./~-]+\.(?:py|md|json|sh|mjs|js|yml|yaml|html|txt|tmpl)\b")
-# A ruling's id, plain statement or quote that names a grant or permission; a false hit only costs length, a miss drops
-# the words that set a grant's limit.
-GRANT = re.compile(r"\b(?:grant\w*|permit\w*|permission\w*|allow\w*|approv\w*|exception\w*|go[\s-]+ahead)\b", re.I)
-QUOTE_MARKS = "\"\u201c\u201d"  # a stored quote may hold its own quotation marks
-SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
-CLAUSE_END = re.compile(r"[;,.:](?=\s|$)|(?=\s\()")  # a clause ends at punctuation, or before a parenthesis
-CUT_NEAR = 200  # a ruling's plain statement longer than this is cut at a sentence end near it
-CUT_MARK = "[cut]"
-SOURCE_NEAR = 80  # the same for a non-grant ruling's source, at a clause end
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.S)
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
@@ -112,58 +98,14 @@ def governing(entries, slug, note):
     return [e for e in entries if slug in ruled_store.steps_of(e) or any(named(n) for n in _names(e))]
 
 
-def is_grant(entry):
-    """The store has no field that marks a grant, so the entry's id, its plain statement or its quote names one."""
-    quote = entry.get("quote")
-    return GRANT.search("%s %s %s" % (entry.get("id", ""), entry.get("ruling", ""),
-                                     quote if isinstance(quote, str) else "")) is not None
-
-
-def cut_near(text, near, end_re):
-    """`text` whole when it is at most `near` long; else cut at the last match of `end_re` between near/2 and `near`,
-    or at the first one after `near` when it ends by 1.5 * near, else at the last space before `near`. The second value
-    says whether it cut: a match at the text's own end cuts nothing."""
-    if len(text) <= near:
-        return text, False
-    ends = [m.start() if m.end() == m.start() else m.end() for m in end_re.finditer(text)]
-    before = [e for e in ends if near // 2 <= e <= near]
-    after = [e for e in ends if near < e <= near * 3 // 2]
-    cut = before[-1] if before else after[0] if after else len(text[:near].rsplit(" ", 1)[0])
-    if cut >= len(text.rstrip()):
-        return text, False
-    return text[:cut].rstrip().rstrip(",;:"), True
-
-
-def his_words(statement, quote):
-    """` His words: "<quote>"` when the quote has a word of three or more letters the statement lacks, else nothing. A quote that already holds a
-    quotation mark prints as stored, so its marks are not doubled."""
-    if not isinstance(quote, str) or not quote.strip():
-        return ""
-    quote = " ".join(quote.split())
-    held_words = set(re.findall(r"\w+", statement.lower()))
-    if all(w in held_words for w in re.findall(r"[^\W\d_]{3,}", quote.lower())):
-        return ""  # a bare pick label ("c", "1016 a") adds nothing the statement lacks
-    held = any(c in QUOTE_MARKS for c in quote)
-    return " His words: %s" % (quote if held else '"%s"' % quote)
-
-
 def ruling_line(entry):
-    """The ruling's line and whether it was cut. A grant prints its plain statement whole, then his exact words (`quote`)
-    when they add a word of three or more letters the statement lacks, since they set its limit, with its source whole. Any other ruling prints
-    its plain statement cut near CUT_NEAR characters and its source cut near SOURCE_NEAR, who and how only, and `[cut]`
-    after each part that was cut."""
-    at = entry.get("at", "?")
-    mark = " [closed]" if entry.get("status") == "closed" else ""
-    rid = entry.get("id", "?")
-    statement = " ".join(str(entry.get("ruling", "")).split())
-    source = " ".join(str(entry.get("source", "?")).split())
     quote = entry.get("quote")
-    if is_grant(entry):
-        return "- %s%s [grant]: %s%s (%s, %s)" % (rid, mark, statement, his_words(statement, quote), at, source), False
-    text, cut_text = cut_near(statement, CUT_NEAR, SENTENCE_END)
-    short, cut_source = cut_near(source, SOURCE_NEAR, CLAUSE_END)
-    return "- %s%s: %s%s (%s, %s%s)" % (rid, mark, text, " " + CUT_MARK if cut_text else "", at, short,
-                                        " " + CUT_MARK if cut_source else ""), cut_text or cut_source
+    when = "%s, %s" % (entry.get("at", "?"), entry.get("source", "?"))
+    mark = " [closed]" if entry.get("status") == "closed" else ""
+    if isinstance(quote, str) and quote.strip():
+        return '- %s%s: "%s" (%s)' % (entry.get("id", "?"), mark, quote, when)
+    return "- %s%s: %s %s (%s)" % (entry.get("id", "?"), mark, " ".join(str(entry.get("ruling", "")).split()),
+                                   PARAPHRASE, when)
 
 
 def unreadable_files(repo, ref, read):
@@ -183,10 +125,7 @@ def rulings_block(slug, step, repo, ref):
     if bad:
         lines.append("Rulings: unknown (%d unreadable ruling file%s)" % (bad, "" if bad == 1 else "s"))
     found = governing(entries, slug, str(step.get("note") or ""))
-    printed = [ruling_line(e) for e in found]
-    lines += [line for line, _ in printed]
-    if any(cut for _, cut in printed):
-        lines.append("%s: the whole text is %s:%s<id>.json." % (CUT_MARK, ruled_store.STORE_REF, ruled_store.STORE_DIR))
+    lines += [ruling_line(e) for e in found]
     return "\n".join(lines) if lines else "None names this step in the store."
 
 

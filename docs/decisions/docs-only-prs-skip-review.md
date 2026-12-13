@@ -10,7 +10,7 @@ Why: a full review of a change that simple is wasted. A record that files an own
 
 ## The round
 
-When the brief says the change files an owner ruling, round 1 checks two things only. It checks that the record matches the ruling's meaning, read by the ruling's id and date, and for a record of a grant also matches his exact words, and that it contradicts no older ruling on the same question. The report stays under about 10 lines (the coordinator's brief for waiting-page item 205 b).
+When the brief says the change files an owner ruling, round 1 checks two things only. It checks that the record matches the ruling's meaning, read by the ruling's id and date; a record of a grant must also match his exact words. It also checks that the record contradicts no older ruling on the same question. The report stays under about 10 lines (the coordinator's brief for waiting-page item 205 b).
 
 The review record is `Kind: normal`, `Guard or check: no`, with one `Round` line. It is never `docs-only`.
 
