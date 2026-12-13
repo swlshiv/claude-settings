@@ -4420,14 +4420,14 @@ const SCROLLER_JS = `(window.__scroller = window.__scroller || (() => {
   return hits[0];
 }))`;
 const ensureScroller = (page) => page.evaluate(SCROLLER_JS);
-// N is the receipts whose top edge lies above the scrolling part's top edge by more than 0.5 px. A receipt cut by that edge counts, since part of it
-// is above the list; a receipt whose top sits at the edge does not, so a landing at the receipt's top edge counts none.
+// N is the receipts whose top edge lies above the scrolling part's top edge by more than 0.5 px, except the newest, which is not an earlier one.
+// A cut older receipt counts, since part of it is above the list; a receipt whose top sits at the edge does not, so a landing at the receipt's top edge counts none.
 const earlierByGeometry = async (page) => {
   await ensureScroller(page);
   return page.evaluate(() => {
     const edge = window.__scroller().getBoundingClientRect().top;
     const rows = [...document.querySelectorAll("#sentIn > .sent-one")];
-    return { n: rows.filter((r) => r.getBoundingClientRect().top < edge - 0.5).length, rows: rows.length };
+    return { n: rows.slice(0, -1).filter((r) => r.getBoundingClientRect().top < edge - 0.5).length, rows: rows.length };
   });
 };
 // stop: "top", "middle" or "bottom" of the scrolling part's scroll range.
@@ -4498,19 +4498,20 @@ const sweepOffsets = (page) => page.evaluate(async () => {
   }
   return out;
 });
-// A receipt is cut when its top lies above the edge by more than 0.5 px and its bottom below it. The count reads the top, so a cut receipt is counted.
+// A receipt is cut when its top lies above the edge by more than 0.5 px and its bottom below it. The count reads the top of each older receipt, so a cut
+// older receipt is counted; the newest, the last edge, is never counted, cut or not.
 const cutAt = (s) => s.edges.some(([t, b]) => t < -0.5 && b > 0.5);
-const topCount = (s) => s.edges.filter(([t]) => t < -0.5).length;
+const topCount = (s) => s.edges.slice(0, -1).filter(([t]) => t < -0.5).length;
 const wantEarlier = (n) => (n ? `${n} earlier` : "");
-test("strip polish: earlier line: 390 by 844, three comment receipts swept 2 px at a time: at every offset the row counts each receipt its top edge has passed, so a receipt cut at the top is counted", async (t) => {
+test("strip polish: earlier line: 390 by 844, three comment receipts swept 2 px at a time: at every offset the row counts each receipt its top edge has passed, except the newest, so a cut older receipt is counted", async (t) => {
   const page = await open(t, { items: EAR_THREE, viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
   await stackComments(page, EAR_THREE);
   await ensureScroller(page);
   const steps = await sweepOffsets(page);
-  assert.ok(steps.some(cutAt), "no offset of the sweep cuts a receipt at the top, so the sweep cannot show the count");
+  assert.ok(steps.some((s) => s.edges.slice(0, -1).some(([t, b]) => t < -0.5 && b > 0.5)), "no offset of the sweep cuts an older receipt at the top, so the sweep cannot show the count");
   for (const s of steps) {
     assert.equal(s.h, 24, `at ${s.y} px the earlier row is ${s.h.toFixed(1)} px high, not 24 px`);
-    assert.equal(s.text, wantEarlier(topCount(s)), `at ${s.y} px the earlier row reads "${s.text}", not "${wantEarlier(topCount(s))}": a receipt its top edge has passed is not counted`);
+    assert.equal(s.text, wantEarlier(topCount(s)), `at ${s.y} px the earlier row reads "${s.text}", not "${wantEarlier(topCount(s))}": an older receipt its top edge has passed is not counted`);
   }
 });
 test("strip polish: earlier line: 390 by 844, three comment receipts swept 2 px at a time (control): the row stays 24 px high at every offset, and at each offset with no receipt cut it reads the receipts above the top", async (t) => {
@@ -4794,7 +4795,8 @@ test("strip polish: earlier line: a receipt closed while the box keeps its scrol
   assert.ok(!overlaps(after), `after receipt 1 closes, the earlier line lies over the scrolling part at 300 px (line ${after.line}, scrolling part ${after.scroller})`);
 });
 // The row's count goes to nothing when receipt 1 leaves, at the stop where receipt 2's top meets the list's top. A count counts a receipt whose top lies
-// above that edge, cut or not, so only a stop like this one leaves nothing above once receipt 1 is gone: a middle stop cuts the tall receipt 2 at the top.
+// above that edge, cut or not, unless it is the newest; receipt 3 is the newest, so only a stop like this one leaves nothing above once receipt 1 is gone:
+// a middle stop cuts the tall receipt 2 at the top.
 // For expiry, receipt 1 is sent 5 s before receipts 2 and 3, so only receipt 1 reaches its 20 s timer. The row keeps its box.
 for (const [w, h] of [[390, 844], [390, 700], [390, 600]]) {
   for (const scheme of ["light", "dark"]) {
