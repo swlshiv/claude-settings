@@ -759,6 +759,8 @@ class CiPendingCase(Fixture):
     <sha>`, N 1 or more. The gap line's phrase is held here as text, since a check without the route has no such line."""
 
     PENDING_FAIL = "its Red-run is pending a CI run, and no later commit names it"
+    UNLISTED_FAIL = "names a file that the long-file table does not list"
+    TABLE_REL = ".github/scripts/suite-seconds.json"   # the long-file table the check reads at HEAD
 
     def pending_commit(self, extra=()):
         """A test commit of one new path whose Red-run line is `ci-pending`. Returns (sha, path)."""
@@ -827,6 +829,25 @@ class CiPendingCase(Fixture):
         self.base()
         rel = self.new_test_path()
         self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, extra=("Red-run: ci-pending: " + rel,))
+        self.assertClean()
+
+    def test_ci_pending_for_an_unlisted_file_fails_even_with_a_ci_line(self):
+        """A ci-pending line for a file that the long-file table at HEAD does not list is a FAIL of its own: the commit's file has a red
+        run that this check can make, so a later ci line does not stand in for it. The control is the listed case below."""
+        rel = self.new_test_path()
+        self.base({self.TABLE_REL: '{"files": {"lint/test_other.py": {"s": 90}}}\n'})
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel)
+        self.ci_line("4321", 3, sha[:7])
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.UNLISTED_FAIL, out, "a ci-pending line for an unlisted file is judged as a CI-only run:\n" + out)
+
+    def test_ci_pending_for_a_listed_file_is_resolved_by_a_ci_line(self):
+        """Control for the unlisted case: a table that lists the pending file leaves the route as it was, so a later ci line resolves it."""
+        rel = self.new_test_path()
+        self.base({self.TABLE_REL: '{"files": {"%s": {"s": 90}}}\n' % rel})
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel)
+        self.ci_line("4321", 3, sha[:7])
         self.assertClean()
 
 
