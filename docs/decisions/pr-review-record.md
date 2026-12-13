@@ -94,7 +94,7 @@ The review a changed head owes. The first three bullets are the owner's ruling o
   - the head moved after round 3.
 - The fresh review has these parts:
   - its brief line 1 is `Round 3 of 3`;
-  - it runs its `fix verifier` round row;
+  - it runs the reviewer round row `fix verifier`;
   - it reads the whole diff against main, the whole-diff carve-out of record `hold-unsafe-after-round-3`;
   - it runs the net-value test (record `hold-unsafe-after-round-3`, hold a change with negative net value after round 3).
 - Round 2 runs first when it is missing. Post it with the lines the merge tool prints: the real round 1 and round 2 lines, the new round 3 line, and no `Fix check` line.

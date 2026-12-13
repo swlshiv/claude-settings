@@ -207,14 +207,18 @@ def script_group_end(text: str, i: int) -> int:
 SCRIPT_IDENT = re.compile(r"[A-Za-z_$][\w$]*\Z")
 SCRIPT_BOUND = "bound:%s=%s"  # an `unseen` entry: the key's value is the bare name (a shorthand key or `key: name`); script_loop_roles reads the name
 SCRIPT_LOOP = r"\bfor\s*\(\s*(?:const|let|var)\s+%s\s+of\s*\[((?:\s*\x00\d+\x00\s*,?)*)\s*\]\s*\)"
+# The same literal list read through a callback: `[...].map((NAME) => ...)`, `.forEach(NAME => ...)`, `.flatMap(async function (NAME) ...)`.
+SCRIPT_LOOP_CALL = r"\[((?:\s*\x00\d+\x00\s*,?)*)\s*\]\s*\.\s*(?:map|forEach|flatMap)\s*\(\s*(?:async\b\s*)?(?:function\b\s*\w*\s*)?\(?\s*%s\s*[,)=]"
 
 
 def script_loop_roles(script: str, name: str):
-    """The string literals that a `for (const NAME of ['a', 'b'])` loop of the script binds to NAME, or None when no such loop holds only plain
-    string literals (a variable list, a template or a spread is no literal). With two such loops, the roles of both."""
+    """The string literals that a `for (const NAME of ['a', 'b'])` loop, or a `['a', 'b'].map((NAME) => ...)` or `.forEach` call, of the script
+    binds to NAME, or None when no such loop holds only plain string literals (a variable list, a template or a spread is no literal). With
+    two such loops, the roles of both."""
     text, strings = mask_script(script)
     found = []
-    for loop in re.finditer(SCRIPT_LOOP % re.escape(name), text):
+    for loop in sorted(list(re.finditer(SCRIPT_LOOP % re.escape(name), text)) + list(re.finditer(SCRIPT_LOOP_CALL % re.escape(name), text)),
+                       key=lambda hit: hit.start()):
         items = re.findall(r"\x00(\d+)\x00", loop.group(1))
         if not items or not all(isinstance(strings[int(k)], str) for k in items):
             return None

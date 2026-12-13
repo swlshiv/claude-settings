@@ -453,7 +453,7 @@ def spawn_inputs(tool: str, tool_input, roleless=False, loop_roles=False):
     call whose model or agentType the scan cannot read is skipped, and so is one with no model and no literal
     agentType, or with a spread that may hold the model: a static read never guesses a role or a model. A shorthand or a spread with no literal agentType may set the role, so it is unread;
     a literal agentType beside a spread is read. With `loop_roles` (the Opus ceiling only), an agentType that is a bare name which a
-    `for (const NAME of ['a', 'b'])` loop of the script binds to string literals is read from the loop: one spawn per role. step_up_hit still skips an unread brief, as a marker it cannot read
+    `for (const NAME of ['a', 'b'])` loop, or a `['a', 'b'].map((NAME) => ...)` or `.forEach` call, of the script binds to string literals is read from it: one spawn per role. step_up_hit still skips an unread brief, as a marker it cannot read
     has no round to check. Other tools yield nothing. With `roleless`, a call with no `model` key, no spread and no
     agentType yields too (the general-purpose role, WORKFLOW_ROLELESS set), for the owner's model hold, which judges the
     model such a call is served; every other caller leaves it out."""
