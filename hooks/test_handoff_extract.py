@@ -12,6 +12,8 @@ the handoff path in the transcript, and the handoff this one was copied from. A 
 
 Each case writes its own transcript and handoff into its own folder under the run folder (test-temp-standard).
 """
+import contextlib
+import io
 import json
 import os
 import sys
@@ -78,10 +80,11 @@ def multi_edit_call(tu, path, edits):
         "timestamp": TRANSCRIPT_TIME}
 
 
-def write_jsonl(folder, records, spaced=False):
+def write_jsonl(folder, records, spaced=False, name=TRANSCRIPT_NAME):
     """One record per line, in the compact form Claude Code writes (no space after `:` or `,`). `spaced=True` writes the
-    default JSON form instead, with a space after each `:` and `,`, so a case can pin a transcript in either form."""
-    path = os.path.join(folder, TRANSCRIPT_NAME)
+    default JSON form instead, with a space after each `:` and `,`, so a case can pin a transcript in either form.
+    `name` writes a second transcript beside the session's own, such as a parent's."""
+    path = os.path.join(folder, name)
     separators = (", ", ": ") if spaced else (",", ":")
     with open(path, "w", encoding="utf-8") as f:
         for rec in records:
@@ -271,6 +274,45 @@ def case_lost_lines_come_from_the_inherited_handoff():
     return []
 
 
+OWNER_QUOTE = "keep the audit hold on the next compaction"
+
+
+def case_owner_quotes_keep_a_quote_the_parent_transcript_holds():
+    """A quote in a handoff copied from another session is the owner's when that session's transcript holds his words:
+    owner_quotes keeps it when the parent is in `parents`. With no parent, the same quote is not in this session's own
+    transcript, so it is dropped."""
+    folder = case_dir("parent-quotes")
+    transcript = write_jsonl(folder, [typed("an unrelated line typed in this session")])
+    parent = write_jsonl(folder, [typed(OWNER_QUOTE)], name="parent-" + TRANSCRIPT_NAME)
+    handoff_text = '- the owner said "%s" and it stands\n' % OWNER_QUOTE
+    problems = []
+    kept = [span for span, _line in handoff_extract.owner_quotes(transcript, handoff_text, [parent])]
+    if kept != [OWNER_QUOTE]:
+        problems.append("owner_quotes with the parent transcript keeps %r, want the inherited quote" % kept)
+    dropped = [span for span, _line in handoff_extract.owner_quotes(transcript, handoff_text)]
+    if dropped:
+        problems.append("owner_quotes with no parent keeps %r, want none" % dropped)
+    return problems
+
+
+def case_unreadable_parent_is_skipped_with_a_stderr_line():
+    """A parent transcript that cannot be read is skipped: the session's own quote is still kept, and stderr says the
+    parent's quotes go unstored."""
+    folder = case_dir("parent-unreadable")
+    transcript = write_jsonl(folder, [typed(OWNER_QUOTE)])
+    missing = os.path.join(folder, "no-such-parent.jsonl")
+    handoff_text = '- the owner said "%s" and it stands\n' % OWNER_QUOTE
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        kept = [span for span, _line in handoff_extract.owner_quotes(transcript, handoff_text, [missing])]
+    problems = []
+    if kept != [OWNER_QUOTE]:
+        problems.append("the session's own quote with an unreadable parent is %r, want it kept" % kept)
+    if "a parent transcript cannot be read" not in err.getvalue():
+        problems.append("no stderr line says a parent transcript cannot be read: %r" % err.getvalue()[:160])
+    return problems
+
+
 def case_reworded_line_is_marked_and_a_gone_line_is_not():
     """A lost line the current handoff reworded is followed by a `reworded as` row that gives the close line. A line with no
     close match gets no such row."""
@@ -375,6 +417,8 @@ CASES = (
     case_empty_transcript_counts_zero_messages,
     case_lost_lines_come_from_earlier_write_and_edit_texts,
     case_lost_lines_come_from_the_inherited_handoff,
+    case_owner_quotes_keep_a_quote_the_parent_transcript_holds,
+    case_unreadable_parent_is_skipped_with_a_stderr_line,
     case_reworded_line_is_marked_and_a_gone_line_is_not,
     case_missing_transcript_keeps_both_parts_and_says_why,
     case_owner_message_of_1750_characters_prints_whole,
