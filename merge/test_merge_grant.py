@@ -192,8 +192,8 @@ class ReviewGrantRules(unittest.TestCase):
                 self.assertEqual(state, "done", f"round 4 with net value {net} is done")
                 self.assert_names_round_four(why)
 
-    def test_round_four_fail_with_negative_net_value_is_held(self):
-        self.assertEqual(self.granted_state("FAIL", net="negative")[0], "held")
+    def test_round_four_fail_with_negative_net_value_is_open(self):
+        self.assertEqual(self.granted_state("FAIL", net="negative")[0], "open")
 
     def test_round_four_fail_with_no_net_value_written_is_open(self):
         # a FAIL final round owes its net value for every change (record hold-unsafe-after-round-3), so a change with none written stays open
@@ -202,8 +202,8 @@ class ReviewGrantRules(unittest.TestCase):
         self.assert_names_round_four(why)
 
     def test_a_round_four_pass_is_done_whatever_the_net_value_but_negative(self):
-        # owner, page item 741: a passing final round reads done with net "not owed"; a negative net value still holds it
-        for net, want in (("not owed", "done"), ("zero", "done"), ("positive", "done"), ("negative", "held")):
+        # owner, page item 741: a passing final round reads done with net "not owed"; a negative net value keeps it open
+        for net, want in (("not owed", "done"), ("zero", "done"), ("positive", "done"), ("negative", "open")):
             with self.subTest(net=net):
                 self.assertEqual(self.granted_state("PASS", net=net)[0], want)
 
@@ -255,7 +255,7 @@ class ReviewGrantFlag(tm.ReviewEnv):
         self.assertEqual(tm.parse_text(self, body).get("grant"), REVIEW_GRANT)
 
     # A grant may cite a ruling instead of an item: `#<pr>, own-<pr>-<letters>`, which must name an open, checked ruling of this pull
-    # request in the ruled store (the store reader ruled_store, read as the Owner accepted line reads it; ruling_unproven). The store is faked
+    # request in the ruled store (the store reader ruled_store). The store is faked
     # with tm.ruled_store.read_store, as the other ruling cases fake it, so no real store is read.
     OWN_RULING = "own-7-a"
 

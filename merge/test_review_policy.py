@@ -28,7 +28,8 @@ COLUMN = {"owed": 0, "last": 1, "net": 2}  # the index of each cell of the revie
 # The shipped review row: rounds owed after a pass, last round, net value owed after a failed last round. Every change reads it.
 SHIPPED_ROWS = (("1", "3", "yes"),)
 # (rounds as P and F letters, fix check as P, F or None, net value, the state the policy gives). A failed final round is open until its
-# net value is zero or positive, for every change (rule roles-review-cap-three; record hold-unsafe-after-round-3).
+# net value is zero or positive, for every change. A negative net value stays open, and nothing lifts it (rule roles-review-cap-three; record
+# hold-unsafe-after-round-3).
 MATRIX = (
     ("", None, "not owed", "open"),
     ("P", None, "not owed", "done"),
@@ -39,7 +40,7 @@ MATRIX = (
     ("FFF", None, "not owed", "open"),
     ("FFF", None, "zero", "done"),
     ("FFF", None, "positive", "done"),
-    ("FFF", None, "negative", "held"),
+    ("FFF", None, "negative", "open"),
     ("F", "P", "not owed", "done"),
     ("FF", "F", "not owed", "open"),
     ("FFF", "P", "not owed", "done"),
