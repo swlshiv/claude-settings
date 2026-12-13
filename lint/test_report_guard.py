@@ -2649,6 +2649,30 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: a bare clock time beside no asking word is no ask, so the wait passes the turn.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on your word (07:02)",
              "a wait on his word, a bare 07:02 as the only cite"),
+            # Catches: a wait on his pick, decision, device step or ruling passes the turn when Input Needed is None.
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: is held by your pick",
+             "is held by your pick"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: is blocked by the owner's decision",
+             "is blocked by the owner's decision"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits because your pick is needed",
+             "waits because your pick is needed"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits as the owner decides",
+             "waits as the owner decides"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits until you set the device up",
+             "waits until you set the device up"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: until you order the device test",
+             "until you order the device test"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits until he runs the device test",
+             "waits until he runs the device test"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits on his ruling",
+             "waits on his ruling"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits for the batch to finish and your pick",
+             "waits for the batch to finish and your pick"),
+            # Catches: "No input needed." and "Not needed from you." in Input Needed ask nothing, so the wait passes.
+            (self.DONE + "> **Input Needed** No input needed.\n> **Next** Unstarted: lint-stub waits on your word",
+             "Input Needed reads No input needed."),
+            (self.DONE + "> **Input Needed** Not needed from you.\n> **Next** Unstarted: lint-stub waits on your word",
+             "Input Needed reads Not needed from you."),
         ], turns=ALL_TURNS)
 
     def test_un_green_owner_wait_with_him_asked_or_already_given_passes(self):
