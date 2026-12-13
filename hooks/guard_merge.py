@@ -3773,8 +3773,8 @@ def _archive_transcripts(transcript: str, agent_id):
 
 
 def _archive_records(transcript: str, target, agent_id):
-    """The `ccr` of the target's newest get_session record in each transcript of _archive_transcripts, None where one
-    holds none. Each transcript is read once, and the tags and the branch read both come from that read. An agent file
+    """The `ccr`, or the bare desktop record, of the target's newest get_session record in each transcript of
+    _archive_transcripts, None where one holds none.Each transcript is read once, and the tags and the branch read both come from that read. An agent file
     that does not exist holds no record; one that exists and cannot be read as a file (a folder, no read access)
     raises, because own_session_ccr reads it as no record. cost: one transcript read per transcript, no file written,
     no gh call."""
@@ -3797,6 +3797,37 @@ def _archive_tags(ccrs):
     return records[0] if records else None
 
 
+# A desktop record holds its pull request's state at the time it was read, and no repo, so nothing is read with gh.
+ARCHIVE_DESKTOP_DONE_STATES = ("MERGED", "CLOSED")
+ARCHIVE_DESKTOP_OPEN_REASON = (
+    ARCHIVE_OPEN_REASON + " The desktop record is a snapshot: run get_session on the target again before you retry."
+)
+ARCHIVE_DESKTOP_NO_PR_REASON = (
+    "a branch of the lane has no pull request on its desktop record, so closing the lane now can strand that work. "
+    "Open a pull request for that branch and hand it to the batch runner. Once it has merged or closed, run "
+    "get_session on the target again and retry. An archive copy, under another name or under the stranded branch's "
+    "own name, does not clear this refusal: the guard reads no repo from a desktop record. " + ARCHIVE_CITE
+)
+
+
+def _desktop_archive_hit(records):
+    """(matched, reason) when a desktop record of the target must stop its archive, else None. A record with a
+    parentSessionId is a lane; any other passes. A lane passes when its prState is MERGED or CLOSED. Any other
+    prState, or a prNumber with no state, is refused as open. With no pull request, a lane with a branch is
+    refused, and one with no branch passes. Each record is judged, so any refusal wins."""
+    for record in records:
+        if record.get("parentSessionId") in (None, ""):
+            continue
+        state = record.get("prState")
+        if state in ARCHIVE_DESKTOP_DONE_STATES:
+            continue
+        if state is not None or record.get("prNumber") is not None:
+            return "archive of a desktop lane with an open pull request", ARCHIVE_DESKTOP_OPEN_REASON
+        if record.get("branch"):
+            return ARCHIVE_STRANDED_MATCH, ARCHIVE_DESKTOP_NO_PR_REASON
+    return None
+
+
 def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
     """Return (matched, reason) when this archive call must be refused, else None. A target whose newest
     get_session record in this session's transcript, or for an agent's call (`agent_id`, checked by the caller
@@ -3807,7 +3838,9 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
     repos' branches under its slug forms) is ahead of the repo's default branch with no covering pull request
     (_stranded_branch). Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails
     open. A failed open-list read (the list and the draft compares) and a failed branch read each refuse with their
-    own reason. All the gh reads share one MERGE_READ_TIMEOUT."""
+    own reason. All the gh reads share one MERGE_READ_TIMEOUT.
+    On the desktop tool, a target with no tagged record is judged by its desktop record alone
+    (_desktop_archive_hit), with no gh read."""
     if tool not in ARCHIVE_TOOLS:
         return None
     target = tool_input.get("session_id") if isinstance(tool_input, dict) else None
@@ -3825,6 +3858,10 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
     except Exception:
         ccrs = []
     tags = _archive_tags(ccrs)
+    if tags is None and tool == ARCHIVE_DESKTOP_TOOL:
+        records = [c for c in ccrs if isinstance(c, dict) and "sessionId" in c]
+        if records:
+            return _desktop_archive_hit(records)
     if tags is None:
         return "archive with no record of the target", ARCHIVE_NO_RECORD_REASON
     if ARCHIVE_LANE_TAG not in tags:

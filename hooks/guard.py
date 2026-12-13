@@ -223,6 +223,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        one covers only when its head is the tip. A closed unmerged one covers only when the tip is in
                        an open or merged pull request's head. An `archive/<branch>` copy holding the tip covers. No record of the target, a lane with no cs-step or cs-repo
                        tag, and a read that fails (gh missing too) are refusals. A target with no lane tag passes.
+                       On the desktop tool, a target with no tagged record is judged by its bare desktop record, with no
+                       gh read (guard_merge._desktop_archive_hit): a parentSessionId makes it a lane; a lane with an
+                       OPEN pull request, or a branch and no pull request, is refused; MERGED or CLOSED passes.
                        On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
