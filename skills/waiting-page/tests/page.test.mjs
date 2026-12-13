@@ -7121,7 +7121,7 @@ for (const [width, height] of ASK_AND_SEND_SIZES) {
 }
 
 // A send receipt that the open sheet hides is still on its clock. The page's clock runs 9 s, past the 8 s Undo window, while the sheet
-// hides the receipt. Once the sheet closes the receipt offers no Undo send: no Undo outlives 8 s, since sessions route an answer at 10 s.
+// hides the receipt. Once the sheet closes the receipt is still in view and offers no Undo send: no Undo outlives 8 s, since sessions route an answer at 10 s.
 // The two short heights are where the sheet hides the receipt. The control below sends the same receipt with no sheet open.
 // The hidden receipt is checked first, so a run that never hides it fails by that name, not by the Undo check.
 const HIDDEN_COUNTDOWN_SIZES = [[667, 300], [375, 500]];
@@ -7136,6 +7136,8 @@ for (const [width, height] of HIDDEN_COUNTDOWN_SIZES) {
     assert.equal(await page.locator("#sent").isVisible(), false, `at ${width} by ${height} the send receipt is not hidden behind the open sheet, so the countdown is not tested behind it`);
     await page.clock.runFor(9000);
     await page.click("#askClose");
+    const shown = await page.locator("#sent .sent-one").waitFor({ state: "visible", timeout: 1500 }).then(() => true, () => false);
+    assert.equal(shown, true, `after 9 s behind the open sheet, the send receipt is gone once the sheet closes: it should still show, with no Undo`);
     const undo = page.locator("#undoBtn");
     const offered = await undo.waitFor({ state: "visible", timeout: 1500 }).then(() => true, () => false);
     assert.equal(offered, false, `after 9 s behind the open sheet, the receipt still offers Undo send once the sheet closes: no Undo outlives 8 s`);
