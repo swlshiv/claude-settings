@@ -27,6 +27,7 @@ LINT = os.path.realpath(os.path.join(HERE, "..", "..", "lint"))
 HOOKS = os.path.realpath(os.path.join(HERE, "..", "..", "hooks"))
 sys.path.insert(0, LINT)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+import layout  # noqa: E402  the one home of the layout reader and of the account variable's name (lint/layout.py)
 
 TEMPLATE = os.path.join(HERE, "page.html")
 with open(TEMPLATE, encoding="utf-8") as f:
@@ -162,6 +163,7 @@ class Stale(unittest.TestCase):
         """Every script run goes through here, so the timeout bounds each one. `extra_env` adds variables to the run."""
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         env.pop(FOUND_ENV, None)  # a caller's step folder must not turn the found-false check on in another case
+        env.pop(layout.ACCOUNT_ENV, None)  # a caller's account picks which waiting page a case reads
         if home is not None:
             env["HOME"] = home
         env.update(extra_env or {})
@@ -5097,6 +5099,7 @@ class SessionLine(unittest.TestCase):
                    PYTHONDONTWRITEBYTECODE="1")
         for name in ("MAILBOX_REPO", "MAILBOX_CACHE"):  # the live mailbox is not this case's
             env.pop(name, None)
+        env.pop(layout.ACCOUNT_ENV, None)  # the caller's account picks the waiting page; each case names its own
         if path is not None:
             env["PATH"] = path
         return subprocess.run([sys.executable, os.path.join(claude, "hooks", "local_time.py")], input=json.dumps(body),
