@@ -3222,6 +3222,35 @@ class RewriteAfterMissingReportTests(unittest.TestCase):
         self.assertIn("decision guard-remedy-not-to-owner", out["reason"])
         self.assertIn("rule reports-order-of-labels", out["reason"])
 
+    def turn_records(self, replies):
+        """One turn's transcript: a builder spawn, a commit, then each reply in order, all in one file."""
+        records = [human("do the task"), tool_use_msg("Agent", self.BUILDER), tool_result_msg(),
+                   tool_use_msg("Bash", {"command": "git commit -m x"}), tool_result_msg()]
+        return records + [assistant_text(reply) for reply in replies]
+
+    def test_rw_red_corrected_owner_wait_is_judged_against_the_refused_reply(self):
+        # Catches: a corrected reply's owner wait is judged on the Input Needed of the reply it corrects. A refused
+        # reply that asked him lets the wait pass; one that held no ask still blocks it. The two replies share one
+        # transcript, so the rewrite reads the refused reply as an earlier one.
+        done = "> **Done** BUILT the guard, PR #5 (builder sonnet)\n"
+        wait = "> **Next** Unstarted: lint-stub waits as the owner decides"
+        rewrite = done + "> **Input Needed** None.\n" + wait
+        for refused, passes, cause in (
+                (done + "> **Input Needed** Lint-stub batch slot, for your pick.\nAll done.", True,
+                 "the refused reply asked him"),
+                (done + "> **Input Needed** None.\nAll done.", False, "the refused reply held no ask")):
+            with self.subTest(cause=cause):
+                first = self.run_hook(self.turn_records([refused]), False)
+                self.assertIn("does not end with the report", (first or {}).get("reason", ""))
+                out = self.run_hook(self.turn_records([refused, rewrite]), True)
+                if passes:
+                    self.assertIsNone(out, cause)
+                else:
+                    self.assertIsNotNone(out, cause)
+                    self.assertEqual(out["decision"], "block")
+                    self.assertIn(RG.UNSTARTED_OWNER_REASON, out["reason"])
+                    self.assertIn('The item: "lint-stub waits as the owner decides"', out["reason"])
+
     def test_rw_red_rewrite_pr_wait_blocks_whatever_the_turn_spawned(self):
         # Catches: the correction returned at once in a turn with no builder, so a rewrite that parked an item behind
         # another PR passed. Each turn is its own missing-report block, then its own rewrite.
