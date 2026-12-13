@@ -418,7 +418,7 @@ def open_ids(blocks, kinds=OPEN_KINDS):
     return ids
 
 
-def stamp_minute(stamp):
+def heading_minute(stamp):
     """The HHMM of a heading stamp, or None."""
     m = STAMP_HHMM.match(stamp)
     return m.group(1) + m.group(2) if m else None
@@ -426,7 +426,7 @@ def stamp_minute(stamp):
 
 def example_item(stamp):
     """An item line the check accepts (ITEM and JOT) for the message at `stamp`: id `fb-HHMM-1`."""
-    minute = stamp_minute(stamp)
+    minute = heading_minute(stamp)
     return "- fb-%s-1 [%s] -> %s" % (minute, EXAMPLE_KIND, EXAMPLE_HOME) if minute else None
 
 
@@ -438,9 +438,9 @@ def place_spares(blocks, burst):
     for n, b in enumerate(out):
         if b["items"] or n not in burst:
             continue
-        minute = stamp_minute(b["stamp"])
+        minute = heading_minute(b["stamp"])
         for later in out[n + 1:]:
-            keep = 1 if stamp_minute(later["stamp"]) == minute else 0
+            keep = 1 if heading_minute(later["stamp"]) == minute else 0
             found = [i for i, ln in enumerate(later["items"])
                      if (m := ITEM_MINUTE.match(ln)) and m.group(1) == minute]
             if len(found) > keep:
