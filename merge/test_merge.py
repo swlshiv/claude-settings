@@ -1147,19 +1147,41 @@ class Flow(Env):
         self.assertEqual([len(f) for f in filled], [1, 1], out)  # one line per run names the filled field
 
 
+class MovingClock:
+    """A stand-in for the time module whose monotonic() moves only as this clock's pauses move it: a pause adds `scale` times its seconds
+    (scale 0 keeps the clock still). Each pause is recorded in `pauses`, and the first one runs `on_first_pause` when given. Every other
+    attribute is the real time module's. A test patches it in for a module's `time`, so a wait that polls a lock sleeps nothing."""
+
+    def __init__(self, scale=1.0, on_first_pause=None):
+        self.scale, self.on_first_pause, self.pauses, self.added = scale, on_first_pause, [], 0.0
+
+    def monotonic(self):
+        return time.monotonic() + self.added
+
+    def pause(self, seconds):
+        self.pauses.append(seconds)
+        self.added += self.scale * seconds
+        if len(self.pauses) == 1 and self.on_first_pause:
+            self.on_first_pause()
+
+    sleep = pause
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+def hold_after_merge_lock(test):
+    """Hold this clone's after-merge lock from the test, as a run in progress does. -> the ExitStack that lets it go (closing it twice is harmless)."""
+    common = sh(test.co, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+    stack = contextlib.ExitStack()
+    test.addCleanup(stack.close)
+    stack.enter_context(agent_end_reap._log_lock(os.path.join(common, "merge-after-merge"), time.monotonic()))
+    return stack
+
 class AfterMergeLock(Env):
     """The after-merge steps of a queue-merged pull request (after_landed: the local base, then afterMerge) run under this clone's after-merge
     lock, the file `merge-after-merge` in the git common dir (decision merge-lock). A run that finds it held waits up to
     AFTER_MERGE_LOCK_WAIT_SECONDS. A lock that cannot be opened, or a git dir that cannot be read, runs the steps with no lock and says so.
     Each case holds the lock the way another run does: agent_end_reap._log_lock, the flock the after-merge lock itself takes."""
-
-    def hold_after_merge_lock(self):
-        """Hold this clone's after-merge lock from the test, as a run in progress does. -> the ExitStack that lets it go (closing it twice is harmless)."""
-        common = sh(self.co, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-        stack = contextlib.ExitStack()
-        self.addCleanup(stack.close)
-        stack.enter_context(agent_end_reap._log_lock(os.path.join(common, "merge-after-merge"), time.monotonic()))
-        return stack
 
     def assert_steps_ran_unlocked(self, rc, text, merged_as):
         """The steps ran with no lock: the local base moved to the merge commit and afterMerge ran, and the run exits 0."""
@@ -1168,24 +1190,24 @@ class AfterMergeLock(Env):
         self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "afterMerge did not run with the steps run unlocked")
 
     def test_a_second_after_merge_run_waits_for_the_first_then_finds_the_base_moved(self):
-        # The first run holds the lock, and its body (the local base, then afterMerge) runs while the second waits. The wait is 0 s, so the
-        # second run's first try refuses at once, and the first run's release is what lets its second try in. The second run then finds the
-        # base already holding the commit (ff_main says so) and runs its own afterMerge after the first's.
+        # The second run waits for real: its wait is AFTER_MERGE_LOCK_WAIT_SECONDS, above 0. Its first pause is the first run's turn: the first
+        # run's body (the local base, then afterMerge) runs there and lets go, so the second run's next try gets the lock. The clock is a
+        # stand-in, so nothing sleeps. The second run then finds the base already holding the commit (ff_main says so) and runs its own
+        # afterMerge after the first's.
         merged_as = self.land_queue_merge(after="echo ran >> after.txt")
-        hold = self.hold_after_merge_lock()
-        first_ran, real_say = [], merge.say
+        hold = hold_after_merge_lock(self)
 
-        def say(*lines):
-            real_say(*lines)
-            if not first_ran and any("Waiting up to" in line for line in lines):
-                first_ran.append(True)  # the first run's body, while the second waits
-                merge.ff_main(self.co, "main", merged_as)
-                merge.after_merge(self.co, ["echo first >> after.txt"])
-                hold.close()
+        def first_run_turn():
+            merge.ff_main(self.co, "main", merged_as)
+            merge.after_merge(self.co, ["echo first >> after.txt"])
+            hold.close()
 
-        with unittest.mock.patch.object(merge, "AFTER_MERGE_LOCK_WAIT_SECONDS", 0, create=True), unittest.mock.patch.object(merge, "say", say):
+        clock = MovingClock(on_first_pause=first_run_turn)
+        with unittest.mock.patch.object(agent_end_reap, "time", clock):
             rc, out, err = self.run_args("7", "--confirm")
-        self.assertEqual(first_ran, [True], "the second run did not wait for the after-merge lock the first run held:\n" + out + err)
+        self.assertGreater(merge.AFTER_MERGE_LOCK_WAIT_SECONDS, 0, "the wait is 0 s, so the second run never waits for the lock")
+        self.assertIn("Waiting up to", out + err, "the second run did not say that it waits for the lock:\n" + out + err)
+        self.assertTrue(clock.pauses, "the second run never paused: its wait ended at once, so it did not wait for the first run:\n" + out + err)
         self.assertEqual(rc, 0, "the second run was refused:\n" + out + err)
         self.assertIn("already holds", out, "the second run did not find the local base already moved")
         self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["first", "ran"],
@@ -1195,7 +1217,7 @@ class AfterMergeLock(Env):
         # The lock stays held past its wait: the run skips the local base and afterMerge, exits 1 and says so on one line. The merge has landed.
         merged_as = self.land_queue_merge(after="echo ran >> after.txt")
         main_before = sh(self.co, "git", "rev-parse", "refs/heads/main")
-        self.hold_after_merge_lock()
+        hold_after_merge_lock(self)
         with unittest.mock.patch.object(merge, "AFTER_MERGE_LOCK_WAIT_SECONDS", 0, create=True):
             rc, out, err = self.run_args("7", "--confirm")
         self.assertEqual(rc, 1, "a run that timed out on the after-merge lock did not exit 1:\n" + out + err)
@@ -1204,6 +1226,18 @@ class AfterMergeLock(Env):
         self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), main_before, "the timed-out run moved the local base")
         self.assertFalse(os.path.exists(os.path.join(self.co, "after.txt")), "the timed-out run ran afterMerge")
         self.assertEqual(self.head("main"), merged_as, "the merge did not stay landed on origin/main")
+
+    def test_a_skipped_run_names_the_bash_install_command_that_finishes_it(self):
+        # The repo's own afterMerge is `bash merge/install_from_main.sh` (.github/stamp.json). A run that skips its steps says so on one line,
+        # and that line names the command, with bash, that finishes them. The lock stays held, so afterMerge never runs here.
+        self.land_queue_merge(after="bash merge/install_from_main.sh")
+        hold_after_merge_lock(self)
+        with unittest.mock.patch.object(merge, "AFTER_MERGE_LOCK_WAIT_SECONDS", 0, create=True):
+            rc, out, err = self.run_args("7", "--confirm")
+        lines = [l for l in (out + err).splitlines() if "so this run did neither" in l]
+        self.assertEqual(len(lines), 1, "the skipped run did not say, on one line, that it skipped its steps:\n" + out + err)
+        self.assertIn("&& bash merge/install_from_main.sh` to finish it", lines[0],
+                      "the line of the skipped run does not name the bash install command that finishes it:\n" + lines[0])
 
     def test_an_after_merge_lock_that_cannot_be_opened_runs_the_steps_unlocked_and_says_so(self):
         merged_as = self.land_queue_merge(after="echo ran >> after.txt")
