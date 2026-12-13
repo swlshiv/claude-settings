@@ -146,13 +146,20 @@ add("lane-start-settings: lane tag among several tags with a model and a source_
     tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"],
     model="sonnet", source_url=LANE_SOURCE_URL,
     transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
-# A standing session's start opens with the standing marker, so it is no lane start and needs no model or source_url.
+# A standing session's start opens with the standing marker and names its hat, so it is no lane start and needs no model
+# or source_url. A bare marker, or a marker with no hat word, is a lane start. A bold marker line is read as the marker.
+STANDING_COORDINATOR_PROMPT = STANDING_BRIEF + " coordinator for the repo.\nDo the task."
+STANDING_BATCH_RUNNER_PROMPT = STANDING_BRIEF + " batch-runner for the repo.\nDo the task."
 add("lane-start-settings: standing coordinator start with no model and no source_url is allowed", "allow",
-    tool=LANE_TOOL, prompt=STANDING_START_PROMPT)
+    tool=LANE_TOOL, prompt=STANDING_COORDINATOR_PROMPT)
 add("lane-start-settings: standing triage start with no model and no source_url is allowed", "allow",
     tool=LANE_TOOL, prompt=STANDING_START_PROMPT)
 add("lane-start-settings: standing batch-runner start with no model and no source_url is allowed", "allow",
-    tool=LANE_TOOL, prompt=STANDING_START_PROMPT)
+    tool=LANE_TOOL, prompt=STANDING_BATCH_RUNNER_PROMPT)
+add("lane-start-settings: a bare standing marker with no hat word, no model and no source_url, is denied", "deny",
+    "lane-start-settings", tool=LANE_TOOL, prompt=STANDING_BRIEF + "\nDo the task.")
+add("lane-start-settings: a bold standing marker naming triage, no model and no source_url, is allowed", "allow",
+    tool=LANE_TOOL, prompt="**" + STANDING_BRIEF + "** triage the inbox.\nDo the task.")
 
 
 # The settings rule's own contract: a call with no lane tag is not judged (lane_start_settings_hit's docstring). The judge
@@ -173,11 +180,41 @@ def _guard_under_test():
     return module
 
 
+def shipped_brief(name):
+    """The text of one shipped brief template, read from the tree under test."""
+    path = os.path.join(os.path.dirname(GUARD), os.pardir, "skills", "project-ops", "templates", name)
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+# The marker's reading rows, each (name, prompt, want standing). The controls come first: the shipped templates and each
+# hat after the marker read standing. Then a bare marker and a marker with no hat word read as a lane start.
+def standing_reading_rows():
+    return (
+        ("shipped brief-triage.md", shipped_brief("brief-triage.md"), True),
+        ("shipped brief-batch-runner.md", shipped_brief("brief-batch-runner.md"), True),
+        ("triage hat", STANDING_START_PROMPT, True),
+        ("batch runner hat", STANDING_BRIEF + " batch runner for x.\nDo the task.", True),
+        ("batch-runner hat", STANDING_BRIEF + " batch-runner for x.\nDo the task.", True),
+        ("coordinator hat", STANDING_BRIEF + " coordinator for x.\nDo the task.", True),
+        ("consultant hat", STANDING_BRIEF + " consultant for x.\nDo the task.", True),
+        ("bare marker", STANDING_BRIEF + "\nDo the task.", False),
+        ("marker with no hat word", STANDING_BRIEF + " do the task.\nDo the task.", False),
+    )
+
+
 def lane_settings_direct_case():
-    """A standing start reads no missing settings, whatever it leaves out. The scope is asserted first: the standing
-    input must not be a lane start. The control beside it is a lane start with no model or source_url, which must read
-    both. Tags are retired, so the lane start is the call with no marker, not the call with a tag."""
+    """A standing start reads no missing settings, whatever it leaves out. First the marker's reading rows: the controls
+    read standing, a bare marker and a marker with no hat word read as a lane start, and the first row that disagrees is
+    named. Then the scope is asserted: the standing input must not be a lane start. The control beside it is a lane
+    start with no model or source_url, which must read both. Tags are retired, so the lane start is the call with no
+    marker, not the call with a tag."""
     guard = _guard_under_test()
+    for name, prompt, want_standing in standing_reading_rows():
+        got_standing = not guard.is_lane_create_session(LANE_TOOL, {"prompt": prompt})
+        if got_standing != want_standing:
+            return False, "%s reads %s, want %s" % (name, "standing" if got_standing else "lane",
+                                                   "standing" if want_standing else "lane")
     coordinator = {"prompt": STANDING_START_PROMPT}
     if guard.is_lane_create_session(LANE_TOOL, coordinator):
         return False, "scope: the standing marker reads as a lane start, so this case proves nothing"
@@ -198,6 +235,27 @@ FIXTURELESS_CHECKS.add(lane_settings_direct_case)
 LOG_CHECKS_EXTRA.append((
     "lane-start-settings: coordinator call with no model and no source_url is allowed, read straight from "
     "lane_start_settings_hit", lane_settings_direct_case))
+
+
+def standing_lead_case():
+    """A markdown lead on the standing marker line reads as the marker, as it does on a Lane brief line. The plain line
+    is the control. The bold line, `**Standing brief:** triage`, and the heading line must read standing too. The first
+    row that disagrees is named."""
+    guard = _guard_under_test()
+    for name, prompt, want_standing in (
+            ("plain marker line", STANDING_BRIEF + " triage for x.\nDo the task.", True),
+            ("bold marker line", "**" + STANDING_BRIEF + "** triage for x.\nDo the task.", True),
+            ("heading marker line", "# " + STANDING_BRIEF + " batch runner for x.\nDo the task.", True)):
+        got_standing = not guard.is_lane_create_session(LANE_TOOL, {"prompt": prompt})
+        if got_standing != want_standing:
+            return False, "%s reads %s, want standing" % (name, "lane" if not got_standing else "standing")
+    return True, "the plain, bold and heading marker lines all read as a standing start"
+
+
+FIXTURELESS_CHECKS.add(standing_lead_case)
+LOG_CHECKS_EXTRA.append((
+    "lane-start-settings: a markdown lead on the standing marker line, bold or heading, reads as a standing start, "
+    "read straight from is_lane_create_session", standing_lead_case))
 
 # ---- The floor's remedy for a lane start. A lane create_session below the floor is refused, and its reason must not
 # tell the caller to name no model: with no model, rule lane-start-settings refuses the lane again. The reason names
