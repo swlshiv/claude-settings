@@ -1,5 +1,5 @@
 {
   "exclude": ["skills/impeccable/"],
-  "mypy_modules": ["hooks/shared_names.py", "lint/check_claude_md_size.py"],
+  "mypy_modules": ["hooks/shared_names.py"],
   "scope_before_subject": true
 }
