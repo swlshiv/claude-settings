@@ -1055,7 +1055,8 @@ class PlainFormTests(unittest.TestCase):
         # waiting page, so the Pick guard can only note the question, never block it.
         rows = [
             "Which row stands, the ask or the deny?",
-            "Pick one:\n> A: ask (my pick)\n> B: deny\n> Departs from: main keeps both rows as written — the owner "
+            "Pick one:\n" + "".join("> %s\n" % line for line in PICK_FORM_LINES) +
+            "> A: ask (my pick)\n> B: deny\n> Departs from: main keeps both rows as written — the owner "
             "picks which one stands",
         ]
         for needed in rows:
@@ -1771,6 +1772,31 @@ class DoneNamesModelsTests(unittest.TestCase):
         self.assertIsNone(out, out and out["reason"])
 
 
+# The turns an Unstarted row is judged in: a builder turn, then the turns that spawned no builder. Each turn is
+# (label, spawns, the Done line that names only what it spawned). The Unstarted line is owed only after a builder, but
+# a reply that holds the line is judged in every turn.
+BUILDER_SPAWN = {"subagent_type": "builder", "prompt": "build it"}
+REVIEWER_SPAWN = {"subagent_type": "reviewer", "model": "sonnet", "prompt": "Round 2 of 3"}
+TEST_AUTHOR_SPAWN = {"subagent_type": "test-author", "model": "sonnet", "prompt": "write the cases"}
+OTHER_DONE = "> **Done** OTHER read the code, no commit\n"
+# Each turn row is (label, spawns, Done line, run_stop options). The options say whether the turn landed (a git or gh
+# write) and whether it read files first.
+BUILDER_TURN = ("a builder", [BUILDER_SPAWN], "> **Done** BUILT the guard, PR #5 (builder sonnet)\n", {})
+NO_BUILDER_TURNS = (
+    ("a reviewer", [REVIEWER_SPAWN], "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n", {}),
+    ("a test-author", [TEST_AUTHOR_SPAWN], "> **Done** BUILT the cases, PR #5 (test-author sonnet)\n", {}),
+    ("no spawn", [], "> **Done** BUILT the guard, PR #5\n", {}),
+)
+ALL_TURNS = (BUILDER_TURN,) + NO_BUILDER_TURNS
+# Turns that land nothing. The owner check judges them; the shared-file and missing-line checks judge landed turns only.
+UNLANDED_TURNS = (
+    ("no spawn, no write", [], OTHER_DONE, {"landed": False}),
+    ("after a builder spawn", [BUILDER_SPAWN], OTHER_DONE, {"landed": False}),
+    ("after reads only", [], OTHER_DONE, {"landed": False, "reads": True}),
+)
+OWNER_TURNS = ALL_TURNS + UNLANDED_TURNS
+
+
 class UnstartedItemsTests(unittest.TestCase):
     """reports-name-unstarted-items, in report_guard.py's Stop hook."""
 
@@ -1778,17 +1804,22 @@ class UnstartedItemsTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: this run's folder
         self.addCleanup(self.tmp.cleanup)
 
-    def verdict(self, reply, spawns, config=None):
-        return self.run_stop(reply, spawns, config)[0]
+    def verdict(self, reply, spawns, config=None, **turn):
+        return self.run_stop(reply, spawns, config, **turn)[0]
 
-    def run_stop(self, reply, spawns, config=None, session_id=None):
+    def run_stop(self, reply, spawns, config=None, session_id=None, landed=True, reads=False):
         """(the Stop's decision or None, the Stop's stderr). `config` is this Stop's CLAUDE_CONFIG_DIR, so its guard.log
-        is read from the case's own folder. `session_id`, when given, is the hook's own session id."""
+        is read from the case's own folder. `session_id`, when given, is the hook's own session id. `landed=False`
+        leaves out the git commit; `reads=True` adds a Read and a Bash ls before the reply."""
         records = [human("do the task")]
         for spawn in spawns:
             records += [tool_use_msg("Agent", spawn), tool_result_msg()]
-        records += [tool_use_msg("Bash", {"command": "git commit -m x"}), tool_result_msg(),
-                    assistant_text(reply)]
+        if reads:
+            records += [tool_use_msg("Read", {"file_path": "/x"}), tool_result_msg(),
+                        tool_use_msg("Bash", {"command": "ls"}), tool_result_msg()]
+        if landed:
+            records += [tool_use_msg("Bash", {"command": "git commit -m x"}), tool_result_msg()]
+        records += [assistant_text(reply)]
         path = write_transcript(records, self.tmp.name)
         hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False}
         if session_id is not None:
@@ -1802,6 +1833,8 @@ class UnstartedItemsTests(unittest.TestCase):
 
     BUILDER = {"subagent_type": "builder", "prompt": "build it"}
     DONE = "> **Done** BUILT the guard, PR #5 (builder sonnet)\n"
+    # The owner was asked: an Input Needed item that is not none (decision guard-remedy-not-to-owner, "Owner check").
+    ASKED = "> **Input Needed** Lint-stub batch slot, for your pick.\n"
 
     def test_un_red_builder_turn_without_line_blocks(self):
         rows = [
@@ -1842,37 +1875,65 @@ class UnstartedItemsTests(unittest.TestCase):
 
     def test_un_false_alarm_no_builder_passes(self):
         rows = [
-            # Catches: a solo turn, or one that spawned only a reviewer, must name unstarted items.
+            # Control: a solo turn, or one that spawned only a reviewer or a test-author, with no Unstarted line passes.
             ([], "> **Done** BUILT the guard, PR #5\n> **Next** none"),
-            ([{"subagent_type": "reviewer", "model": "sonnet", "prompt": "Round 2 of 3"}],
-             "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** none"),
+            ([REVIEWER_SPAWN], "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** none"),
+            ([TEST_AUTHOR_SPAWN], "> **Done** BUILT the cases, PR #5 (test-author sonnet)\n> **Next** none"),
+            # Control: only the Unstarted line is judged. A Next that waits on a PR, with no such line, passes.
+            ([REVIEWER_SPAWN], "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** merge once PR #4698 merges"),
         ]
         for spawns, reply in rows:
             with self.subTest(reply=reply):
                 self.assertIsNone(self.verdict(reply, spawns))
 
-    def assert_refused_for_shared_file(self, rows):
-        """Each (reply, cause) row must block on the Unstarted guard's shared-file reason."""
+    def assert_refused_for_shared_file(self, rows, turns=(BUILDER_TURN,)):
+        """Each (reply, cause) row must block on the Unstarted guard's shared-file reason, in each turn row of
+        (label, spawns, done, options). A row's own Done line is the builder's, and each turn swaps in its own."""
         for reply, cause in rows:
-            with self.subTest(cause=cause):
-                out = self.verdict(reply, [self.BUILDER])
-                self.assertIsNotNone(out, "%s: the turn passed" % cause)
-                self.assertEqual(out["decision"], "block", "%s: %r" % (cause, out))
-                self.assertIn("Unstarted guard", out["reason"], "%s: %r" % (cause, out))
-                self.assertIn("shared file", out["reason"].lower(), "%s: %r" % (cause, out))
+            for label, spawns, done, opts in turns:
+                turn = reply.replace(self.DONE, done, 1)
+                with self.subTest(cause=cause, turn=label):
+                    out = self.verdict(turn, spawns, **opts)
+                    self.assertIsNotNone(out, "%s in %s: the turn passed" % (cause, label))
+                    self.assertEqual(out["decision"], "block", "%s in %s: %r" % (cause, label, out))
+                    self.assertIn("Unstarted guard", out["reason"], "%s in %s: %r" % (cause, label, out))
+                    self.assertIn("shared file", out["reason"].lower(), "%s in %s: %r" % (cause, label, out))
+
+    def assert_refused_for_owner(self, rows, turns=(BUILDER_TURN,)):
+        """Each (reply, cause) row must block on the owner check's reason (UNSTARTED_OWNER_REASON), in each turn row of
+        (label, spawns, done, options). A row's own Done line is the builder's, and each turn swaps in its own."""
+        for reply, cause in rows:
+            for label, spawns, done, opts in turns:
+                turn = reply.replace(self.DONE, done, 1)
+                with self.subTest(cause=cause, turn=label):
+                    out = self.verdict(turn, spawns, **opts)
+                    self.assertIsNotNone(out, "%s in %s: the turn passed" % (cause, label))
+                    self.assertEqual(out["decision"], "block", "%s in %s: %r" % (cause, label, out))
+                    self.assertIn(RG.UNSTARTED_OWNER_REASON, out["reason"], "%s in %s: %r" % (cause, label, out))
 
     def test_un_red_wait_on_merge_without_shared_file_blocks(self):
         self.assert_refused_for_shared_file([
-            # Catches: an item that waits on a PR, and names no file, passes the turn.
+            # Catches: an item that waits on a PR, and names no file, passes the turn. A reviewer, a test-author or no
+            # spawn passed it too, since the rule returned before it read the line.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge",
              "a wait on a PR names no file"),
+            # Catches: three items parked behind one PR with no code need pass a turn that spawned only a reviewer.
+            (self.DONE + "> **Next** Unstarted: the naming changes, the removed check steps and the queue note all wait "
+             "for PR #4698, because they edit the same files",
+             "three items wait on a PR and name no file"),
             # Catches: the list form passes the same wait when it names no file.
             (self.DONE + "> **Next**\n> - merge the batch\n> - Unstarted: lint-stub, waits on another lane's merge",
              "a list item waits on a merge and names no file"),
             # Catches: the word "file" alone names no file, so the turn passes.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679, which touches the report file",
              "the word file names no file"),
-        ])
+            # Catches: a wait with no parenthesis around the PR after it reaches that PR, so a paren-free wait is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub undo after stop saving and PR #3679 held for weekly usage",
+             "a wait with no parenthesis reaches the PR after it"),
+            # Catches: a "waits" verb reaches a PR inside the parenthesis after it, so the wait is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub, flaky-test waits (a debt in PR #3679)",
+             "a wait verb reaches the PR in a parenthesis after it"),
+        ], turns=ALL_TURNS)
 
     def test_un_red_shared_file_only_wait_blocks(self):
         self.assert_refused_for_shared_file([
@@ -1893,7 +1954,7 @@ class UnstartedItemsTests(unittest.TestCase):
             (self.DONE + "> **Next**\n> - merge the batch\n> - Unstarted: lint-stub waits on PR #3679, both touch "
              "lint/report_guard.py",
              "a list item waits on a PR and names only a shared file"),
-        ])
+        ], turns=ALL_TURNS)
 
     def test_un_green_none_brake_owner_and_unbriefed_waits_pass(self):
         rows = [
@@ -1901,16 +1962,17 @@ class UnstartedItemsTests(unittest.TestCase):
             self.DONE + "> **Next** Unstarted: none",
             # Catches: a wait on the load brake names no merge or PR, so it needs no file.
             self.DONE + "> **Next** Unstarted: lint-stub, waits on the load brake",
-            # Catches: a wait on the owner names no merge or PR, so it needs no file.
-            self.DONE + "> **Next** Unstarted: lint-stub, waits on the owner's ruling",
+            # Catches: a wait on the owner names no merge or PR, so it needs no file. The owner is asked in Input Needed.
+            self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits on the owner's ruling",
             # Catches: a lane not yet briefed names no merge or PR, so it needs no file.
             self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet",
-            # Catches: a test only the owner can run names no merge or PR, so it needs no file.
-            self.DONE + "> **Next** Unstarted: lint-stub, waits on a test only the owner can run",
+            # Catches: a test only the owner can run names no merge or PR, so it needs no file. He is asked in Input Needed.
+            self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits on a test only the owner can run",
         ]
         for reply in rows:
-            with self.subTest(reply=reply):
-                self.assertIsNone(self.verdict(reply, [self.BUILDER]))
+            for label, spawns, done, opts in ALL_TURNS:
+                with self.subTest(reply=reply, turn=label):
+                    self.assertIsNone(self.verdict(reply.replace(self.DONE, done, 1), spawns, **opts))
 
     def test_un_red_grant_does_not_exempt_a_wait_on_a_pr(self):
         self.assert_refused_for_shared_file([
@@ -1945,6 +2007,10 @@ class UnstartedItemsTests(unittest.TestCase):
         rows = [
             # Catches: "none" names no waiting item, so a "merged" after it must not refuse the line.
             (self.DONE + "> **Next** Unstarted: none, all merged", "Unstarted: none, all merged"),
+            # Catches: a "started after PR merged" note after "none" is read as a wait on that PR, so the
+            # turn is refused.
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: none - all started after PR #3679 merged",
+             "none, all started after PR #3679 merged"),
         ]
         for reply, cause in rows:
             with self.subTest(cause=cause):
@@ -1962,7 +2028,7 @@ class UnstartedItemsTests(unittest.TestCase):
              "a measured conflict on a Makefile"),
             (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in "
              "project.pbxproj", "a measured conflict on a seven-letter extension"),
-        ])
+        ], turns=ALL_TURNS)
 
     def test_un_red_measured_word_without_a_file_blocks(self):
         self.assert_refused_for_shared_file([
@@ -1981,7 +2047,7 @@ class UnstartedItemsTests(unittest.TestCase):
              "a need for PR code that names its symbol"),
             (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3916 to merge; it needs PR #3916's code: "
              "`has_nested_git`", "a wait on the PR that also names the code it needs"),
-        ])
+        ], turns=ALL_TURNS)
 
     def test_un_red_code_need_without_a_symbol_or_with_only_a_file_blocks(self):
         self.assert_refused_for_shared_file([
@@ -2001,12 +2067,25 @@ class UnstartedItemsTests(unittest.TestCase):
         self.assertNotRegex(out["reason"], r"#\d|\b[\w-]+\.[A-Za-z]{1,9}\b|/",
                             "the refusal names a PR or a file: %r" % (out["reason"],))
 
-    def assert_passes_unstarted(self, rows):
-        """Each (reply, cause) row must pass the Unstarted guard, with no refusal of any kind."""
+    def assert_passes_unstarted(self, rows, turns=(BUILDER_TURN,)):
+        """Each (reply, cause) row must pass the Unstarted guard, with no refusal of any kind, in each turn."""
         for reply, cause in rows:
-            with self.subTest(cause=cause):
-                out = self.verdict(reply, [self.BUILDER])
-                self.assertIsNone(out, "%s: the turn was refused: %r" % (cause, out))
+            for label, spawns, done, opts in turns:
+                with self.subTest(cause=cause, turn=label):
+                    out = self.verdict(reply.replace(self.DONE, done, 1), spawns, **opts)
+                    self.assertIsNone(out, "%s in %s: the turn was refused: %r" % (cause, label, out))
+
+    def assert_no_unstarted_refusal(self, rows, turns=(BUILDER_TURN,)):
+        """Each (reply, cause) row must not block on an Unstarted reason, in each turn row of (label, spawns, done,
+        options). Another guard's block of the same reply is not judged here."""
+        for reply, cause in rows:
+            for label, spawns, done, opts in turns:
+                turn = reply.replace(self.DONE, done, 1)
+                with self.subTest(cause=cause, turn=label):
+                    out = self.verdict(turn, spawns, **opts)
+                    reason = (out or {}).get("reason", "")
+                    for unstarted in (RG.UNSTARTED_OWNER_REASON, RG.UNSTARTED_FILE_REASON):
+                        self.assertNotIn(unstarted, reason, "%s in %s: %r" % (cause, label, out))
 
     def test_un_shared_path_names_the_shared_file(self):
         # Control: the same wait with no file is refused.
@@ -2080,6 +2159,9 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: a wait once a lane has landed, named with "landed", passes the turn.
             (self.DONE + "> **Next** Unstarted: lint-stub waits once lane X has landed",
              "a wait once lane X has landed names no file"),
+            # Catches: "part 2" is another lane's part, not the lane's own, so a wait until it lands names no file.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits until part 2 lands",
+             "a wait until part 2 of another lane lands"),
         ])
 
     def test_un_red_backticked_file_name_is_not_a_symbol(self):
@@ -2096,14 +2178,21 @@ class UnstartedItemsTests(unittest.TestCase):
     def test_un_red_backticked_path_with_a_slash_stays_refused(self):
         # Control: a backticked path with a slash is a file, so the need names no symbol and is refused today.
         self.assert_refused_for_shared_file([
+            # Catches: a source file named by a path with a slash is read as a symbol, so the wait passes the turn.
             (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `lint/sweep.py`",
              "control: a path with a slash"),
             (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/merge`",
              "control: an extensionless path with a slash"),
+            # Catches: a command path with a source suffix is read as a symbol, so the wait passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/hook-cap-test.py`",
+             "a command path with a source suffix"),
+            # Catches: a command path with no source suffix is read as a symbol, so the wait passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/hook-cap-test`",
+             "a command path with no source suffix"),
         ])
 
     def test_un_green_backticked_symbols_pass(self):
-        # Control: symbols with an underscore, a dot or parentheses pass today; a four-letter word passes as a symbol.
+        # Control: symbols with an underscore, a dot or parentheses pass, and so does a four-letter word, as a symbol.
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap_nested_clone`",
              "control: a symbol with an underscore"),
@@ -2212,7 +2301,8 @@ class UnstartedItemsTests(unittest.TestCase):
     def test_un_green_brake_owner_and_qag_waits_pass(self):
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub waits for the load brake", "a wait on the load brake"),
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling on QAG", "a wait on the owner's ruling on QAG"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your ruling on QAG",
+             "a wait on the owner's ruling on QAG, with the owner asked"),
         ])
 
     def test_un_green_sub_bullet_code_need_belongs_to_its_wait_item(self):
@@ -2317,7 +2407,7 @@ class UnstartedItemsTests(unittest.TestCase):
     def test_un_green_debt_merge_tool_refactor_line_passes(self):
         # Catches: "merge" in the lane name, beside "needs", makes an owner wait on a file a PR wait.
         line = "merge-tool-refactor: needs the owner's pick (see bin/merge)"
-        out = self.verdict(self.DONE + "> **Next** Unstarted: " + line, [self.BUILDER])
+        out = self.verdict(self.DONE + self.ASKED + "> **Next** Unstarted: " + line, [self.BUILDER])
         self.assertIsNone(out, "the merge-tool-refactor line is refused: %r" % (out,))
 
     def test_un_green_debt_pr_reader_line_passes(self):
@@ -2392,12 +2482,19 @@ class UnstartedItemsTests(unittest.TestCase):
 
     def test_un_red_pr_wait_worded_must_first_or_before_blocks(self):
         # Catches: a wait on a PR worded "must merge first", "must land first" or "must land before it starts" names
-        # no file or symbol, and the turn passes.
+        # no file or symbol, and the turn passes. A "before" after a negation is a waiting word too.
         self.assert_refused_for_shared_file([
             (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 must merge first", "PR #3916 must merge first"),
             (self.DONE + "> **Next** Unstarted: lint-stub, (PR #3916 must land first)", "(PR #3916 must land first)"),
             (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 must land before it starts",
              "PR #3916 must land before it starts"),
+            # Catches: "not before" waits on the PR after it, and names no file, so the turn passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub, red not before PR #809 merges",
+             "a negated before waits on the PR after it"),
+            # Catches: "not exist before" waits on a named lane's merge, and names no file, so the turn passes. A bare
+            # "before merge" is the lane's own merge, so it is no wait on another lane.
+            (self.DONE + "> **Next** Unstarted: lint-stub must not exist before the stamp lane merges",
+             "a negated before waits on the stamp lane's merge"),
         ])
 
     def test_un_red_pr_wait_worded_blocks_or_blocker_or_batch_first_blocks(self):
@@ -2410,11 +2507,14 @@ class UnstartedItemsTests(unittest.TestCase):
         ])
 
     def test_un_control_pr_waits_worded_on_or_blocked_by_stay_refused(self):
-        # Control: a wait on a PR, worded "waits on" or "blocked by", names no file, so it stays refused.
+        # Control: a wait on a PR, worded "waits on", "waiting on" or "blocked by", names no file, so it stays refused.
         self.assert_refused_for_shared_file([
             (self.DONE + "> **Next** Unstarted: lint-stub, waits on PR #3916 to merge",
              "control: waits on PR #3916 to merge"),
             (self.DONE + "> **Next** Unstarted: lint-stub, blocked by PR #3916", "control: blocked by PR #3916"),
+            # Catches: "waiting on" is a waiting word, so a PR it names after a sentence end is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub held for that grant line. Recovered: waiting on PR #3916's merge",
+             "waiting on PR #3916's merge, after a sentence end"),
         ])
 
     def test_un_control_pr_context_owner_brake_and_file_waits_stay_green(self):
@@ -2422,8 +2522,8 @@ class UnstartedItemsTests(unittest.TestCase):
         # green.
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet", "control: not briefed yet"),
-            (self.DONE + "> **Next** Unstarted: lint-stub, waits for the owner's answer",
-             "control: waits for the owner's answer"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits for the owner's answer",
+             "control: waits for the owner's answer, with the owner asked"),
             (self.DONE + "> **Next** Unstarted: lint-stub, waits on the load brake; PR #3916 merged",
              "control: a brake wait with PR #3916 merged for context"),
             (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 awaits review", "control: PR #3916 awaits review"),
@@ -2433,12 +2533,24 @@ class UnstartedItemsTests(unittest.TestCase):
 
     def test_un_false_alarm_wait_on_merge_tool_or_owner_ruling_passes(self):
         # Catches: "merge" in a wait on the merge tool's ruling, or on a decision about the merge rule, reads as
-        # a merge wait with no file, so the turn is refused.
+        # a merge wait with no file, so the turn is refused. Each wait on the owner has him asked in Input Needed.
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: lint-stub, waits for the merge tool's ruling",
              "a wait on the merge tool's ruling"),
-            (self.DONE + "> **Next** Unstarted: lint-stub, waits on the owner's ruling about the merge rule",
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub, waits on the owner's ruling about the merge rule",
              "a wait on the owner's ruling about the merge rule"),
+            # Catches: a wait on the owner's yes or sign-off, with a merge after it, is a wait on that answer, so the turn
+            # passes.
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your yes until the merge used a full run",
+             "a wait until the merge, on your yes"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your sign-off until the merge used a full run",
+             "a wait until the merge, on your sign-off"),
+        ])
+        # Catches: a bare wait on the owner's grant, with no Input Needed, is refused. It names no merge, but it does not
+        # show that he was asked, so the owner check refuses it.
+        self.assert_refused_for_owner([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word",
+             "a bare wait on your word, with no Input Needed"),
         ])
 
     def test_un_false_alarm_code_need_named_by_symbol_without_code_word_passes(self):
@@ -2452,8 +2564,8 @@ class UnstartedItemsTests(unittest.TestCase):
     def test_un_false_alarm_owner_answer_on_a_pr_scope_passes(self):
         # Catches: a wait for the owner's answer on a PR's scope reads as a wait on the PR, so the turn is refused.
         self.assert_passes_unstarted([
-            (self.DONE + "> **Next** Unstarted: lint-stub waits for the owner's answer on PR #3916's scope",
-             "a wait for the owner's answer on a PR's scope"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits for the owner's answer on PR #3916's scope",
+             "a wait for the owner's answer on a PR's scope, with the owner asked"),
         ])
 
     def test_un_remedy_names_the_code_need_and_conflict_forms_and_no_real_pr_or_file(self):
@@ -2511,10 +2623,14 @@ class UnstartedItemsTests(unittest.TestCase):
         self.assert_passes_unstarted([
             (self.DONE + "> **Next** Unstarted: the `pr-reader` check runs on the report; ready now",
              "control: pr-reader as a tool name with no wait word"),
+            # Catches: an owner named in brackets, with no wait word, is read as a wait on him, so the turn is refused.
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: simulator freeze (owner, 20:48 CST Dec 6)",
+             "control: an owner named in brackets, with no wait word"),
             (self.DONE + "> **Next** Unstarted: PRs merged today: none", "control: none after the PR word"),
-            (self.DONE + "> **Next** Unstarted: waits on the owner's answer to QAO",
-             "control: waits on the owner's answer to QAO"),
-            (self.DONE + "> **Next** Unstarted: waits on the owner's ruling", "control: waits on the owner's ruling"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: waits on the owner's answer to QAO",
+             "control: waits on the owner's answer to QAO, with the owner asked"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: waits on the owner's ruling",
+             "control: waits on the owner's ruling, with the owner asked"),
         ])
 
     def test_un_green_pr_forecast_brake_and_symbol_need_pass(self):
@@ -2530,6 +2646,150 @@ class UnstartedItemsTests(unittest.TestCase):
             (self.DONE + "> **Next** Unstarted: needs `merge_head` from PR #3916",
              "a symbol need with the symbol before from PR #3916"),
         ])
+
+    def test_un_red_owner_wait_with_no_asked_owner_blocks(self):
+        # Red without the owner check, or without it on the turns that land nothing: there those rows pass. A wait on
+        # him is refused when no Input Needed item asks him, when Input Needed says none, or when the only cite is a
+        # bare clock time, on every turn that reports.
+        self.assert_refused_for_owner([
+            # Catches: a wait on his word with no Input Needed passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word", "a wait on his word, no Input Needed"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on the owner's grant",
+             "a wait on the owner's grant, no Input Needed"),
+            # Catches: a none in Input Needed asks nothing, so the wait on his word passes the turn.
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: lint-stub waits on your word",
+             "a wait on his word, Input Needed None."),
+            (self.DONE + "> **Input Needed** Nothing from you now.\n> **Next** Unstarted: lint-stub waits on your word",
+             "a wait on his word, Input Needed Nothing from you now."),
+            # Catches: a bare clock time beside no asking word is no ask, so the wait passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your word (07:02)",
+             "a wait on his word, a bare 07:02 as the only cite"),
+            # Catches: a wait on his pick, decision, device step or ruling passes the turn when Input Needed is None.
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: is held by your pick",
+             "is held by your pick"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: is blocked by the owner's decision",
+             "is blocked by the owner's decision"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits because your pick is needed",
+             "waits because your pick is needed"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits as the owner decides",
+             "waits as the owner decides"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits until you set the device up",
+             "waits until you set the device up"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: until you order the device test",
+             "until you order the device test"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits until he runs the device test",
+             "waits until he runs the device test"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits on his ruling",
+             "waits on his ruling"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits for the batch to finish and your pick",
+             "waits for the batch to finish and your pick"),
+            # Catches: "No input needed." and "Not needed from you." in Input Needed ask nothing, so the wait passes.
+            (self.DONE + "> **Input Needed** No input needed.\n> **Next** Unstarted: lint-stub waits on your word",
+             "Input Needed reads No input needed."),
+            (self.DONE + "> **Input Needed** Not needed from you.\n> **Next** Unstarted: lint-stub waits on your word",
+             "Input Needed reads Not needed from you."),
+            # Catches: a wait on his pick passes the turn that landed nothing, when no Input Needed asks him.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your pick", "a wait on his pick, no Input Needed"),
+            # Catches: "your brake-cap answer" reads as the brake he gave, so the wait passes the turn.
+            (self.DONE + "> **Next** Unstarted: the brake builder, which waits on your brake-cap answer",
+             "a given noun inside an answer noun"),
+            # Catches: a go-ahead or a sign-off after a given noun ("usage", "brake") is still his to give, so a wait on it
+            # with no Input Needed passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your usage go-ahead",
+             "a wait on your usage go-ahead, no Input Needed"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your brake sign-off",
+             "a wait on your brake sign-off, no Input Needed"),
+            # Catches: a negator two words before the wait ("is not started and waits") negates it, so the wait passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub is not started and waits on your pick",
+             "a negator two words before the wait"),
+        ], turns=OWNER_TURNS)
+
+    def test_un_green_owner_wait_with_him_asked_or_already_given_passes(self):
+        # Red by named mutant, one per group (the commit's Red-run lines): an Input Needed item, a none that still holds the
+        # ask, a cite on the item's own line, and words he already gave each fail when their check is gone.
+        asked = self.DONE + "> **Input Needed** "
+        waits = "> **Next** Unstarted: lint-stub waits on your word"
+        self.assert_passes_unstarted([
+            # Catches: an Input Needed item that is not none shows he was asked.
+            (asked + "Lint-stub batch slot, for your pick.\n" + waits, "an Input Needed item"),
+            # Catches: a none that holds the ask, by a need for a ruling, a Say line, a question mark, or a send to the
+            # coordinator, shows he was asked.
+            (asked + "None; the lint-stub slot needs a ruling.\n" + waits, "none, and a need for a ruling"),
+            (asked + 'None. Say "go" to start it.\n' + waits, "none, and a Say line"),
+            (asked + "None; sent to the coordinator.\n" + waits, "none, and the ask sent to the coordinator"),
+            # Catches: a cite on the wait's own line shows where he was asked, in each form.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling (page:12)", "a page item"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your answer to item 12", "an item number"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your answer to question 3", "a question number"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your pick 2", "a pick number"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling on Q4", "Q4"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling, card #4", "a card number"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling, fb-3a9c", "an fb id"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling, ask-7f2", "an ask id"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling, asked at 14:05 CST",
+             "a time beside an asking word"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling, sent Dec 12",
+             "a date beside an asking word"),
+            # Catches: words he already gave are no wait for an ask, so each row passes with no Input Needed.
+            (self.DONE + "> **Next** Unstarted: lint-stub held by your ruling", "held by your ruling"),
+            # Catches: a clock time after the owner's answer marks that answer as given, so the wait on it passes.
+            (self.DONE + "> **Input Needed** None.\n"
+             "> **Next** Unstarted: lint-stub waits on the owner's 14:28 CST answer",
+             "the owner's answer at a clock time"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on the owner's pause", "the owner's pause"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits, because you said so", "because you said"),
+            # Catches: "your brake", a given noun by itself, refused as a wait on him.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your brake", "a given noun, your brake"),
+            # Catches: a negated need, or a negator with no wait after it, refused as a wait on him.
+            (self.DONE + "> **Next** Unstarted: lint-stub does not need your pick", "a negated need"),
+            (self.DONE + "> **Next** Unstarted: no lane waits on your pick", "a negator with no wait"),
+            # Catches: a Say line outside Input Needed not counted as an ask, so the wait on his pick is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your pick\n> Say \"start it\" when you want it.",
+             "a Say line outside Input Needed"),
+            # Catches: a Send line outside Input Needed asks him as a Say line does, so the wait on his pick passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your pick\n> Send \"start it\" when you want it.",
+             "a Send line outside Input Needed"),
+            # Catches: a hand-off to him later ("go to you as a look pick") counted as a wait on him now.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs mockups before it can go to you as a look pick",
+             "a hand-off to him later"),
+        ], turns=OWNER_TURNS)
+        # Catches: a "(no box: work runs)" note beside a pick is an ask, not a none, so it shows he was asked. The Pick
+        # check judges the pick's own form (a Departs from line, a send to the page writer), so this reads only the
+        # Unstarted reason.
+        self.assert_no_unstarted_refusal([
+            (asked + "(no box: work runs) Pick A or B?\n" + waits,
+             "an Input Needed item that holds a pick, with no box"),
+        ], turns=OWNER_TURNS)
+        # Catches: a one-line reply with no report shape is refused by the owner check on a turn that landed nothing.
+        self.assert_passes_unstarted([
+            ("> Unstarted: lint-stub waits on your pick", "a one-line reply with no report shape"),
+        ], turns=UNLANDED_TURNS)
+
+    def test_un_control_waits_on_others_and_a_pr_with_an_owner_wait_keep_their_reasons(self):
+        # Controls: green with or without the owner check. A wait on triage's, the reviewer's or the coordinator's answer
+        # is no wait on the owner. Where a PR wait and an owner wait share an item, the PR reason refuses it, asked or not.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on triage's answer", "triage's answer"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on the reviewer's answer", "the reviewer's answer"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on the coordinator's answer", "the coordinator's answer"),
+            # Catches: a wait on another party's step or answer is no wait on the owner, even where he is the one it
+            # reaches. Each row names no ask of him, and Input Needed is None.
+            (self.DONE + "> **Input Needed** None.\n"
+             "> **Next** Unstarted: lane waits for the H3 batch to reach your phone",
+             "the batch reaches the owner's phone"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: waits for the triage answer",
+             "waits for the triage answer"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: until the reviewer answers",
+             "until the reviewer answers"),
+            (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: until the runner picks up the job",
+             "until the runner picks up the job"),
+        ], turns=ALL_TURNS)
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge and on your ruling",
+             "a PR wait and an owner wait, no Input Needed"),
+            (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge and on your ruling",
+             "a PR wait and an owner wait, with the owner asked"),
+        ], turns=ALL_TURNS)
 
     # keep-going-next-lines: a Next line that promises work ("will start ... next turn") writes one guard.log line per
     # Stop, and the Stop's verdict does not move. Logging only: a hit never refuses. Each case pairs its hit with a
@@ -2960,14 +3220,17 @@ class RewriteAfterMissingReportTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0)
         return json.loads(run.stdout) if run.stdout.strip() else None
 
-    def stop(self, reply, active):
-        records = [human("do the task"), tool_use_msg("Agent", self.BUILDER), tool_result_msg(),
-                   tool_use_msg("Bash", {"command": "git commit -m x"}), tool_result_msg(),
-                   assistant_text(reply)]
+    def stop(self, reply, active, spawns=None):
+        """One Stop of a turn that spawned `spawns` (default: one builder), then the reply."""
+        spawns = [self.BUILDER] if spawns is None else spawns
+        records = [human("do the task")]
+        for spawn in spawns:
+            records += [tool_use_msg("Agent", spawn), tool_result_msg()]
+        records += [tool_use_msg("Bash", {"command": "git commit -m x"}), tool_result_msg(), assistant_text(reply)]
         return self.run_hook(records, active)
 
-    def missing_report_block(self):
-        out = self.stop("All done.", False)
+    def missing_report_block(self, spawns=None):
+        out = self.stop("All done.", False, spawns)
         self.assertIn("does not end with the report", out["reason"])
 
     def test_rw_red_rewrite_without_unstarted_blocks(self):
@@ -2977,6 +3240,63 @@ class RewriteAfterMissingReportTests(unittest.TestCase):
         self.assertIn("Unstarted guard", out["reason"])
         self.assertIn("decision guard-remedy-not-to-owner", out["reason"])
         self.assertIn("rule reports-order-of-labels", out["reason"])
+
+    def turn_records(self, replies):
+        """One turn's transcript: a builder spawn, a commit, then each reply in order, all in one file."""
+        records = [human("do the task"), tool_use_msg("Agent", self.BUILDER), tool_result_msg(),
+                   tool_use_msg("Bash", {"command": "git commit -m x"}), tool_result_msg()]
+        return records + [assistant_text(reply) for reply in replies]
+
+    def test_rw_red_corrected_owner_wait_is_judged_against_the_refused_reply(self):
+        # Catches: a corrected reply's owner wait is judged on the Input Needed of the reply it corrects. A refused
+        # reply that asked him lets the wait pass; one that held no ask still blocks it. The two replies share one
+        # transcript, so the rewrite reads the refused reply as an earlier one.
+        done = "> **Done** BUILT the guard, PR #5 (builder sonnet)\n"
+        wait = "> **Next** Unstarted: lint-stub waits as the owner decides"
+        rewrite = done + "> **Input Needed** None.\n" + wait
+        for refused, passes, cause in (
+                (done + "> **Input Needed** Lint-stub batch slot, for your pick.\nAll done.", True,
+                 "the refused reply asked him"),
+                (done + "> **Input Needed** None.\nAll done.", False, "the refused reply held no ask")):
+            with self.subTest(cause=cause):
+                first = self.run_hook(self.turn_records([refused]), False)
+                self.assertIn("does not end with the report", (first or {}).get("reason", ""))
+                out = self.run_hook(self.turn_records([refused, rewrite]), True)
+                if passes:
+                    self.assertIsNone(out, cause)
+                else:
+                    self.assertIsNotNone(out, cause)
+                    self.assertEqual(out["decision"], "block")
+                    self.assertIn(RG.UNSTARTED_OWNER_REASON, out["reason"])
+                    self.assertIn('The item: "lint-stub waits as the owner decides"', out["reason"])
+
+    def test_rw_red_rewrite_pr_wait_blocks_whatever_the_turn_spawned(self):
+        # Catches: the correction returned at once in a turn with no builder, so a rewrite that parked an item behind
+        # another PR passed. Each turn is its own missing-report block, then its own rewrite.
+        for label, spawns, done, _opts in NO_BUILDER_TURNS:
+            with self.subTest(turn=label):
+                self.missing_report_block(spawns)
+                out = self.stop(done + "> **Next** Unstarted: the naming changes, the removed check steps and the queue "
+                                "note all wait for PR #4698, because they edit the same files", True, spawns)
+                self.assertIsNotNone(out, "the rewrite passed")
+                self.assertEqual(out["decision"], "block")
+                self.assertIn("Unstarted guard", out["reason"])
+                self.assertIn("shared file", out["reason"].lower())
+
+    def test_rw_green_no_builder_rewrite_without_a_pr_wait_passes(self):
+        # Control: the correction judges the Unstarted line only. In a turn with no builder, a rewrite with no such line,
+        # or with a checkable wait, passes.
+        rewrites = [
+            "> **Next** merge the batch once PR #4698 merges",
+            "> **Next** Unstarted: none",
+            "> **Next** Unstarted: lint-stub needs PR #3916's code: `has_nested_git`",
+            "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in lint/report_guard.py",
+        ]
+        for label, spawns, done, _opts in NO_BUILDER_TURNS:
+            for next_line in rewrites:
+                with self.subTest(turn=label, rewrite=next_line):
+                    self.missing_report_block(spawns)
+                    self.assertIsNone(self.stop(done + next_line, True, spawns))
 
     def test_rw_red_rewrite_with_wrong_model_blocks(self):
         for reply in ("> **Done** BUILT the guard, PR #5 (builder opus)\n> **Next** Unstarted: none",
@@ -3807,6 +4127,13 @@ class CompactionCarryCostTests(unittest.TestCase):
         self.assertEqual(new, [], "the check wrote files: %r" % new)
 
 
+# The form lines a pick carries (rule question-form): Goal, then Problem with a stake, then Based on. One home: the
+# pick fixtures of this file and of test_report_guard_remedy.py take these lines, and no other copy.
+PICK_FORM_LINES = ["Goal: the stamp check runs in the lint job",
+                   "Problem (risk): the pick needs your word",
+                   "Based on (assumed): the report guard reads the Input Needed item"]
+
+
 class PickGuardTests(unittest.TestCase):
     """decisions-reach-a-clickable-pick: an Input Needed pick needs the question box or a linked waiting-page item."""
 
@@ -3816,7 +4143,8 @@ class PickGuardTests(unittest.TestCase):
     # The line a pick carries in its Input Needed item (rule question-departs): what is on main, and what changes.
     DEPARTS_LINE = "Departs from: lint/report_guard.py pick check — it also needs a Departs from line"
     PICK_BARE = ("> **Done** OTHER read the code\n"
-                 "> **Input Needed** Two ways:\n> A (my pick): fold the guard\n> B: add a second hook\n"
+                 "> **Input Needed** Two ways:\n" + "".join("> %s\n" % line for line in PICK_FORM_LINES) +
+                 "> A (my pick): fold the guard\n> B: add a second hook\n"
                  "> **Next** wait")
     PICK = PICK_BARE.replace("> **Next** wait", "> " + DEPARTS_LINE + "\n> **Next** wait")
     # The page link sits inside the report, on the Next line: a landed turn's report ends the reply.
@@ -3835,7 +4163,7 @@ class PickGuardTests(unittest.TestCase):
         with open(os.path.join(self.repo, ".claude", "layout-extras.json"), "w") as f:
             json.dump({"kinds": {}, "waiting-page": self.PAGE}, f)
 
-    def verdict(self, reply, calls=(), landed=False, repo=None, block=()):
+    def verdict(self, reply, calls=(), landed=False, repo=None, block=(), extra=(), boundary=False):
         records = [human("decide")]
         if landed:
             records.append(tool_use_msg("Bash", {"command": "git commit -m x"}))
@@ -3843,12 +4171,16 @@ class PickGuardTests(unittest.TestCase):
             rec = tool_use_msg(name, inp)
             rec["isSidechain"] = side
             records.append(rec)
+        records += list(extra)
+        if boundary:
+            records.append(compact_boundary())
         records.append(assistant_text(reply))
         path = write_transcript(records, self.tmp.name)
         hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False,
                 "cwd": repo or self.repo}
         run = run_guard(REPORT_GUARD, hook, block=block)
         self.assertEqual(run.returncode, 0)
+        self.last_stderr = run.stderr  # the UNKNOWN lines a check that could not run prints
         return json.loads(run.stdout) if run.stdout.strip() else None
 
     def page_set(self, url=None, collection="items", action="set"):
@@ -4034,7 +4366,8 @@ class PickGuardTests(unittest.TestCase):
         # the wait. Such a pick is not blocked; the hook says it was not sent (spec v2, "No page").
         reply = ("> **Done** OTHER read the code\n"
                  "> **Input Needed** Two ways. After 5 minutes unanswered it goes to the waiting page.\n"
-                 "> A (my pick): fold the guard\n> B: add a second hook\n> " + self.DEPARTS_LINE + "\n"
+                 + "".join("> %s\n" % line for line in PICK_FORM_LINES)
+                 + "> A (my pick): fold the guard\n> B: add a second hook\n> " + self.DEPARTS_LINE + "\n"
                  "> **Next** wait")
         bare = os.path.join(self.tmp.name, "bare")
         os.makedirs(os.path.join(bare, ".git"))
@@ -4194,6 +4527,10 @@ class PickGuardTests(unittest.TestCase):
                     self.assertEqual(out["decision"], "block")
                     self.assertIn("Pick guard", out["reason"])
                     self.assertNotIn("Departs-from guard", out["reason"])
+                    # Both form checks raise on this turn, and each prints its own UNKNOWN line (never a block, never clear).
+                    for guard in ("question-form guard", "based-on guard"):
+                        with self.subTest(guard=guard):
+                            self.assertIn("%s: UNKNOWN, the check did not run" % guard, self.last_stderr)
 
     def test_dp_green_line_forms_in_input_needed_pass(self):
         # Catches: a Departs from line written as a bullet or a bold label refused as missing. A bold label
@@ -4205,6 +4542,215 @@ class PickGuardTests(unittest.TestCase):
                 with self.subTest(line=line, landed=landed):
                     reply = self.PICK_BARE.replace("> **Next** wait", line + "\n> **Next** wait")
                     self.assertIsNone(self.verdict(reply, [("AskUserQuestion", {}, False)], landed=landed, repo=bare))
+
+
+    # The form cases (rule question-form): the Stop hook reads the Input Needed item of a report, quoted, bulleted or
+    # plain, on the unlanded and the landed turn. The page write and the Departs from line keep the other checks quiet.
+    OPTIONS = ["A (my pick): fold the guard", "B: add a second hook", DEPARTS_LINE]
+
+    def item_report(self, lines, quote="> "):
+        """A report whose Input Needed item holds `lines`: the first line follows the label, the rest stand as lines.
+        `quote` is "> " for a blockquote and "" for a plain report."""
+        out = [quote + "**Done** OTHER read the code", quote + "**Input Needed** " + lines[0]]
+        out += [quote + line for line in lines[1:]]
+        return "\n".join(out + [quote + "**Next** wait"])
+
+    def test_fm_red_form_line_missing_or_out_of_order_blocks(self):
+        # Catches: a pick whose Goal, Problem or Based on line is missing, or out of order, reaching the owner.
+        goal, problem, based = PICK_FORM_LINES
+        misses = (("no Goal line", [problem, based]), ("no Problem line", [goal, based]),
+                  ("no Based on line", [goal, problem]), ("lines out of order", [goal, based, problem]))
+        for quote in ("> ", ""):
+            for landed in (False, True):
+                for miss, form in misses:
+                    with self.subTest(quote=quote, landed=landed, miss=miss):
+                        out = self.verdict(self.item_report(["Two ways:"] + form + self.OPTIONS, quote),
+                                           [self.page_set()], landed=landed)
+                        self.assertIsNotNone(out, "the pick passed with %s" % miss)
+                        self.assertEqual(out["decision"], "block")
+                        self.assertIn("Question-form guard", out["reason"])
+                        self.assertIn(miss, out["reason"])
+
+    def test_fm_red_bulleted_form_line_is_read(self):
+        # Catches: a bulleted Goal and Problem read as missing, so the refusal names "no Goal line" for a form that has one.
+        goal, problem, _ = PICK_FORM_LINES
+        for landed in (False, True):
+            with self.subTest(landed=landed):
+                out = self.verdict(self.item_report(["Two ways:", "- " + goal, "- " + problem] + self.OPTIONS),
+                                   [self.page_set()], landed=landed)
+                self.assertIsNotNone(out, "a pick with bulleted Goal and Problem lines passed with no Based on line")
+                self.assertIn("no Based on line", out["reason"])
+                self.assertNotIn("no Goal line", out["reason"])
+
+    def test_fm_red_lower_case_keys_offer_a_pick(self):
+        # Catches: two lower-case option keys read as no pick, so the form check never reaches the item.
+        lines = ["Keep the caps?", "a) about 2x", "b) under 80%", self.OPTIONS[2]]
+        for landed in (False, True):
+            with self.subTest(landed=landed):
+                out = self.verdict(self.item_report(lines), [self.page_set()], landed=landed)
+                self.assertIsNotNone(out, "lower-case option keys passed as no pick")
+                self.assertIn("Question-form guard", out["reason"])
+
+    def test_fm_green_complete_form_passes(self):
+        # Catches: a complete form, quoted, bulleted or plain, refused by the form check. A control: it passes with or without the check.
+        for quote, bullet in (("> ", ""), ("> ", "- "), ("", "")):
+            for landed in (False, True):
+                if landed and not quote:
+                    continue  # a landed turn's report must be a blockquote (the report-shape guard)
+                with self.subTest(quote=quote, bullet=bullet, landed=landed):
+                    lines = ["Two ways:"] + [bullet + line for line in PICK_FORM_LINES] + self.OPTIONS
+                    out = self.verdict(self.item_report(lines, quote), [self.page_set()], landed=landed)
+                    self.assertIsNone(out, "a complete form was refused: %r" % (out,))
+
+    def test_fm_unknown_when_question_form_cannot_import(self):
+        # Catches: lower-case option keys read as no pick with no word when question_form cannot import. The
+        # reader reads False and prints one UNKNOWN line, so the item is named as unchecked.
+        RG._hooks_on_path()
+        section = "Keep the caps?\na) about 2x\nb) under 80%"
+        self.assertFalse(RG.section_offers_a_pick(section), "scope: the keys reach the import, not the lettered-pick read")
+        err = io.StringIO()
+        with mock.patch.dict(sys.modules, {"question_form": None}), contextlib.redirect_stderr(err):
+            offered = RG.reply_offers_a_pick(section)
+        self.assertFalse(offered, "lower-case keys offered a pick with question_form unable to import")
+        self.assertIn("question-form guard: UNKNOWN, the check did not run", err.getvalue())
+
+    def test_fm_reply_input_needed_reads_the_blockquote_when_reply_judge_cannot_import(self):
+        # Catches: an Input Needed item lost when reply_judge cannot import. The blockquote reader's answer stands.
+        RG._hooks_on_path()
+        text = self.item_report(["Two ways:"] + PICK_FORM_LINES + self.OPTIONS)
+        expected = RG.input_needed_section(text)
+        self.assertIn("Goal:", expected, "scope: the blockquote reader reads the Input Needed item")
+        with mock.patch.dict(sys.modules, {"reply_judge": None}):
+            got = RG.reply_input_needed(text)
+        self.assertEqual(got, expected, "reply_input_needed did not return the blockquote reader's answer")
+
+    def test_fm_reply_input_needed_without_the_words_never_loads_reply_judge(self):
+        # Catches: a reply with no "input needed" words loading reply_judge on every Stop. The stub counts each
+        # attribute the import reads. A control: a reply with the words does read it, once.
+        import types
+        RG._hooks_on_path()
+        reads = []
+
+        class CountingJudge(types.ModuleType):
+            def __getattr__(self, name):
+                if name.startswith("__"):
+                    raise AttributeError(name)
+                reads.append(name)
+                return lambda text: []
+        plain = "Done: the lint job passed.\n\nNext: wait for the next run."
+        with mock.patch.dict(sys.modules, {"reply_judge": CountingJudge("reply_judge")}):
+            got = RG.reply_input_needed(plain)
+        self.assertEqual(got, "", "a reply with no Input Needed words gave an item")
+        self.assertEqual(reads, [], "reply_judge was loaded for a reply with no Input Needed words")
+        with mock.patch.dict(sys.modules, {"reply_judge": CountingJudge("reply_judge")}):
+            RG.reply_input_needed(self.item_report(["Two ways:"] + PICK_FORM_LINES + self.OPTIONS))
+        self.assertEqual(reads, ["input_needed_item"], "a reply with the words did not reach reply_judge")
+
+    def test_fm_green_one_key_is_no_pick(self):
+        # Catches: one option key offering a pick to the form check. A control: it passes with or without the check. The key rules sit in
+        # hooks/test_question_form.py (offers_options), since a list item with a colon is a pick by section_offers_a_pick.
+        out = self.verdict(self.item_report(["Keep the caps?", "a) about 2x"]), [self.page_set()])
+        self.assertNotIn("Question-form guard", (out or {}).get("reason", ""), "one option key was taken for a pick")
+
+    def test_fm_green_no_pick_is_not_judged(self):
+        # Catches: the form check run on an item that offers no pick. A control: it passes with or without the check.
+        out = self.verdict(self.item_report(["Is the cap 2x?"]), [self.page_set()])
+        self.assertNotIn("Question-form guard", (out or {}).get("reason", ""))
+
+    def test_bs_red_named_nothing_blocks(self):
+        # Catches: a Based on (measured) line that names no source, quoted or plain, on either turn.
+        goal, problem, _ = PICK_FORM_LINES
+        lines = ["Two ways:", goal, problem, "Based on (measured): the lint job passed"] + self.OPTIONS
+        for quote in ("> ", ""):
+            for landed in (False, True):
+                with self.subTest(quote=quote, landed=landed):
+                    out = self.verdict(self.item_report(lines, quote), [self.page_set()], landed=landed)
+                    self.assertIsNotNone(out, "a premise that names no source passed")
+                    self.assertIn("Based-on guard", out["reason"])
+                    self.assertIn("names no source", out["reason"])
+
+    def test_bs_red_unread_source_blocks(self):
+        # Catches: a Based on (read) source that no read of this session holds: no read, a sidechain read, a failed
+        # read, a writing shell, and a read from before the compaction boundary.
+        goal, problem, _ = PICK_FORM_LINES
+        lines = ["Two ways:", goal, problem,
+                 "Based on (read): the report guard reads the Input Needed item (hooks/guard.py:120)"] + self.OPTIONS
+        failed = [tool_use_msg("Read", {"file_path": "hooks/guard.py"}, id_="tu_fail"),
+                  tool_result_msg(tool_use_id="tu_fail", is_error=True)]
+        cases = (("no read", {"calls": [self.page_set()]}),
+                 ("sidechain read", {"calls": [self.page_set(), ("Read", {"file_path": "hooks/guard.py"}, True)]}),
+                 ("failed read", {"calls": [self.page_set()], "extra": failed}),
+                 ("writing shell", {"calls": [self.page_set(), ("Bash", {"command": "sed -i s/a/b/ hooks/guard.py"}, False)]}),
+                 ("read before compaction", {"calls": [self.page_set(), ("Read", {"file_path": "hooks/guard.py"}, False)],
+                                             "boundary": True}))
+        for name, kwargs in cases:
+            with self.subTest(case=name):
+                out = self.verdict(self.item_report(lines), **kwargs)
+                self.assertIsNotNone(out, "a source this session did not read passed: %s" % name)
+                self.assertIn("names a source this session has not read", out["reason"])
+
+    def test_bs_green_read_source_passes(self):
+        # Catches: a source that a read of this session holds refused, by a Read or a Bash read, by a run id, or by a PR
+        # number in a read's number field. A control: it passes with or without the check.
+        goal, problem, _ = PICK_FORM_LINES
+        read_lines = ["Two ways:", goal, problem,
+                      "Based on (read): the report guard reads the Input Needed item (hooks/guard.py:120)"] + self.OPTIONS
+        run_lines = ["Two ways:", goal, problem, "Based on (measured): the lint job passed (run 123456)"] + self.OPTIONS
+        pr_lines = ["Two ways:", goal, problem, "Based on (read): PR 4744 is open (hooks/guard.py:120)"] + self.OPTIONS
+        rows = ((read_lines, [self.page_set(), ("Read", {"file_path": "hooks/guard.py"}, False)]),
+                (read_lines, [self.page_set(), ("Bash", {"command": "cat hooks/guard.py"}, False)]),
+                (run_lines, [self.page_set(), ("Bash", {"command": "gh run view 123456"}, False)]),
+                # A number field of a read's input backs the PR number it names: read_call_texts keeps it as text.
+                (pr_lines, [self.page_set(), ("mcp__github__pull_request_read",
+                                              {"owner": "swlshiv", "repo": "claude-settings", "pullNumber": 4744},
+                                              False)]))
+        for lines, calls in rows:
+            with self.subTest(calls=calls[1][0]):
+                out = self.verdict(self.item_report(lines), calls)
+                self.assertNotIn("Based-on guard", (out or {}).get("reason", ""), "a read source was refused")
+
+    def test_bs_green_unchecked_kinds_pass(self):
+        # Catches: an assumed, notes or ruling premise with no source refused. The source check reads only read and measured. A control: it passes with or without the check.
+        goal, problem, _ = PICK_FORM_LINES
+        for kind in ("assumed", "notes", "ruling"):
+            with self.subTest(kind=kind):
+                lines = ["Two ways:", goal, problem, "Based on (%s): the lint job passed" % kind] + self.OPTIONS
+                out = self.verdict(self.item_report(lines), [self.page_set()])
+                self.assertNotIn("Based-on guard", (out or {}).get("reason", ""), "a %s premise was refused" % kind)
+
+    def test_bs_red_applies_with_no_pick(self):
+        # Catches: a measured premise with no source passed because the item offers no pick.
+        out = self.verdict(self.item_report(["Is the cap 2x?", "Based on (measured): the lint job passed"]),
+                           [self.page_set()])
+        self.assertIsNotNone(out, "a premise that names no source passed on an item with no pick")
+        self.assertIn("Based-on guard", out["reason"])
+
+    def test_bs_unreadable_transcript_reads_unknown(self):
+        # Catches: a named source refused when the transcript cannot be read, a line with no source passed, or an
+        # unreadable transcript passed with no UNKNOWN line. In-process: the Stop hook refuses an unreadable transcript
+        # before this check runs.
+        RG._hooks_on_path()
+        import swlshiv_precompaction
+        goal, problem, _ = PICK_FORM_LINES
+        named = self.item_report(["Two ways:", goal, problem,
+                                  "Based on (read): the report guard reads the Input Needed item (hooks/guard.py:120)"]
+                                 + self.OPTIONS)
+        bare = self.item_report(["Two ways:", goal, problem, "Based on (measured): the lint job passed"] + self.OPTIONS)
+        original = swlshiv_precompaction.read_call_texts
+
+        def unreadable(records, skip=None):
+            raise OSError("the transcript cannot be read")
+        swlshiv_precompaction.read_call_texts = unreadable
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(RG.based_source_problem([], named), "",
+                                 "a named source was refused with reads unknown")
+                self.assertIn("names no source", RG.based_source_problem([], bare))
+        finally:
+            swlshiv_precompaction.read_call_texts = original
+        self.assertIn("based-on guard: UNKNOWN, the check did not run", err.getvalue(),
+                      "reads that could not be read printed no UNKNOWN line")
 
 
 import itertools
@@ -4285,6 +4831,7 @@ class SameTurnWriter:
                          result=json.dumps({"writer": writer, "url": self.PAGE}))
 
 
+
 class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     """Every question for the owner reaches the page writer in the turn it is asked. A question is an
     offered pick, or an Input Needed sentence ending in "?" outside quotes. The Stop check reads the turn
@@ -4300,9 +4847,9 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     LANE_ID = "session_lane1"
     LANE_TITLE = "Lane pick-guard: fix the pick"  # a lane's title opens with shared_names.LANE_TITLE_FORM
     DEPARTS = "Departs from: lint/report_guard.py pick check — it also needs a Departs from line"
-    PICK = ["Two ways:", "A (my pick): fold the guard", "B: add a second hook", DEPARTS]
-    PROMISE = ["Ask in chat; after 5 minutes unanswered it goes to the waiting page.",
-               "A (my pick): fold the guard", "B: add a second hook", DEPARTS]
+    PICK = (["Two ways:"] + PICK_FORM_LINES + ["A (my pick): fold the guard", "B: add a second hook", DEPARTS])
+    PROMISE = (["Ask in chat; after 5 minutes unanswered it goes to the waiting page."] + PICK_FORM_LINES +
+               ["A (my pick): fold the guard", "B: add a second hook", DEPARTS])
     LINKED = PICK + [PAGE]
     QUESTION = ["Close q_max #969 as replaced by #1010?"]
     NO_KEY = object()  # make_repo's writer default: the extras file holds no "page-writer" key

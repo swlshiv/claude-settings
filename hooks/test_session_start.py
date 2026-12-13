@@ -1332,8 +1332,11 @@ class RosterLocalIdTests(unittest.TestCase):
 class RosterRenderCapTests(unittest.TestCase):
     """roster_session_lines fits its rows to the stdout cap at its source (hooks/own_session.py, through hooks/hook_text.py).
     The fixture tree (testing/capped_tree.py) caps stdout at ROSTER_CAP characters, so the live limits file is never read.
-    The rows come from lease_roster_rows, one per hat. The render keeps the first rows and ends with the more-not-shown line;
-    two short rows print whole under the same cap."""
+    The rows come from lease_roster_rows, one per hat. The render keeps the first rows and ends with the showing line;
+    short rows print whole under the same cap."""
+
+    # The cut roster's last line: how many rows show, of how many, then the pointer to list_sessions.
+    POINTER = re.compile(r"^showing (\d+) of (\d+): run list_sessions")
 
     def setUp(self):
         self.tree = capped_tree.make_tree(RUN_FOLDER, [capped_tree.stdout_row(ROSTER_CAP)], self.addCleanup)
@@ -1349,10 +1352,9 @@ class RosterRenderCapTests(unittest.TestCase):
         with mock.patch.object(self.own, "lease_roster_rows", return_value=found):
             return self.own.roster_session_lines(self.tree)
 
-    def test_long_rows_are_cut_to_the_cap_and_the_render_ends_with_the_more_line(self):
-        rows = [("Coordinator", "c" * 400), ("Triage", "t" * 400), ("Consultant", "k" * 400), ("Batch runner", "b" * 400)]
-        self.assertGreater(sum(len(title) for _role, title in rows), ROSTER_CAP,
-                           "scope: the fixture rows alone are under the cap, so no cut is due")
+    def assert_cut(self, rows):
+        """A roster over the cap is cut: the render is under the cap, the first rows show in order, and the last line says
+        how many rows show and how many the roster has."""
         lines = self.render(rows)
         text = "\n".join(lines)
         self.assertLessEqual(len(text), ROSTER_CAP,
@@ -1362,19 +1364,43 @@ class RosterRenderCapTests(unittest.TestCase):
         self.assertTrue(kept, "the roster render names no row")
         self.assertEqual(kept, ids[:len(kept)], "the roster render keeps rows that are not the first rows, in order")
         self.assertLess(len(kept), len(rows), "the cap left out no roster row")
-        found = re.search(r"\[(\d+) more not shown", lines[-1])
-        self.assertIsNotNone(found, "the roster render does not end with the more-not-shown line: %r" % lines[-1])
-        self.assertEqual(len(kept) + int(found.group(1)), len(rows),
-                         "the more-not-shown line does not count the rows left out")
+        found = self.POINTER.match(lines[-1])
+        self.assertIsNotNone(found, "the roster render does not end with the showing line: %r" % lines[-1])
+        self.assertEqual(len(kept), int(found.group(1)), "the showing line does not count the rows kept")
+        self.assertEqual(int(found.group(2)), len(rows), "the showing line does not give the total of rows")
+
+    def assert_whole(self, rows):
+        """A roster under the cap prints whole: no cut line, the render is under the cap, and every row's id is in it."""
+        lines = self.render(rows)
+        text = "\n".join(lines)
+        ids = [ROSTER_CAP_ID % number for number in range(len(rows))]
+        # Any cut line ends with the pointer's tail, "for the rest"; the head never holds it.
+        self.assertFalse(any("for the rest" in line for line in lines),
+                         "control: a %d-row roster prints a cut line: %r" % (len(rows), lines))
+        self.assertLessEqual(len(text), ROSTER_CAP, "control: a %d-row roster render is over the cap" % len(rows))
+        for sid in ids:
+            self.assertIn(sid, text, "control: a %d-row roster does not print row %s whole" % (len(rows), sid))
+
+    def test_forty_rows_are_cut_to_the_cap_and_the_render_ends_with_the_showing_line(self):
+        rows = [("Batch runner", "batch runner %d %s" % (number, "x" * 50)) for number in range(40)]
+        self.assertGreater(sum(len(title) for _role, title in rows), ROSTER_CAP,
+                           "scope: the fixture rows alone are under the cap, so no cut is due")
+        self.assert_cut(rows)
+
+    def test_long_rows_are_cut_to_the_cap_and_the_render_ends_with_the_showing_line(self):
+        rows = [("Coordinator", "c" * 400), ("Triage", "t" * 400), ("Consultant", "k" * 400), ("Batch runner", "b" * 400)]
+        self.assertGreater(sum(len(title) for _role, title in rows), ROSTER_CAP,
+                           "scope: the fixture rows alone are under the cap, so no cut is due")
+        self.assert_cut(rows)
+
+    def test_three_rows_print_whole_under_the_same_cap(self):
+        rows = [("Batch runner", "batch runner %d" % number) for number in range(3)]
+        self.assertLess(sum(len(title) for _role, title in rows), ROSTER_CAP,
+                        "scope: three fixture rows are not under the cap")
+        self.assert_whole(rows)
 
     def test_two_short_rows_print_whole_under_the_same_cap(self):
-        rows = [("Coordinator", "coordinator"), ("Triage", "triage")]
-        ids = [ROSTER_CAP_ID % number for number in range(len(rows))]
-        text = "\n".join(self.render(rows))
-        self.assertLessEqual(len(text), ROSTER_CAP, "control: a two-row roster render is over the cap")
-        for sid in ids:
-            self.assertIn(sid, text, "control: a two-row roster does not print row %s whole" % sid)
-        self.assertNotIn("more not shown", text, "control: a two-row roster prints a more-not-shown line")
+        self.assert_whole([("Coordinator", "coordinator"), ("Triage", "triage")])
 
 
 # ---- Lease rows (decision lease). The roster and the send check read the hat leases through one reader, hooks/own_session.py.

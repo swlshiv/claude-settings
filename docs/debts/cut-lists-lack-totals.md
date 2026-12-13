@@ -1,9 +1,9 @@
-# A list that a tool cuts short does not end with its total
+# The merge tool cuts lists by hand and ends none of them with a total
 
-**What.** Some tools print part of a list, then stop, or print "and N more". A reader who sees only the end of the output takes it for the whole list. On 2026-12-12 a session read the last lines of the merge tool's output and told the owner five findings. There were 20.
+**What.** `merge/merge.py` cuts lists for a reader in ten places, which the cut-list check reads as 15 flags: a file list "and more" (`files[:5]`), a failing-test list (`RED_TESTS_SHOWN`), a path list (`EXPRESS_PATHS_SHOWN`), a shared-file list (`PRE_READY_REPORT_FILES`), a clash list (`PRE_READY_REPORT_LINES`), a no-patch file list, a train's clash files and the rows of a where-else prompt. A reader who sees only the end of the merge tool's output takes the part for the whole. On 2026-12-12 a session did so with a report of 20 findings, and told the owner five.
 
-**Where.** The places that cut a list by hand: `hooks/guard_merge.py`, `hooks/hook_text.py`, `hooks/mutate_shared.py`, `hooks/reread_check.py`, `janitor/sweep.py`, `lint/check_red_run.py`, `lint/guard_log_report.py` and `merge/merge.py`.
+**Where.** `merge/merge.py`, which `EXEMPT` in `lint/check_cut_lists.py` skips on a folder walk. The other files that cut a list by hand were fixed in the change that made the check.
 
-**Decision.** None yet. The owner asked at 14:02 CST Dec 12, 2026, for a widespread rule that fails on what does not comply, with the old places fixed in place.
+**Decision.** `cut-lists-end-with-total` (a list cut for a reader ends with its total).
 
-**Retire.** One shared helper cuts a list and ends with its total. A check fails on a list cut by hand, red first, in a new suite `lint/test_check_cut_lists.py`. Each place above uses the helper.
+**Retire.** One change to `merge/merge.py` moves each of those places to `hooks/cut_list.py` (`render`, `joined`, `total_line`). Each text they print changes, so a test-author remolds, red then green, the cases in `merge/test_merge.py` that pin one. Then the entry leaves `EXEMPT`. Other lanes edit the file now (2026-12-12), so the change waits for them to land.
