@@ -634,7 +634,7 @@ def _parse_time(value):
         return None
 
 
-def _scan_audit(transcript, by_path):
+def _scan_audit(transcript, by_path, start=0):
     """One pass over `transcript`: the facts about the session's newest audit spawn after the last compact_boundary.
     {tu, agent, texts, spawned, error, answered, noticed, lost, agents, stops, stopped}: the spawn's tool_use id, the
     background agent's id (None for a foreground spawn), the reply texts, the spawn record's time, whether its own
@@ -644,11 +644,12 @@ def _scan_audit(transcript, by_path):
     TaskStop stopped one of those agents (stall_watch.stopped_ids) or a spawn that a later one replaced had ended lost
     with no reply. stall_watch is loaded by name, only once a line names an agent.
     `by_path` keeps audit_spawn's path test; off, the marker alone finds the spawn. None when the transcript cannot be
-    read. Never raises."""
+    read. The pass starts at byte `start`. Never raises."""
     seen = _new_scan()
     stall = None
     try:
         with open(transcript, "rb") as f:
+            f.seek(start)
             for line in f:
                 tu = seen["tu"]
                 call = b"tool_use" in line and any(b'"%s"' % name.encode() in line for name in SPAWN_NAMES)
@@ -720,20 +721,21 @@ def _parsed_reply(texts):
     return parse_audit(_reply_text(texts))
 
 
-def _audit_read(transcript):
+def _audit_read(transcript, start=0):
     """(agent id, reply text) for the session's newest audit spawn in `transcript` after its last compact_boundary:
     the agent id when that spawn launched a background agent (else None), and its reply, taken from the spawn's own tool
     result or, for a background agent, from a later record that names the agent id. (None, "") when the transcript holds
     no such spawn or its reply cannot be read. Never raises."""
-    seen = _scan_audit(transcript, True)
+    seen = _scan_audit(transcript, True, start)
     if not seen:
         return None, ""
     return seen["agent"], _reply_text(seen["texts"])
 
 
-def audit_reply(transcript):
-    """(agent id, parsed lists) of _audit_read: parse_audit of the reply, None when there is none."""
-    agent, text = _audit_read(transcript)
+def audit_reply(transcript, start=0):
+    """(agent id, parsed lists) of _audit_read: parse_audit of the reply, None when there is none. `start` is the byte
+    the read begins at, so a spawn or a reply ahead of it does not count."""
+    agent, text = _audit_read(transcript, start)
     return agent, parse_audit(text)
 
 
@@ -1053,7 +1055,7 @@ def rewrite_check(payload):
     "" to pass. Required in the handoff: the `#N`, `fb-`, `step:`, `lane:` and `plan:` ids it held at PreCompact (the
     state file's baseline), the tokens the audit's MISSING list names, the jobs and agents that still run
     (stall_watch.scan_jobs), and each quote of the owner's words the old handoff held (stored_quotes; quote_freed says
-    when one may go). A MISSING token that is not an id (ph.kept_tokens, or a running job) is met only inside a new
+    when one may go). A quote is met only inside a double-quoted span. A MISSING token that is not an id (ph.kept_tokens, or a running job) is met only inside a new
     double-quoted span (newly_quoted); an id the old handoff held is met only when the rewrite holds it more times than
     that. A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
     at the write frees it (the .gone file; judge_items is the one judge), or, for a `plan:` id, when the record branch no
@@ -1106,9 +1108,14 @@ def rewrite_check(payload):
         quotes, old_text = stored_quotes(sid)
         landed = done_landed(reply)
         need += [(q, "quote") for q in quotes if not quote_freed(q, landed, old_text)]
+        new_spans = importlib.import_module("handoff_extract").quoted_spans(text)   # by name: the guard never runs it
         lacking = {}
         for t, kind in need:
             why = REWRITE_WHY[kind]
+            if kind == "quote":   # his words outside double quotes are no quote
+                if not any(_held(span, fold(t)) for span in new_spans):
+                    lacking[(t, why)] = None
+                continue
             if kind == "missing" and t not in live and ph.kept_tokens(t) != [t]:
                 if not newly_quoted(t, old_text, text):
                     why += "; put it inside double quotes that the handoff at compaction did not hold"
@@ -1128,7 +1135,7 @@ def rewrite_check(payload):
             f.write(seen)
         shown = "; ".join("`%s` (%s)" % pair for pair in lacking)   # every one: a hidden token cannot be kept
         why_none = "" if parsed else " (the audit's reply could not be read, so none may go on its account)"
-        quoted = (" A quote of the owner stays in his words, never cut or reworded. It may go only when a list item "
+        quoted = (" A quote of the owner stays in his words inside double quotes, never cut or reworded. It may go only when a list item "
                   "under the audit's DONE list says its work landed, names no other PR, and has as its first token one "
                   "that the old handoff held once, inside that quote."
                   ) if any(why == REWRITE_WHY["quote"] for _, why in lacking) else ""

@@ -14,7 +14,7 @@ Modes:
   `--handoff <path>`. PreCompact also stores the handoff's `#N` and `fb-` ids in the state file, the baseline
   that reread_check --stop judges the rewritten handoff against. It stores the handoff's text there too, and the
   lines that text dropped at its last change between compactions, with the lines that handoff writes removed
-  (record_cuts), which the audit brief points at.
+  (record_cuts), which the audit brief points at until an audit has replied.
 - --session-end: At SessionEnd with reason clear, writes a pointer file that holds the old
   session id and the project folder, so the next session can find the old handoff.
 
@@ -631,7 +631,7 @@ def _read_state(session_id):
         return {}
 
 
-COMPARE_KEYS = ("text", "dropped", "cut_from", "cut_left_out")
+COMPARE_KEYS = ("text", "dropped", "cut_from", "cut_left_out", "listed_bytes")
 _CUT_MARK = re.compile(r" \(cut in session [^()]*\)$")
 
 
@@ -641,23 +641,45 @@ def _still_dropped(items, text):
     return [item for item in items if _CUT_MARK.sub("", item).split(": ", 1)[-1] not in held]
 
 
-def _compare_fields(session_id, text):
+def _audited(transcript, listed_bytes):
+    """True when an audit spawned after byte `listed_bytes` of `transcript`, the transcript's size at the last
+    PreCompact, has replied: it read the stored list."""
+    if not isinstance(listed_bytes, int):
+        return False
+    try:
+        from reread_check import audit_reply
+        return audit_reply(transcript, listed_bytes)[1] is not None
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: could not read the audit's reply: %s\n" % e)
+        return False
+
+
+def _compare_fields(session_id, text, transcript):
     """(fields, spent): the COMPARE_KEYS fields this compaction stores, from the handoff `text`, the state before and the
     cut file, and True when the fields hold what the cut file held. The stored fields are carried as they are when the
     handoff cannot be read or is missing, so the next readable handoff is still compared with the last one, and when
     `text` is unchanged, so a repeated PreCompact does not empty `dropped`. A changed `text` keeps each old `dropped`
     item it still lacks, and adds the lines it lost since the last one. A cut line that `text` lacks joins `dropped`;
-    a copied one names its old session, which `cut_from` lists. `cut_left_out` counts the cut lines not stored."""
+    a copied one names its old session, which `cut_from` lists. `cut_left_out` counts the cut lines not stored.
+    Once an audit has replied after the last PreCompact (_audited), the old `dropped`, `cut_from` and `cut_left_out`
+    are not carried. `listed_bytes` stores the size of `transcript` for that test."""
     old = _read_state(session_id)
     before = old.get("text")
-    carried = {k: old[k] for k in COMPARE_KEYS if k in old}
+    if _audited(transcript, old.get("listed_bytes")):
+        old = {k: v for k, v in old.items() if k not in ("dropped", "cut_from", "cut_left_out")}
+    try:
+        listed = {"listed_bytes": os.path.getsize(transcript)}
+    except (OSError, TypeError):
+        listed = {}
+    carried = {k: old[k] for k in COMPARE_KEYS if k in old and k != "listed_bytes"}
+    carried.update(listed)
     missing = not text and not os.path.exists(handoff_path(session_id))   # an empty file that exists is a real read
     if text is None or missing:
         return carried, False
     if text == before:
         fields = carried
     else:
-        fields = {"text": text}
+        fields = dict(listed, text=text)
         kept = _still_dropped(old.get("dropped", []), text)
         if kept or isinstance(before, str):
             new = dropped_lines(before, text) if isinstance(before, str) else []
@@ -783,7 +805,7 @@ def run_precompact(payload):
         base = _baseline_tokens(text, cwd)
         spent = False
         try:
-            compare, spent = _compare_fields(session_id, text)
+            compare, spent = _compare_fields(session_id, text, transcript_path)
         except Exception as e:
             compare = {}
             sys.stderr.write("swlshiv_precompaction: could not compare the handoff with the last one: %s\n" % e)
@@ -1058,7 +1080,8 @@ def audit_brief(session_id, transcript):
     state = state_path(session_id)
     stored = _read_state(session_id)
     dropped = ("the `dropped` list at the top of %s holds the handoff lines dropped at the handoff's last change "
-               "between compactions, and the lines that a handoff write removed; read it. Skip a dropped line when the handoff still says the same thing, or "
+               "between compactions, and the lines that a handoff write removed; read it. A line leaves that list once an "
+               "audit has replied after it was listed, so no later audit repeats your check. Skip a dropped line when the handoff still says the same thing, or "
                "when the window shows it landed, was answered or was withdrawn. Also skip it when an earlier "
                "audit reply in the window listed it DONE or STALE, or when `gh pr view N --json state` shows its "
                "PR merged or closed, but only when no other open work remains on that line. List every other "

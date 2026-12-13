@@ -126,7 +126,7 @@ leaves the file smaller than it is now passes, even while it is still over the l
 trim in steps.
 
 Quotes: keep the words token of each MISSING owner ask inside double quotes on its line, so the next
-compaction stores it as a quote. Keep each quote of the owner word for word. It may go only when a list item
+compaction stores it as a quote. Keep each quote of the owner word for word, inside double quotes. It may go only when a list item
 under DONE says in words that its work landed, names no other PR number, and has as its first token one that
 the old handoff held once, inside that quote. A prose line or a STALE line frees no quote.
 
