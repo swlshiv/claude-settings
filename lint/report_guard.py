@@ -1426,7 +1426,7 @@ def spawn_models(records):
 
 def _message_text(rec):
     """The text of `rec` when it is a message of the main session (a user record, a queued_command attachment), else ''.
-    A tool result, a compaction summary or a subagent's record only quotes a notice."""
+    A tool result, a compaction summary or an agent's own record only quotes a notice."""
     if rec.get("type") != "user":
         return queued_prompt(rec) or ""
     if rec.get("isSidechain") or rec.get("isCompactSummary"):
@@ -1437,8 +1437,8 @@ def _message_text(rec):
 def _notice_blocks(text):
     """Each task notice in `text`, from its opening tag through its closing tag."""
     close = TASK_NOTIFICATION_TAG.replace("<", "</", 1)
-    return [TASK_NOTIFICATION_TAG + "".join(part.partition(close)[:2])
-            for part in text.split(TASK_NOTIFICATION_TAG)[1:]]
+    parts = (part.partition(close) for part in text.split(TASK_NOTIFICATION_TAG)[1:])
+    return [TASK_NOTIFICATION_TAG + body + end for body, end, _after in parts]
 
 
 def report_window_models(records, window):
