@@ -2994,7 +2994,8 @@ def case_prompt_names_audit_agent():
     for name, needle in (
             ("the compaction trigger, not a Stop checkpoint",
              "After a compaction, also send one Explore agent"),
-            ("one Explore agent on Sonnet", "one Explore agent on Sonnet"),
+            ("the audit agent on the first model of its row",
+             "on the first model of the `Explore that audits or judges meaning` row"),
             ("no earlier marker reads from the start", "with no earlier marker, from the start"),
             ("the transcript's path", "<session_id>.jsonl"),
             ("a marker is a compact_boundary record, never quoted text",
