@@ -2,17 +2,17 @@
 
 ## The ruling
 
-- **Briefs follow rulings.** owner, 2026-11-25 10:02 CST: asked how the system keeps briefs in step when rulings change, by automatic update or by a pointer system, so staleness never occurs.
+- **Asked: how do briefs follow rulings?** owner, 2026-11-25 10:02 CST: asked how the system keeps briefs in step when rulings change, by automatic update or by a pointer system, so staleness never occurs.
 
 - **Plan agent and refuter.** owner, 2026-11-25 10:25 CST: said the change might be huge, so send an Opus plan agent and a refuter too. He expected it to be mostly Haiku workflow work.
 
 - **Style ask as a shared space.** owner, 2026-12-11 21:26 CST: the style ask must be a shared space, implemented everywhere on the front end.
 
-- **One shared space.** owner, 2026-12-12 14:25 CST: asked whether there should be one shared space, with the rest deleted and more pointers, as far as that can go.
+- **Asked: should there be one shared space?** owner, 2026-12-12 14:25 CST: asked whether there should be one shared space, with the rest deleted and more pointers, as far as that can go.
 
 - **Plain writing stays the standard.** owner, 2026-12-12 14:31 CST: the one standard stays plain writing, and the ASD-STE100 words stay in as a nudge. No check refuses on them.
 
-- **Rule wording names ASD-STE100.** owner, 2026-12-12 14:39 CST: answered yes to switching the rule's wording to read in the spirit of ASD-STE100. This supersedes the owner's 2026-11-02 13:22 CST drop of STE as a named standard, and, for rule `output-write-in-ste`, the part of restart plan R37 that drops the STE name. The rest of R37 stands. The five habits (answer first, one idea per sentence, everyday words, one name per thing, nothing nobody asked for) go in the one home, which every check reads. Code checks cannot read prose; see Judges and checks.
+- **Rule wording names ASD-STE100.** owner, 2026-12-12 14:39 CST: answered yes to switching the rule's wording to "in the spirit of ASD-STE100". This supersedes the owner's 2026-11-02 13:22 CST drop of STE as a named standard, and, for rule `output-write-in-ste`, the part of restart plan R37 that drops the STE name. The rest of R37 stands. The five habits (answer first, one idea per sentence, everyday words, one name per thing, nothing nobody asked for) go in the one home, which every check reads. Code checks cannot read prose; see Judges and checks.
 
 - **Shared home for every token spot.** owner, 2026-12-12 14:49 CST: he expects every spot where tokens are written (each question, reply, output to him, agent brief, and message from one agent to another) to see the one shared home. He accepts that a few areas may not be possible.
 
