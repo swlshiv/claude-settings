@@ -100,6 +100,9 @@ AT_CUT = "2026-12-12T11:11:00-06:00"
 SRC_CUT = "page item 17"
 AT_BOUND = "2026-12-12T12:12:00-06:00"
 SRC_BOUND = "page item 18"
+AT_GRANT = "2026-12-12T10:05:00-06:00"
+GRANT_QUOTE = "Yes, grant the lane Opus for this one run."  # his exact words on a grant: the brief prints them, whole
+GRANT_SOURCE = "owner chat, 10:05 CST Dec 12; typed in lane chat, then relayed by the coordinator to the batch runner"
 Q_QUOTED = "Owner: the drain waits for the brief."  # the plain statement of a ruling that also stores a quote
 NONCE_QUOTE = "Zeppelin marmalade, pennant quorum."  # a stored quote; none of its words is in any other line of a brief
 NONCE_WORDS = ("zeppelin", "marmalade", "pennant", "quorum")
@@ -481,6 +484,34 @@ class RulingLines(BriefCase):
         self.assertIn("- bound-one: %s (%s, %s)" % (statement, AT_BOUND, SRC_BOUND), out.splitlines(),
                       "a statement of exactly CUT_NEAR characters is not printed whole on its ruling line")
         self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a statement at the cut bound is marked [cut]")
+
+    def test_grant_with_quote_prints_his_words_and_whole_source_with_no_cut(self):
+        near = tool_const(self, "CUT_NEAR")
+        source_near = tool_const(self, "SOURCE_NEAR")
+        statement = long_statement(near)
+        self.assertGreater(len(statement), near, "control: the grant's statement is not over the cut bound")
+        self.assertGreater(len(GRANT_SOURCE), source_near, "control: the grant's source is not over the source bound")
+        repo = self.make_repo(step=step_doc(), rulings={
+            "lane-grant": fixture.entry("lane-grant", step=SLUG, ruling=statement, quote=GRANT_QUOTE, at=AT_GRANT,
+                                        source=GRANT_SOURCE)})
+        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
+        out = self.build(repo)
+        self.assertIn('- lane-grant [grant]: "%s" (%s, %s)' % (GRANT_QUOTE, AT_GRANT, GRANT_SOURCE), out.splitlines(),
+                      "a grant with a quote is not one line of his words and its whole source, tagged [grant]")
+        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a grant's line is marked [cut]")
+
+    def test_grant_without_quote_prints_its_statement_whole_with_no_cut(self):
+        near = tool_const(self, "CUT_NEAR")
+        statement = long_statement(near)
+        self.assertGreater(len(statement), near, "control: the grant's statement is not over the cut bound")
+        repo = self.make_repo(step=step_doc(), rulings={
+            "lane-grant-plain": fixture.entry("lane-grant-plain", step=SLUG, ruling=statement, quote=None, at=AT_GRANT,
+                                              source=GRANT_SOURCE)})
+        self.assertEqual(self.store_state(repo), "ok", "control: the store does not read as ok")
+        out = self.build(repo)
+        self.assertIn("- lane-grant-plain [grant]: %s (%s, %s)" % (statement, AT_GRANT, GRANT_SOURCE), out.splitlines(),
+                      "a grant with no quote is not one line of its statement whole and its whole source")
+        self.assertNotIn(tool_const(self, "CUT_MARK"), out, "a grant with no quote is marked [cut]")
 
     def test_ruling_for_another_step_is_left_out(self):
         repo = self.make_repo(step=step_doc(), rulings={
