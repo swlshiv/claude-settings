@@ -120,7 +120,7 @@ MARKER = re.compile(r"#\s*copy-of:\s*([^\s:]*)[ \t]*(?::[ \t]*(.*))?$")
 WORKFLOWS = ".github/workflows/"
 TEST_HOME_FIX = "move the list to one non-test file, and import it in both."  # the only home is a test: the fix never says to import from one
 
-# Right only where a pointer cannot work and a check or test keeps the two equal (owner, 2026-12-12 15:39 CST).
+# The second way out is right only where a pointer cannot work and a check or test keeps the two equal; an exception with no such check is refused.
 SECOND_WAY = " Or, only where a pointer cannot work and a check or test keeps the two equal, "
 
 
