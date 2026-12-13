@@ -2075,7 +2075,7 @@ class StalledItem(UpkeepFixture):
     """A waiting-page item whose answer went to a lane that is gone. An open item (status not closed) whose `lane`
     is set and not live prints `stalled step: item <n> (lane <slug>: re-route, close or resume)` and the build exits
     1. A slug lane is live when an open pull's branch is the lane or lane/<slug>, or a live session in this repo
-    carries cs-step:<slug> or cs-topic:<slug>. A tier lane such as batch-runner is live when a live hat lease on this repo's
+    carries cs-step:<slug> or cs-topic:<slug>. A session role lane such as batch-runner is live when a live hat lease on this repo's
     origin holds it (hooks/lease.py). A row with no lane key reads the items unknown and exits 0."""
 
     EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -2122,7 +2122,7 @@ class StalledItem(UpkeepFixture):
         self.assertEqual(self.item_lines(out), ["stalled step: item 13 (lane y: re-route, close or resume)"])
         self.assertEqual(self.code, 1, "a stalled item must exit 1")
 
-    def test_live_hat_lease_clears_the_tier_lane(self):
+    def test_live_hat_lease_clears_the_session_role_lane(self):
         bare = self.origin_bare("origin")
         self.take_hat(bare, "batch-runner")
         self.origin_here(bare)
@@ -2163,7 +2163,7 @@ class StalledItem(UpkeepFixture):
         self.assertEqual(self.item_lines(out), ["stalled step: item 13 (lane y: re-route, close or resume)"])
         self.assertEqual(self.code, 1, "a stalled item must exit 1")
 
-    def test_released_hat_lease_does_not_keep_the_tier_lane_live(self):
+    def test_released_hat_lease_does_not_keep_the_session_role_lane_live(self):
         bare = self.origin_bare("origin")
         self.take_hat(bare, "batch-runner", released=True)
         self.origin_here(bare)
@@ -2175,7 +2175,7 @@ class StalledItem(UpkeepFixture):
         self.assertEqual(self.item_lines(out), ["stalled step: item 12 (lane batch-runner: re-route, close or resume)"])
         self.assertEqual(self.code, 1, "a stalled item must exit 1")
 
-    def test_hat_lease_on_another_repos_origin_does_not_keep_the_tier_lane_live(self):
+    def test_hat_lease_on_another_repos_origin_does_not_keep_the_session_role_lane_live(self):
         self.take_hat(self.origin_bare("other"), "batch-runner")  # another repo's origin holds the lease
         self.origin_here(self.origin_bare("origin"))  # this repo's origin holds none
         self.publish(sessions=[], items=[self.item(12, status="open", lane="batch-runner")])
