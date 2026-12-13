@@ -4568,7 +4568,8 @@ def case_backed_premises_forgets_reads_before_a_compact_boundary():
 def case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary():
     """read_call_texts, the one reader of what the session read (backed_premises and the question's Based on line):
     a read before a compact boundary is cleared, and an agent's read, a failed read and a shell call that writes are
-    not evidence. Head-only: the function is the PR's, so main has no name to call."""
+    not evidence; a number field of a read's input is part of its text. Head-only: the function is the PR's, so main
+    has no name to call."""
     mod = under_test()
     lines = [call_line("Read", {"file_path": "docs/old.md"}, uid="ra1"), boundary_line(),
              call_line("Read", {"file_path": "docs/new.md"}, uid="ra2"),
@@ -4576,10 +4577,14 @@ def case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary():
              call_line("Read", {"file_path": "docs/failed.md"}, uid="ra4"),
              tool_result("boom", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="ra4"),
              call_line("Bash", {"command": "sed -i 's/a/b/' docs/write.md"}, uid="ra5"),
-             call_line("Bash", {"command": "cat docs/shell.md"}, uid="ra6")]
+             call_line("Bash", {"command": "cat docs/shell.md"}, uid="ra6"),
+             call_line("mcp__github__pull_request_read", {"owner": "swlshiv", "repo": "claude-settings", "pullNumber": 4744},
+                       uid="ra7")]
     texts = mod.read_call_texts([json.loads(line) for line in lines])
     joined = "\n".join(texts)
     check("read texts: a read before the compact boundary is cleared", "docs/old.md" not in joined,
+          "texts %r" % (texts,))
+    check("read texts: a number field of a read's input is text, so it can back a PR number", "4744" in joined,
           "texts %r" % (texts,))
     check("read texts: a read after the compact boundary is evidence", "docs/new.md" in joined, "texts %r" % (texts,))
     check("read texts: an agent's read is not evidence", "docs/agent.md" not in joined, "texts %r" % (texts,))
