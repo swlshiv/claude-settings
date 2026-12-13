@@ -333,6 +333,10 @@ al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py under red
 al_suite_add("agent-full-lint: a run of lint/test_ci_job.py with a class under red-run from an agent is allowed", "allow", "Bash",
              "~/.claude/bin/red-run b9b0b88518 --add lint/test_ci_job.py -- python3 lint/test_ci_job.py Steps", False, cwd=AL_TABLE_CWD)
 
+# A long file run from a folder with no table is no LONG suite there: the rule reads the table beside the folder, and this one has none.
+al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py in a folder with no table from an agent is allowed", "allow",
+             "Bash", "python3 lint/test_ci_job.py", False, cwd=AL_CWD)
+
 # ---- F. The LONG table (.github/scripts/suite-seconds.json) against the selector (.github/scripts/touched-tests.py). Each check
 # reads the files of its own checkout (REPO) and no git read, so a copy with no .git runs it. Each one runs in-process, and
 # restores what it changes: a log check that leaves guard_stream's cached list or guard_merge's roots changed would skew
