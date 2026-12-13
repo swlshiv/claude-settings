@@ -33,4 +33,8 @@ ROWS = [
      'narrowed = narrowed or token.startswith("-k") or token in RUNNER_NO_CASE_FLAGS',
      'narrowed = narrowed or token in RUNNER_NO_CASE_FLAGS',
      "guard", "a -k run of lint/test_ci_job.py by pytest from an agent is allowed"),
+    ("agent-full-lint: a red-run wrapper keeps two words of its command, so the class it runs is dropped and the run is refused",
+     'tokens = tokens[tokens.index("--", index) + 1:]',
+     'tokens = tokens[tokens.index("--", index) + 1:][:2]',
+     "guard", "a run of lint/test_ci_job.py with a class under red-run from an agent is allowed"),
 ]
