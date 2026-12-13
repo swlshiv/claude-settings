@@ -642,7 +642,7 @@ def render_pack(pack_id, blocks, chosen, pack_no, new_keys):
                         item[side]["text"].rstrip(), "```", ""]
         else:
             tb, j = frame
-            target, near = tb["target"], tb["near"]
+            near = tb["near"]
             out += code(a, *plant_header(j, "a"), item["a"]["text"], "a" in above.get(j, ()))
             out += ["Nearest to %s, most alike first:" % a, ""]
             out += code(b, *plant_header(j, "b"), item["b"]["text"], "b" in above.get(j, ()))
