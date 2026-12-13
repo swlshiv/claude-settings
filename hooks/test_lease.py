@@ -46,7 +46,9 @@ REAL_GIT = shutil.which("git")
 NAME = "triage"
 ALPHA = "session_alpha"
 BETA = "session_beta"
-CALLER_VARS = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID")  # the caller variables lease reads: stripped per case
+CALLER_VARS = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID")  # the caller variables lease reads: stripped per case
+HOST_UUID = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a desktop session's bare uuid: the holder a local session takes a hat as
+HOST_LOCAL_ID = "local_" + HOST_UUID  # the same session's local id, as the host gives it in CLAUDE_CODE_HOST_SESSION_ID
 GIT_OPTS = ["-c", "gc.auto=0", "-c", "user.name=lease-test", "-c", "user.email=lease-test@localhost"]
 RUN_FOLDER = _test_temp.run_folder()
 
@@ -305,6 +307,36 @@ class LeaseTakeTest(LeaseCase):
         self.need()
         lease.take(self.repo, "origin", NAME, ALPHA, roster="triage")
         self.assertEqual(lease.read(self.repo, "origin", NAME).fields.get("roster"), "triage", "the roster line was not stored")
+
+
+class LeaseLocalLineTest(LeaseCase):
+    """A take writes a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID), so the
+    roster can print the id a desktop session answers to. The `holder:` line stays the bare uuid, as it was."""
+
+    def test_a_take_with_a_valid_host_id_writes_it_as_a_local_line_and_keeps_the_holder(self):
+        self.need()
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = HOST_LOCAL_ID
+        lease.take(self.repo, "origin", NAME, HOST_UUID)
+        record = lease.read(self.repo, "origin", NAME)
+        self.assertIsNotNone(record, "control: the take left no record")
+        self.assertEqual(record.fields.get("holder"), HOST_UUID, "control: the holder line is not the bare uuid the take named")
+        self.assertEqual(record.fields.get("local"), HOST_LOCAL_ID,
+                         "the take wrote no local line with the host's valid local id")
+
+    def test_a_take_with_no_host_id_writes_no_local_line(self):
+        self.need()
+        lease.take(self.repo, "origin", NAME, HOST_UUID)
+        record = lease.read(self.repo, "origin", NAME)
+        self.assertIsNotNone(record, "control: the take left no record")
+        self.assertIsNone(record.fields.get("local"), "a take with no host id wrote a local line")
+
+    def test_a_malformed_host_id_writes_no_local_line(self):
+        self.need()
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = "local_foo"
+        lease.take(self.repo, "origin", NAME, HOST_UUID)
+        record = lease.read(self.repo, "origin", NAME)
+        self.assertIsNotNone(record, "control: the take left no record")
+        self.assertIsNone(record.fields.get("local"), "a take with a malformed host id wrote a local line: %r" % record.fields)
 
 
 class LeaseConcurrentTakeTest(LeaseCase):
