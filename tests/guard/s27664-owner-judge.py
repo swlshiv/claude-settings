@@ -22,8 +22,9 @@ import shutil  # noqa: E402
 import tempfile  # noqa: E402
 
 PRIOR_WORK_RULE = "spawn-searches-existing-builds"
-# A named line, not a none: a none must rest on a search of the session (rule spawn-searches-existing-builds), and most cases
-# here carry a transcript that holds none. Any text that names something passes without a read.
+# A named line, not a none. A named line passes only after a --prior-work run in the session (decision
+# shared-savings-every-surface), so a defaulted case whose transcript is a file reads a copy of it with that run first (see
+# backed_transcript). A defaulted case with no transcript passes as it did: the guard reads no transcript it was not given.
 PRIOR_WORK_DEFAULT = "Prior work: fixture default, no real build"
 PRIOR_WORK_WORDS = re.compile(re.escape(PRIOR_WORK_LINE.rstrip(":")), re.IGNORECASE)
 
@@ -138,6 +139,34 @@ def with_prior_work(tool, tool_input, rule=None):
     return named
 
 
+def backed_transcript(path, brief):
+    """The transcript a defaulted case reads: `path` with a --prior-work run first, whose words are the brief's own words (the
+    run shares a root with the brief the guard judges, less its Prior work lines). The default line names a build the fixture
+    never made, so the fixture's own session holds the run that backs it (decision shared-savings-every-surface: a Prior work
+    line passes only after a full run in the session). A path that is not a file, such as an unreadable case's folder, is
+    returned as it is, so that case still reads as unreadable. Written beside `path`, in the run folder."""
+    if not os.path.isfile(path):
+        return path
+    body = "\n".join(line for line in (brief or "").split("\n") if not line.lstrip(" *-#>").lower().startswith("prior work"))
+    words = []
+    for word in re.findall(r"[A-Za-z0-9]{2,}", body):
+        if word.lower() not in words:
+            words.append(word.lower())
+    shown = " ".join(words[:8]) or "fixture"
+    run = [json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "prior-default", "name": "Bash",
+         "input": {"command": "bin/item-search --prior-work " + shown}}]}}),
+        json.dumps({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "prior-default",
+             "content": [{"type": "text", "text": "sources searched: 9/9\n0 hits in docs/decisions for " + shown}]}]}})]
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read().rstrip("\n")
+    backed = os.path.splitext(path)[0] + ".default-run.jsonl"
+    with open(backed, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(run + ([text] if text else [])) + "\n")
+    return backed
+
+
 def _reads_the_cpu(case):
     """True when the brake may read the CPU on this call, so it runs under the neutral reading. A start call (LB_TOOLS) and a
     case that names its own reading (`load`) always do. A platform with no CPU row (Linux and Windows have none) judges no
@@ -161,11 +190,13 @@ def _reads_the_cpu(case):
 def decide(case):
     """Return (decision, reason) for one case."""
     materialize_for(case)
+    defaulted = False
     if case["raw"] is not None:
         payload = case["raw"]
     else:
-        body = {"tool_name": case["tool"],
-                "tool_input": with_prior_work(case["tool"], dict(case["tool_input"]), case.get("rule"))}
+        judged = with_prior_work(case["tool"], dict(case["tool_input"]), case.get("rule"))
+        defaulted = judged != case["tool_input"]
+        body = {"tool_name": case["tool"], "tool_input": judged}
         if case.get("event"):
             body = {"hook_event_name": case["event"]}
             if case.get("stop_active"):
@@ -175,7 +206,8 @@ def decide(case):
         if case["session"]:
             body["session_id"] = case["session"]
         if case.get("transcript"):
-            body["transcript_path"] = case["transcript"]
+            brief = next((judged[key] for key in ("prompt", "message", "script") if isinstance(judged.get(key), str)), "")
+            body["transcript_path"] = backed_transcript(case["transcript"], brief) if defaulted else case["transcript"]
         if case.get("agent_id"):
             body["agent_id"] = case["agent_id"]
         if case.get("agent_type"):
@@ -288,6 +320,7 @@ def _judged(case, command, payload, env):
         if not limit:
             raise
         return "slow", "still judging after %s s, over the %s s limit" % (limit + 1, limit)
+    case["stderr"] = result.stderr or ""  # what the run printed to stderr: a case's stderr_carries reads it (see add)
     elapsed = time.monotonic() - started
     if case.get("max_seconds") and elapsed > case["max_seconds"]:
         return "slow", "judged in %.2f s, over the %s s limit" % (elapsed, case["max_seconds"])

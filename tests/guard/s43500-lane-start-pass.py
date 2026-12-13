@@ -142,7 +142,8 @@ def _lsp_round_trip_check():
     constants the helper prints, so a field the helper gets wrong is refused here."""
     helper = os.path.join(REPO, "bin", "lane-start")
     brief = os.path.join(ROOT, "lsp-round-trip-brief.md")
-    write(brief, "Do the task in the brief file.\n")
+    # The brief names its prior work with the fixture default, as a lane start must; the transcript holds the run that backs it.
+    write(brief, "Do the task in the brief file.\n" + PRIOR_WORK_DEFAULT + "\n")
     run = subprocess.run([sys.executable, helper, "lane-start-pass", "lane-start", LANE_GRANT, brief],
                          cwd=LANE_REPO, capture_output=True, text=True, timeout=60)
     if run.returncode != 0:
@@ -154,7 +155,7 @@ def _lsp_round_trip_check():
     # The start tags its step, so lane-step-dup reads this session's transcript: section 30130's lane-start-listed, a whole
     # list read with no carrier, proves no other lane holds the step. Its stand-in pull request tool answers for this repo.
     got, reason = ov_call(LANE_TOOL, fields, LANE_REPO, ov_config("lane-start-round-trip"), "session_LSPRT01", 0,
-                          env_path=fake_gh_path(LANE_START_GH), transcript=role_path("lane-start-listed"))
+                          env_path=fake_gh_path(LANE_START_GH), transcript=backed_transcript(role_path("lane-start-listed"), "Do the task in the brief file."))
     if got != "allow" or reason:
         return False, "the helper's start is refused: %s (%s)" % (got, reason[:120])
     return True, "the helper's start is allowed silently"

@@ -27,13 +27,14 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 - ruling: builder-test-comments
 - ruling: r31
 - ruling: mutation-harness-lane-run
+- record: verified-trailer
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit a3c18ab177b00f9466d90ca0f8653c71f27214be
+Built from records commit c745a1223ce925f3de29a9fe8f763386a63d878c
 
 - owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-red-run-keep-refuse-a, step red-run-warn-before-commit
 - owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit
@@ -59,4 +60,5 @@ Built from records commit a3c18ab177b00f9466d90ca0f8653c71f27214be
 - record, no date: A test server is reused only with proof of its checkout, ruling text: `Lanes run in separate worktrees of one clone.` — reuse-needs-checkout-proof, no step
 - record, 2026-11-17: A merge that unions entries, or renames or flips a registered case, loses none, ruling text: `Mistake: the builder merge check refused a correct merge.` — merge-union-reads-lost, no step
 - record, no date: A list-form subprocess call ignores a PATH shim on Windows, ruling text: `A blind-command fixture cannot shadow a real executable for a list-form subprocess call on Windows.` — list-form-subprocess-ignores-a-path-shim-on-windows, no step
+- record, no date: A commit says how it was verified, in a Verified line, ruling text: `Each non-merge, non-revert commit on a lane carries a Verified line in its message.` — verified-trailer, no step
 <!-- concept-rulings:end -->

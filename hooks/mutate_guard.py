@@ -1680,10 +1680,10 @@ MUTATIONS = [
     ("root-scope: _git drops -C, so it reads whichever tree the guard process happens to stand "
      "in, not the tree it was asked about",
      '        return _nowindow.run(\n'
-     '            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=10, **extra\n'
+     '            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra\n'
      '        )',
      '        return _nowindow.run(\n'
-     '            ["git", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=10, **extra\n'
+     '            ["git", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra\n'
      '        )',
      "guard", 'pointer: checkout of a branch in another checkout is allowed'),
 
@@ -5763,6 +5763,9 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         root = os.path.join(work, "%s_%s" % (stem, mutate_shared.safe_name(name)))
         tree = os.path.join(root, "hooks")
         mutate_shared.guard_tree(tree)
+        # stall_watch.py reads the check-in fire time through ../lint/_transcript.py, so the copy needs root/lint.
+        os.makedirs(os.path.join(root, "lint"), exist_ok=True)
+        shutil.copy(os.path.join(HERE, "..", "lint", "_transcript.py"), os.path.join(root, "lint"))
         tracked_tree.copy_tracked(root, "actions/ci-done-comment", root=os.path.dirname(HERE))
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:

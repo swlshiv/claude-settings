@@ -78,13 +78,18 @@ Records and prose covers how written records and prose are shaped, placed, cited
 - ruling: own-855-a-keep-debt-close-route-a
 - ruling: keep-merge-commit-skips-debt
 - ruling: retire-run-lane-tip-deferred
+- record: open-work-to-roadmap
+- record: public-paths-no-scrub
+- record: speak-rule-reads-one-way
+- record: stalled-steps
+- record: notes-sightings-expiry
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a293a9bf3404c4fbd3a9539f48db53c8844ab3c5
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
+Built from records commit 4debea93b7a80454dba4583a2f6de94d60b76d90
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -139,8 +144,8 @@ Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
 - record, 2026-11-15: One file per note; the old notes file is frozen, ruling text: `` Owner pick, waiting-page item 904, pick a (2026-11-15 19:13 CST): the old notes file, `docs/debts/notes.md`, takes deletes only. `` — notes-merge-union, no step
 - record, no date: Files that many lanes edit hold one entry per line, ruling text: `The owner's words are quoted below.` — lists-one-line-per-item, no step
 - record, no date: One shared parser, not four claim tools, ruling text: `One shared parser in claude-settings numbers every repo's records, in two shapes: the number in frontmatter, or in frontmatter and the filename.` — one-shared-record-stamp, no step
-- record, 2026-11-06: A debt close runs its Retire check, ruling text: `` A PR closes a debt when it deletes the debt file, or renames it out of `docs/debts/`. `` — debt-close-runs-retire, no step
-- record, 2026-11-02: The STE lint is a plain-prose lint, ruling text: `The STE lint is a plain-prose lint.` — plain-prose-lint, no step
+- record, 2026-12-12: A debt close runs its Retire check, ruling text: `` A PR closes a debt when it deletes the debt file, or renames it out of `docs/debts/`. `` — debt-close-runs-retire, no step
+- record, 2026-12-12: The STE lint is a plain-prose lint, ruling text: `The STE lint is a plain-prose lint.` — plain-prose-lint, no step
 - record, 2026-10-22: No STE hook runs on a write; CI carries the lint, ruling text: `` Owner, 2026-10-22 10:10 CDT: `settings.json` wires no STE write guard (`ste_gate.py`) and no markdown sweep (`md_sweep.py`). `` — ste-guard-fixes-not-nags, no step
 - record, no date: The new source-prose mode ships dark, ruling text: `` The comment-and-docstring mode of `ste_lint.py` stays off by default (`--source-prose` and `check_source`). `` — source-prose-lint-ships-dark, no step
 - record, 2026-11-01: The glossary meets the owner halfway, ruling text: `Owner, 2026-11-01 18:46 CST: a session reads what the owner types by meaning, and the glossary keeps one name per thing.` — glossary-meets-owner-halfway, no step
@@ -162,5 +167,10 @@ Built from records commit 036f809ab975660cd6a9dbb6a1ca16c17b6167ee
 - record, 2026-11-25: "Family moves should be mechanizable, not one-time." — guard-split-by-family, no step
 - record, 2026-11-25: "Owner refused a size budget and a growth check." — guard-split-by-family, no step
 - record, 2026-11-25: "Owner approved merging four overlapping rule pairs." — guard-split-by-family, no step
+- record, no date: Open and done work move to roadmap steps, ruling text: `Owner, 18:04 CST Dec 5, 2026, relayed by the Sim Manager session.` — open-work-to-roadmap, no step
+- record, 2026-12-03: A local path or user name in a public repo is not a leak, ruling text: `Owner, 2026-12-03, 17:04 CST, on a proposed scrub: "like this is a cry wolf scenario + unnecessary work".` — public-paths-no-scrub, no step
+- record, no date: A rule sentence reads one way on the first read, ruling text: `Write each rule sentence to read one way, so a first read needs no other context.` — speak-rule-reads-one-way, no step
+- record, 2026-11-11: Stalled steps, ruling text: `` Nobody types a step's `doing` status. `` — stalled-steps, no step
+- record, 2026-12-06: A note counts its sightings and expires, ruling text: `A note is a finding Claude is not likely to hit in normal work.` — notes-sightings-expiry, no step
 - unknown: record fewest-words-mandate has no ruling section
 <!-- concept-rulings:end -->

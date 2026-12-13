@@ -18,6 +18,7 @@ Windows covers Windows support, its shells, and its console windows. A ruling be
 - record: windows-temp-sweep
 - ruling: session-start-tmpdir-no-windows
 - ruling: r62
+- record: windows-shell-job-keeper
 
 ## Rulings
 
@@ -40,5 +41,6 @@ Built from records commit cfa07f47b8dcf001b1fcbe714fda9bca9e73ff86
 - record, 2026-10-27: CI cuts in steps, checks steps keep running, Windows base jobs follow scope, ruling text: `Owner, 2026-10-27 12:07 CDT (waiting page item 31, pick e), roadmap step c95: trust first, then cut CI in steps.` — ci-cut-in-steps, no step
 - record, no date: "Fail-open." — rm-path-wrapper, no step
 - record, no date: "Line endings." — rm-path-wrapper, no step
+- record, 2026-11-30: On Windows a background call's children end with its shell, ruling text: `Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026.` — windows-shell-job-keeper, no step
 - unknown: record windows-temp-sweep has no ruling section
 <!-- concept-rulings:end -->

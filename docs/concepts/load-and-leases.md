@@ -20,6 +20,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 - ruling: sim-lease-pid-expiry
 - ruling: own-3381-a
 - ruling: merge-lock-gitlock-on-mac
+- record: resource-manager
 
 ## Rulings
 
@@ -86,5 +87,6 @@ Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
 - record, no date: "Backends." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
+- record, 2026-11-24: Resource manager is planned, not built, ruling text: `The resource manager is PLANNED, NOT BUILT: one per machine, owning every shared resource there (sims, database branches).` — resource-manager, no step
 - unknown: record sim-lease-tool has no ruling section
 <!-- concept-rulings:end -->

@@ -438,16 +438,16 @@ def brief_claim_check(tool: str, tool_input):
     return BRIEF_CLAIM_REASON % named, named
 
 
-def spawn_search_check(tool: str, tool_input, transcript):
+def spawn_search_check(tool: str, tool_input, transcript, session=""):
     """(reason, matched) when a spawn not on PRIOR_WORK_EXEMPT_ROLES names no prior work it searched (rule
     spawn-searches-existing-builds; the lane-brief check is the fallback), else None."""
     unsearched = None
     for spawn in _brief_spawns(tool, tool_input):  # an Agent or Task call is one spawn; a Workflow agent() call is read as one
-        unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, transcript)
+        unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, transcript, session)
         if unsearched:
             break
     if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
-        unsearched = prior_work_lane_hit(tool, tool_input, transcript)
+        unsearched = prior_work_lane_hit(tool, tool_input, transcript, session)
     if not unsearched:
         return None
     return unsearched[1], unsearched[0]
@@ -462,14 +462,14 @@ def brief_destructive_check(tool: str, tool_input):
     return BRIEF_DESTRUCTIVE_REASON, ordered
 
 
-def spawn_brief_hits(tool_input, transcript, tool: str = "Agent") -> list:
+def spawn_brief_hits(tool_input, transcript, tool: str = "Agent", session: str = "") -> list:
     """[(rule, reason, matched)] for each brief check an Agent or Task call breaks, in judge order, or []. The three
     checks above are the one home, read by judge() (which refuses on the first hit, each at its own literal-id site)
     and by the brief printer, so a printed brief is one the guard lets through. An override lifts each: the owner may
     mean the brief as it stands."""
     hits = []
     for rule, found in (("brief-claim-has-probe", brief_claim_check(tool, tool_input)),
-                        ("spawn-searches-existing-builds", spawn_search_check(tool, tool_input, transcript)),
+                        ("spawn-searches-existing-builds", spawn_search_check(tool, tool_input, transcript, session)),
                         ("brief-destructive-git", brief_destructive_check(tool, tool_input))):
         if found:
             hits.append((rule, found[0], found[1][:120]))

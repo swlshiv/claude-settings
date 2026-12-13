@@ -37,13 +37,14 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 - ruling: stall-watch-exceptions-180a
 - ruling: watchers-log-reader-249b
 - ruling: r41
+- record: outsider-fixed-numbers
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 44585b7bd241d9ade818a6c2b08532ab305f7ea8
+Built from store commit 812b844e637fb142897f7a10a88eba8e71468584
 
-Built from records commit b198114d39bbb2f6d1ec97b354e0bcd2ac559051
+Built from records commit 8bb809da5a00721f02aa678ac09b70c131a25301
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
@@ -96,11 +97,13 @@ Built from records commit b198114d39bbb2f6d1ec97b354e0bcd2ac559051
 - record, 2026-10-30: "Pages." — owner-feedback-inbox, no step
 - record, 2026-11-01: "Repos." — owner-feedback-inbox, no step
 - record, 2026-11-02: "Page filing." — owner-feedback-inbox, no step
+- record, no date: "Page answer clears a queued send." — owner-feedback-inbox, no step
 - record, 2026-12-05: "Repeats." — owner-feedback-inbox, no step
 - record, 2026-11-02: "Closing an item." — owner-feedback-inbox, no step
 - record, no date: "The audit hold defers the block." — owner-feedback-inbox, no step
 - record, no date: "No silent loss." — owner-feedback-inbox, no step
 - record, no date: "Compaction." — owner-feedback-inbox, no step
 - record, 2026-10-14: decision-watch runs as a mod, on the app's own login, ruling text: `The decision watch runs as a mod on the app's own login, so an expired CLI login no longer silences it.` — decision-watch-mod-limits, no step
+- record, 2026-12-02: Only an outsider's or the owner's number may stop or alter a run, ruling text: `A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the owner picked it.` — outsider-fixed-numbers, no step
 - unknown: record hook-inputs-carry-token-counts has no ruling section
 <!-- concept-rulings:end -->

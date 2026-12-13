@@ -147,9 +147,35 @@ def session_roles(record):
     return [part.strip() for part in re.split(r",|\band\b", body) if part.strip()]
 
 
+def role_bullet_start(model, role):
+    """The index of the live line that starts `- **<Role>.**`, any case, or None."""
+    for index, line in enumerate(model.splitlines()):
+        if re.match(r"- \*\*%s\.\*\*" % re.escape(role), line, re.IGNORECASE):
+            return index
+    return None
+
+
 def role_text(model, role):
     """True when a live line of the model starts `- **<Role>.**`, any case."""
-    return any(re.match(r"- \*\*%s\.\*\*" % re.escape(role), line, re.IGNORECASE) for line in model.splitlines())
+    return role_bullet_start(model, role) is not None
+
+
+def one_line(text):
+    """The text with each run of white space made one space, so a sentence wrapped across lines matches as one."""
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def role_bullet(model, role):
+    """The text of that role's bullet, from its start line to the next bullet or heading, as one line. Empty when the
+    model has no such bullet."""
+    lines = model.splitlines()
+    start = role_bullet_start(model, role)
+    if start is None:
+        return ""
+    end = start + 1
+    while end < len(lines) and not re.match(r"- |#", lines[end]):
+        end += 1
+    return one_line(" ".join(lines[start:end]))
 
 
 class Fixture(unittest.TestCase):
@@ -602,6 +628,69 @@ class Reachable(unittest.TestCase):
         role_lines = getattr(self.lease(), "_role_lines", None)
         self.assertIsNotNone(role_lines, "lease has no _role_lines, so the name `merge` cannot be checked for role lines")
         self.assertEqual(role_lines("merge"), [], "a name that is no hat got role lines")
+
+
+LEASE_RULE = re.compile(r"a lane (?:may take|takes) `lease/triage` only when no triage runs", re.IGNORECASE)
+LANE_QUESTION = re.compile(r"triage files (?:a lane's question|it) on the page", re.IGNORECASE)
+TRIAGE_BRIEF = TEMPLATES + "/brief-triage.md"
+
+
+class TriageHat(unittest.TestCase):
+    """The Triage bullet in operating-model.md and brief-triage.md, read from the real repo; no fixture. The bullet holds the
+    lease rule, the receive side of a lane question and the duties the brief held. The brief holds the lease rule, its
+    Done-check and Report cap, and no Task section or role text. Each pin reads one file's live text, so a fenced or
+    commented-out line does not count."""
+
+    def read(self, rel):
+        path = os.path.join(ROOT, *rel.split("/"))
+        self.assertTrue(os.path.isfile(path), "%s is missing" % rel)
+        return read_live(path)
+
+    def bullet(self):
+        bullet = role_bullet(self.read(MODEL), "triage")
+        self.assertTrue(bullet, "%s has no Triage bullet (a `- **Triage.**` line)" % MODEL)
+        return bullet
+
+    def test_triage_bullet_says_a_lane_takes_the_lease_only_when_no_triage_runs(self):
+        self.assertRegex(self.bullet(), LEASE_RULE, "the Triage bullet lacks the lease rule: a lane takes `lease/triage` only "
+                                                    "when no Triage runs")
+
+    def test_triage_bullet_says_triage_files_a_lane_question_on_the_page(self):
+        self.assertRegex(self.bullet(), LANE_QUESTION, "the Triage bullet lacks the receive side: Triage files a lane's "
+                                                       "question on the page")
+
+    def test_triage_bullet_says_the_repo_is_never_marked_rolled_out(self):
+        self.assertRegex(self.bullet(), r"rolled out", "the Triage bullet does not say never to mark the repo rolled out")
+
+    def test_triage_bullet_says_the_record_branch_is_never_merged_into_main(self):
+        self.assertRegex(self.bullet(), r"record branch[^.]*never merge\w* into main",
+                         "the Triage bullet does not say the record branch is never merged into main")
+
+    def test_triage_bullet_says_triage_finds_parallel_work_for_the_coordinator(self):
+        self.assertRegex(self.bullet(), r"parallel work for the coordinator",
+                         "the Triage bullet does not say Triage finds parallel work for the coordinator")
+
+    def test_triage_bullet_says_triage_writes_a_role_handoff_note(self):
+        self.assertRegex(self.bullet(), r"role handoff note", "the Triage bullet does not name the role handoff note")
+
+    def test_triage_brief_carries_the_lease_sentence(self):
+        self.assertRegex(one_line(self.read(TRIAGE_BRIEF)), LEASE_RULE,
+                         "%s lacks the lease rule: a lane takes `lease/triage` only when no Triage runs" % TRIAGE_BRIEF)
+
+    def test_triage_brief_has_no_task_section(self):
+        self.assertIsNone(re.search(r"^## Task[ \t]*$", self.read(TRIAGE_BRIEF), re.MULTILINE),
+                          "%s still has a `## Task` section; the role text belongs in the bullet" % TRIAGE_BRIEF)
+
+    def test_triage_brief_has_no_only_triage_writes_sentence(self):
+        self.assertNotIn("only triage writes", one_line(self.read(TRIAGE_BRIEF)).lower(),
+                         "%s still says `Only triage writes`" % TRIAGE_BRIEF)
+
+    def test_triage_brief_keeps_its_done_check_and_report_cap(self):
+        brief = self.read(TRIAGE_BRIEF)
+        for heading in ("Done-check", "Report cap"):
+            with self.subTest(heading=heading):
+                self.assertIsNotNone(re.search(r"^## %s[ \t]*$" % heading, brief, re.MULTILINE),
+                                     "%s has no `## %s` section" % (TRIAGE_BRIEF, heading))
 
 
 def tearDownModule():

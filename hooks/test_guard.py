@@ -623,7 +623,7 @@ def _registration_site():
 
 
 def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=None,
-        session=None, carries=(), lacks=(), config=None, agent_id=None, no_root=False, silent=False,
+        session=None, carries=(), lacks=(), stderr_carries=(), config=None, agent_id=None, no_root=False, silent=False,
         agent_type=None, event=None, stop_active=False, windows=False, transcript=None,
         max_seconds=None, env=None, guard=None, crash=False, **tool_input):
     """Register one case.
@@ -667,6 +667,8 @@ def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=Non
         "session": session,
         "carries": (carries,) if isinstance(carries, str) else tuple(carries),
         "lacks": (lacks,) if isinstance(lacks, str) else tuple(lacks),
+        # Fragments the guard run's stderr MUST hold. An allow prints no reason on stdout, so its note (a fail-open read) is on stderr.
+        "stderr_carries": (stderr_carries,) if isinstance(stderr_carries, str) else tuple(stderr_carries),
         # The config directory the case runs against. It decides where the global rules file is
         # read from, so a pointer case names its own and every other case keeps the default.
         "config": config,
@@ -732,6 +734,9 @@ def chained_ask(name, command, **kw):
 # `# section <n>`, where n orders them. n need not be a FAMILY line: a section with no FAMILY statement, such as s00442, keeps the module's default family, misc.
 # They run here, in this module's globals, in n order: the case and log-check order is the one-file order.
 SECTION_DIR = os.path.join(HERE, "..", "tests", "guard")
+# Each function a section registers here runs in main's finally, before ROOT is removed: a section that holds a file
+# under ROOT lets it go here, since Windows cannot delete an open file and the removal ignores the error.
+RELEASE_BEFORE_CLEANUP = []
 
 
 def load_sections(section_dir):
@@ -1288,6 +1293,10 @@ def run_cases():
             ok = False
             note = "  (the reason does not carry %r: %s)" % (
                 [f for f in case["carries"] if not carried(f, reason)][0], reason[:90])
+        elif ok and case.get("stderr_carries") and [f for f in case["stderr_carries"] if not carried(f, case.get("stderr", ""))]:
+            ok = False
+            note = "  (the stderr does not carry %r)" % (
+                [f for f in case["stderr_carries"] if not carried(f, case.get("stderr", ""))][0],)
         elif ok and case["lacks"] and [f for f in case["lacks"] if f in reason]:
             ok = False
             note = "  (the reason carries %r, which it must not: %s)" % (
@@ -1344,6 +1353,8 @@ def main():
         rc = run_cases()
     finally:
         stop_holders()  # atexit runs it again, which does nothing
+        for release in RELEASE_BEFORE_CLEANUP:
+            release()
         shutil.rmtree(ROOT, ignore_errors=True)
     _timing_report()
     return rc

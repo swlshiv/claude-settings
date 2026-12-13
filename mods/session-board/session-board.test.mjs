@@ -938,6 +938,16 @@ await test('heartbeat: with only the stamp changed, detail is not rewritten; ses
   assert.ok(h.writes.length <= 4, `store writes over 4 beats: ${h.writes.length}, want at most 4`)
 })
 
+// The cadence constants. The session-board Cost line names them (decision session-board-mod-limits, "The heartbeat").
+await test('heartbeat: HEARTBEAT_MS is 30 s, GIT_IDLE_MS 5 min, MAX_POLLS 10, and the live beat runs at HEARTBEAT_MS', async () => {
+  same(lib.HEARTBEAT_MS, 30_000, 'HEARTBEAT_MS')
+  same(lib.GIT_IDLE_MS, 300_000, 'GIT_IDLE_MS')
+  same(lib.MAX_POLLS, 10, 'MAX_POLLS')
+  const h = await start()
+  await fire(h, 'session.start', {})
+  same(h.beats.filter(b => b.live).map(b => b.ms), [lib.HEARTBEAT_MS], 'live beat periods')
+})
+
 await test('read cap: all 200 entries appear in the board', async () => {
   const seed = Array.from({ length: 200 }, (_, i) => ['sess:' + sid(i + 1), raw({ repo: 'r' + (i + 1) })])
   const h = await start({ seed })
