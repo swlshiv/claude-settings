@@ -62,7 +62,7 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
-from app_block_fixture import app_block, app_prompt, app_owner_content  # noqa: E402  the one app block (testing/app_block_fixture.py)
+from app_notice_fixture import app_block, app_prompt, app_owner_content  # noqa: E402  the one app block (testing/app_notice_fixture.py)
 from shared_names import TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice tag (hooks/shared_names.py)
 MODULE_PATH = os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))

@@ -237,7 +237,7 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
-from app_block_fixture import (  # noqa: E402  the one app block (testing/app_block_fixture.py)
+from app_notice_fixture import (  # noqa: E402  the one app block (testing/app_notice_fixture.py)
     app_owner_content, app_prompt, app_view_content, app_view_prompt)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
