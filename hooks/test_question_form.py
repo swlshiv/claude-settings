@@ -3116,6 +3116,21 @@ def case_step_ruling_bookkeeping_phrases_are_no_citation():
           not _step_kept(lines, "rs-empty"), str(lines)[:200])
 
 
+def case_step_ruling_false_citations_do_not_cut_a_real_ruling():
+    # 32 steps whose only ruling word is in a slug share four words with the question, the real ruling two, so on main
+    # the 32 outrank it and STEP_TOP (30) cuts it. Full size: more false citations than the cap holds.
+    steps = {"rs-real": "Ruling (owner): the merge gate stays closed."}
+    for i in range(32):
+        steps["rs-false-%02d" % i] = "The batch merge gate reads owner-decisions on run %02d." % i
+    lines = _step_lines("step-full", steps)
+    check("step full: question_form.past_rulings exists", lines is not None, "missing function")
+    if lines is None:
+        return
+    check("step full: a real ruling is still a step line when 32 slug-only sentences share more words with the question",
+          _step_kept(lines, "rs-real"),
+          "the real ruling is cut: %d step lines, none of them the real ruling" % len(lines))
+
+
 # ------------------------------------------------------------------ records: rare words, no fixed count, the cut said
 #
 # A record's score counts its shared words, a rare word for more than a common one. Equal scores go to the newer ruling.
@@ -5643,6 +5658,7 @@ def main():
                  case_past_ruling_text_record_with_several_rulings_shows_its_first,
                  case_step_ruling_slug_or_path_holding_the_word_is_no_citation,
                  case_step_ruling_bookkeeping_phrases_are_no_citation,
+                 case_step_ruling_false_citations_do_not_cut_a_real_ruling,
                  case_named_rulings_full_id, case_named_rulings_bare_slug, case_named_rulings_ruled_store_id,
                  case_named_rulings_several_lines_name_two_ids, case_named_rulings_code_line_yields_none,
                  case_named_rulings_problem_line_yields_none, case_named_rulings_longer_word_is_no_name,
