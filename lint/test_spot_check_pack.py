@@ -1032,6 +1032,19 @@ class FrameMeasureTests(unittest.TestCase):
         self.assertEqual(rc, 0, text)
         self.assertIn("no single-field rule picks plants better than their share", text, text)
 
+    def test_a_neighbour_list_ends_at_a_raw_item(self):
+        # A function-level import: a module-level one would fail every case in this file on a commit with no such module.
+        import spot_check_frame_measure
+        # The header after the raw item is no neighbour: the list ends at the raw item, whatever follows it.
+        text = "\n".join(["### T001 [new] group G01", "```", "x = 1", "```", "", "Nearest to T001, most alike first:", "",
+                          "### T002 [old] group G02 (shown above)", "",
+                          "### T003 [raw] added lines, lint/test_x.sh; no old twins", "```", "RAW", "```", "",
+                          "### T004 [old] group G04 (shown above)", ""])
+        blocks, total = spot_check_frame_measure.parse_pack(text)
+        self.assertEqual([b["id"] for b in blocks], ["T001"], "the pack's test blocks")
+        self.assertEqual([n["id"] for n in blocks[0]["near"]], ["T002"], "the neighbour list runs past the raw item")
+        self.assertEqual(total, 2, "the blocks and the raw items are not both counted")
+
 
 if __name__ == "__main__":
     unittest.main()
