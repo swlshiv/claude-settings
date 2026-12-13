@@ -9583,7 +9583,8 @@ class ReadyChecksRun(unittest.TestCase):
             if args[1:2] == [merge.CI_JOB]:
                 calls.append(list(args))
                 events.append("ci-job")
-                return 0, "\n".join("PASS " + c for c in checks)  # a step with no line reads unknown (step_verdicts)
+                steps = [args[i + 1] for i, a in enumerate(args) if a == "--step"]  # ci-job reports each step it was asked for, by its bare name
+                return 0, "\n".join("PASS " + s for s in steps)  # a step with no line reads unknown (step_verdicts)
             return real(args, *a, **k)
         out = io.StringIO()
         with contextlib.redirect_stdout(out), unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
@@ -9601,12 +9602,28 @@ class ReadyChecksRun(unittest.TestCase):
         self.assertEqual(run_steps(calls), [("checks", "check invariants")], "the retired step was passed to ci-job as --step: %s" % (calls,))
 
     def test_a_retired_name_prints_one_left_out_line(self):
-        """The retired name prints one `left out ready check NAME` line, and the kept name prints none (ready_list_at_head)."""
+        """The retired name prints one `left out ready check NAME` line (ready_list_at_head)."""
         self.ci_job_calls(["check invariants", "retired step"], head=stamp(["check invariants"]),
                           workflows={"checks.yml": ready_workflow("checks", "check invariants")})
         left = [line for line in self.printed.splitlines() if "left out ready check" in line]
         self.assertEqual(len(left), 1, "the left-out lines are not one for the one retired name: %r" % (left,))
         self.assertTrue(left[0].startswith("merge: left out ready check retired step: "), "the left-out line does not name the retired step: %r" % (left[0],))
+
+    def test_a_dropped_name_whose_step_still_stands_is_passed(self):
+        """A name the head's merge.readyChecks drops still runs while a workflow of the head holds its step: in checks.yml, or in
+        another workflow file, where a `<job>:<step>` entry runs on its own job (ready_list_at_head)."""
+        rows = (
+            ("in checks.yml", ["check invariants", "records page"],
+             {"checks.yml": ready_workflow("checks", "check invariants", "records page")},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("in another workflow file", ["check invariants", "docs:debt retire"],
+             {"checks.yml": ready_workflow("checks", "check invariants"), "docs.yml": ready_workflow("docs", "debt retire")},
+             [("checks", "check invariants"), ("docs", "debt retire")]),
+        )
+        for where, checks, workflows, want in rows:
+            with self.subTest(where=where):
+                calls = self.ci_job_calls(checks, head=stamp(["check invariants"]), workflows=workflows)
+                self.assertEqual(run_steps(calls), want, "a dropped name whose step still stands was not run (%s): %s" % (where, calls))
 
     def test_the_ready_checks_run_ci_job_with_pinned(self):
         calls = self.ci_job_calls(["check invariants"])
