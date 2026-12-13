@@ -21,6 +21,12 @@ AH_HELD = "end your turn"                   # the held refusal's words (guard_ha
 AH_REPLY = "MISSING\n- `#40001` open PR with no line in the handoff\nDONE\n- `#40002` merged\n"
 AH_HANDOFF = "\n".join(["# Handoff", "", "## Goal", "Fix the handoff after the audit.", "", "## Open",
                         "- `#40002` line", "- `#40003` line", ""])
+# The second audit (decision precompact-handoff, item 16): a compaction sends one of each kind, and the hold needs both.
+AH_WORDS_INPUT = {"description": "audit words", "subagent_type": "Explore", "model": "sonnet",
+                  "prompt": "Audit: owner words and handoff history: list what the handoff lost of his words.\nTranscript: "
+                            + CA_TRANSCRIPT}
+AH_WORDS_REPLY = "DONE\n- `#40002` merged\n"   # the owner-words reply: lists nothing the handoff lacks
+AH_AGENT_WORDS = "b8e4d0f21c3e5f69"            # the owner-words background agent's id
 
 
 def ah_timed(check):
@@ -175,15 +181,18 @@ def ah_read_whole(folder, cfg, handoff, offset=None, limit=None):
 
 
 def ah_rewrite_flow(name, lines, folder=None):
-    """The audit reported, the next call cleared the hold, and the session wrote its handoff. -> (folder, cfg, where,
-    handoff, why); the read flag is checked by the caller. `folder` is a guard copy (default: the intact copy)."""
+    """Both audits reported, the next call cleared the hold, and the session wrote its handoff. The compaction sends the
+    owner-words audit too (decision precompact-handoff, item 16), so this flow sends it after `lines` and reports it with
+    the handoff audit. -> (folder, cfg, where, handoff, why); the read flag is checked by the caller. `folder` is a guard
+    copy (default: the intact copy)."""
+    lines = lines + [ah_spawn("t2", AH_RUNNING, tool_input=AH_WORDS_INPUT)]
     folder, cfg, where, flag, why = ah_setup(name, lines, folder)
     if why:
         return None, None, None, None, why
     why = ah_spawn_held(folder, cfg, where, flag)
     if why:
         return None, None, None, None, why
-    ah_write_transcript(where, lines + [ah_result("t1", AH_REPLY, AH_RUNNING)])
+    ah_write_transcript(where, lines + [ah_result("t1", AH_REPLY, AH_RUNNING), ah_result("t2", AH_WORDS_REPLY, AH_RUNNING)])
     got = ah_call(folder, cfg, where, "Bash", CA_BASH)
     why = ov_want(got[0], got[1], "allow", AH_RULE)
     if why:
@@ -264,14 +273,14 @@ def _ah_held_allows_read_helper_cleanup_respawn():
 def _ah_report_clears_and_sets_rewrite():
     """RED: a reply in the transcript clears the hold on the next call: the call passes, the audit flag is gone and the
     rewrite flag is set."""
-    lines = [ah_spawn("t1", AH_RUNNING)]
+    lines = [ah_spawn("t1", AH_RUNNING), ah_spawn("t2", AH_RUNNING, tool_input=AH_WORDS_INPUT)]
     folder, cfg, where, flag, why = ah_setup("report", lines)
     if why:
         return False, why
     why = ah_spawn_held(folder, cfg, where, flag)
     if why:
         return False, why
-    ah_write_transcript(where, lines + [ah_result("t1", AH_REPLY, AH_RUNNING)])
+    ah_write_transcript(where, lines + [ah_result("t1", AH_REPLY, AH_RUNNING), ah_result("t2", AH_WORDS_REPLY, AH_RUNNING)])
     why = ah_opened(folder, cfg, where, flag)
     return (False, why) if why else (True, "a parsed reply clears the hold: the next call passes, the flag is gone, the rewrite flag is set")
 
@@ -298,7 +307,7 @@ def _ah_stop_passes_while_held():
 @ah_timed
 def _ah_stop_with_report_runs_rewrite_check():
     """RED: once the report is in, Stop runs the rewrite check: a token the audit lists MISSING, which the handoff lacks, blocks."""
-    lines = [ah_spawn("t1", AH_RUNNING)]
+    lines = [ah_spawn("t1", AH_RUNNING), ah_spawn("t2", AH_RUNNING, tool_input=AH_WORDS_INPUT)]
     folder, cfg, where, flag, why = ah_setup("stop-report", lines)
     if why:
         return False, why
@@ -307,7 +316,7 @@ def _ah_stop_with_report_runs_rewrite_check():
     why = ah_spawn_held(folder, cfg, where, flag)
     if why:
         return False, why
-    ah_write_transcript(where, lines + [ah_result("t1", AH_REPLY, AH_RUNNING)])
+    ah_write_transcript(where, lines + [ah_result("t1", AH_REPLY, AH_RUNNING), ah_result("t2", AH_WORDS_REPLY, AH_RUNNING)])
     blocked, reason = ah_stop_block(ah_stop(folder, cfg, where))
     if not blocked or "#40001" not in reason or "leaves out" not in reason:
         return False, "Stop after the report did not run the rewrite check on the MISSING token: %r" % reason[:160]
@@ -317,14 +326,15 @@ def _ah_stop_with_report_runs_rewrite_check():
 @ah_timed
 def _ah_gone_no_report_opens():
     """RED: a background agent's own terminal notice with no reply opens the hold on the next call."""
-    lines = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)]
+    lines = [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING),
+             ah_spawn("t2", AH_RUNNING, tool_input=AH_WORDS_INPUT), ah_launch("t2", AH_AGENT_WORDS, AH_RUNNING)]
     folder, cfg, where, flag, why = ah_setup("gone", lines)
     if why:
         return False, why
     why = ah_spawn_held(folder, cfg, where, flag)
     if why:
         return False, why
-    ah_write_transcript(where, lines + [ah_notice(AH_AGENT, 0)])
+    ah_write_transcript(where, lines + [ah_notice(AH_AGENT, 0), ah_notice(AH_AGENT_WORDS, 0)])
     why = ah_opened(folder, cfg, where, flag)
     return (False, why) if why else (True, "a terminal notice with no reply opens the hold on the next call")
 
