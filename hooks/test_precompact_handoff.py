@@ -3292,7 +3292,7 @@ def case_prompt_names_audit_agent():
             ("the Audit: marker on the brief's first line", "first line is `Audit:`"),
             ("reads from the previous continuation marker", "This session is being continued"),
             ("the missing list", "MISSING"), ("the stale list", "STALE"), ("the done list", "DONE"),
-            ("the 40-line cap", "40 lines or fewer"),
+            ("no line limit on the three lists", "with no line limit"),
             ("the handoff is rewritten whole from the report", "rewrite the handoff whole")):
         check("audit step: the prompt names " + name, needle in prompt, "missing %r" % needle)
 
