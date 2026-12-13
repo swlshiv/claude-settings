@@ -190,7 +190,7 @@ class FakeHost:
         self.draft_rows, self.draft_reads = None, []  # draft_rows: {sha: check-run rows} a case scripts for the draft's touched-tests read; None reads a pass. draft_reads: each read path
         self.named_checks = []  # (name, state, head) rows of the check runs a head holds, state a gh bucket (pass, fail, pending); check_state reads them
         self.labels, self.label_writes = {}, []  # labels: {PR number: [label names]} pr() reports; label_writes: each ("add", n, names) or ("remove", n, name) a sync made
-        self.queue_ahead, self.queue_reads, self.queue_stop = [], [], None  # queue_ahead: (number, head) of each entry ahead, in queue order (queue_entries); queue_reads: each read of the queue; queue_stop: the reason a read stops with, in place of an answer (an unreadable queue)
+        self.queue_ahead, self.queue_snapshots, self.queue_stop = [], [], None  # queue_ahead: (number, head) of each entry ahead, in queue order (queue_entries); queue_snapshots: each read of the queue; queue_stop: the reason a read stops with, in place of an answer (an unreadable queue)
         self.queue, self.enqueued, self.on_enqueue = None, [], None  # queue: the base's merge_queue rule a case sets (QUEUE_RULE), None for no queue; enqueued: each (n, sha) enqueue call; on_enqueue: a hook that runs inside the call, with the lock held
         self.lock_probe, self.queue_lock = None, []  # lock_probe: a callable Env sets to read the merge lock on origin (True while it is held); queue_lock: that read at each queue read, in order
         self.fast_only_on = False  # a case sets True: the head's suite jobs were skipped by the fast-PR flag (build D), so the green proof is fast-only
@@ -254,7 +254,7 @@ class FakeHost:
         return self.queue
 
     def queue_entries(self):  # the fake of Host.queue_entries: the entries ahead in queue order; each read is recorded with the merge lock's state, and queue_stop makes it fail
-        self.queue_reads.append(self.queue)
+        self.queue_snapshots.append(self.queue)
         self.queue_lock.append(self.lock_probe() if self.lock_probe else None)  # recorded before a stop: an unreadable queue still shows the lock it was read under
         if self.queue_stop:
             raise merge.Stop(self.queue_stop)
@@ -12896,7 +12896,7 @@ class QueueClash(RecordsEnv):
         self.host.queue_stop = "reading the merge queue failed: HTTP 502"
         head = self.head()
         rc, out = self.run_merge("7", "--confirm", "--head", head)
-        self.assertTrue(self.host.queue_reads, "scope: the queue was not read, so the read cannot have failed")
+        self.assertTrue(self.host.queue_snapshots, "scope: the queue was not read, so the read cannot have failed")
         self.assertNotEqual(rc, 0, "an unreadable queue did not refuse the enqueue:\n" + out)
         self.assertEqual(self.host.enqueued, [], "the head was enqueued while the queue could not be read:\n" + out)
         self.assertIn("HTTP 502", out, "the refusal does not carry the reason the queue read failed:\n" + out)
@@ -22128,7 +22128,7 @@ class LaneOwnMerge(CloudSession):
         rc, out, err = self.run_main("7", "--confirm", "--head", self.head())
         self.assertEqual(rc, 0, out + err)
         self.assertIn(AUTO_MERGE_CALL, out + err, "scope: the cloud confirm did not take the auto-merge path:\n" + out + err)
-        self.assertEqual(self.host.queue_reads, [], "a cloud confirm read the merge queue, which has no GraphQL in a cloud session")
+        self.assertEqual(self.host.queue_snapshots, [], "a cloud confirm read the merge queue, which has no GraphQL in a cloud session")
 
     def test_a_lane_merges_a_pull_request_whose_head_is_its_lane_branch(self):
         self.assert_role_file()
