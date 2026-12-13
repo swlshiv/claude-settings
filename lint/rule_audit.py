@@ -93,6 +93,7 @@ MAP_FILE = os.path.join(ROOT, "lint", "rule_mechanisms.json")
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "checks.yml")
 
 ANCHOR_RE = re.compile(r"<!--\s*rule:([a-z0-9][a-z0-9-]*)\s*-->")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
 # Where a rule id sits in each call that writes a guard.log line (0-based argument index).
 GUARD_RULE_ARG = {"refuse": 2, "record": 2, "ask_command": 0}
 CI_STEP_RE = re.compile(r'^\s*-\s*name:\s*(.+?)\s*$', re.MULTILINE)
@@ -523,6 +524,42 @@ def guard_text(root: str) -> str:
 
 def claude_md_anchors(text: str) -> List[str]:
     return [m.group(1) for m in ANCHOR_RE.finditer(text)]
+
+
+class Unknown(Exception):
+    """A read that could not run."""
+
+
+POINTER_WORDS = 40  # the most words a resolved brief pointer carries; some anchors close a whole paragraph
+
+
+class AnchorMap(dict):
+    """The slugs anchor_sentences read. A lookup by `[]` of a slug that is not there raises Unknown, so a pointer to a
+    missing or renamed anchor never reads as empty prose. `in` and `.get` behave as on a dict."""
+
+    def __missing__(self, slug):
+        raise Unknown("no anchor %s in the text: the pointer is dead or the anchor was renamed" % slug)
+
+
+def anchor_sentences(text, budget=POINTER_WORDS):
+    """{slug: the prose since the previous anchor, or the paragraph start, spaces collapsed}, cut to `budget` words
+    (the first words, then an ellipsis on the last one). `budget=None` keeps the whole prose, for a reader that
+    compares sentences rather than resolving a pointer. An anchor inside a code span is a mention of the form, not
+    an anchor. `result[slug]` raises Unknown for a slug that is not an anchor in the text."""
+    found = AnchorMap()
+    for block in re.split(r"\n[ \t]*\n", text.replace("\r\n", "\n")):
+        spans = [m.span() for m in CODE_SPAN.finditer(block)]
+        start = 0
+        for match in ANCHOR_RE.finditer(block):
+            if any(a <= match.start() < b for a, b in spans):
+                continue
+            words = block[start:match.start()].split()
+            if budget is not None and len(words) > budget:
+                words = words[:budget]
+                words[-1] += "..."
+            found[match.group(1)] = " ".join(words)
+            start = match.end()
+    return found
 
 
 def rule_text(root: str = ROOT) -> str:

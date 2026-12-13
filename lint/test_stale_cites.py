@@ -4282,5 +4282,20 @@ class AnchorSentenceTests(unittest.TestCase):
                          "a pointer of %d words was cut: it resolves to %r" % (self.BUDGET_WORDS, found["short-rule"]))
 
 
+class RuleAuditAnchorHomeTests(unittest.TestCase):
+    """rule_audit is the one home of anchor_sentences, beside ANCHOR_RE, the anchor both the rule audit and the pointers
+    read. stale_cites uses that function, not a copy of it. Each case is in-memory text: no repo, no temp folder."""
+
+    def test_rule_audit_is_the_one_home_of_anchor_sentences(self):
+        import rule_audit  # the one home of the anchor reader (lint/rule_audit.py)
+        stale = load_module_under_test()
+        home = getattr(rule_audit, "anchor_sentences", None)
+        self.assertIsNotNone(home, "rule_audit has no anchor_sentences: the anchor reader has no home beside ANCHOR_RE")
+        self.assertIs(stale.anchor_sentences, home, "stale_cites keeps its own anchor reader: two readers of one anchor")
+        found = home("Read the home sentence first. <!-- rule:home-rule -->\n")
+        self.assertEqual(found.get("home-rule"), "Read the home sentence first.",
+                         "rule_audit's reader gives other prose for the anchor home-rule: %r" % (found,))
+
+
 if __name__ == "__main__":
     unittest.main()
