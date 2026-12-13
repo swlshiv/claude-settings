@@ -4996,6 +4996,83 @@ def case_audit_brief_names_extract_and_the_rules():
         c.cleanup()
 
 
+# --------------------------------------------------------------------------- the extract (decision precompact-handoff, item 16)
+# The extract is the owner's own words, in the order the session typed them, from the start of the transcript: every
+# typed turn and every message typed mid-turn. It is the list of owner words the audit reads, in pieces.
+
+ASK_TYPED = "put the sidebar on the right and keep the old width until I say so"
+MID_TYPED = "also check that the audit hold is still on after the rewrite"
+LONG_TYPED = "long " + "word " * 350   # about 1,750 characters: a long message the extract must not cut
+
+
+def boundary_line():
+    """A compact_boundary record, the transcript's compaction marker."""
+    return json.dumps({"type": "system", "subtype": "compact_boundary"})
+
+
+def mid_turn_line(text):
+    """An owner message typed while the session ran: a queued_command attachment."""
+    return json.dumps({"type": "attachment", "attachment": {"type": "queued_command", "prompt": text},
+                       "timestamp": "2026-10-03T10:00:00Z"})
+
+
+def extract_of(c, tpath):
+    """PreCompact, then --audit-brief. Returns (the brief's text, the text of the extract file it names or None)."""
+    c.run_precompact(tpath)
+    p = c.run(["--audit-brief"], {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo,
+                                  "hook_event_name": "PreCompact"})
+    path = extract_named(p.stdout)
+    return p.stdout, (read_text(path) if path and os.path.isfile(path) else None)
+
+
+def case_extract_keeps_an_ask_typed_before_an_earlier_boundary():
+    """The extract holds every owner message from the start of the transcript, not from the last compaction: an ask typed
+    before the first compaction boundary is in it, whole, and the handoff holds only the lane id of that work. Control:
+    the brief names the transcript path."""
+    c = Case("extract-ask")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [
+            transcript_line("user", ASK_TYPED),
+            boundary_line(),
+            transcript_line("assistant", [{"type": "text", "text": "noted"}]),
+            transcript_line("user", "a later message"),
+            boundary_line(),
+            transcript_line("assistant", [{"type": "text", "text": "working"}]),
+        ])
+        put(c.handoff_path(), section_text(["- `lane:sidebar-width` (in progress)"]))
+        brief, body = extract_of(c, tpath)
+        check("extract control: the brief names the transcript path", tpath in brief, "no transcript path in the brief")
+        check("extract: the brief names an extract file that holds the owner's words",
+              body is not None, "the brief names %r" % (extract_named(brief),))
+        check("extract: the ask typed before the first boundary is in it, whole",
+              folded(ASK_TYPED) in folded(body or ""), "the extract holds no such ask")
+    finally:
+        c.cleanup()
+
+
+def case_extract_keeps_long_and_mid_turn_messages_whole():
+    """The extract holds each owner message whole, whatever its length, and holds a message typed mid-turn (a queued
+    command) as well as a typed turn. Control: the brief names the transcript path."""
+    c = Case("extract-whole")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [
+            transcript_line("user", LONG_TYPED.strip()),
+            mid_turn_line(MID_TYPED),
+        ])
+        brief, body = extract_of(c, tpath)
+        check("extract control: the brief names the transcript path", tpath in brief, "no transcript path in the brief")
+        check("extract: the brief names an extract file that holds the owner's words",
+              body is not None, "the brief names %r" % (extract_named(brief),))
+        check("extract: a long owner message is in it whole", folded(LONG_TYPED) in folded(body or ""),
+              "the extract holds the message cut or not at all")
+        check("extract: a message typed mid-turn is in it", folded(MID_TYPED) in folded(body or ""),
+              "the extract holds no mid-turn message")
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -5122,6 +5199,8 @@ def main() -> int:
     case_unreadable_handoff_carries_dropped_forward()
     case_cut_file_keeps_every_row_past_the_size_limit()
     case_audit_brief_names_extract_and_the_rules()
+    case_extract_keeps_an_ask_typed_before_an_earlier_boundary()
+    case_extract_keeps_long_and_mid_turn_messages_whole()
     run_goal_order_cases()
 
     if FAILED:
