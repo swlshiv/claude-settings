@@ -4483,7 +4483,7 @@ class CostTests(unittest.TestCase):
         self.assertTrue(any(name.startswith("state/override/") for name in run["files"]),
                         "a granted plain override writes its grant file; got %r" % (run["files"],))
 
-    def test_each_owner_word_judge_call_writes_one_judge_call_line(self):
+    def test_each_grant_judge_call_writes_one_judge_call_line(self):
         """Every model call an owner word makes writes one judge-call line for its session (decision owner-override):
         the override ask, the model ask, and the scope read that follows a yes."""
         runs = [
