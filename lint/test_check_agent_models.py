@@ -1333,6 +1333,33 @@ class JudgeCalls(unittest.TestCase):
                                        "    return pool.submit(decision_watch.invoke_model, prompt, row='prose judge')\n"))
         self.assertEqual((code, out), (0, ""), "a pool submit that names its row fails the check: %r" % out)
 
+    def test_thread_target_that_types_a_model_in_its_kwargs_is_red(self):
+        # A thread's target is a hand-off of invoke_model: the kwargs dict is the model call's keywords, so a typed model is red.
+        text = ("import threading\n\nimport decision_watch\n\n\ndef judge(prompt):\n"
+                "    threading.Thread(target=decision_watch.invoke_model, kwargs={'model': 'haiku', 'row': 'prose judge'}).start()\n")
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "Thread(")
+
+    def test_thread_target_with_no_row_in_its_kwargs_is_red(self):
+        text = ("import threading\n\nimport decision_watch\n\n\ndef judge(prompt):\n"
+                "    threading.Thread(target=decision_watch.invoke_model, kwargs={'shape': {'ok': (True, False)}}).start()\n")
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "Thread(")
+
+    def test_thread_target_that_names_its_row_in_its_kwargs_is_clean(self):
+        # A control: the thread's target names its row through its kwargs and types no model.
+        code, out = run_root(self.root("import threading\n\nimport decision_watch\n\n\ndef judge(prompt):\n"
+                                       "    threading.Thread(target=decision_watch.invoke_model, kwargs={'row': 'prose judge'}).start()\n"))
+        self.assertEqual((code, out), (0, ""), "a thread target that names its row fails the check: %r" % out)
+
+    def test_thread_kwargs_that_is_no_literal_dict_is_unknown(self):
+        # The kwargs of a thread's target are read only from a literal dict. A name holds a dict the scan cannot see: unknown, never a pass.
+        text = ("import threading\n\nimport decision_watch\n\n\ndef judge(prompt, options):\n"
+                "    threading.Thread(target=decision_watch.invoke_model, kwargs=options).start()\n")
+        code, out = run_root(self.root(text))
+        self.assertEqual(code, 2, "a thread's kwargs that is no literal dict is not unknown: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "Thread(")), "the unknown thread call is not named file:line: %r" % out)
+
     def test_argv_model_meets_only_the_row_its_function_names(self):
         # Two rows name one file with two models. The function spells `alpha judge`, so its `sonnet` differs from that row's haiku.
         rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku"), judge_row("beta judge", "hooks/judge.py", model="sonnet"))
@@ -1343,11 +1370,43 @@ class JudgeCalls(unittest.TestCase):
         self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--model'")), "the argv model is not named: %r" % out)
 
     def test_argv_model_that_its_function_names_row_states_passes(self):
-        # A control: the function that spells `alpha judge` carries that row's model.
-        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku"), judge_row("beta judge", "hooks/judge.py", model="sonnet"))
-        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--name', 'alpha judge']\n"
+        # A control: the function that spells `alpha judge` carries that row's model and effort, so its own values are clean.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="xhigh"),
+                judge_row("beta judge", "hooks/judge.py", model="sonnet"))
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--effort', 'xhigh', '--name', 'alpha judge']\n"
         code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
-        self.assertEqual((code, out), (0, ""), "an argv model that matches the row its function names fails: %r" % out)
+        self.assertEqual((code, out), (0, ""), "an argv model and effort that match the row its function names fail: %r" % out)
+
+    def test_argv_effort_typed_where_its_row_sets_none_is_red(self):
+        # The row's effort cell names no effort level, so its call passes none. A typed `--effort` is then red.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="model default: the call passes no effort"),)
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--effort', 'max', '--name', 'alpha judge']\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 1, "an argv effort on a row that sets none passes: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--effort'")), "the argv effort is not named: %r" % out)
+
+    def test_argv_effort_that_differs_from_its_row_is_red(self):
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="xhigh"),)
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model', 'haiku', '--effort', 'max', '--name', 'alpha judge']\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 1, "an argv effort that differs from its row passes: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--effort'")), "the argv effort is not named: %r" % out)
+
+    def test_argv_model_in_one_word_that_differs_from_its_row_is_red(self):
+        # `--model=opus` is one argument. Its model is read like the two-word form, so it differs from the row's haiku.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku"),)
+        text = "def alpha(prompt):\n    return ['claude', '-p', '--model=opus', '--name', 'alpha judge']\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 1, "an argv model in one word that differs from its row passes: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--model=opus'")), "the one-word argv model is not named: %r" % out)
+
+    def test_argv_effort_that_is_no_literal_is_unknown_and_exits_2(self):
+        # The `--effort` value is a parameter, so the scan cannot read it. It cannot be compared with the row, so it is unknown, not a pass.
+        rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku", effort="xhigh"),)
+        text = "def alpha(prompt, level):\n    return ['claude', '-p', '--model', 'haiku', '--effort', level, '--name', 'alpha judge']\n"
+        code, out = run_root(judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": text}, rows))
+        self.assertEqual(code, 2, "an argv effort that is no literal is not unknown: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "'--effort'")), "the unknown argv effort is not named: %r" % out)
 
     def test_spread_that_is_not_the_wrappers_own_is_unknown(self):
         # A spread of a value the function does not own cannot be read, so the call is unknown, never a pass.
@@ -1367,10 +1426,33 @@ class JudgeCalls(unittest.TestCase):
         self.assertEqual((code, out), (0, ""), "a model word that is no call fails the check: %r" % out)
 
     def test_a_definition_of_invoke_model_is_not_a_call(self):
-        # A control: a forwarding wrapper defines invoke_model; the calls that reach it are judged where they are made.
+        # A control: a forwarding wrapper defines invoke_model; the calls that reach it are judged where they are made. The direct
+        # forward, decision_watch.invoke_model(prompt, **kw) in a function named invoke_model, is the same kind of definition.
         text = "from decision_watch import invoke_model as home\n\n\ndef invoke_model(*args, **kwargs):\n    return home(*args, **kwargs)\n"
-        code, out = run_root(judge_root({"hooks/wrap.py": text}))
+        direct = "import decision_watch\n\n\ndef invoke_model(prompt, **kw):\n    return decision_watch.invoke_model(prompt, **kw)\n"
+        code, out = run_root(judge_root({"hooks/wrap.py": text, "hooks/direct.py": direct}))
         self.assertEqual((code, out), (0, ""), "a wrapper's definition is counted as a call: %r" % out)
+
+    def test_wrapper_named_other_than_invoke_model_that_forwards_kwargs_is_unknown(self):
+        # `ask` forwards its **kw to invoke_model, so the model its caller types reaches the call through no literal the scan can read.
+        text = ("import decision_watch\n\n\ndef ask(prompt, **kw):\n    return decision_watch.invoke_model(prompt, **kw)\n\n\n"
+                "def judge(prompt):\n    return ask(prompt, model='haiku', row='prose judge')\n")
+        code, out = run_root(self.root(text))
+        self.assertEqual(code, 2, "a forwarding wrapper of invoke_model is not unknown: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "invoke_model(prompt, **kw)")),
+                        "the forwarding call is not named file:line: %r" % out)
+
+    def test_callable_of_invoke_model_is_no_call(self):
+        # callable() tests a function and calls nothing, so its argument is no hand-off of invoke_model.
+        code, out = run_root(self.root("import decision_watch\n\n\nLIVE = callable(decision_watch.invoke_model)\n"))
+        self.assertEqual((code, out), (0, ""), "callable(invoke_model) is read as a call: %r" % out)
+
+    def test_functools_wraps_of_invoke_model_is_no_call(self):
+        # functools.wraps() copies a function's name and calls nothing, so its argument is no hand-off of invoke_model.
+        text = ("import functools\n\nimport decision_watch\n\n\ndef tag(fn):\n    @functools.wraps(decision_watch.invoke_model)\n"
+                "    def inner(*args, **kwargs):\n        return fn(*args, **kwargs)\n    return inner\n")
+        code, out = run_root(self.root(text))
+        self.assertEqual((code, out), (0, ""), "functools.wraps(invoke_model) is read as a call: %r" % out)
 
     def test_model_caller_passing_its_argv_model_is_no_call(self):
         # A control: the one model caller hands its own `model` argument to the subprocess; callers are judged, not it.
@@ -1392,22 +1474,34 @@ class ModCopies(unittest.TestCase):
     MOD = "mods/plain-diff/hooks/register.mjs"
     ROW = "| plain-diff mod note (`%s`, one call per file) | haiku, set in the call | none set: the call passes no effort field |" % MOD
 
-    def mod(self, model="'haiku'", lines=()):
+    def mod(self, model="'haiku'", lines=(), call="$.model.complete", extra=""):
+        """A mod source whose one call is `call` (its spelling), with `extra` (`key: value, `) before its prompt."""
         return ("export default function register($) {\n" + "".join(line + "\n" for line in lines)
-                + "  return $.model.complete({ model: %s, prompt: 'p', maxTokens: 20 });\n}\n" % model)
+                + "  return %s({ model: %s, %sprompt: 'p', maxTokens: 20 });\n}\n" % (call, model, extra))
 
     def run_mod(self, text, rows=(ROW,)):
         return run_root(judge_root({self.MOD: text}, rows))
 
     def test_mod_copy_that_differs_from_its_row_is_red(self):
-        text = self.mod("'sonnet'")
-        code, out = self.run_mod(text)
-        self.assertEqual(code, 1, "a mod copy that differs from its row passes: %r" % out)
-        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
+        # Both spellings of the call: `?.` is optional chaining on the same `model` property, so a copy typed through it is read too.
+        for call, model in (("$.model.complete", "'sonnet'"), ("$.model?.complete", "'opus'")):
+            with self.subTest(call=call):
+                text = self.mod(model, call=call)
+                code, out = self.run_mod(text)
+                self.assertEqual(code, 1, "a mod copy that differs from its row passes, spelled %s: %r" % (call, out))
+                self.assertTrue(names_line(out, self.MOD, line_of(text, call + "(")), "the mod call %s is not named: %r" % (call, out))
 
     def test_mod_copy_equal_to_its_row_passes(self):
         # A control: the copy matches the row.
         self.assertEqual(self.run_mod(self.mod("'haiku'")), (0, ""))
+
+    def test_mod_call_that_types_an_effort_where_its_row_sets_none_is_red(self):
+        # ROW's effort cell says none set, so its call passes no effort field. A call that types `effort` is red. The control
+        # beside it is test_mod_copy_equal_to_its_row_passes: the same call with no effort field passes.
+        text = self.mod("'haiku'", extra="effort: 'max', ")
+        code, out = self.run_mod(text)
+        self.assertEqual(code, 1, "a mod call that types an effort on a row that sets none passes: %r" % out)
+        self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_mod_call_naming_no_row_is_red(self):
         text = self.mod("'haiku'")
@@ -1445,13 +1539,26 @@ class ModCopies(unittest.TestCase):
                 "  return doc;\n}\n")
         self.assertEqual(self.run_mod(text, rows=()), (0, ""))
 
-    def test_slash_after_a_name_divides_and_the_call_on_its_line_is_read(self):
-        # `n / 2` is a division, not a regex: the call that follows it on the same line is read and compared with its row.
-        text = ("export default function register($) {\n"
-                "  const ratio = n / 2; const r = $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 });\n"
-                "  return r;\n}\n")
+    def test_slash_after_an_operand_divides_and_the_call_on_its_line_is_read(self):
+        # `n / 2`, `(m) / 3`, `10 / 5` and `{} / 2` are divisions, not regexes: the call that follows each on its line is read.
+        # A `/` after `}` divides: a scan that reads it as a regex hides the call after it.
+        for divide in ("const ratio = n / 2;", "const half = (m) / 3;", "const tenth = 10 / 5;", "const ratio = {} / 2;",
+                       "const ratio = {} / 2 / 3;"):
+            with self.subTest(divide=divide):
+                text = ("export default function register($) {\n"
+                        "  %s const r = $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 });\n"
+                        "  return r;\n}\n" % divide)
+                code, out = self.run_mod(text)
+                self.assertEqual(code, 1, "a division hides the mod call on its line (%s): %r" % (divide, out))
+                self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")),
+                                "the mod call is not named (%s): %r" % (divide, out))
+
+    def test_regex_after_an_arrow_does_not_hide_the_mod_call(self):
+        # `=> /re/` opens a regex literal, so its backticks are text. Read as a division, they open a template that hides the call.
+        text = ("export default function register($) {\n  const isFence = line => /^```/.test(line);\n"
+                "  return $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 });\n}\n")
         code, out = self.run_mod(text)
-        self.assertEqual(code, 1, "a division after a name hides the mod call on its line: %r" % out)
+        self.assertEqual(code, 1, "a regex after an arrow hides the mod call: %r" % out)
         self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_call_inside_a_template_substitution_is_read(self):
@@ -1493,6 +1600,39 @@ class JudgeRowFiles(unittest.TestCase):
         code, out = run_root(root)
         self.assertEqual(code, 1, "a judge row whose file is gone passes: %r" % out)
         self.assertTrue(names(out, "agent-model-cap.md", "hooks/gone_judge.py"), "the gone row is not named: %r" % out)
+
+
+class UnreadableInputs(unittest.TestCase):
+    """A source file or settings.json that is present and cannot be read is unknown (exit 2) and named. Each case takes its
+    readable control first: the same folder with the file readable, or with no settings.json, passes."""
+    ROW = judge_row("prose judge", PROSE_FILE)
+
+    def test_source_file_that_cannot_be_read_is_unknown_and_exits_2(self):
+        root = judge_root({PROSE_FILE: "x = 1\n", "hooks/judge.py": "x = 1\n"}, (self.ROW,))
+        self.assertEqual(run_root(root), (0, ""), "the readable control folder fails the check")
+        path = os.path.join(root, "hooks", "garbled.py")
+        with open(path, "wb") as handle:
+            handle.write(b"x = '\xff'\n")
+        with self.assertRaises(UnicodeDecodeError):  # the fixture: the file is not UTF-8, so it cannot be read as text
+            with open(path, encoding="utf-8-sig") as handle:
+                handle.read()
+        code, out = run_root(root)
+        self.assertEqual(code, 2, "a source file that cannot be read passes the check: %r" % out)
+        self.assertIn("hooks/garbled.py", out, "the unreadable source file is not named: %r" % out)
+
+    def test_unreadable_settings_json_is_unknown_and_exits_2(self):
+        root = judge_root({PROSE_FILE: "x = 1\n"}, (self.ROW,))
+        settings = os.path.join(root, "settings.json")
+        with open(settings, "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        self.assertEqual(run_root(root), (0, ""), "a readable settings.json with no env fails the check")
+        for label, data in (("malformed JSON", b'{"env": {'), ("not UTF-8", b'{"env": "\xff"}')):
+            with self.subTest(label=label):
+                with open(settings, "wb") as handle:
+                    handle.write(data)
+                code, out = run_root(root)
+                self.assertEqual(code, 2, "an unreadable settings.json passes the check, %s: %r" % (label, out))
+                self.assertIn("settings.json", out, "the unreadable settings.json is not named, %s: %r" % (label, out))
 
 
 class NamedExceptions(unittest.TestCase):

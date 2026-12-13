@@ -44,15 +44,15 @@ The plain asks (decision owner-override) are the owner's own words, so a model e
 grants anything, with one stderr line. model_ask() reads the owner's choice of one model of MODEL_FAMILIES (decision
 agent-model-cap, the owner's model name), Opus and Fable included: there is no keyword form for any of them. It tells a no
 from an error, because override.grant_model_ask keeps a held model on a no and ends it on an error. override.grant_model_ask
-calls it, from the prompt hook hooks/local_time.py, only for an owner prompt that names a model. Cost: one haiku call (low
-effort, OPUS_ASK_TIMEOUT s), none for any other prompt. override_ask() reads the owner's present ask to override a refusal and
+calls it, from the prompt hook hooks/local_time.py, only for an owner prompt that names a model. Cost: one model call (the
+local_time row's model and effort, OPUS_ASK_TIMEOUT s), none for any other prompt. override_ask() reads the owner's present ask to override a refusal and
 fails CLOSED through _ask_judge, which holds the one call. override.grant_override_ask calls it only for an owner prompt that
-carries the whole word `override` outside code spans, has no whole word `opus`, and passes the gates. Cost: one such haiku
+carries the whole word `override` outside code spans, has no whole word `opus`, and passes the gates. Cost: one such model
 call, none for any other.
 Its companion opus_scope() only narrows: for a plain ask that model_ask said yes to for Opus or Fable, that names no role,
 and that has earlier owner prompts, it names the roles those prompts name. It fails OPEN to every role (None) with one
 stderr line, because the rule is "scope from context, fall back to every role" (decision owner-override).
-Cost: one more haiku call (low effort, OPUS_SCOPE_TIMEOUT s) for such an ask, none for any other.
+Cost: one more model call (the local_time row's model and effort, OPUS_SCOPE_TIMEOUT s) for such an ask, none for any other.
 """
 import json
 import os

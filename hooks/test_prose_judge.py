@@ -646,7 +646,8 @@ builtins.open = tracking_open
 import decision_watch
 import guard_agent_spawn
 if os.environ.get("CHILD_CLONE"):
-    # The clone that holds the code is the folder that holds this file's hooks/: point it at an empty folder.
+    # The clone that holds the code is the folder that holds this file's hooks/: point it at the folder the case gives, which is
+    # empty, or holds the model record the case wrote there.
     guard_agent_spawn.__file__ = os.path.join(os.environ["CHILD_CLONE"], "hooks", "guard_agent_spawn.py")
 def recorded_run(prompt, model, timeout, shape, effort):
     calls.append({"model": model, "effort": effort})
@@ -662,7 +663,8 @@ sys.stdout.write("\n" + json.dumps({"code": code, "calls": calls, "opened": open
 def recorded_run(payload, config_dir, clone=None):
     """Run the hook in a new interpreter with decision_watch's `_run_model` recorded, not run. CLAUDE_CONFIG_DIR is
     `config_dir`, so the rules pointer it holds decides which model record the judge reads. With `clone`, the clone that
-    holds the code is that folder, which holds no record; without it, the clone is this repository. Return (exit code, the
+    holds the code is that folder, which holds the record the case wrote there, or none; without it, the clone is this repository.
+    Return (exit code, the
     recorded result or None, stderr)."""
     raw = payload if isinstance(payload, str) else json.dumps(payload)
     env = dict(os.environ, CHILD_PAYLOAD=raw, CLAUDE_CONFIG_DIR=config_dir)
