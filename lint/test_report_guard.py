@@ -2527,7 +2527,7 @@ class UnstartedItemsTests(unittest.TestCase):
             (self.DONE + self.ASKED + "> **Next** Unstarted: lint-stub waits on your sign-off until the merge used a full run",
              "a wait until the merge, on your sign-off"),
         ])
-        # Catches: a bare wait on the owner's word, with no Input Needed, is refused. It names no merge, but it does not
+        # Catches: a bare wait on the owner's grant, with no Input Needed, is refused. It names no merge, but it does not
         # show that he was asked, so the owner check refuses it.
         self.assert_refused_for_owner([
             (self.DONE + "> **Next** Unstarted: lint-stub waits on your word",
@@ -2635,8 +2635,8 @@ class UnstartedItemsTests(unittest.TestCase):
         self.assert_refused_for_owner([
             # Catches: a wait on his word with no Input Needed passes the turn.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on your word", "a wait on his word, no Input Needed"),
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on the owner's word",
-             "a wait on the owner's word, no Input Needed"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on the owner's grant",
+             "a wait on the owner's grant, no Input Needed"),
             # Catches: a none in Input Needed asks nothing, so the wait on his word passes the turn.
             (self.DONE + "> **Input Needed** None.\n> **Next** Unstarted: lint-stub waits on your word",
              "a wait on his word, Input Needed None."),
@@ -2674,6 +2674,12 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: "your brake-cap answer" reads as the brake he gave, so the wait passes the turn.
             (self.DONE + "> **Next** Unstarted: the brake builder, which waits on your brake-cap answer",
              "a given noun inside an answer noun"),
+            # Catches: a go-ahead or a sign-off after a given noun ("usage", "brake") is still his to give, so a wait on it
+            # with no Input Needed passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your usage go-ahead",
+             "a wait on your usage go-ahead, no Input Needed"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your brake sign-off",
+             "a wait on your brake sign-off, no Input Needed"),
             # Catches: a negator two words before the wait ("is not started and waits") negates it, so the wait passes.
             (self.DONE + "> **Next** Unstarted: lint-stub is not started and waits on your pick",
              "a negator two words before the wait"),
@@ -2721,6 +2727,9 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: a Say line outside Input Needed not counted as an ask, so the wait on his pick is refused.
             (self.DONE + "> **Next** Unstarted: lint-stub waits on your pick\n> Say \"start it\" when you want it.",
              "a Say line outside Input Needed"),
+            # Catches: a Send line outside Input Needed asks him as a Say line does, so the wait on his pick passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your pick\n> Send \"start it\" when you want it.",
+             "a Send line outside Input Needed"),
             # Catches: a hand-off to him later ("go to you as a look pick") counted as a wait on him now.
             (self.DONE + "> **Next** Unstarted: lint-stub needs mockups before it can go to you as a look pick",
              "a hand-off to him later"),
@@ -2734,7 +2743,7 @@ class UnstartedItemsTests(unittest.TestCase):
         ], turns=OWNER_TURNS)
         # Catches: a one-line reply with no report shape is refused by the owner check on a turn that landed nothing.
         self.assert_passes_unstarted([
-            ("lint-stub waits on your pick", "a one-line reply with no report shape"),
+            ("> Unstarted: lint-stub waits on your pick", "a one-line reply with no report shape"),
         ], turns=UNLANDED_TURNS)
 
     def test_un_control_waits_on_others_and_a_pr_with_an_owner_wait_keep_their_reasons(self):
