@@ -26120,19 +26120,19 @@ class ReviewNoRestart(ReviewEnv):
         self.assertLess(fix, recut, "the restart refusal names the new branch before the fix verifier:\n" + err)
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
 
-    def test_replacement_8c_after_a_failed_fix_check_the_restart_refusal_names_the_next_full_round_before_a_new_branch(self):
-        # the earlier record's fix check failed, so no fix verifier can start from it, and the trees differ: the next full round comes before the new branch
+    def test_replacement_8c_after_a_failed_fix_verifier_the_restart_refusal_names_the_next_round_before_a_new_branch(self):
+        # the earlier record's fix verifier failed, so no fix verifier can start from it, and the trees differ: the next round comes before the new branch
         failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
         earlier = record_text(head=REVIEW_OLD_HEAD, rounds=("Round 1: reviewer, sonnet, FAIL",), fix=(failed_fix,))
         host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
         rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
         self.assert_refused(rc, out, err)
         self.assertEqual(self.at(err, self.REMEDY_CARRY), -1, "the restart refusal offers carry by tree though the trees differ:\n" + err)
-        self.assertEqual(self.at(err, self.REMEDY_FIX), -1, "the restart refusal offers a fix verifier after a failed fix check:\n" + err)
-        self.assertGreaterEqual(self.at(err, "the next full round"), 0, "the restart refusal after a failed fix check does not name the next full round:\n" + err)
-        self.assertIn("as round 2", err, "the next full round after a failed round 1 is not named as round 2:\n" + err)
+        self.assertEqual(self.at(err, self.REMEDY_FIX), -1, "the restart refusal offers a fix verifier after a failed fix verifier:\n" + err)
+        self.assertGreaterEqual(self.at(err, "the next round"), 0, "the restart refusal after a failed fix verifier does not name the next round:\n" + err)
+        self.assertIn("as round 2", err, "the next round after a failed round 1 is not named as round 2:\n" + err)
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
-        self.assertLess(self.at(err, "the next full round"), self.at(err, "last resort"), "the new branch is named before the next full round:\n" + err)
+        self.assertLess(self.at(err, "the next round"), self.at(err, "last resort"), "the new branch is named before the next round:\n" + err)
 
     def test_replacement_8d_after_rounds_one_to_three_and_a_failed_fix_check_no_round_is_left_and_the_new_pull_request_has_its_own_rounds(self):
         # The earlier record holds rounds 1 to 3 and a failed fix check, and the trees differ: the last round is spent, so the refusal says no round is
