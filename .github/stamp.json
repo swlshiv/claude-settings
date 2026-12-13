@@ -56,7 +56,12 @@
       "checks-rest:Map check",
       "checks-rest:Scanner trap lint"
     ],
-    "lintJobs": ["checks", "checks-2", "checks-3", "checks-4"],
+    "lintJobs": [
+      "checks",
+      "checks-2",
+      "checks-3",
+      "checks-4"
+    ],
     "lintSuites": [
       "Opt-in CI template fixture suites",
       "checks-rest:Scanner trap lint",
