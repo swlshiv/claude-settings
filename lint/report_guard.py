@@ -580,9 +580,13 @@ PR_API_PATH_RE = re.compile(r"/pulls/(\d+)(?:\?|$)")
 BACKGROUND_OUTPUT_RE = re.compile(r"Output is being written to:\s*(\S+?)\.?(?:\s|$)")
 
 
+# The pull request of a merge call that names it by a shell variable (`merge $N --confirm`): the call's own merged lines say which.
+ANY_PR = "any"
+
+
 def _merge_tool_pr(segment):
     """The pull request number a segment that runs the merge tool names, read with the tool's own parser (guard_merge._merge_flags:
-    a flag's value, such as `--session 7`, is no pull request). 0 when it names none. A call the parser refuses (an unknown flag, a
+    a flag's value, such as `--session 7`, is no pull request). ANY_PR when it names a shell variable, 0 when it names none. A call the parser refuses (an unknown flag, a
     prefix) is a call the tool refuses, which merges nothing, so it names none. A parser that cannot load is UNKNOWN: the first
     number among the words is read, as before."""
     import guard_merge  # on the path once guard loaded
@@ -596,7 +600,9 @@ def _merge_tool_pr(segment):
             number = str(guard_merge._merge_flags(words).pr or "").lstrip("#")
         except guard_merge._FlagsUnreadable:
             return 0
-    return int(number) if number.isdigit() else 0
+    if number.isdigit():
+        return int(number)
+    return ANY_PR if number.strip("\"'").startswith("$") else 0
 
 
 def _pr_calls(command):
@@ -645,7 +651,7 @@ def own_prs(records):
             if b.get("name") == guard_merge.CREATE_PR_MCP_TOOL:
                 creates.add(b.get("id"))
             elif b.get("name") == "Bash" and isinstance(cmd, str) and ("merge" in cmd or "create" in cmd):
-                own.update(n for kind, n in _pr_calls(cmd) if kind == "merge")
+                own.update(n for kind, n in _pr_calls(cmd) if kind == "merge" and n != ANY_PR)
                 segments = guard.split_segments(guard.strip_heredoc_bodies(cmd))
                 if any((rest := guard.gh_call_of(seg)) is not None and rest[:2] == ["pr", "create"] for seg in segments):
                     creates.add(b.get("id"))
@@ -675,13 +681,15 @@ def _read_says_merged(text):
 
 
 def _names_file(command, path):
-    """True when the Bash `command` names the file `path`: by its whole path, or by its bare name with its whole folder named
-    too (`cd <folder> && tail <name>`). A name is a whole word: a longer path that starts or ends with it is another file
-    (`tasks2/a.output`, `xa.output`), and a longer folder that starts with the folder is another folder. A relative `cd` that
-    names no folder is not read."""
-    folder = os.path.dirname(path)
-    return _names_path(command, path) or (_names_path(command, os.path.basename(path), bare=True)
-                                          and _names_path(command, folder, folder=True))
+    """True when the Bash `command` names the file `path`: by its whole path, by its bare name with its whole folder named
+    too (`cd <folder> && tail <name>`), or by the task id of a background output file (`<id>.output`) as a word of its own,
+    which a loop over ids (`for j in <id> ...; do cat $T/$j.output`) or a brace list (`{<id>,...}.output`) gives. A name is a
+    whole word: a longer path that starts or ends with it is another file (`tasks2/a.output`, `xa.output`), and a longer
+    folder that starts with the folder is another folder. A relative `cd` that names no folder is not read."""
+    folder, name = os.path.split(path)
+    task_id, ext = os.path.splitext(name)
+    return (_names_path(command, path) or (_names_path(command, name, bare=True) and _names_path(command, folder, folder=True))
+            or (ext == ".output" and _names_path(command, task_id)))
 
 
 def _names_path(command, name, bare=False, folder=False):
@@ -736,6 +744,11 @@ def _merge_firsts(history):
             if started:
                 files[started.group(1)] = background[id_]
             for kind, n in calls.get(id_, ()):
+                if n == ANY_PR:   # a run that names its pull request by a variable: the pull request its own merged line names
+                    for rx in queue_merged_line_res():
+                        for m in rx.finditer(text):
+                            firsts.setdefault(int(m.group(1)), i)
+                    continue
                 if n in firsts:
                     continue
                 if kind == "merge" and any(int(m.group(1)) == n for rx in queue_merged_line_res() for m in rx.finditer(text)):
