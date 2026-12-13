@@ -439,7 +439,8 @@ def case_precompact_writes_digest_and_state():
 def case_repeated_precompact_keeps_dropped():
     """A repeated compaction on the same text keeps the dropped list: the line a rewrite cut stays reported while the
     handoff reads the same. A later rewrite that changes other text keeps each dropped line the handoff still lacks,
-    and drops a line only when the handoff holds it again. Without a stored list, no line is reported."""
+    and drops a line only when the handoff holds it again. Once an audit has replied, a later compaction no longer lists
+    the line, since the audit has read it. Without a stored list, no line is reported."""
     c = Case("repeat")
     try:
         tpath = dropped_transcript(c)
@@ -458,6 +459,12 @@ def case_repeated_precompact_keeps_dropped():
         state4 = c.read_state()
         check("repeat: a later rewrite that still lacks the cut line keeps it reported", drops(state4, ASK_PHRASE),
               "dropped after the later rewrite: %r" % dropped_of(state4))
+        # The same handoff, once an audit has replied: the reply is the only change from state4's run.
+        add_audit_reply(tpath, "DONE\n- `lane:gone-earlier` merged\n")
+        c.run_precompact(tpath)
+        state4_replied = c.read_state()
+        check("repeat: after an audit replied, a later PreCompact on the same handoff no longer lists the cut line",
+              not drops(state4_replied, ASK_PHRASE), "dropped after the reply: %r" % dropped_of(state4_replied))
         put(c.handoff_path(), section_text([ASK_LINE, KEEP_LINE, other]))
         c.run_precompact(tpath)
         state5 = c.read_state()
