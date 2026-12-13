@@ -5205,11 +5205,17 @@ C0_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")  # C0 control characters but ta
 def plain_text(text):
     return C0_CONTROL.sub("", str(text))
 
+def tracked_as_symlink(wt, path):
+    """True when git's index at `wt` records `path` as a symlink (mode 120000). A checkout that cannot make symlinks (Git for Windows with core.symlinks off)
+    writes such a path as a plain file holding the target text, so only the index tells it from a regular file. False when git cannot say."""
+    c, out = git(wt, "ls-files", "-s", "--", path)
+    return not c and out.startswith("120000 ")
+
 def read_backing(wt, backing):
-    """The text of backing file `backing` inside the tree at `wt`, or None when it is a symlink, resolves outside the tree, or cannot be read."""
+    """The text of backing file `backing` inside the tree at `wt`, or None when it is a symlink (on disk or in the index), resolves outside the tree, or cannot be read."""
     full = os.path.join(wt, backing)
     root = os.path.realpath(wt)
-    if os.path.islink(full) or os.path.commonpath([root, os.path.realpath(full)]) != root:
+    if os.path.islink(full) or os.path.commonpath([root, os.path.realpath(full)]) != root or tracked_as_symlink(wt, backing):
         return None
     try:
         with open(full, encoding="utf-8", errors="replace") as f:
