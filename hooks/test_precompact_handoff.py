@@ -4503,6 +4503,40 @@ def case_old_path_forwards_run_and_import():
         c.cleanup()
 
 
+def call_line(name, given, uid="tu1", side=False):
+    """A transcript line holding one tool_use call, as the main session (or a sidechain agent) makes it."""
+    rec = json.loads(transcript_line("assistant", [{"type": "tool_use", "id": uid, "name": name, "input": given}]))
+    rec["isSidechain"] = side
+    return json.dumps(rec)
+
+
+def case_source_tokens_take_a_six_digit_run_id():
+    """A run or job id of six digits or more is a Source token, so the stamp it backs needs a read that holds the id
+    (decision precompact-handoff; the question's Based on line reads the same tokens). A five-digit number is no token."""
+    mod = under_test()
+    tokens = mod.source_tokens("run 123456 is green")
+    check("run id: a six-digit run id is a source token", "123456" in tokens, "tokens: %r" % (tokens,))
+    check("run id: a five-digit number after run is no token", not mod.source_tokens("run 12345 is green"),
+          "tokens: %r" % (mod.source_tokens("run 12345 is green"),))
+    stamp = ("## Working premises\n- P1 [measured] The lint job passed. Source: run 123456. "
+             "Checked 2026-12-01.\n")
+    c = Case("runid")
+    try:
+        handoff = os.path.join(c.repo, "handoff.md")
+        need = mod.stamp_changes("", stamp)
+        other = os.path.join(c.root, "other.jsonl")
+        write_transcript(other, [call_line("Read", {"file_path": "docs/todo.md"}, uid="tu8")])
+        held = os.path.join(c.root, "held.jsonl")
+        write_transcript(held, [call_line("Bash", {"command": "gh run view 123456"}, uid="tu9")])
+        check("run id: a read of another file does not back the stamp that names run 123456",
+              mod.backed_premises(other, need, handoff) == set(), "need %r, backed %r"
+              % (need, mod.backed_premises(other, need, handoff)))
+        check("run id: a read that holds the id backs the stamp",
+              mod.backed_premises(held, need, handoff) == {"P1"}, "need %r" % (need,))
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -4586,6 +4620,7 @@ def main() -> int:
     case_nudge_sections_flags_an_empty_handoff()
     case_nudge_sections_count_numbered_headings()
     case_one_reader_for_the_premises_section()
+    case_source_tokens_take_a_six_digit_run_id()
     case_owner_waits_heading_missing_blocks()
     case_owner_waits_refused_act_blocks()
     case_owner_waits_none_with_refusal_blocks()
