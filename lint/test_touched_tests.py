@@ -19,6 +19,7 @@ Output names pinned (the selector writes them to $GITHUB_OUTPUT):
 
 Run with:  python3 lint/test_touched_tests.py -v
 """
+import ast
 import fnmatch
 import importlib.util
 import json
@@ -2317,9 +2318,12 @@ class SectionFamilySelection(SelectorBase):
                 found.append(self.json_value(entry.get("env", "{}"), "env").get("GUARD_FAMILY"))
         return found
 
-    def assert_family_runs(self, section, text, families):
-        """Editing `section` to `text` runs each of `families` once on each leg, with GUARD_FAMILY set to it."""
-        outputs, _ = self.run_outputs({section: text.replace("x = 1\n", "x = 0\n", 1)}, {section: text})
+    def assert_family_runs(self, section, text, families, base=None):
+        """Editing `section` from `base` to `text` runs each of `families` once on each leg, with GUARD_FAMILY set to it. With no
+        `base`, the edit changes the `x = 1` line of `text` to `x = 0`."""
+        if base is None:
+            base = text.replace("x = 1\n", "x = 0\n", 1)
+        outputs, _ = self.run_outputs({section: base}, {section: text})
         for os_name in ("windows-latest", "ubuntu-latest"):
             with self.subTest(os=os_name):
                 self.assertEqual(sorted(self.family_entries(outputs, os_name)), sorted(families),
@@ -2337,6 +2341,34 @@ class SectionFamilySelection(SelectorBase):
         self.assert_family_runs("tests/guard/s00443-two-families.py",
                                 '# section 443\nFAMILY = "agent-full-lint"\nx = 1\nFAMILY = "sections"\ny = 1\n',
                                 ["agent-full-lint", "sections"])
+
+    def carried_families(self, text):
+        """The families the log checks of a section file carry, read from its own text: the string each `LOG_FAMILY[...] = "<name>"`
+        assigns, and the family string each `<name>_register(label, "<family>", ...)` call passes (the rule helpers of
+        tests/guard/s43810-guards-never-ask.py)."""
+        found = set()
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name)
+                                                    and t.value.id == "LOG_FAMILY" for t in node.targets):
+                if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                    found.add(node.value.value)
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id.endswith("_register")
+                    and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)):
+                found.add(node.args[1].value)
+        return sorted(found)
+
+    def test_a_section_that_sets_its_family_outside_a_family_line_runs_the_families_its_checks_carry(self):
+        """Three real sections take their checks' family from LOG_FAMILY or from a register helper's argument, and none has a
+        FAMILY line. The selector gave each misc, which runs none of their checks, so an edit to one ran no check of its own.
+        An edit to each runs the families its own text says its checks carry."""
+        for section in ("tests/guard/s39498-fixtureless-fresh.py", "tests/guard/s39500-opt-in-row.py",
+                        "tests/guard/s43810-guards-never-ask.py"):
+            with self.subTest(section=section):
+                with open(os.path.join(HERE, "..", *section.split("/")), encoding="utf-8") as handle:
+                    text = handle.read()
+                families = self.carried_families(text)
+                self.assertTrue(families, f"no family read from the checks of {section}, so this case probes nothing")
+                self.assert_family_runs(section, text + "# an edit the selector must read\n", families, base=text)
 
 
 class JanitorSweepSelection(SelectorBase):
