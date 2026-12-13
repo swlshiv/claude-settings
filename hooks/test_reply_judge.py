@@ -3153,6 +3153,16 @@ def case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap():
           total)
 
 
+def case_readable_transcript_with_no_reads_still_carries_the_sentence():
+    prose = [{"type": "user", "message": {"role": "user", "content": "Check the ruleset before you say so."}}]
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=prose)
+    check("no reads: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("no reads: the bare-claim sentence still rides, since the transcript was read",
+          reads_sentence(run), prompt_head(run.prompt())[-200:])
+    check("no reads: the list holds no entry", reads_in_prompt(run, BARE_REPLY) == [],
+          reads_in_prompt(run, BARE_REPLY))
+
+
 CASES = (
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
@@ -3302,6 +3312,7 @@ CASES = (
     case_unreadable_transcript_sends_no_list_and_no_note,
     case_reads_list_rides_the_older_prompt_only,
     case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap,
+    case_readable_transcript_with_no_reads_still_carries_the_sentence,
 )
 
 
