@@ -1,3 +1,4 @@
+Standing brief: batch runner for {{repo}}.
 Grant: <the coordinator's standing merge grant, as the owner gave it>, <time>
 Batch runner brief: {{repo}}. Checkout roots: {{roots}}.
 

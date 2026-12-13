@@ -152,8 +152,8 @@ SETTINGS_REPO = SETTINGS_ORG + "/claude-settings"
 PRE_MOVE_SETTINGS_REPOS = (GH_DEFAULT_LOGIN + "/claude-settings",)
 TEMPLATE_DIR = "skills/waiting-page"
 
-# The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
-# the guard's rule lane-repo-tag checks them on a lane `create_session`, so both name the same strings.
+# The tags a session may carry (decision session-tiers, Tier tags). The roadmap build reads them from live sessions. A
+# guard does not depend on one: a lane is read from its start, its parent session id and its title.
 REPO_TAG = "cs-repo:"
 STEP_TAG = "cs-step:"
 # A topic lane carries TOPIC_TAG; a tier session (batch-runner, triage) carries BUILD_TAG plus its tier; a lane
@@ -179,10 +179,48 @@ LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.e
 LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL
 
 
+def lane_title_parts(title: object) -> Optional[tuple[str, str]]:
+    """(slug, topic) of a title that opens with LANE_TITLE_FORM, after leading blanks, else None. The topic is the
+    rest of the title, stripped."""
+    stripped = title.strip() if isinstance(title, str) else ""
+    found = LANE_TITLE_OPENING.match(stripped)
+    if not found:
+        return None
+    return stripped[len(_FORM_HEAD):found.end() - len(_FORM_TAIL)], stripped[found.end():].strip()
+
+
+# A source URL on github.com (https, ssh or scp form, an optional www., any case, an optional path after owner/name): `repo`
+# is its owner/name, and is None when the host is github.com but the rest is no owner/name. Another host does not match.
+SOURCE_REPO_URL = re.compile(
+    r"(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^@/]+@)?(?:www\.)?github\.com(?=[/:]|\Z)"
+    r"(?:[/:](?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:/.*)?\Z)?",
+    re.IGNORECASE,
+)
+
+
+def github_url_repo(url: object) -> Optional[str]:
+    """The owner/name a github.com URL names, as written, else None. A short form (`owner/name`, a bare name) is no URL."""
+    found = SOURCE_REPO_URL.match(url.strip()) if isinstance(url, str) else None
+    return found.group("repo") if found else None
+
+
+def record_repos(record: object) -> set[str]:
+    """The lower-cased owner/name of each GitHub repo in a session record's session_context.sources."""
+    context = record.get("session_context") if isinstance(record, dict) else None
+    sources = context.get("sources") if isinstance(context, dict) else None
+    found = set()
+    for source in sources if isinstance(sources, list) else []:
+        repo = source.get("git_repository") if isinstance(source, dict) else None
+        slug = github_url_repo(repo.get("url") if isinstance(repo, dict) else None)
+        if slug:
+            found.add(slug.lower())
+    return found
+
+
 def is_lane_record(record: dict[str, Any]) -> bool:
     """True when a session's own get_session record marks a lane: it names a parent_session_id, or its title opens with
     LANE_TITLE_FORM. No tag is read. A hat lease holder is no lane: the caller reads the lease (hooks/lease.py). Read by
-    hooks/guard_load_brake.py and lint/report_guard.py."""
+    hooks/guard_load_brake.py, lint/report_guard.py and hooks/guard_merge.py."""
     parent, title = record.get("parent_session_id"), record.get("title")
     return bool(isinstance(parent, str) and parent) or bool(isinstance(title, str) and LANE_TITLE_OPENING.match(title))
 
@@ -198,6 +236,10 @@ LANE_EFFORT = "high"
 LANE_MODEL = "sonnet"
 # The first non-blank line of a brief, after its Grant line, starts `Lane brief: <step>. Topic: <topic>.`
 LANE_BRIEF_MARKER = "Lane brief:"
+BRIEF_MARKDOWN_LEAD = r"[#*_>\s]*"  # a brief line may open with markdown: a heading, bold, a quote
+LANE_BRIEF_LINE_START = re.compile(BRIEF_MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER), re.IGNORECASE)
+# A standing session's start prompt opens with this marker, so its create_session is no lane start.
+STANDING_BRIEF_MARKER = "Standing brief:"
 LANE_SOURCE_HOST = "https://github.com/"
 # The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
 # skills/project-ops/templates/brief.md are these names, and the brief generator's output keeps them in this order.
@@ -213,14 +255,22 @@ def lane_tags(tool_input: dict[str, Any]) -> list[Any]:
 
 
 def is_lane_tagged(tool_input: dict[str, Any]) -> bool:
-    """True when a start call's tags hold a lane tag: any tag that, stripped and casefolded, is LANE_TAG. The one
-    reading of the lane tag; the lane checks and the floor's remedy choice share it."""
+    """True when a start call's tags hold a lane tag: any tag that, stripped and casefolded, is LANE_TAG. Tags are
+    retired, so no lane check needs one. A start that still carries it has its topic and step read from its tags."""
     return any(isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))
 
 
 def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
-    """True for a create_session call that tags a lane (is_lane_tagged)."""
-    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)
+    """True for a create_session call that starts a lane. Every start is a lane start unless its prompt's first
+    non-blank line opens with STANDING_BRIEF_MARKER. A lane signal beats the marker: a title of LANE_TITLE_FORM, or a
+    `Lane brief:` line in the prompt. No tag is read. The one reading, shared by every lane-start check."""
+    if tool != CREATE_SESSION_TOOL or not isinstance(tool_input, dict):
+        return False
+    prompt = tool_input.get("prompt")
+    lines = [line.strip() for line in prompt.splitlines() if line.strip()] if isinstance(prompt, str) else []
+    if lane_title_parts(tool_input.get("title")) or any(LANE_BRIEF_LINE_START.match(line) for line in lines):
+        return True
+    return not (lines and lines[0].startswith(STANDING_BRIEF_MARKER))
 
 
 def grant_line_holds_words(line: str) -> bool:
