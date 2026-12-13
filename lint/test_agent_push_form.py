@@ -7,12 +7,40 @@ the agent to commit and push its own branch sends it into that refusal. Whitespa
 inside a sentence still matches. Each case reads only the four role files.
 """
 import os
+import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROLE_FILES = ("builder", "test-author", "designer", "record-writer")
 PUSH_FORM = "git push origin HEAD:<branch>"
 OWN_BRANCH_WORDING = "commit your work to your own branch and push it"
+PUSH_VERB = re.compile(r"\bpush(?:es|ed|ing)?\b", re.IGNORECASE)
+OWN_BRANCH_WORD = re.compile(
+    r"\bown branch\b|\byour branch\b|\bits branch\b|\bcurrent branch\b|\bthe branch you (?:are|is) on\b"
+    r"|\bworktree(?:'s)? branch\b|\bworktree-agent|(?-i:\bHEAD\b)(?!:)|\byour work\b",
+    re.IGNORECASE)
+NEGATOR = re.compile(r"\b(?:never|not|nor|nothing|no)\b", re.IGNORECASE)
+
+
+def sentences(text):
+    return re.split(r"(?<=[.!?])\s+", text)
+
+
+def tells_push_of_own_branch(sentence):
+    """True when a sentence tells a role to push its own branch.
+
+    The sentence needs a push verb and an own-branch word. A negator in the same clause before the
+    own-branch word makes it a prohibition, so `never your worktree's own branch` is allowed. A clause
+    is the text since the last comma, semicolon or colon. `git push origin HEAD:<branch>` is the
+    form the brief names, so a HEAD that a colon follows does not count.
+    """
+    if not PUSH_VERB.search(sentence):
+        return False
+    for found in OWN_BRANCH_WORD.finditer(sentence):
+        clause = re.split(r"[,;:]", sentence[:found.start()])[-1]
+        if not NEGATOR.search(clause):
+            return True
+    return False
 
 
 class PushForm(unittest.TestCase):
@@ -29,10 +57,22 @@ class PushForm(unittest.TestCase):
                                 "%s.md lacks the form %s" % (role, PUSH_FORM))
 
     def test_no_role_still_pushes_its_own_branch(self):
+        for wording in ("Commit and push your own branch.", "Push your branch when done.",
+                        "Push the branch you are on.", "Run git push origin HEAD.",
+                        "Push your worktree's branch to origin."):
+            self.assertTrue(tells_push_of_own_branch(wording), "the matcher misses: %s" % wording)
+        for wording in ("Never push your own branch.",
+                        "Push only to the branch the brief names, as `git push origin HEAD:<branch>`, "
+                        "never your worktree's own branch."):
+            self.assertFalse(tells_push_of_own_branch(wording), "the matcher flags: %s" % wording)
         for role in ROLE_FILES:
             with self.subTest(role=role):
                 self.assertFalse(OWN_BRANCH_WORDING in self.role_text(role).lower(),
                                  "%s.md still says to push its own branch" % role)
+                for sentence in sentences(self.role_text(role)):
+                    with self.subTest(sentence=sentence):
+                        self.assertFalse(tells_push_of_own_branch(sentence),
+                                         "%s.md tells the role to push its own branch: %s" % (role, sentence))
 
 
 if __name__ == "__main__":
