@@ -41,10 +41,21 @@ cp -r "$here" "$pin/actions/push-skip" && cp -r "$root/lint" "$pin/lint" \
 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import test_all_jobs_passed as t; sys.stdout.write(t.CHILD_GOOD)' "$root/lint" \
   > "$caller/.github/workflows/checks.yml" || { echo "FAIL - fixture: lint/test_all_jobs_passed.py did not give CHILD_GOOD"; exit 1; }
 
-# The macOS caller: this repo's checks.yml. Its macOS jobs run on a schedule and a dispatch only (owner, 01:33 CST Nov 16), so its
-# scope-skips map is empty: it names no job and only opts in to the records-only read.
-[ "$(grep -c "^          scope-skips: '{}'$" "$root/.github/workflows/checks.yml")" -eq 1 ] && ok "static: checks.yml's scope-skips map is empty" \
-  || no "static: checks.yml's scope-skips map is not the one empty map"
+# The macOS caller: this repo's checks.yml. Its macOS jobs run on a schedule and a dispatch only (owner, 01:33 CST Nov 16), so the map
+# names no macOS job. Its entries are the fast-PR form (pr_full, ci-scope.sh): push-skip reads an entry only when it lacks that flag, so a
+# pull request's named skip never proves a push, and push-skip reads none of checks.yml's entries.
+[ "$(grep -c "^          scope-skips: '{" "$root/.github/workflows/checks.yml")" -eq 1 ] && ok "static: checks.yml's scope-skips map is one line" \
+  || no "static: checks.yml's scope-skips map is not one line"
+named=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import all_jobs_passed_rules as r; print(len(r.scope_skips_map(open(sys.argv[2], encoding="utf-8").read())))' "$root/lint" "$root/.github/workflows/checks.yml") || named=0
+[ "${named:-0}" -gt 0 ] && ok "static: checks.yml's scope-skips map names jobs" \
+  || no "static: checks.yml's scope-skips map names no job"
+pushed=$(python3 -I -c 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("push_skip", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print(sorted(mod._scope_skips(sys.argv[2])))' "$here/push-skip.py" "$root/.github/workflows/checks.yml") || pushed="unread"
+[ "$pushed" = "[]" ] && ok "static: push-skip reads no skip from checks.yml's scope-skips map" \
+  || no "static: push-skip reads $pushed from checks.yml's scope-skips map, wanted none"
 macos_caller="$work/macos_caller"
 mkdir -p "$macos_caller/.github/workflows"
 cp "$root/.github/workflows/checks.yml" "$macos_caller/.github/workflows/checks.yml" \
