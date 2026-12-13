@@ -3056,7 +3056,7 @@ def case_prompt_flags_a_state_claim_with_no_read():
           "of it cited in the reply itself: a command, a path:line or a tool result",
           has_pin(sentences, ("flag",), ("fact",), ("path:line", "command", "tool result")), sentences)
     check("state claim prompt: no sentence exempts a read in the turn or in the handoff premises, which the judge cannot see",
-          not has_pin(sentences, ("flag",), ("fact",), ("handoff", "premise")), sentences)
+          not has_pin(sentences, ("flag",), ("state claim", "fact"), ("handoff", "premise", " turn")), sentences)
     check("state claim prompt: the examples name a stored login",
           has_pin(sentences, ("stored login",)), sentences)
     check("state claim prompt: the examples name a Case line that can't say anything true",
