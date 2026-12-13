@@ -1678,7 +1678,7 @@ HANG_SHORT_CAPS = (
     ("checks-mutate-guard", "Guard progress beat suite", "8"),
     ("checks-windows-rest-2", "Record stamp engine fixture suite", "5"),
 )
-MUTATION_JOBS = ("checks-mutate-guard", "checks-mutate-guard-b", "checks-mutate-guard-c", "mutation-report")
+MUTATION_JOBS = (*MUTATE_JOBS, "mutation-report")  # the shard jobs, then the report job (lint/test_windows_split.py)
 
 
 def hang_step(text, job, name):

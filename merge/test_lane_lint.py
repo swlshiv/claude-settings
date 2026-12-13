@@ -421,7 +421,7 @@ def workflow_of(body):
     return "name: checks\non: pull_request\njobs:\n  %s:%s" % (MUTATE_JOB, body)
 
 
-SHARD_JOBS = ("checks-mutate-guard", "checks-mutate-guard-b", "checks-mutate-guard-c")  # main's three shard jobs, in shard order: shard i/3 is job i
+SHARD_JOBS = ("checks-mutate-guard", "checks-mutate-guard-b", "checks-mutate-guard-c", "checks-mutate-guard-d", "checks-mutate-guard-e", "checks-mutate-guard-f", "checks-mutate-guard-g", "checks-mutate-guard-h")  # copy-of: lint/test_windows_split.py MUTATE_JOBS (merge/ tests do not import lint/): the shard jobs, in shard order: shard i/8 is job i
 
 
 def shard_jobs():
