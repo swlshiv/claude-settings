@@ -2655,7 +2655,7 @@ test("a pick is named by the option's title in the ready line, shortened with an
   await takePick(page, it);
   const ready = await card(page, it).locator(".ready").textContent();
   assert.doesNotMatch(ready, /VALUE|value\)/, "the ready line shows the raw key: " + ready);
-  assert.match(ready, /^Ready: Value for the card.*…\.$/, ready);
+  assert.match(ready, /^Ready: Value for the card.*…$/, ready);
   await choose(page, it, "watch");
   assert.equal(await card(page, it).locator(".ready").textContent(), "Ready: Watch.");
 });
@@ -12493,13 +12493,18 @@ for (const width of [390, 1280]) for (const [kind, make, pics] of [["multi", lin
         const b = e.getBoundingClientRect();
         return { top: b.top - ob.top, bottom: ob.bottom - b.bottom, abs: b.top, box: [b.left, b.top, b.right, b.bottom], inside: b.top >= ob.top - 1 && b.bottom <= ob.bottom + 1 && b.left >= ob.left - 1 && b.right <= ob.right + 1 };
       };
-      return { top: ob.top, height: ob.height, opt: [ob.left, ob.top, ob.right, ob.bottom], head: child(".head"), how: child(".how"), links: child(".links, .nolinks"), tr: child(".tr"), pic: child(".opic"), pick: child(".pick, .nopick"), rank: child(".rank") };
+      return { top: ob.top, height: ob.height, opt: [ob.left, ob.top, ob.right, ob.bottom], head: child(".head"), how: child(".how"), links: child(".links, .nolinks"), tr: child(".tr"), pic: child(".opic"), pick: child(":scope > .pick, :scope > .nopick"), star: child(".lab .pick.star"), rank: child(".rank") };
     }), it.id);
     const near = (x, y) => Math.abs(x - y) <= 1;
     let sideBySide = 0;
     cards.forEach((c, i) => {
       const k = "abc"[i];
-      for (const row of ["how", "links", "tr", "pick"]) assert.ok(c[row], `${kind}: option ${k} has no ${row} box`);
+      // A picture card keeps the star in its own box. An option row keeps no column for it: the star sits in the name.
+      for (const row of pics ? ["how", "links", "tr", "pick"] : ["how", "links", "tr"]) assert.ok(c[row], `${kind}: option ${k} has no ${row} box`);
+      if (!pics) {
+        assert.equal(c.pick, null, `${kind}: option ${k} keeps a column for its star, at ${width} wide`);
+        if (it.pick.includes(k)) assert.ok(c.star, `${kind}: the star of option ${k} is not in its name, at ${width} wide`);
+      }
       if (it.ranked) assert.ok(c.rank, `${kind}: option ${k} has no rank box`);
       if (pics) assert.ok(c.pic, `${kind}: option ${k} has no picture box`);
       for (const row of ["head", "how", "links", "tr", "pic", "pick", "rank"]) if (c[row]) assert.ok(c[row].inside, `${kind}: the ${row} box of option ${k} sits outside its own card, at ${width} wide`);
@@ -12733,9 +12738,9 @@ test("the earlier rounds from before his last look fold behind one control, and 
   const c = card(page, it);
   await need(laPanel(page, it), `No. ${it.n} draws no reply thread`);
   assert.equal(await c.getByText("Round one: option C is not ready.").isVisible(), false, "the earliest round shows with the thread folded");
-  await need(c.getByRole("button", { name: "Show 4 earlier messages", exact: true }), `No. ${it.n} has no control for its 4 earlier messages`);
+  await need(c.getByRole("button", { name: "Show 4 earlier", exact: true }), `No. ${it.n} has no control for its 4 earlier`);
   assert.equal(await c.getByText("Current round: pick again.").isVisible(), true, "the last round is not shown with the thread folded");
-  await c.getByRole("button", { name: "Show 4 earlier messages", exact: true }).click();
+  await c.getByRole("button", { name: "Show 4 earlier", exact: true }).click();
   assert.equal(await c.getByText("Round one: option C is not ready.").isVisible(), true, "the control did not open the earlier rounds");
 });
 
@@ -12747,7 +12752,7 @@ test("a thread of three messages, all since his last look, draws no fold control
   await need(laPanel(page, it), `No. ${it.n} draws no reply thread`);
   // Three messages are all drawn: the earlier round's answer shows, and nothing folds.
   await need(c.getByText("You chose A: Red."), `No. ${it.n}'s earlier round is not drawn in the thread`);
-  assert.equal(await c.getByRole("button", { name: /earlier message/ }).count(), 0, "a thread of three messages has a fold control");
+  assert.equal(await c.getByRole("button", { name: /earlier/ }).count(), 0, "a thread of three messages has a fold control");
   assert.equal(await c.getByText("Current round: pick again.").isVisible(), true, "the current round is not shown");
 });
 
@@ -12793,7 +12798,7 @@ test("a thread of six messages that all came since his last look draws no fold c
   const it = mk("since-all", 1, { earlier: EARLIER, lastAnswer: { choice: "b", at: LA_AT }, reply: "Current round: pick again.", replied: "2026-10-29T20:00:00Z" });
   const page = await open(t, { items: [it], storage: { "waiting.visit": "2026-10-26T00:00:00Z" } }); if (!page) return;
   await need(laPanel(page, it), `No. ${it.n} draws no reply thread`);
-  assert.equal(await card(page, it).getByRole("button", { name: /earlier message/ }).count(), 0, `No. ${it.n} folds messages that all came since his last look`);
+  assert.equal(await card(page, it).getByRole("button", { name: /earlier/ }).count(), 0, `No. ${it.n} folds messages that all came since his last look`);
   assert.equal(await card(page, it).getByText("Round one: option C is not ready.").isVisible(), true, `the first round of No. ${it.n} is folded, though it came since his last look`);
 });
 
@@ -12801,7 +12806,7 @@ test("a thread of three messages folds the two from before his last look, and th
   const it = mk("since-two", 1, { earlier: [{ answer: { choice: "a", at: "2026-10-27T10:00:00Z" }, reply: "Round one: option C is not ready.", replied: "2026-10-27T12:00:00Z" }], lastAnswer: { choice: "b", at: LA_AT } });
   const page = await open(t, { items: [it], storage: { "waiting.visit": "2026-10-28T12:00:00Z" } }); if (!page) return;
   await need(laPanel(page, it), `No. ${it.n} draws no reply thread`);
-  await need(card(page, it).getByRole("button", { name: "Show 2 earlier messages", exact: true }), `No. ${it.n}: the two messages from before his last look do not fold behind one control`);
+  await need(card(page, it).getByRole("button", { name: "Show 2 earlier", exact: true }), `No. ${it.n}: the two messages from before his last look do not fold behind one control`);
   assert.equal(await card(page, it).getByText("Round one: option C is not ready.").isVisible(), false, `the round from before his last look shows with the thread folded`);
   assert.equal(await card(page, it).getByText("You chose B: Blue.").isVisible(), true, `the answer since his last look is folded with the rest`);
 });
@@ -13286,7 +13291,7 @@ test("page-item-waits-on: No. 154 as stored today, answered on lastAnswer with n
   assert.match(await chipLabel(page, it), /, open$/, "the rail chip of No. 154 without waits does not say open");
 });
 
-test("page-item-waits-on: No. 154 waiting on a CI run sits in the Answered section, with a Sent badge, the run link and an answered chip", async (t) => {
+test("page-item-waits-on: No. 154 waiting on a CI run sits in the Answered section, with a Sent badge, the run link and a sent chip", async (t) => {
   const it = no154({ lastAnswer: ANSWERED, waits: { repo: WT_REPO, run: WT_RUN } });
   // A stale filed receipt for the item (its answer was closed once): the badge still reads Sent, never filed.
   const page = await open(t, { items: [it], receipts: { [it.id]: { filed: "2026-11-03T21:30:00Z" } } }); if (!page) return;
@@ -13299,7 +13304,7 @@ test("page-item-waits-on: No. 154 waiting on a CI run sits in the Answered secti
   await need(link, "No. 154's top row has no link to its CI run");
   assert.match(await linkWords(link), RUN_COPY, "the run link does not read 'waits on a CI run'");
   const chip = await chipLabel(page, it);
-  assert.match(chip, /, answered, waits on a CI run( in q_max)?$/, `the rail chip reads "${chip}", not answered and waiting on a CI run`);
+  assert.match(chip, /, sent, waits on a CI run( in q_max)?$/, `the rail chip reads "${chip}", not sent and waiting on a CI run`);
   const cls = await page.locator("#c-" + it.id).getAttribute("class");
   assert.match(cls, /\bsent\b/, "the rail chip is not drawn as sent");
   assert.doesNotMatch(cls, /filed/, "the rail chip is drawn as filed");
