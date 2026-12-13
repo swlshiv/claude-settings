@@ -12069,6 +12069,12 @@ const LA_AT = "2026-10-29T19:05:00Z"; // 14:05 CDT
 // The last answer and the reply form one reply thread, like the comments board between the owner and triage. Its frame is #thread-<id>.
 const LA_LONG = "A long reply that runs past three lines on a phone. ".repeat(8).trim(); // 415 characters
 const laPanel = (page, it) => card(page, it).locator(`#thread-${it.id}`);
+// Choice 13: a thread message's clock time sits behind a tap on its own row. A case that reads the time taps it first.
+const youTime = async (page, it) => {
+  const tap = laPanel(page, it).locator(".msgrow.you button").first();
+  await need(tap, `No. ${it.n}'s You row has no tap for its clock time`);
+  await tap.click();
+};
 const flat = (s) => s.replace(/\s+/g, " ").trim();
 // The panel's text, flattened. Every case needs exactly one panel, so a page that draws none fails on this line at once.
 const laText = async (page, it) => {
@@ -12088,6 +12094,7 @@ const laReplyLines = (page, it) => laReply(page, it).evaluate((e) => {
 test("a decision's last answer shows its letter and label, then its note, with the time in US Central 24-hour", async (t) => {
   const it = mk("la-one", 1, { lastAnswer: { choice: "b", note: "Only if it is cheap.", at: LA_AT } });
   const page = await open(t, { items: [it] }); if (!page) return;
+  await youTime(page, it);
   const p = await laText(page, it);
   assert.match(p, /\bYou\b.*Oct 29, 14:05 CDT/);
   assert.match(p, /You chose B: Blue\./);
@@ -12101,7 +12108,9 @@ test("the last answer's time names the zone and keeps midnight as 00, in summer 
   const cdt = mk("la-cdt", 1, { lastAnswer: { choice: "a", at: "2026-10-29T05:30:00Z" } });
   const cst = mk("la-cst", 2, { lastAnswer: { choice: "a", at: "2026-12-05T06:30:00Z" } });
   const page = await open(t, { items: [cdt, cst] }); if (!page) return;
+  await youTime(page, cdt);
   assert.match(await laText(page, cdt), /\bYou\b.*Oct 29, 00:30 CDT/);
+  await youTime(page, cst);
   assert.match(await laText(page, cst), /\bYou\b.*Dec 5, 00:30 CST/);
 });
 
@@ -12125,6 +12134,7 @@ test("the note 'accepted pick' is not shown in the last answer, as the receipt h
 test("a last answer with no choice on a decision shows its head and note and no answer line", async (t) => {
   const it = mk("la-noans", 1, { lastAnswer: { note: "Why not green?", at: LA_AT } });
   const page = await open(t, { items: [it] }); if (!page) return;
+  await youTime(page, it);
   const p = await laText(page, it);
   assert.match(p, /\bYou\b.*Oct 29, 14:05 CDT/);
   assert.match(p, /Note: Why not green\?/);
@@ -12169,6 +12179,7 @@ test("a task's last answer reads 'Marked done.' when done is true and 'Not marke
   const done = { ...TASK, id: "la-done", n: 3, lastAnswer: { done: true, at: LA_AT } };
   const not = { ...TASK, id: "la-notdone", n: 4, lastAnswer: { note: "It asks for an Apple ID. Which one?", at: LA_AT } };
   const page = await open(t, { items: [done, not] }); if (!page) return;
+  await youTime(page, done);
   const d = await laText(page, done), n = await laText(page, not);
   assert.match(d, /\bYou\b.*Oct 29, 14:05 CDT/);
   assert.match(d, /(^| )Marked done\./);
@@ -12242,7 +12253,7 @@ test("lost replies: a plain-text entry in an item's earlier replies is drawn in 
 
 test("lost replies: control: an object earlier reply beside the same current round is drawn in the thread", async (t) => {
   const it = mk("lost-earlier-obj", 2, { earlier: [{ reply: "Round one: keep it as it is.", replied: "2026-10-27T12:00:00Z" }], lastAnswer: { choice: "b", at: LA_AT }, reply: "Current round: pick again." });
-  const page = await open(t, { items: [it] }); if (!page) return;
+  const page = await open(t, { items: [it], storage: VISIT }); if (!page) return;
   await need(laPanel(page, it), `No. ${it.n} draws no reply thread`);
   await need(laPanel(page, it).getByText("Current round: pick again."), `No. ${it.n}'s current reply is not drawn in its thread`);
   assert.equal(await laPanel(page, it).getByText("Round one: keep it as it is.", { exact: true }).count(), 1, `the object earlier reply of No. ${it.n} is not drawn in its thread`);
@@ -12309,15 +12320,6 @@ test("a thread message names its writer, and its clock time is not at rest", asy
   assert.doesNotMatch(flat(await you.innerText()), /14:05/, `the time of the You row of No. ${it.n} shows at rest: "${flat(await you.innerText())}"`);
 });
 
-// Choice 12: each fact once. The Recommended line gives the letter and the why; the option's name sits on its own row.
-test("the Recommended line names its option by letter, not by name again", async (t) => {
-  const d = mk("rec-once", 1);
-  const page = await open(t, { items: [d] }); if (!page) return;
-  const rec = card(page, d).locator(".rechead");
-  await need(rec, `No. ${d.n} draws no Recommended line`);
-  assert.doesNotMatch(flat(await rec.innerText()), /\bRed\b/, `the Recommended line of No. ${d.n} repeats the option's name: "${flat(await rec.innerText())}"`);
-});
-
 // Choice 19: one reading column, about 50rem. A card with no pictures holds to it at 1280 wide.
 test("a card with no pictures is one reading column about 50rem wide at 1280 wide", async (t) => {
   const d = mk("column", 1);
@@ -12378,7 +12380,7 @@ const earlierText = (page, it, start) => laPanel(page, it).locator("p.msgtext", 
 test("the comment thread draws its newest message first, above the older ones", async (t) => {
   // Three messages, so the thread does not fold: an earlier reply, the owner's answer, then the newest reply.
   const it = mk("order-q", 80, { earlier: [{ replied: "2026-10-27T10:00:00Z", reply: "Earlier triage reply, first." }], lastAnswer: { choice: "b", at: LA_AT }, reply: "Newest triage reply.", replied: "2026-10-29T10:00:00Z" });
-  const page = await open(t, { items: [it] }); if (!page) return;
+  const page = await open(t, { items: [it], storage: VISIT }); if (!page) return;
   const txt = await laText(page, it);
   const newest = txt.indexOf("Newest triage reply."), first = txt.indexOf("Earlier triage reply, first.");
   assert.ok(newest >= 0 && first >= 0, `the thread does not hold both replies: ${txt.slice(0, 240)}`);
@@ -12415,7 +12417,7 @@ test("at 390 wide the newest reply of about 180 characters, five lines, shows wh
 
 test("an earlier reply folds to three measured lines behind its own Show more, and Show less unfolds it", async (t) => {
   const it = mk("rp-earlier", 1, { earlier: [{ replied: "2026-10-27T10:00:00Z", reply: LA_LONG }], lastAnswer: { choice: "b", at: LA_AT } });
-  const page = await open(t, { items: [it] }); if (!page) return;
+  const page = await open(t, { items: [it], storage: VISIT }); if (!page) return;
   await laText(page, it);
   await need(earlierBtn(page, it), `the earlier reply of No. ${it.n} has no Show more button`);
   const more = earlierBtn(page, it);
@@ -12435,7 +12437,7 @@ test("an earlier reply folds to three measured lines behind its own Show more, a
 test("at 390 wide an earlier reply of about 180 characters folds, and an earlier one-line reply has no Show more", async (t) => {
   const five = earlierReply(mk("rp-five-earlier", 1), TWO_HUNDRED);
   const short = earlierReply(mk("rp-short-earlier", 2), "Pick again.");
-  const page = await open(t, { items: [five, short], viewport: { width: 390, height: 844 } }); if (!page) return;
+  const page = await open(t, { items: [five, short], viewport: { width: 390, height: 844 }, storage: VISIT }); if (!page) return;
   assert.equal(await earlierBtn(page, short).count(), 0, `an earlier one-line reply of No. ${short.n} draws a Show more button`);
   // The full length is read before any act, from the scroll height: a folded reply's box is three lines, so its box height says nothing about the length.
   const before = await linesOf(earlierText(page, five, "Triage's reply, about two hundred"), true);
@@ -12447,7 +12449,7 @@ test("at 390 wide an earlier reply of about 180 characters folds, and an earlier
 
 test("Show more on an earlier reply is 44 px tall on a touch screen", async (t) => {
   const it = mk("rp-touch", 1, { earlier: [{ replied: "2026-10-27T10:00:00Z", reply: LA_LONG }], lastAnswer: { choice: "b", at: LA_AT } });
-  const page = await open(t, { items: [it], viewport: { width: 390, height: 844 }, hasTouch: true }); if (!page) return;
+  const page = await open(t, { items: [it], viewport: { width: 390, height: 844 }, hasTouch: true, storage: VISIT }); if (!page) return;
   const btn = earlierBtn(page, it);
   await need(btn, `the earlier reply of No. ${it.n} has no Show more button, on a touch screen`);
   const box = await btn.boundingBox();
@@ -12456,7 +12458,7 @@ test("Show more on an earlier reply is 44 px tall on a touch screen", async (t) 
 
 test("an opened earlier reply stays open while the owner picks an option, and does not open the context", async (t) => {
   const it = mk("rp-keep", 1, { context: CTX_TWO, earlier: [{ replied: "2026-10-27T10:00:00Z", reply: LA_LONG }], lastAnswer: { choice: "b", at: LA_AT } });
-  const page = await open(t, { items: [it] }); if (!page) return;
+  const page = await open(t, { items: [it], storage: VISIT }); if (!page) return;
   await need(earlierBtn(page, it), `No. ${it.n} has no Show more button on its earlier reply`);
   await earlierBtn(page, it).click();
   assert.equal(await card(page, it).getByText(REST_PARA).isVisible(), false, "Show more opened the context's rest");
@@ -12471,7 +12473,7 @@ test("an opened earlier reply stays open while the owner picks an option, and do
 // Enter on the earlier reply's button keeps keyboard focus on it through the repaint that the press causes.
 test("Enter on an earlier reply's Show more keeps focus on that button, which then reads Show less", async (t) => {
   const it = mk("rp-focus", 1, { earlier: [{ replied: "2026-10-27T10:00:00Z", reply: LA_LONG }], lastAnswer: { choice: "b", at: LA_AT } });
-  const page = await open(t, { items: [it] }); if (!page) return;
+  const page = await open(t, { items: [it], storage: VISIT }); if (!page) return;
   const more = earlierBtn(page, it);
   await need(more, `No. ${it.n} has no Show more button on its earlier reply`);
   assert.match(await btnWords(more), /^Show more\b/, `the earlier reply's button reads "${await btnWords(more)}" before Enter`);
@@ -12619,6 +12621,7 @@ test("a card with a saved answer keeps its receipt where it lands today, holds t
   assert.equal(await laPanel(page, it).isVisible(), false, "the thread shows before the owner unfolds the card");
   await need(c.locator("button.unfold"), "the saved card with a thread has no fold control");
   await c.locator("button.unfold").click();
+  await youTime(page, it);
   const p = await laText(page, it);
   assert.match(p, /\bYou\b.*Oct 29, 14:05 CDT/);
   assert.match(p, /You chose B: Blue\./);
@@ -14223,15 +14226,17 @@ const recOne = (id, n, over = {}) => mk(id, n, { recommended: "b", why: REC_WHY,
 // An old item: no recommendation (neither `recommended` nor `pick`) and no why.
 const noRec = (it) => { delete it.pick; delete it.why; return it; };
 
-test("Recommended line: the card draws its line above the options, with the letter, the label and the why", async (t) => {
+test("Recommended line: the card draws its line above the options, with the letter and the why, and not the label", async (t) => {
   const it = recOne("rec-line", 50);
   const page = await open(t, { items: [it] }); if (!page) return;
   await need(recLineOf(page, it), `No. ${it.n} draws no card-level Recommended line`);
   const line = recLineOf(page, it);
   assert.equal(await line.evaluate((el) => !!el.closest(".opts, label")), false, "the Recommended line sits inside an option");
   assert.deepEqual(await line.locator(".key").allInnerTexts(), ["B"], "the Recommended line does not name letter B");
-  const text = await lineText(line), at = ["Recommended:", "Blue", REC_WHY].map((s) => text.indexOf(s));
-  assert.ok(at.every((i) => i >= 0) && at[0] < at[1] && at[1] < at[2], `the Recommended line reads "${text}", not Recommended, then B, then Blue, then the why`);
+  const text = await lineText(line), at = ["Recommended:", REC_WHY].map((s) => text.indexOf(s));
+  assert.ok(at.every((i) => i >= 0) && at[0] < at[1], `the Recommended line reads "${text}", not Recommended, then the why`);
+  // The option's name sits on its row with the star; the line keeps the letter and the why (design notes, choice 12).
+  assert.doesNotMatch(text.replace(REC_WHY, ""), /Blue/, `the Recommended line repeats the option's name: "${text}"`);
   const lb = await line.boundingBox(), ob = await card(page, it).locator("label.opt").first().boundingBox();
   assert.ok(lb.y + lb.height <= ob.y, "the Recommended line is not above the options");
 });
@@ -14826,7 +14831,8 @@ test("page-filter-bar: under a Step filter, once the last open item is answered,
 test("page-filter-bar: the Lands in line is drawn for an item with a home, and for no item without one", async (t) => {
   const NO_HOME = { ...mk("dest-none", 160), home: undefined }, EMPTY_HOME = mk("dest-empty", 161, { home: "" });
   const page = await open(t, { items: [DECISION, NO_HOME, EMPTY_HOME] }); if (!page) return;
-  // Control, green on the old code: an item with a home draws its line.
+  // Control, green on the old code: an item with a home draws its line, in Details (design notes, choice 13).
+  await openDetails(page, DECISION);
   assert.match(await card(page, DECISION).locator(".dest").innerText(), /^Lands in c1\./, `control: No. ${DECISION.n} does not draw its Lands in c1 line`);
   const causes = [];
   for (const [it, why] of [[NO_HOME, "no home"], [EMPTY_HOME, "an empty home"]]) {
