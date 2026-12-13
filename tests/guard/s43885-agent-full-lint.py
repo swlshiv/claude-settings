@@ -308,6 +308,24 @@ al_suite_add("agent-full-lint: a whole-file run of skills/roadmap/tests/page.tes
              "Bash", "node --test skills/roadmap/tests/page.test.mjs", False, carries=AL_NO_CASE_CARRIES + ("--test-name-pattern",),
              cwd=AL_TABLE_CWD)
 
+# A unittest file run by a runner's own form (`python3 -m unittest`, `python3 -m pytest`, `pytest`) is read as the same file: a whole
+# run is refused, and a class, a node id or -k narrows it.
+for _label, _command in (
+        ("lint/test_ci_job.py by python3 -m unittest", "python3 -m unittest lint.test_ci_job"),
+        ("lint/test_ci_job.py by python3 -m pytest", "python3 -m pytest lint/test_ci_job.py"),
+        ("lint/test_ci_job.py by pytest", "pytest lint/test_ci_job.py"),
+):
+    al_suite_add("agent-full-lint: a whole-file run of %s from an agent is refused" % _label, "deny", "Bash", _command, False,
+                 carries=LONG_DRAFT_CARRIES, lacks=("merge queue",), cwd=AL_TABLE_CWD)
+for _label, _command in (
+        ("a dotted class of lint/test_ci_job.py by python3 -m unittest", "python3 -m unittest lint.test_ci_job.Steps"),
+        ("a node-id of lint/test_ci_job.py by python3 -m pytest", "python3 -m pytest lint/test_ci_job.py::Steps"),
+        ("a -k run of lint/test_ci_job.py by python3 -m pytest", "python3 -m pytest lint/test_ci_job.py -k passing"),
+        ("a node-id of lint/test_ci_job.py by pytest", "pytest lint/test_ci_job.py::Steps"),
+        ("a -k run of lint/test_ci_job.py by pytest", "pytest lint/test_ci_job.py -k passing"),
+):
+    al_suite_add("agent-full-lint: %s from an agent is allowed" % _label, "allow", "Bash", _command, False, cwd=AL_TABLE_CWD)
+
 # ---- F. The LONG table (.github/scripts/suite-seconds.json) against the selector (.github/scripts/touched-tests.py). Each check
 # reads the files of its own checkout (REPO) and no git read, so a copy with no .git runs it. Each one runs in-process, and
 # restores what it changes: a log check that leaves guard_stream's cached list or guard_merge's roots changed would skew
