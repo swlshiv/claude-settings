@@ -82,14 +82,20 @@ AGENT_TAIL = "a1f0e9d8c7b6a506"
 RPM_AGENT_TAIL = os.path.join(RPM, "agent-pass-tail.jsonl")  # this session spawned AGENT_TAIL; its ready pass sits before the last read cap of its file
 
 
+# Real readyChecks names from .github/stamp.json. Each holds parentheses, and one holds commas inside them, so the pass line's `checks` field
+# is not a run of non-parenthesis text (merge/merge.py READY_LINE_FIELDS). _build_readymark checks each name is in the stamp's list.
+RPM_REAL_CHECKS = ("CLAUDE.md size (warns, never fails)", "Unknown-read contract (guard + session_start)", "Guard-set lists (guardset4, guardset7, guardset8)")
+RPM_CHECKS = ", ".join(RPM_REAL_CHECKS)
+
+
 def _rpm_pass(sha):
     """The stdout line of run_ready_checks on a pass, as the Bash result carries it."""
-    return "merge: the ready checks (check invariants) pass on %s." % sha[:9]
+    return "merge: the ready checks (%s) pass on %s." % (RPM_CHECKS, sha[:9])
 
 
 def _rpm_pass_skipped(sha, skipped):
     """The stdout line of run_ready_checks on a pass beside `skipped` listed action steps this tool cannot run, as the Bash result carries it."""
-    return "merge: the ready checks (check invariants) pass on %s, %d skipped." % (sha[:9], skipped)
+    return "merge: the ready checks (%s) pass on %s, %d skipped." % (RPM_CHECKS, sha[:9], skipped)
 
 
 def _rpm_ready_run(tool_id, *results):
@@ -257,6 +263,9 @@ lazy_fixture([RPM_AGENT_TAIL], _build_agent_tail)
 
 
 def _build_readymark():
+    with open(os.path.join(REPO, ".github", "stamp.json"), encoding="utf-8") as handle:
+        listed = json.load(handle)["merge"]["readyChecks"]
+    _rpr_need(all(name in listed for name in RPM_REAL_CHECKS), "the pass lines name checks the stamp's merge.readyChecks does not list: %r" % (RPM_REAL_CHECKS,))
     materialize(RPR)  # the records-page fixture: its heads and fake gh answers are the ones these transcripts name
     os.makedirs(RPM, exist_ok=True)
     current = _rpr_git(RPR_SEED, "rev-parse", "--verify", "feat-current")
@@ -304,7 +313,7 @@ def _build_readymark():
         "fgpass": ready_out,
         "bgmoved": ready_out,
         "rmother": _rpm_pass(current) + "\nmerge: #13 stays a draft. Mark it ready after its draft run shows.",
-        "bgpartial": "merge: the ready checks (check invariants) are still running on %s." % current[:9],
+        "bgpartial": "merge: the ready checks (%s) are still running on %s." % (RPM_CHECKS, current[:9]),
         "bgoldnote": _rpm_pass(older) + "\n" + RPM_DRAFT_LINE,
         "bgfailpass": _rpm_pass(current) + "\n" + RPM_DRAFT_LINE,
         "bgnostart": ready_out,

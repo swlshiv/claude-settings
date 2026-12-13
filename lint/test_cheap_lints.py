@@ -233,7 +233,26 @@ class CheapLints(unittest.TestCase):
     def test_no_line_matches_the_merge_ready_pass_format(self):
         pattern = merge.ready_line_pattern(merge.READY_PASS_FMT)
         sample = merge.READY_PASS_FMT.format(checks="Pass one, Pass two", sha="b7ef443524")
-        self.assertIsNotNone(pattern.search(sample), "control: the pattern misses its own sample line, so the check below proves nothing")
+        self.assertIsNotNone(pattern.search(sample), "control: the pattern misses its own sample line, so the checks below prove nothing")
+        import guard_merge  # hooks/guard_merge.py: the merge guard's reader of these lines (_ready_stood_shas)
+        # Real names from .github/stamp.json merge.readyChecks. Each holds parentheses, and the last holds commas inside them.
+        names = ("CLAUDE.md size (warns, never fails)", "Unknown-read contract (guard + session_start)", "Guard-set lists (guardset4, guardset7, guardset8)")
+        with open(os.path.join(ROOT, ".github", "stamp.json"), encoding="utf-8") as handle:
+            listed = json.load(handle)["merge"]["readyChecks"]
+        self.assertTrue(all(name in listed for name in names), "premise: merge.readyChecks in .github/stamp.json does not list every name: %r" % (names,))
+        with self.subTest("a line that is not a pass line matches neither format and gives the guard no head"):
+            still = "merge: the ready checks (%s) are still running on b7e05c2c1." % ", ".join(names)
+            self.assertIsNone(pattern.search(still), "a line that is not a pass line matches merge.READY_PASS_FMT: %r" % still)
+            self.assertEqual(guard_merge._ready_stood_shas(still, merge), set(), "the guard reads a head from a line that is not a pass line: %r" % still)
+        for checks in (names[0], ", ".join(listed)):  # one real name, and the full real list the ready run prints
+            for fmt, extra in ((merge.READY_PASS_FMT, {}), (merge.READY_PASS_SKIPPED_FMT, {"skipped": 1})):
+                line = fmt.format(checks=checks, sha="b7e05c2c1", **extra)
+                with self.subTest("pattern", fmt=fmt, checks=checks[:40]):
+                    self.assertIsNotNone(merge.ready_line_pattern(fmt).search(line),
+                                         "the pattern of %r misses a pass line whose check names hold parentheses: %r" % (fmt, line))
+                with self.subTest("reader", fmt=fmt, checks=checks[:40]):
+                    self.assertEqual(guard_merge._ready_stood_shas(line, merge), {"b7e05c2c1"},
+                                     "the guard's reader finds no head on a pass line whose check names hold parentheses: %r" % line)
         rc, lines = run_cheap(config_text(["Pass one", "Pass two", "other:Other pass"]))
         self.assertTrue(verdicts(lines), "premise: the run printed no verdict line, so the check below would pass for free: %r" % lines)
         hits = [line for line in lines if pattern.search(line)]
