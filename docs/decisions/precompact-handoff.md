@@ -84,7 +84,7 @@ Owner, 2026-10-13 11:20 CDT: the reorient and re-read hooks live in claude-setti
     - The plan read sets no time limit of its own (decision `outsider-fixed-numbers`): the app's hook limit bounds a hung git.
 
 21. **Owner rulings of Dec 6, 2026, and of Dec 9 to 11, 2026 (compaction-settings lane and the audit hold).** Quoted words are the owner's own.
-   - **Audit hold pauses, never releases (owner rulings, Dec 9 to 11, 2026).** Silence, a successful stop of the audit agent, an end notice that says failed, killed or stopped with no report, or an unreadable transcript ends in a pause. A later `Audit:` spawn does not undo that stop or end. Only the owner's word ends a pause.
+   - **Audit hold pauses, never releases (owner rulings, Dec 9 to 11, 2026).** Silence, a successful stop of the audit agent, an end notice that says failed, killed or stopped with no report, or an unreadable transcript ends in a pause. That stop or end still counts after a later `Audit:` spawn. Only the owner's word ends a pause.
      - Owner ruling, 20:17 CST Dec 9, 2026 (reply to a question): "I'd say it's more likely I'd want it to force itself to pause rather than override itself or be stuck in a loop and so it brings my attention to what went wrong and solves it without providing a permanent way out". Recorded from the session's scratch summary; not checked against the chat.
      - Owner ruling, 20:19 CST Dec 9, 2026: "the session CAN stop the agent but in doing so it also must stop itself until I'm around".
      - Owner ruling, 20:20 CST Dec 9, 2026: "Approved on ten minutes of silence". The silence window is `AUDIT_SILENCE_SECONDS`, 600 s.
