@@ -23,64 +23,64 @@ record-writing, and the owner will measure cost and quality. Writing prose and r
 
 | Point | Model | Effort | What a finding does | Record that set it, with its date |
 |---|---|---|---|---|
-| `CLAUDE_CODE_SUBAGENT_MODEL` | sonnet | n/a | n/a | n/a |
-| Explore, claude-code-guide | haiku | xhigh | n/a | n/a |
-| Explore that audits or judges meaning, not a plain search | sonnet or opus, when its brief's first non-blank line carries the `Audit:` marker (owner, 2026-11-01 18:38 CST, item 137, pick a); set per spawn, which overrides the frontmatter `haiku` | high | n/a | n/a |
-| test-author | haiku | xhigh | n/a | n/a |
-| reviewer | haiku | xhigh | n/a | n/a |
-| reviewer, per round (the round rows below) | the round rows: haiku at xhigh on round 1 of every change, a guard or check change included (owner ruling, 2026-11-17 19:45 CST), sonnet from round 2, on a fix verifier, on round 3 and on a granted round 4; set per spawn, which overrides the frontmatter `haiku` | the round rows | n/a | n/a |
-| record-writer (`agents/record-writer.md`) | haiku | xhigh | n/a | n/a |
-| builder | sonnet | high | n/a | n/a |
-| builder, try 3 after a FAIL at review round 2, or a round 1 FAIL with failed fix verifiers | the round rows: sonnet, high effort (owner item 893) | the round rows | n/a | n/a |
-| Plan (`agents/plan.md`) | opus | high | n/a | n/a |
-| designer (`agents/designer.md`) | opus, the owner's standing grant of 2026-10-26 | high | n/a | n/a |
-| design-reviewer (`agents/design-reviewer.md`) | opus, the owner's standing grant of 2026-10-26 | high | n/a | n/a |
-| refuter (`agents/refuter.md`) | opus, the owner's ruling of 2026-11-06 12:43 CST, waiting-page item 279, pick d (decision `plan-refuter`) | high | n/a | n/a |
-| general-purpose, `claude` | sonnet, pinned in its agent file | model default | n/a | n/a |
-| main session | unset, account default | model default | n/a | n/a |
-| `fallbackModel` | sonnet | n/a | n/a | n/a |
-| `advisorModel` | opus | n/a | n/a | n/a |
-| fast mode | opt-in per session | n/a | n/a | n/a |
-| `haiku`, `opus`, `sonnet`, `fable` aliases; `availableModels`; the `/model` picker | not pinned; no `availableModels`; built-in list | n/a | n/a | n/a |
-| skills | no `model:` pin | none | n/a | n/a |
-| skill `ci-hygiene` | no model pin; runs on the caller's model | none | n/a | n/a |
-| skill `compliance-check` | no model pin; runs on the caller's model | none | n/a | n/a |
-| skill `design-review` | no model pin; runs on the caller's model | none | n/a | n/a |
-| skill `design-explore` | no model pin; runs on the caller's model | none | n/a | n/a |
-| skill `fresh-prose` | no model pin; runs on the caller's model | none | n/a | n/a |
-| skill `impeccable` | no model pin; runs on the caller's model | none | n/a | n/a |
-| skill `plain-english-map` | no model pin; runs on the caller's model | none | n/a | n/a |
-| skill `project-ops` | no model pin; runs on the caller's model | none | n/a | n/a |
-| skill `ios-apps` | no model pin; runs on the caller's model | none | n/a | n/a |
-| skill `roadmap` | no model pin; runs on the caller's model | none | n/a | n/a |
-| skill `waiting-page` | no model pin; runs on the caller's model | none | n/a | n/a |
-| cloud routines | sonnet | default | n/a | n/a |
-| Claude GitHub Action, if added | haiku | xhigh | n/a | n/a |
-| teammates, Workflow `agent()` | the role table, by `agentType` | the role table | n/a | n/a |
-| coordinator, standing session (decision `session-tiers`; overrides the separate-sessions row below) | sonnet, the owner's role-layout ruling of 2026-11-13 13:51 CST (`own-747-role-layout`, page item 747) | high, the same ruling | n/a | n/a |
-| triage, standing session (decision `session-tiers`; overrides the separate-sessions row below) | sonnet, the owner's role-layout ruling of 2026-11-13 13:51 CST (`own-747-role-layout`, page item 747) | high, the same ruling | n/a | n/a |
-| consultant, owner-started session (decision `session-tiers`; overrides the separate-sessions row below) | opus, the owner's role-layout ruling of 2026-11-13 13:51 CST (`own-747-role-layout`, page item 747) | medium, the same ruling | n/a | n/a |
-| batch runner, in this repo and in child repos (decision `session-tiers`; overrides the separate-sessions row below) | claude-sonnet-5-5, the owner's ruling of 2026-11-12 13:07 CST (R52), which ends, for the batch runner, his Opus hold of 2026-11-11 13:52 CST; it becomes the default when its batches show no wrong drop, no wrong merge and no stalled batch against the Opus runs before it | medium, the owner's ruling of 2026-11-12 13:07 CST (R52) | n/a | n/a |
-| separate sessions (`start_session`, `create_session`) | main model unless the owner names one. A `start_session` with no `model` runs the caller's model; the first-prompt check blocks a started session above Sonnet unless a model was named (decision `start-checks-after-call`) | default | n/a | n/a |
-| lane (decision `session-tiers`) | sonnet (temporary), the owner's ruling of 2026-11-08 12:21 CST, waiting-page item 439 (lane-model-sonnet), pick none; debt `lane-model-recheck` rechecks it | high, the owner's ruling of 2026-12-05 17:46 CST; set by the start's effort field, below | n/a | n/a |
-| arbiter session (decision `session-tiers`) | opus, the owner's role-layout ruling of 2026-11-13 13:51 CST (`own-747-role-layout`, page item 747) | medium, the same ruling | n/a | n/a |
-| safety-classifier fallback | on, the default | n/a | n/a | n/a |
+| `CLAUDE_CODE_SUBAGENT_MODEL` | sonnet | n/a |
+| Explore, claude-code-guide | haiku | xhigh |
+| Explore that audits or judges meaning, not a plain search | sonnet or opus, when its brief's first non-blank line carries the `Audit:` marker (owner, 2026-11-01 18:38 CST, item 137, pick a); set per spawn, which overrides the frontmatter `haiku` | high |
+| test-author | haiku | xhigh |
+| reviewer | haiku | xhigh |
+| reviewer, per round (the round rows below) | the round rows: haiku at xhigh on round 1 of every change, a guard or check change included (owner ruling, 2026-11-17 19:45 CST), sonnet from round 2, on a fix verifier, on round 3 and on a granted round 4; set per spawn, which overrides the frontmatter `haiku` | the round rows |
+| record-writer (`agents/record-writer.md`) | haiku | xhigh |
+| builder | sonnet | high |
+| builder, try 3 after a FAIL at review round 2, or a round 1 FAIL with failed fix verifiers | the round rows: sonnet, high effort (owner item 893) | the round rows |
+| Plan (`agents/plan.md`) | opus | high |
+| designer (`agents/designer.md`) | opus, the owner's standing grant of 2026-10-26 | high |
+| design-reviewer (`agents/design-reviewer.md`) | opus, the owner's standing grant of 2026-10-26 | high |
+| refuter (`agents/refuter.md`) | opus, the owner's ruling of 2026-11-06 12:43 CST, waiting-page item 279, pick d (decision `plan-refuter`) | high |
+| general-purpose, `claude` | sonnet, pinned in its agent file | model default |
+| main session | unset, account default | model default |
+| `fallbackModel` | sonnet | n/a |
+| `advisorModel` | opus | n/a |
+| fast mode | opt-in per session | n/a |
+| `haiku`, `opus`, `sonnet`, `fable` aliases; `availableModels`; the `/model` picker | not pinned; no `availableModels`; built-in list | n/a |
+| skills | no `model:` pin | none |
+| skill `ci-hygiene` | no model pin; runs on the caller's model | none |
+| skill `compliance-check` | no model pin; runs on the caller's model | none |
+| skill `design-review` | no model pin; runs on the caller's model | none |
+| skill `design-explore` | no model pin; runs on the caller's model | none |
+| skill `fresh-prose` | no model pin; runs on the caller's model | none |
+| skill `impeccable` | no model pin; runs on the caller's model | none |
+| skill `plain-english-map` | no model pin; runs on the caller's model | none |
+| skill `project-ops` | no model pin; runs on the caller's model | none |
+| skill `ios-apps` | no model pin; runs on the caller's model | none |
+| skill `roadmap` | no model pin; runs on the caller's model | none |
+| skill `waiting-page` | no model pin; runs on the caller's model | none |
+| cloud routines | sonnet | default |
+| Claude GitHub Action, if added | haiku | xhigh |
+| teammates, Workflow `agent()` | the role table, by `agentType` | the role table |
+| coordinator, standing session (decision `session-tiers`; overrides the separate-sessions row below) | sonnet, the owner's role-layout ruling of 2026-11-13 13:51 CST (`own-747-role-layout`, page item 747) | high, the same ruling |
+| triage, standing session (decision `session-tiers`; overrides the separate-sessions row below) | sonnet, the owner's role-layout ruling of 2026-11-13 13:51 CST (`own-747-role-layout`, page item 747) | high, the same ruling |
+| consultant, owner-started session (decision `session-tiers`; overrides the separate-sessions row below) | opus, the owner's role-layout ruling of 2026-11-13 13:51 CST (`own-747-role-layout`, page item 747) | medium, the same ruling |
+| batch runner, in this repo and in child repos (decision `session-tiers`; overrides the separate-sessions row below) | claude-sonnet-5-5, the owner's ruling of 2026-11-12 13:07 CST (R52), which ends, for the batch runner, his Opus hold of 2026-11-11 13:52 CST; it becomes the default when its batches show no wrong drop, no wrong merge and no stalled batch against the Opus runs before it | medium, the owner's ruling of 2026-11-12 13:07 CST (R52) |
+| separate sessions (`start_session`, `create_session`) | main model unless the owner names one. A `start_session` with no `model` runs the caller's model; the first-prompt check blocks a started session above Sonnet unless a model was named (decision `start-checks-after-call`) | default |
+| lane (decision `session-tiers`) | sonnet (temporary), the owner's ruling of 2026-11-08 12:21 CST, waiting-page item 439 (lane-model-sonnet), pick none; debt `lane-model-recheck` rechecks it | high, the owner's ruling of 2026-12-05 17:46 CST; set by the start's effort field, below |
+| arbiter session (decision `session-tiers`) | opus, the owner's role-layout ruling of 2026-11-13 13:51 CST (`own-747-role-layout`, page item 747) | medium, the same ruling |
+| safety-classifier fallback | on, the default | n/a |
 | Agent spawn judge (`hooks/call_judge.py`, PreToolUse on Agent, so an override can lift it) | claude-sonnet-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort | refuses the act; an override lifts it, except the Explore model veto | `haiku-prompt-hooks`, owner ruling 2026-10-07 |
 | prose judge (`hooks/prose_judge.py`, PreToolUse on Edit and Write; a model call only for a path with a `decisions` folder segment) | haiku, through `decision_watch.invoke_model` | xhigh | refuses the edit to a `decisions` path; an override lifts it; a model error allows | `haiku-prompt-hooks`, owner ruling 2026-10-07 |
 | reply judge (`hooks/reply_judge.py`, Stop) | haiku, through `decision_watch.invoke_model` | xhigh | note only the session sees for an older rule (the note opens the next turn); log only for a newer rule; never refuses | `reply-judge-samples-never-refuses`, owner ruling 2026-10-13 11:33 CDT (never refuses; note on the next turn) and owner ruling 2026-11-25 12:11 CST (newer rules log only) |
 | report guard past-ruling check (`lint/report_guard.py`, Stop) | claude-sonnet-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort | refuses the turn's end (a Stop block); an override lifts it | `question-form` item 8, owner rulings 2026-11-01 18:48 CST and 18:55 CST |
-| feedback guard (`hooks/feedback_guard.py`, Stop; one call per Stop that has a new inbox item and an older item to compare with) | claude-haiku-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort | notice the owner sees: one systemMessage line; never blocks the turn | `owner-feedback-inbox`, Repeats bullet, landed 2026-11-02 |
+| feedback guard (`hooks/feedback_guard.py`, Stop; one call per Stop that has a new inbox item and an older item to compare with) | claude-haiku-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort | notice the owner sees: one systemMessage line; never blocks the turn | feedback log record (owner-feedback-inbox), Repeats bullet, landed 2026-11-02 |
 | question reviewer (the same script, on AskUserQuestion and on an ArtifactData write of a waiting-page item) | claude-opus-5-5, through `decision_watch.invoke_model`, by the owner's standing grant of 2026-10-21, given at class level for this hook (decision `question-reviewer-agent-hook`) | model default: the call passes no effort | refuses the question box or the waiting-page item write; an override lifts it | `question-reviewer-agent-hook`, owner rulings 2026-10-22 10:18 CDT |
 | SendMessage wording judge (`hooks/sendmessage_state.py`, PreToolUse; one call on every send except a reply to a peer or a send to a standing session, so an override can lift it) | claude-sonnet-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort | refuses the send; an override lifts it | `haiku-prompt-hooks`, owner ruling 2026-10-07 |
 | merge prose judge (`merge/merge.py`, `prose_judge_calls`: one call per prompt of a merged PR's claim lines, after the lock is released) | haiku, through `decision_watch.invoke_model` | xhigh | note only the session sees: report lines printed after the merge lands; refuses no merge | `claims-carry-backing`, Model judge at merge section, landed 2026-11-06 |
 | merge where-else judge (`merge/merge.py`, `where_else_run`: one call per job of the plan, after the lock is released) | haiku, through `decision_watch.invoke_model` | xhigh | note only the session sees: candidate lines in the merge report; refuses no merge | `where-else-judge-prints-places`, landed 2026-11-14 |
 | prove route judge (`lint/prove_route_judge.py`, one call per file) | haiku, through `decision_watch.invoke_model` | xhigh | note only the session sees: one score line; judges no edit and refuses nothing | `claims-carry-backing`, Scored section, measured 2026-11-07 |
 | judge fallback (`hooks/guard_agent_spawn.py`, `JUDGE_FALLBACK_MODEL` and `JUDGE_FALLBACK_EFFORT`, read only when neither the pointer's record nor the record beside the code can be read) | haiku, set in code, never above a row's model | xhigh | log only: one stderr line `fallback` when it runs; the judge it stands in for sets the finding | `agent-model-cap`, the one-spot paragraph below, owner 2026-12-12 14:43 CST |
-| hook cap test (`bin/hook-cap-test`, one `claude -p` run per test) | haiku, set in the call, as `--model` | none set: the run passes no effort flag | n/a | n/a |
-| plain-diff mod note (`mods/plain-diff/hooks/register.mjs`, `$.model.complete`, one call per file with no note) | haiku, set in the call | none set: the call passes no effort field | n/a | n/a |
+| hook cap test (`bin/hook-cap-test`, one `claude -p` run per test) | haiku, set in the call, as `--model` | none set: the run passes no effort flag |
+| plain-diff mod note (`mods/plain-diff/hooks/register.mjs`, `$.model.complete`, one call per file with no note) | haiku, set in the call | none set: the call passes no effort field |
 | decision watch (`hooks/decision_watch.py`) | haiku | xhigh | notice the owner sees: through the decision watch mod's toast, since no Stop row runs it; never refuses | `decision-watch-mod-limits`, arbiter ruling 2026-10-14 00:09 CDT and owner ruling 2026-10-21 16:28 CDT |
 | decision watch mod (`mods/decision-watch/hooks/register.mjs`, `$.model.complete`, the turn-end judge) | haiku, set in the call, through `$.model.complete`, the app login; the python path above stays xhigh | session default: the call passes no effort field | notice the owner sees: a toast on a FLAG or UNKNOWN verdict and on each config notice; an ALLOW shows nothing; never blocks the turn | `decision-watch-mod-limits`, arbiter ruling 2026-10-14 00:09 CDT (notice toasts) and owner ruling 2026-10-21 16:28 CDT (turn.complete trigger) |
-| every other hook and guard | no model; plain code | n/a | n/a | n/a |
+| every other hook and guard | no model; plain code | n/a |
 | local_time (`hooks/call_judge.py`, the plain asks `_ask_verdict` and `opus_scope`, which `hooks/local_time.py` reaches on a plain owner prompt only; a model call only for a plain owner prompt that names a model of `MODEL_FAMILIES` and passes its gates, plus one scope read after a yes for Opus or Fable that names no role and has an earlier prompt; one call for a prompt with the whole word `override`; a judge error ends a held model; a first-word `override` with a reason still grants a one-act override and no model) | haiku, through `decision_watch.invoke_model` | low | log only: a yes grants a one-act override or a held model; a judge error grants nothing and writes one stderr line; never refuses | `owner-override`, plain override ask (owner ask 2026-11-07 12:44 CST); `agent-model-cap`, the owner's model word (owner, 2026-11-24 22:35 CST, every model) |
 
 **The judge rows: one spot** (owner, 14:43 CST Dec 12, 2026, on the model table: "All should be in one spot only"). The table above holds the model and effort of every judge and model call, and no code types a second copy. owner, 2026-12-12 23:33 CST: the table also says what each judge's finding does and which record set it. A row's key is its first cell before the `(`, lowercase (`prose judge`). Each Python call of `decision_watch.invoke_model` passes `row='<its key>'` and passes no model or effort; the call reads both from its row when it runs (`judge_model_effort` in `hooks/guard_agent_spawn.py`, beside `role_model_table`, on the same record text). A call with no row takes the `decision watch` row. A copy that cannot read the table (a mod's `$.model.complete`, a `--model` argument, `settings.json` env) is compared with the row that names its file in backticks in the first cell. `lint/check_agent_models.py` fails a call with no row, a row the table lacks, a typed model or effort, a copy that differs from its row, and a row whose file is gone, each as file:line; a row or model that is no literal makes it exit 2. A call reads the record of the pointer checkout, and when that has no record or no such row it reads the record of the clone that holds the file (`hooks/` and `docs/decisions/` sit in one clone, also when `~/.claude/hooks` holds symlinks), one file read per source and none on a path that makes no call. Only when both fail does it run on `JUDGE_FALLBACK_MODEL` (haiku, at `JUDGE_FALLBACK_EFFORT`, xhigh) and say `fallback` once on stderr; Haiku is the lowest model of the table, so the fallback is never above a row's model. **Named exceptions** (owner, 15:39 CST Dec 12, 2026: "I understand sometimes a pointer doesn't work, but those need to be named exceptions with a test/check that keeps them tightly in line"). A model or effort that code must hold because no pointer can work there is one entry of `NO_POINTER_EXCEPTIONS` in `lint/check_agent_models.py`: its file, its name, why no pointer works, and the row it is kept equal to. The `judge fallback` row holds the fallback's model and effort. The check fails an entry whose file, name or row is gone, and a value that differs from its row, each as file:line.
