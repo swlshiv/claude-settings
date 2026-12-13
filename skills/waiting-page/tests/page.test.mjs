@@ -4446,6 +4446,8 @@ const KINDS = {
   "a None of these with a note": async (page, it) => { await card(page, it).getByRole("button", { name: `None of these on No. ${it.n}`, exact: true }).click(); await page.fill(`#n-${it.id}`, "Green, please"); await ownSend(page, it); },
   "a note-only task": async (page, it) => { await page.fill(`#n-${it.id}`, "Which cable?"); await ownSend(page, it); },
   "a pick": async (page, it) => { await choose(page, it, "a"); await ownSend(page, it); },
+  // A page Send from the bar: the pick, then the bar's Send. Its receipt keeps its own Undo for 8 s, like a card's own Send.
+  "a bar pick": async (page, it) => { await choose(page, it, "a"); await send(page); },
 };
 const itemFor = (kind, n) => (kind === "a note-only task" ? { ...TASK, id: "nt" + n, n, added: at(5 + n) } : mk("k" + n, n, { added: at(5 + n) }));
 // The first Send, then a second 2 s later, each from its own card. Returns the page and the two items with the page's time at each Send.
@@ -4538,24 +4540,28 @@ test("strip polish: blocking line: a pick on a Blocking item still reads 1 block
 
 // A page Send replaces only an earlier page Send's receipt. A card's own Send keeps its receipt, whichever came first: a folded pick in its slot, or a comment in the box.
 const barSend = async (page, it) => { await choose(page, it, "a"); await send(page); await page.waitForFunction((id) => !!window.__answers()[id], it.id); };
-test("strip polish: bar Send: a page Send after a page Send leaves one receipt in the box, the newer one", async (t) => {
-  const a = mk("bar-a", 1), b = mk("bar-b", 2);
-  const page = await open(t, { items: [a, b] }); if (!page) return;
-  await barSend(page, a);
-  await barSend(page, b);
-  const n = await page.locator("#sent .sent-one").count();
-  assert.equal(n, 1, `two page Sends left ${n} receipts in the box, not 1: the earlier page Send's receipt was kept`);
-  assert.equal(await page.getByRole("button", { name: /^Undo/ }).count(), 1, "the earlier page Send's receipt still holds an Undo");
+test("strip polish: bar Send: a page Send after a page Send keeps each receipt and its own Undo for its 8 s, and one Undo restores only its own answer", async (t) => {
+  // Each bar Send keeps its receipt until its own Undo window ends, so the later Send does not drop the earlier receipt.
+  const s = await sendTwoApart(t, "a bar pick", "a bar pick"); if (!s) return;
+  await runTo(s.page, s.t1 + 5000);
+  const n = await s.page.locator("#sent .sent-one").count();
+  assert.equal(n, 2, `two page Sends left ${n} receipts in the box at 5 s, not 2: the earlier page Send's receipt was dropped before its 8 s ended`);
+  await checkTwoReceipts(s);
 });
-test("strip polish: bar Send: a page Send after a card's comment keeps the comment's receipt, and drops only the earlier page receipt", async (t) => {
+test("strip polish: bar Send: a page Send after a card's comment keeps the comment's receipt, and the earlier page receipt leaves only when its own 8 s ends", async (t) => {
   const a = mk("bar-a", 1), b = mk("bar-b", 2), c = mk("bar-c", 3);
-  const page = await open(t, { items: [a, b, c] }); if (!page) return;
+  const page = await open(t, { items: [a, b, c], timers: true }); if (!page) return;
   await barSend(page, a);
+  const t1 = await page.evaluate(() => Date.now());
   await KINDS["a comment"](page, c);
   await page.waitForFunction((id) => !!window.__answers()[id], c.id);
+  await runTo(page, t1 + 4000);
   await barSend(page, b);
-  const n = await page.locator("#sent .sent-one").count();
-  assert.equal(n, 2, `the box holds ${n} receipts after the second page Send, not 2: the comment's receipt or the earlier page receipt was not kept right`);
+  const three = await page.locator("#sent .sent-one").count();
+  assert.equal(three, 3, `the box holds ${three} receipts after the second page Send, not 3: the earlier page receipt was dropped inside its own 8 s`);
+  await runTo(page, t1 + 9500);
+  const two = await page.locator("#sent .sent-one").count();
+  assert.equal(two, 2, `the box holds ${two} receipts 9.5 s after the first page Send, not 2: the earlier page receipt did not leave when its 8 s ended`);
   assert.match(await page.locator("#sent").innerText(), /Comment sent\./, "the comment's receipt is not in the box after a page Send");
 });
 test("strip polish: bar Send: a card's own Send before a page Send keeps the card's folded receipt, and the page Send's receipt is the one in the box", async (t) => {
@@ -7651,13 +7657,16 @@ test("lost replies: control: an object lastAnswer on a closed line is drawn as t
   assert.ok(said.includes("Marked done."), `the open line of No. ${it.n} does not draw its object last answer: ${JSON.stringify(said)}`);
 });
 
-test("ask-phase-out: a closed item's line has no Mark read, and opening its row in the replies strip writes dismissed with update on items, sets and deletes nothing", async (t) => {
+test("ask-phase-out: a closed item's line has no Mark read, and opening its row behind the closed-replies fold in the replies strip writes dismissed with update on items, sets and deletes nothing", async (t) => {
   const page = await open(t, { items: [AP_OPEN, AP_CLOSED] }); if (!page) return;
   await mustHave(page, `#tier-answered #line-${AP_CLOSED.n}`, `one line of No. ${AP_CLOSED.n}`);
   assert.equal(await page.locator(`#tier-answered #line-${AP_CLOSED.n}`).getByRole("button", { name: /^Mark read/ }).count(), 0, `the line of No. ${AP_CLOSED.n} draws a Mark read button`);
   await stripMust(page);
+  // A closed item's reply sits behind one fold row in the strip: the row is there before the press, and the reply's row only after it.
+  await mustHave(page, "#rs-closed", "fold row for closed replies in the replies strip");
+  await page.click("#rs-closed");
   const row = stripRow(page, `No. ${AP_CLOSED.n}`);
-  assert.equal(await row.count(), 1, `the strip has no row for No. ${AP_CLOSED.n}`);
+  assert.equal(await row.count(), 1, `the strip has no row for No. ${AP_CLOSED.n} behind its fold`);
   await headOf(row).click();
   await apWaitUpdates(page, "items", 1);
   const ups = await apWrites(page, "items");
@@ -7666,6 +7675,60 @@ test("ask-phase-out: a closed item's line has no Mark read, and opening its row 
   assert.deepEqual(Object.keys(ups[0].body), ["dismissed"], `the update writes ${Object.keys(ups[0].body).join(", ")}, not only dismissed`);
   assert.match(ups[0].body.dismissed, DIS_ISO, `dismissed is not an ISO time: ${ups[0].body.dismissed}`);
   assert.deepEqual(await apBad(page, "items"), [], "opening the row made a set or a delete on items");
+});
+
+// Closed replies fold behind one row, after the open replies. Their rows draw only once that row opens, and the press itself writes nothing.
+test("replies strip: two closed replies fold behind one row, the open reply stays above it, and the closed replies draw only once the row opens", async (t) => {
+  const shutTwo = mk("ap-closed-two", 82, { status: "closed", closed: "2026-11-09T16:00:00Z", home: "step:ask-phase-out", reply: "Filed as step ask-phase-out, too." });
+  const page = await open(t, { items: [TASK, STRIP_ITEM, AP_CLOSED, shutTwo], answers: answerOf(STRIP_ITEM, "a") }); if (!page) return;
+  await stripMust(page);
+  await mustHave(page, "#rs-closed", "fold row for closed replies in the replies strip");
+  const foldWords = ((await page.locator("#rs-closed").textContent()) || "").replace(/\s+/g, " ").trim();
+  assert.equal(foldWords, "2 replies on closed items", `the fold row reads "${foldWords}", not "2 replies on closed items"`);
+  const shownBefore = await stripOf(page).locator("li.rs-row").count();
+  assert.equal(shownBefore, 1, `the strip draws ${shownBefore} reply rows before the fold opens, not 1: a closed reply is not behind the fold`);
+  const kids = stripOf(page).locator("li");
+  assert.match(await kids.nth(0).textContent(), new RegExp(`No\\. ${STRIP_ITEM.n}`), "the open reply is not the first row of the strip, above the fold");
+  assert.equal(await kids.nth(1).getAttribute("class"), "rs-closed", "the fold row is not the strip's second row, right after the open reply");
+  await page.click("#rs-closed");
+  assert.equal(await page.locator("#rs-closed").getAttribute("aria-expanded"), "true", "the fold row does not read expanded after its press");
+  assert.equal(await stripRow(page, `No. ${AP_CLOSED.n}`).count(), 1, `No. ${AP_CLOSED.n} is not drawn once the fold opens`);
+  assert.equal(await stripRow(page, `No. ${shutTwo.n}`).count(), 1, `No. ${shutTwo.n} is not drawn once the fold opens`);
+  assert.deepEqual(await apWrites(page, "items"), [], "pressing the fold row wrote to items");
+});
+
+// A session shows by its name, never by its id (replies-and-settled-notes item 6). The writer, an item's owner and an ask's reader show as a name.
+// The wake note to the session still names the writer's id, so the session can still be found by it.
+const SID_WRITER = "local_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+const SID_OWNER = "session_9f8e7d6c5b4a3210fedcba9876543210";
+const SID_LEAK = /1a2b3c4d|9f8e7d6c/;
+test("session names: no session id is shown in the sheet hint, the ask receipt, the Ask list or the strip sender", async (t) => {
+  const it = mk("sid-item", 61, { added: at(5), owner: SID_OWNER, reply: STRIP_REPLY, replied: "2026-10-28T09:00:00Z" });
+  const waiting = { id: "ask-sid-read", text: "Which lane holds the page?", at: "2026-10-30T09:00:00Z", owner: SID_OWNER, read: "2026-11-10T18:00:00Z" };
+  const page = await open(t, { items: [TASK, it], answers: answerOf(it, "a"), dbExtra: { asks: { [waiting.id]: waiting } }, meta: { writer: SID_WRITER } }); if (!page) return;
+  await stripMust(page);
+  await mustHave(page, "#askList", "Ask list");
+  await openAskSheet(page);
+  await mustHave(page, "#askHint", "sheet hint");
+  // Each surface must draw its own line first, so an empty surface cannot pass as clean.
+  const hint = await page.locator("#askHint").textContent();
+  assert.match(hint, /Asks go to /, "the sheet hint does not say where asks go");
+  const list = await page.locator("#askList").textContent();
+  assert.match(list, /Read by /, "the Ask list draws no Read by line for the waiting ask");
+  const row = stripRow(page, `No. ${it.n}`);
+  assert.equal(await row.count(), 1, `the strip has no row for No. ${it.n}`);
+  await sendTyped(page, "Which session holds the lane?");
+  const receipt = await page.waitForFunction(() => /has your ask/.test(document.querySelector("#askLine").textContent), null, { timeout: 3000 }).then(() => true, () => false);
+  assert.equal(receipt, true, "the ask receipt does not say the writer has the ask");
+  // Control, green on the old code too: the wake note still carries the writer's id, so the session can be found by it.
+  await page.waitForFunction(() => window.__sent.length > 0, null, { timeout: 3000 }).catch(() => {});
+  assert.match(JSON.stringify(await page.evaluate(() => window.__sent)), /1a2b3c4d/, "the wake note to the session lost the writer's id");
+  const shown = [];
+  if (SID_LEAK.test(hint)) shown.push("the sheet hint");
+  if (SID_LEAK.test(await page.locator("#askLine").textContent())) shown.push("the ask receipt");
+  if (SID_LEAK.test(list)) shown.push("the Ask list");
+  if (SID_LEAK.test(await row.locator(".by").textContent())) shown.push("the strip sender");
+  assert.deepEqual(shown, [], `a session id is shown on ${shown.join(", ")}`);
 });
 
 // A line marked read stays reachable through Show N read items, so the page never loses it.
