@@ -49,6 +49,7 @@ sys.path.insert(0, HERE)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import _transcript  # noqa: E402  the main transcript's tail reader under test (lint/_transcript.py)
 
 MODULE_PATH = os.environ.get("REPLY_JUDGE_UNDER_TEST") or os.path.join(HERE, "reply_judge.py")
 SETTINGS_PATH = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(REPO_ROOT, "settings.json")
@@ -3410,13 +3411,23 @@ def case_agent_record_before_the_last_compact_boundary_is_dropped():
           "docs/main-after.md" in entries, entries)
 
 
+TAIL_CHUNK_BYTES = 1024 * 1024  # the tail reader's chunk, as a literal: a red stays an assert, not a moved name
 MAIN_CAP_BYTES = 8 * 1024 * 1024  # the cap on the main transcript's tail (MAIN_TRANSCRIPT_BYTES_MAX), as a literal
 RULESET_CLAIM = "Done. The ruleset requires no checks."  # a bare claim: it shares "ruleset" with a read of the rules file
+
+
+def tail_bytes_line(record):
+    """One transcript record as the bytes of its JSON line, newline included."""
+    return (json.dumps(record) + "\n").encode("utf-8")
 
 
 def padding_record(size):
     """A user record whose text is `size` characters, to set a transcript's byte count."""
     return {"type": "user", "message": {"role": "user", "content": "y" * size}}
+
+
+def boundary_record():
+    return {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-12-13T00:20:00Z"}
 
 
 def case_bare_claim_keeps_the_read_its_words_name():
@@ -3443,6 +3454,15 @@ def case_read_cut_by_the_main_cap_makes_the_list_partial():
     run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=small)
     check("main cap, control: a transcript under the cap is not partial",
           "partial, some reads left out" not in run.prompt(), run.prompt()[-300:])
+
+
+def case_tail_reader_without_a_boundary_reads_a_small_transcript_whole():
+    reads = read_records([read_of("docs/tail-first.md"), read_of("docs/tail-second.md")])
+    path = write_jsonl(os.path.join(ROOT, "tail-no-boundary.jsonl"), reads)
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail, no boundary: every record of a small transcript is read", records == reads, len(records))
+    check("tail, no boundary: a small transcript is not cut and holds no bad line", cut is False and bad == 0,
+          (cut, bad))
 
 
 CASES = (
@@ -3606,6 +3626,7 @@ CASES = (
     case_agent_record_before_the_last_compact_boundary_is_dropped,
     case_bare_claim_keeps_the_read_its_words_name,
     case_read_cut_by_the_main_cap_makes_the_list_partial,
+    case_tail_reader_without_a_boundary_reads_a_small_transcript_whole,
 )
 
 
