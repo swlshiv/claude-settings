@@ -11,6 +11,17 @@
       "note": "The default timeout of an agent hook."
     },
     {
+      "id": "audit-silence-seconds",
+      "value": 600,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 20:20 CST Dec 9 2026: ten minutes of silence pauses the audit hold (decision precompact-handoff, item 21)",
+      "date": "2026-12-09",
+      "source_kind": "owner-ruling",
+      "note": "Seconds the handoff audit agent may write nothing before the hold pauses (hooks/reread_check.py, audit_silent). The longest measured audit was 9.3 min."
+    },
+    {
       "id": "bash-call-seconds",
       "value": 600,
       "unit": "s",
