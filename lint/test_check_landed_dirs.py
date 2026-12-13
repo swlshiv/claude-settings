@@ -142,8 +142,8 @@ class CheckLandedDirsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_file_in_a_subfolder_of_a_landed_folder_passes(self):
-        # Why: install.sh lands every file in a subfolder of a landed folder, as install.ps1 lands the folder whole,
-        # so a file under hooks/testdata/ is not a defect the check refuses.
+        # Why: install.sh lands every file in a subfolder of a landed folder, so a file under hooks/testdata/ is not a
+        # defect the check refuses. install.ps1 lands only the top-level files; its subfolder cases are in the Windows suites.
         result = run_in_copy(add_file("hooks/testdata/fixture.txt", "case\n"))
         self.assertEqual(result.returncode, 0,
                          "a file in hooks/testdata/, a subfolder of landed hooks/, was refused: %s" % result.stderr)

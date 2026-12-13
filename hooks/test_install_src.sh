@@ -4169,8 +4169,8 @@ lock1sh() {
 }
 
 # ---- nested files: a file in a subfolder of a landed folder lands under the config folder, and a later install
-# removes it when main drops it, and leaves a person's own file or folder in that subfolder alone. install.ps1 lands a
-# landed folder whole, so install.sh must land its subfolders too.
+# removes it when main drops it, and leaves a person's own file or folder in that subfolder alone. install.ps1 lands only
+# the top-level files of a landed folder (skills/ aside); its subfolder cases are in install.test.ps1 and install-set.test.ps1.
 
 # Local mode: the nested file is a link under the config folder that resolves to its content.
 nest_local1() {
