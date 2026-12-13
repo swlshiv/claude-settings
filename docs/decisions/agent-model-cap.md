@@ -171,8 +171,7 @@ opens with `Standing brief:` (`STANDING_BRIEF_MARKER` in `hooks/shared_names.py`
 open with it). A lane title or a `Lane brief:` line makes the call a lane start even with the marker. No session tag
 is read (owner ruling, 2026-12-12 16:04 CST: the tag retirement applies everywhere, cloud included). Rule
 `lane-one-topic` also reads a lane `create_session` prompt. When the prompt's `Lane brief:` line follows the Grant
-line, its Topic must match the topic in the call's title, `Lane <slug>: <topic>`; a start that still carries the
-`cs-build:lane` tag is judged by its `cs-topic` tag instead. A `send_message`
+line, its Topic must match the topic in the call's title, `Lane <slug>: <topic>`. A `send_message`
 brief follows the same rule (owner chat, 2026-11-10 13:19 CST, "B is good", page item 495 a). An owner override lifts it; it is not one of the role and model guards
 that `owner-override` keeps beyond every override (owner, 2026-10-30 16:25 CDT, in chat to lane-effort-medium (session_013NEJL28Sky6HBLLehmziKH), pick a: liftable). `LANE_EFFORT` in `hooks/guard.py` is the one
 value; `lint/check_agent_models.py` fails when the lane row's effort cell does not start with it.
@@ -207,8 +206,8 @@ into this one.
 
 **The lane title.** Guard rule `lane-title-slug` refuses a lane start whose `title`
 does not open with `Lane <branch slug>:` (`LANE_TITLE_FORM` in `hooks/shared_names.py`). The form is the word `Lane`, a slug of
-lower-case letters and digits joined by single hyphens, and a colon. A missing, empty or placeholder title (`Lane <branch
-slug>: <task>`) is refused. The deny reason prints `LANE_TITLE_FORM`; `LANE_TITLE_OPENING` is cut from that same string, so one source feeds the remedy and the check.
+lower-case letters and digits joined by single hyphens, and a colon. The rest of the title is the topic, one slug of the
+same form (`LANE_SLUG_PATTERN`). A missing, empty or placeholder title (`Lane <branch slug>: <task>`) is refused. The deny reason prints `LANE_TITLE_FORM`; `LANE_TITLE_OPENING` is cut from that same string, so one source feeds the remedy and the check.
 The rule runs after `lane-start-settings`. An owner override lifts it. Outcome: the owner reads a lane's branch in his
 session list (rule `git-slug-then-claim-number`, name a lane by its branch slug). Lane start text: `templates/brief.md`
 and `templates/operating-model.md` in skill `project-ops`. Known gaps: the rule reads the form, not that the slug is the

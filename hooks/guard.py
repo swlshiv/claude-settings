@@ -186,13 +186,13 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
                        refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
                        get_session record (read from the transcript) to have a title `Lane <step>:` of its `--step` and
-                       sources naming swlshiv/claude-settings, or, on a record with tags, a cs-build:lane tag, that
-                       cs-step tag and a cs-repo tag for the repo. Read inside wrappers
+                       sources naming swlshiv/claude-settings. No tag proves it. Read inside wrappers
                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a session whose own
                        record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
                        step is a cs-step tag of that record and the pull request's head is that step's lane branch
-                       (a pull request read that fails refuses). A lane of another repo is not judged.
+                       (a pull request read that fails refuses). A lane of another repo is not judged. That ready-mark
+                       part still reads the record's cs tags, so it does not fire on a record with none.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
@@ -207,9 +207,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        merge tool judges its confirm by the batch-runner lease the session holds. (merge-confirm-repo)
   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
-                       dry run, unless the session's own get_session record (read
-                       from the transcript) shows the tag cs-build:triage with no set_session_tags after
-                       it. No record, no transcript or no env id is a refusal. An override lifts it.
+                       dry run, unless the session holds lease/triage on the checkout's origin, or pushes its own
+                       roadmap/outbox/<slug>-handoff.md as a lane (its own get_session record is a lane by parent id or
+                       title and it holds no hat lease) or as a local session. No tag is read. An override lifts it.
   trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from any session. No
                        transcript is read and no session tag lifts it. An override lifts it.
   lane-closes-after-records
@@ -234,15 +234,13 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        set_session_tags call on the target after its record, and a marker brief with no record of the
                        target, are refusals. A `Grant:` line before the marker that holds a `<` or no letter or digit is a
                        refusal. A lane `create_session` whose prompt has the marker line is judged the same way against
-                       its own title, with no transcript read. A target or a start that still carries the lane tag is
-                       judged by its cs-topic tag, or with none by its cs-step tags, in place of the title. A message
-                       without the marker reads no transcript. An override lifts it.
+                       its own title, with no transcript read. A target that holds a live hat lease on the checkout's
+                       origin is no lane. A message without the marker reads no transcript. An override lifts it.
   lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` on a step while another live
                        session, not the brief's target, is on that step and names a repo the subject names, read from
                        this transcript's list_sessions reads. A session's step is the slug its title opens with, and its
-                       repos are its sources (cs-step and cs-repo tags count too where a record carries them). A lane
-                       start's step is the slug of its title or brief line, read when the payload names a transcript
-                       (a start that still carries the lane tag names its step by tag).
+                       repos are its sources. No tag is read. A lane start's step is the slug of its title or brief
+                       line, read when the payload names a transcript.
                        A session whose newest row is archived is not live. The reason names the carrier. A brief to a
                        target that is on the step passes. With no carrier found, no whole list_sessions read (a chain
                        from no cursor, each next read's after_id the page before's last row id, the last has_more false,
@@ -487,7 +485,8 @@ Other tools, in `judge` order:
   lane-title-slug      deny. A lane start (as for lane-effort-pin) whose `title` does
                        not open, after leading blanks, with LANE_TITLE_OPENING (shared_names), cut from the
                        form LANE_TITLE_FORM the deny reason prints: `Lane <branch slug>:`. A missing, empty or
-                       non-text title is refused. Runs after lane-start-settings.
+                       non-text title is refused, and so is a topic (the rest of the title) that is not one slug
+                       (LANE_SLUG_PATTERN). Runs after lane-start-settings.
                        An override lifts it. (agent-model-cap)
   lane start, one pass
                        A lane start from a session is judged by every lane-start rule
@@ -505,9 +504,9 @@ Other tools, in `judge` order:
                        before printing. (agent-model-cap, The lane start in one pass)
   load-brake           deny. On a local session, a lane-start call, an agent's shell or file write, or a lane
                        session's own shell or file write, when the machine is busy (lane starts only) or full. A
-                       lane session is one whose own newest get_session record carries `cs-build:lane` and no other
-                       `cs-build:` tag; the coordinator, triage and the batch runner are never braked on their own
-                       calls. The transcript is read only at full. A cloud session skips it. An override lifts it.
+                       lane session is one whose own newest get_session record marks a lane (a parent session id or a
+                       lane title) and that holds no hat lease; a hat holder is never braked on its own calls. The
+                       transcript is read only at full. A cloud session skips it. An override lifts it.
                        (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
   brief-checks-answered-claims-match-page
@@ -1420,7 +1419,7 @@ def __getattr__(name):
 
 
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
-    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
+    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
 
 
@@ -1929,7 +1928,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # pushing its own handoff (rule roadmap-one-writer). Cost: one `git rev-parse` and one small file read
     # per push, and one transcript read only when the push reaches the record branch. A lane's push that
     # reaches it adds two git processes, one `git rev-list --parents` and one `git diff-tree --stdin` that reads
-    # every pushed commit's paths (and one `git symbolic-ref` when no cs-step tag names the slug); a triage push, any other session's push and a push to another branch read no diff.
+    # every pushed commit's paths (and one `git symbolic-ref` when the title's slug is not the handoff's); a triage push, any other session's push and a push to another branch read no diff.
     matched = record_writer_hit(stripped, cwd, transcript, record_branch_of, read_verb, session_id)
     if matched:
         refuse(tool, "deny", "roadmap-one-writer", record_reason(matched), matched)
@@ -2272,7 +2271,7 @@ def judge(payload) -> None:
                                                 session_id=str(payload.get("session_id") or "")))
     else:
         # A lane brief for a topic the target lane does not hold (rule lane-one-topic).
-        briefed = brief_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
+        briefed = brief_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
         if briefed:
             refuse(tool, "deny", "lane-one-topic", briefed[1], briefed[0])
 

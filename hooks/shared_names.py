@@ -253,20 +253,6 @@ LANE_SOURCE_HOST = "https://github.com/"
 BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap")
 
 
-def lane_tags(tool_input: dict[str, Any]) -> list[Any]:
-    """The `tags` of a call as a list: one string is a list of one; anything else that is not a list is empty."""
-    tags = tool_input.get("tags")
-    if isinstance(tags, str):
-        return [tags]
-    return tags if isinstance(tags, list) else []
-
-
-def is_lane_tagged(tool_input: dict[str, Any]) -> bool:
-    """True when a start call's tags hold a lane tag: any tag that, stripped and casefolded, is LANE_TAG. Tags are
-    retired, so no lane check needs one. A start that still carries it has its topic and step read from its tags."""
-    return any(isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))
-
-
 def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
     """True for a create_session call that starts a lane. Every start is a lane start unless its prompt's first
     non-blank line opens with STANDING_BRIEF_MARKER. A lane signal beats the marker: a title of LANE_TITLE_FORM, or a
