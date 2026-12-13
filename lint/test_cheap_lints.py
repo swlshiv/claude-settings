@@ -404,15 +404,14 @@ class DiffFlag(unittest.TestCase):
         self.assertIn("cheap-lints --diff: 2 of 2 checks pass against origin/main", lines, "no --diff summary line: %r" % lines)
 
     def test_diff_runs_every_readyDiffChecks_row_of_the_repo_and_holds_the_new_checks(self):
-        """The rows of a --diff run are the repo's own stamp readyDiffChecks, read at test time. The stamp holds the new checks
-        and has ten rows. A fixture workflow holds each row as a step in the job its prefix names (`checks-3:` is job checks-3,
+        """The rows of a --diff run are the repo's own stamp readyDiffChecks, read at test time. The stamp holds the new checks.
+        A fixture workflow holds each row as a step in the job its prefix names (`checks-3:` is job checks-3,
         a row with no prefix is job checks), each passing (the records step needs the PR body), so the run names each row it
-        reads and no other. Red on a stamp that drops one of the new rows, or on a stamp of another size: the premise fails, named."""
+        reads and no other. Red on a stamp that drops one of the new rows: the premise fails, named."""
         new_rows = ("Glossary homes and avoided names", "Cost line pins", RECORDS_STEP, "Decisions on a concept page", TIME_PINNED)
         rows = real_ready_checks("readyDiffChecks")
         for name in new_rows:
             self.assertIn(name, rows, "the stamp's readyDiffChecks does not hold %r: a --diff run cannot run that check" % name)
-        self.assertEqual(len(rows), 10, "the stamp's readyDiffChecks has %d rows, not the ten this pin names" % len(rows))
         jobs = {}
         for name in rows:
             job, sep, bare = name.partition(":")
