@@ -12,7 +12,7 @@ then one line that gives the place of each whole text (`origin/roadmap:roadmap/r
 `[cut]` stands at the part that was cut: after the statement, or after the source inside the brackets.
 The store has no field that marks a grant: a ruling whose id, statement or `quote` names a grant or permission (grant,
 permit, permission, allow, approve, exception, go ahead) prints `[grant]`, its statement whole, then the store's `quote` (his exact
-words) as `His words: "..."` when the quote has a word the statement lacks, with its source whole. The tool prints no other `quote`.
+words) as `His words: "..."` when the quote has a word of three or more letters the statement lacks, with its source whole. The tool prints no other `quote`.
 
 A step file has no field for files or a topic, and an optional `done_check` (text) and `ci_only` (true). The tool prints
 a marker for each one missing, for the coordinator to fill, and invents nothing; `ci_only` adds `proved at batch CI`. Under Files it lists only the paths the step note names; it copies no other note text.
@@ -135,21 +135,21 @@ def cut_near(text, near, end_re):
 
 
 def his_words(statement, quote):
-    """` His words: "<quote>"` when the quote has a word the statement lacks, else nothing. A quote that already holds a
+    """` His words: "<quote>"` when the quote has a word of three or more letters the statement lacks, else nothing. A quote that already holds a
     quotation mark prints as stored, so its marks are not doubled."""
     if not isinstance(quote, str) or not quote.strip():
         return ""
-    words = lambda t: set(re.findall(r"\w+", t.lower()))  # noqa: E731
     quote = " ".join(quote.split())
-    if words(quote) <= words(statement):
-        return ""
+    held_words = set(re.findall(r"\w+", statement.lower()))
+    if all(w in held_words for w in re.findall(r"[^\W\d_]{3,}", quote.lower())):
+        return ""  # a bare pick label ("c", "1016 a") adds nothing the statement lacks
     held = any(c in QUOTE_MARKS for c in quote)
     return " His words: %s" % (quote if held else '"%s"' % quote)
 
 
 def ruling_line(entry):
     """The ruling's line and whether it was cut. A grant prints its plain statement whole, then his exact words (`quote`)
-    when they add a word the statement lacks, since they set its limit, with its source whole. Any other ruling prints
+    when they add a word of three or more letters the statement lacks, since they set its limit, with its source whole. Any other ruling prints
     its plain statement cut near CUT_NEAR characters and its source cut near SOURCE_NEAR, who and how only, and `[cut]`
     after each part that was cut."""
     at = entry.get("at", "?")
