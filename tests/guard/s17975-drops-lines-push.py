@@ -223,6 +223,12 @@ dl_allow("a misplaced line whose path a later commit in the same call names in a
 # A4: a key that is mid-line, indented or backticked is prose. Only a line that starts with the key counts.
 dl_allow("a push of a message that mentions the key mid-line, indented and backticked", VCS + " push", DL_LITERAL)
 
+# A redirection is no push argument. git_call_of kept `2>&1` as a push word, so a bare push read it as the remote name:
+# `--remotes=2>&1` names no ref, and the range judged all of HEAD's history, which holds the misplaced commit that origin/main
+# already has. The same push without the redirect is allowed.
+dl_allow("push redirect: a bare push with a merged-output redirect, 2>&1, whose misplaced commit origin/main holds is allowed",
+         VCS + " push 2>&1", DL_SHARED)
+
 # A5: a dry run and a deletion send nothing; a push to main is refused by force-push, and this rule does not name it.
 dl_allow("a dry run, --dry-run, of a push whose range holds a misplaced line", VCS + " push --dry-run origin topic", DL_MIDDLE)
 dl_allow("a dry run, -n, of a push whose range holds a misplaced line", VCS + " push -n origin topic", DL_MIDDLE)
