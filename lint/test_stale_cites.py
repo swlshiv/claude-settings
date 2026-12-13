@@ -539,7 +539,7 @@ GENERATED = "docs/catalog.md"  # a generated page that the range deleted off the
 class IgnoredPathTests(StaleCase):
     """A deleted path that the head .gitignore lists exactly is no stale cite: the page left the tree on purpose, and its
     ignore line is the record (decision records-index-at-merge; ruling 111c, Dec 4, 2026, and "exactly yes, please fix it",
-    15:13 CST Dec 12, 2026). A pattern in .gitignore excuses nothing, nor does a .gitignore that cannot be read."""
+    15:13 CST Dec 12, 2026). A pattern in .gitignore excuses nothing, nor does a missing .gitignore."""
 
     def ignored_range(self, ignore_text):
         """A range that deletes GENERATED and commits a note that cites it. The head .gitignore is `ignore_text`, or the
@@ -565,7 +565,7 @@ class IgnoredPathTests(StaleCase):
             with self.subTest(pattern=pattern):
                 self.assert_flags(self.ignored_range("%s\n" % pattern), [(NOTES, 3, "STALE001")])
 
-    def test_a_gitignore_that_cannot_be_read_excuses_nothing(self):
+    def test_a_missing_gitignore_excuses_nothing(self):
         self.assert_flags(self.ignored_range(None), [(NOTES, 3, "STALE001")])
 
     def test_tree_check_excuses_a_generated_page_only_when_the_revision_ignore_file_lists_it_exactly(self):
