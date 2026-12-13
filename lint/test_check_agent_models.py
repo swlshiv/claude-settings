@@ -1330,6 +1330,33 @@ class JudgeCalls(unittest.TestCase):
                                        "    return pool.submit(decision_watch.invoke_model, prompt, row='prose judge')\n"))
         self.assertEqual((code, out), (0, ""), "a pool submit that names its row fails the check: %r" % out)
 
+    def test_thread_target_that_types_a_model_in_its_kwargs_is_red(self):
+        # A thread's target is a hand-off of invoke_model: the kwargs dict is the model call's keywords, so a typed model is red.
+        text = ("import threading\n\nimport decision_watch\n\n\ndef judge(prompt):\n"
+                "    threading.Thread(target=decision_watch.invoke_model, kwargs={'model': 'haiku', 'row': 'prose judge'}).start()\n")
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "Thread(")
+
+    def test_thread_target_with_no_row_in_its_kwargs_is_red(self):
+        text = ("import threading\n\nimport decision_watch\n\n\ndef judge(prompt):\n"
+                "    threading.Thread(target=decision_watch.invoke_model, kwargs={'shape': {'ok': (True, False)}}).start()\n")
+        code, out = run_root(self.root(text))
+        self.assert_red_at(code, out, "hooks/judge.py", text, "Thread(")
+
+    def test_thread_target_that_names_its_row_in_its_kwargs_is_clean(self):
+        # A control: the thread's target names its row through its kwargs and types no model.
+        code, out = run_root(self.root("import threading\n\nimport decision_watch\n\n\ndef judge(prompt):\n"
+                                       "    threading.Thread(target=decision_watch.invoke_model, kwargs={'row': 'prose judge'}).start()\n"))
+        self.assertEqual((code, out), (0, ""), "a thread target that names its row fails the check: %r" % out)
+
+    def test_thread_kwargs_that_is_no_literal_dict_is_unknown(self):
+        # The kwargs of a thread's target are read only from a literal dict. A name holds a dict the scan cannot see: unknown, never a pass.
+        text = ("import threading\n\nimport decision_watch\n\n\ndef judge(prompt, options):\n"
+                "    threading.Thread(target=decision_watch.invoke_model, kwargs=options).start()\n")
+        code, out = run_root(self.root(text))
+        self.assertEqual(code, 2, "a thread's kwargs that is no literal dict is not unknown: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "Thread(")), "the unknown thread call is not named file:line: %r" % out)
+
     def test_argv_model_meets_only_the_row_its_function_names(self):
         # Two rows name one file with two models. The function spells `alpha judge`, so its `sonnet` differs from that row's haiku.
         rows = (judge_row("alpha judge", "hooks/judge.py", model="haiku"), judge_row("beta judge", "hooks/judge.py", model="sonnet"))
@@ -1364,10 +1391,33 @@ class JudgeCalls(unittest.TestCase):
         self.assertEqual((code, out), (0, ""), "a model word that is no call fails the check: %r" % out)
 
     def test_a_definition_of_invoke_model_is_not_a_call(self):
-        # A control: a forwarding wrapper defines invoke_model; the calls that reach it are judged where they are made.
+        # A control: a forwarding wrapper defines invoke_model; the calls that reach it are judged where they are made. The direct
+        # forward, decision_watch.invoke_model(prompt, **kw) in a function named invoke_model, is the same kind of definition.
         text = "from decision_watch import invoke_model as home\n\n\ndef invoke_model(*args, **kwargs):\n    return home(*args, **kwargs)\n"
-        code, out = run_root(judge_root({"hooks/wrap.py": text}))
+        direct = "import decision_watch\n\n\ndef invoke_model(prompt, **kw):\n    return decision_watch.invoke_model(prompt, **kw)\n"
+        code, out = run_root(judge_root({"hooks/wrap.py": text, "hooks/direct.py": direct}))
         self.assertEqual((code, out), (0, ""), "a wrapper's definition is counted as a call: %r" % out)
+
+    def test_wrapper_named_other_than_invoke_model_that_forwards_kwargs_is_unknown(self):
+        # `ask` forwards its **kw to invoke_model, so the model its caller types reaches the call through no literal the scan can read.
+        text = ("import decision_watch\n\n\ndef ask(prompt, **kw):\n    return decision_watch.invoke_model(prompt, **kw)\n\n\n"
+                "def judge(prompt):\n    return ask(prompt, model='haiku', row='prose judge')\n")
+        code, out = run_root(self.root(text))
+        self.assertEqual(code, 2, "a forwarding wrapper of invoke_model is not unknown: %r" % out)
+        self.assertTrue(names_line(out, "hooks/judge.py", line_of(text, "invoke_model(prompt, **kw)")),
+                        "the forwarding call is not named file:line: %r" % out)
+
+    def test_callable_of_invoke_model_is_no_call(self):
+        # callable() tests a function and calls nothing, so its argument is no hand-off of invoke_model.
+        code, out = run_root(self.root("import decision_watch\n\n\nLIVE = callable(decision_watch.invoke_model)\n"))
+        self.assertEqual((code, out), (0, ""), "callable(invoke_model) is read as a call: %r" % out)
+
+    def test_functools_wraps_of_invoke_model_is_no_call(self):
+        # functools.wraps() copies a function's name and calls nothing, so its argument is no hand-off of invoke_model.
+        text = ("import functools\n\nimport decision_watch\n\n\ndef tag(fn):\n    @functools.wraps(decision_watch.invoke_model)\n"
+                "    def inner(*args, **kwargs):\n        return fn(*args, **kwargs)\n    return inner\n")
+        code, out = run_root(self.root(text))
+        self.assertEqual((code, out), (0, ""), "functools.wraps(invoke_model) is read as a call: %r" % out)
 
     def test_model_caller_passing_its_argv_model_is_no_call(self):
         # A control: the one model caller hands its own `model` argument to the subprocess; callers are judged, not it.
@@ -1442,13 +1492,26 @@ class ModCopies(unittest.TestCase):
                 "  return doc;\n}\n")
         self.assertEqual(self.run_mod(text, rows=()), (0, ""))
 
-    def test_slash_after_a_name_divides_and_the_call_on_its_line_is_read(self):
-        # `n / 2` is a division, not a regex: the call that follows it on the same line is read and compared with its row.
-        text = ("export default function register($) {\n"
-                "  const ratio = n / 2; const r = $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 });\n"
-                "  return r;\n}\n")
+    def test_slash_after_an_operand_divides_and_the_call_on_its_line_is_read(self):
+        # `n / 2`, `(m) / 3`, `10 / 5` and `{} / 2` are divisions, not regexes: the call that follows each on its line is read.
+        # A `/` after `}` divides: a scan that reads it as a regex hides the call after it.
+        for divide in ("const ratio = n / 2;", "const half = (m) / 3;", "const tenth = 10 / 5;", "const ratio = {} / 2;",
+                       "const ratio = {} / 2 / 3;"):
+            with self.subTest(divide=divide):
+                text = ("export default function register($) {\n"
+                        "  %s const r = $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 });\n"
+                        "  return r;\n}\n" % divide)
+                code, out = self.run_mod(text)
+                self.assertEqual(code, 1, "a division hides the mod call on its line (%s): %r" % (divide, out))
+                self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")),
+                                "the mod call is not named (%s): %r" % (divide, out))
+
+    def test_regex_after_an_arrow_does_not_hide_the_mod_call(self):
+        # `=> /re/` opens a regex literal, so its backticks are text. Read as a division, they open a template that hides the call.
+        text = ("export default function register($) {\n  const isFence = line => /^```/.test(line);\n"
+                "  return $.model.complete({ model: 'sonnet', prompt: 'p', maxTokens: 20 });\n}\n")
         code, out = self.run_mod(text)
-        self.assertEqual(code, 1, "a division after a name hides the mod call on its line: %r" % out)
+        self.assertEqual(code, 1, "a regex after an arrow hides the mod call: %r" % out)
         self.assertTrue(names_line(out, self.MOD, line_of(text, "$.model.complete(")), "the mod call is not named: %r" % out)
 
     def test_call_inside_a_template_substitution_is_read(self):
