@@ -5855,12 +5855,13 @@ def ci_in_process(records):
 
 @case
 def CI189_completed_read_of_another_pr_keeps_the_ready_wait_on_this_one():
-    """CI189. A ready call opens a wait on CI_PR, with no check-in. Then CI_OTHER_PR, which this session opened,
-    gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on CI_PR:
-    Stop blocks and names CI_PR. Scope first: the ready call alone blocks on CI_PR. Control: CI190"""
+    """CI189. A ready call opens a wait on CI_PR, with no check-in. Then CI_OTHER_PR, which this session opened with no
+    check-in, gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on
+    CI_PR: Stop blocks and names CI_PR. The other create has no check-in, since a check-in after it would cover the open
+    ready wait on CI_PR. Scope first: the ready call alone blocks on CI_PR. Control: CI190"""
     run = opened("gh", head=OWN_HEAD) + [ready()]
-    other = opened("gh", number=CI_OTHER_PR, head="feat-other") + status_read("checks", CI_OTHER_PR, "pending") \
-        + status_read("checks", CI_OTHER_PR, "pass")
+    other = opened("gh", number=CI_OTHER_PR, head="feat-other", check_in=False) \
+        + status_read("checks", CI_OTHER_PR, "pending") + status_read("checks", CI_OTHER_PR, "pass")
     return ["scope: " + p for p in expect_block(run)] \
         + ["subject: " + p for p in expect_block(run + other, not_named=(CI_OTHER_PR,))]
 
@@ -5943,19 +5944,19 @@ def CI195_push_of_the_pr_branch_alone_opens_a_wait():
 
 @case
 def CI196_push_of_another_branch_alone_opens_no_wait():
-    """CI196. the same draft PR, with no check-in, then a push of feat-other, a branch with no PR: the push ties to no PR,
-    so Stop is silent. Control: the same create with a push of feat-own blocks (CI195)"""
-    base = opened("gh", head=OWN_HEAD, check_in=False)
+    """CI196. a draft PR the session opened, its create covered by its check-in, then a push of feat-other, a branch
+    with no PR: the push ties to no PR, so Stop is silent. Control: the same create with a push of feat-own blocks (CI198)"""
+    base = opened("gh", head=OWN_HEAD)
     return silent_with_control(base + pushed("feat-other", OLD_SHA, OWN_SHA),
                                base + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
 
 
 @case
 def CI197_rejected_push_of_the_pr_branch_opens_no_wait():
-    """CI197. the same draft PR, with no check-in, then a push of feat-own that the remote refuses: git prints
-    `! [rejected]` and no new commit reaches the branch, so no run starts and Stop is silent. Control: the same create
-    with a push that lands blocks (CI195)"""
-    base = opened("gh", head=OWN_HEAD, check_in=False)
+    """CI197. a draft PR the session opened, its create covered by its check-in, then a push of feat-own that the remote
+    refuses: git prints `! [rejected]` and no new commit reaches the branch, so no run starts and Stop is silent.
+    Control: the same create with a push that lands blocks (CI198)"""
+    base = opened("gh", head=OWN_HEAD)
     return silent_with_control(base + pushed_rejected(OWN_HEAD), base + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
 
 
