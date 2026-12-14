@@ -1706,6 +1706,7 @@ ALWAYS_ON_SUITE_STEPS = {
     "Record stamp engine fixture suite": "a Node suite (actions/stamp/test_stamp.mjs), on every run that is not records-only",
     "Scanner trap lint": "a Node suite (lint/test_scanner_traps.mjs), on every run that is not records-only",
     "Record stamp action fixture suite": "a shell suite (actions/stamp/test_action.sh), on every run that is not records-only",
+    "sim-test fixture suite": "a shell suite (lint/test_sim_test.sh), on its own shell_macos flag, not on the suites term",
 }
 
 
