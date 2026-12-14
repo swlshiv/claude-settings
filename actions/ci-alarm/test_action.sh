@@ -16,7 +16,8 @@ trap 'rm -rf "$work"' EXIT
 tmp="$work/case"; mkdir -p "$tmp/bin"
 # Fake gh. FAIL is a glob over "$1 $2"; a call that matches it exits 1. EMPTY is a glob too; a call
 # that matches it exits 0 with no output. `run list` keeps only the --json fields it is asked for and
-# the runs of the --status it is asked for, as gh does; unparsable runs are echoed raw. `api` routes
+# the runs of the --status it is asked for, as gh does. A run file its filter cannot read exits 1 with a message, so a
+# fake that breaks never passes its runs through unfiltered; RAW_RUNS=1 (set by a junk-run case only) echoes the file raw instead. `api` routes
 # the jobs of a run to $JOBS/<run id> and records each such read in $READS; a run with no jobs fixture
 # fails the read, so an unexpected read is unknown. The dropped-start routes (pulls, check runs, issue
 # comments, and a POST of a comment) serve DROP_PULLS/<page>, one JSON document per page (--paginate serves
@@ -96,7 +97,9 @@ case "$1 $2" in
     event="$(printf '%s\n' "$@" | sed -n -e '/^--event$/{n;p;}' -e 's/^--event=//p')"  # the list's own event, as gh's --event takes it, with or without =
     limit="$(printf '%s\n' "$@" | sed -n -e '/^--limit$/{n;p;}' -e 's/^--limit=//p')"  # the page: the newest N of the filtered runs, as gh lists them
     if [ -n "${FAIL_EVENT:-}" ] && [ "$event" = "$FAIL_EVENT" ]; then echo "gh: HTTP 500 (fake)" >&2; exit 1; fi  # one event's list fails alone
-    jq --arg want "$want" --arg status "$status" --arg event "$event" --argjson limit "${limit:-0}" '[.[] | select($status == "" or .status == $status) | select($event == "" or .event == $event) | with_entries(select(.key as $k | $want | split(",") | any(. == $k)))] | if $limit > 0 then .[:$limit] else . end' "$RUNS" 2>/dev/null || cat "$RUNS" ;;
+    if filtered="$(jq --arg want "$want" --arg status "$status" --arg event "$event" --argjson limit "${limit:-0}" '[.[] | select($status == "" or .status == $status) | select($event == "" or .event == $event) | with_entries(select(.key as $k | $want | split(",") | any(. == $k)))] | if $limit > 0 then .[:$limit] else . end' "$RUNS" 2>/dev/null)"; then echo "$filtered"
+    elif [ -n "${RAW_RUNS:-}" ]; then cat "$RUNS"  # a junk-run case: the file goes out raw, so the alarm's own checks read it
+    else echo "gh: fake run list filter failed (no RAW_RUNS)" >&2; exit 1; fi ;;
   api*)
     case "$2" in
       */actions/runs/*/jobs*)
@@ -333,10 +336,10 @@ t red red-run-of-an-inactivity-disabled-workflow-is-judged
 runs_are "$(gh_run ci failure 2026-01-02 u1 push 1)"
 t unknown run-list-fails-is-unknown "run list"
 t unknown run-list-with-empty-stdout-is-unknown "" "run list"
-printf 'not json' > "$tmp/runs"
-t unknown run-list-that-is-not-json-is-unknown
+printf 'not json' > "$tmp/runs"  # RAW_RUNS: the file goes out unread, so the alarm's own list check is what answers
+RAW_RUNS=1 WARN_HAS="gave no list of runs for event push" t unknown run-list-that-is-not-json-is-unknown
 printf '[1]' > "$tmp/runs"  # an array passes the list check, but its element is no run: the jq that reads the runs fails
-t unknown run-list-of-non-runs-is-unknown
+RAW_RUNS=1 WARN_HAS="clear_rule.py failed" t unknown run-list-of-non-runs-is-unknown
 runs_are "$(gh_run ci failure 2026-01-02 u1 push 1)"
 t unknown workflow-list-fails-is-unknown "api *actions/workflows*"
 t unknown workflow-list-with-empty-stdout-is-unknown "" "api *actions/workflows*"
