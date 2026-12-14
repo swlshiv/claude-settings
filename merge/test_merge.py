@@ -17302,6 +17302,15 @@ class RedMainBrake(Env):
         self.assert_push_page_full_below(1000)
         self.assertEqual(verdict, "green", f"the old red dispatch was judged as the newest run of checks.yml's push group: {detail}")
 
+    def test_an_old_cancelled_dispatch_behind_a_full_push_page_is_no_unknown(self):
+        """The same shape with a cancelled dispatch: its checks job is cancelled at 2 minutes, under the cap, so it has no red job. Judged, it reads
+        unknown. Not judged, main reads green."""
+        runs = [*self.unjudged_push_page(1100), main_run(1000, "success", created_at=ago(101)), main_run(990, "cancelled", event="workflow_dispatch", created_at=ago(240))]
+        verdict, detail = self.base_verdict_of(runs, {1000: [main_job("checks", "success", 20)],
+                                                      990: [main_job("scope", "success"), main_job("checks", "cancelled", 2)]})
+        self.assert_push_page_full_below(1000)
+        self.assertEqual(verdict, "green", f"the old cancelled dispatch made main unknown: {detail}")
+
     def test_an_old_red_schedule_run_is_judged(self):
         """A red scheduled run created 10 days before the clock is still judged: beside the green push run, main is red."""
         verdict, detail = self.base_verdict_of([main_run(1601, "success"), main_run(1600, "failure", event="schedule", created_at=ago(240))],
