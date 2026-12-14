@@ -1093,8 +1093,7 @@ SUITE_NARROWINGS = (
     "set an env word in the same command that names one family or one case, as `GUARD_FAMILY=<family>` or `MUTATE_ONLY=<case text>`. "
     "`GUARD_SHARD` alone is a slice of the whole run, not a narrowing. An `export` of one of them in an earlier segment of the same command counts. "
     "In PowerShell, assign it first, as `$env:GUARD_FAMILY='<family>'; <the run>`. "
-    "`GUARD_FAMILY=%s` alone is no narrowing: that family takes about 9 minutes on a CI runner, and only the merge queue's full run runs it whole "
-    "(the draft run runs only the section files the change edits), so add `MUTATE_ONLY=<case text>` to it." % ", ".join(LONG_GUARD_FAMILIES),
+    "`GUARD_FAMILY=%s` alone is no narrowing: that family takes about 9 minutes on a CI runner, so add `MUTATE_ONLY=<case text>` to it." % ", ".join(LONG_GUARD_FAMILIES),
     "name one test class, or one test of it, after the file, as `<Class>` or `<Class>.<test>`.",
     "name one case after the file, or pass `--list` to run none.",
 )
@@ -1111,7 +1110,7 @@ LONG_SUITE_WHOLE_REASON = (
 )
 LONG_SUITE_FLAGS = " Only %s runs less than the whole file."
 LONG_SUITE_DRAFT = ("If your change edits the file, the draft pull request's run runs it whole, so push and let that run prove the rest. "
-                    "If your change only reaches the file, that run skips it unless it is a macOS subject (macOS leg) or in REACHED_SUITES (Linux leg). "
+                    "Do not take that run as proof of a file your change only reaches. "
                     "A lane with no draft pull request open opens its own first.")
 LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                     "only the merge queue's full run does, so the cases you run by name are your proof until then.")
