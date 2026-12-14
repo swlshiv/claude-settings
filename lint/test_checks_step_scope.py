@@ -1699,14 +1699,21 @@ def without_suites_term(expr):
     return drop_suites_term(expr) or ""
 
 
+def python_test_suite(path):
+    """True for a Python suite the selector picks: a `test_*.py` file, the name the selector reads (lint_suites_main)."""
+    return re.fullmatch(r"(?:.*/)?test_[^/]*\.py", path) is not None
+
+
 # The suite steps no suites term reaches, each with its reason. Each step's if: names no suites term: it runs on every run that is not
-# records-only, or on its own scope flag, as its reason says. Each name must be a suite step of a split job that runs a non-Python
-# file; a stale name fails (SuiteStepsNameTheirOwnSuite.test_each_always_on_step_is_a_real_non_python_suite_step).
+# records-only, or on its own scope flag, as its reason says. The selector picks only Python test suites (python_test_suite), so a step
+# that runs any other suite is always-on: the selector cannot see its helpers. Each name must be a suite step of a split job that runs a
+# non-Python file; a stale name fails (SuiteStepsNameTheirOwnSuite.test_each_always_on_step_is_a_real_non_python_suite_step).
 ALWAYS_ON_SUITE_STEPS = {
     "Record stamp engine fixture suite": "a Node suite (actions/stamp/test_stamp.mjs), on every run that is not records-only",
     "Scanner trap lint": "a Node suite (lint/test_scanner_traps.mjs), on every run that is not records-only",
     "Record stamp action fixture suite": "a shell suite (actions/stamp/test_action.sh), on every run that is not records-only",
     "sim-test fixture suite": "a shell suite (lint/test_sim_test.sh), on its own shell_macos flag, not on the suites term",
+    "Opt-in CI template fixture suites": "the selector cannot see their helpers: its shell and Node suites run on every run that is not records-only",
 }
 
 
@@ -1749,14 +1756,24 @@ class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
                 self.assertTrue(reason.strip(), "the always-on entry %r has no reason" % name)
                 self.assertIn(name, found, "always-on step %r is no suite step of the split jobs: a stale name" % name)
                 paths = found[name][1]
-                self.assertFalse(any(p.endswith(".py") for p in paths), "always-on step %r runs a Python suite %s: it takes the term" % (name, paths))
+                self.assertFalse(all(python_test_suite(p) for p in paths),
+                                 "always-on step %r runs only Python test suites %s: the selector sees those, so it takes the term" % (name, paths))
 
     def test_every_non_python_suite_step_is_always_on(self):
         for job, st in self.suite_steps_of_split_jobs():
             name = identity(st)
-            if not any(p.endswith(".py") for p in suite_paths(st)):
+            if not all(python_test_suite(p) for p in suite_paths(st)):
                 with self.subTest(job=job, step=name):
                     self.assertIn(name, ALWAYS_ON_SUITE_STEPS, "%s / %r runs a non-Python suite %s and has no always-on reason" % (job, name, suite_paths(st)))
+
+    def test_each_always_on_step_carries_no_suites_term(self):
+        """An always-on step names no suites term: the selector never picks its suites, so a term would skip them on a queue run."""
+        for job, st in self.suite_steps_of_split_jobs():
+            name = identity(st)
+            if name in ALWAYS_ON_SUITE_STEPS:
+                with self.subTest(job=job, step=name):
+                    raw = value(st, "if") or ""
+                    self.assertNotIn("needs.scope.outputs.suites", raw, "%s / %r is always-on and carries a suites term: %r" % (job, name, raw))
 
 
 class HangStopWrap(unittest.TestCase):
