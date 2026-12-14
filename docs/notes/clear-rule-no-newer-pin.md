@@ -1,0 +1,1 @@
+- clear-rule-no-newer-pin: PR 4830 (ci alarm clear rule, unmerged): no case pins the "no newer failed run" check in `actions/ci-alarm/clear_rule.py` (about lines 286-295). Without that pin, a red daily, a passing dispatch and a failed dispatch behind a full push page could read green, though the code reads red. Seen: 2026-12-14 x1
