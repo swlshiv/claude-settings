@@ -89,8 +89,8 @@ class StartCheckWiring(unittest.TestCase):
                 self.assertNotIn("exit 2", command, "%s: the command can exit 2, which blocks the session" % event)
 
     def test_timeouts_follow_the_app_limit_ruling(self):
-        """Decision hang-stop, owner ruling 10:36 CST Dec 14, 2026: an entry sets no timeout, so the app's command-hook
-        limit applies. UserPromptSubmit is the one event the app cuts sooner, so its entry sets the row's value."""
+        """An entry sets no timeout, so the app's command-hook limit applies (decision hang-stop). UserPromptSubmit is
+        the one event the app cuts sooner, so its entry sets the command-hook-timeout row's value."""
         _, session_start = self.entry("SessionStart")
         self.assertNotIn("timeout", session_start,
                          "the SessionStart %s command sets timeout %r, want none: the app's command-hook limit applies"

@@ -2360,8 +2360,8 @@ JSON
   rm -rf "$h"
 }
 
-# An entry with no timeout field gets the app's command-hook limit (decision hang-stop, owner ruling 10:36 CST Dec 14,
-# 2026), not 10 seconds. install.sh bounds each entry by `timeout BOUND sh -c COMMAND`, so a stub `timeout` on PATH
+# An entry with no timeout field gets the app's command-hook limit, not 10 seconds (decision hang-stop).
+# install.sh bounds each entry by `timeout BOUND sh -c COMMAND`, so a stub `timeout` on PATH
 # writes its arguments to a log and runs the entry at once: no real wait. The entry's own marker (#ENTRY_...) picks its
 # line. A control entry with timeout 3 must log 3 first; the entry with no timeout must log the command-hook-timeout row
 # of hooks/limits.json, read through its one reader. The stub runs other timeout calls (git's transfer bound) with
