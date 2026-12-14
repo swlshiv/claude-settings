@@ -480,7 +480,7 @@ export const brakeWindDown = rows => rows.find(r => r.windDown).at
 // child process and adds no Python entry a session could call, so it cannot ask the Python homes and copies them: the modes
 // (BRAKE_MODES) and the typed form (BRAKE_LINE) of hooks/override.py, and the reader (brake_mode) and the factor rows
 // (_mode_limit) of hooks/guard_load_brake.py. A change there is made here too.
-const BRAKE_MODES = ['light', 'normal', 'turbo']
+export const BRAKE_MODES = ['light', 'normal', 'turbo']
 const BRAKE_LOAD = new RegExp(`^(${BRAKE_MODES.join('|')})(?:\\s+([1-9]\\d*)([mh]))?$`, 'i')
 // `<mode> [<n>h|<n>m]` as { mode, ms, said }, else null. ms is 0 for no length; normal takes none, as the typed line.
 export function parseLoad(text) {
