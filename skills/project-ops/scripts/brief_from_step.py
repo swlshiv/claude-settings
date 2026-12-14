@@ -202,6 +202,8 @@ def build(slug, repo=".", ref=ruled_store.STORE_REF, topic=None, cap=None):
 ROLE_AGENT = {"builder": "builder", "test-author": "test-author", "reviewer": "reviewer", "fix-verifier": "reviewer",
               "plan": "Plan", "explore": "Explore", "designer": "designer", "design-reviewer": "design-reviewer",
               "record-writer": "record-writer"}
+# Agent files with no printed brief: the catch-alls have no set job, and the guide answers Claude Code questions.
+UNPRINTED_AGENTS = ("claude", "general-purpose", "claude-code-guide")
 ROUND_ROLES = ("builder", "reviewer")  # a brief for these may open with `Round N of 3`
 EXPLORE_FIELDS = ("Task", "Files", "Rulings", "Report cap")  # a read-only search has no failure classes or done check
 EXPLORE_DROPS = ("Fences:", "For test or merge changes")  # Task lines of a role that changes nothing
