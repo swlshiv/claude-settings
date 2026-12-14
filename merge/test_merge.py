@@ -25637,6 +25637,23 @@ class ReviewFixBase(ReviewEnv):
         self.assert_refused(rc, out, err)
         self.assertIn("the reviewed head must be the Head of", err, "the refusal is not the start refusal:\n" + err)
 
+    def test_a_base_no_review_log_names_says_to_post_that_log_first(self):
+        # a lane whose fix moved the head can still post the log of the head the reviewer read, and the refusal says how. The control is a base a
+        # log does name, refused for a FAILed fix verifier from it, which must not carry that line
+        remedy = "--review-record --head " + self.EARLIER_HEAD  # glossary-ok: the flag's name
+        named = review_comment(1, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS))
+        for label, comments in (("another head's log", (named,)), ("no log at all", ())):
+            with self.subTest(label=label):
+                rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(*comments))
+                self.assert_refused_for_start(rc, out, err)
+                self.assertIn(remedy, err, "the refusal does not say how to post the missing log:\n" + err)
+                self.assertIn("above the top round of every log already there", err, "the refusal hides that a restarting log is refused:\n" + err)
+        failed = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS, fix=(fix_verifier_line(verdict="FAIL", head=self.EARLIER_HEAD),)))
+        first = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS))
+        rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(first, failed))
+        self.assert_refused_for_start(rc, out, err)
+        self.assertNotIn(remedy, err, "a log names this head, yet the refusal says to post it:\n" + err)
+
     def test_a_base_an_older_review_log_names_is_refused_when_a_later_review_log_fails_a_round_on_another_head(self):
         # A later round that FAILed on another head starts no fix verifier from an older head, as a later FAILed fix verifier does. The control is the
         # newest head itself, with the same FAILed round, which starts the fix verifier beside it.

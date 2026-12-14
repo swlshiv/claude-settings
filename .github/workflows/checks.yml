@@ -939,8 +939,9 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_guard_inputs.py
 
+      # Unscoped: its section filter cases run hooks/test_guard.py, whose section files read .md files, so a docs-only pull request must run it.
       - name: Touched-test selector fixture suite
-        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_touched_tests.py
 
       - name: Nightly skip fixture suite
@@ -1783,6 +1784,10 @@ jobs:
       - name: Idle red PR sweep fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_idle_prs.py
+
+      - name: Replaced queue run fixture suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_queue_runs.py
 
       - name: Lost-work rows fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
