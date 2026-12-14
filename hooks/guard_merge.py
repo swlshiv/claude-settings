@@ -3125,8 +3125,8 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     Agent results carry, and the only file read for each is `agent-<id>.jsonl` in this session's folder (own_session.agent_transcript_path), from its last
     READY_OUTPUT_READ_MAX bytes only. The agent files are read newest first and only while the budget left (ready_budget_left()) is above ready_head_reserve(), so the head read
     that follows keeps its time: the scan stops and counts nothing more from agents, and the refusal stands.
-    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run of this transcript whose
-    file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
+    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background ready run of this transcript (its
+    start command holds a READY_RUN_FLAGS flag; a wrapper script's does not) whose file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
     from guard_core import lint_dir  # lazy: the one home of where lint/ is
     lint = lint_dir()
     if lint not in sys.path:
@@ -3144,7 +3144,8 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     spawned = {}
     _scan_ready_records(records, merge, tools, outputs, read_paths, shas, spawned, scripts=True)
     if unread is not None:
-        unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
+        unread.update((path, command) for path, command in outputs.items()
+                      if path not in read_paths and any(flag in command for flag in READY_RUN_FLAGS))
     from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
     scan_ends = _ready_scan_ends()
     for agent in reversed(list(spawned)):  # the newest agent first: it is the likeliest to hold the pass
