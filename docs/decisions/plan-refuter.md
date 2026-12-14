@@ -35,9 +35,10 @@ Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-
 
 - Role file: `agents/refuter.md`.
 - Printer: `skills/project-ops/scripts/brief_from_step.py --role refuter --task-file <task> --plan-file <plan>`.
-  It reads no step. It prints `## Task brief` and the task file word for word, `## Plan` and the plan file word
-  for word, then the report-cap line and the verdict instruction, and nothing else. A missing or empty file
-  exits 1 and prints nothing. No guard judges the printed brief.
+  It reads no step, so it takes no step slug (a slug given changes nothing), and it refuses the step flags, `--repo`,
+  `--ref` and `--topic` among them, with exit 2. It prints `## Task brief` and the task file word for word, `## Plan`
+  and the plan file word for word, then the report-cap line and the verdict instruction, and nothing else. A missing
+  or empty file exits 1 and prints nothing. No guard judges the printed brief.
 - Rule line: `roles-plan-gets-refuter` in `CLAUDE.md`. The role is also in the role list of
   `roles-one-role-per-agent` and the Opus list of `roles-sonnet-is-the-ceiling`.
 - Model: the refuter row of decision `agent-model-cap`, the model-per-role table.
@@ -67,8 +68,8 @@ build against the brief and cannot catch it.
 
 ## Cost
 
-One refuter call per plan, on its row's model and effort (unmeasured). The printer is one `python3` run per refuter: it reads
-its two files and writes none. No timer, long-lived process or log.
+One refuter call per plan, on its row's model and effort (unmeasured). The printer starts at most one `python3` process
+per refuter, which reads its two files and writes none. No timer, long-lived process or log.
 
 ## Done check
 

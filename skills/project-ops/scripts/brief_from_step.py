@@ -4,6 +4,7 @@
     python3 brief_from_step.py SLUG [--repo DIR] [--ref REF] [--topic SLUG] [--cap N]
         [--role R] [--files PATH...] [--round N] [--prior-work TEXT] [--transcript F] [--json]
         [--task-file F --plan-file F]
+    python3 brief_from_step.py --role refuter --task-file F --plan-file F [--cap N]
 
 The step is roadmap/data/steps/SLUG.json at REF in DIR (default: the current folder at origin/roadmap). The rulings
 are the store's entries (lint/ruled_store.py) whose step is SLUG, open or closed, plus each entry whose id or alias the
@@ -28,11 +29,12 @@ guard.spawn_brief_hits before it prints. A printed brief passes the guard only w
 guard cannot read a `none found` Prior work line and does not refuse it. A designer brief is the non-blind form; a
 blind designer brief is built from its own template (decision blind-briefs-use-a-template).
 
-`--role refuter` reads no step. It prints the file of `--task-file` and the file of `--plan-file` word for word under
-`## Task brief` and `## Plan`, then the report-cap line and the verdict instruction, and nothing else (decision
-plan-refuter). A file that is missing, unreadable or empty exits 1 with the file's name on stderr and prints nothing.
-The printer does not judge a refuter brief with the guard; the guard passes the printed form. `--json` and the step
-flags fit no refuter run.
+`--role refuter` reads no step, so it needs no SLUG, and a SLUG given changes nothing. It prints the file of
+`--task-file` and the file of `--plan-file` word for word under `## Task brief` and `## Plan`, then the report-cap line
+and the verdict instruction, and nothing else (decision plan-refuter). A file that is missing, unreadable or empty exits
+1 with the file's name on stderr and prints nothing. The printer does not judge a refuter brief with the guard; the
+guard passes the printed form. `--json` and the step flags (--repo, --ref, --topic, --files, --round, --prior-work,
+--transcript) fit no refuter run. Every other role needs SLUG.
 `--task-file` and `--plan-file` fit no other role.
 
 Exit 0 with the brief on stdout; exit 1 when the step file is missing or unreadable; exit 2 on a bad argument; exit 3
@@ -396,9 +398,9 @@ ROLES = ("lane",) + tuple(ROLE_AGENT) + ("refuter",)
 
 def main(argv):
     ap = argparse.ArgumentParser(description="Print a brief for one roadmap step.")
-    ap.add_argument("slug")
-    ap.add_argument("--repo", default=".")
-    ap.add_argument("--ref", default=ruled_store.STORE_REF)
+    ap.add_argument("slug", nargs="?")  # required for every role but the refuter, checked below
+    ap.add_argument("--repo")  # no argparse default here or on --ref, so the refuter branch sees whether one was given
+    ap.add_argument("--ref")
     ap.add_argument("--topic")
     ap.add_argument("--cap", type=int)
     ap.add_argument("--role", default="lane", choices=ROLES)
@@ -412,8 +414,10 @@ def main(argv):
     a = ap.parse_args(argv)
     if a.role == "refuter":
         # The refuter's brief is its two files; every other flag is about a step's brief.
-        misfit = [f for f, given in (("--files", a.files), ("--round", a.rnd), ("--prior-work", a.prior_work),
-                                     ("--transcript", a.transcript), ("--json", a.json)) if given]
+        misfit = [f for f, given in (("--repo", a.repo is not None), ("--ref", a.ref is not None),
+                                     ("--topic", a.topic is not None), ("--files", a.files), ("--round", a.rnd),
+                                     ("--prior-work", a.prior_work), ("--transcript", a.transcript),
+                                     ("--json", a.json)) if given]
         absent = [f for f, given in (("--task-file", a.task_file), ("--plan-file", a.plan_file)) if not given]
         if misfit or absent:
             print("brief_from_step: %s" % ("--role refuter needs %s" % " and ".join(absent) if absent else
@@ -425,6 +429,9 @@ def main(argv):
             print("brief_from_step: %s" % e, file=sys.stderr)
             return 1
         return 0
+    if a.slug is None:
+        ap.error("the following arguments are required: slug")
+    repo, ref = "." if a.repo is None else a.repo, ruled_store.STORE_REF if a.ref is None else a.ref
     other = ROLES[1:]  # every role but the lane
     flags = (("--files", a.files, other), ("--round", a.rnd, ROUND_ROLES), ("--prior-work", a.prior_work, other),
              ("--transcript", a.transcript, other), ("--json", a.json, other),
@@ -435,9 +442,9 @@ def main(argv):
         return 2
     try:
         if a.role == "lane":
-            out = build(a.slug, a.repo, a.ref, a.topic, a.cap)
+            out = build(a.slug, repo, ref, a.topic, a.cap)
         else:
-            out = role_brief(a.slug, a.role, a.repo, a.ref, a.topic, a.cap, a.files, a.rnd or 1, a.prior_work)
+            out = role_brief(a.slug, a.role, repo, ref, a.topic, a.cap, a.files, a.rnd or 1, a.prior_work)
             refused(a.role, out, a.transcript)
     except NoStep as e:
         print("brief_from_step: %s" % e, file=sys.stderr)
