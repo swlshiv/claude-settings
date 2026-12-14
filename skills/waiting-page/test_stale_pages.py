@@ -3273,6 +3273,22 @@ class UnreadStale(FolderCase):
         rc, out = self.run_unread(codes=(0,))
         self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a none answer with an empty note was listed as needing a reply: " + out)
 
+    # An act "close" answer ("That answers it") with a note asks nothing back, so --unread does not list it as needing a reply. Its control is the same
+    # none question with no act, which asks back and is listed. The receipt is read at the answer's time, so no answer-unread line names it either.
+    def test_a_close_act_answer_with_a_note_is_not_listed_as_needing_reply(self):
+        closing = {"item": "colour-pick", "n": 143, "at": EARLY, "choice": "none", "note": "Which shade?", "act": "close"}
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops")], answers=[{"id": "colour-pick", "data": closing}],
+                   receipts=[receipt_entry("colour-pick", read=EARLY)])
+        rc, out = self.run_unread(codes=(0,))
+        self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "an act close answer with a note was listed as needing a reply: " + out)
+        control = dict(closing)
+        del control["act"]
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops")], answers=[{"id": "colour-pick", "data": control}],
+                   receipts=[receipt_entry("colour-pick", read=EARLY)])
+        rc, out = self.run_unread()
+        self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("colour-pick", 143, "ops", EARLY)]),
+                         "the control, the same none question with no act, was not listed as needing a reply: " + out)
+
     def test_a_none_answer_with_a_reply_newer_than_it_needs_no_reply(self):
         self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops", reply="Red, not grey.", replied=LATER_REPLY)],
                    answers=[none_answer_entry("colour-pick", EARLY, "Which shade?")], receipts=[receipt_entry("colour-pick", read=EARLY)])
@@ -3925,6 +3941,8 @@ class CloseBatch(FolderCase):
             ("a plain pick with a note", item_data(), answer_data()),
             ("a task marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in.", done=True), "choice")),
             ("a task not marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in."), "choice")),
+            ("a follow-up pick with a note", item_data(), answer_data(followup=True, note="Blue too?")),
+            ("a follow-up task marked done with a note", item_data(kind="task"), dropped(answer_data(note="Plugged it in.", done=True, followup=True), "choice")),
         )
         older = {"reply": "Blue is not ready.", "replied": CLOSE_EARLIER}  # a reply before the answer: it answers nothing new
         newer = {"reply": "Red, not grey.", "replied": REPLY_AFTER}  # a reply after the answer: still no --reply
@@ -3955,6 +3973,7 @@ class CloseBatch(FolderCase):
         for case, answer in (  # the green controls: these close with no reply, as they did before
             ("a legacy note on a plain pick", answer_data(note="accepted pick")),
             ("a park act with a note", answer_data(note="Later.", act="park")),
+            ("a close act with a note", answer_data(note="That answers it.", act="close")),  # decision answered-returns-waiting: That answers it needs no reply
         ):
             with self.subTest(case=case):
                 self.store(answer=answer)
@@ -4261,6 +4280,17 @@ class CloseBatch(FolderCase):
             thread += ["answer " + note, "reply " + text]
             self.assertEqual(thread_of(item), thread,
                              "after run %d the thread does not read each answer then its reply, in order, with every earlier reply kept: %r" % (step, item))
+        # A follow-up keeps its answer's time, so two reply batches to it hold the same `at`. The second reply must not overwrite the first: the thread
+        # keeps the reply to the first message, then the reply to the one after it (owner, Dec 13 CST, the kept-pick design).
+        with self.subTest(case="two reply batches to one follow-up keep the first reply in the thread"):
+            answer = answer_data(choice="b", note="Blue first", at=clock("12:00"), followup=True, messages=[{"text": "Blue first", "at": clock("12:00")}])
+            self.store(item=item_data(), answer=answer)
+            item = apply_writes(item_data(), self.good_payload("--reply", "Blue is not ready.", mode="--reply-batch", now=clock("12:30")))
+            answer = dict(answer, messages=answer["messages"] + [{"text": "Blue too?", "at": clock("12:40")}])
+            self.store(item=item, answer=answer)
+            item = apply_writes(item, self.good_payload("--reply", "Blue is ready soon.", mode="--reply-batch", now=clock("12:50")))
+            self.assertEqual(reply_texts(item), ["Blue is not ready.", "Blue is ready soon."],
+                             "the second reply to one follow-up does not keep the first reply in the thread: %r" % (item,))
 
     # A reply in the thread leaves it in no run of either batch, unless a reply newer than the new answer is the one a --reply replaces. The shapes
     # are an older or a newer reply, with or without --reply; the scenarios must reach all four, or the invariant has not been tested on each.
