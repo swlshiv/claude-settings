@@ -844,19 +844,28 @@ class RunStepBinding(unittest.TestCase):
                                      f"the whole compare passed the negated if value {mutant!r}")
 
     def test_the_windows_run_step_still_runs_the_listed_windows_files(self):
+        """Each Windows shard's run step runs its own listed files through bin/verdict, and the shards together run each listed file once
+        (owner, 07:56 CST Dec 14 2026: "yeah split them"). The claim is the step's, so it is read per shard, never from one shard alone."""
         bash = [s for s in run_steps() if has_value(s, COMMANDS_WINDOWS) and (step_key(s, "shell") or "").strip() == "bash"]
         self.assertTrue(bash, "no bash run step reads commands_windows")
         sel = selector_outputs(WIN_FULL, MAC_ONE)
-        entry = next((e for e in entries_of(sel["matrix"]) if e.get("os") == "windows-latest"), None)
-        self.assertIsNotNone(entry, "the selector wrote no windows-latest entry for a Windows list")
+        entries = [e for e in entries_of(sel["matrix"]) if e.get("os") == "windows-latest"]
+        self.assertTrue(entries, "the selector wrote no windows-latest entry for a Windows list")
         outputs = job_outputs(job_block(read_lane(), "touched"))
-        env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bash[0]).items()}
-        proc, recorded, calls = run_step(bash[0], env_values, "Windows")
-        self.assertEqual(proc.returncode, 0, f"the Windows run step exits {proc.returncode}: {proc.stderr.strip()}")
-        self.assertEqual(recorded, [f"{WIN_CMD} {f}" for f in WIN_FULL],
-                         "the Windows run step runs other files or another interpreter than the listed Windows files")
-        self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{WIN_CMD} {f}") for f in WIN_FULL],
-                         "the Windows run step does not run each listed file through bin/verdict with the hang stop and the full log")
+        ran = []
+        for entry in entries:
+            with self.subTest(shard=entry.get("name")):
+                env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bash[0]).items()}
+                proc, recorded, calls = run_step(bash[0], env_values, "Windows")
+                listed = json.loads(entry["files"])
+                self.assertEqual(proc.returncode, 0, f"the Windows run step of {entry.get('name')} exits {proc.returncode}: {proc.stderr.strip()}")
+                self.assertEqual(recorded, [f"{WIN_CMD} {f}" for f in listed],
+                                 "the Windows run step runs other files or another interpreter than its shard's listed files")
+                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{WIN_CMD} {f}") for f in listed],
+                                 "the Windows run step does not run each listed file through bin/verdict with the hang stop and the full log")
+                ran += recorded
+        self.assertEqual(sorted(ran), sorted(f"{WIN_CMD} {f}" for f in WIN_FULL),
+                         "the Windows shards together do not run each listed Windows file exactly once")
 
     def test_the_linux_run_step_reads_its_own_shards_commands_and_files(self):
         bound = [s for s in run_steps() if has_value(s, MATRIX_COMMANDS)]

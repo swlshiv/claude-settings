@@ -327,6 +327,14 @@ class SelectorBase(unittest.TestCase):
             entries.append({"os": entry.get("os"), "files": decoded})
         return sorted(entries, key=lambda e: str(e["os"]))
 
+    def windows_shards(self, outputs):
+        """The windows-latest matrix entries, one per Windows shard (owner, 07:56 CST Dec 14 2026: "yeah split them"), each as the list of
+        paths that shard runs. A shard that runs nothing is a job that starts for nothing, so each list must be non-empty."""
+        shards = [e["files"] for e in self.include_entries(outputs["matrix"]) if e["os"] == "windows-latest"]
+        for shard in shards:
+            self.assertTrue(shard, f"a windows-latest shard holds no path, so a job starts for nothing: {outputs['matrix']}")
+        return shards
+
     def commands_of(self, outputs, key):
         """The per-OS output `key` (commands_windows or commands_macos): a JSON object {path: cmd} over that OS's files."""
         self.assertIn(key, outputs, f"no {key}= line in GITHUB_OUTPUT: {outputs}")
@@ -981,9 +989,9 @@ class Selector(SelectorBase):
             """)
         outputs, _ = self.run_outputs(with_checks({p: "old\n" for p in files}, text), {p: "new\n" for p in files})
         self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
-        self.assertEqual(self.include_entries(outputs["matrix"]), [{"os": "windows-latest", "files": [
+        self.assertEqual(sorted(p for shard in self.windows_shards(outputs) for p in shard), [
             "lint/z.test.mjs", "merge/test_y.sh", "skills/alpha/tests/a.test.mjs",
-        ]}], "the windows matrix entry is not the windows job's paths")
+        ], "the windows shards are not the windows job's paths, each once")
         self.assertEqual(self.commands_of(outputs, "commands_windows"), {
             "lint/z.test.mjs": "node",
             "merge/test_y.sh": "sh",
@@ -1004,8 +1012,8 @@ class Selector(SelectorBase):
             """)
         outputs, _ = self.run_outputs(with_checks({mods: "old\n", skill: "old\n"}, text), {mods: "new\n", skill: "new\n"})
         self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
-        self.assertEqual(self.include_entries(outputs["matrix"]), [{"os": "windows-latest", "files": [mods, skill]}],
-                         "the windows matrix entry is not the runner script's paths")
+        self.assertEqual(sorted(p for shard in self.windows_shards(outputs) for p in shard), sorted([mods, skill]),
+                         "the windows shards are not the runner script's paths, each once")
         self.assertEqual(self.commands_of(outputs, "commands_windows"), {mods: "node", skill: "node --test"},
                          "a runner-script file did not keep the script's own command form")
 
