@@ -590,13 +590,13 @@ class T(unittest.TestCase):
                                  "want one stop-off line naming the variable on stderr: " + r.stderr)
 
     def test_silent_limit_never_stops_a_busy_child_that_keeps_printing(self):
-        """Control. A busy child that prints a byte every 0.5 s for 4 s writes output more often than its 2 s limit, so it is
-        never stopped, however long it runs: it runs to its end mark and reads PASS (decision hang-stop)."""
+        """Control. A busy child that prints a distinct line every 0.5 s for 4 s writes new output the 2 s limit counts, so it
+        is never stopped, however long it runs: it runs to its end mark and reads PASS (decision hang-stop)."""
         code = ("import time\n"
-                "for _ in range(8):\n"
+                "for word in ('alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel'):\n"
                 "    end = time.time() + 0.5\n"
                 "    while time.time() < end: pass\n"
-                "    print('.', flush=True)\n"
+                "    print('step ' + word, flush=True)\n"
                 "print('END-MARK', flush=True)\n")
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             log = os.path.join(d, "v.log")
@@ -874,6 +874,56 @@ class T(unittest.TestCase):
             r = self.run_bounded(code, os.path.join(d, "v.log"))
             self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
             self.assertNotIn("hang stop is off", r.stdout + r.stderr, "the stop-off line printed with the variable unset")
+
+    def test_silent_limit_stops_a_repeated_line_with_a_changing_number_or_hex(self):
+        """VERDICT_SILENT_SECONDS=2 stops a loop that repeats one line whose number and hex run change every 0.5 s. Once digits
+        and hex runs are normalized, the line is the same each time, so it is no new output and the child is stopped before its
+        end mark (decision hang-stop)."""
+        code = ("import time\n"
+                "for i in range(8):\n"
+                "    print('retry %d: 0x%x failed' % (i, i * 4096), flush=True)\n"
+                "    time.sleep(0.5)\n"
+                "print('END-MARK', flush=True)\n")
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            log = os.path.join(d, "v.log")
+            r = self.run_bounded(code, log, {"VERDICT_SILENT_SECONDS": "2"})
+            hang = [l for l in r.stdout.splitlines() if l.startswith("HANG ")]
+            self.assertEqual(len(hang), 1, "a repeated line with changing digits and hex was not stopped: " + r.stdout)
+            with open(log, encoding="utf-8") as h: full = h.read()
+            self.assertNotIn("END-MARK", full, "the repeating loop ran to its end before the stop")
+
+    def test_silent_limit_never_stops_a_growing_dot_row(self):
+        """Control. A dot row that grows by one unfinished byte every 0.5 s for 4 s is new output the 2 s limit counts, so the
+        child is never stopped: it runs to its end mark and reads PASS (decision hang-stop)."""
+        code = ("import time\n"
+                "for _ in range(8):\n"
+                "    print('.', end='', flush=True)\n"
+                "    time.sleep(0.5)\n"
+                "print('END-MARK', flush=True)\n")
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            log = os.path.join(d, "v.log")
+            r = self.run_bounded(code, log, {"VERDICT_SILENT_SECONDS": "2"})
+            self.assertFalse(any(l.startswith("HANG ") for l in r.stdout.splitlines()), r.stdout)
+            with open(log, encoding="utf-8") as h: full = h.read()
+            self.assertIn("END-MARK", full, "the growing dot row was stopped before its end")
+            self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+
+    def test_silent_limit_stops_counting_an_unfinished_line_past_64_kib(self):
+        """VERDICT_SILENT_SECONDS=2: growth of an unfinished line counts only up to 64 KiB (bin/verdict KEPT_CARRY). The child
+        writes 320 KiB on one unfinished line in 4 s, so the growth past 64 KiB is no new output and the child is stopped before
+        its end mark (decision hang-stop)."""
+        code = ("import time\n"
+                "for _ in range(80):\n"
+                "    print('x' * 4096, end='', flush=True)\n"
+                "    time.sleep(0.05)\n"
+                "print('END-MARK', flush=True)\n")
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            log = os.path.join(d, "v.log")
+            r = self.run_bounded(code, log, {"VERDICT_SILENT_SECONDS": "2"})
+            hang = [l for l in r.stdout.splitlines() if l.startswith("HANG ")]
+            self.assertEqual(len(hang), 1, "an unfinished line past 64 KiB still counted as new output: " + r.stdout)
+            with open(log, encoding="utf-8") as h: full = h.read()
+            self.assertNotIn("END-MARK", full, "the child ran to its end before the stop")
 
     def test_silent_limit_counts_no_heartbeat_line_as_output(self):
         """A child that prints only verdict's own heartbeat lines (an inner verdict's `verdict: still running, <N>s, log=<path>`,
