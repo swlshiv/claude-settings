@@ -17312,9 +17312,11 @@ class RedMainBrake(Env):
         self.assertEqual(verdict, "green", f"the old cancelled dispatch made main unknown: {detail}")
 
     def test_an_old_red_schedule_run_is_judged(self):
-        """A red scheduled run created 10 days before the clock is still judged: beside the green push run, main is red."""
-        verdict, detail = self.base_verdict_of([main_run(1601, "success"), main_run(1600, "failure", event="schedule", created_at=ago(240))],
-                                               {1600: [main_job("checks", "failure", 20)], 1601: [main_job("scope", "success")]})
+        """A red scheduled run created 10 days before the clock is still judged: beside the green push run, and behind a full push page. The schedule
+        runs are their own list, so no push run's age cuts the schedule run (decision no-merge-onto-red-main)."""
+        runs = [main_run(1601, "success", created_at=ago(0)), *self.unjudged_push_page(1600, 99), main_run(1500, "failure", event="schedule", created_at=ago(240))]
+        verdict, detail = self.base_verdict_of(runs, {1500: [main_job("checks", "failure", 20)], 1601: [main_job("scope", "success")]})
+        self.assert_push_page_full_below(1500)
         self.assertEqual(verdict, "red", detail)
 
     def test_an_old_red_push_run_is_judged(self):
