@@ -24,6 +24,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -2394,7 +2395,7 @@ class SectionFamilySelection(SelectorBase):
     def suite_registry(self):
         """{section file name: families} from `hooks/test_guard.py --families-of` over every tests/guard file: the families the
         suite gives each file's checks. A file with no registered check has no stdout line, and its stderr line names it (exit
-        1). Any other stderr line fails the case, so the mode cannot drop a file without a word."""
+        1). Other stderr lines are the suite's load chatter, such as the playwright warning; the exit code still fails a crash."""
         names = sorted(name for name in os.listdir(os.path.join(REPO_ROOT, "tests", "guard")) if name.endswith(".py"))
         env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
         paths = [os.path.join(REPO_ROOT, "tests", "guard", name) for name in names]
@@ -2405,10 +2406,10 @@ class SectionFamilySelection(SelectorBase):
             name, _, families = line.partition("\t")
             registry[name] = families.split(",")
         no_check = ": no registered check"
-        for line in run.stderr.splitlines():
-            self.assertTrue(line.endswith(no_check), f"the mode could not read a file: {line}")
+        own = [line for line in run.stderr.splitlines() if line.endswith(no_check)]   # the rest is the suite's load chatter
+        for line in own:
             registry[line[:-len(no_check)]] = []
-        self.assertEqual(run.returncode, 1 if run.stderr else 0,
+        self.assertEqual(run.returncode, 1 if own else 0,
                          f"the mode exits {run.returncode} with stderr {run.stderr!r}")
         return registry
 
@@ -2416,7 +2417,9 @@ class SectionFamilySelection(SelectorBase):
 class FamiliesOfMode(unittest.TestCase):
     """hooks/test_guard.py --families-of: one `<file>\\t<families>` stdout line per section file, a stderr line and exit 1 for a
     file that cannot be read or registers no check, and no check run. The pinned families are what the suite registers for each
-    file. Eleven are the files the selector gives too few families (the F1 files), and one, the fixtureless section, is green."""
+    file. Eleven are the files the selector gives too few families (the F1 files), and one, the fixtureless section, is green.
+    Every run here hides node from PATH, so the suite's load prints the playwright warning on each: that chatter goes to stderr,
+    and stdout holds only the mode's lines."""
 
     PINNED = (
         ("s02747-shared-tree.py", "ask-alone,shared-tree"),
@@ -2435,9 +2438,17 @@ class FamiliesOfMode(unittest.TestCase):
         ("s39498-fixtureless-fresh.py", "fixtureless"),
     )
 
+    @staticmethod
+    def path_without_node():
+        """The PATH with each folder that holds a node taken out, so the suite finds no node: the draft legs' machine, where
+        the page-item-design section prints its playwright warning on load."""
+        return os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if d and not shutil.which("node", path=d))
+
     def run_mode(self, *names):
-        """The mode run over the section files `names`, from the repo root, with the guard's environment variables removed."""
+        """The mode run over the section files `names`, from the repo root, with the guard's environment variables removed and
+        no node on PATH."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
+        env["PATH"] = self.path_without_node()
         paths = [os.path.join("tests", "guard", name) for name in names]
         return subprocess.run([sys.executable, os.path.join("hooks", "test_guard.py"), "--families-of", *paths], cwd=REPO_ROOT,
                               env=env, capture_output=True, text=True, timeout=300)
@@ -2447,12 +2458,15 @@ class FamiliesOfMode(unittest.TestCase):
         run = self.run_mode(*names)
         self.assertEqual(run.returncode, 0, f"the mode exits {run.returncode} for files that all carry checks: {run.stderr}")
         self.assertEqual(run.stdout.splitlines(), [f"{name}\t{families}" for name, families in self.PINNED],
-                         "the mode's lines differ from the families the suite registers for these files")
+                         "the mode's stdout differs from the families the suite registers for these files, or load chatter reached it")
+        self.assertIn("page-item-design: no node with playwright", run.stderr,
+                      "the load does not reach the playwright warning this case runs under")
 
     def test_the_mode_prints_no_line_and_exits_one_for_a_file_with_no_registered_check(self):
         run = self.run_mode("s00442-misc.py", "s35555-mask-script.py")
         self.assertEqual(run.returncode, 1, "the mode exits 0 for a file that registers no check")
-        self.assertEqual(run.stderr.splitlines(), ["s00442-misc.py: no registered check"])
+        self.assertIn("s00442-misc.py: no registered check", run.stderr.splitlines(),
+                      "the mode does not name the file that registers no check")
         self.assertEqual(run.stdout.splitlines(), ["s35555-mask-script.py\tmask-script"])
 
     def test_the_mode_exits_one_and_prints_nothing_for_a_file_it_cannot_read(self):
