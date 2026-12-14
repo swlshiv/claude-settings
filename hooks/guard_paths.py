@@ -1398,7 +1398,8 @@ def _edit_dropped(first, second, base, result, union=()) -> bool:
     its version. Both parents changed it from the base: the result keeps one version at most, so one parent's edit
     is dropped, even when the edits only rename a case or flip its verdict. One changed it: the result must keep
     that version, since the base version drops that parent's edit. A key in `union` is one the result built from
-    both parents' entries (`_union_keys`): it drops no edit."""
+    both parents' entries (`_union_keys`), or a case whose body the result rewrote to a version that neither parent
+    nor the base holds (`merge_test_issue` refuses that one as a body): it drops no edit."""
     for key in set(first) & set(second) - set(union):
         mine, theirs, origin = first[key], second[key], base.get(key)
         if mine != theirs and (origin not in (mine, theirs) or result.get(key) == origin):
@@ -1469,7 +1470,13 @@ def merge_test_issue(result, first, second, elsewhere, base=None):
         unions = _union_keys(read)
         # A parent's rename or flip is an edit too: a result that drops it is lost. A parent that only renamed or
         # flipped a case that the other parent left as the base had it is kept by the exact reading.
-        if _edit_dropped(*({key: dump for key, (dump, _) in p["cases"].items()} for p in read)) \
+        dumps = [{key: dump for key, (dump, _) in p["cases"].items()} for p in read]
+        # A case resolved to a third body (neither parent's, not the base's) keeps its key and drops no case: the body
+        # check above has refused it as a body, and a "lost" reason would tell the builder a case is missing.
+        rewritten = {key for key, dump in dumps[3].items()
+                     if key in dumps[0] and key in dumps[1]
+                     and dump not in (dumps[0][key], dumps[1][key], dumps[2].get(key))}
+        if _edit_dropped(*dumps, union=rewritten) \
                 or _edit_dropped(*(_key_versions(p) for p in read), union=unions):
             issues.add("lost")
     # A statement a parent holds (not an import, not a comment) that the result no longer holds, unless the result
