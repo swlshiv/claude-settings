@@ -82,6 +82,7 @@ def setUpModule():
 
 PASSING = [("PASS", "record slugs"), ("PASS", "ste lint")]
 FAILING = [("PASS", "record slugs"), ("FAIL", "comment narration")]
+DISK_TEXT = "DISK home: 3.0 GB free of 100 GB, under the stop floor: sweep with python3 ~/.claude/janitor/sweep.py --root <repo> --attended --fast"  # the line bin/verdict prints for its disk stop (exit 28): a stop, not a tool missing
 UNKNOWN = [("PASS", "record slugs"), ("unknown", "shellcheck")]
 HANG_TEXT = "HANG hang-probe rc=124 no output or CPU for 600s, stopped (601.2s) log=verdict.log"  # the line bin/verdict prints for its hang stop; the numbers are a stub's
 # The drift line bin/ste-changed prints under the pin note's variable: PIN_NOTE_MARKER, then this text.
@@ -933,6 +934,13 @@ class LaneLint(LaneFixture):
         self.assertEqual(rc, 1, "--lint-unknown-ok lifted a hang in lane lint: " + out)
         self.assertEqual(pass_lines(out), [], "--lint-unknown-ok printed a PASS line beside a hang: " + out)
         self.assertIn("HANG hang-probe", out, "the refusal does not name the hang: " + out)
+
+    def test_a_disk_stop_in_lane_lint_is_not_lifted_by_an_unknown_reason(self):  # a disk stop is no tool missing: no unknown reason lifts it, as for a hang
+        self.use_ci_job([("unknown", "disk-probe")], 2, details={"disk-probe": DISK_TEXT})
+        rc, out = self.lint_run("--lane-lint", "7", "--lint-unknown-ok", "shellcheck is not on this box")
+        self.assertEqual(rc, 1, "--lint-unknown-ok lifted a disk stop in lane lint: " + out)
+        self.assertEqual(pass_lines(out), [], "--lint-unknown-ok printed a PASS line beside a disk stop: " + out)
+        self.assertIn("DISK home", out, "the refusal does not name the disk stop: " + out)
 
     def test_a_no_verdict_line_unknown_is_no_hang_so_an_unknown_reason_still_lifts_it(self):  # ci-job reads a step that exits 1 with no verdict line as unknown, with no HANG text
         self.use_ci_job([("unknown", "hang-exit1")], 2, details={"hang-exit1": "(verdict printed no verdict line)"})
@@ -3678,6 +3686,28 @@ class TouchedTests(LaneFixture):
             self.assertEqual(rc, 1, "a hung touched test was lifted by a reason, and a hang is no flag's to lift (rc %r): %s" % (rc, text))
             self.assertIn("HANG", text, "the refusal after the reason does not name the hang: " + text)
             self.assertEqual(pass_lines(text), [], "a hung touched test printed a PASS line under a reason: " + text)
+
+    def test_a_disk_stop_in_a_touched_test_reads_unknown_and_no_reason_lifts_it(self):  # a disk stop reads as a hang does: unknown, never a FAIL
+        self.push_commit("lane-t", {"lint/test_slow.py": logged_test(self.touched_log, "lint/test_slow.py")})
+        self.use_ci_job(PASSING, 0)
+        real_sh = merge.sh
+
+        def disk_stop_the_touched_test(args, *rest, **kwargs):  # the verdict's disk stop: exit 28 and its one DISK line
+            if any(isinstance(a, str) and a.endswith("lint/test_slow.py") for a in args):
+                return 28, DISK_TEXT
+            return real_sh(args, *rest, **kwargs)
+
+        with unittest.mock.patch.object(merge, "sh", disk_stop_the_touched_test):
+            rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests")
+            self.assertEqual(rc, 1, "a disk-stopped touched test did not refuse (rc %r): %s" % (rc, text))
+            self.assertNotIn("FAIL lint/test_slow.py", text, "a disk-stopped touched test is named as a FAIL: " + text)
+            self.assertIn("are unknown, not a pass", text, "a disk-stopped touched test does not read as unknown: " + text)
+            self.assertIn("DISK home", text, "the unknown does not name the disk stop: " + text)
+            self.assertEqual(pass_lines(text), [], "a disk-stopped touched test printed a PASS line: " + text)
+            rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests", "--lint-unknown-ok", "the test box is slow")
+            self.assertEqual(rc, 1, "a disk-stopped touched test was lifted by a reason (rc %r): %s" % (rc, text))
+            self.assertNotIn("--lint-unknown-ok, reason: the test box is slow", text, "a reason was logged beside a disk stop: " + text)
+            self.assertEqual(pass_lines(text), [], "a disk-stopped touched test printed a PASS line under a reason: " + text)
 
     def test_a_long_touched_test_that_keeps_printing_is_never_cut_by_merge(self):
         """merge gives a touched test no time limit of its own. A run that goes on and prints is not cut: the tool's verdict stops only
