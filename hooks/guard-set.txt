@@ -19,6 +19,7 @@ decision_watch.py
 feedback_guard.py
 git_bash.py
 git_reads.py
+handoff_extract.py
 hook_text.py
 lease.py
 limits.json
