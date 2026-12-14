@@ -39,7 +39,7 @@ Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-
   `--ref` and `--topic` among them, with exit 2. It prints `## Task brief` and the task file word for word, `## Plan`
   and the plan file word for word, then the report-cap line and the verdict instruction, and nothing else. A missing
   or empty file exits 1 and prints nothing. No guard judges the printed brief.
-- Rule line: `roles-plan-gets-refuter` in `CLAUDE.md`. The role is also in the role list of
+- Rule line: `roles-plan-gets-refuter` in the `shiv-stylisms` output style. The role is also in the role list of
   `roles-one-role-per-agent` and the Opus list of `roles-sonnet-is-the-ceiling`.
 - Model: the refuter row of decision `agent-model-cap`, the model-per-role table.
 - Guard: the Opus spawn guard (`hooks/guard.py`, the standing Opus roles) lets a refuter spawn on its row's model.

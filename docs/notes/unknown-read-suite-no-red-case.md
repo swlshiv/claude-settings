@@ -1,0 +1,1 @@
+- unknown-read-suite-no-red-case: Three of the four members of the unknown-read contract suite have no red case. Seen: 2026-12-12 x1

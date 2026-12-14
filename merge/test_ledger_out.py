@@ -24,6 +24,8 @@ sys.path.insert(1, str(HERE.parent / "lint"))
 import merge  # noqa: E402  merge/merge.py, the command under test
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 
+# The App folder is one that does not exist, under merge/: nothing is made at import, and merge.main reads no App key in this suite.
+os.environ["CLAUDE_MERGE_APP_DIR"] = os.path.join(str(HERE), "claude-merge-app-none")
 RUN_FOLDER = None  # made in setUpModule, not at import, so a helper that imports this file leaks no folder
 
 
