@@ -142,9 +142,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 1916205a81e2d0d399d8d26532e1de4dbb904378
+Built from store commit 0894c6fb37d3bf5276bf5e488f5615f98c662e98
 
-Built from records commit ae94166600907dcd00fa95e22b3b89529d8fa0d9
+Built from records commit d881f4385715f809a454eaa46e26f6229c83d5ff
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -326,6 +326,6 @@ Built from records commit ae94166600907dcd00fa95e22b3b89529d8fa0d9
 - record, no date: A pull request opened by MCP carries its session's link in the body, ruling text: `` Question: may a session open a pull request by the GitHub MCP create tool with a body that holds no `Session: https://claude.ai/code/<id>` line for its own sess… `` — pr-create-session-link, no step
 - record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
 - record, no date: A re-run after a pull request body edit reads the old body, ruling text: `Question: may a session re-run a CI run after it edits the pull request body, with no push between?` — rerun-after-body-edit-guard, no step
-- record, no date: A cancel of a moving CI run is refused, ruling text: `Question: may a session cancel a CI run?` — run-cancel, no step
+- record, no date: A session's cancel of a moving CI run is refused, ruling text: `Question: who may cancel a CI run?` — run-cancel, no step
 - unknown: record guard-reads-turn-guard-on has no ruling section
 <!-- concept-rulings:end -->
