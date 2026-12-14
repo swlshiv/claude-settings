@@ -25,6 +25,8 @@
 #           the install id and the process id. install.sh does not run on Windows, so it has no leg here.
 #   read1   A run's output file is read while another handle still holds it open for write, as a child
 #           that outlives its run holds it. The read returns the text. A missing file still throws.
+#   nestwinhook1  the post-merge hook lands a file in a subfolder of a landed folder, which install.ps1 never sees.
+#   nestwinhookjunc1  the post-merge hook refuses a landing through a person's junction on the way to a subfolder file.
 #
 # Every case works under its own folder in a temp root. None touches the real ~/.claude. The
 # sampling loops are bounded by a deadline and read local files only; they measure, they do not wait
@@ -466,8 +468,62 @@ foreach ($form in 'question_form.py', 'own_session.py', 'precompact_handoff.py',
     Check "names1: the post-merge hook lands $form in guard.d\<id>\, equal to the flat copy" ($f4h -eq '') $f4h
 }
 
+# ---- nestwinhook1: the post-merge hook lands a file in a subfolder of a landed folder ----------------
+# install.ps1 runs first, then the subfolder file is added, so install.ps1 never sees it and the hook is the only
+# landing. Copy mode on main: the hook is written only for copy mode in a git clone.
+$C6   = Join-Path $Root 'nestwinhook'
+$Cfg6 = Join-Path $C6 'claude'
+New-Clone (Join-Path $C6 'git') 'six' -Git
+$p6 = Start-Install (Join-Path $C6 'git') $Cfg6 (Join-Path $C6 'run6')
+Wait-Bounded $p6 180
+New-Item -ItemType Directory -Force -Path (Join-Path $C6 'git\hooks\sub') | Out-Null
+[IO.File]::WriteAllText((Join-Path $C6 'git\hooks\sub\nested_probe.py'), "# nested probe`n", $Utf8)
+$hook6 = Join-Path $C6 'hook6.sh'
+Write-ShellRun $hook6 (Join-Path $C6 'git') $Cfg6 'sh .git/hooks/post-merge' 'HOOK'
+$h6 = Start-Shell $hook6 (Join-Path $C6 'hook6-run')
+Wait-Bounded $h6 180
+$hook6Text = Get-RunText (Join-Path $C6 'hook6-run')
+Check 'nestwinhook1: the post-merge hook ran to its end (precondition)' ($hook6Text -match 'HOOKEXIT=\d') "hook output: $(($hook6Text -split '\r?\n' | Select-Object -Last 3) -join ' | ')"
+$nh6 = Join-Path $Cfg6 'hooks\sub\nested_probe.py'
+Check 'nestwinhook1: the post-merge hook lands hooks\sub\nested_probe.py under the config folder' (Test-Path -LiteralPath $nh6 -PathType Leaf) "not landed: $nh6"
+
+# ---- nestwinhookjunc1: the post-merge hook refuses a landing through a person's junction on the way to a subfolder file ----
+# Same clone and config folder as nestwinhook1. hooks\other is a junction to a folder of the person's, and main now ships
+# hooks\other\x_probe.py. hooks\witness_probe.py, a file at the top of hooks, shows that the hook's loop ran. The hook's
+# way_clear refuses the landing: the person's folder gets no file, the junction stays, the refusal line goes to stderr and
+# names the file, and the hook exits 1.
+$J6Else = Join-Path $C6 'elsewhere'
+$J6     = Join-Path $Cfg6 'hooks\other'
+New-Item -ItemType Directory -Force -Path $J6Else | Out-Null
+[IO.File]::WriteAllText((Join-Path $J6Else 'manual_probe.py'), "a person wrote this`n", $Utf8)
+New-Item -ItemType Directory -Force -Path (Join-Path $C6 'git\hooks\other') | Out-Null
+[IO.File]::WriteAllText((Join-Path $C6 'git\hooks\other\x_probe.py'), "# junction probe`n", $Utf8)
+[IO.File]::WriteAllText((Join-Path $C6 'git\hooks\witness_probe.py'), "# witness probe`n", $Utf8)
+$j6Ok = $false
+try {
+    New-Item -ItemType Junction -Path $J6 -Target $J6Else | Out-Null
+    $j6I = Get-Item -LiteralPath $J6 -Force -ErrorAction SilentlyContinue
+    $j6Ok = [bool]$j6I -and ($j6I.LinkType -eq 'Junction')
+} catch { }
+$hook6b = Join-Path $C6 'hook6b.sh'
+Write-ShellRun $hook6b (Join-Path $C6 'git') $Cfg6 'sh .git/hooks/post-merge' 'HOOKB'
+$h6b = Start-Shell $hook6b (Join-Path $C6 'hook6b-run')
+Wait-Bounded $h6b 180
+$hook6bText = Get-RunText (Join-Path $C6 'hook6b-run')
+Check 'nestwinhookjunc1 fixture: hooks\other is a junction to the person''s folder' $j6Ok 'the junction was not made'
+Check 'nestwinhookjunc1: the post-merge hook ran to its end (precondition)' ($hook6bText -match 'HOOKBEXIT=\d') "hook output: $(($hook6bText -split '\r?\n' | Select-Object -Last 3) -join ' | ')"
+Check 'nestwinhookjunc1: the hook refuses hooks\other\x_probe.py and names it on its error stream' ($hook6bText -match 'a link or a file sits where a folder lands; hooks/other/x_probe\.py was not copied') "hook output: $(($hook6bText -split '\r?\n' | Select-Object -Last 3) -join ' | ')"
+Check 'nestwinhookjunc1: the hook exits 1 for the refused landing' ($hook6bText -match 'HOOKBEXIT=1') "hook output: $(($hook6bText -split '\r?\n' | Select-Object -Last 3) -join ' | ')"
+Check "nestwinhookjunc1: no file of main's lands in the person's folder behind the junction" (-not (Test-Path -LiteralPath (Join-Path $J6Else 'x_probe.py'))) "landed: $(Join-Path $J6Else 'x_probe.py')"
+Check "nestwinhookjunc1: the person's own file behind the junction keeps its text" ((Test-Path -LiteralPath (Join-Path $J6Else 'manual_probe.py') -PathType Leaf) -and ([IO.File]::ReadAllText((Join-Path $J6Else 'manual_probe.py')) -ceq "a person wrote this`n")) "not kept: $(Join-Path $J6Else 'manual_probe.py')"
+Check "nestwinhookjunc1: hooks\witness_probe.py lands with the repo's text (the hook's loop ran)" ((Test-Path -LiteralPath (Join-Path $Cfg6 'hooks\witness_probe.py') -PathType Leaf) -and ([IO.File]::ReadAllText((Join-Path $Cfg6 'hooks\witness_probe.py')) -ceq "# witness probe`n")) "not landed"
+$j6I2 = Get-Item -LiteralPath $J6 -Force -ErrorAction SilentlyContinue
+Check 'nestwinhookjunc1: hooks\other is still a junction after the hook' ([bool]$j6I2 -and ($j6I2.LinkType -eq 'Junction')) "not a junction: $J6"
+
 # ---- cleanup -------------------------------------------------------------------------------------
 try { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($EnvSub, $false) } catch { }
+# The junction is unlinked on its own first, so the recursive delete never walks into the folder it points at.
+try { [IO.Directory]::Delete($J6) } catch { }
 Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($Failed -gt 0) { Write-Host "install-set: $Failed FAIL"; exit 1 }

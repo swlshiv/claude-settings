@@ -658,6 +658,7 @@ HAVE_MANIFEST=0; OLD_RECORD=""
 if [ -f "$MANIFEST" ]; then HAVE_MANIFEST=1; OLD_RECORD=$(cat "$MANIFEST"); fi
 NEW_RECORD=""
 FAILED_SUBS=""
+LANDED_DIRS=""   # each landed-dirs.txt folder, one per line, filled by the loop that lands them
 GIT_SRC=0; [ ! -e "$SRC/.git" ] || GIT_SRC=1
 
 # ship_load SUB: one git read of everything git lists under SUB, kept in ship_*_<SUB> variables. Sets
@@ -707,10 +708,58 @@ protected_name() {
   return 1
 }
 
+# landed_root PATH: LROOT is the landed folder that PATH is under. With none, LROOT is PATH's own folder and the
+# status is false.
+landed_root() {
+  LROOT=$1
+  while case "$LROOT" in */*) true ;; *) false ;; esac; do
+    LROOT=${LROOT%/*}
+    case "$NL$LANDED_DIRS" in *"$NL$LROOT$NL"*) return 0 ;; esac
+  done
+  LROOT=${1%/*}; return 1
+}
+
+# blocked_parent PATH ROOT: BLOCKED is the first folder between ROOT and PATH, both under $CLAUDE_DIR, that is a link
+# or a file, else empty. A landing or a removal through it would act in a folder the install did not make.
+blocked_parent() {
+  BLOCKED=""; bp_at=$2; bp_left=${1#"$2"/}
+  while case "$bp_left" in */*) true ;; *) false ;; esac; do
+    bp_at=$bp_at/${bp_left%%/*}; bp_left=${bp_left#*/}
+    if [ -L "$CLAUDE_DIR/$bp_at" ] || { [ -e "$CLAUDE_DIR/$bp_at" ] && [ ! -d "$CLAUDE_DIR/$bp_at" ]; }; then
+      BLOCKED=$bp_at; return 0
+    fi
+  done
+}
+
+# nest_open PATH ROOT: true when a file may land at PATH: no folder on the way is blocked, or the blocker is a link the
+# last install recorded as its own (main turned that file into a folder). The caller removes that link, $BLOCKED.
+nest_open() {
+  blocked_parent "$1" "$2"
+  [ -n "$BLOCKED" ] || return 0
+  [ -L "$CLAUDE_DIR/$BLOCKED" ] || return 1
+  case "$NL$OLD_RECORD$NL" in *"$NL$BLOCKED${TAB}l$TAB$(readlink "$CLAUDE_DIR/$BLOCKED")$NL"*) return 0 ;; esac
+  return 1
+}
+
+# land_files SUB: each file under "$SRC/SUB" at any depth, one path per line, relative to it. A file whose name starts
+# with a dot is not one. A subfolder whose name does is walked like any other; a link to a folder is not followed.
+land_files() {
+  for lf_f in "$SRC/$1"/*; do [ -f "$lf_f" ] && printf '%s\n' "${lf_f##*/}"; done
+  ( cd "$SRC/$1" 2>/dev/null &&
+    find . \( -name __pycache__ -o -name .git \) -prune -o -path './*/*' ! -name '.*' \( -type f -o -type l \) -print |
+      LC_ALL=C sort | sed 's|^\./||' )
+}
+
 # remove_recorded PATH KIND VALUE: remove the destination only when it still is what the record says.
 remove_recorded() {
   rr_d="$CLAUDE_DIR/$1"
   [ -e "$rr_d" ] || [ -L "$rr_d" ] || return 0
+  landed_root "$1" || LROOT=${1%%/*}
+  blocked_parent "$1" "$LROOT"
+  if [ -n "$BLOCKED" ]; then
+    log "kept $rr_d: $CLAUDE_DIR/$BLOCKED is not a folder the install made; main no longer ships $1"
+    return 0
+  fi
   rr_match=0
   case "$2" in
     l) [ -L "$rr_d" ] && [ "$(readlink "$rr_d")" = "$3" ] && rr_match=1 ;;
@@ -749,8 +798,9 @@ retire_recorded() {
     [ -n "$rp" ] || continue
     case "$NEW_RECORD" in "$rp$TAB"*|*"$NL$rp$TAB"*) continue ;; esac
     protected_name "$rp" && continue
-    if shipped "$rp"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
-    if retire_blocked "${rp%/*}"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
+    landed_root "$rp"
+    if shipped "$rp" "$LROOT"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
+    if retire_blocked "$LROOT"; then printf '%s\n' "$rp$TAB$rk$TAB$rv"; continue; fi
     remove_recorded "$rp" "$rk" "$rv" >&2 || printf '%s\n' "$rp$TAB$rk$TAB$rv"
   done
 }
@@ -769,7 +819,14 @@ retire_listed() {
     shipped "$lp" && continue
     ld="$CLAUDE_DIR/$lp"
     # A blocked folder holds the first manifest back only for a name that sits on disk now.
-    if retire_blocked "${lp%/*}"; then { [ -e "$ld" ] || [ -L "$ld" ]; } && echo PENDING; continue; fi
+    landed_root "$lp"
+    if retire_blocked "$LROOT"; then { [ -e "$ld" ] || [ -L "$ld" ]; } && echo PENDING; continue; fi
+    landed_root "$lp" || LROOT=${lp%%/*}
+    blocked_parent "$lp" "$LROOT"
+    if [ -n "$BLOCKED" ]; then
+      { [ -e "$ld" ] || [ -L "$ld" ]; } && log "kept $ld: $CLAUDE_DIR/$BLOCKED is not a folder the install made" >&2
+      continue
+    fi
     if [ -L "$ld" ] && case "$(readlink "$ld")" in "$SRC"/*|"${CLONE_DIR:-$SRC}"/*) true ;; *) false ;; esac; then
       rm -f "$ld" && log "removed $ld (main no longer ships $lp)" >&2
     elif [ -e "$ld" ] || [ -L "$ld" ]; then
@@ -835,24 +892,34 @@ log "wrote $TARGET_MD -> $POINTER"
 # existed. Nothing here prunes by looking at a dangling link: a link or copy is removed only when the
 # manifest recorded it and it still matches its record, so a person's own file or link is never touched.
 # A failed link or copy marks the folder, and nothing under it is removed this run.
+#
+# A file in a subfolder lands too, linked by itself in a real folder under "$DEST_DIR". A link or a file of the
+# person's on the way there is a failed landing. No subfolder is ever removed.
 land_dir() {
   sub="$1"
   DEST_DIR="$CLAUDE_DIR/$sub"
   mkdir -p "$DEST_DIR" || land_failed "$sub"
   LANDED=""
-  for f in "$SRC/$sub"/*; do
+  while IFS= read -r rel; do
+    f="$SRC/$sub/$rel"
     [ -f "$f" ] || continue
     # A file git does not list (retired, or ignored) is not landed.
-    shipped "$sub/$(basename "$f")" || continue
-    DEST="$DEST_DIR/$(basename "$f")"
+    shipped "$sub/$rel" "$sub" || continue
+    DEST="$DEST_DIR/$rel"
+    if ! nest_open "$sub/$rel" "$sub"; then
+      log "kept $CLAUDE_DIR/$BLOCKED: a link or a file of yours sits where a folder under $sub lands; nothing under $sub is removed this run"
+      land_failed "$sub"; continue
+    fi
+    [ -z "$BLOCKED" ] || rm -f "$CLAUDE_DIR/$BLOCKED"
+    mkdir -p "${DEST%/*}" || { land_failed "$sub"; continue; }
     # A person's own folder at a file name is never replaced or removed: a failed landing for this folder.
     # (A first local run backs it up below, as it does any file of the person's.)
     if [ -d "$DEST" ] && [ ! -L "$DEST" ] && [ "$FIRST_LOCAL_RUN" != 1 ]; then
-      log "kept $DEST: a folder of yours sits where the file $sub/$(basename "$f") lands; nothing under $sub is removed this run"
+      log "kept $DEST: a folder of yours sits where the file $sub/$rel lands; nothing under $sub is removed this run"
       land_failed "$sub"; continue
     fi
     if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$f" ]; then
-      LANDED="$LANDED $(basename "$f")"; note_landed "$sub" "$(basename "$f")" "$f"; continue
+      LANDED="$LANDED $rel"; note_landed "$sub" "$rel" "$f"; continue
     fi
     # A real file at DEST (not a symlink): on the first local install ever, it is a
     # person's own file, backed up. After that, a real file here is this same
@@ -868,9 +935,11 @@ land_dir() {
       fi
     fi
     ln -sfn "$f" "$DEST" || { land_failed "$sub"; continue; }
-    LANDED="$LANDED $(basename "$f")"
-    note_landed "$sub" "$(basename "$f")" "$f"
-  done
+    LANDED="$LANDED $rel"
+    note_landed "$sub" "$rel" "$f"
+  done <<EOF
+$(land_files "$sub")
+EOF
   [ -n "$LANDED" ] && log "$sub in $DEST_DIR:$LANDED"
 }
 
@@ -1028,8 +1097,8 @@ stage_guard_set() {
   done
 }
 
-# stage_dir SUB: copy the files git lists directly under "$SRC/$SUB" into the stage and name each for a link.
-# A person's own folder at a file name is never replaced: the run exits 1, as it did before generations.
+# stage_dir SUB: copy the files git lists under "$SRC/$SUB", at any depth, into the stage and name each for a link.
+# A person's own folder at a file name, or link or file at a subfolder name, is never replaced: the run exits 1.
 stage_dir() {
   sd_sub="$1"
   # The live folder must be makeable too: the links go in it.
@@ -1038,19 +1107,27 @@ stage_dir() {
   if [ "$sd_sub" = hooks ] && ! stage_guard_set "$SRC/hooks" "$GEN_STAGE/hooks"; then
     log "could not stage the guard files; the old install stays as it was"; gen_abort; return 1
   fi
-  for f in "$SRC/$sd_sub"/*; do
+  while IFS= read -r rel; do
+    f="$SRC/$sd_sub/$rel"
     [ -f "$f" ] || continue
     # A file git does not list (retired, or ignored) is not landed.
-    shipped "$sd_sub/$(basename "$f")" || continue
-    if [ -d "$CLAUDE_DIR/$sd_sub/$(basename "$f")" ] && [ ! -L "$CLAUDE_DIR/$sd_sub/$(basename "$f")" ]; then
-      log "kept $CLAUDE_DIR/$sd_sub/$(basename "$f"): a folder of yours sits where the file $sd_sub/$(basename "$f") lands; nothing under $sd_sub is removed this run"
+    shipped "$sd_sub/$rel" "$sd_sub" || continue
+    if ! nest_open "$sd_sub/$rel" "$sd_sub"; then
+      log "kept $CLAUDE_DIR/$BLOCKED: a link or a file of yours sits where a folder under $sd_sub lands; nothing under $sd_sub is removed this run"
       land_failed "$sd_sub"; continue
     fi
-    if ! stage_file "$f" "$GEN_STAGE/$sd_sub/$(basename "$f")"; then
+    if [ -d "$CLAUDE_DIR/$sd_sub/$rel" ] && [ ! -L "$CLAUDE_DIR/$sd_sub/$rel" ]; then
+      log "kept $CLAUDE_DIR/$sd_sub/$rel: a folder of yours sits where the file $sd_sub/$rel lands; nothing under $sd_sub is removed this run"
+      land_failed "$sd_sub"; continue
+    fi
+    sd_to="$GEN_STAGE/$sd_sub/$rel"
+    if ! { mkdir -p "${sd_to%/*}" && stage_file "$f" "$sd_to"; }; then
       log "could not copy $f into $GEN_STAGE; the old install stays as it was"; gen_abort; return 1
     fi
-    GEN_LINKS="$GEN_LINKS$sd_sub/$(basename "$f")$NL"
-  done
+    GEN_LINKS="$GEN_LINKS$sd_sub/$rel$NL"
+  done <<EOF
+$(land_files "$sd_sub")
+EOF
 }
 
 # stage_skills_dir: each shipped skill is copied whole into the stage.
@@ -1122,6 +1199,11 @@ gen_skill_copy() {
 # in place. A link that already has that target stays as it is.
 gen_link() {
   gl_dest="$CLAUDE_DIR/$1"; gl_to="$GEN_CUR/$1"
+  # An own link on the way goes first: mkdir -p would follow it into the generation.
+  if landed_root "$1"; then
+    nest_open "$1" "$LROOT" || return 1
+    [ -z "$BLOCKED" ] || rm -f "$CLAUDE_DIR/$BLOCKED" || return 1
+  fi
   if [ -L "$gl_dest" ] && [ "$(readlink "$gl_dest")" = "$gl_to" ]; then return 0; fi
   mkdir -p "$(dirname "$gl_dest")" || return 1
   gl_had=0
@@ -1329,6 +1411,7 @@ fi
 while IFS= read -r sub || [ -n "$sub" ]; do
   sub=$(printf '%s' "$sub" | tr -d '\r' | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')
   [ -n "$sub" ] || continue
+  LANDED_DIRS="$LANDED_DIRS$sub$NL"
   if [ "$CLOUD" = 1 ]; then
     [ "$GEN_ABORTED" = 1 ] && continue
     if [ "$sub" = "skills" ]; then stage_skills_dir; else stage_dir "$sub"; fi
