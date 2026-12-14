@@ -533,7 +533,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
 #copyBox { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
-/* The whole bottom stack, both kinds of receipt and the Send row, is held to 40% of every screen, so the cards above stay in view (owner, 22:39 CST Dec 13, 2026). The Send row and the ask receipt keep their height; the send receipts give way and scroll. */
+/* The whole bottom stack, both kinds of receipt and the Send row, is held to 40% of every screen, so the cards above stay in view (owner, 22:39 CST Dec 13, 2026; one exception below, a very short screen with both kinds of receipt). The Send row and the ask receipt keep their height; the send receipts give way and scroll. */
 .bar { display: flex; flex-direction: column; }
 .bar > .in { width: 100%; flex: none; }
 .bar > .askrcpt { flex: none; }
@@ -558,6 +558,10 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar .sent-list { gap: 4px; }
   .bar .sent-list:not(:has(li:nth-child(3))) { order: -1; }
   .bar .sent-list li { min-height: 24px; padding-inline: 5px; }
+}
+/* Under 340px high, 9.5rem cannot hold an ask receipt and a send receipt's headline, number and Undo. While both show, the stack may take 14rem. */
+@media (max-height: 339px) {
+  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) { max-height: 14rem; }
 }
 @media (max-height: 500px) and (min-width: 600px) {
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
@@ -2448,12 +2452,12 @@ const answerRow = (it, la, key) => msgRow("you", la.at, it.id + "-" + key, h("di
 // The past exchanges of a thread, oldest first. An exchange is { answer, reply, replied }, and each part of it may be absent. The page writer alone writes them.
 // A plain-text entry is the writer's words with no time.
 const earlierOf = (it) => (Array.isArray(it.earlier) ? it.earlier.map((r) => (typeof r === "string" ? { reply: r } : r)).filter((r) => r && typeof r === "object") : []);
-const pastRows = (it, who) => earlierOf(it).flatMap((r, i) => [r.answer && typeof r.answer === "object" ? [answerRow(it, r.answer, "e" + i), r.answer.at] : null,
-  replyOf(r) ? [earlierRow(it, r, i, who), r.replied] : null]).filter(Boolean);
+const pastRows = (it) => earlierOf(it).flatMap((r, i) => [r.answer && typeof r.answer === "object" ? [answerRow(it, r.answer, "e" + i), r.answer.at] : null,
+  replyOf(r) ? [earlierRow(it, r, i), r.replied] : null]).filter(Boolean);
 // The earlier of his last look and his last Send. A message at or before it is old and folds. With no look or no Send yet, nothing does.
 const sinceCut = () => Math.min(VISIT ?? -Infinity, state.sendAt ?? -Infinity);
 // An earlier reply shows its first three lines, measured by fitEarlier, with Show more when it has more.
-function earlierRow(it, r, i, who) {
+function earlierRow(it, r, i) {
   const id = "rpe-" + it.id + "-" + i, open = !!(state.moreReply[it.id] || {})[i];
   const btn = h("button", { class: "morebtn", id: "b-more-" + it.id + "-" + i, type: "button", "aria-expanded": String(open), "aria-controls": id, onclick: () => { state.moreReply[it.id] = { ...state.moreReply[it.id], [i]: !open }; repaint(it); } },
     open ? "Show less" : "Show more", h("span", { class: "sr" }, " of triage's earlier reply on No. " + it.n));
@@ -2461,7 +2465,7 @@ function earlierRow(it, r, i, who) {
   const p = h("p", { class: "msgtext" + (open ? "" : " clamp"), id }, replyOf(r));
   if (!open && window.ResizeObserver) earlierWatch.observe(p);
   else btn.hidden = false;
-  return msgRow(who ? { side: "triage", name: who } : "triage", r.replied, it.id + "-e" + i + "r", p, btn);
+  return msgRow("triage", r.replied, it.id + "-e" + i + "r", p, btn);
 }
 // Show more draws only when the three lines cut the text. A reply with no box yet (not drawn, or inside a closed fold) is measured when it gets one.
 function fitEarlier(p) {
@@ -2478,7 +2482,7 @@ function threadEl(it, noLast, more = [], tail = [], kept = null) {
   const la = noLast || kept ? null : saidOf(it) || supersededOf(it), rp = replyOf(it);
   const cut = sinceCut(), old = (at) => Number.isFinite(cut) && !(Date.parse(at) > cut);
   // An earlier entry with no time is old. The current answer with no time is not.
-  const past0 = pastRows(it, kept && ownerName(it)).map(([el, at]) => ({ el, at, old: old(at) }));
+  const past0 = pastRows(it).map(([el, at]) => ({ el, at, old: old(at) }));
   // A kept pick's thread is sorted by time: a reply to his first message can sit in `earlier` while `lastAnswer` keeps that message.
   const msgs = kept ? [...past0, ...keptRows(it, kept)].sort((a, b) => ts(a.at) - ts(b.at) || 0) : [...past0,
     la ? { el: answerRow(it, la, "last"), old: Date.parse(la.at) <= cut } : null,

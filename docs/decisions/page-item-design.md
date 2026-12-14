@@ -35,10 +35,5 @@ An item write whose picture the page would refuse, or would draw as a thin strip
 - Known limit: the floor is measured at 390 px wide, one viewport. A picture that is a strip at another width is not seen.
 - Known limit: an unknown allows, so a machine with no Chromium never gets the check. CI runs the cases.
 
-## The Ask box and the send bar
-
-- Owner, 21:49 CST Dec 13, 2026, "ya agreed": three fixes on the waiting page. An Undo inside the Ask box, a tighter bar, and a queued list that scrolls on its own.
-- Owner, 22:39 CST Dec 13, 2026, "Every size": the 40% limit on the receipts and the Send row holds on every screen size.
-
 Kind: process
 Home: rule:questions-go-to-owner
