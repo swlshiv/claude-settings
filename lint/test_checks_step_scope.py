@@ -58,7 +58,7 @@ from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACO
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
-from test_ci_scope import suite_paths, suites_term  # noqa: E402  the suite path of a step, and the suites term every suite step carries (decision scope-queue-steps)
+from test_ci_scope import suite_paths  # noqa: E402  the suite path of a step (the suites term itself is read by SUITES_TERM_READ)
 
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
