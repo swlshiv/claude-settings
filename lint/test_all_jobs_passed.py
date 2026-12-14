@@ -2,11 +2,12 @@
 """Guard for the one required check of .github/workflows/checks.yml: the `all-jobs-passed` job.
 
 Branch protection requires that one check (actions/all-jobs-passed). It fails on a needed job that failed, was
-cancelled or was skipped, so every job all-jobs-passed needs must run on a non-draft pull_request. This file proves:
+cancelled or was skipped, so every job all-jobs-passed needs must run on a pull_request. This file proves:
 all-jobs-passed needs exactly the jobs that run there, derived from the file and not from a copied list; only the shard
 jobs (test_windows_split.SHARD_VAR) and the macOS jobs (daily and dispatch only) stay off it; a needed job has no job-level
-if; the job's shape, its own if (non-draft pull_request only) and its checkout pin; the action's pin form (`@stable` only,
-ruling 68b); scope runs on a draft PR too (the draft run is the fast-PR form); and ci-done needs all-jobs-passed.
+if; the job's shape, its own if (a ready pull_request, or a draft run scoped fast with pr_full "false") and its checkout pin;
+the action's pin form (`@stable` only, ruling 68b); scope runs on a draft PR too (the draft run is the fast-PR form); and
+ci-done needs all-jobs-passed.
 
 Stdlib only, no PyYAML. CHECKS_YML overrides the path (red runs on a scratch copy).
 Run with:  python3 lint/test_all_jobs_passed.py -v
@@ -43,9 +44,9 @@ from all_jobs_passed_rules import reads_pr_full, without_pr_full  # noqa: E402  
 import all_jobs_passed_rules as rules_home  # noqa: E402  the module itself: a case reads queue_proof_jobs off it, so a missing name fails an assert, not the import
 
 PIN = "08c6903cd8c0fde910a37f88322edcfb5dd907a8"
-# The accepted all-jobs-passed if: a merge queue run (merge_group) or a ready pull request, never a draft. The one home of the form for
-# this file's fixtures; all_jobs_passed_rules.ALL_JOBS_PASSED_IF must read the same text.
-ROLLUP_IF = "${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}"
+# The accepted all-jobs-passed if, read from its one home (all_jobs_passed_rules.ALL_JOBS_PASSED_IF), so this file's fixtures and the rules
+# never hold two copies of the form. The rollup cases below read the real checks.yml, not this fixture.
+ROLLUP_IF = rules_home.ALL_JOBS_PASSED_IF
 # A minimal checks.yml that passes. Its comment openers sit inside quotes and in a block body, a lone quote sits in
 # text, and a trailing comment follows a value: each must read as the value it is, not as a defect.
 GOOD = """jobs:
@@ -192,16 +193,18 @@ class AllJobsPassedJob(unittest.TestCase):
     def test_ci_done_needs_all_jobs_passed(self):
         self.assertEqual(ci_done_problems(self.text), [])
 
-    def test_all_jobs_passed_runs_on_a_merge_group_and_skips_a_draft_pr(self):
-        # Named failure: all-jobs-passed skips a merge queue run, so the queue reads its one required check as skipped; or it runs on
-        # a draft pull request, which GitHub never merges. Scope first: the job has a job-level if to read.
+    def test_all_jobs_passed_runs_on_a_merge_group_and_on_a_draft_run_scoped_fast(self):
+        # Named failure: all-jobs-passed skips a merge queue run, so the queue reads its one required check as skipped; or it skips a draft
+        # run that scope scoped fast (pr_full "false"), so the draft run has no rollup to count. While the merge queue is on, that draft run
+        # is the one run that counts. Scope first: the job has a job-level if to read. Each row sets scope's pr_full.
         expr = all_jobs(self.text).get(ALL_JOBS_PASSED_JOB, {}).get("if")
         self.assertIsNotNone(expr, f"{ALL_JOBS_PASSED_JOB} has no job-level if")
-        for event, draft, want in (("pull_request", False, True), ("pull_request", True, False), ("merge_group", False, True),
-                                   ("push", False, False)):
-            with self.subTest(event=event, draft=draft):
-                got = eval_with(expr, event, {}, draft=draft)
-                self.assertEqual(got, want, f"{ALL_JOBS_PASSED_JOB} on {event} (draft {draft}) is {got}, want {want}: {expr}")
+        matrix = (("pull_request", False, "true", True), ("pull_request", False, "false", True),
+                  ("pull_request", True, "false", True), ("merge_group", False, "true", True), ("push", False, "true", False))
+        for event, draft, flag, want in matrix:
+            with self.subTest(event=event, draft=draft, pr_full=flag):
+                got = eval_with(expr, event, {PR_FULL: flag}, default="false", draft=draft)
+                self.assertEqual(got, want, f"{ALL_JOBS_PASSED_JOB} on {event} (draft {draft}, {PR_FULL} {flag}) is {got}, want {want}: {expr}")
 
 
 # R61 planned shape, built from the real checks.yml: the nightly-skip job with scope waiting on it (part 3). The helper returns a
@@ -1156,20 +1159,22 @@ class QueueProofJobs(unittest.TestCase):
 
 
 class QueueDeferredJob(unittest.TestCase):
-    """The queue-deferred marker (checks.yml, the fast-PR form): it runs on a non-draft pull_request whose scope flag pr_full is "false",
-    and only then. Each case reads the real checks.yml."""
+    """The queue-deferred marker (checks.yml, the fast-PR form): it runs on a pull_request whose scope flag pr_full is "false", a draft
+    or a ready one, and only then. Each case reads the real checks.yml."""
 
     def setUp(self):
         with open(CHECKS, encoding="utf-8") as f:
             self.text = f.read()
 
-    # Named failure: the marker runs on a draft pull request, a queued run or a pull request the fast form does not defer, so its check
-    # row reads a run that is not deferred. Every case below is one row of the matrix, each read with its own pr_full value.
-    def test_queue_deferred_runs_only_on_a_ready_pull_request_with_pr_full_false(self):
+    # Named failure: the marker skips a draft run scoped fast, so the merge tool reads that run's head as a full run (merge/merge.py
+    # fast_only, FAST_ONLY_STOP), or runs on a queued run or a pull request the fast form does not defer. Inferred, not stated: the draft
+    # run is the only run before the queue, so it carries the marker. Every case below is one row of the matrix, each read with its own
+    # pr_full value.
+    def test_queue_deferred_runs_on_a_pull_request_scoped_fast_draft_or_ready(self):
         expr = all_jobs(self.text).get(QUEUE_DEFERRED_JOB, {}).get("if")
         self.assertIsNotNone(expr, f"{QUEUE_DEFERRED_JOB} has no job-level if")
         matrix = (("pull_request", False, "false", True), ("pull_request", False, "true", False),
-                  ("pull_request", True, "false", False), ("merge_group", False, "false", False), ("push", False, "false", False))
+                  ("pull_request", True, "false", True), ("merge_group", False, "false", False), ("push", False, "false", False))
         for event, draft, flag, want in matrix:
             with self.subTest(event=event, draft=draft, pr_full=flag):
                 got = eval_with(expr, event, {PR_FULL: flag}, default="false", draft=draft)
