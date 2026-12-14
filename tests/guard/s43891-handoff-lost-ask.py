@@ -9,10 +9,11 @@
 # stub answers each numbered line of its prompt, so the refusal's number is read from the prompt the stub was sent, never
 # assumed to be 1.
 #
-# Cases: a lost line is refused on each write shape (Write, Edit, MultiEdit, a Bash `>` write, an agent's Write), with a
-# kept control beside each; a done line passes; a full-size handoff reaches the model whole, with every removed line; an
-# owner override lifts one refusal; the rule id is never granted in service; the judge prompt names the pointer forms
-# that exempt a removal (a line filed in a named home, or replaced by a pointer).
+# Cases: a lost line is refused on each write shape (Write, Edit, MultiEdit, a Bash `>` write, an agent's Write, a Bash
+# `rm` of the handoff, a Bash `mv` of it away), with a kept control beside each; a move of a file no handoff names is free;
+# a done line passes; a full-size handoff reaches the model whole, with every removed line; an owner override lifts one
+# refusal; the rule id is never granted in service; the judge prompt names the pointer forms that exempt a removal (a line
+# filed in a named home, or replaced by a pointer).
 import fake_claude  # noqa: E402  the one stub claude (testing/fake_claude.py)
 
 FAMILY = "handoff-lost-ask"
@@ -26,7 +27,8 @@ LL_OTHER = "- `lane:second-cut` (approved 10:00 CST): retired by the owner"
 LL_OTHER_PHRASE = "retired by the owner"
 LL_TAIL = "- `lane:tail-line` (approved 11:00 CST): the last line of the handoff"
 LL_PLANTED = "PLANTED-WORDS"   # the stub's reply carries it as a field: the refusal must not repeat it
-LL_SHAPES_ORDER = ("a Write", "an Edit", "a MultiEdit", "a Bash `>` write", "an agent's Write")
+LL_SHAPES_ORDER = ("a Write", "an Edit", "a MultiEdit", "a Bash `>` write", "an agent's Write", "a Bash `rm`",
+                   "a Bash `mv` away")
 # The pointer forms that exempt a removal: a line whose item is filed in a named home, or replaced by a pointer.
 LL_POINTER_FORMS = ("page:N", "#N", "step:", "fb-")
 
@@ -89,6 +91,10 @@ def ll_removal(config, shape):
         return "MultiEdit", {"file_path": path, "edits": [{"old_string": LL_ASK + "\n", "new_string": ""}]}, None
     if shape == "a Bash `>` write":
         return "Bash", {"command": "cat > '%s' <<'EOF'\n%sEOF\n" % (path, ll_text([LL_KEEP]))}, None
+    if shape == "a Bash `rm`":
+        return "Bash", {"command": "rm -f '%s'" % path}, None
+    if shape == "a Bash `mv` away":
+        return "Bash", {"command": "mv '%s' '%s'" % (path, os.path.join(ROOT, "ll-moved", "handoff.md"))}, None
     return "Write", {"file_path": path, "content": ll_text([LL_KEEP])}, LL_AGENT
 
 
@@ -208,6 +214,23 @@ def ll_pointer_check():
     return True, "the judge prompt names the pointer forms page:N, #N, step: and fb- that exempt a removal"
 
 
+def ll_other_move_check():
+    """A move of a file that no handoff names stays free: the move is allowed and the model is not called. The command
+    names the handoffs folder, so the handoff judge reads it, and the file is not the session's own handoff."""
+    config = ll_config("other-move", [LL_KEEP, LL_ASK])
+    source = os.path.join(config, "handoffs", "notes.txt")
+    write(source, "scratch notes, no handoff\n")
+    dest = os.path.join(ROOT, "ll-moved", "notes.txt")
+    ll_set(verdicts={LL_PHRASE: "lost"})
+    got = ll_call(config, "Bash", {"command": "mv '%s' '%s'" % (source, dest)})
+    calls = fake_claude.count(ll_stub())
+    if calls != 0:
+        return False, "the model was called %d times for a move of a file no handoff names, want 0" % calls
+    if got[0] != "allow":
+        return False, "a move of a file no handoff names got %s (%s), want allowed" % (got[0], got[1][:80])
+    return True, "a move of a file no handoff names is allowed, and the model is not called"
+
+
 def ll_service_check():
     """The rule id is never granted in service: override.py refuses the name with its own reason."""
     import override as ll_override_module
@@ -218,6 +241,7 @@ def ll_service_check():
 LL_CHECKS = [("handoff-lost-ask: %s that removes a lost ask is refused once, and the kept line passes" % _shape,
               ll_shape_check(_shape)) for _shape in LL_SHAPES_ORDER]
 LL_CHECKS += [
+    ("handoff-lost-ask: a move of a file no handoff names is free, and the model is not called", ll_other_move_check),
     ("handoff-lost-ask: a removed line the model marks done passes after one model call", ll_done_check),
     ("handoff-lost-ask: at full size the model is sent the whole handoff and every removed line", ll_full_size_check),
     ("handoff-lost-ask: an owner's override lifts one lost-ask refusal, then the next is refused", ll_override_check),
