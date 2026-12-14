@@ -26,7 +26,8 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   pythons report os.name "posix".
 - MergeReadyWatch: the hook that a `merge N --ready` row starts, run for real, watches the head's run on an open PR that is not
   a draft. A green head run gives one line that says to run `merge N --confirm`; a red one gives its failed jobs. A draft PR, and
-  the quoted, heredoc and comment forms, start no watch. Its harness is loaded from hooks/test_ci_wake.py, not copied.
+  the quoted, heredoc and comment forms, start no watch. A backslash-newline continued `merge N --ready` (the flag on the next
+  line) watches as the one-line form does. Its harness is loaded from hooks/test_ci_wake.py, not copied.
 Override the settings file with HOOK_PLATFORM_EXIT_SETTINGS.
 """
 import importlib.util
@@ -508,7 +509,7 @@ class MergeReadyWatch(unittest.TestCase):
     def test_merge_ready_watches_the_head_run_and_says_confirm_on_green(self):
         w = self.w
         for tool, command in ((w.bash, "merge 4399 --ready"), (w.bash, "~/.claude/bin/merge 4399 --ready"),
-                              (w.powershell, "merge 4399 --ready")):
+                              (w.powershell, "merge 4399 --ready"), (w.bash, "merge 4399 \\\n  --ready")):
             label = "%s (%s tool)" % (command, "PowerShell" if tool is w.powershell else "Bash")
             with self.subTest(form=label):
                 n = len(w.FAILS)
