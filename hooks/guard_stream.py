@@ -1952,21 +1952,70 @@ def _fg_package_hit(word: str, positional) -> str:
 # itself and the plan runs nothing). A `ci-job <job>` run of a job's suites is heavy (owner, 22:05 CST Dec 6 2026, "every heavy command").
 FG_CPU_RECOVERY_WORDS = frozenset(("git",))
 FG_CPU_CI_JOB_EXEMPT = ("--lint", "--plan")
+JANITOR_SWEEP_TAIL = "janitor/sweep.py"  # the sweep that frees a full disk (recovery_act)
+
+
+def _fg_script_path(tokens, at: int) -> str:
+    """The script the command at `tokens[at]` runs, with forward slashes, else ''. _script_run reads the python spellings; a shell or
+    other fg interpreter runs its first non-flag operand."""
+    script = _script_run(tokens, at) or (_script_operand(tokens, at) if program_name(tokens[at]) in FG_INTERPRETERS else "")
+    return script.replace("\\", "/")
+
+
+def _fg_cpu_word(tokens, at: int) -> str:
+    """The command word at `tokens[at]` as the CPU read judges it: an interpreter that runs the ci-job script
+    (`python3 bin/ci-job x`, `bash bin/ci-job x`) is a ci-job run."""
+    word = program_name(tokens[at])
+    if word not in CHECK_COMMANDS and _fg_script_path(tokens, at).endswith(CHECK_SCRIPT_TAIL):
+        return CHECK_COMMANDS[0]
+    return word
+
+
+def _fg_recovery_word(word: str, args) -> bool:
+    """True for git, and for `ci-job --lint` or `ci-job --plan` (the merge tool is read by guard_merge_runs)."""
+    return word in FG_CPU_RECOVERY_WORDS or (word == "ci-job" and any(a in FG_CPU_CI_JOB_EXEMPT for a in args))
+
+
+def recovery_act(argv, depth: int = 0) -> bool:
+    """True when a command a wrapper runs, given as its argument list, holds a recovery act the CPU brake exempts: the merge tool,
+    git, `ci-job --lint` or `--plan`, or the janitor sweep. The disk stop (hooks/_nowindow.py DiskWatch) never stops such a run: it
+    lands or frees what the full disk needs. One recovery segment of a `-c` script spares the whole run, since a stop ends the whole tree."""
+    return any(_recovery_segment(segment, depth) for segment in split_segments(shlex.join(argv)))
+
+
+def _recovery_segment(segment: str, depth: int) -> bool:
+    if guard_merge_runs(segment):
+        return True
+    tokens = segment_tokens(segment)
+    if not tokens:
+        return False
+    tokens = _fg_clean(tokens)
+    for start in command_indexes(tokens):
+        line, at = _unwrap_runner(tokens, _fg_skip_ionice(tokens, _skip_uv_run(tokens, start)))
+        if at >= len(line):
+            continue
+        if program_name(line[at]) == "verdict":
+            at += 1
+            if at >= len(line):
+                continue
+        if (_fg_recovery_word(_fg_cpu_word(line, at), line[at + 1:])
+                or _roster_word(line, at, interpreter_only=True, launcher_script=True)  # merge as `python3 bin/merge` or `merge.cmd`
+                or _fg_script_path(line, at).endswith(JANITOR_SWEEP_TAIL) or line[at].replace("\\", "/").endswith(JANITOR_SWEEP_TAIL)):
+            return True
+    index = resolve_command(tokens)
+    script = _inner_scripts(tokens, index) if depth < 3 and index is not None else ""
+    return any(_recovery_segment(part, depth + 1) for part in split_segments(script)) if script else False
 
 
 def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
     """The matched text when the command at `tokens[at]` can run long, else ''. `cpu`: see FG_CPU_RECOVERY_WORDS."""
     word, args = program_name(tokens[at]), tokens[at + 1:]
-    if cpu and word not in CHECK_COMMANDS:
-        # An interpreter that runs the ci-job script (`python3 bin/ci-job x`, `bash bin/ci-job x`) is a ci-job run. _script_run
-        # reads the python spellings; a shell or other fg interpreter runs its first non-flag operand.
-        script = _script_run(tokens, at) or (_script_operand(tokens, at) if word in FG_INTERPRETERS else "")
-        if script.replace("\\", "/").endswith(CHECK_SCRIPT_TAIL):
-            word = CHECK_COMMANDS[0]
+    if cpu:
+        word = _fg_cpu_word(tokens, at)
     positional = _fg_positional(args)
     if _fg_info_read(word, args) or _fg_lookup(tokens, at):
         return ""
-    if cpu and (word in FG_CPU_RECOVERY_WORDS or (word == "ci-job" and any(a in FG_CPU_CI_JOB_EXEMPT for a in args))):
+    if cpu and _fg_recovery_word(word, args):
         return ""
     if not cpu and any(basename(token) in VERDICT_WORDS for token in tokens[:at]):
         return "verdict " + word

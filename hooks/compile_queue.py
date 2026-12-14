@@ -8,7 +8,7 @@ Usage:
 run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back on every exit the process can catch, and exits with
        CMD's code (128+N when CMD dies of signal N; the run ends 128+N too when it takes INT, TERM or HUP: CMD gets TERM, then KILL
        after a grace, and the slot goes back). Exit 1: no slot within the wait; stderr names each holder's pid and slot. Exit 2: refused
-       (a push the store refused, a full disk, a bad argument). A run that waits prints one stderr line
+       (a push the store refused, a full disk, a bad argument). Exit 28: the disk stop ended CMD (see Disk). A run that waits prints one stderr line
        starting `waiting:`.
 waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
        its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds). A run logged
@@ -38,6 +38,9 @@ reads one (hooks/guard_simulator.py): through prefix words (`env`, `nice`, `time
 `( ... )` and `$(...)`; a comment or a quoted text boots nothing. A command with no word `simctl` or `xcodebuild` is no boot, so a skip
 run (the no-op modes) loads no guard_simulator; the refusal still comes before the skip check.
 Disk: before a take, the brake's own disk floor (hooks/guard_load_brake.py disk_floor). A full disk refuses (exit 2), unread grants too.
+While CMD runs, the run reads the same floor on each tick (hooks/_nowindow.py DiskWatch): a drive under it whose free space fell ends CMD's
+tree (TERM, then KILL after the grace), prints one `DISK ...` line on stdout and exits 28. Off in CI and inside a wrapper that can stop; a
+recovery act (merge, git, `ci-job --lint` or `--plan`, the janitor sweep) is never stopped.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). A store that cannot be made on first use reads so for that run, and so does a push the store refused
 while a young `.lock` (younger than PUSH_TIMEOUT_S) sits on the cell's ref in a local bare repo. A refused push with no such lock still refuses. A lost take (another run took the cell first) never refuses: the run tries the next free or dead
@@ -1042,10 +1045,13 @@ class _WinTimes:
                 self.k.CloseHandle(handle)
 
 
-def run_cmd(cmd, slot, cost=None):
+def run_cmd(cmd, slot, cost=None, watch=None):
     """Run CMD to its end. -> its exit code; 128+N when it died of signal N or the run took a stop signal. 127 when it cannot start.
-    `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD."""
-    env = dict(os.environ)
+    `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD. `watch` is the run's disk watch (hooks/_nowindow.py
+    DiskWatch), else one is made: a stop by it ends CMD's tree, prints its DISK line on stdout and returns DISK_EXIT."""
+    watch = watch or _nowindow.DiskWatch(cmd)
+    disk = None
+    env = watch.child_env(dict(os.environ))
     if slot:
         env["COMPILE_SLOT_HELD"] = slot
     meter = CpuMeter()
@@ -1069,13 +1075,22 @@ def run_cmd(cmd, slot, cost=None):
         _child["kill_at"] = time.monotonic() + KILL_GRACE_S
     while True:
         try:
-            code = proc.wait(timeout=meter.TICK_S if on_windows() else 0.5)
+            code = proc.wait(timeout=meter.TICK_S if on_windows() else _nowindow.DISK_TICK)
             break
         except subprocess.TimeoutExpired:
             meter.look()
+            if _child["kill_at"] is None:  # no stop is under way
+                disk = watch.tick()
+                if disk:
+                    _child["kill_at"] = time.monotonic() + KILL_GRACE_S
+                    _signal_child(proc, signal.SIGTERM)
             if _child["kill_at"] is not None and time.monotonic() >= _child["kill_at"]:
                 with contextlib.suppress(OSError):
                     _signal_child(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
+    if disk:  # CMD has ended; a process under it that ignored TERM has not
+        _child["reached"] = [pid for pid in _child["reached"] if pid != proc.pid]  # reaped: its pid may be another's now
+        with contextlib.suppress(OSError):
+            _signal_child(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
     meter.look()
     measured = meter.close()
     if cost is not None:
@@ -1083,6 +1098,9 @@ def run_cmd(cmd, slot, cost=None):
     _child["proc"] = None
     if _child["got"]:
         return 128 + _child["got"]
+    if disk:
+        print(disk, flush=True)
+        return _nowindow.DISK_EXIT
     return 128 - code if code < 0 else code
 
 
@@ -1107,11 +1125,12 @@ def wait_for_cpu(wait_s):
     return max(0.0, deadline - time.monotonic())
 
 
-def disk_refusal():
-    """The brake's own disk floor (hooks/guard_load_brake.py disk_floor: the home drive and the temp drive), as text when a drive is full, else ''. An unread disk counts as normal. It runs no sweep: the refusal tells the caller to free space."""
+def disk_refusal(watch=None):
+    """The brake's own disk floor (hooks/guard_load_brake.py disk_floor: the home drive and the temp drive), as text when a drive is full, else ''. An unread disk counts as normal. It runs no sweep: the refusal tells the caller to free space.
+    `watch`, the run's disk watch, takes this read as its first, so a drive that falls under the floor later has fallen."""
     try:
         import guard_load_brake
-        return ", ".join(guard_load_brake.disk_floor().full)
+        return ", ".join((watch.read()[0] if watch else guard_load_brake.disk_floor()).full)
     except Exception:  # the brake's rule: a reading that fails reads as normal
         return ""
 
@@ -1196,20 +1215,21 @@ def cmd_run(args):
                 say("no slot within %ds: %s" % (wait_s, err.text))
                 write_log("", int(wait_s), "timeout", 1, args.work, cmd=cmd)
                 return 1
+        watch = _nowindow.DiskWatch(cmd)
         if kind:
             cost = dict(NO_COST)
-            code = run_cmd(cmd, held if kind == "nested" else None, cost)
+            code = run_cmd(cmd, held if kind == "nested" else None, cost, watch)
             write_log(held if kind == "nested" else "", 0, kind, code, args.work, cost, cmd)
             return code
-        full = disk_refusal()
+        full = disk_refusal(watch)
         if full:
             say("refused: the disk is full (%s). Free space (the machine load brake reads the same floor), then retry." % full)
             write_log("", 0, "refused", 2, args.work, cmd=cmd)
             return 2
-        return queued(args, cmd, wait_s)
+        return queued(args, cmd, wait_s, watch)
 
 
-def queued(args, cmd, wait_s):
+def queued(args, cmd, wait_s, watch=None):
     try:
         host = host_hash()
         nslots = slot_count(os.environ, cpu_count(os.environ))
@@ -1246,7 +1266,7 @@ def queued(args, cmd, wait_s):
             code, kind = 2, "refused"
         waited = int(time.monotonic() - asked)
         if code == 0:
-            code = run_cmd(cmd, slot, cost)
+            code = run_cmd(cmd, slot, cost, watch)
     except Stopped as err:
         waited = int(time.monotonic() - asked)
         code, kind = 128 + err.signum, kind or "stopped"
