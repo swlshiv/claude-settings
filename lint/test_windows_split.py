@@ -723,7 +723,7 @@ def eval_value(expr, event, flag_value, draft=False, nightly_skip="", push_skip=
     a value it did not set. Reads only !cancelled(), success(), always(), &&, ||, !, parentheses, == and != on github.event_name,
     github.event.pull_request.draft, github.event.action (`action`, which an if: that reads it must be given), needs.scope.outputs.*,
     and the skip output of the two skip jobs (nightly_skip and push_skip: the value given, '' when unset, as GitHub reads an output
-    no step set)."""
+    no step set). It reads contains(a, b) on two such values, and needs.scope.outputs.suites, which reads "all" unless `values` names it."""
     e = expr.strip()
     if e.startswith("${{") and e.endswith("}}"):
         e = e[3:-2]
@@ -741,8 +741,10 @@ def eval_value(expr, event, flag_value, draft=False, nightly_skip="", push_skip=
         e = e.replace("failure()", repr(any(results[j] == "failure" for j in needs)))
     e = e.replace("&&", " and ").replace("||", " or ")
     e = e.replace("github.event_name", repr(event))
+    # The suites output reads "all" unless `values` names it: a case that does not name it gets every suite step, as before the term.
     e = re.sub(r"needs\.scope\.outputs\.(\w+)",
-               lambda m: repr((values or {}).get(m.group(1), "true" if m.group(1) == PR_FULL_FLAG else flag_value)), e)
+               lambda m: repr((values or {}).get(m.group(1), "all" if m.group(1) == SUITES_OUTPUT else
+                                                 "true" if m.group(1) == PR_FULL_FLAG else flag_value)), e)
     # Only the two skip jobs' skip outputs are read. Any other job's output stays unread, so the reader raises on it, as before.
     e = re.sub(rf"needs\.{re.escape(NIGHTLY_SKIP_JOB)}\.outputs\.skip\b", repr(nightly_skip), e)
     e = re.sub(rf"needs\.{re.escape(PUSH_SKIP_JOB)}\.outputs\.skip\b", repr(push_skip), e)
@@ -753,7 +755,15 @@ def eval_value(expr, event, flag_value, draft=False, nightly_skip="", push_skip=
     if steps is not None:
         e = re.sub(r"steps\.([\w-]+)\.outputs\.([\w-]+)", lambda m: repr(steps[m.group(1)][m.group(2)]), e)
     e = re.sub(r"!(?!=)", " not ", e)
-    return eval(e, {"__builtins__": {}})
+    return eval(e, {"__builtins__": {}, "contains": _contains})
+
+
+SUITES_OUTPUT = "suites"  # the scope output the suite steps' term reads (decision scope-queue-steps)
+
+
+def _contains(haystack, needle):
+    """GitHub's contains() on two strings: a case-insensitive substring test."""
+    return needle.lower() in haystack.lower()
 
 
 def eval_if(expr, event, flag_value, draft=False, nightly_skip="", push_skip=""):

@@ -193,7 +193,7 @@ exit 1
 def run(paths, event="pull_request", base="auto", existing=(), landed=None, head_ref="", green=None,
         green_sibling=False, green_head=None, contents=None, green_contents=None, facts=None, merged=None, moves=None,
         guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES, draft=False,
-        queue_proven=None, pr_action=None, runs=None, jobs=None):
+        queue_proven=None, pr_action=None, runs=None, jobs=None, base_texts=None, script=None, selector_limit=None, timeout=None):
     """-> {name: 'true'|'false'} the script wrote. `pr_action` is PR_ACTION (a ready run's `ready_for_review`) and sets PR_HEAD to HEAD. `runs`
     is the checks workflow's run list for the reads of draft_proven (a run whose head_sha is `HEAD` gets this case's head), and `jobs` maps a
     run id to {job: conclusion}; the run that asks is GITHUB_RUN_ID 9, and PR is 7. Without `runs` that read fails. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
@@ -222,7 +222,10 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
     (GREEN_HEAD is an ancestor of HEAD). `rules` is the base's rules JSON the stub gh answers the scope job's read with (PLAIN_RULES
     by default, so the other cases see no queue rule); None makes that read fail. GH_TOKEN and REPO are set as the workflow sets them,
     and a caller's GH_REPO never reaches the script. `queue_proven` is QUEUE_PROVEN (nightly-skip's queue_proven output), None when not
-    given; a caller's QUEUE_PROVEN never reaches the script."""
+    given; a caller's QUEUE_PROVEN never reaches the script.
+    `base_texts` maps a path in `existing` to its base text, in place of "old\\n". `script` is the ci-scope.sh to run (a successor tree's
+    copy, with its own hooks/mutate_guard.py stub: successor_tree). `selector_limit` sets CI_SCOPE_SELECTOR_LIMIT, the seconds the
+    selector may run; `timeout` is the test's own hang guard on the run, not a setting of the script."""
     contents = contents or {}
     green_texts = {**contents, **(green_contents or {})}  # the earlier head's text: its own, else the head's
     moves = moves or {}
@@ -257,7 +260,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
             open(os.path.join(d, GUARD_SET_REL), "w").write(set_text)
         for p in list(existing) + list(moves):  # in the base commit, so the head commit modifies, moves or deletes them
             os.makedirs(os.path.dirname(os.path.join(d, p)), exist_ok=True)
-            open(os.path.join(d, p), "w").write("old\n")
+            open(os.path.join(d, p), "w").write((base_texts or {}).get(p, "old\n"))
         git(d, "add", "-A")
         git(d, "commit", "-qm", "base")
         sha = git(d, "rev-parse", "HEAD")
@@ -333,6 +336,9 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         env.pop("SCOPE_FILES", None)  # a caller's value never reaches the script; only `scope_files` sets it
         if scope_files is not None:
             env["SCOPE_FILES"] = "\n".join(scope_files)
+        env.pop("CI_SCOPE_SELECTOR_LIMIT", None)  # a caller's value never reaches the script; only `selector_limit` sets it
+        if selector_limit is not None:
+            env["CI_SCOPE_SELECTOR_LIMIT"] = str(selector_limit)
         # The scope job's rules read: a stub gh first on PATH answers it from a fixture file, and the workflow's REPO and GH_TOKEN are set.
         # The stub folder sits beside the scratch repo, under the run folder, and is removed after the script runs.
         stub_dir = os.path.join(d, "..", f"gh-stub-{os.getpid()}")
@@ -367,12 +373,14 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
                          delta_pr_head=git(d, "diff", "--name-only", "--no-renames", green_sha, head_sha).split(),
                          ancestor=subprocess.run(["git", "merge-base", "--is-ancestor", green_sha, "HEAD"],
                                                  cwd=d).returncode == 0)
-        r = subprocess.run([BASH, os.path.abspath(SCRIPT)], cwd=d, env=env, capture_output=True, text=True)
+        r = subprocess.run([BASH, os.path.abspath(script or SCRIPT)], cwd=d, env=env, capture_output=True, text=True, timeout=timeout)
         shutil.rmtree(stub_dir, ignore_errors=True)
         assert r.returncode == 0, r.stdout + r.stderr
-        lines = open(out).read().split()
+        # A line keeps its spaces: the suites value is a padded list (" a b "), and a split on spaces would lose the padding.
+        with open(out, encoding="utf-8") as f:
+            lines = f.read().splitlines()
         os.remove(out)
-        return dict(l.split("=", 1) for l in lines)
+        return dict(l.split("=", 1) for l in lines if "=" in l)
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")
@@ -526,12 +534,17 @@ class FlagAsserts:
         for n in want_false:
             self.assertEqual(got[n], "false", f"{n}: {got}")
 
+    def assertSuitesAll(self, got):
+        """The suites output is `all`: every suite step runs (the scope script's fail-safe for this run)."""
+        self.assertEqual(got.get("suites"), "all", f"suites must be all on this run, got {got.get('suites')!r}: {got}")
+
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class Scope(FlagAsserts, unittest.TestCase):
     def test_docs_only_pr_turns_every_job_off(self):
         got = run(["README.md", "decisions/some-record.md"])
         self.assertFlags(got, want_false=ALL)
+        self.assertSuitesAll(got)  # a pull request runs every suite, docs or not
 
     def test_merge_change_turns_the_merge_job_on(self):
         got = run(["merge/merge.py"])
@@ -596,7 +609,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         for event in ("pull_request", "merge_group"):
             for p in (".github/workflows/checks.yml", ".github/scripts/ci-scope.sh"):
                 with self.subTest(event=event, path=p):
-                    self.assertFlags(run([p], event=event), want_true=ALL)
+                    got = run([p], event=event)
+                    self.assertFlags(got, want_true=ALL)
+                    self.assertSuitesAll(got)  # fail-safe: a workflow or scope-script change runs every suite
 
     def test_a_test_run_signing_helper_change_runs_everything(self):
         # Every suite loads the helper, so a change to any of its three twins runs every job.
@@ -607,12 +622,18 @@ class Scope(FlagAsserts, unittest.TestCase):
     def test_unmapped_path_runs_everything(self):
         for event in ("pull_request", "merge_group"):
             with self.subTest(event=event):
-                self.assertFlags(run(["zz-unmapped/blob.bin"], event=event), want_true=ALL)
+                got = run(["zz-unmapped/blob.bin"], event=event)
+                self.assertFlags(got, want_true=ALL)
+                self.assertSuitesAll(got)  # fail-safe: a path no table row names runs every suite
 
     def test_unreadable_diff_runs_everything(self):
         bogus = "f" * 40
-        self.assertFlags(run(["README.md"], base=bogus), want_true=ALL)
-        self.assertFlags(run(["README.md"], base=""), want_true=ALL)
+        got = run(["README.md"], base=bogus)
+        self.assertFlags(got, want_true=ALL)
+        self.assertSuitesAll(got)
+        got = run(["README.md"], base="")
+        self.assertFlags(got, want_true=ALL)
+        self.assertSuitesAll(got)
 
     def test_push_schedule_dispatch_and_merge_group_run_everything_even_for_docs(self):
         # Decision push-skip-on-proven-tree: a push with no proven base runs every flag, even for a docs-only diff. A schedule or
@@ -620,7 +641,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         # since nothing scopes it. Named failure: a merge queue run with no base scopes to a docs-only diff (owner, 01:18 CST Dec 14).
         for ev, base in (("push", ""), ("merge_group", ""), ("schedule", "auto"), ("workflow_dispatch", "auto")):
             with self.subTest(event=ev):
-                self.assertFlags(run(["README.md"], event=ev, base=base), want_true=ALL)
+                got = run(["README.md"], event=ev, base=base)
+                self.assertFlags(got, want_true=ALL)
+                self.assertSuitesAll(got)  # a push, schedule, dispatch or base-less queue run never scopes the suites
 
     # Map gaps found in review: each path is read by a suite in another job.
     def test_merge_tool_change_turns_on_the_suites_that_load_it(self):
@@ -666,6 +689,8 @@ class Scope(FlagAsserts, unittest.TestCase):
                 diff = {n: (ci.get(n), scoped.get(n)) for n in names if ci.get(n) != scoped.get(n)}
                 self.assertEqual(diff, {}, "SCOPE_FILES mode gives other flags than CI's range read for %s, a file added under a landed dir: "
                                  "name -> (CI, SCOPE_FILES)" % p)
+                # bin/ci-job reads this run's suites output as `all`, so its lint runs what it runs today: no suite picks of its own.
+                self.assertEqual(scoped.get("suites"), "all", f"SCOPE_FILES mode must write suites all for {p}: {scoped}")
 
     def test_a_new_file_in_hooks_or_janitor_turns_on_the_install_suite(self):
         for p in ("hooks/new.py", "janitor/new.py"):
@@ -1864,7 +1889,7 @@ class RecordsFolderDelta(unittest.TestCase):
 # is read where a job starts: its job-level if, evaluated on the outputs the scope job wrote for the run. _IfParser reads the
 # forms checks.yml's job-level ifs use (names, string literals, ==, !=, !, &&, ||, parentheses, always(), cancelled(),
 # success()). Any other text fails the case; it never reads as true.
-_IF_TOKEN = re.compile(r"==|!=|&&|\|\||\(|\)|!|'[^']*'|[A-Za-z_][\w.\-]*(?:\(\))?")
+_IF_TOKEN = re.compile(r"==|!=|&&|\|\||\(|\)|!|,|'[^']*'|[A-Za-z_][\w.\-]*(?:\(\))?")
 _IF_FUNCTIONS = {"always()": True, "cancelled()": False, "success()": True}
 
 
@@ -1886,7 +1911,9 @@ class _IfParser:
 
     def __init__(self, src, env):
         self.toks = _IF_TOKEN.findall(src)
-        if re.sub(r"\s+", "", src) != "".join(self.toks):
+        # Whitespace outside a quoted string is no token; a quoted string keeps its spaces (the suites term pads its suite with them).
+        bare = re.sub(r"'[^']*'|\s+", lambda m: m.group(0) if m.group(0).startswith("'") else "", src)
+        if bare != "".join(self.toks):
             raise ValueError(f"an if: form this reader does not know: {src!r}")
         self.env = env
         self.i = 0
@@ -1949,6 +1976,16 @@ class _IfParser:
             return tok[1:-1]
         if tok in _IF_FUNCTIONS:
             return _IF_FUNCTIONS[tok]
+        if tok == "contains":  # contains(haystack, needle): GitHub's case-insensitive substring test, on two values
+            if self.take() != "(":
+                raise ValueError("an if: has contains without its arguments")
+            haystack = self.primary()
+            if self.take() != ",":
+                raise ValueError("an if: has contains with one argument")
+            needle = self.primary()
+            if self.take() != ")":
+                raise ValueError("an if: has contains with more than two arguments")
+            return _as_text(needle).lower() in _as_text(haystack).lower()
         if tok.endswith("()"):
             raise ValueError(f"an if: calls {tok}, which this reader does not know")
         return self.env.get(tok, "")
@@ -2005,7 +2042,7 @@ def rollup_needs(text):
 # A suite step runs a test file with python, node or bash: `python3 <path>/test_<name>.py`, `node <path>/test_<name>.mjs`,
 # `node --test <path>/<name>.test.mjs` or `bash <path>/test_<name>.sh`. A lint (check_*.py, map-check.sh), a mod runner
 # (mod-tests.sh) and a mutation script (mutate_sweep.py) are no suite, so they may run on any delta.
-SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?(?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh)\b")
+SUITE_CMD = re.compile(r"\b(?:python3?|node|bash)\s+(?:--test\s+)?((?:\S*/)?(?:test_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh))\b")  # group 1: the suite's path
 
 
 def step_commands(step):
@@ -2020,9 +2057,144 @@ def runs_suite(step):
     return any(SUITE_CMD.search(line) for line in step_commands(step))
 
 
+def suite_paths(step):
+    """The repo path of each test suite a step runs (SUITE_CMD's group 1), in run order, one per command line that names one."""
+    return [m.group(1) for m in (SUITE_CMD.search(line) for line in step_commands(step)) if m]
+
+
+SELECTOR = os.path.join("hooks", "mutate_guard.py")
+
+
+def whole_tree_suites():
+    """The names in WHOLE_TREE_SUITES, read by AST from the selector (hooks/mutate_guard.py), never imported: the selector's module code
+    would run. [] when the selector has no such constant."""
+    with open(os.path.join(REPO, SELECTOR), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "WHOLE_TREE_SUITES" for t in node.targets):
+            return list(ast.literal_eval(node.value))
+    return []
+
+
+def successor_tree(name, selector_text=None):
+    """A scratch tree with the scope script as the successor of this one, and a selector stub: the script finds its selector by its own
+    location (`$(dirname ...)/../../hooks/mutate_guard.py`), so the stub sits at that path in the tree. Returns the script's path there.
+    `selector_text` is the stub's source; None runs the real selector. lint/layout.json is copied too, as the script reads it."""
+    tree = os.path.join(RUN_DIR, name)
+    tracked_tree.copy_tracked(tree, ".github/scripts")
+    os.makedirs(os.path.join(tree, "hooks"), exist_ok=True)
+    os.makedirs(os.path.join(tree, "lint"), exist_ok=True)
+    shutil.copy(os.path.join(REPO, "lint", "layout.json"), os.path.join(tree, "lint", "layout.json"))
+    if selector_text is not None:
+        with open(os.path.join(tree, SELECTOR), "w", encoding="utf-8") as f:
+            f.write(selector_text)
+    return os.path.join(tree, ".github", "scripts", "ci-scope.sh")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class SuitesOutput(FlagAsserts, unittest.TestCase):
+    """The `suites` output: the space-padded list of the test suites this run runs, or `all` (every suite step runs). Each case names one
+    cause. A merge queue run with a proven base picks the suites its diff reaches, plus the whole-tree set. A run with no proven base, a
+    pull request, a schedule or a dispatch gets `all` (the fail-safe cases in class Scope)."""
+
+    def suites_of(self, got):
+        """The suites output as the script wrote it: a missing key reads as empty, so an absent output fails the assert that uses it."""
+        return got.get("suites", "")
+
+    def test_a_notes_only_merge_group_with_a_proven_base_gives_the_whole_tree_set(self):
+        # Named failure: a queue run on a notes change picks nothing, and the selector's whole-tree suites are left out, so a suite that
+        # reads every path never runs on the queue. The set is WHOLE_TREE_SUITES, read by AST from the selector.
+        whole = whole_tree_suites()
+        self.assertTrue(whole, f"{SELECTOR} must name the suites every path reads (WHOLE_TREE_SUITES), and it names none")
+        for label, kw in (("a modified note", {"existing": ["decisions/some-record.md"]}), ("an added note", {})):
+            with self.subTest(note=label):
+                got = run(["decisions/some-record.md"], event="merge_group", base="auto", **kw)
+                self.assertEqual(got.get("code"), "false", f"{label}: the flags must read a notes change first, got {got.get('code')!r}")
+                suites = self.suites_of(got)
+                self.assertNotEqual(suites, "all", f"{label}: a proven-base queue run on a notes change gives the whole-tree set, not all")
+                self.assertEqual(sorted(suites.split()), sorted(whole), f"{label}: suites must be the whole-tree set: {suites!r}")
+                for name in whole:
+                    self.assertIn(f" {name} ", suites, f"{label}: each suite is written padded, with a space each side: {suites!r}")
+
+    def test_a_change_to_a_mapped_test_helper_picks_the_suite_that_reads_it(self):
+        # Named failure: a queue run on hooks/limits.py picks no suite, so hooks/test_limits.py, which imports it, never runs there.
+        # The padding pin: the first and the last suite are each written with a space either side.
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py", "hooks/test_limits.py"],
+                  base_texts={"hooks/test_limits.py": "import limits\n"})
+        suites = self.suites_of(got)
+        self.assertNotEqual(suites, "all", f"a mapped change on a proven base picks its suites, not all: {suites!r}")
+        self.assertIn(" hooks/test_limits.py ", suites, f"the suite that imports the changed module is picked: {suites!r}")
+        self.assertTrue(suites.startswith(" ") and suites.endswith(" "), f"the list is padded at both ends: {suites!r}")
+
+    def test_the_same_change_with_no_test_reading_it_picks_no_suite_by_name(self):
+        # Green control beside the case above: the change is the same, but no test imports it, so no suite of that name is picked.
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
+        self.assertNotIn(" hooks/test_limits.py ", self.suites_of(got), "a suite is named only when a test reads the changed path")
+
+    def test_an_unreadable_selector_exit_gives_all(self):
+        # Named failure: the selector exits 2 (its git diff or tracked-file read failed), and the script writes no picks: the run must
+        # then run every suite. The control stub exits 0 with no picks, so the run is not `all` for that reason alone.
+        stub = "import sys\nsys.exit(2)\n"
+        script = successor_tree("exit2", stub)
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=script)
+        self.assertSuitesAll(got)
+        quiet = successor_tree("exit0", "import sys\nsys.exit(0)\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=quiet)
+        self.assertNotEqual(self.suites_of(got), "all", "control: a selector that exits 0 with no picks gives no `all` by itself")
+
+    def test_a_selector_past_its_time_limit_gives_all(self):
+        # Named failure: a selector that hangs holds the queue run until the job's timeout. The script caps it at CI_SCOPE_SELECTOR_LIMIT
+        # seconds (1 here) and then runs every suite. The stub sleeps 60 s; `timeout=120` is this test's hang guard, well above the run.
+        slow = successor_tree("slow", "import time\ntime.sleep(60)\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=slow, selector_limit=1, timeout=120)
+        self.assertSuitesAll(got)
+        fast = successor_tree("fast", "import sys\nsys.exit(0)\n")
+        got = run(["decisions/some-record.md"], event="merge_group", base="auto", script=fast, selector_limit=1, timeout=120)
+        self.assertNotEqual(self.suites_of(got), "all", "control: a selector that answers inside the limit gives no `all`")
+
+    def test_a_change_to_the_selector_or_any_file_it_imports_gives_all(self):
+        # Named failure: an edit to the selector, or to a module it imports, changes what the selector picks, so the run can no longer
+        # trust the picks, and every suite runs. The closure is the selector's own import closure: its imports at any depth.
+        closure = import_closure(REPO, [SELECTOR], ["hooks", "lint", "testing"])
+        self.assertIn(SELECTOR, closure)
+        self.assertGreater(len(closure), 1, "the selector imports at least one module of its own")
+        for p in sorted(closure):
+            with self.subTest(changed=p):
+                got = run([p], event="merge_group", base="auto", existing=[p])
+                self.assertSuitesAll(got)
+        # Green control: hooks/limits.py is outside the closure, so its change does not force `all`.
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
+        self.assertNotEqual(self.suites_of(got), "all", "control: a hooks module outside the selector's imports is not `all`")
+
+
 def suite_steps(text, job):
     """(name, if) of each step of `job` that runs a test suite (runs_suite), in file order."""
     return [(step_key(step, "name"), step_key(step, "if")) for step in step_blocks(job_block(text, job)) if runs_suite(step)]
+
+
+def suites_term(suite):
+    """The if: term every suite CI step carries (decision scope-queue-steps): the run takes the step when the suites output is `all`, or
+    lists the step's own suite, padded, so `lint/test_a.py` never matches `lint/test_ab.py`."""
+    return f"(needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' {suite} '))"
+
+
+class SuitesTermEvaluator(unittest.TestCase):
+    """The suites term, evaluated by this module's if: reader: the one home of the term's reading, which the step-pin cases in
+    test_checks_step_scope.py and test_windows_split.py reuse. Fixture strings only, no repo file."""
+
+    def taken(self, suites, suite="lint/test_a.py"):
+        return _IfParser(suites_term(suite), if_env({"suites": suites}, "merge_group")).parse()
+
+    def test_the_term_is_true_for_its_own_suite_padded_and_for_all(self):
+        self.assertTrue(self.taken(" lint/test_a.py "), "the step's own suite, listed and padded, takes the step")
+        self.assertTrue(self.taken(" lint/test_b.py lint/test_a.py lint/test_c.py "), "the step's suite in the middle of the list takes it")
+        self.assertTrue(self.taken("all"), "suites all takes every step")
+
+    def test_the_term_is_false_for_another_suite_and_for_a_name_that_only_starts_the_same(self):
+        self.assertFalse(self.taken(" lint/test_b.py "), "another suite does not take the step")
+        self.assertFalse(self.taken(" lint/test_ab.py "), "a longer name that starts the same does not take the step (the padding)")
+        self.assertFalse(self.taken(" lint/test_a.py.bak "), "a name with a suffix does not take the step (the padding)")
+        self.assertFalse(self.taken(""), "an empty output takes no step by name")
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")
