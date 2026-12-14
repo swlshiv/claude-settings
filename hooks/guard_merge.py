@@ -53,10 +53,11 @@ from guard_push_delete import (
 def git_call_of(segment: str):
     """Return (subcommand, args) when the segment's COMMAND WORD is git, else None.
 
-    Args come from shlex, so a quoted message stays one token. A segment shlex cannot parse
-    judges nothing: the same fail-open stance as `segment_tokens`.
+    Args come from shlex, so a quoted message stays one token. A shell redirection is no argument:
+    `strip_redirections` cuts the unquoted ones. A segment shlex cannot parse judges nothing: the
+    same fail-open stance as `segment_tokens`.
     """
-    tokens = segment_tokens(segment)
+    tokens = segment_tokens(strip_redirections(segment))
     if not tokens:
         return None
     index = resolve_command(tokens)

@@ -50,7 +50,7 @@ jobs:
   # everything. It also writes queue_proven (owner, 23:21 CST Dec 12, 2026), true when a merge queue run of this very commit passed in
   # full. Scope turns pr_full off on it, so the daily skips the heavy jobs that queue run proved (the same jobs a pull request skips behind a
   # merge queue) and runs the rest: the macOS jobs, the Windows guard shards 2 to 5 and merge shards 2 to 10, mutation-report (it keeps its job, and its action builds no report on a schedule), and the lint jobs checks, checks-2,
-  # checks-3 and checks-debt-retire. A skipped job leaves the run a success, so stable (stable.yml) still moves on it. Any failed read writes false.
+  # checks-3, checks-4 and checks-debt-retire. A skipped job leaves the run a success, so stable (stable.yml) still moves on it. Any failed read writes false.
   # The job itself starts on every event and its steps run on a schedule only: a job-level `if` would leave it skipped,
   # and a skipped ancestor skips every job behind scope. Reads per daily: one schedule runs read, one push runs read per page of 100, up to 5 pages,
   # no jobs read for the skip; the queue proof adds one runs read and, when the commit has a queue run, one jobs read.
@@ -117,7 +117,7 @@ jobs:
 
   # Decides which jobs and suites a run needs (.github/scripts/ci-scope.sh). Every other job
   # needs it. An error in the script turns every flag on, never off. A job behind a scope flag always runs; its steps skip when the flag is off.
-  # A draft PR runs this job too, with pr_full false (the fast-PR form, DRAFT below): every heavy job skips, and the lint family (`checks`, `checks-2`, `checks-3`) runs the
+  # A draft PR runs this job too, with pr_full false (the fast-PR form, DRAFT below): every heavy job skips, and the lint family (`checks`, `checks-2`, `checks-3`, `checks-4`) runs the
   # ready checks (merge.readyChecks), which `merge --ready` reads from this run instead of running them again on the Mac (decision lanes-run-no-full-ci-job).
   # It also skips on a daily run whose skip job said skip. The skip job runs on every event, and its steps run on a schedule only, so
   # off a schedule its skip output is empty. A failed skip job also has no skip output, which reads as not-skip, and !cancelled() keeps scope running.
@@ -651,7 +651,7 @@ jobs:
   checks-2:
     runs-on: ubuntu-latest
     # The Refusal settle through Verdict runner suites of the old `checks` job, split off for wall time (the old job took 38.2 min at the median). merge.lintJobs
-    # (.github/stamp.json) names checks, checks-2 and checks-3 as the lint family, so `ci-job checks --lint` plans the lint steps of all three.
+    # (.github/stamp.json) names checks to checks-4 as the lint family, so `ci-job checks --lint` plans the lint steps of all four.
     needs: [scope]
     # A comment-only delta does not start it: every step here carries the records-only guard, or is setup for one that does. The if is the run guard and the records-only skip alone.
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' }}
@@ -686,10 +686,6 @@ jobs:
       - name: Refusal settle fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_report_guard_refusal.py
-
-      - name: Stop-hook guard fixture suite
-        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 lint/test_report_guard.py
 
       - name: Stop-hook triage hold suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -1099,6 +1095,38 @@ jobs:
         with:
           job: checks-3
 
+  # The Stop-hook guard fixture suite, a lint-family job of its own (merge.lintJobs): split off checks-2 for wall time.
+  checks-4:
+    runs-on: ubuntu-latest
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' }}
+    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
+    timeout-minutes: 60 # provisional
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Stop-hook guard fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_report_guard.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-4
+
   # The Debt retire check, cut out of `checks` so that job needs only scope. It waits for every Linux guard shard to read their results and trees
   # (DEBT_RETIRE_SHARD_PROVEN below). Its job-level if is checks' own, word for word: the job runs on any shard result, and a shard that failed or skipped
   # leaves the proof empty, so the check runs the guard suite itself. A comment-only run still starts it. lint/test_windows_split.py DebtRetireJob pins the needs and the if.
@@ -1169,7 +1197,7 @@ jobs:
           job: checks-debt-retire
 
   # The `checks` job split by test family, for wall time: it took 35.1 min over 161 serial steps in run 43234925158 (batch 103),
-  # and no one suite dominated. The lint steps stay in the lint family, `checks`, `checks-2` and `checks-3` (merge.lintJobs in .github/stamp.json;
+  # and no one suite dominated. The lint steps stay in the lint family, `checks` to `checks-4` (merge.lintJobs in .github/stamp.json;
   # merge.py's lane lint runs `bin/ci-job checks --lint`, which plans the family). This job holds the hooks/ suites. checks-rest holds the other suites.
   # lint/test_windows_split.py proves each old step still runs in exactly one of the three, with its `if:`, `shell:` and env.
   checks-hooks:
@@ -1207,10 +1235,6 @@ jobs:
       - name: Stale install suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_reinstall_stale.py
-
-      - name: Cloud whole refresh suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 hooks/test_refresh_whole.py
 
       - name: Shared names suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
@@ -1316,10 +1340,6 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_ci_wake.py
 
-      - name: Feedback inbox fixture suite
-        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 hooks/test_feedback_inbox.py
-
       - name: Waiting export check suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_waiting_export.py
@@ -1356,11 +1376,6 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_auto_mode_allow.py
 
-      # Windows is not covered: the stall watch is posix only (see the stall-watch decision).
-      - name: Stall watch fixture suite
-        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 hooks/test_stall_watch.py
-
       - name: Stall watch stop suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_stall_watch_stop.py
@@ -1380,11 +1395,6 @@ jobs:
       - name: Guard wrappers fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_wrappers.py
-
-      # Fuzzes every deny check that judge_shell and judge reach, with each tool judge branches on. Linux only, like the other guard-module suites here.
-      - name: Deny checks never raise suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 hooks/test_checks_never_raise.py
 
       - name: Session start notice suite
         if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -1416,6 +1426,51 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-hooks
+
+  # The four longest hooks/ suites, split off checks-hooks for wall time.
+  checks-hooks-2:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
+    timeout-minutes: 60 # provisional
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Cloud whole refresh suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 hooks/test_refresh_whole.py
+
+      - name: Feedback inbox fixture suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 hooks/test_feedback_inbox.py
+
+      # Windows is not covered: the stall watch is posix only (see the stall-watch decision).
+      - name: Stall watch fixture suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 hooks/test_stall_watch.py
+
+      # Fuzzes every deny check that judge_shell and judge reach, with each tool judge branches on. Linux only, like the other guard-module suites here.
+      - name: Deny checks never raise suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 hooks/test_checks_never_raise.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-hooks-2
 
   # The janitor, mutation, skills, actions-script, PowerShell and mod suites of the old `checks` job. See checks-hooks for why it split.
   checks-rest:
@@ -1479,12 +1534,6 @@ jobs:
           [ -d node_modules/typescript ] || npm ci --ignore-scripts --no-audit --no-fund
           python3 hooks/test_mutate_replay.py
 
-      - name: Mutation CI report fixture suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
-        run: |
-          [ -d node_modules/typescript ] || npm ci --ignore-scripts --no-audit --no-fund
-          python3 hooks/test_mutate_ci.py
-
       - name: Map check
         if: ${{ needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_map == 'true' || needs.scope.outputs.doc_other == 'true' }}
         run: bash .github/scripts/map-check.sh
@@ -1537,13 +1586,6 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 skills/ios-apps/tests/test_new_app.py
 
-      # bin/sim-test's suite fakes every macOS tool, so it runs on this runner. shell-macos and shell-macos-2 skip pull_request and push,
-      # so this step is the suite's only run before merge. The `shell_macos` flag (ci-scope.sh) covers the suite's closure.
-      - name: sim-test fixture suite
-        if: ${{ (needs.scope.outputs.shell_macos == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        shell: bash
-        run: bash lint/test_sim_test.sh
-
       - name: PowerShell syntax check, install.ps1
         if: ${{ needs.scope.outputs.code == 'true' }}
         shell: pwsh
@@ -1580,6 +1622,46 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-rest
+
+  # The two longest suites of checks-rest, split off it for wall time.
+  checks-rest-2:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
+    timeout-minutes: 60 # provisional
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Mutation CI report fixture suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
+        run: |
+          [ -d node_modules/typescript ] || npm ci --ignore-scripts --no-audit --no-fund
+          python3 hooks/test_mutate_ci.py
+
+      # bin/sim-test's suite fakes every macOS tool, so it runs on this runner. shell-macos and shell-macos-2 skip pull_request and push,
+      # so this step is the suite's only run before merge. The `shell_macos` flag (ci-scope.sh) covers the suite's closure.
+      - name: sim-test fixture suite
+        if: ${{ (needs.scope.outputs.shell_macos == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        shell: bash
+        run: bash lint/test_sim_test.sh
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-rest-2
 
   # The merge tool and install suites, split off `checks` for wall time: `checks` took 33.4 min in run 41730427997 and
   # these CI steps took about 16 of them. Each keeps its own `if:`, its shell and its cap. This job has no scope condition of
@@ -1827,8 +1909,10 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Merge tool git-half fixture suite
+      - name: Merge tool git-half fixture suite (shard 1 of 2)
         if: ${{ needs.scope.outputs.code == 'true' }}
+        env:
+          MERGE_SHARD: 1/2
         run: python3 merge/test_merge.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -1837,6 +1921,38 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-merge-git
+
+  checks-merge-git-2:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 2/2 of the merge tool git-half suite; see checks-merge-git. provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
+    timeout-minutes: 60 # provisional
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Merge tool git-half fixture suite (shard 2 of 2)
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        env:
+          MERGE_SHARD: 2/2
+        run: python3 merge/test_merge.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-merge-git-2
 
   # The guard fixture suite, shard 1 of 4. checks-guard-2 to checks-guard-4 run shards 2 to 4; hooks/test_guard.py holds the shard switch.
   checks-guard:
@@ -2059,6 +2175,42 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-guard-4
+
+  # A push runs no step here (owner page item 880: the suite ran in a mutation job, which a push skips), though the job starts.
+  checks-guard-progress:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
+    timeout-minutes: 60 # provisional
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' && github.event_name != 'push' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' && github.event_name != 'push' }}
+        with:
+          python-version: "3.15"
+
+      # The progress beat of hooks/test_guard.py (decision stall-watch), in a job of its own: not a shard of the guard suite
+      # (checks-guard) or of the guard mutation test. Own 8 min cap, so a hang reads red here.
+      - name: Guard progress beat suite
+        if: ${{ needs.scope.outputs.guard == 'true' && github.event_name != 'push' }}
+        timeout-minutes: 8 # 10 CI runs, 188-306 s each; max 306 s on run 46241395599, which hit the old 5 min cap. 1.5x max is 7.7 min, rounded up.
+        run: python3 hooks/test_guard_beat.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-guard-progress
 
   # The fixtureless family of the guard suite: each member runs fresh, in its own process, with only its
   # named fixtures built. It is opt-in, so no shard runs it.
@@ -2885,7 +3037,7 @@ jobs:
     # speed-ups carry over, the set nears 945 s locally, about 16 min. A cap-cut step has no upper bound.
     # Batch 68 run 42608474160 was cancelled at the 25 min cap with 616 of 694 mutants killed and none surviving. The cap
     # is a stopgap (ci-job-caps) until the split (debt mutate-guard-split, shards); the next green run gives the figure.
-    # One shard holds a third of the list (batch 103's unsplit job ran 35 min). Provisional 60 min cap until 5 green runs (ci-job-caps, How to measure again item 6); each shard's time is unmeasured until the first PR run.
+    # One shard holds an eighth of the list: 249 s of fixed start plus 5.8 s a mutant, about 17 min a shard (projected). Provisional 60 min cap until 5 green runs (ci-job-caps, How to measure again item 6).
     timeout-minutes: 60
     permissions:
       contents: read
@@ -2923,10 +3075,10 @@ jobs:
           restore-keys: |
             mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
 
-      - name: Guard mutation test, shard 1/3
+      - name: Guard mutation test, shard 1/8
         if: ${{ needs.scope.outputs.guard == 'true' }}
         env:
-          MUTATE_SHARD: 1/3
+          MUTATE_SHARD: 1/8
           MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
         run: python3 hooks/mutate_guard.py
 
@@ -2936,15 +3088,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/mutate-verdicts
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-
-      # The progress beat of hooks/test_guard.py (decision stall-watch). Runs in this job, not in the guard suite, which runs in the
-      # sibling shards (checks-guard is split in four, decision ci-job-caps). Measured in CI over 10 runs: 69 tests, 188-306 s per run;
-      # the largest clean run took 285 s (run 46239822223) and the slowest, 306 s (run 46241395599), hit the old 5 min cap.
-      # Same `guard` scope flag as the guard mutation test above. Own 8 min cap (1.5x the largest CI run), so a hang reads red here.
-      - name: Guard progress beat suite
-        if: ${{ needs.scope.outputs.guard == 'true' }}
-        timeout-minutes: 8 # 10 CI runs, 188-306 s each; max 306 s on run 46241395599, which hit the old 5 min cap. 1.5x max is 7.7 min, rounded up.
-        run: python3 hooks/test_guard_beat.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
@@ -2957,7 +3100,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 2/3 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    # Shard 2/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
     timeout-minutes: 60
     permissions:
       contents: read
@@ -2995,10 +3138,10 @@ jobs:
           restore-keys: |
             mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
 
-      - name: Guard mutation test, shard 2/3
+      - name: Guard mutation test, shard 2/8
         if: ${{ needs.scope.outputs.guard == 'true' }}
         env:
-          MUTATE_SHARD: 2/3
+          MUTATE_SHARD: 2/8
           MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
         run: python3 hooks/mutate_guard.py
 
@@ -3020,7 +3163,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 3/3 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    # Shard 3/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
     timeout-minutes: 60
     permissions:
       contents: read
@@ -3058,10 +3201,10 @@ jobs:
           restore-keys: |
             mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
 
-      - name: Guard mutation test, shard 3/3
+      - name: Guard mutation test, shard 3/8
         if: ${{ needs.scope.outputs.guard == 'true' }}
         env:
-          MUTATE_SHARD: 3/3
+          MUTATE_SHARD: 3/8
           MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
         run: python3 hooks/mutate_guard.py
 
@@ -3078,6 +3221,296 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-c
+
+  checks-mutate-guard-d:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 4/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          python-version: "3.15"
+
+      # The verdict folder, restore and save steps: see checks-mutate-guard.
+      - name: Make the mutation verdict folder
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: mkdir -p "$MUTATE_VERDICT_DIR"
+
+      - name: Restore the mutation verdicts of an earlier attempt
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
+
+      - name: Guard mutation test, shard 4/8
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_SHARD: 4/8
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: python3 hooks/mutate_guard.py
+
+      - name: Save the mutation verdicts
+        if: ${{ always() && needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-mutate-guard-d
+
+  checks-mutate-guard-e:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 5/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          python-version: "3.15"
+
+      # The verdict folder, restore and save steps: see checks-mutate-guard.
+      - name: Make the mutation verdict folder
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: mkdir -p "$MUTATE_VERDICT_DIR"
+
+      - name: Restore the mutation verdicts of an earlier attempt
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
+
+      - name: Guard mutation test, shard 5/8
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_SHARD: 5/8
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: python3 hooks/mutate_guard.py
+
+      - name: Save the mutation verdicts
+        if: ${{ always() && needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-mutate-guard-e
+
+  checks-mutate-guard-f:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 6/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          python-version: "3.15"
+
+      # The verdict folder, restore and save steps: see checks-mutate-guard.
+      - name: Make the mutation verdict folder
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: mkdir -p "$MUTATE_VERDICT_DIR"
+
+      - name: Restore the mutation verdicts of an earlier attempt
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
+
+      - name: Guard mutation test, shard 6/8
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_SHARD: 6/8
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: python3 hooks/mutate_guard.py
+
+      - name: Save the mutation verdicts
+        if: ${{ always() && needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-mutate-guard-f
+
+  checks-mutate-guard-g:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 7/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          python-version: "3.15"
+
+      # The verdict folder, restore and save steps: see checks-mutate-guard.
+      - name: Make the mutation verdict folder
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: mkdir -p "$MUTATE_VERDICT_DIR"
+
+      - name: Restore the mutation verdicts of an earlier attempt
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
+
+      - name: Guard mutation test, shard 7/8
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_SHARD: 7/8
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: python3 hooks/mutate_guard.py
+
+      - name: Save the mutation verdicts
+        if: ${{ always() && needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-mutate-guard-g
+
+  checks-mutate-guard-h:
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Shard 8/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        with:
+          python-version: "3.15"
+
+      # The verdict folder, restore and save steps: see checks-mutate-guard.
+      - name: Make the mutation verdict folder
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: mkdir -p "$MUTATE_VERDICT_DIR"
+
+      - name: Restore the mutation verdicts of an earlier attempt
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutate-verdicts-${{ github.job }}-${{ github.run_id }}-
+
+      - name: Guard mutation test, shard 8/8
+        if: ${{ needs.scope.outputs.guard == 'true' }}
+        env:
+          MUTATE_SHARD: 8/8
+          MUTATE_VERDICT_DIR: ${{ runner.temp }}/mutate-verdicts
+        run: python3 hooks/mutate_guard.py
+
+      - name: Save the mutation verdicts
+        if: ${{ always() && needs.scope.outputs.guard == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mutate-verdicts
+          key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-mutate-guard-h
 
   # The mutation report of a batch (decision mutation-report-scores-suites, owner item mutation-ci-job, 2026-11-05). It runs on
   # a pull request from a `batch-` branch (the scope flag mutation_report, set from the head ref) and on workflow_dispatch.
@@ -3715,10 +4148,6 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Janitor sweep fixture suite
-        if: ${{ (needs.scope.outputs.checks_windows_sweep == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
-        run: python janitor/test_sweep.py
-
       - name: Janitor sweep mutation test
         if: ${{ !cancelled() && needs.scope.outputs.sweep == 'true' }}
         run: python janitor/mutate_sweep.py
@@ -3730,9 +4159,42 @@ jobs:
         with:
           job: checks-windows-sweep
 
+  # One step per Windows sweep job: the janitor sweep fixture suite here, the sweep mutation test in checks-windows-sweep.
+  checks-windows-sweep-2:
+    runs-on: windows-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Cap 60 min, provisional and unmeasured (decision ci-job-caps).
+    timeout-minutes: 60   # provisional
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.checks_windows_sweep == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request' }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.checks_windows_sweep == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request' }}
+        with:
+          python-version: "3.15"
+
+      - name: Janitor sweep fixture suite
+        if: ${{ (needs.scope.outputs.checks_windows_sweep == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
+        run: python janitor/test_sweep.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-windows-sweep-2
+
   # Split in two by R62 (step ci-linux-windows-once): the job took 30.1 to 31.7 min on the batch PR runs 43234925158 and 43288661492, and
   # the cost is Windows process start, so a split is a bandaid. checks-windows-rest-2 split again into -2 and -3 for wall time (ruling 70a, owner,
-  # 11:46 CST Dec 3, 2026). Each suite runs in exactly one of checks-windows-rest, -2 and -3 (lint/test_windows_rest_split.py).
+  # 11:46 CST Dec 3, 2026). Each suite runs in exactly one of checks-windows-rest and -2 to -5 (lint/test_windows_rest_split.py).
   checks-windows-rest:
     runs-on: windows-latest
     needs: scope
@@ -3774,10 +4236,6 @@ jobs:
       - name: Claude Code compaction check fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_cc_version_check.py
-
-      - name: Handoff wave-2 fixture suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python hooks/test_handoff_wave2.py
 
       - name: Decision watch fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3847,14 +4305,6 @@ jobs:
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_stall_watch_stop.py
 
-      - name: CI wake-up fixture suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python hooks/test_ci_wake.py
-
-      - name: Feedback inbox fixture suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python hooks/test_feedback_inbox.py
-
       - name: Waiting export check suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_waiting_export.py
@@ -3879,10 +4329,6 @@ jobs:
       - name: Compile queue CPU log suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_compile_queue_cpu.py
-
-      - name: Lease suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python hooks/test_lease.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
@@ -4010,10 +4456,6 @@ jobs:
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python lint/test_report_guard_refusal.py
 
-      - name: Stop-hook guard fixture suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_report_guard.py
-
       - name: Stop-hook question route suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python lint/test_report_guard_route.py
@@ -4059,6 +4501,86 @@ jobs:
         with:
           job: checks-windows-rest-3
 
+  # The fourth part of the Windows rest suites: the four longest of checks-windows-rest, under its scope flag.
+  checks-windows-rest-4:
+    runs-on: windows-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Cap 60 min, provisional and unmeasured: see checks-windows-rest (decision ci-job-caps).
+    timeout-minutes: 60   # provisional
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+
+      - name: Handoff wave-2 fixture suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_handoff_wave2.py
+
+      - name: CI wake-up fixture suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_ci_wake.py
+
+      - name: Feedback inbox fixture suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_feedback_inbox.py
+
+      - name: Lease suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_lease.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-windows-rest-4
+
+  # The Stop-hook guard fixture suite on Windows, in a job of its own, split off checks-windows-rest-3 under the same scope flag.
+  checks-windows-rest-5:
+    runs-on: windows-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    # Cap 60 min, provisional and unmeasured: see checks-windows-rest (decision ci-job-caps).
+    timeout-minutes: 60   # provisional
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+
+      - name: Stop-hook guard fixture suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_report_guard.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-windows-rest-5
+
   # The rollup check. Main requires no check (merge.requiredChecks "none"); a repo set up with protect.py requires this one. It fails on a needed job that failed, was cancelled or was
   # skipped, so every needed job runs on a ready PR and puts its scope condition on its steps, never on the job. There are three
   # exceptions. The five macOS jobs start on a dispatch and a daily that runs only (owner, 01:33 CST Nov 16), so a PR skips
@@ -4079,17 +4601,22 @@ jobs:
       - checks
       - checks-2
       - checks-3
+      - checks-4
       - checks-hooks
+      - checks-hooks-2
       - checks-rest
+      - checks-rest-2
       - checks-merge-install
       - checks-install-checkout
       - checks-install-checkout-2
       - checks-install-checkout-3
       - checks-merge-git
+      - checks-merge-git-2
       - checks-guard
       - checks-guard-2
       - checks-guard-3
       - checks-guard-4
+      - checks-guard-progress
       - checks-debt-retire
       - checks-fixtureless
       - checks-shoot
@@ -4099,13 +4626,21 @@ jobs:
       - checks-mutate-guard
       - checks-mutate-guard-b
       - checks-mutate-guard-c
+      - checks-mutate-guard-d
+      - checks-mutate-guard-e
+      - checks-mutate-guard-f
+      - checks-mutate-guard-g
+      - checks-mutate-guard-h
       - mutation-report
       - checks-windows-guard
       - checks-windows-merge
       - checks-windows-rest
       - checks-windows-rest-2
       - checks-windows-rest-3
+      - checks-windows-rest-4
+      - checks-windows-rest-5
       - checks-windows-sweep
+      - checks-windows-sweep-2
     if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
     timeout-minutes: 5
     steps:
@@ -4118,7 +4653,7 @@ jobs:
           needs: ${{ toJSON(needs) }}
           # The fast-PR form: every suite job (the lint family and the debt retire job keep running) skips on a pull request whose base has a merge queue (scope's pr_full is false), and the
           # queue's merge_group run is the full run. check.sh passes a named skip only when pr_full is exactly "false". The map also opts in to its records-only read.
-          scope-skips: '{"checks-hooks":["pr_full"],"checks-rest":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-merge-git":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-sweep":["pr_full"]}'
+          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"]}'
 
   # Marks a pull request run that started the fast form (scope's pr_full is false): the merge tool reads this job's check row as
   # "this head had no full run" (merge/merge.py QUEUE_DEFERRED_JOB). A docs-only scope also skips suite jobs, but with pr_full true, so it never runs this job.
@@ -4157,17 +4692,22 @@ jobs:
       - checks
       - checks-2
       - checks-3
+      - checks-4
       - checks-hooks
+      - checks-hooks-2
       - checks-rest
+      - checks-rest-2
       - checks-merge-install
       - checks-install-checkout
       - checks-install-checkout-2
       - checks-install-checkout-3
       - checks-merge-git
+      - checks-merge-git-2
       - checks-guard
       - checks-guard-2
       - checks-guard-3
       - checks-guard-4
+      - checks-guard-progress
       - checks-debt-retire
       - checks-fixtureless
       - checks-shoot
@@ -4182,6 +4722,11 @@ jobs:
       - checks-mutate-guard
       - checks-mutate-guard-b
       - checks-mutate-guard-c
+      - checks-mutate-guard-d
+      - checks-mutate-guard-e
+      - checks-mutate-guard-f
+      - checks-mutate-guard-g
+      - checks-mutate-guard-h
       - mutation-report
       - checks-windows-guard
       - checks-windows-guard-2
@@ -4201,7 +4746,10 @@ jobs:
       - checks-windows-rest
       - checks-windows-rest-2
       - checks-windows-rest-3
+      - checks-windows-rest-4
+      - checks-windows-rest-5
       - checks-windows-sweep
+      - checks-windows-sweep-2
       - all-jobs-passed
       - queue-deferred
     if: ${{ (!cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft) && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.pr_full != 'false' }}
