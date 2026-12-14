@@ -84,6 +84,25 @@ def wrapped(value, shell):
     return bool(value) and WRAPPER in value and value.rstrip().endswith("{0}") and re.search(r"\b%s\b" % shell, value) is not None
 
 
+OWN_SHELL = re.compile(r"^(?:      - |        )shell:[ \t]*(.*?)[ \t]*$", re.M)  # the raw value: step_key reads only the shell a wrapper runs
+
+
+def own_shell_line(step):
+    """A step's own `shell:` value as written, or None. step_key gives the shell name a hang-shell line wraps, not the line."""
+    m = OWN_SHELL.search(step)
+    return m.group(1).strip("'\"") if m else None
+
+
+def own_shell_refusal(raw):
+    """None when a step's own shell value calls the hang shell with the shell it wraps and the script argument {0}; else why not."""
+    shell = ws.shell_name(raw)
+    if shell not in SHELL_NAMES:
+        return "has shell %r, which is not one of %s" % (raw, SHELL_NAMES)
+    if not wrapped(raw, shell):
+        return "has shell %r, which does not call %s with the step's own shell and the script argument {0}" % (raw, WRAPPER)
+    return None
+
+
 def run_steps(text):
     """(job, step name, step text, after a checkout) for each run step of each job of one workflow file."""
     rows = []
@@ -142,6 +161,10 @@ class HangShellWiring(unittest.TestCase):
                                         "%s / %s: its own defaults.run.shell %r does not call %s" % (name, job, value, WRAPPER))
 
     def test_every_run_step_inherits_the_hang_shell_or_names_its_own_wrapped_shell(self):
+        # The control: a bare shell is refused, and a wrapped one is accepted, so the check is not a pass for every line.
+        self.assertIsNotNone(own_shell_refusal("bash"), "a bare `shell: bash` passes the check, so it would miss a step with no hang stop")
+        self.assertIsNone(own_shell_refusal('python3 -I -c "import runpy; runpy.run_path(\'bin/hang-shell\')" pwsh {0}'),
+                          "a wrapped pwsh shell line is refused")
         top = {name: top_default_shell(text) for name, text in self.texts.items()}
         for name, text in self.texts.items():
             for job, step, st, after_checkout in run_steps(text):
@@ -151,15 +174,12 @@ class HangShellWiring(unittest.TestCase):
                         self.assertIn(key, PRE_CHECKOUT_EXCEPTIONS, "%s / %s / %r runs before checkout, so it cannot reach the wrapper, and no "
                                       "exception names it (PRE_CHECKOUT_EXCEPTIONS)" % key)
                         continue
-                    own = ws.step_key(st, "shell")
-                    if own is None:
+                    raw = own_shell_line(st)
+                    if raw is None:
                         self.assertTrue(top[name], "%s / %s / %r inherits a default shell that the workflow does not declare" % key)
                         continue
-                    shell = own.strip("'\"")
-                    if shell not in SHELL_NAMES:
-                        self.fail("%s / %s / %r has shell %r, which is not one of %s" % (key + (shell, SHELL_NAMES)))
-                    self.assertTrue(wrapped(own.strip("'\""), shell), "%s / %s / %r has shell %r, which does not call %s with the step's "
-                                    "own shell and the script argument {0}" % (key + (own, WRAPPER)))
+                    problem = own_shell_refusal(raw)
+                    self.assertIsNone(problem, "%s / %s / %r %s" % (key + (problem,)))
 
     def test_every_composite_action_run_step_calls_the_hang_shell(self):
         rows = composite_run_steps()
