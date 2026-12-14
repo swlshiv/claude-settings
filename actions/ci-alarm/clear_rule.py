@@ -270,16 +270,30 @@ def job_started(job):
     return bool(job.get("started_at"))
 
 
-def within_full_lists(rows, age, full=LIST_PAGE):
+def within_full_lists(rows, age, flow, full=LIST_PAGE):
     """-> `rows`, the joined run lists of each judged event, without the non-schedule runs older than the oldest run of a full non-schedule list. A list of `full` rows is one page: newer runs
     of its event may be off it, above an older run that another event's list still reaches, and that older run would read as the newest of its group. `schedule` is its own group, so no list's
-    age cuts it and its own list cuts nothing. `rows` are unfiltered: a run of a workflow no judge reads takes a place on its page. `age(row)` sorts an older run lower."""
+    age cuts it and its own list cuts nothing. An older run stays when it may clear a scheduled run: it passed, it is newer than the newest completed scheduled run of its workflow, and no newer
+    completed non-schedule run of that workflow did not pass. `rows` are unfiltered: a run of a workflow no judge reads takes a place on its page. `age(row)` sorts an older run lower; `flow(row)`
+    names its workflow."""
     lists = collections.defaultdict(list)
     for r in rows:
         if r["event"] != "schedule":
             lists[r["event"]].append(age(r))
     cut = max((min(ages) for ages in lists.values() if len(ages) >= full), default=None)
-    return [r for r in rows if cut is None or r["event"] == "schedule" or age(r) >= cut]
+    if cut is None:
+        return rows
+    scheduled, failed = {}, {}  # by workflow: the age of its newest completed scheduled run, and of its newest completed other run that did not pass
+    for r in rows:
+        if r["status"] != "completed" or (r["event"] != "schedule" and r["conclusion"] == "success"):
+            continue
+        newest = scheduled if r["event"] == "schedule" else failed
+        newest[flow(r)] = max(newest.get(flow(r), age(r)), age(r))
+
+    def may_clear(r):
+        w = flow(r)
+        return r["conclusion"] == "success" and w in scheduled and age(r) > scheduled[w] and (w not in failed or age(r) > failed[w])
+    return [r for r in rows if r["event"] == "schedule" or age(r) >= cut or may_clear(r)]
 
 
 def superseded_run(run, runs, jobs, key):
@@ -619,7 +633,7 @@ def alarm_verdict(rows, workflows, repo, own):
     """-> (verdict, lines) for the CI alarm: `judge` over the rows of `gh run list` (alarm_runs). red: a line `- workflow (conclusion): url` per red run, newest first. unknown: one line,
     the reason: a re-run in flight (the older run under it is the one being re-run) or a failed read. green: the rest. A cancelled run with no red job is green, since a cancelled run never
     alarms (decision no-merge-onto-red-main); its jobs are not read, so a red job of it counts for nothing. The alarm has no job caps, so a job cancelled at its cap reads as a cancel."""
-    runs = alarm_runs(within_full_lists(rows, lambda r: r["createdAt"]), workflows, own)
+    runs = alarm_runs(within_full_lists(rows, lambda r: r["createdAt"], lambda r: r["workflowDatabaseId"]), workflows, own)
 
     def jobs_of(r):
         return [] if r["conclusion"] == "cancelled" else gh_jobs(repo, r["id"])
