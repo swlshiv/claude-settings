@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit b3163fa9abdcbdced8a9f249b5daaeda5b08379a
+Built from commit 1f4266dec17a77576abbf19745aaca91acdf8220
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -112,6 +112,7 @@ These numbers are imposed on our runs by an outsider, or picked by the owner. `h
 | `enqueue-lock-poll-seconds` | 5 | s | the merge lock take, measured | Phase lines of five enqueue runs of 2026-12-12 (#4701, #4704, #4708, #4709, #4710), n = 5: the take phase ran 3 to 4 s. | 2026-12-12 |
 | `enqueue-lock-wait-seconds` | 60 | s | the merge lock hold of an enqueue run, measured | Phase lines of five enqueue runs of 2026-12-12 (#4701, #4704, #4708, #4709, #4710), n = 5: each held the merge lock 15 to 21 s. | 2026-12-12 |
 | `github-job-minutes` | 360 | min | GitHub Actions, GitHub-hosted runners | https://docs.github.com/en/actions/reference/limits: "Each job in a workflow can run for up to 6 hours of execution time. If a job reaches this limit, the job is terminated and fails." | 2026-12-02 |
+| `github-rest-timeout` | 10 | s | GitHub REST API | https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api: "If GitHub takes more than 10 seconds to process an API request, GitHub will terminate the request" | 2026-12-13 |
 | `hook-additional-context-table-chars` | 8000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |
 | `hook-permission-decision-reason-table-chars` | 2000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |
 | `hook-reason-table-chars` | 2000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |
