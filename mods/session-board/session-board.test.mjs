@@ -1704,7 +1704,7 @@ await test('usage brake reset: a window whose reset time has passed no longer se
   expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow still refused by seven_day at 89%')
   const t = (await fire(h, 'command.run', { command: 'brake', args: '' })).text
   assert.match(t, /five-hour[^\n]*has reset/i, 'the read-out says the window has reset')
-  assert.match(t, /82%[^\n]*no Workflow/i, 'level in force follows the live window')
+  assert.match(t, /88%[^\n]*wind/i, 'level in force follows the live window')
 })
 
 await test('usage brake rows 82 and 85: Workflow is refused from 82%, session starts from 85%; at 81% and 84% they run', async () => {
@@ -2135,7 +2135,7 @@ await test('usage brake: a peer reading sets no level once its seven-day window 
 
 await test('board: a stopped row has a Resume button, the pane has Resume all stopped, and a row not stopped has no Resume button', async () => {
   const store = new Map()
-  const stopped = await brakeHost({ python: pyOk(), store })
+  const stopped = await brakeHost({ python: pyOk(), store, env: { HOME: '/home/u' } })
   await safe(stopped, '')
   const other = await brakeHost({ sid: OTHER, store })
   await openBoard(other)
@@ -2170,7 +2170,7 @@ await test('board: a session not marked stopped says it was not told while the n
 
 await test('resume: a press saves a request; the stopped session reads it on its next beat, deletes it, and submits one resume prompt to itself', async () => {
   const store = new Map()
-  const s = await brakeHost({ python: pyOk(), store })
+  const s = await brakeHost({ python: pyOk(), store, env: { HOME: '/home/u' } })
   const beforeStop = keysNow(s)
   await safe(s, '')
   const mark = added(s, beforeStop)
@@ -2202,10 +2202,10 @@ await test('resume: a press saves a request; the stopped session reads it on its
   same(s.beats.filter(b => b.live).map(b => b.ms), [lib.HEARTBEAT_MS], 'live beats after the resume')
 })
 
-await test('resume: a request waits while the live level is at or over 92%, and goes on the first beat under it', async () => {
+await test('resume: a request waits while the live level is at or over 88%, and goes on the first beat under it', async () => {
   const store = new Map()
-  const s = await brakeHost({ python: pyOk(), store })
-  await measure(s, [seven(93)]) // the wind-down sends the stop prompt once
+  const s = await brakeHost({ python: pyOk(), store, env: { HOME: '/home/u' } })
+  await measure(s, [seven(88)]) // the wind-down sends the stop prompt once
   const stops = s.submitted.length
   const c = await brakeHost({ sid: OTHER, store })
   await openBoard(c)
@@ -2218,20 +2218,20 @@ await test('resume: a request waits while the live level is at or over 92%, and 
   assert.ok(request.length > 0, 'the press saved no request')
   await tickBeat(s)
   await tickBeat(s)
-  same(s.submitted.length, stops, 'resume prompts at 93%')
-  assert.ok(request.every(k => s.store.has(k)), 'the request was taken at 93%')
-  await measure(s, [seven(50)])
+  same(s.submitted.length, stops, 'resume prompts at 88%')
+  assert.ok(request.every(k => s.store.has(k)), 'the request was kept at 88%')
+  await measure(s, [seven(87)])
   await tickBeat(s)
-  same(s.submitted.length, stops + 1, 'resume prompts on the first beat under 92%')
+  same(s.submitted.length, stops + 1, 'resume prompts on the first beat under 88%')
   assert.match(s.submitted[stops], /resume/i, `the prompt does not say resume: ${s.submitted[stops]}`)
   same(request.filter(k => s.store.has(k)), [], 'the request left after it was read')
 })
 
 await test('resume all stopped: each stopped session gets its own resume prompt on its beat; a session that is not stopped gets none', async () => {
   const store = new Map()
-  const a = await brakeHost({ python: pyOk(handoffOf(ID)), store })
+  const a = await brakeHost({ python: pyOk(handoffOf(ID)), store, env: { HOME: '/home/u' } })
   await safe(a, '')
-  const b = await brakeHost({ sid: OTHER, python: pyOk(handoffOf(OTHER)), store })
+  const b = await brakeHost({ sid: OTHER, python: pyOk(handoffOf(OTHER)), store, env: { HOME: '/home/u' } })
   await safe(b, '')
   const n = await brakeHost({ sid: THIRD, python: pyOk(handoffOf(THIRD)), store })
   const sent = [a.submitted.length, b.submitted.length, n.submitted.length]
