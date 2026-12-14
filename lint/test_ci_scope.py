@@ -2126,6 +2126,15 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         self.assertIn(" hooks/test_limits.py ", suites, f"the suite that imports the changed module is picked: {suites!r}")
         self.assertTrue(suites.startswith(" ") and suites.endswith(" "), f"the list is padded at both ends: {suites!r}")
 
+    def test_a_changed_shell_suite_that_a_mixed_step_runs_is_picked_by_its_own_name(self):
+        # Named failure: "Opt-in CI template fixture suites" runs .sh and .py suites, and its suites term names each one. A queue run that
+        # edits a .sh suite of that step gets no pick for it, so the step skips the edit. The output names the suite, padded.
+        path = "actions/all-jobs-passed/test_action.sh"
+        got = run([path], event="merge_group", base="auto", existing=[path])
+        suites = self.suites_of(got)
+        self.assertNotEqual(suites, "all", f"a changed shell suite on a proven base picks its suites, not all: {suites!r}")
+        self.assertIn(f" {path} ", suites, f"the changed shell suite is picked by its own name, padded: {suites!r}")
+
     def test_the_same_change_with_no_test_reading_it_picks_no_suite_by_name(self):
         # Green control beside the case above: the change is the same, but no test imports it, so no suite of that name is picked.
         got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
