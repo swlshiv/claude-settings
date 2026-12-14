@@ -5955,10 +5955,11 @@ class AgentEndReapTests(unittest.TestCase):
                 self.assertEqual(self.token_lines(folder), [], "an agent end with %s wrote a token line" % arm)
 
     def test_a_token_line_holds_no_brief_text_and_no_path(self):
-        """The token line holds no brief text and no transcript path."""
+        """The token line holds its fields, each with the value of the agent that ended, and no brief text or
+        transcript path. The brief's first line is a round marker, so the round field has a value to check."""
         folder = self.token_folder()
         brief_mark = "BRIEF-MARK-%s" % uuid.uuid4().hex[:12]
-        transcript = self.write_transcript(folder, [self.brief_entry("review the diff. %s" % brief_mark),
+        transcript = self.write_transcript(folder, [self.brief_entry("Round 2 of 3\nreview the diff. %s" % brief_mark),
                                                     self.reply_entry("msg-1", self.USAGE_A)])
         self.assertEqual(self.end_agent(folder, transcript), 0)
         lines = self.token_lines(folder)
@@ -5968,11 +5969,21 @@ class AgentEndReapTests(unittest.TestCase):
                             ("transcript file name", os.path.basename(transcript))):
             with self.subTest(arm=arm):
                 self.assertNotIn(leaked, line, "the token line holds the %s: %s" % (arm, line))
+        record = json.loads(line)
         with self.subTest(arm="keys"):
             # copy-of: janitor/agent_end_reap.py: the product builds the token line inline, so no constant can be read; the decision names these seven fields
-            self.assertEqual(sorted(json.loads(line)), sorted(["at", "agent", "type", "round", "model",
-                                                               "new_tokens", "peak_context"]),
-                             "the token line's keys are %r" % sorted(json.loads(line)))
+            self.assertEqual(sorted(record), sorted(["at", "agent", "type", "round", "model",
+                                                     "new_tokens", "peak_context"]),
+                             "the token line's keys are %r" % sorted(record))
+        for field, want in (("agent", "tokagent01"), ("type", "general-purpose"),
+                            ("round", 2), ("model", "claude-haiku-5-5")):
+            with self.subTest(arm=field):
+                self.assertEqual(record.get(field), want,
+                                 "the token line's %s is %r, want %r" % (field, record.get(field), want))
+        with self.subTest(arm="at"):
+            # A shape check only: the stamp is the end time, and no case reads the clock or its offset.
+            self.assertRegex(str(record.get("at")), r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4}$",
+                             "the token line's at is %r" % record.get("at"))
 
 
 MISSING = object()  # payload_extra's value for a payload with no background_tasks field
