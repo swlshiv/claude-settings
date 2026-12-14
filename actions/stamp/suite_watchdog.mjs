@@ -3,15 +3,15 @@
 // under it holds the runner's output pipe, and the timer lives here, in the parent. On expiry the
 // watchdog names the running test, kills the process tree, prints what ran and exits 1. After the
 // child closes, normally or not, it finds each process the suite started that still runs, kills it,
-// names it and exits 1. STAMP_SUITE_CAP_S sets the cap, inside the CI step's own.
+// names it and exits 1. STAMP_SUITE_CAP_S sets the cap. The CI step has no limit of its own.
 //
-// Budget, against the CI step's 300 s cap (timeout-minutes 5 in checks.yml). The suite's cap is
+// Budget. The suite's cap is
 // DEFAULT_CAP_S = 180 s. A hard stop fires HARD_STOP_AFTER_CAP_S = 30 s after that. A synchronous
 // call cannot be interrupted, so the hard stop waits for the longest blocking stretch that began
 // before it: 35 s (Windows tree-walk fallback: taskkill 10 + walk 15 + taskkill 10; POSIX: one ps at
 // 5 s for the process group, then up to four ps scans at 5 s each). The hard stop's own kills take at
 // most 10 s (Windows taskkill; POSIX two ps scans), and its output drain 2 s. Worst case:
-// 180 + 30 + 35 + 10 + 2 = 257 s, which leaves 43 s of margin. A normal run on the Windows job path
+// 180 + 30 + 35 + 10 + 2 = 257 s. A normal run on the Windows job path
 // ends far inside it: close, a 3 s grace, then one 20 s bounded request to the helper.
 //
 // What the suite leaves running. The watchdog finds each process the suite started that still runs,
