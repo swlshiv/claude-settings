@@ -17280,6 +17280,28 @@ class RedMainBrake(Env):
         self.host = MainRunsHost(self.co, self.other, runs, jobs)
         return merge.base_verdict(self.co, self.host, "main")
 
+    PAGES_PATH = ".github/workflows/pages.yml"  # a workflow of main the judge does not read: its runs still take places on GitHub's push page
+
+    def unjudged_push_page(self, first_id, n=100):
+        """`n` green push runs of pages.yml, newest first from `first_id`, created one hour apart, the newest an hour before the clock. With a
+        checks.yml run below them, the push page is full and that run falls off it."""
+        return [main_run(first_id - i, "success", name="pages", path=self.PAGES_PATH, created_at=ago(1 + i)) for i in range(n)]
+
+    def assert_push_page_full_below(self, run_id):
+        """The push page the fake serves holds 100 runs, all newer than run `run_id`: that run is off the page, so the page cannot show it (P7: the scope first)."""
+        page = json.loads(self.host.api("actions/runs", fields={"branch": "main", "event": "push", "per_page": 100})[1])["workflow_runs"]
+        self.assertEqual(len(page), 100, "the push page is not full")
+        self.assertGreater(min(r["id"] for r in page), run_id, f"run {run_id} is on the push page, so it did not fall off")
+
+    def test_an_old_red_dispatch_behind_a_full_push_page_reads_green(self):
+        """A checks.yml dispatch 10 days old fails. The green checks.yml push run above it is off a full push page of pages.yml runs, all newer.
+        Nothing newer of checks.yml is on the page, so the dispatch stood as the newest run of checks.yml's push group and main read red. The page's
+        oldest run is newer than the dispatch, so the dispatch is not judged: main reads green."""
+        runs = [*self.unjudged_push_page(1100), main_run(1000, "success", created_at=ago(101)), main_run(990, "failure", event="workflow_dispatch", created_at=ago(240))]
+        verdict, detail = self.base_verdict_of(runs, {1000: [main_job("checks", "success", 20)], 990: [main_job("checks", "failure", 20)]})
+        self.assert_push_page_full_below(1000)
+        self.assertEqual(verdict, "green", f"the old red dispatch was judged as the newest run of checks.yml's push group: {detail}")
+
     def test_an_old_red_schedule_run_is_judged(self):
         """A red scheduled run created 10 days before the clock is still judged: beside the green push run, main is red."""
         verdict, detail = self.base_verdict_of([main_run(1601, "success"), main_run(1600, "failure", event="schedule", created_at=ago(240))],
