@@ -148,7 +148,8 @@ if [ -n "$files" ]; then
       # .gitignore: skills/plain-english-map/tests/typescript-home.test.mjs reads it, so it runs the mod step. `code` stays for the lints.
       .gitignore) on="$on $W $X mods code " ;;
       # bin/rm: the shim imports hooks/guard_rm_var.py (hooks/* above); it runs on posix jobs.
-      bin/rm|lint/test_rm_shim.py) on="$on $X code " ;;
+      # bin/gh: the shim runs hooks/gh_app.py (hooks/* above) on posix jobs; its suite takes the stub helpers of lint/test_rm_shim.py.
+      bin/rm|lint/test_rm_shim.py|bin/gh|lint/test_gh_shim.py) on="$on $X code " ;;
       # The CI alarm's events and clear rule: GUARD_READ_FILES (hooks/mutate_guard.py) lists them, so the guard suite reads them;
       # merge/merge.py reads both, and merge/test_merge.py imports it, so it sets checks_windows_merge, which runs that suite.
       actions/ci-alarm/events.json|actions/ci-alarm/clear_rule.py) on="$on $M code guard " ;;

@@ -1,0 +1,68 @@
+#!/bin/sh
+# claude-settings-gh-shim
+# gh shim, ahead of the real gh on PATH (install.sh puts ~/.claude/bin first). Line 2 is the marker: the
+# search for the real gh skips every file whose line 2 is this line, so two copies never call each other.
+# Exec the real gh at once, with no python, when CLAUDECODE is unset, GH_TOKEN, GITHUB_TOKEN or CLAUDE_GH_OWNER is
+# set, the subcommand is not `api`, `run` or `pr diff`, or no App folder holds an app.json. Else hooks/gh_app.py
+# decides: a REST read of a repo that an App lists runs with that App's installation token, any other call
+# runs as it came (decision gh-api-budget). install.ps1 does not land this file.
+
+# Sets REAL to the first gh on PATH that is not a copy of this shim. No fork, no grep. Empty when none.
+find_real() {
+  REAL=
+  _ifs=$IFS
+  IFS=:
+  for _d in $PATH; do
+    IFS=$_ifs
+    _p=${_d:-.}/gh
+    if [ -f "$_p" ] && [ -x "$_p" ]; then
+      _l1='' _l2=''
+      { IFS= read -r _l1; case $_l1 in '#!'*) IFS= read -r _l2 ;; esac; } < "$_p" 2>/dev/null
+      IFS=$_ifs
+      if [ "$_l2" != "# claude-settings-gh-shim" ]; then REAL=$_p; return 0; fi
+    fi
+    IFS=:
+  done
+  IFS=$_ifs
+}
+
+find_real
+if [ -z "$REAL" ]; then
+  echo "gh: command not found (the gh shim found no real gh on PATH)" >&2
+  exit 127
+fi
+[ -n "${CLAUDECODE:-}" ] || exec "$REAL" "$@"
+[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${CLAUDE_GH_OWNER:-}" ] || exec "$REAL" "$@"
+
+case ${1-} in
+  api|run) ;;
+  pr) [ "${2-}" = diff ] || exec "$REAL" "$@" ;;
+  *) exec "$REAL" "$@" ;;
+esac
+
+# No App folder with an app.json: nothing to read with.
+_have=
+for _f in "${CLAUDE_GH_APPS_DIR:-${HOME:-}/.config/claude-gh-apps}"/*/app.json; do
+  if [ -f "$_f" ]; then _have=1; break; fi
+done
+[ -n "$_have" ] || exec "$REAL" "$@"
+
+case $(uname -s 2>/dev/null) in MINGW*|MSYS*|CYGWIN*) exec "$REAL" "$@" ;; esac
+
+# Python as the hook launchers in settings.json find it: python3, then python, never a WindowsApps (Store alias) path.
+PY=
+for _p in python3 python; do
+  _c=$(command -v "$_p" 2>/dev/null) || continue
+  case $_c in */[Ww]indows[Aa]pps/*) continue ;; esac
+  PY=$_c
+  break
+done
+[ -n "$PY" ] || exec "$REAL" "$@"
+
+# gh_app.main never returns: it execs the real gh, or exits with its status.
+exec "$PY" -I -c '
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))), "hooks"))
+import gh_app
+gh_app.main(sys.argv[2], sys.argv[3:])
+' "$0" "$REAL" "$@"

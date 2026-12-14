@@ -169,6 +169,7 @@ MACOS_SUBJECT = {
     "janitor/test_session_end_sweep.py": "tests the session-end sweep, whose process-start read has a darwin arm",
     "hooks/test_guard_load_os.py": "checks the guard's load reader against the macOS tools (its darwin arm)",
     "lint/test_rm_shim.py": "tests the rm shim over the real macOS rm (its darwin arm)",
+    "lint/test_gh_shim.py": "tests the gh shim over the real macOS openssl and git, beside the rm shim's suite",
     "hooks/test_sim_boot_record.py": "tests the iOS simulator boot record, which reads macOS launchd state",
 }
 
