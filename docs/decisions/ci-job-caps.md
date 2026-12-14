@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Owner, 2026-12-13 19:58 CST: the guard progress beat suite CI step has no step-level time limit. Its job, `checks-mutate-guard` (60 min), keeps its cap.
+Owner, 2026-12-13 19:58 CST: the guard progress beat suite CI step has no step-level time limit. Its job, `checks-guard-progress` (60 min), keeps its cap.
 
 Owner, 2026-12-13 20:06 CST: the other five short step caps that decision `hang-stop` listed (3, 3, 5, 5 and 5 min) have no step-level time limit either. Their jobs keep their caps.
 
