@@ -1694,5 +1694,108 @@ class BatchMemberOwnRunGreen(unittest.TestCase):
         self.assertNotIn(by_number[MID], [p2 for _s, _p1, p2 in chain], "the head of #%d is a second parent of the queued batch though its run failed" % MID)
 
 
+# The merge-queue window: the base's merge_queue rule says how many entries the queue builds at once (max_entries_to_build). read_measures puts it
+# in measures["queue"], with the whole queue's order. A member at a queue position inside the window is not free. A member past it, or not in the
+# queue, is free, and a free member needs no minutes comparison. The window counts every session's entries. Only the members the caller passes are
+# offered. measures["queue"]: absent when the base has no merge_queue rule; None when a read failed; else {"window": W, "order": [PR numbers in
+# queue position order]}.
+MERGE_QUEUE = {"type": "merge_queue", "parameters": {"merge_method": "MERGE", "max_entries_to_build": 3}}  # a window of 3: no default in code is 3
+
+
+def with_queue(queue):
+    """The minutes inputs of the queue cases: lint 550 s and clash 0, so k free members fold when k is 2 or more. Load 0 is under every limit."""
+    values = measures(lint=550.0, clash=0.0, rebuild=0.0, load=0.0)
+    values["queue"] = queue
+    return values
+
+
+def lane_lints(test, verdict):
+    """The count the reason prints first: the members the verdict prices as lane lints, which are the free members with no proof."""
+    found = re.match(r"(\d+) lane lints", verdict.reason)
+    test.assertIsNotNone(found, "the reason does not count the lane lints it prices: %s" % verdict.reason)
+    return int(found.group(1))
+
+
+class QueueWindow(unittest.TestCase):
+    """combine_train.batch_verdict with the queue in measures: which named members are free, and that a read which failed frees nothing."""
+
+    def setUp(self):
+        BatchVerdictByMinutes.setUp(self)  # the one home of the brake-mode isolation: each case reads its own config dir
+
+    def test_a_member_inside_the_window_is_not_free_and_one_past_it_is(self):
+        # Window 3: #1 to #3 are inside, and #3 sits on the window's last position. Only #4 is past it, so one free lint must not fold.
+        v = verdict_of(self, [member(n) for n in (1, 2, 3, 4)], with_queue({"window": 3, "order": [1, 2, 3, 4]}))
+        self.assertFalse(v.fold, "only #4 is past a window of 3, so one free lint must not fold: %s" % v.reason)
+        self.assertEqual(lane_lints(self, v), 1, "the free count is 1 (#4), not the 4 members the caller named: %s" % v.reason)
+
+    def test_a_member_not_in_the_queue_is_free(self):
+        # #9 holds no queue entry, so it is free. #1 and #2 sit inside a window of 5, so they are not.
+        v = verdict_of(self, [member(n) for n in (1, 2, 9)], with_queue({"window": 5, "order": [1, 2]}))
+        self.assertFalse(v.fold, "#9 is the only free member, so one lint must not fold: %s" % v.reason)
+        self.assertEqual(lane_lints(self, v), 1, "the free count is 1 (#9, not queued), not 3: %s" % v.reason)
+
+    def test_the_window_counts_the_whole_queue_not_only_the_callers_entries(self):
+        # Other sessions hold #90 to #94 at the front. #1 is at position 2, inside a window of 5. #2 is at position 7, past it. Counting only the
+        # caller's entries would put #2 at position 2 and leave both inside.
+        v = verdict_of(self, [member(1), member(2)], with_queue({"window": 5, "order": [90, 1, 91, 92, 93, 94, 2]}))
+        self.assertEqual(lane_lints(self, v), 1, "the free count is 1 (#2 at position 7; #1 is inside at 2), not 0 or 2: %s" % v.reason)
+        self.assertFalse(v.fold, "one free lint must not fold: %s" % v.reason)
+
+    def test_a_failed_queue_read_says_unknown_and_frees_nothing(self):
+        v = verdict_of(self, [member(n) for n in (1, 2, 3)], with_queue(None))
+        self.assertFalse(v.fold, "a queue that cannot be read must go alone, not fold: %s" % v.reason)
+        self.assertIn("queue", v.reason, "the reason does not name the queue read: %s" % v.reason)
+
+    def test_a_pr_outside_the_callers_list_is_never_offered(self):
+        # The caller names #6 only. #7 and #8 sit past the window in the queue too, and the batch must not take them.
+        v = verdict_of(self, [member(6)], with_queue({"window": 5, "order": [1, 2, 3, 4, 5, 6, 7, 8]}))
+        self.assertEqual(lane_lints(self, v), 1, "the offered set is #6 alone, so the count is 1, not the queue's free entries: %s" % v.reason)
+        self.assertFalse(v.fold, "one offered member must not fold: %s" % v.reason)
+
+
+class QueueHost(RecordedHost):
+    """RecordedHost with the two queue reads that read_measures takes: queue_rule (merge.Host.queue_rule: the base's merge_queue rule, or None) and
+    queue_order (the whole queue's PR numbers in position order, every session's). `fail` names the read that raises merge.Stop."""
+
+    def __init__(self, rule=None, order=(), fail=None):
+        super().__init__()
+        self.rule, self.order, self.fail = rule, list(order), fail
+
+    def queue_rule(self):
+        if self.fail == "rule":
+            raise merge.Stop("cannot read the rules of main")
+        return self.rule
+
+    def queue_order(self):
+        if self.fail == "order":
+            raise merge.Stop("cannot read the merge queue")
+        return list(self.order)
+
+
+class QueueWindowRead(unittest.TestCase):
+    """combine_train.read_measures(host) puts the queue in its measures: the window from the base's merge_queue rule and the whole queue's order. A failed
+    read is None, and a base with no merge_queue rule has no queue key."""
+
+    def read(self, host):
+        return MeasuresFromIntegrationPRs.read(self, host)  # the one home of the read with the load reader patched
+
+    def test_the_window_is_the_base_rules_max_entries_to_build(self):
+        got = self.read(QueueHost(rule=MERGE_QUEUE, order=[12, 11, 13]))
+        self.assertIn("queue", got, "read_measures puts no queue in its measures, so the window is not read from the base's merge_queue rule: %s" % sorted(got))
+        self.assertEqual(got["queue"]["window"], 3, "the window is the rule's max_entries_to_build (3), got %r" % (got["queue"],))
+        self.assertEqual(got["queue"]["order"], [12, 11, 13], "the order is the whole queue in position order, got %r" % (got["queue"],))
+
+    def test_a_failed_queue_read_is_none_not_absent(self):
+        for fail in ("rule", "order"):
+            with self.subTest(failed_read=fail):
+                got = self.read(QueueHost(rule=MERGE_QUEUE, order=[1, 2], fail=fail))
+                self.assertIn("queue", got, "a failed %s read leaves no queue key, so it cannot be told from a base with no queue" % fail)
+                self.assertIsNone(got["queue"], "a failed %s read must be None, got %r" % (fail, got["queue"]))
+
+    def test_a_base_with_no_merge_queue_has_no_queue_key(self):
+        got = self.read(QueueHost(rule=None, order=[]))
+        self.assertNotIn("queue", got, "a base with no merge_queue rule has a queue key (%r), so its verdict would change" % (got.get("queue"),))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
