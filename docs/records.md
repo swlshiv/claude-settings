@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 9133a1f21ddb73b175b297ded39195a98e29a688
+Built from commit 1941934a790c60f6be067684bf5d22b1a13bda42
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -372,7 +372,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `spawn-searches-existing-builds` | Rule `spawn-searches-existing-builds` (the search-before-spawn rule), checked by `hooks/guard_brief.py` `spawn_search_check`, refuses a spawn whose brief has no `Prior work:` line that names something, or whose line (a name or a none) rests on no `bin/item-search --prior-work` run in the session. | [`docs/decisions/spawn-searches-existing-builds.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/spawn-searches-existing-builds.md) |
 | `spawns-use-no-window` | Owner, 2026-10-19 16:20 CDT: helper programs that hooks, mods and tools start use the "no window" option. | [`docs/decisions/spawns-use-no-window.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/spawns-use-no-window.md) |
 | `speak-rule-reads-one-way` | Write each rule sentence to read one way, so a first read needs no other context. | [`docs/decisions/speak-rule-reads-one-way.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/speak-rule-reads-one-way.md) |
-| `stable-branch` | Sessions and installers run from a branch named `stable` on origin. | [`docs/decisions/stable-branch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stable-branch.md) |
+| `stable-branch` | Stable moves on a green nightly full run of main | [`docs/decisions/stable-branch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stable-branch.md) |
 | `stable-fallback-warn` | Orchestrator pick, not an owner ruling, recorded 2026-11-12 15:27 CST under R42 part 2. | [`docs/decisions/stable-fallback-warn.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stable-fallback-warn.md) |
 | `stale-install-cost` | A cloud prompt makes no network call (owner, 2026-11-17 09:34 CST). | [`docs/decisions/stale-install-cost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stale-install-cost.md) |
 | `stale-safe-force-push` | The owner gets no prompt for a safe push, and no push overwrites newer remote work with a stale copy. | [`docs/decisions/stale-safe-force-push.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stale-safe-force-push.md) |
