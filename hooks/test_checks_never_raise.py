@@ -1004,6 +1004,13 @@ def modules_proof():
     chosen, why = select_checks(every, pair)
     if why is not None or chosen != {key for key in every if key[0] in ("guard_kill", "guard_shared_tree")}:
         problems.append("--modules %s does not select the checks of both modules" % " ".join(pair))
+    if ("guard_frozen", "is_frozen") not in every:
+        problems.append("guard_frozen.is_frozen is no check in the dispatch, so the shared-helper proof has no subject")
+    else:
+        chosen, why = select_checks(every, ["hooks/shared_names.py"])
+        if why is not None or ("guard_frozen", "is_frozen") not in chosen:
+            problems.append("--modules hooks/shared_names.py does not select guard_frozen.is_frozen, "
+                            "a check in another module that reaches a shared_names helper")
     for paths in WHOLE_PATHS:
         chosen, why = select_checks(every, paths)
         if why is None or chosen != every:
