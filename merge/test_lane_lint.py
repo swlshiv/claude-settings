@@ -3338,8 +3338,8 @@ class TouchedTests(LaneFixture):
         self.assertIsNone(kwargs.get("timeout"), "lint/test_one.py ran with a time limit of its own: %r" % (kwargs.get("timeout"),))
 
     def test_a_touched_test_whose_path_names_mutate_gets_the_hang_stop(self):
-        """HANG_DEFAULT_SKIP (bin/ci-job) names `mutate`. A touched test whose path names it runs through the tool's verdict with the same hang
-        stop as any test: a mutation suite's longest quiet stretch is under the idle stop, so it needs no skip."""
+        """A touched test whose path names `mutate` runs through the tool's verdict with the same hang stop as any test. No time cap or
+        skip word applies to a mutation step (owner, 23:30 CST Dec 13, 2026)."""
         self.push_commit("lane-x", {"lint/test_mutate_probe.py": logged_test(self.touched_log, "lint/test_mutate_probe.py")})
         timed = self.touched_test_calls("lane-x", "lint/test_mutate_probe.py")
         self.assertEqual(len(timed), 1, "lint/test_mutate_probe.py ran through sh %d times, want once" % len(timed))
@@ -3350,23 +3350,38 @@ class TouchedTests(LaneFixture):
         self.assertEqual((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"), str(_nowindow.HANG_SECONDS_DEFAULT),
                          "lint/test_mutate_probe.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
 
-    def test_an_hang_skip_the_tools_own_ci_job_does_not_read_is_unknown_and_no_test_runs_bare(self):
-        """The skip word is read by ast from the tool's own bin/ci-job, the one home. A file that holds no readable word is unknown,
-        never a run of every touched test with no hang stop."""
-        self.push_commit("lane-e", {"lint/test_plain.py": logged_test(self.touched_log, "lint/test_plain.py")})
+    def test_a_bin_ci_job_with_no_skip_word_still_runs_a_mutate_test_with_the_hang_stop(self):
+        """The tool needs no skip word from bin/ci-job. A copy of the tool whose bin/ci-job has no HANG_DEFAULT_SKIP line runs a touched
+        test whose path names `mutate` with the same hang stop as any test, and reads no unknown."""
+        self.push_commit("lane-e", {"lint/test_mutate_plain.py": logged_test(self.touched_log, "lint/test_mutate_plain.py")})
         tree = self.merge_tree_copy()
         ci_job = os.path.join(tree, "bin", "ci-job")
         with open(ci_job, encoding="utf-8") as f:
             text = f.read()
-        edited = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", text, count=1, flags=re.M)
-        self.assertNotEqual(edited, text, "precondition: the tool's bin/ci-job has no HANG_DEFAULT_SKIP line to remove")
+        edited = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", text, count=1, flags=re.M)  # no line to remove once the word is gone: the copy is then unchanged
         with open(ci_job, "w", encoding="utf-8") as f:
             f.write(edited)
         module = self.load_merge_from(tree)
-        ran, skips, fails, unknowns = module.run_touched_tests(self.other, "main", "lane-e")
-        self.assertTrue(unknowns, "a tool whose bin/ci-job holds no readable HANG_DEFAULT_SKIP read its touched tests as a pass: ran %r" % (ran,))
-        self.assertEqual(self.ran("lint/test_plain.py"), [], "the touched test ran with no hang stop read: " + "; ".join(unknowns))
-        self.assertEqual(ran, 0, "a touched test was counted as run when the skip word was unreadable")
+        real_sh, calls = module.sh, []
+
+        def sh_recording(args, *rest, **kwargs):
+            if args[0] == "git":  # the diff and the listing run for real
+                return real_sh(args, *rest, **kwargs)
+            calls.append((list(args), kwargs))
+            return 0, ""
+
+        with unittest.mock.patch.object(module, "sh", sh_recording):
+            ran, skips, fails, unknowns = module.run_touched_tests(self.other, "main", "lane-e")
+        self.assertEqual(unknowns, [], "a bin/ci-job with no skip word read its touched tests as unknown: " + "; ".join(unknowns))
+        timed = [(args, kw) for args, kw in calls if args[-1] == "lint/test_mutate_plain.py"]
+        self.assertEqual(len(timed), 1, "lint/test_mutate_plain.py ran through sh %d times, want once" % len(timed))
+        args, kwargs = timed[0]
+        verdict = os.path.realpath(os.path.join(tree, "bin", "verdict"))
+        self.assertIn(verdict, [os.path.realpath(a) for a in args],
+                      "lint/test_mutate_plain.py did not run through the tool's own bin/verdict, so no hang stop watches it: %r" % (args,))
+        self.assertEqual((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"), str(_nowindow.HANG_SECONDS_DEFAULT),
+                         "lint/test_mutate_plain.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
+        self.assertIsNone(kwargs.get("timeout"), "lint/test_mutate_plain.py ran with a time limit of its own: %r" % (kwargs.get("timeout"),))
 
     def push_commit(self, branch, files):
         """Push one commit on `branch`, made from origin/main with `files` ({path: text}) written. -> the pushed sha."""
