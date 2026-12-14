@@ -1273,7 +1273,7 @@ class Selector(SelectorBase):
                       f"the exit does not name the job-level defaults line: {stderr}")
         # Item 3: a near miss to the hang-shell wrapper with no shell name is refused the same way. Each names another shell, sets a
         # key beside the wrapper, or puts the wrapper's path where the reader does not read it as the wrapper.
-        wrapper = "python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell')\" {0}"
+        wrapper = "python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell', run_name='__main__')\" {0}"
         near_misses = {
             "a named shell after the wrapper": ["shell: " + wrapper.replace("{0}", "bash {0}")],
             "a working-directory beside the wrapper": ["shell: " + wrapper, "working-directory: lint"],
@@ -1318,7 +1318,7 @@ class Selector(SelectorBase):
     # Item 3: a job default that is only the hang-shell wrapper, with no shell name, is read, and the job's test is still selected.
     def test_a_job_default_that_is_only_the_hang_shell_wrapper_is_read(self):
         a = "lint/test_a.py"
-        text = self.job_default_workflow(["shell: python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell')\" {0}"])
+        text = self.job_default_workflow(["shell: python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell', run_name='__main__')\" {0}"])
         windows, _, _, _ = self.placed(with_checks({a: "old\n"}, text), {a: "new\n"})
         self.assertIn(a, windows, f"the wrapper-only job default was refused, or the job's test was dropped: windows={windows}")
 

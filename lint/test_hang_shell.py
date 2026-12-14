@@ -224,7 +224,7 @@ class HangShellWiring(unittest.TestCase):
     def test_every_run_step_inherits_the_hang_shell_or_names_its_own_wrapped_shell(self):
         # The control: a bare shell is refused, and a wrapped one is accepted, so the check is not a pass for every line.
         self.assertIsNotNone(own_shell_refusal("bash"), "a bare `shell: bash` passes the check, so it would miss a step with no hang stop")
-        self.assertIsNone(own_shell_refusal('python3 -I -c "import runpy; runpy.run_path(\'bin/hang-shell\')" pwsh {0}'),
+        self.assertIsNone(own_shell_refusal('python3 -I -c "import runpy; runpy.run_path(\'bin/hang-shell\', run_name=\'__main__\')" pwsh {0}'),
                           "a wrapped pwsh shell line is refused")
         top = {name: top_default_shell(text) for name, text in self.texts.items()}
         for name, text in self.texts.items():
@@ -254,7 +254,7 @@ class HangShellWiring(unittest.TestCase):
     def test_a_python3_launcher_is_only_where_no_windows_runner_starts_it(self):
         # The control: a Windows job's python3 step with no copy and no guard is found, so the check is not a pass for every line.
         control = ("jobs:\n  win:\n    runs-on: windows-latest\n    steps:\n      - name: probe\n"
-                   "        shell: python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell')\" pwsh {0}\n        run: echo probe\n")
+                   "        shell: python3 -I -c \"import runpy; runpy.run_path('bin/hang-shell', run_name='__main__')\" pwsh {0}\n        run: echo probe\n")
         self.assertEqual(python3_forms_windows_cannot_start(control), [("win", "probe")],
                          "the control job's python3 step with no copy and no guard is not found, so the check reads every line as fine")
         for name, text in self.texts.items():
