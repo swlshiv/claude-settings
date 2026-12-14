@@ -1184,8 +1184,8 @@ RULE = re.compile(r"([A-Za-z]+)\((.*)\)", re.S)
 
 # The most handler runs one call may start, read from settings.json as it stands: Edit 2 (guard, prose_judge), Read 0,
 # Bash 5 (guard, stall_watch, sim_boot_record x2, config_watch). ci_wake starts none of these: its Bash and PowerShell rows
-# run only when the command names a gh pr ready or a merge --confirm (their if filters). A handler run is one hook start;
-# each start costs about three OS process starts, which is unmeasured.
+# run only when the command names a gh pr ready, a merge --confirm, a push or a create (their if filters). A handler run
+# is one hook start; each start costs about three OS process starts, which is unmeasured.
 COUNT_CALLS = (
     ("Edit", "C:\\work\\proj\\src\\app.py", 2),
     ("Read", "C:\\work\\proj\\src\\app.py", 0),
@@ -1406,8 +1406,8 @@ class ConfigWatchFilter(unittest.TestCase):
 
 
 class CiWakeFilter(unittest.TestCase):
-    """ci_wake runs on Bash and PowerShell through handlers filtered by READY_WORD (hooks/ci_wake.py). The MCP
-    ready route stays unfiltered."""
+    """ci_wake runs on Bash and PowerShell through handlers filtered by the four words of hooks/ci_wake.py (READY_WORD,
+    CONFIRM_WORD, PUSH_WORD, CREATE_WORD). The MCP ready route stays unfiltered."""
 
     @classmethod
     def setUpClass(cls):
@@ -1424,18 +1424,29 @@ class CiWakeFilter(unittest.TestCase):
         self.assertIsInstance(word, str, "hooks/ci_wake.py defines no CONFIRM_WORD string to build the merge filter from")
         return word
 
+    def push_word(self):
+        word = getattr(self.ci_wake, "PUSH_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no PUSH_WORD string to build the draft filter from")
+        return word
+
+    def create_word(self):
+        word = getattr(self.ci_wake, "CREATE_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no CREATE_WORD string to build the draft filter from")
+        return word
+
     def covering(self, tool):
         return [row for row in rows_running(self.settings, "ci_wake.py") if pre_tool_covers(row[2], tool)]
 
-    def test_ci_wake_runs_on_bash_and_powershell_only_through_the_ready_and_confirm_rows(self):
-        """Each shell tool runs ci_wake through exactly two handlers, the ready row and the confirm row, with these ifs and
-        no other. The confirm row starts the merge watch on `merge N --confirm`. A handler with no if, or any other if (such
-        as Bash(*gh*)), fails here, since it would run ci_wake on calls it must not."""
-        ready, confirm = self.ready_word(), self.confirm_word()
+    def test_ci_wake_runs_on_bash_and_powershell_only_through_the_four_word_rows(self):
+        """Each shell tool runs ci_wake through exactly four handlers, one per word: the ready, confirm, push and create rows,
+        with these ifs and no other. The confirm row starts the merge watch on `merge N --confirm`; the push and create rows
+        start the draft watch. A handler with no if, or any other if (such as Bash(*gh*)), fails here, since it would run
+        ci_wake on calls it must not."""
+        words = (self.ready_word(), self.confirm_word(), self.push_word(), self.create_word())
         for tool in ("Bash", "PowerShell"):
             with self.subTest(tool=tool):
                 got = sorted(str(row[3].get("if")) for row in self.covering(tool))
-                self.assertEqual(got, sorted(["%s(*%s*)" % (tool, ready), "%s(*%s*)" % (tool, confirm)]),
+                self.assertEqual(got, sorted("%s(*%s*)" % (tool, word) for word in words),
                                  "ci_wake runs on %s through handlers with if %s" % (tool, got))
 
     def test_the_confirm_filter_matches_a_merge_confirm_and_no_ordinary_call(self):
