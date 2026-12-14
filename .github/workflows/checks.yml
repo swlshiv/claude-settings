@@ -222,6 +222,7 @@ jobs:
           job: scope
 
   checks:
+    name: "Linux: lint checks (1 of 4)"
     runs-on: ubuntu-latest
     # Waits for scope alone, so a guard shard that is slow or red holds back none of this job's lint suites. The Debt retire check, which reads
     # the shards' results, runs in checks-debt-retire. A scope that did not succeed skips this job, since a job whose steps all skip reads success.
@@ -655,6 +656,7 @@ jobs:
           job: checks
 
   checks-2:
+    name: "Linux: lint checks (2 of 4)"
     runs-on: ubuntu-latest
     # The Refusal settle through Verdict runner suites of the old `checks` job, split off for wall time (the old job took 38.2 min at the median). merge.lintJobs
     # (.github/stamp.json) names checks to checks-4 as the lint family, so `ci-job checks --lint` plans the lint steps of all four.
@@ -819,6 +821,7 @@ jobs:
           job: checks-2
 
   checks-3:
+    name: "Linux: lint checks (3 of 4)"
     runs-on: ubuntu-latest
     # The Wait-pid through Mutant anchor census suites of the old `checks` job. See checks-2 for why it split.
     needs: [scope]
@@ -1105,6 +1108,7 @@ jobs:
 
   # The Stop-hook guard fixture suite, a lint-family job of its own (merge.lintJobs): split off checks-2 for wall time.
   checks-4:
+    name: "Linux: lint checks (4 of 4)"
     runs-on: ubuntu-latest
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
@@ -1139,6 +1143,7 @@ jobs:
   # The check runs on the merge queue's group run, and on a ready pull request run that is not the fast form (a base with no queue). A draft
   # never runs it: its guard shards skip, so the check would run the guard suite itself. The checkout and setup skip on any other event.
   checks-debt-retire:
+    name: "Linux: debt retire check"
     runs-on: ubuntu-latest
     needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4]
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
@@ -1234,6 +1239,7 @@ jobs:
   # merge.py's lane lint runs `bin/ci-job checks --lint`, which plans the family). This job holds the hooks/ suites. checks-rest holds the other suites.
   # lint/test_windows_split.py proves each old step still runs in exactly one of the three, with its `if:`, `shell:` and env.
   checks-hooks:
+    name: "Linux: hook suites (1 of 2)"
 
     runs-on: ubuntu-latest
     needs: scope
@@ -1461,6 +1467,7 @@ jobs:
 
   # The four longest hooks/ suites, split off checks-hooks for wall time.
   checks-hooks-2:
+    name: "Linux: hook suites (2 of 2)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -1504,6 +1511,7 @@ jobs:
 
   # The janitor, mutation, skills, actions-script, PowerShell and mod suites of the old `checks` job. See checks-hooks for why it split.
   checks-rest:
+    name: "Linux: other suites (1 of 2)"
 
     runs-on: ubuntu-latest
     needs: scope
@@ -1653,6 +1661,7 @@ jobs:
 
   # The two longest suites of checks-rest, split off it for wall time.
   checks-rest-2:
+    name: "Linux: other suites (2 of 2)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -1694,6 +1703,7 @@ jobs:
   # its own, like `checks`: its suites carry the `code` flag.
 
   checks-merge-install:
+    name: "Linux: merge and install suites"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -1818,6 +1828,7 @@ jobs:
   # that job took 29.4 min and this suite 13.8 of them (retrospective CI audit 14:12 CST Nov 12, in the step's why). Same step and `if:` as before; the hang stop (decision hang-stop) replaced its own cap.
   # The suite runs in 3 shards, shard 1 here and shards 2 and 3 in checks-install-checkout-2 and -3 (INSTALL_SRC_SHARD, hooks/test_install_src.sh).
   checks-install-checkout:
+    name: "Linux: install.sh checkout detection (1 of 3)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -1851,6 +1862,7 @@ jobs:
           job: checks-install-checkout
 
   checks-install-checkout-2:
+    name: "Linux: install.sh checkout detection (2 of 3)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -1884,6 +1896,7 @@ jobs:
           job: checks-install-checkout-2
 
   checks-install-checkout-3:
+    name: "Linux: install.sh checkout detection (3 of 3)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -1918,6 +1931,7 @@ jobs:
 
   # The merge tool git-half fixture suite, split off checks-merge-install for wall time (step ci-merge-install-split): 10.7 min (same audit).
   checks-merge-git:
+    name: "Linux: merge tool git half (1 of 2)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -1948,6 +1962,7 @@ jobs:
           job: checks-merge-git
 
   checks-merge-git-2:
+    name: "Linux: merge tool git half (2 of 2)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -1980,6 +1995,7 @@ jobs:
 
   # The guard fixture suite, shard 1 of 4. checks-guard-2 to checks-guard-4 run shards 2 to 4; hooks/test_guard.py holds the shard switch.
   checks-guard:
+    name: "Linux: guard fixture suite (1 of 4)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -2034,6 +2050,7 @@ jobs:
 
   # The guard fixture suite, shard 2 of 4, a copy of checks-guard (same steps, same scope flag, plus the protected-path suite).
   checks-guard-2:
+    name: "Linux: guard fixture suite (2 of 4)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -2091,6 +2108,7 @@ jobs:
           job: checks-guard-2
 
   checks-guard-3:
+    name: "Linux: guard fixture suite (3 of 4)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -2144,6 +2162,7 @@ jobs:
           job: checks-guard-3
 
   checks-guard-4:
+    name: "Linux: guard fixture suite (4 of 4)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -2198,6 +2217,7 @@ jobs:
 
   # A push runs no step here (owner page item 880: the suite ran in a mutation job, which a push skips), though the job starts.
   checks-guard-progress:
+    name: "Linux: guard progress beat suite"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -2232,6 +2252,7 @@ jobs:
   # The fixtureless family of the guard suite: each member runs fresh, in its own process, with only its
   # named fixtures built. It is opt-in, so no shard runs it.
   checks-fixtureless:
+    name: "Linux: guard fixtureless family"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -2279,6 +2300,7 @@ jobs:
   # installs the copy that .github/shoot/package-lock.json pins, through actions/playwright-setup.
   # bin/shoot itself never installs either.
   checks-shoot:
+    name: "Linux: shoot and roadmap page suites"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -2332,6 +2354,7 @@ jobs:
 
   # The waiting page suite, split from checks-shoot after it ran 9.5 min there. Same install and same scope conditions as checks-shoot.
   checks-waiting-page:
+    name: "Linux: waiting page suite"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -2374,6 +2397,7 @@ jobs:
   # Windows PowerShell 5.1 is the only shell where Set-Content -Encoding UTF8 writes a BOM.
   # On pwsh 7 the pointer test cannot go red on that defect, so it also runs here.
   pointer-windows:
+    name: "Windows: PowerShell 5.1 pointer tests"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -2423,6 +2447,7 @@ jobs:
   # checkout-detection suite, the ios-ship suite, the sim-test suite and the duo-fold suite (bash 3.2 scripts for macOS) are the only checks
   # whose result depends on either. checks-macos below covers the rest of the suite, so this job stays narrow, on purpose.
   shell-macos:
+    name: "macOS: shell suites (1 of 2)"
     runs-on: macos-latest
     needs: scope
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}
@@ -2478,6 +2503,7 @@ jobs:
   # are not recorded here, so unmeasured). In the Nov 12 window (29 runs, median 23.0 min) the install.sh checkout-detection suite took 1293 s in run 43184587111. Shard 2 of that suite, the install_from_main suite and the bash-on-PATH runs of the three fixture suites run here;
   # shell-macos keeps shard 1, the /bin/bash 3.2 runs, the shell report and the syntax check. Same job-level `if:` as shell-macos.
   shell-macos-2:
+    name: "macOS: shell suites (2 of 2)"
     runs-on: macos-latest
     needs: scope
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}
@@ -2529,6 +2555,7 @@ jobs:
   # above -- a job that stops at its first red step proves nothing about the suites
   # behind it.
   checks-macos:
+    name: "macOS: guard slice and tool suites"
     runs-on: macos-latest
     needs: scope
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request') }}
@@ -2779,6 +2806,7 @@ jobs:
   # runs in checks-macos alone, so this job has no guard step, and the slow CI steps are shared out between the jobs. Same job-level `if:` as checks-macos: a dispatch
   # and a daily that runs start it, a pull request and a push never do.
   checks-macos-b:
+    name: "macOS: CI wake-up and inbox suites"
     runs-on: macos-latest
     needs: scope
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') }}
@@ -2858,6 +2886,7 @@ jobs:
   # checks-windows-sweep holds them on Windows. The fixture suite and the mutation test run here and nowhere else on macOS. Same job-level `if:` as
   # checks-macos: a dispatch and a daily that runs start it, a pull request and a push never do.
   checks-macos-sweep:
+    name: "macOS: janitor sweep"
     runs-on: macos-latest
     needs: scope
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request') }}
@@ -2904,6 +2933,7 @@ jobs:
   # while, and that hid eleven suites behind it that never ran on Windows at all. A
   # job that stops at its first red step proves nothing about the suites behind it.
   checks-windows:
+    name: "Windows: platform suites"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3022,6 +3052,7 @@ jobs:
   # entries[i-1::8] and each mutant runs in exactly one job (lint/test_windows_split.py, mutate_problems). `main` checks every
   # anchor before it slices. Debt mutate-guard-split.
   checks-mutate-guard:
+    name: "Linux: guard mutation test (1 of 8)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3084,6 +3115,7 @@ jobs:
           job: checks-mutate-guard
 
   checks-mutate-guard-b:
+    name: "Linux: guard mutation test (2 of 8)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3146,6 +3178,7 @@ jobs:
           job: checks-mutate-guard-b
 
   checks-mutate-guard-c:
+    name: "Linux: guard mutation test (3 of 8)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3208,6 +3241,7 @@ jobs:
           job: checks-mutate-guard-c
 
   checks-mutate-guard-d:
+    name: "Linux: guard mutation test (4 of 8)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3265,6 +3299,7 @@ jobs:
           job: checks-mutate-guard-d
 
   checks-mutate-guard-e:
+    name: "Linux: guard mutation test (5 of 8)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3322,6 +3357,7 @@ jobs:
           job: checks-mutate-guard-e
 
   checks-mutate-guard-f:
+    name: "Linux: guard mutation test (6 of 8)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3379,6 +3415,7 @@ jobs:
           job: checks-mutate-guard-f
 
   checks-mutate-guard-g:
+    name: "Linux: guard mutation test (7 of 8)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3436,6 +3473,7 @@ jobs:
           job: checks-mutate-guard-g
 
   checks-mutate-guard-h:
+    name: "Linux: guard mutation test (8 of 8)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3508,6 +3546,7 @@ jobs:
   # (INSTALL_TIMEOUT) per lockfile hash to each of the two steps. claude_settings has no install. The first
   # CI run on a batch with an install replaces the 7 min figure.
   mutation-report:
+    name: "Linux: mutation report"
     runs-on: ubuntu-latest
     needs: scope
     # The daily clause changes nothing: pr_full is true on every daily (.github/scripts/ci-scope.sh). The job only starts there: its action
@@ -3557,6 +3596,7 @@ jobs:
   # A schedule and a dispatch run them whole. The five guard shards also read windows_guard (ci-scope.sh, .github/guard-inputs.txt): a pull
   # request whose diff touches no file the guard suite reads runs no guard shard, since the suite cannot change its verdict on such a diff.
   checks-windows-guard:
+    name: "Windows: guard fixture suite (1 of 5)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3599,6 +3639,7 @@ jobs:
           job: checks-windows-guard
 
   checks-windows-guard-2:
+    name: "Windows: guard fixture suite (2 of 5)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3632,6 +3673,7 @@ jobs:
           job: checks-windows-guard-2
 
   checks-windows-guard-3:
+    name: "Windows: guard fixture suite (3 of 5)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3665,6 +3707,7 @@ jobs:
           job: checks-windows-guard-3
 
   checks-windows-guard-4:
+    name: "Windows: guard fixture suite (4 of 5)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3698,6 +3741,7 @@ jobs:
           job: checks-windows-guard-4
 
   checks-windows-guard-5:
+    name: "Windows: guard fixture suite (5 of 5)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3733,6 +3777,7 @@ jobs:
   # The merge suites on Windows. The full git-half suite runs in shards, shard 1 here and the rest in checks-windows-merge-<i> (the shard
   # switch in merge/test_merge.py). A ready pull_request runs a step only when checks_windows_merge is set, and runs the Windows slice here in place of the full shard 1; the scheduled and dispatched runs run every shard (a push or a pull_request skips shards 2 to 10).
   checks-windows-merge:
+    name: "Windows: merge tool git half (1 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -3782,6 +3827,7 @@ jobs:
           job: checks-windows-merge
 
   checks-windows-merge-2:
+    name: "Windows: merge tool git half (2 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3815,6 +3861,7 @@ jobs:
           job: checks-windows-merge-2
 
   checks-windows-merge-3:
+    name: "Windows: merge tool git half (3 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3848,6 +3895,7 @@ jobs:
           job: checks-windows-merge-3
 
   checks-windows-merge-4:
+    name: "Windows: merge tool git half (4 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3881,6 +3929,7 @@ jobs:
           job: checks-windows-merge-4
 
   checks-windows-merge-5:
+    name: "Windows: merge tool git half (5 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3914,6 +3963,7 @@ jobs:
           job: checks-windows-merge-5
 
   checks-windows-merge-6:
+    name: "Windows: merge tool git half (6 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3947,6 +3997,7 @@ jobs:
           job: checks-windows-merge-6
 
   checks-windows-merge-7:
+    name: "Windows: merge tool git half (7 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3980,6 +4031,7 @@ jobs:
           job: checks-windows-merge-7
 
   checks-windows-merge-8:
+    name: "Windows: merge tool git half (8 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -4013,6 +4065,7 @@ jobs:
           job: checks-windows-merge-8
 
   checks-windows-merge-9:
+    name: "Windows: merge tool git half (9 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -4046,6 +4099,7 @@ jobs:
           job: checks-windows-merge-9
 
   checks-windows-merge-10:
+    name: "Windows: merge tool git half (10 of 10)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -4081,6 +4135,7 @@ jobs:
   # The janitor sweep suites, moved out of checks-windows-rest (decision ci-job-caps). Fixture suite 8.2 min slowest,
   # mutation test 10.9 min slowest (on push runs; it runs in the ready PR run since R62, unmeasured), so 19.6 min with setup.
   checks-windows-sweep:
+    name: "Windows: janitor sweep (1 of 2)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4112,6 +4167,7 @@ jobs:
 
   # One step per Windows sweep job: the janitor sweep fixture suite here, the sweep mutation test in checks-windows-sweep.
   checks-windows-sweep-2:
+    name: "Windows: janitor sweep (2 of 2)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4145,6 +4201,7 @@ jobs:
   # the cost is Windows process start, so a split is a bandaid. checks-windows-rest-2 split again into -2 and -3 for wall time (ruling 70a, owner,
   # 11:46 CST Dec 3, 2026). Each suite runs in exactly one of checks-windows-rest and -2 to -5 (lint/test_windows_rest_split.py).
   checks-windows-rest:
+    name: "Windows: other suites (1 of 5)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4287,6 +4344,7 @@ jobs:
 
   # The second part of the Windows rest suites: the Guard wrappers, verdict runner, janitor and record stamp suites. Same scope flag and step shape as checks-windows-rest.
   checks-windows-rest-2:
+    name: "Windows: other suites (2 of 5)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4372,6 +4430,7 @@ jobs:
   # The third part of the Windows rest suites, split out of checks-windows-rest-2 for wall time (ruling 70a, owner, 11:46 CST Dec 3, 2026):
   # the Session start notice suite and the Stop-hook suites. It reads checks-windows-rest-2's scope flag, which repeats the rest flag.
   checks-windows-rest-3:
+    name: "Windows: other suites (3 of 5)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4446,6 +4505,7 @@ jobs:
 
   # The fourth part of the Windows rest suites: the four longest of checks-windows-rest, under its scope flag.
   checks-windows-rest-4:
+    name: "Windows: other suites (4 of 5)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -4490,6 +4550,7 @@ jobs:
 
   # The Stop-hook guard fixture suite on Windows, in a job of its own, split off checks-windows-rest-3 under the same scope flag.
   checks-windows-rest-5:
+    name: "Windows: other suites (5 of 5)"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}

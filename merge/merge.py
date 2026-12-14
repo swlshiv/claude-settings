@@ -2255,9 +2255,9 @@ class Host:
         for j in self.pages(f"actions/runs/{run['databaseId']}/jobs", "jobs"):  # a re-run's newest attempt counts, as in draft_run_state
             if j.get("name") not in jobs or (j.get("id") or 0) > (jobs[j["name"]].get("id") or 0):
                 jobs[j["name"]] = j
-        read = {}
+        read, names = {}, check_names(getattr(self, "cwd", None))
         for job, group in groups.items():
-            j = jobs.get(job)
+            j = jobs.get(names.get(job, job))  # the ready rows name a job by its id; its job row carries its name
             if not j or j.get("conclusion") not in ("success", "failure"):
                 continue
             steps = {st.get("name"): st for st in j.get("steps") or []}
@@ -6393,10 +6393,21 @@ def head_check_red(state, draft=False):
     others = [e for e in rest.split("; ") if e and not (e.startswith("workflow ") and e.endswith(NO_JOB_RAN))]
     return "a check is " + state if others else None
 
+def check_names(cwd=None):
+    """{job id: the name its check row carries} from the workflow files of the checkout that holds `cwd` (lint/workflow_steps.py folder_job_names, the one home of the map).
+    {} when no workflow folder is found: a job is then read by its id, as a repo that names no job has it."""
+    flow = workflow_dir(cwd)
+    if flow is None:
+        return {}
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint"))
+    from workflow_steps import folder_job_names
+    return folder_job_names(str(flow))
+
 def ran_job(host, sha, job):
-    """True when the check rows `host` read for `sha` (Host.head_state, no new read) hold a passing row of `job`. A skipped row is no run: checks.yml skips its `checks` job on a
+    """True when the check rows `host` read for `sha` (Host.head_state, no new read) hold a passing row of `job`, a job id: its rows carry the name checks.yml gives it (check_names). A skipped row is no run: checks.yml skips its `checks` job on a
     records-only delta, so a green rollup over that skip proves no suite. A host that kept no rows for `sha` (a fake, or a read that failed) is False, so the head stays unproven."""
-    return any(b == "pass" for b, _ in (getattr(host, "head_rows", None) or {}).get(sha, {}).get(job, []))
+    name = check_names(getattr(host, "cwd", None)).get(job, job)
+    return any(b == "pass" for b, _ in (getattr(host, "head_rows", None) or {}).get(sha, {}).get(name, []))
 
 CANCELLED = "cancelled"  # GitHub's conclusion of a cancelled run or job: judge_runs words a cancelled run with it, and it is the key of clear_rule.CONCLUSION_BUCKET
 
