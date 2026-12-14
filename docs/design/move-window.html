@@ -1,0 +1,749 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Move sessions window</title>
+<style>
+:root {
+  color-scheme: light;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px;
+  --radius: 8px;
+  --surface-page: #e4e5ea;
+  --text: rgba(0,0,0,.85);
+  --text-muted: rgba(0,0,0,.55);
+  --text-faint: rgba(0,0,0,.3);
+  --surface-window: #ececec;
+  --surface-titlebar: #e6e6e6;
+  --surface-content: #ffffff;
+  --surface-row-alt: #f4f5f5;
+  --surface-control: #ffffff;
+  --edge-control: rgba(0,0,0,.16);
+  --edge-window: rgba(0,0,0,.22);
+  --separator: rgba(0,0,0,.1);
+  --accent: #007aff;
+  --accent-text: #ffffff;
+  --warn-surface: #fff5d1;
+  --warn-edge: #e6c75a;
+  --warn-icon: #e8a200;
+  --ok: #28a745;
+  --scrim: rgba(0,0,0,.08);
+  --shadow-window: 0 20px 60px rgba(0,0,0,.25), 0 0 0 .5px var(--edge-window);
+  --shadow-sheet: 0 12px 32px rgba(0,0,0,.28), 0 0 0 .5px var(--edge-window);
+  --banner-surface: #fdeccb;
+  --banner-text: #6a4a00;
+  --mock-edge: #8a8a92;
+  --traffic-red: #ff5f57; --traffic-yellow: #febc2e; --traffic-green: #28c840;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface-page: #141416;
+    --text: rgba(255,255,255,.86);
+    --text-muted: rgba(255,255,255,.55);
+    --text-faint: rgba(255,255,255,.28);
+    --surface-window: #2c2c2e;
+    --surface-titlebar: #333336;
+    --surface-content: #1e1e1e;
+    --surface-row-alt: #262628;
+    --surface-control: #5a5a5e;
+    --edge-control: rgba(255,255,255,.08);
+    --edge-window: rgba(255,255,255,.16);
+    --separator: rgba(255,255,255,.1);
+    --accent: #0a84ff;
+    --warn-surface: #3b3215;
+    --warn-edge: #6e5c1e;
+    --warn-icon: #ffd60a;
+    --ok: #32d74b;
+    --scrim: rgba(0,0,0,.25);
+    --shadow-window: 0 20px 60px rgba(0,0,0,.6), 0 0 0 .5px var(--edge-window);
+    --shadow-sheet: 0 12px 32px rgba(0,0,0,.6), 0 0 0 .5px var(--edge-window);
+    --banner-surface: #3a2e12;
+    --banner-text: #f3d48a;
+    --mock-edge: #77777f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-page: #141416;
+  --text: rgba(255,255,255,.86);
+  --text-muted: rgba(255,255,255,.55);
+  --text-faint: rgba(255,255,255,.28);
+  --surface-window: #2c2c2e;
+  --surface-titlebar: #333336;
+  --surface-content: #1e1e1e;
+  --surface-row-alt: #262628;
+  --surface-control: #5a5a5e;
+  --edge-control: rgba(255,255,255,.08);
+  --edge-window: rgba(255,255,255,.16);
+  --separator: rgba(255,255,255,.1);
+  --accent: #0a84ff;
+  --warn-surface: #3b3215;
+  --warn-edge: #6e5c1e;
+  --warn-icon: #ffd60a;
+  --ok: #32d74b;
+  --scrim: rgba(0,0,0,.25);
+  --shadow-window: 0 20px 60px rgba(0,0,0,.6), 0 0 0 .5px var(--edge-window);
+  --shadow-sheet: 0 12px 32px rgba(0,0,0,.6), 0 0 0 .5px var(--edge-window);
+  --banner-surface: #3a2e12;
+  --banner-text: #f3d48a;
+  --mock-edge: #77777f;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--surface-page);
+  color: var(--text);
+  font: 13px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.banner {
+  background: var(--banner-surface); color: var(--banner-text);
+  padding: var(--space-2) var(--space-4); text-align: center; font-weight: 600;
+}
+.page { max-width: 640px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-8); }
+header.top h1 { font-size: 22px; line-height: 1.2; margin: 0 0 var(--space-2); font-weight: 650; letter-spacing: -.01em; }
+header.top p { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: 14px; max-width: 60ch; }
+.toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin-bottom: var(--space-6); }
+.seg { display: inline-flex; border-radius: 7px; background: var(--surface-control); box-shadow: 0 0 0 .5px var(--edge-control), 0 1px 1px rgba(0,0,0,.06); padding: 2px; }
+.seg button { font: inherit; border: 0; background: transparent; color: var(--text); padding: 2px 12px; border-radius: 5px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+nav.jump { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: 13px; }
+nav.jump a { color: var(--accent); text-decoration: none; }
+nav.jump a:hover { text-decoration: underline; }
+
+section.state { margin: 0 0 var(--space-8); scroll-margin-top: var(--space-4); }
+section.state > h2 { font-size: 15px; margin: 0 0 var(--space-1); font-weight: 650; }
+section.state > p.cap { margin: 0 0 var(--space-3); color: var(--text-muted); max-width: 64ch; }
+section.state.hit > h2 { color: var(--accent); }
+.tags { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.tag { border: 1px dashed var(--mock-edge); border-radius: 6px; padding: 1px 8px; color: var(--text-muted); font-size: 12px; }
+
+/* ---------- window frame ---------- */
+.win {
+  position: relative; width: 100%; max-width: 540px; min-height: 460px;
+  background: var(--surface-window); border-radius: 10px; box-shadow: var(--shadow-window);
+  overflow: hidden; display: flex; flex-direction: column;
+}
+.titlebar { height: 28px; flex: none; display: flex; align-items: center; justify-content: center; position: relative; background: var(--surface-titlebar); border-bottom: .5px solid var(--separator); }
+.lights { position: absolute; left: 10px; top: 8px; display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); }
+.lights i:nth-child(1) { background: var(--traffic-red); }
+.lights i:nth-child(2) { background: var(--text-faint); }
+.lights i:nth-child(3) { background: var(--text-faint); }
+.titlebar b { font-weight: 600; font-size: 13px; color: var(--text); }
+.body { padding: var(--space-4) var(--space-4) 0; display: flex; flex-direction: column; gap: var(--space-3); flex: 1; }
+.inert { pointer-events: none; user-select: none; }
+
+/* ---------- controls (AppKit look) ---------- */
+.row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.pair { display: flex; align-items: center; gap: var(--space-2); flex: 1 1 200px; min-width: 0; }
+.pair > span { color: var(--text); flex: none; min-width: 34px; text-align: right; }
+.popup { position: relative; flex: 1; min-width: 0; }
+.popup select {
+  appearance: none; -webkit-appearance: none; width: 100%; font: inherit; color: var(--text);
+  background: var(--surface-control); border: 0; border-radius: 5px; height: 22px; padding: 0 26px 0 8px;
+  box-shadow: 0 0 0 .5px var(--edge-control), 0 1px 1px rgba(0,0,0,.08);
+}
+.popup::after {
+  content: ""; position: absolute; right: 3px; top: 3px; width: 16px; height: 16px; border-radius: 4px; pointer-events: none;
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5 8 4l3 2.5M5 9.5 8 12l3-2.5' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px no-repeat;
+}
+label.chk { display: inline-flex; align-items: center; gap: 6px; cursor: default; }
+label.chk input { margin: 0; accent-color: var(--accent); width: 14px; height: 14px; }
+.muted { color: var(--text-muted); }
+.btn {
+  font: inherit; color: var(--text); background: var(--surface-control); border: 0; border-radius: 5px;
+  height: 22px; padding: 0 12px; min-width: 72px; box-shadow: 0 0 0 .5px var(--edge-control), 0 1px 1px rgba(0,0,0,.1); cursor: default; white-space: nowrap;
+}
+.btn.small { font-size: 11px; height: 19px; padding: 0 9px; min-width: 0; border-radius: 4px; }
+.btn.default { background: var(--accent); color: var(--accent-text); box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 1px 1px rgba(0,0,0,.15); }
+.btn:disabled { color: var(--text-faint); box-shadow: 0 0 0 .5px var(--edge-control); }
+.btn:focus-visible, .popup select:focus-visible, .search input:focus-visible, label.chk input:focus-visible, .seg button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px;
+}
+.search { position: relative; }
+.search svg { position: absolute; left: 7px; top: 5px; width: 12px; height: 12px; color: var(--text-muted); }
+.search input {
+  width: 100%; font: inherit; color: var(--text); background: var(--surface-content); border: 0; border-radius: 6px;
+  height: 22px; padding: 0 8px 0 24px; box-shadow: 0 0 0 .5px var(--edge-control), inset 0 .5px 1px rgba(0,0,0,.06);
+}
+.search input::placeholder { color: var(--text-faint); }
+.search input:disabled { opacity: .55; }
+
+.table { background: var(--surface-content); box-shadow: 0 0 0 .5px var(--edge-control); border-radius: 0; }
+.thead { display: grid; grid-template-columns: 26px 1fr 112px; height: 22px; align-items: center; border-bottom: .5px solid var(--separator); font-size: 11px; color: var(--text-muted); font-weight: 500; }
+.thead span + span { border-left: .5px solid var(--separator); padding-left: 6px; }
+.thead .sorted { color: var(--text); }
+.rows { height: 132px; overflow-y: auto; }
+.r { display: grid; grid-template-columns: 26px 1fr 112px; height: 22px; align-items: center; }
+.r:nth-child(even) { background: var(--surface-row-alt); }
+.r input { margin: 0 0 0 7px; accent-color: var(--accent); width: 13px; height: 13px; }
+.r .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; padding-left: 6px; }
+.r .d { color: var(--text-muted); padding-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.table.off .rows { opacity: .6; }
+.empty { height: 132px; display: grid; place-items: center; color: var(--text-muted); text-align: center; padding: 0 var(--space-4); }
+
+.facts { color: var(--text-muted); display: grid; gap: 2px; }
+.warn {
+  display: flex; gap: var(--space-2); align-items: flex-start; background: var(--warn-surface);
+  border-radius: 6px; padding: var(--space-2) var(--space-3); box-shadow: 0 0 0 .5px var(--warn-edge);
+}
+.warn svg { flex: none; width: 16px; height: 16px; color: var(--warn-icon); margin-top: 1px; }
+.warn b { font-weight: 600; }
+
+.tasks { display: flex; flex-wrap: wrap; gap: 6px; padding: var(--space-1) 0 0; }
+.foot { margin-top: auto; display: flex; justify-content: flex-end; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4) var(--space-4); }
+.foot .left { margin-right: auto; }
+
+/* ---------- sheet ---------- */
+.dim { position: absolute; inset: 28px 0 0; background: var(--scrim); }
+.sheet {
+  position: absolute; top: 28px; left: 50%; transform: translateX(-50%);
+  width: min(460px, calc(100% - 24px)); background: var(--surface-window); border-radius: 0 0 10px 10px;
+  box-shadow: var(--shadow-sheet); padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3);
+}
+.sheet h3 { margin: 0; font-size: 13px; font-weight: 700; }
+.sheet p { margin: 0; }
+.box { background: var(--surface-content); box-shadow: 0 0 0 .5px var(--edge-control); border-radius: 4px; padding: var(--space-2) var(--space-3); max-height: 210px; overflow-y: auto; }
+.box ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.box li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.box .head { color: var(--text-muted); font-size: 11px; margin: var(--space-2) 0 2px; font-weight: 600; }
+.box .head:first-child { margin-top: 0; }
+.sheet .btns { display: flex; justify-content: flex-end; gap: var(--space-3); flex-wrap: wrap; padding-top: var(--space-1); }
+.arrow { color: var(--text-muted); }
+
+/* ---------- done ---------- */
+.done { display: grid; justify-items: center; text-align: center; gap: var(--space-2); padding: 0 var(--space-4); flex: 1; align-content: center; }
+.done svg { width: 44px; height: 44px; color: var(--ok); }
+.done h3 { margin: var(--space-2) 0 0; font-size: 15px; font-weight: 650; }
+.done p { margin: 0; color: var(--text-muted); max-width: 40ch; }
+
+.mock {
+  margin-top: var(--space-4); border: 1px dashed var(--mock-edge); border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; color: var(--text-muted); max-width: 540px;
+}
+.notes { border-top: .5px solid var(--separator); padding-top: var(--space-6); }
+.notes h2 { font-size: 15px; margin: 0 0 var(--space-3); }
+.notes ol { margin: 0; padding-left: 20px; display: grid; gap: var(--space-2); max-width: 66ch; }
+.notes li span { color: var(--text-muted); }
+
+
+/* ---------- names row and rename sheet ---------- */
+.names > span:first-child { min-width: 42px; }
+.popup.names-pop { flex: 0 1 190px; }
+.sheet.wide { width: min(520px, calc(100% - 24px)); }
+.how { display: grid; gap: 6px; }
+.fr { display: flex; align-items: center; gap: var(--space-2); padding-left: 20px; }
+.field {
+  flex: 1 1 0; width: 0; min-width: 0; font: inherit; color: var(--text); background: var(--surface-content); border: 0; border-radius: 4px;
+  height: 22px; padding: 0 6px; box-shadow: 0 0 0 .5px var(--edge-control), inset 0 .5px 1px rgba(0,0,0,.06);
+}
+.field:disabled { opacity: .5; }
+.field:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 0; }
+.rtable { background: var(--surface-content); box-shadow: 0 0 0 .5px var(--edge-control); }
+.rhead, .rr { display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+.rhead { height: 22px; font-size: 11px; color: var(--text-muted); font-weight: 500; border-bottom: .5px solid var(--separator); }
+.rhead span + span { border-left: .5px solid var(--separator); padding-left: 6px; }
+.rrows { max-height: 176px; overflow-y: auto; }
+.rr { height: 22px; }
+.rr:nth-child(even) { background: var(--surface-row-alt); }
+.rr > input[type="checkbox"] { margin: 0 0 0 6px; accent-color: var(--accent); width: 13px; height: 13px; }
+.rr .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px 0 6px; color: var(--text-muted); }
+.rr .cell { font: inherit; color: var(--text); background: transparent; border: 0; height: 20px; padding: 0 6px; border-radius: 3px; min-width: 0; width: calc(100% - 4px); }
+.rr .cell:hover:not(:disabled) { box-shadow: inset 0 0 0 .5px var(--edge-control); }
+.rr .cell:focus { outline: none; background: var(--surface-content); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
+.rr.off .cell { color: var(--text-faint); text-decoration: line-through; }
+.empty.small { height: 88px; }
+@media (max-width: 480px) {
+  .body { padding: var(--space-3) var(--space-3) 0; }
+  .foot { padding: var(--space-3); }
+  .thead, .r { grid-template-columns: 26px 1fr 96px; }
+  .r .d { font-size: 12px; }
+  .sheet { padding: var(--space-4); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  section.state.hit .win { animation: hit .6s ease-out 1; }
+  @keyframes hit { from { box-shadow: var(--shadow-window), 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); } }
+}
+</style>
+</head>
+<body>
+<div class="banner" role="note">Sample: every session title, count and time on this page is made up.</div>
+<main class="page">
+  <header class="top">
+    <h1>Move Claude Sessions window</h1>
+    <p>One small native window takes the place of the chain of pop-ups in move-menu.py. Each state of the flow is drawn below, in order.</p>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Theme">
+        <button type="button" data-theme-set="auto" aria-pressed="true">Auto</button>
+        <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+      </div>
+      <nav class="jump" aria-label="States">
+        <a href="#s=open">Apps open</a><a href="#s=choose">Choose</a><a href="#s=rename">Rename on move</a><a href="#s=confirm">Confirm</a><a href="#s=done">Done</a><a href="#s=undo">Undo</a><a href="#s=match">Match sidebar</a><a href="#s=pins">Dead pins</a><a href="#s=rename-only">Rename only</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="state" id="open" data-s="open">
+    <h2>All open sessions, Claude apps still open</h2>
+    <p class="cap">Move stays off. The warning names each open app. It updates by itself as each app quits.</p>
+    <div class="tags"><span class="tag">Today: five pop-ups, one question each</span><span class="tag">New: one window shows the whole move</span></div>
+    <div data-main="open"></div>
+  </section>
+
+  <section class="state" id="choose" data-s="choose">
+    <h2>Choose sessions, apps quit</h2>
+    <p class="cap">Search filters by title. Several sessions can be ticked. Pins and sidebar order are not copied for a partial move.</p>
+    <div class="tags"><span class="tag">Today: Move one session, one at a time</span><span class="tag">New: tick several</span></div>
+    <div data-main="choose"></div>
+    <div class="mock" aria-label="Mock control">
+      <span>Mock only, not in the app. Open apps:</span>
+      <label class="chk"><input type="checkbox" data-mock-open="Claude I"> Claude I</label>
+      <label class="chk"><input type="checkbox" data-mock-open="Claude II"> Claude II</label>
+      <label class="chk"><input type="checkbox" data-mock-open="Claude III"> Claude III</label>
+    </div>
+  </section>
+
+  <section class="state" id="rename" data-s="rename">
+    <h2>Rename sheet, during a move</h2>
+    <p class="cap">Review… opens this. Pick how names change, then check the old and new names side by side. Untick a row to keep its name, or type a new name in it.</p>
+    <div class="tags"><span class="tag">Today: "Rename C2 to C3" or "Keep the names", nothing shown</span><span class="tag">New: three choices and a live old and new list</span></div>
+    <div data-rename="move"></div>
+  </section>
+
+  <section class="state" id="confirm" data-s="confirm">
+    <h2>Confirm sheet</h2>
+    <p class="cap">Move N… opens this preview. Return presses Cancel, so a stray Return never moves anything.</p>
+    <div data-sheet="confirm"></div>
+  </section>
+
+  <section class="state" id="done" data-s="done">
+    <h2>Done</h2>
+    <p class="cap">The window says what changed and offers to open the app the sessions went to.</p>
+    <div data-done></div>
+  </section>
+
+  <section class="state" id="undo" data-s="undo">
+    <h2>Undo sheet</h2>
+    <p class="cap">Undo Last Move… names the move and its size, and what an undo cannot bring back.</p>
+    <div data-sheet="undo"></div>
+  </section>
+
+  <section class="state" id="match" data-s="match">
+    <h2>Match sidebar settings sheet</h2>
+    <p class="cap">Pick one source app. The other apps copy its Show boxes, sort order and pins. The preview lists each change first.</p>
+    <div data-sheet="match"></div>
+  </section>
+
+  <section class="state" id="pins" data-s="pins">
+    <h2>Clean up dead pins sheet</h2>
+    <p class="cap">Pick the apps. The preview lists each pin whose session is gone.</p>
+    <div data-sheet="pins"></div>
+  </section>
+
+  <section class="state" id="rename-only" data-s="rename-only">
+    <h2>Rename sheet, no move</h2>
+    <p class="cap">Rename Sessions… renames sessions in one app. Nothing moves. This shows Find and replace.</p>
+    <div class="tags"><span class="tag">Today: no way to rename without a move</span><span class="tag">New: Rename Sessions…</span></div>
+    <div data-rename="only"></div>
+  </section>
+
+  <section class="notes" aria-labelledby="notes-h">
+    <h2 id="notes-h">Design notes</h2>
+    <ol>
+      <li>Move is a plain button with no Return key. Cancel is the default in every sheet that changes files. <span>Kept from move-menu.py, APPLESCRIPT "ask": Cancel is the default button.</span></li>
+      <li>To lists only the apps that are not From. <span>Kept from pick_route: others excludes the source account.</span></li>
+      <li>An app with no open sessions shows an empty list and Move is off. <span>Kept from pick_route: "has no open sessions".</span></li>
+      <li>Pins and sidebar order copy only on All open sessions. A partial move points to Match Sidebar Settings. <span>Kept from move(): carry-sidebar runs only when not only_one.</span></li>
+      <li>Names has three choices: end with the destination's tag (it replaces any old C tag), keep names, or find and replace. It starts on the tag. Review… shows every change, with a tick and an editable new name per row. <span>Departs from: pick_route offers only "Rename Cx to Cy" or "Keep the names", with no default and no preview. Owner asked for this. Not blocking.</span></li>
+      <li>Rename Sessions… renames in one app with no move. <span>Departs from: move-menu.py has no rename-only action. Owner asked for this.</span></li>
+      <li>A name with no C tag also gets the tag added at the end. <span>Reading of "end names with the destination's tag". Not blocking.</span></li>
+      <li>Choose sessions allows several. <span>Departs from: Move one session. Approved in the brief.</span></li>
+      <li>Done offers Open Claude III as the default button: it changes no file. <span>Today the done pop-up says "Open Claude III." as text only.</span></li>
+    </ol>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var APPS = [
+    { n: 1, app: "Claude I" },
+    { n: 2, app: "Claude II" },
+    { n: 3, app: "Claude III" }
+  ];
+  function label(a) { return a.app; }
+  function byN(n) { return APPS.filter(function (a) { return a.n === n; })[0]; }
+
+  var NOW = new Date(2026, 11, 13, 11, 53);
+  var MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  function when(mins) {
+    var d = new Date(NOW.getTime() - mins * 60000);
+    var hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    var days = Math.round((new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+    if (days === 0) return "Today, " + hm;
+    if (days === 1) return "Yesterday, " + hm;
+    return MON[d.getMonth()] + " " + d.getDate();
+  }
+
+  var PROJECTS = ["Home", "Garden planner", "Recipe app", "Notes sync", "Photo backup", "Budget sheet", "Docs site", "Trip planner"];
+  var ROLES = ["Coordinator - C{n}", "Triage - C{n}", "Lane: search", "Lane: speed fixes", "Lane: docs sweep", "Lane: dark mode", "Lane: tests", "Review", "Lane: sign-in", "Lane: export", "Notes", "Lane: icons"];
+  var COUNTS = { 1: 31, 2: 94, 3: 0 };
+  var cache = {};
+  function sessions(from) {
+    if (cache[from]) return cache[from];
+    var out = [], i = 0;
+    ROLES.forEach(function (role, ri) {
+      PROJECTS.forEach(function (p, pi) {
+        var title = p + " " + role.replace("{n}", String(from));
+        out.push({ id: from + "-" + ri + "-" + pi, title: title, mins: 7 + i * 41 + ((pi * 13 + ri * 5) % 29),
+          parent: role.indexOf("Lane") === 0 ? from + "-0-" + pi : null,
+          parentGone: (ri === 2 && pi === 4) || (ri === 6 && pi === 1) });
+        i++;
+      });
+    });
+    out = out.slice(0, COUNTS[from]).sort(function (a, b) { return a.mins - b.mins; });
+    cache[from] = out;
+    return out;
+  }
+
+  var ICON_SEARCH = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="5" cy="5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 8l3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+  var ICON_WARN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 15 14H1z" fill="currentColor"/><path d="M8 6v4" stroke="#000" stroke-opacity=".75" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="12" r=".9" fill="#000" fill-opacity=".75"/></svg>';
+  var ICON_OK = '<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="currentColor"/><path d="M13 22.5l6 6 12-13" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function joinNames(list) {
+    if (list.length === 1) return list[0];
+    return list.slice(0, -1).join(", ") + " and " + list[list.length - 1];
+  }
+  function frame(inner, extra) {
+    return '<div class="win" role="group" aria-label="Move Claude Sessions window">' +
+      '<div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><b>Move Claude Sessions</b></div>' +
+      inner + (extra || "") + "</div>";
+  }
+
+  /* Rename rule. "tag" drops every old C tag, then ends the name with " - C<n>". */
+  function renamed(title, how, n, find, repl) {
+    if (how === "tag") return title.replace(/\s*-\s*C\d\b/g, "").replace(/\s*\bC\d\b/g, "").trim() + " - C" + n;
+    if (how === "find" && find) return title.split(find).join(repl || "");
+    return title;
+  }
+
+  /* ---------- main window ---------- */
+  var mains = [];
+  function MainWindow(host, st, live) {
+    this.host = host; this.st = st; this.live = live; mains.push(this);
+    this.build();
+  }
+  MainWindow.prototype.build = function () {
+    var st = this.st, uid = "w" + mains.length;
+    var fromOpts = APPS.map(function (a) { return '<option value="' + a.n + '"' + (a.n === st.from ? " selected" : "") + ">" + esc(label(a)) + "</option>"; }).join("");
+    var body =
+      '<div class="body' + (this.live ? "" : " inert") + '">' +
+        '<div class="row">' +
+          '<label class="pair"><span>From</span><span class="popup"><select data-k="from" aria-label="From app">' + fromOpts + "</select></span></label>" +
+          '<label class="pair"><span>To</span><span class="popup"><select data-k="to" aria-label="To app"></select></span></label>' +
+        "</div>" +
+        '<div class="row" role="radiogroup" aria-label="Which sessions" style="gap:var(--space-5)">' +
+          '<label class="chk"><input type="radio" name="' + uid + '-mode" value="all"' + (st.mode === "all" ? " checked" : "") + '> <span data-o="all"></span></label>' +
+          '<label class="chk"><input type="radio" name="' + uid + '-mode" value="choose"' + (st.mode === "choose" ? " checked" : "") + '> <span data-o="choose"></span></label>' +
+        "</div>" +
+        '<div class="search">' + ICON_SEARCH + '<input type="search" data-k="q" placeholder="Search session titles" aria-label="Search session titles" value="' + esc(st.q || "") + '"></div>' +
+        '<div class="table" data-o="table"><div class="thead" aria-hidden="true"><span></span><span>Title</span><span class="sorted">Last active &#9662;</span></div><div class="rows" data-o="rows"></div></div>' +
+        '<div class="row names"><span>Names</span><span class="popup names-pop"><select data-k="rmode" aria-label="Names"></select></span><span class="muted" data-o="rcount"></span><button class="btn small" type="button" data-go="rename">Review…</button></div>' +
+        '<div class="facts" data-o="facts"></div>' +
+        '<div data-o="warn"></div>' +
+        '<div class="tasks">' +
+          '<button class="btn small" type="button" data-go="undo">Undo Last Move…</button>' +
+          '<button class="btn small" type="button" data-go="pins">Clean Up Dead Pins…</button>' +
+          '<button class="btn small" type="button" data-go="match">Match Sidebar Settings…</button>' +
+          '<button class="btn small" type="button" data-go="rename-only">Rename Sessions…</button>' +
+        "</div>" +
+      "</div>" +
+      '<div class="foot' + (this.live ? "" : " inert") + '"><button class="btn" type="button">Cancel</button><button class="btn" type="button" data-o="move" data-go="confirm" id="' + (this.live ? "move-button-" + st.key : "") + '"></button></div>';
+    this.host.innerHTML = frame(body);
+    var self = this, root = this.host;
+    this.q = function (sel) { return root.querySelector(sel); };
+    root.addEventListener("change", function (e) {
+      var t = e.target;
+      if (t.dataset.k === "from") { st.from = +t.value; if (st.to === st.from) st.to = APPS.filter(function (a) { return a.n !== st.from; })[0].n; st.chosen = {}; }
+      else if (t.dataset.k === "to") st.to = +t.value;
+      else if (t.type === "radio") st.mode = t.value;
+      else if (t.dataset.pick) { if (t.checked) st.chosen[t.dataset.pick] = 1; else delete st.chosen[t.dataset.pick]; }
+      else if (t.dataset.k === "rmode") st.rmode = t.value;
+      self.update();
+    });
+    root.addEventListener("input", function (e) { if (e.target.dataset.k === "q") { st.q = e.target.value; self.update(); } });
+    root.addEventListener("click", function (e) {
+      var go = e.target.closest("[data-go]");
+      if (go && !go.disabled) location.hash = "s=" + go.dataset.go;
+    });
+    this.update();
+  };
+  MainWindow.prototype.update = function () {
+    var st = this.st, q = this.q, all = sessions(st.from), dst = byN(st.to);
+    var toSel = q('[data-k="to"]');
+    toSel.innerHTML = APPS.filter(function (a) { return a.n !== st.from; }).map(function (a) {
+      return '<option value="' + a.n + '"' + (a.n === st.to ? " selected" : "") + ">" + esc(label(a)) + "</option>";
+    }).join("");
+    var chosenList = all.filter(function (s) { return st.chosen[s.id]; });
+    var moving = st.mode === "all" ? all : chosenList;
+    q('[data-o="all"]').textContent = "All open sessions (" + all.length + ")";
+    q('[data-o="choose"]').textContent = "Choose sessions" + (chosenList.length ? " (" + chosenList.length + " chosen)" : "");
+
+    var needle = (st.q || "").trim().toLowerCase();
+    var shown = all.filter(function (s) { return !needle || s.title.toLowerCase().indexOf(needle) >= 0; });
+    var table = q('[data-o="table"]'), rows = q('[data-o="rows"]');
+    var search = q('[data-k="q"]');
+    search.disabled = all.length === 0 || st.mode === "all";
+    search.placeholder = st.mode === "all" ? "Choose sessions to search" : "Search session titles";
+    table.classList.toggle("off", st.mode === "all");
+    if (!all.length) {
+      rows.innerHTML = '<div class="empty">' + esc(label(byN(st.from))) + " has no open sessions.</div>";
+    } else if (!shown.length) {
+      rows.innerHTML = '<div class="empty">No session title contains “' + esc(st.q.trim()) + "”.</div>";
+    } else {
+      rows.innerHTML = shown.map(function (s) {
+        var on = st.mode === "all" || st.chosen[s.id];
+        return '<div class="r"><input type="checkbox" data-pick="' + s.id + '"' + (on ? " checked" : "") + (st.mode === "all" ? " disabled" : "") +
+          ' aria-label="' + esc(s.title) + '"><span class="t">' + esc(s.title) + '</span><span class="d">' + when(s.mins) + "</span></div>";
+      }).join("");
+    }
+
+    var how = st.rmode || "tag";
+    q('[data-k="rmode"]').innerHTML = [["tag", "End with “- C" + st.to + "”"], ["keep", "Keep names"], ["find", "Find and replace"]].map(function (o) {
+      return '<option value="' + o[0] + '"' + (o[0] === how ? " selected" : "") + ">" + o[1] + "</option>";
+    }).join("");
+    var changes = moving.filter(function (s) { return renamed(s.title, how, st.to, st.find, st.repl) !== s.title; }).length;
+    q('[data-o="rcount"]').textContent = how === "find" && !st.find ? "Set the words in Review" :
+      changes ? changes + (changes === 1 ? " name changes" : " names change") : "No names change";
+
+    var ids = {}; moving.forEach(function (s) { ids[s.id] = 1; });
+    var unnested = moving.filter(function (s) { return s.parentGone || (s.parent && !ids[s.parent]); }).length;
+    var facts = [];
+    if (moving.length) facts.push(unnested ? unnested + (unnested === 1 ? " will show un-nested, because its parent is not moving." : " will show un-nested, because their parent is not moving.") : "None will show un-nested.");
+    facts.push(st.mode === "all" ? "Pins and sidebar order are copied too." : "Pins and sidebar order stay. Use Match Sidebar Settings to copy them.");
+    q('[data-o="facts"]').innerHTML = facts.map(function (f) { return "<span>" + f + "</span>"; }).join("");
+
+    var open = APPS.filter(function (a) { return st.open[a.app]; }).map(function (a) { return a.app; });
+    q('[data-o="warn"]').innerHTML = open.length
+      ? '<div class="warn" role="status" id="open-apps-warning-' + st.key + '">' + ICON_WARN + "<span><b>" + esc(joinNames(open)) + (open.length === 1 ? " is open." : " are open.") +
+        "</b> Quit " + (open.length === 1 ? "it" : "them") + " (Command-Q) to move. Move turns on when every Claude app is closed.</span></div>"
+      : "";
+
+    var btn = q('[data-o="move"]');
+    btn.textContent = "Move " + moving.length + "…";
+    btn.disabled = open.length > 0 || moving.length === 0;
+    btn.title = open.length ? "Quit every Claude app first" : "";
+    this.moving = moving; this.unnested = unnested; this.dst = dst;
+  };
+
+  var openState = { key: "open", from: 2, to: 3, mode: "all", q: "", chosen: {}, open: { "Claude I": 1, "Claude II": 1 } };
+  var s2 = sessions(2);
+  var chooseState = { key: "choose", from: 2, to: 3, mode: "choose", q: "", chosen: {}, open: {} };
+  [0, 2, 5].forEach(function (i) { chooseState.chosen[s2[i].id] = 1; });
+
+  new MainWindow(document.querySelector('[data-main="open"]'), openState, true);
+  var chooseWin = new MainWindow(document.querySelector('[data-main="choose"]'), chooseState, true);
+  document.querySelectorAll("[data-mock-open]").forEach(function (box) {
+    box.addEventListener("change", function () {
+      if (box.checked) chooseState.open[box.dataset.mockOpen] = 1; else delete chooseState.open[box.dataset.mockOpen];
+      chooseWin.update();
+    });
+  });
+
+  /* ---------- static background for sheets ---------- */
+  function backdrop(host, st) {
+    var w = new MainWindow(host, st, false);
+    return w;
+  }
+  function addSheet(host, html, focusId, cls) {
+    var win = host.querySelector(".win");
+    void win;
+    win.insertAdjacentHTML("beforeend", '<div class="dim" aria-hidden="true"></div><div class="sheet' + (cls ? " " + cls : "") + '" role="dialog" aria-modal="true"' + (focusId ? ' id="' + focusId + '"' : "") + ">" + html + "</div>");
+    var sheet = win.lastElementChild;
+    function fit() { win.style.minHeight = Math.max(460, sheet.offsetHeight + 28 + 16) + "px"; }
+    fit(); window.addEventListener("resize", fit);
+    return { sheet: sheet, fit: fit };
+  }
+
+  // Confirm
+  (function () {
+    var host = document.querySelector('[data-sheet="confirm"]');
+    var st = { key: "c", from: 2, to: 3, mode: "all", q: "", chosen: {}, open: {} };
+    var w = backdrop(host, st);
+    var names = w.moving.slice(0, 4).map(function (s) { return "<li>" + esc(s.title) + "</li>"; }).join("");
+    var renames = w.moving.filter(function (s) { return renamed(s.title, "tag", 3) !== s.title; });
+    var rn = renames.slice(0, 3).map(function (s) { return '<li>' + esc(s.title) + ' <span class="arrow">to</span> ' + esc(renamed(s.title, "tag", 3)) + "</li>"; }).join("");
+    addSheet(host,
+      "<h3>Move " + w.moving.length + " sessions from Claude II to Claude III?</h3>" +
+      '<div class="box"><div class="head">Sessions</div><ul>' + names + '<li class="muted">and ' + (w.moving.length - 4) + " more sessions</li></ul>" +
+      '<div class="head">Renames</div><ul>' + rn + '<li class="muted">and ' + (renames.length - 3) + " more renames</li></ul></div>" +
+      "<p>" + w.unnested + " will show un-nested, because their parent is not moving. Pins and sidebar order are copied too.</p>" +
+      '<p class="muted">Undo Last Move puts them back.</p>' +
+      '<div class="btns"><button class="btn" type="button">Move ' + w.moving.length + ' Sessions</button><button class="btn default" type="button">Cancel</button></div>',
+      "confirm-sheet");
+  })();
+
+  // Done
+  (function () {
+    var host = document.querySelector("[data-done]");
+    var n = sessions(2).length;
+    host.innerHTML = frame(
+      '<div class="done" id="done-panel">' + ICON_OK +
+        "<h3>Moved " + n + " sessions to Claude III</h3>" +
+        "<p>Carried 3 pins, sidebar sections and project order.</p>" +
+        "<p>Renamed " + n + " titles to end with “- C3”.</p>" +
+      "</div>" +
+      '<div class="foot"><button class="btn left" type="button">Undo Last Move…</button><button class="btn" type="button">Close</button><button class="btn default" type="button" id="open-claude-iii">Open Claude III</button></div>');
+  })();
+
+  // Undo
+  (function () {
+    var host = document.querySelector('[data-sheet="undo"]');
+    backdrop(host, { key: "u", from: 2, to: 3, mode: "all", q: "", chosen: {}, open: {} });
+    addSheet(host,
+      "<h3>Put back the last move?</h3>" +
+      '<div class="box"><ul><li>Claude II to Claude III</li><li class="muted">Moved Dec 13 at 11:41, 94 sessions</li></ul></div>' +
+      "<p>Those sessions go back exactly as they were at the move. Names, archive and stars changed since then are lost. Chats are kept.</p>" +
+      '<p class="muted">Copied pins and sidebar order stay.</p>' +
+      '<div class="btns"><button class="btn" type="button">Undo Move</button><button class="btn default" type="button">Cancel</button></div>',
+      "undo-sheet");
+  })();
+
+  // Match sidebar
+  (function () {
+    var host = document.querySelector('[data-sheet="match"]');
+    backdrop(host, { key: "m", from: 2, to: 3, mode: "all", q: "", chosen: {}, open: {} });
+    addSheet(host,
+      "<h3>Match sidebar settings</h3>" +
+      '<label class="pair" style="flex:none"><span style="min-width:0">Copy from</span><span class="popup"><select aria-label="Source app">' +
+        APPS.map(function (a) { return '<option' + (a.n === 3 ? " selected" : "") + ">" + esc(label(a)) + "</option>"; }).join("") + "</select></span></label>" +
+      '<p>The other two apps copy its Show boxes, sort order and pins.</p>' +
+      '<div class="box" id="match-preview">' +
+        '<div class="head">Claude I</div><ul><li>Show Projects: on <span class="arrow">to</span> off</li><li>Sort: Name <span class="arrow">to</span> Last active</li><li>Pins: add 3, remove 1</li></ul>' +
+        '<div class="head">Claude II</div><ul><li>Show boxes: no change</li><li>Sort: no change</li><li>Pins: add 3</li></ul>' +
+      "</div>" +
+      '<p class="muted">A pin is copied only where its session is in that app.</p>' +
+      '<div class="btns"><button class="btn" type="button">Match 2 Apps</button><button class="btn default" type="button">Cancel</button></div>',
+      "match-sheet");
+  })();
+
+  // Dead pins
+  (function () {
+    var host = document.querySelector('[data-sheet="pins"]');
+    backdrop(host, { key: "p", from: 2, to: 3, mode: "all", q: "", chosen: {}, open: {} });
+    addSheet(host,
+      "<h3>Clean up dead pins</h3>" +
+      '<div class="row" style="gap:var(--space-4)"><label class="chk"><input type="checkbox" checked> Claude I</label><label class="chk"><input type="checkbox" checked> Claude II</label><label class="chk"><input type="checkbox"> Claude III</label></div>' +
+      '<div class="box"><div class="head">Claude II</div><ul><li>Home Coordinator - C2</li><li>Notes sync Review</li></ul><div class="head">Claude I</div><ul><li class="muted">No dead pins</li></ul></div>' +
+      '<p class="muted">These pins point to sessions that are no longer in the app.</p>' +
+      '<div class="btns"><button class="btn" type="button">Clear 2 Pins</button><button class="btn default" type="button">Cancel</button></div>',
+      "pins-sheet");
+  })();
+
+  /* ---------- rename sheet ---------- */
+  function renameSheet(host, cfg) {
+    backdrop(host, { key: cfg.key + "b", from: 2, to: 3, mode: "all", q: "", chosen: {}, open: {} });
+    var st = { how: cfg.how, find: cfg.find || "", repl: cfg.repl || "", app: 2, off: cfg.off || {}, edit: cfg.edit || {} };
+    var uid = "rn-" + cfg.key;
+    function tagN() { return cfg.only ? st.app : 3; }
+    function list() { return sessions(cfg.only ? st.app : 2); }
+    var head = cfg.only
+      ? "<h3>Rename sessions</h3>" +
+        '<label class="pair" style="flex:none"><span style="min-width:0">In app</span><span class="popup"><select data-r="app" aria-label="App">' +
+        APPS.filter(function (a) { return COUNTS[a.n]; }).map(function (a) { return '<option value="' + a.n + '"' + (a.n === st.app ? " selected" : "") + ">" + esc(label(a)) + "</option>"; }).join("") +
+        "</select></span></label>"
+      : "<h3>Names for the 94 sessions moving to Claude III</h3>";
+    var made = addSheet(host,
+      head +
+      '<div class="how" role="radiogroup" aria-label="How names change">' +
+        '<label class="chk"><input type="radio" name="' + uid + '" value="tag"' + (st.how === "tag" ? " checked" : "") + '> <span data-o="tagtext"></span></label>' +
+        '<label class="chk"><input type="radio" name="' + uid + '" value="keep"' + (st.how === "keep" ? " checked" : "") + "> Keep names</label>" +
+        '<label class="chk"><input type="radio" name="' + uid + '" value="find"' + (st.how === "find" ? " checked" : "") + "> Find and replace</label>" +
+        '<div class="fr"><input class="field" data-r="find" aria-label="Find" placeholder="Find" value="' + esc(st.find) + '"><span class="muted">with</span><input class="field" data-r="repl" aria-label="Replace with" placeholder="Replace with" value="' + esc(st.repl) + '"></div>' +
+      "</div>" +
+      '<p data-o="count" role="status"></p>' +
+      '<div class="rtable"><div class="rhead" aria-hidden="true"><span></span><span>Now</span><span>New name</span></div><div class="rrows" data-o="rows"></div></div>' +
+      '<p class="muted">Untick a row to keep its name. Click a new name to type your own.</p>' +
+      '<div class="btns">' + (cfg.only
+        ? '<button class="btn" type="button" data-o="go"></button><button class="btn default" type="button">Cancel</button>'
+        : '<button class="btn" type="button">Cancel</button><button class="btn default" type="button" data-o="go">Use These Names</button>') + "</div>",
+      cfg.key === "move" ? "rename-sheet" : "rename-only-sheet", "wide");
+    var sh = made.sheet;
+    function q(sel) { return sh.querySelector(sel); }
+    function auto(s) { return renamed(s.title, st.how, tagN(), st.find, st.repl); }
+    function final(s) { return st.edit[s.id] != null ? st.edit[s.id] : auto(s); }
+    function count() {
+      var all = list(), n = all.filter(function (s) { return !st.off[s.id] && final(s) !== s.title; }).length;
+      q('[data-o="count"]').innerHTML = "<b>" + n + "</b> of " + all.length + (n === 1 ? " name changes." : " names change.");
+      if (cfg.only) { var g = q('[data-o="go"]'); g.textContent = "Rename " + n + (n === 1 ? " Session" : " Sessions"); g.disabled = n === 0; }
+    }
+    function rows() {
+      q('[data-o="tagtext"]').innerHTML = "End with “- C" + tagN() + "” " + '<span class="muted">(replaces any old C tag)</span>';
+      sh.querySelectorAll(".fr input").forEach(function (i) { i.disabled = st.how !== "find"; });
+      var shown = list().filter(function (s) { return auto(s) !== s.title || st.edit[s.id] != null; });
+      q('[data-o="rows"]').innerHTML = shown.length ? shown.map(function (s) {
+        var off = !!st.off[s.id];
+        return '<div class="rr' + (off ? " off" : "") + '"><input type="checkbox" data-row="' + s.id + '"' + (off ? "" : " checked") + ' aria-label="Rename ' + esc(s.title) + '">' +
+          '<span class="t" title="' + esc(s.title) + '">' + esc(s.title) + "</span>" +
+          '<input class="cell" data-edit="' + s.id + '" value="' + esc(final(s)) + '" aria-label="New name for ' + esc(s.title) + '"' + (off ? " disabled" : "") + "></div>";
+      }).join("") : '<div class="empty small">' + (st.how === "keep" ? "Every name stays as it is." : st.how === "find" && !st.find ? "Type the words to find." : "No name contains “" + esc(st.find) + "”.") + "</div>";
+      count(); made.fit();
+    }
+    sh.addEventListener("change", function (e) {
+      var t = e.target;
+      if (t.type === "radio") { st.how = t.value; st.edit = {}; rows(); }
+      else if (t.dataset.r === "app") { st.app = +t.value; st.off = {}; st.edit = {}; rows(); }
+      else if (t.dataset.row) { if (t.checked) delete st.off[t.dataset.row]; else st.off[t.dataset.row] = true;
+        var r = t.closest(".rr"); r.classList.toggle("off", !t.checked); r.querySelector(".cell").disabled = !t.checked; count(); }
+    });
+    sh.addEventListener("input", function (e) {
+      var t = e.target;
+      if (t.dataset.r === "find" || t.dataset.r === "repl") { st[t.dataset.r] = t.value; st.edit = {}; rows(); }
+      else if (t.dataset.edit) { st.edit[t.dataset.edit] = t.value; count(); }
+    });
+    rows();
+  }
+  var s2list = sessions(2);
+  var moveEdit = {}; moveEdit[s2list[1].id] = "Garden planner Lead - C3";
+  var moveOff = {}; moveOff[s2list[3].id] = true;
+  renameSheet(document.querySelector('[data-rename="move"]'), { key: "move", how: "tag", edit: moveEdit, off: moveOff });
+  renameSheet(document.querySelector('[data-rename="only"]'), { key: "only", only: true, how: "find", find: "Notes sync", repl: "Notes app" });
+
+  /* ---------- theme and deep links ---------- */
+  var themeButtons = document.querySelectorAll("[data-theme-set]");
+  function setTheme(t, write) {
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+    else { document.documentElement.removeAttribute("data-theme"); t = "auto"; }
+    themeButtons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.themeSet === t)); });
+    if (write) {
+      var p = params(); if (t === "auto") delete p.t; else p.t = t;
+      history.replaceState(null, "", "#" + Object.keys(p).map(function (k) { return k + "=" + p[k]; }).join("&"));
+    }
+  }
+  themeButtons.forEach(function (b) { b.addEventListener("click", function () { setTheme(b.dataset.themeSet, true); }); });
+  function params() {
+    var out = {};
+    location.hash.replace(/^#/, "").split("&").forEach(function (kv) { var p = kv.split("="); if (p[0]) out[p[0]] = decodeURIComponent(p[1] || ""); });
+    return out;
+  }
+  function route() {
+    var p = params();
+    setTheme(p.t || "auto", false);
+    document.querySelectorAll("section.state").forEach(function (s) { s.classList.remove("hit"); });
+    if (p.s) {
+      var sec = document.getElementById(p.s);
+      if (sec) { void sec.offsetWidth; sec.classList.add("hit"); sec.scrollIntoView({ block: "start" }); }
+    }
+  }
+  window.addEventListener("hashchange", route);
+  route();
+})();
+</script>
+</body>
+</html>
