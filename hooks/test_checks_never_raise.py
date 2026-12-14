@@ -13,10 +13,10 @@ Run from the repository root:
 proof, the fuzz, the fixture proof and the annotation proof stubbed (EXIT_STUBS). The PATH check stubs only the sweep itself.
 The `--modules` proof runs under it too, so the draft run holds it.
 
-`--modules <paths>` fuzzes only the checks defined in the named hook modules (hooks/<name>.py) and prints each check it
-runs. The dispatch, the self-test and the fixture proofs still run whole. A run is whole when a path names guard.py or
-guard_core.py, names no hook module, or names a module that defines no check, and when no path is given: a narrowed run
-never holds zero checks. A check that calls a helper in another module does not rerun when only that helper changes.
+`--modules <paths>` fuzzes only the checks whose reach touches a function of the named hook modules (hooks/<name>.py), so a
+check in another module that calls a named module's helper runs too, and it prints each check it runs. The dispatch, the
+self-test and the fixture proofs still run whole. A run is whole when a path names guard.py or guard_core.py, names no
+hook module, or names a module no check reaches, and when no path is given: a narrowed run never holds zero checks.
 
 Standard library only. The checks are read from the dispatch in hooks/guard.py: each call that
 `judge_shell` and `judge` make, and each hook-module function that those callees call through an
@@ -837,17 +837,26 @@ def dispatch():
     return set(direct), reads, missing, outside
 
 
+_REACH = {}
+
+
+def reach_of(key):
+    """The (module, name) keys the hook function `key` reaches, itself included: the functions it calls, and the ones they
+    call. Memoized, so each `--modules` list reads each key's reach once."""
+    if key not in _REACH:
+        queue, seen = [key], set()
+        while queue:
+            node = queue.pop()
+            if node not in seen:
+                seen.add(node)
+                queue.extend(_edges(node[0], _function_node(*node))[0])
+        _REACH[key] = frozenset(seen)
+    return _REACH[key]
+
+
 def reaches(key, target):
     """True when the hook function `key` calls `target`, directly or through the hook functions it calls."""
-    queue, seen = [key], set()
-    while queue:
-        node = queue.pop()
-        if node == target:
-            return True
-        if node not in seen:
-            seen.add(node)
-            queue.extend(_edges(node[0], _function_node(*node))[0])
-    return False
+    return target in reach_of(key)
 
 
 def _callable(key):
@@ -904,13 +913,14 @@ def family_list_is_whole():
     return files - {"guard_core"} == set(guard._FAMILY_MODULES)
 
 
-# ------------------------------------------------------------------ --modules: the checks of named modules only
+# ------------------------------------------------------------------ --modules: the checks that reach named modules
 
 FAILSAFE_MODULES = ("guard", "guard_core")   # the dispatch and the shared code: a change to either runs every check
 MODULES_STUBS = ("self_test", "sweep_proof", "fixture_proof", "annotation_proof", "quoted_data_property", "run_checks")
-WHOLE_PATHS = (   # each list makes the run whole: a fail-safe module, a path no hook module holds, a module without a check
+WHOLE_PATHS = (   # each list makes the run whole: a fail-safe module, a path no hook module holds, a path no check reaches
     ["hooks/guard.py"], ["hooks/guard_core.py"], ["hooks/guard_kill.py", "hooks/guard.py"], ["hooks/no_such_module.py"],
-    ["README.md"], ["/elsewhere/hooks/guard_kill.py"], ["hooks/lease.py"], ["hooks/guard_kill.py", "hooks/lease.py"], [],
+    ["README.md"], ["/elsewhere/hooks/guard_kill.py"], ["hooks/test_guard.py"], ["hooks/guard_kill.py", "hooks/test_guard.py"],
+    [],
 )
 
 
@@ -931,7 +941,8 @@ def module_stem(path):
 
 def select_checks(keys, paths):
     """(keys to run, None) for a `--modules` list of `paths`, or (every key, why the run is whole). `keys` holds each
-    (module, name) the run reads, judge included; a key's module is where its function is defined."""
+    (module, name) the run reads, judge included. A check is picked when its reach touches a function of a named module,
+    so a check in another module that calls that module's helper runs too. A path no check reaches makes the run whole."""
     stems = set()
     for path in paths:
         stem = module_stem(path)
@@ -942,11 +953,13 @@ def select_checks(keys, paths):
         stems.add(stem)
     if not stems:
         return keys, "no module path after --modules"
+    chosen = set()
     for stem in sorted(stems):
-        if not any(key[0] == stem for key in keys):
-            return keys, "%s defines no check" % stem
-    chosen = {key for key in keys if key[0] in stems}
-    return (chosen, None) if chosen else (keys, "the named modules define no check")
+        touching = {key for key in keys if any(node[0] == stem for node in reach_of(key))}
+        if not touching:
+            return keys, "no check reaches %s" % stem
+        chosen |= touching
+    return chosen, None
 
 
 def modules_arg(argv):
@@ -993,17 +1006,19 @@ def modules_proof():
     if labels != {label_of(key) for key in every}:
         problems.append("the run with no --modules fuzzes %d of %d checks" % (len(labels), len(every)))
     named = {key for key in every if key[0] == "guard_kill"}
-    chosen, why = select_checks(every, ["hooks/guard_kill.py"])
+    kill, why = select_checks(every, ["hooks/guard_kill.py"])
     if why is not None:
         problems.append("--modules hooks/guard_kill.py is taken as a whole run (%s)" % why)
     else:
-        problems.extend("--modules hooks/guard_kill.py skips %s" % label_of(key) for key in sorted(named - chosen))
-        problems.extend("--modules hooks/guard_kill.py runs %s, which another module defines" % label_of(key)
-                        for key in sorted(chosen - named))
+        problems.extend("--modules hooks/guard_kill.py skips %s" % label_of(key) for key in sorted(named - kill))
+        problems.extend("--modules hooks/guard_kill.py runs %s, which reaches no guard_kill function" % label_of(key)
+                        for key in sorted(key for key in kill - named
+                                          if not any(node[0] == "guard_kill" for node in reach_of(key))))
     pair = ["hooks/guard_kill.py", "hooks/guard_shared_tree.py"]
     chosen, why = select_checks(every, pair)
-    if why is not None or chosen != {key for key in every if key[0] in ("guard_kill", "guard_shared_tree")}:
-        problems.append("--modules %s does not select the checks of both modules" % " ".join(pair))
+    one, _ = select_checks(every, ["hooks/guard_shared_tree.py"])
+    if why is not None or chosen != kill | one:
+        problems.append("--modules %s does not select the union of the two modules' checks" % " ".join(pair))
     if ("guard_frozen", "is_frozen") not in every:
         problems.append("guard_frozen.is_frozen is no check in the dispatch, so the shared-helper proof has no subject")
     else:
@@ -1015,7 +1030,7 @@ def modules_proof():
         chosen, why = select_checks(every, paths)
         if why is None or chosen != every:
             problems.append("--modules %s is narrowed, not a whole run" % (" ".join(paths) or "(no path)"))
-    for paths, want in ((["hooks/guard_kill.py"], named), (["hooks/guard.py"], every)):
+    for paths, want in ((["hooks/guard_kill.py"], kill), (["hooks/guard.py"], every)):
         labels, printed = fuzz_labels(paths)
         shown, wanted, lines = " ".join(paths), {label_of(key) for key in want}, set(printed.splitlines())
         missing, extra = sorted(wanted - labels), sorted(labels - wanted)
