@@ -13,9 +13,10 @@ Run from the repository root:
 proof, the fuzz, the fixture proof and the annotation proof stubbed (EXIT_STUBS). The PATH check stubs only the sweep itself.
 The `--modules` proof runs under it too, so the draft run holds it.
 
-`--modules <paths>` fuzzes only the checks that can use a named hook module (hooks/<name>.py). A check can use a module when a
-function it reaches (one it calls or names) is in that module, or a body it reaches imports, loads or names it. A check
-that reaches a load with no literal target (`import_module(name)`) can use any module, so it runs for each named module. It prints each check it runs. The dispatch, the self-test and the fixture proofs still run whole. A run is
+`--modules <paths>` fuzzes only the checks that can use a named hook module (hooks/<name>.py). A check can use the modules its
+module closes over: the module it sits in, each module that one imports or loads by a literal name, and each of those
+modules' imports and loads, to the end. A closed-over load with no literal target (`import_module(name)`) lets the check
+use any module, so it runs for each named module. It prints each check it runs. The dispatch, the self-test and the fixture proofs still run whole. A run is
 whole when a path names guard.py or guard_core.py, names no hook module, or names a module no check reaches, and when no
 path is given: a narrowed run never holds zero checks.
 
@@ -839,14 +840,14 @@ def dispatch():
     return set(direct), reads, missing, outside
 
 
-_REACH, _EDGES, _BODIES, _USES = {}, {}, {}, {}
+_REACH, _EDGES, _LOADS, _CLOSURE, _PARSED, _INDEX = {}, {}, {}, {}, {}, {}
 _FILE_LOADERS = ("spec_from_file_location", "SourceFileLoader", "run_path")   # a load by file path, not by module name
 
 
 def _refs(module, node, seen=frozenset()):
     """The hook functions a body names without calling them: `fn = mod.f`, or a name imported from a hook module used as a
     value. Each is an edge of the reach, so a function reached through a value is reached. A constant is no edge: the
-    import that binds it is read by `_body_uses`. A module-level table a body reads (`TABLE[k]`, `mod.TABLE`) is followed
+    import that binds it is read by `module_uses`. A module-level table a body reads (`TABLE[k]`, `mod.TABLE`) is followed
     into its value, so the functions the table holds are reached too. `seen` holds the tables already followed."""
     imported = _symbols(module)[1]
     called = {id(call.func) for call in ast.walk(node) if isinstance(call, ast.Call)}
@@ -912,72 +913,97 @@ def reaches(key, target):
 
 def _load_of(call):
     """(stems, dynamic) of one call that loads code: `import_module` or `__import__` with a name, or a file loader
-    (`_FILE_LOADERS`) with a path. A literal name gives its hook module, and a load with no literal target is dynamic. A
-    call that loads nothing gives (empty, False)."""
+    (`_FILE_LOADERS`) with a path. A literal name gives its module name. A load whose target is computed (a name, a call,
+    a sum of strings) is dynamic, so it may load any module. A file loader is literal only when every argument is a
+    constant and one of them names a .py file. A call that loads nothing gives (empty, False)."""
     func = call.func
     name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
     if name in ("import_module", "__import__"):
         first = call.args[0] if call.args else None
         if isinstance(first, ast.Constant) and isinstance(first.value, str):
-            return {first.value} & HOOK_MODULES, False
+            return {first.value}, False
         return set(), True
     if name in _FILE_LOADERS:
-        files = [text.value for arg in call.args for text in ast.walk(arg)
-                 if isinstance(text, ast.Constant) and isinstance(text.value, str) and text.value.endswith(".py")]
-        if not files:
+        args = [*call.args, *(keyword.value for keyword in call.keywords)]
+        paths = [arg.value for arg in args
+                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and arg.value.endswith(".py")]
+        if not paths or not all(isinstance(arg, ast.Constant) for arg in args):
             return set(), True
-        return {os.path.splitext(os.path.basename(path))[0] for path in files} & HOOK_MODULES, False
+        return {os.path.splitext(os.path.basename(path))[0] for path in paths}, False
     return set(), False
 
 
-def _named_stems(module, body, seen=frozenset()):
-    """(stems, dynamic) of the hook modules `body` names in `module`: each import and load in it, each name an import binds
-    (followed to the module that defines it), and the module-level assignments it reads. `dynamic` is True when it holds a
-    load with no literal target."""
-    imported, defined = _symbols(module)[1], _symbols(module)[0]
-    stems, dynamic = set(), False
-    for node in ast.walk(body):
-        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in HOOK_MODULES:
-            stems.add(node.module)
-        elif isinstance(node, ast.Import):
-            stems.update(alias.name for alias in node.names if alias.name in HOOK_MODULES)
-        elif isinstance(node, ast.Call):
-            loaded, load_dynamic = _load_of(node)
-            stems |= loaded
-            dynamic = dynamic or load_dynamic
-        elif isinstance(node, ast.Name) and node.id in imported:
-            stems.add(imported[node.id][0])
-            hit = _locate(module, node.id)
-            if hit:
-                stems.add(hit[0])
-        elif (isinstance(node, ast.Name) and node.id in defined and node.id not in seen
-              and isinstance(defined[node.id], (ast.Assign, ast.AnnAssign))):
-            more, more_dynamic = _named_stems(module, defined[node.id], seen | {node.id})
-            stems |= more
-            dynamic = dynamic or more_dynamic
-    return stems, dynamic
+def _repo_index():
+    """Each .py file of the repository, by its stem, so a name that an import or a load gives finds each file it may mean.
+    The .git, .claude and node_modules folders hold copies or packages, so they are left out. Read once per root."""
+    root = os.path.dirname(HERE)
+    if root not in _INDEX:
+        index = {}
+        for folder, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in (".git", ".claude", "node_modules")]
+            for name in files:
+                if name.endswith(".py"):
+                    index.setdefault(name[:-3], []).append(os.path.join(folder, name))
+        _INDEX[root] = index
+    return _INDEX[root]
 
 
-def _body_uses(node):
-    """(stems, dynamic) of one hook function's body, memoized: `_named_stems` over the function node."""
-    if node not in _BODIES:
-        stems, dynamic = _named_stems(node[0], _function_node(*node))
-        _BODIES[node] = (frozenset(stems), dynamic)
-    return _BODIES[node]
+def _parsed(path):
+    """The AST of a repository file, read once. None when the file does not parse, since no import in it can run."""
+    if path not in _PARSED:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                _PARSED[path] = ast.parse(handle.read(), filename=path)
+        except (SyntaxError, UnicodeDecodeError):
+            _PARSED[path] = None
+    return _PARSED[path]
+
+
+def _loads_of(name):
+    """(stems, dynamic) of the module `name`: each name its imports give and each it loads by a literal target, and whether it
+    holds a load with a computed target. A name may be any repository file of that stem, so each one is read. An import of
+    `a.b` gives both `a` and `b`, since either may be a file. Every import and load counts wherever it stands in the file,
+    in a body, a table or a lambda, so none is hidden from the closure."""
+    key = (HERE, name)
+    if key not in _LOADS:
+        stems, computed = set(), False
+        for path in _repo_index().get(name, []):
+            tree = _parsed(path)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    stems.update(part for part in (node.module or "").split(".") if part)
+                    stems.update(alias.name for alias in node.names)
+                elif isinstance(node, ast.Import):
+                    stems.update(part for alias in node.names for part in alias.name.split("."))
+                elif isinstance(node, ast.Call):
+                    loaded, load_computed = _load_of(node)
+                    stems.update(part for item in loaded for part in item.split("."))
+                    computed = computed or load_computed
+        _LOADS[key] = (frozenset(stems), computed)
+    return _LOADS[key]
 
 
 def module_uses(key):
-    """(stems, dynamic) of the check `key`: each hook module its reach can use, the module of each function it reaches and
-    the modules those bodies name. `dynamic` is True when a reached body holds a load with no literal target, so the check
-    can use any module. Memoized, so each `--modules` list reads each check once."""
-    if key not in _USES:
-        stems, dynamic = set(), False
-        for node in reach_of(key):
-            body_stems, body_dynamic = _body_uses(node)
-            stems |= {node[0]} | body_stems
-            dynamic = dynamic or body_dynamic
-        _USES[key] = (frozenset(stems), dynamic)
-    return _USES[key]
+    """(modules, dynamic) of the check `key`: the module it sits in, each module that module imports or loads by a literal
+    name, each of those modules' own imports and loads, and so on to the end of the closure. `dynamic` is True when a module
+    in that closure holds a load with a computed target, so the check can use any module. Each module's imports count for
+    the whole module, so a check reads a module table, a constant or a lambda the same way it reads a function. Memoized by
+    module, so each `--modules` list reads each closure once."""
+    module = key[0]
+    if (HERE, module) not in _CLOSURE:
+        seen, queue, dynamic = set(), [module], False
+        while queue:
+            name = queue.pop()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            stems, computed = _loads_of(name)
+            dynamic = dynamic or computed
+            queue.extend(stems)
+        _CLOSURE[(HERE, module)] = (frozenset(seen), dynamic)
+    return _CLOSURE[(HERE, module)]
 
 
 def _callable(key):
@@ -1062,8 +1088,8 @@ def module_stem(path):
 
 def select_checks(keys, paths):
     """(keys to run, None) for a `--modules` list of `paths`, or (every key, why the run is whole). `keys` holds each
-    (module, name) the run reads, judge included. A check is picked when it can use a named module (`module_uses`): it
-    reaches a function of that module, names it in a body, or reaches a load with no literal target, which may load any
+    (module, name) the run reads, judge included. A check is picked when it can use a named module (`module_uses`): the
+    module closure of the check's module holds it, or the closure holds a load with no literal target, which may load any
     module. A path no check reaches makes the run whole."""
     stems = set()
     for path in paths:
@@ -1077,7 +1103,7 @@ def select_checks(keys, paths):
         return keys, "no module path after --modules"
     chosen = set()
     for stem in sorted(stems):
-        if not any(stem in module_uses(key)[0] for key in keys):   # a load with no literal target does not count as a reach
+        if not any(stem in module_uses(key)[0] for key in keys):   # a computed load alone does not name a module
             return keys, "no check reaches %s" % stem
         chosen |= {key for key in keys if module_uses(key)[1] or stem in module_uses(key)[0]}
     return chosen, None
