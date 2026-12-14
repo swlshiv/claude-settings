@@ -1,0 +1,11 @@
+{
+  "id": "own-test-author-sonnet-low-550k",
+  "at": "2026-12-13T22:18:00-06:00",
+  "title": "The test-author role runs Sonnet at low effort with a 550k window",
+  "ruling": "Owner, 22:18 CST Dec 13, in the compaction sizing chat (relayed by that session): \"move test-author to sonnet low, 550k\". So the test-author role runs Sonnet at low effort and compacts at 550k.",
+  "quote": "move test-author to sonnet low, 550k",
+  "source": "Message from session \"Size compaction per lane and role with Shivam\", 22:18 CST Dec 13 2026, quoting the owner (relayed; wording not checked by triage).",
+  "status": "open",
+  "supersedes_none": "changes the test-author row of decision agent-model-cap; the build rewrites that decision",
+  "step": "role-models-and-windows"
+}
