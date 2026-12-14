@@ -587,6 +587,11 @@ def captured_texts(cfg, sid):
     return [b["text"] for b in read_blocks(read_or_empty(inbox_of(cfg, sid)))]
 
 
+def mid_keys_of(cfg, sid):
+    """The lines of a session's mid-turn key file (local_time.mid_turn_path), [] when the file is absent."""
+    return [ln for ln in read_or_empty(os.path.join(cfg, "handoffs", sid + ".inbox.mid")).splitlines() if ln.strip()]
+
+
 def guard_json(p):
     try:
         obj = json.loads(p.out)
@@ -4538,6 +4543,59 @@ def case_one_line_messages_never_trigger_the_guard():
                       turn(cfg, sid, "one-line message %d" % n))
 
 
+def case_capture_leaves_a_mid_turn_key_only_for_a_queued_message():
+    """A queued_command own record leaves one key in the mid-turn file. A typed prompt, a notice, a harness record, a
+    prompt with no own record and a capture with no transcript leave none. A missing key file reads as none."""
+    cfg, sid = new_cfg(), "mid-key-queued"
+    text = "a message typed while the turn ran"
+    write_transcript(cfg, sid, [queued_rec(text)])
+    capture_from(cfg, sid, text, transcript=transcript_of(cfg, sid))
+    check("mid-turn key: a queued_command prompt leaves one key", len(mid_keys_of(cfg, sid)) == 1,
+          repr(mid_keys_of(cfg, sid)))
+    controls = (
+        ("typed", "a typed turn at the prompt", [owner_rec("a typed turn at the prompt")]),
+        ("notice", "<system-reminder>a queued notice</system-reminder>",
+         [queued_rec("<system-reminder>a queued notice</system-reminder>")]),
+        ("harness", "a timed check-in", [{"type": "user", "isMeta": True, "message": {"content": "a timed check-in"}}]),
+        ("no own record", "a prompt with no record", [owner_rec("some other turn")]),
+    )
+    for label, prompt, records in controls:
+        ctl = "mid-key-" + label.replace(" ", "-")
+        write_transcript(cfg, ctl, records)
+        capture_from(cfg, ctl, prompt, transcript=transcript_of(cfg, ctl))
+        check("mid-turn key: %s leaves no key" % label, mid_keys_of(cfg, ctl) == [], repr(mid_keys_of(cfg, ctl)))
+    ctl = "mid-key-no-transcript"
+    capture_from(cfg, ctl, "a typed prompt with no transcript path")
+    check("mid-turn key: a capture with no transcript leaves no key", mid_keys_of(cfg, ctl) == [],
+          repr(mid_keys_of(cfg, ctl)))
+
+
+def case_app_led_queued_message_keys_its_saved_words():
+    """An app-led prompt (an app block, then the owner's typed words) whose own record is a queued_command attachment
+    leaves its mid-turn key on the saved words. The Stop guard then blocks on that lone message, as it does on a plain
+    queued one: a key on the whole prompt would match no saved block, and the guard would pass."""
+    cfg, sid = new_cfg(), "mid-key-app-led"
+    queued = {"type": "attachment", "isSidechain": False,
+              "attachment": {"type": "queued_command", "prompt": app_owner_content(TYPED_NOTE)}}
+    p = capture_from(cfg, sid, app_prompt(TYPED_NOTE), transcript_lines(cfg, queued))
+    check("app-led queued: hook ran", ran_central(p), p.desc())
+    check("app-led queued: the typed words are saved once", captured_texts(cfg, sid) == [TYPED_NOTE],
+          captured_texts(cfg, sid))
+    check("app-led queued: its own queued record leaves one mid-turn key", len(mid_keys_of(cfg, sid)) == 1,
+          repr(mid_keys_of(cfg, sid)))
+    expect_block("app-led queued: the lone message needs an item", guard(cfg, sid), named=(TYPED_NOTE,))
+
+
+def case_lone_mid_turn_message_needs_an_item():
+    """A message typed while the turn ran is an inbox item like any other: a lone one blocks the Stop until the session
+    files it. A lone typed one- or two-line message does not (case_one_line_messages_never_trigger_the_guard)."""
+    cfg, sid = new_cfg(), "mid-lone"
+    text = "a lone message typed mid-turn"
+    write_transcript(cfg, sid, [queued_rec(text)])
+    capture_from(cfg, sid, text, transcript=transcript_of(cfg, sid))
+    expect_block("mid-turn: a lone queued message needs an item", guard(cfg, sid), named=(text,))
+
+
 def case_two_messages_in_a_turn_are_a_burst():
     cfg, sid = new_cfg(), "burst-two"
     p = turn(cfg, sid, "first short note", "second short note")
@@ -7398,6 +7456,9 @@ CASES = (
     case_command_record_is_skipped,
     case_non_string_transcript_path_saves,
     case_one_line_messages_never_trigger_the_guard,
+    case_capture_leaves_a_mid_turn_key_only_for_a_queued_message,
+    case_app_led_queued_message_keys_its_saved_words,
+    case_lone_mid_turn_message_needs_an_item,
     case_two_messages_in_a_turn_are_a_burst,
     case_long_or_bulleted_message_is_a_burst,
     case_burst_jotted_passes,
