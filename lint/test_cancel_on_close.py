@@ -338,16 +338,19 @@ class WorkflowShape(unittest.TestCase):
                         "no run step calls .github/scripts/cancel_closed_pr_runs.py")
 
     def test_the_script_step_passes_the_pr_number_and_repo(self):
-        steps = [st for st in step_blocks(self.job()) if calls_script(st)]
+        steps = [st for st in step_blocks(self.job()) if calls_script(st) and "--deleted-queue" not in st]
         self.assertTrue(steps, "no run step calls the script")
         self.assertIn("github.event.pull_request.number", steps[0], "the script step does not pass the PR number")
         self.assertIn("github.repository", steps[0], "the script step does not pass the repo")
 
     def test_the_delete_step_passes_the_deleted_ref_and_type(self):
+        # Through env, never spliced into run:, so the event's text reaches the shell only as a variable.
         steps = [st for st in step_blocks(self.job()) if calls_script(st) and "--deleted-queue" in st]
         self.assertTrue(steps, "no run step calls the script with --deleted-queue")
-        self.assertRegex(steps[0], r"\$\{\{\s*github\.event\.ref\s*\}\}", "the delete step does not pass the deleted ref")
-        self.assertRegex(steps[0], r"\$\{\{\s*github\.event\.ref_type\s*\}\}", "the delete step does not pass the ref type")
+        self.assertRegex(steps[0], r"DELETED_REF:\s*\$\{\{\s*github\.event\.ref\s*\}\}",
+                         "the delete step does not pass the deleted ref in env")
+        self.assertRegex(steps[0], r"DELETED_REF_TYPE:\s*\$\{\{\s*github\.event\.ref_type\s*\}\}",
+                         "the delete step does not pass the ref type in env")
 
 
 def failures_of_workflow_case(case, text):
@@ -1026,9 +1029,15 @@ class ScriptMain(ScriptCase):
         self.assertEqual(events_calls(fake.calls), [], "the closed path read the PR's events")
 
 
-def queue_branch(number, sha):
-    """The branch a merge queue gives a group: gh-readonly-queue/<base>/pr-<n>-<sha>."""
-    return f"gh-readonly-queue/{DEFAULT}/pr-{number}-{sha}"
+def group_base(head_sha):
+    """The base commit a merge queue group names in its branch. It is not the group's own head, so a build that reads the
+    sha from the name compares a commit no case serves."""
+    return "ba5e" + head_sha[4:]
+
+
+def queue_branch(number, head_sha):
+    """The branch a merge queue gives a group: gh-readonly-queue/<base>/pr-<n>-<base sha>, the base named by group_base."""
+    return f"gh-readonly-queue/{DEFAULT}/pr-{number}-{group_base(head_sha)}"
 
 
 def queue_run(run_id, number, sha, **changes):
@@ -1111,7 +1120,9 @@ class QueueSelects(DeletePath):
     def test_a_queue_run_of_another_pr_is_never_picked(self):
         # pr-478 carries the deleted group's sha: a match on the sha alone would cancel it too.
         runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), queue_run(OTHER_QUEUE_RUN, OTHER_QUEUE_PR, OLD_SHA)]
-        self.assertEqual(self.cancelled(runs), [OLD_QUEUE_RUN], "the pr-47 run is not cancelled alone")
+        got = self.cancelled(runs)
+        self.assertIn(OLD_QUEUE_RUN, got, "the pr-47 run of the deleted branch was not cancelled")
+        self.assertNotIn(OTHER_QUEUE_RUN, got, "the pr-478 run at the same sha was cancelled")
 
     def test_a_pull_request_or_push_run_is_never_picked(self):
         runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA, event="pull_request"),
@@ -1125,8 +1136,9 @@ class QueueSelects(DeletePath):
     def test_a_run_at_the_groups_own_head_is_never_picked(self):
         # The deleted branch is live again at HEAD_SHA, rebuilt on the same base: the run at HEAD_SHA is kept, the older is not.
         runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), queue_run(NEW_QUEUE_RUN, QUEUE_PR, OLD_SHA, head_sha=HEAD_SHA)]
-        self.assertEqual(self.cancelled(runs, refs={DELETED_REF: HEAD_SHA}), [OLD_QUEUE_RUN],
-                         "the run at the live branch's head is cancelled, or the older run is not")
+        got = self.cancelled(runs, refs={DELETED_REF: HEAD_SHA})
+        self.assertNotIn(NEW_QUEUE_RUN, got, "the run at the live branch's head was cancelled")
+        self.assertIn(OLD_QUEUE_RUN, got, "the older run of the deleted branch was not cancelled")
 
     def test_a_tag_or_non_queue_delete_cancels_nothing(self):
         runs = [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA),
@@ -1176,7 +1188,7 @@ class QueueCancel(DeletePath):
         self.assertEqual(cancelled_ids(fake.calls), [], "a failed live ref read still cancelled a run")
 
     def test_the_containment_read_compares_with_the_groups_base(self):
-        ref = f"gh-readonly-queue/release/pr-{QUEUE_PR}-{OLD_SHA}"
+        ref = f"gh-readonly-queue/release/pr-{QUEUE_PR}-{group_base(OLD_SHA)}"
         fake = deleted_fake([queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA, head_branch=ref)])
         self.cancel(fake, ref=ref)
         self.assertIn(f"repos/{REPO_FULL}/compare/release...{OLD_SHA}", [path_of(argv) for argv in fake.calls],
