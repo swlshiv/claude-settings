@@ -11,7 +11,7 @@
 # module that a module it loads imports. A picked suite that fails is FAIL. A line before the suite that fails, so the
 # shell never reaches the suite, makes the CI step unknown: ci-job echoes a marker right before a top-level first suite
 # line (preamble_marked; not under pwsh) and reads a failure with no marker in the log as the preamble's. A selector that
-# cannot run is unknown on each such CI step, exit 2. The selector has no time limit: a hang ends under the hang stop of the caller (decision time-limits-end-hangs-only). With no base or no
+# cannot run is unknown on each such CI step, exit 2. The selector has no time limit: ci-job runs it under the hang stop (decision hang-stop). With no base or no
 # pick, the CI step is `not run`. A suite the diff picks for another job of the workflow runs too, by a second pass over that
 # job (a sibling pass, in the order the workflow lists the jobs): only the steps of that job with a picked suite run, each as
 # CI runs it, and the job's other steps run nowhere here. A job on a runner that is not ubuntu-* prints one `not run` line naming
@@ -185,7 +185,7 @@
 # and no others, once per process: no count cap, so the store grows with the saves of 7 days. That prune lists the folder once and stats each file in it
 # (0.03 s for a store of 5000 saved passes on one Mac, one sample, not pinned); later saves of the process write their own file only. No timer, no lasting
 # process. CI_JOB_NO_CACHE=1 turns the cache off.
-import concurrent.futures, hashlib, importlib.util, json, os, posixpath, re, shlex, shutil, subprocess, sys, tempfile, threading, time
+import concurrent.futures, hashlib, importlib.util, json, os, posixpath, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time
 BIN = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(BIN), "hooks"))
 sys.path.insert(0, os.path.join(os.path.dirname(BIN), "lint"))
@@ -293,15 +293,33 @@ SCOPE = {"flags": None, "why": None, "unknown": set()}  # flags: {name: "true"|"
 
 
 def select_suites(top, base):
-    """(the set of suites the one selector, `hooks/mutate_guard.py --lint-suites <base>`, picks for the diff base...HEAD, None) or (None, why it could not run)."""
+    """(the set of suites the one selector, `hooks/mutate_guard.py --lint-suites <base>`, picks for the diff base...HEAD, None) or (None, why it could not run).
+    It has no time limit: the hang stop (bin/verdict hang_wait, decision hang-stop) ends it, at $VERDICT_HANG_SECONDS or the default.
+    The merge tool's sh_until_hang has the same shape; ci-job does not import the merge tool, and here stderr is kept for the reason."""
+    verdict = _nowindow.load_verdict()
+    hang = verdict.hang_seconds() if "VERDICT_HANG_SECONDS" in os.environ else _nowindow.HANG_SECONDS_DEFAULT
     try:
-        done = _nowindow.run([sys.executable, os.path.join(os.path.dirname(BIN), "hooks", "mutate_guard.py"), "--lint-suites", base], cwd=top,
-                             capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, tree=True)
-        if done.returncode == 0:
-            return set(done.stdout.split()), None
-        return None, ((done.stdout + done.stderr).strip().splitlines() or ["exit %d with no message" % done.returncode])[-1]
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            _nowindow.warm_job_api()
+            proc = _nowindow.Popen([sys.executable, os.path.join(os.path.dirname(BIN), "hooks", "mutate_guard.py"), "--lint-suites", base],
+                                   cwd=top, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+            _nowindow.put_in_job(proc)
+            try:
+                with _nowindow.forward_signals(proc):
+                    code, stopped = verdict.hang_wait(proc, out, hang)
+            except BaseException:  # Ctrl-C to ci-job alone leaves the selector's tree running
+                _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
+                proc.kill()
+                raise
+            out.seek(0), err.seek(0)
+            text, errors = (f.read().decode("utf-8", errors="replace") for f in (out, err))
     except OSError as e:
         return None, str(e)
+    if stopped:
+        return None, "the selector printed nothing and used no CPU for %d s, so the hang stop ended it" % hang
+    if code == 0:
+        return set(text.split()), None
+    return None, ((text + errors).strip().splitlines() or ["exit %d with no message" % code])[-1]
 
 
 def scope_term(m, unknown=" T "):
