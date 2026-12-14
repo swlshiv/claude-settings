@@ -750,6 +750,8 @@ def load_sections(section_dir):
     if faults:
         sys.exit("\n".join("fixture setup failed: %s %s" % (os.path.join(section_dir, name), message)
                            for name, message in faults))
+    _loading["folder"] = section_dir
+    _owners["loaded"].update(name for name, _, _ in sections)
     for name, _, text in sorted(sections, key=lambda section: section[1]):
         exec(compile(text, os.path.join(section_dir, name), "exec"), globals())
 
@@ -913,6 +915,43 @@ signal.signal(signal.SIGTERM, _on_term)
 if os.name != "nt":  # Windows has no SIGHUP
     if signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:  # a closed terminal sends HUP; a run that starts with HUP ignored (nohup) keeps the ignore
         signal.signal(signal.SIGHUP, _on_term)
+# --families-of <tests/guard file>...: print the families each file's checks carry, one line per file, and run no check.
+# The families are read from the registry the sections fill as they load, so only this mode records which section file
+# made each registration. The owner is the nearest frame of the section folder up the stack: a helper a section defines
+# belongs to that section, whichever file calls it. A normal run keeps the plain list and dict.
+FAMILIES_OF = sys.argv[2:] if sys.argv[1:2] == ["--families-of"] else None
+_loading = {"folder": None}  # the section folder load_sections is running
+_owners = {"cases": [], "labels": {}, "loaded": set()}  # filled by the mode's recorders, and the loaded names
+
+
+def _owner_of_call():
+    frame = sys._getframe()
+    while frame is not None:
+        if os.path.dirname(frame.f_code.co_filename) == _loading["folder"]:
+            return os.path.basename(frame.f_code.co_filename)
+        frame = frame.f_back
+    return None
+
+
+class _OwnedCases(list):
+    def append(self, case):
+        owner = _owner_of_call()
+        if owner is not None:
+            _owners["cases"].append((owner, case["family"]))
+        list.append(self, case)
+
+
+class _OwnedFamilies(dict):
+    def __setitem__(self, label, family):
+        owner = _owner_of_call()
+        if owner is not None:
+            _owners["labels"].setdefault(label, owner)
+        dict.__setitem__(self, label, family)
+
+
+if FAMILIES_OF is not None:
+    CASES = _OwnedCases(CASES)
+    LOG_FAMILY = _OwnedFamilies(LOG_FAMILY)
 load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
 # A log check appended to LOG_CHECKS_EXTRA after its join is in no run. Refuse that, rather than drop it.
 UNJOINED = [label for label, check in LOG_CHECKS_EXTRA if (label, check) not in LOG_CHECKS]
@@ -1349,10 +1388,44 @@ def run_cases():
     return 0
 
 
+def families_of(paths):
+    """Print `<file>\\t<families>` for each section file in paths: the families its checks carry, sorted and comma-joined.
+    A file that cannot be read, is not in the section folder, or registers no check gets a stderr line and no stdout line.
+    The exit is 1 when any file fails and 2 when no file is named. No check runs here."""
+    if not paths:
+        print("usage: hooks/test_guard.py --families-of <tests/guard file>...", file=sys.stderr)
+        return 2
+    found = {}
+    for owner, family in _owners["cases"]:
+        found.setdefault(owner, set()).add(family)
+    for label, owner in _owners["labels"].items():
+        found.setdefault(owner, set()).add(LOG_FAMILY[label])
+    folder = os.path.realpath(_loading["folder"])
+    failed = False
+    for path in paths:
+        name = os.path.basename(path)
+        try:
+            with open(path, "rb"):
+                pass
+        except OSError as err:
+            print("%s: cannot be read: %s" % (path, err.strerror), file=sys.stderr)
+            failed = True
+            continue
+        if os.path.dirname(os.path.realpath(path)) != folder or name not in _owners["loaded"]:
+            print("%s: not a section file of %s" % (path, _loading["folder"]), file=sys.stderr)
+            failed = True
+        elif not found.get(name):
+            print("%s: no registered check" % name, file=sys.stderr)
+            failed = True
+        else:
+            print("%s\t%s" % (name, ",".join(sorted(found[name]))))
+    return 1 if failed else 0
+
+
 def main():
     _mark("case registration (module code after the fixtures)")
     try:
-        rc = run_cases()
+        rc = families_of(FAMILIES_OF) if FAMILIES_OF is not None else run_cases()
     finally:
         stop_holders()  # atexit runs it again, which does nothing
         for release in RELEASE_BEFORE_CLEANUP:

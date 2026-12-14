@@ -2323,65 +2323,6 @@ class ReachedOnLinux(SelectorBase):
         self.assert_reached_not_listed(base, {source: "new\n"}, test)
 
 
-# Run by SectionFamilySelection.suite_registry in a child process. It loads hooks/test_guard.py, which execs every section file, and
-# prints {section file: families}. A check is a case its code adds or a log check it registers. Each one goes to the section file
-# whose code makes the call (the nearest tests/guard frame), so a helper that a file defines counts for that file.
-REGISTRY_DRIVER = r'''
-import builtins, json, os, sys, types
-sys.path.insert(0, os.path.join(sys.argv[1], "hooks"))
-SECTIONS = os.sep + "tests" + os.sep + "guard" + os.sep
-loaded, case_owners, label_owners = [], [], {}
-
-
-def owner_here():
-    frame = sys._getframe(1)
-    while frame is not None:
-        if SECTIONS in frame.f_code.co_filename:
-            return os.path.basename(frame.f_code.co_filename)
-        frame = frame.f_back
-    return None
-
-
-class Cases(list):
-    def append(self, case):
-        owner = owner_here()
-        if owner is not None:
-            case_owners.append((owner, case["family"]))
-        list.append(self, case)
-
-
-class Families(dict):
-    def __setitem__(self, label, family):
-        owner = owner_here()
-        if owner is not None:
-            label_owners.setdefault(label, owner)
-        dict.__setitem__(self, label, family)
-
-
-real_exec = builtins.exec
-
-
-def spy(source, *args):
-    if not (isinstance(source, types.CodeType) and SECTIONS in source.co_filename):
-        return real_exec(source, *args)
-    g = args[0]
-    g["CASES"] = g["CASES"] if isinstance(g["CASES"], Cases) else Cases(g["CASES"])
-    g["LOG_FAMILY"] = g["LOG_FAMILY"] if isinstance(g["LOG_FAMILY"], Families) else Families(g["LOG_FAMILY"])
-    loaded.append(os.path.basename(source.co_filename))
-    return real_exec(source, *args)
-
-
-builtins.exec = spy
-import test_guard  # noqa: E402
-
-registry = {name: set() for name in loaded}
-for owner, family in case_owners:
-    registry[owner].add(family)
-for label, owner in label_owners.items():
-    registry[owner].add(test_guard.LOG_FAMILY[label])
-json.dump({name: sorted(found) for name, found in registry.items()}, sys.stdout)
-'''
-
 
 class SectionFamilySelection(SelectorBase):
     """A pull request that edits a tests/guard/ section file runs that file's family on Linux and on Windows, with GUARD_FAMILY set
@@ -2451,14 +2392,74 @@ class SectionFamilySelection(SelectorBase):
         self.assertFalse(short, f"{len(short)} section file(s) whose checks would not all run on the draft legs:\n" + "\n".join(short))
 
     def suite_registry(self):
-        """The family the suite gives each check of each section file as hooks/test_guard.py registers it: {section file name:
-        sorted families}. The suite loads the section files at import, so this runs it once in a child process, with the guard's
-        own environment variables removed so the child loads the whole suite."""
+        """{section file name: families} from `hooks/test_guard.py --families-of` over every tests/guard file: the families the
+        suite gives each file's checks. A file with no registered check has no stdout line, and its stderr line names it (exit
+        1). Any other stderr line fails the case, so the mode cannot drop a file without a word."""
+        names = sorted(name for name in os.listdir(os.path.join(REPO_ROOT, "tests", "guard")) if name.endswith(".py"))
         env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
-        run = subprocess.run([sys.executable, "-c", REGISTRY_DRIVER, REPO_ROOT], cwd=REPO_ROOT, env=env, capture_output=True,
-                             text=True, timeout=300)
-        self.assertEqual(run.returncode, 0, f"hooks/test_guard.py did not load its section files: {run.stderr[-800:]}")
-        return json.loads(run.stdout)
+        paths = [os.path.join(REPO_ROOT, "tests", "guard", name) for name in names]
+        run = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "hooks", "test_guard.py"), "--families-of", *paths],
+                             cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=300)
+        registry = {}
+        for line in run.stdout.splitlines():
+            name, _, families = line.partition("\t")
+            registry[name] = families.split(",")
+        no_check = ": no registered check"
+        for line in run.stderr.splitlines():
+            self.assertTrue(line.endswith(no_check), f"the mode could not read a file: {line}")
+            registry[line[:-len(no_check)]] = []
+        self.assertEqual(run.returncode, 1 if run.stderr else 0,
+                         f"the mode exits {run.returncode} with stderr {run.stderr!r}")
+        return registry
+
+
+class FamiliesOfMode(unittest.TestCase):
+    """hooks/test_guard.py --families-of: one `<file>\\t<families>` stdout line per section file, a stderr line and exit 1 for a
+    file that cannot be read or registers no check, and no check run. The pinned families are what the suite registers for each
+    file. Eleven are the files the selector gives too few families (the F1 files), and one, the fixtureless section, is green."""
+
+    PINNED = (
+        ("s02747-shared-tree.py", "ask-alone,shared-tree"),
+        ("s04342-two-worktrees-one-branch.py", "push-delete,two-worktrees-one-branch"),
+        ("s05163-kill.py", "kill,rm-var"),
+        ("s12965-hook-bypass.py", "argv,hook-bypass"),
+        ("s21304-diff.py", "branch-worktree,diff,frozen,octopus-push,push-delete,records-page-ready,shared-tree,stream,"
+                           "two-worktrees-one-branch"),
+        ("s26433-press-link.py", "command-in-item,gh-login-switch,item-field-rendered,option-letter-keys,owner-judge,"
+                                 "press-link,question-departs,rework-off-page"),
+        ("s27664-owner-judge.py", "branch-worktree"),
+        ("s35192-mask-script.py", "mask-script,rm-var"),
+        ("s35555-mask-script.py", "mask-script"),
+        ("s36081-fail-closed.py", "session-log"),
+        ("s43727-ready-hook-budget.py", "ready-mcp-mark-guard,records-page-ready"),
+        ("s39498-fixtureless-fresh.py", "fixtureless"),
+    )
+
+    def run_mode(self, *names):
+        """The mode run over the section files `names`, from the repo root, with the guard's environment variables removed."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
+        paths = [os.path.join("tests", "guard", name) for name in names]
+        return subprocess.run([sys.executable, os.path.join("hooks", "test_guard.py"), "--families-of", *paths], cwd=REPO_ROOT,
+                              env=env, capture_output=True, text=True, timeout=300)
+
+    def test_the_mode_prints_each_pinned_file_with_its_families_and_exits_zero(self):
+        names = [name for name, _ in self.PINNED]
+        run = self.run_mode(*names)
+        self.assertEqual(run.returncode, 0, f"the mode exits {run.returncode} for files that all carry checks: {run.stderr}")
+        self.assertEqual(run.stdout.splitlines(), [f"{name}\t{families}" for name, families in self.PINNED],
+                         "the mode's lines differ from the families the suite registers for these files")
+
+    def test_the_mode_prints_no_line_and_exits_one_for_a_file_with_no_registered_check(self):
+        run = self.run_mode("s00442-misc.py", "s35555-mask-script.py")
+        self.assertEqual(run.returncode, 1, "the mode exits 0 for a file that registers no check")
+        self.assertEqual(run.stderr.splitlines(), ["s00442-misc.py: no registered check"])
+        self.assertEqual(run.stdout.splitlines(), ["s35555-mask-script.py\tmask-script"])
+
+    def test_the_mode_exits_one_and_prints_nothing_for_a_file_it_cannot_read(self):
+        run = self.run_mode("s99999-missing.py")
+        self.assertEqual(run.returncode, 1, "the mode exits 0 for a file it cannot read")
+        self.assertIn("s99999-missing.py: cannot be read", run.stderr)
+        self.assertEqual(run.stdout, "", "the mode prints a line for a file it cannot read")
 
 
 class JanitorSweepSelection(SelectorBase):
