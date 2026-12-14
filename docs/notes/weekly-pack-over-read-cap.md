@@ -1,0 +1,1 @@
+- weekly-pack-over-read-cap: A full pack (25000 tokens at 4 characters a token) is about 28.6k by the 3.5-byte estimate, which is over the Read tool's cap. The weekly reader must read it in two parts, or the pack must shrink. Two sizes of a token exist (#4714 review). Seen: 2026-12-12 x1

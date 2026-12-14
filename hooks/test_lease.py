@@ -932,7 +932,8 @@ class LeaseCommandTest(LeaseCase):
 # Store: --repo-dir or --remote names a git remote. With neither named, a run that is not a no-op takes a cell in the default store, the
 # GitStore over a local bare repo at ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.git. Log: $CLAUDE_CONFIG_DIR/state/
 # compile-queue.log, one line per run: `t=<UTC> slot=<name> waited=<whole seconds> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`
-# then `work=<label> cpu_s=<CPU seconds of CMD and its tree, or -> wall_s=<seconds CMD ran>`, and on Windows `cpu_src=<job|child|floor>`.
+# then `work=<label> cpu_s=<CPU seconds of CMD and its tree, or -> wall_s=<seconds CMD ran>`, and on Windows `cpu_src=<job|child|floor>`,
+# and last `prog=<program>`: CMD's program name, or `-` when none can be named (at most 120 bytes).
 # Env: COMPILE_SLOTS (a positive integer; the count is floored at 3 and never above the CPU count), COMPILE_SLOT_HELD (set by a run
 # for its CMD), COMPILE_QUEUE_HOST (the host id the queue hashes; the test seam for a second host), COMPILE_QUEUE_CPUS (the CPU count
 # the queue reads in place of os.cpu_count(); the test seam for a small count), CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_REMOTE (cloud),

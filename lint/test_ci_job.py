@@ -743,6 +743,10 @@ class Conditions(Job):
         self.assertEqual(self.verdicts(lines), ["skipped"], out)
         self.assertNotIn("pass --base", lines[0])
 
+    def test_a_not_merge_group_step_runs_in_a_local_run(self):  # a local run is never a merge queue's group run
+        rc, lines, out = self.run_job(step("queue", "true", **{"if": "${{ github.event_name != 'merge_group' }}"}))
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), "a != 'merge_group' step is not read as true locally: " + out)
+
     def scope_lint(self, script, *steps):
         """--lint with --base main, on a fixture whose main holds `script` as the repo's scope script and the probe a lint step runs.
         Each flag a step reads takes the value `script` writes, as CI's scope job gives it."""

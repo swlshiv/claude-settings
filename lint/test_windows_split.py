@@ -64,7 +64,8 @@ LINT_FAMILY = read_lint_family(MERGE_CONFIG)
 # The shard count of each split suite: the one home of the counts. A family is its base job and `<base>-2` to `<base>-<n>`, one job
 # per shard, each full step carrying its shard value (`<VAR>: <i>/<n>`, i = 1..n). Adding a shard means bumping its count here and
 # adding the job: ShardFamilies fails until checks.yml holds both.
-SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 5, "checks-guard": 4, "checks-install-checkout": 3, "shell-macos": 2}
+SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 5, "checks-guard": 4, "checks-install-checkout": 3, "shell-macos": 2,
+                "checks-merge-git": 2}
 
 
 def family(base):
@@ -281,7 +282,6 @@ LINUX_SUITES = {
     "bash githooks/main-ref/test_hook.sh": (LINUX_CODE, "bash"),
     "node --test testing/skip-locally-fail-in-ci.test.mjs": (LINUX_CODE, "bash"),
     "python3 merge/test_launch.py": (LINUX_CODE, None),
-    "python3 merge/test_merge.py": (LINUX_CODE, None),
     "python3 merge/test_cmd.py": (LINUX_CODE, None),
     "python3 merge/test_repaired_merges.py": (LINUX_CODE, None),
     "python3 merge/test_lane_lint.py": (LINUX_CODE, None),
@@ -293,6 +293,11 @@ LINUX_SUITES = {
     "sh hooks/test_cloud_setup.sh": (LINUX_CODE, None),
     "bash .github/scripts/mod-tests.sh": (LINUX_MODS, "bash"),
 }
+# The Linux merge suite runs in a shard family (SHARD_COUNTS, one job per shard, MERGE_SHARD=i/n), so it is no single-job row above.
+# Each shard job's step keeps the row's `if:` and `shell:`, and its own shard value, in shard order.
+LINUX_MERGE_CMD = "python3 merge/test_merge.py"
+LINUX_MERGE_JOBS = family("checks-merge-git")
+LINUX_SHARDED = {LINUX_MERGE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD")}  # cmd: (if, shell, shard jobs, shard variable)
 
 # The macOS split. R61 (owner pick b, 15:29 CST Nov 12): checks-macos runs one mac-tagged slice of the guard suite
 # (GUARD_TESTS=macos-slice, no GUARD_SHARD), and no other macOS job runs the guard suite.
@@ -314,8 +319,12 @@ MACOS_JOBS = ("shell-macos", "shell-macos-2", "checks-macos", "checks-macos-b", 
 # every mutation job. The daily scheduled run runs them. Each job keeps `github.event_name != 'push'` as its job-level if; a shard's is
 # daily only (SHARD_JOB_IF). Linux fast jobs are every other ubuntu job (the default reading of item 880).
 WINDOWS_PUSH_OFF_JOBS = ("pointer-windows", "checks-windows", *WINDOWS_GUARD_JOBS, *WINDOWS_MERGE_JOBS,
-                         "checks-windows-sweep", "checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3")
-MUTATE_PUSH_OFF_JOBS = ("checks-mutate-guard", "checks-mutate-guard-b", "checks-mutate-guard-c", "mutation-report")
+                         "checks-windows-sweep", "checks-windows-sweep-2", "checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3",
+                         "checks-windows-rest-4", "checks-windows-rest-5")
+# The guard mutation test's Linux shard jobs, in shard order: shard i of 8 runs in job i with MUTATE_SHARD=i/8 (cut F; 3 to 8 shards).
+MUTATE_JOB = "checks-mutate-guard"
+MUTATE_JOBS = [MUTATE_JOB] + [MUTATE_JOB + "-" + letter for letter in "bcdefgh"]
+MUTATE_PUSH_OFF_JOBS = (*MUTATE_JOBS, "mutation-report")
 PUSH_OFF_JOBS = MACOS_JOBS + WINDOWS_PUSH_OFF_JOBS + MUTATE_PUSH_OFF_JOBS
 # The shards, whose job-level if is daily only (SHARD_JOB_IF, shard_daily_ok).
 PUSH_OFF_SHARDS = WINDOWS_GUARD_JOBS[1:] + WINDOWS_MERGE_JOBS[1:]
@@ -584,8 +593,6 @@ def shard_base(name):
 
 # The guard mutation test moves off `checks` (Linux) to its own Linux job (cut F).
 MUTATE_CMD = "python3 hooks/mutate_guard.py"
-MUTATE_JOB = "checks-mutate-guard"
-MUTATE_JOBS = [MUTATE_JOB, MUTATE_JOB + "-b", MUTATE_JOB + "-c"]  # shard i of 3 runs MUTATE_SHARD=i/3
 # The bin/shoot suite and its browser install have their own Linux job, off the `checks` lint job.
 SHOOT_CMD = 'NODE_PATH="$PWD/.github/shoot/node_modules" node --test lint/test_shoot.mjs'
 SHOOT_JOB = "checks-shoot"
@@ -604,6 +611,7 @@ FLAG_OF = {GUARD_JOB: "guard", MUTATE_JOB: "guard", SHOOT_JOB: "shoot", "checks-
            "shell-macos-2": "shell_macos",
            **{name: "checks_guard" for name in LINUX_GUARD_JOBS[1:]}, FIXTURELESS_JOB: "checks_guard"}
 FLAG_OF[WAITING_PAGE_JOB] = "shoot"
+FLAG_OF["checks-windows-sweep-2"] = "checks_windows_sweep"  # the second Windows sweep job reads its family's flag, as checks-windows-sweep does
 FLAG_OF.update({name: "guard" for name in MUTATE_JOBS})
 # The lint jobs run on every PR with no scope condition: the Linux jobs, read from their one home CHECKS_SUITE_JOBS.
 LINT_JOBS = CHECKS_SUITE_JOBS
@@ -669,6 +677,9 @@ def placement_problems(text):
 
 # Steps whose `shell:` is pinned. Any other REQUIRED step must set none.
 SHELL = {"sh hooks/test_install_windows.sh": "bash", "bash actions/stamp/test_action.sh": "bash"}
+# The event clause a job that can start on a merge queue run reads in place of `github.event_name != 'pull_request'`: a queue run
+# is no pull request, and it follows its scope flags like a push.
+QUEUE_EVENT_CLAUSE = "(github.event_name != 'pull_request' && github.event_name != 'merge_group')"
 # Steps whose own condition (the part after the scope condition) is pinned. The mutation test runs on every event, a ready
 # pull_request included, and on its scope flag. The two suite entries are the Windows shards' full steps (a shard runs on schedule
 # and dispatch only, so its step carries no event clause); the base job's full step is BASE_IF_PIN.
@@ -680,7 +691,7 @@ IF_PIN = {"python janitor/mutate_sweep.py":
           GUARD_CMD: "${{ !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && needs.scope.outputs.windows_guard == 'true' }}"}
 # The base job's full step (ruling, owner, 21:19 CST Nov 24 2026). It is off on a ready pull_request, where the base job's slice
 # step runs instead, and otherwise carries the shard pin's rule.
-BASE_IF_PIN = {"python merge/test_merge.py": "${{ !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request') }}",
+BASE_IF_PIN = {"python merge/test_merge.py": "${{ !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || " + QUEUE_EVENT_CLAUSE + ") }}",
                GUARD_CMD: "${{ !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && needs.scope.outputs.windows_guard == 'true' }}"}
 
 
@@ -701,7 +712,7 @@ FLAGS = ["checks_windows", "checks_windows_merge", "checks_windows_rest", "check
 
 
 def eval_value(expr, event, flag_value, draft=False, nightly_skip="", push_skip="", results=None, needs=(), steps=None, values=None,
-               outputs=None):
+               outputs=None, action=None):
     """The value of an `${{ }}` expression, as eval_if reads it. Every scope output reads flag_value, except the outputs named in
     `values` ({output: value}) and the fast-PR flag PR_FULL_FLAG, which reads "true" unless `values` names it (a pull request on a base with
     no merge queue sets it true, ci-scope.sh). With `results` None every status function reads True, as eval_if always has. With `results`
@@ -710,13 +721,18 @@ def eval_value(expr, event, flag_value, draft=False, nightly_skip="", push_skip=
     ({step id: {output: value}}), steps.<id>.outputs.<name> reads that output. With `outputs` ({job: {output: value}}),
     needs.<job>.outputs.<name> reads that job's output. Any other reference raises, so a case never reads
     a value it did not set. Reads only !cancelled(), success(), always(), &&, ||, !, parentheses, == and != on github.event_name,
-    github.event.pull_request.draft, needs.scope.outputs.*, and the skip output of the two skip jobs (nightly_skip and push_skip:
-    the value given, '' when unset, as GitHub reads an output no step set)."""
+    github.event.pull_request.draft, github.event.action (`action`, which an if: that reads it must be given), needs.scope.outputs.*,
+    and the skip output of the two skip jobs (nightly_skip and push_skip: the value given, '' when unset, as GitHub reads an output
+    no step set)."""
     e = expr.strip()
     if e.startswith("${{") and e.endswith("}}"):
         e = e[3:-2]
     from all_jobs_passed_rules import PR_FULL_FLAG  # lazy: that module imports this one (the one home of the flag's name)
     e = e.replace("github.event.pull_request.draft", repr(draft))
+    if action is not None:
+        e = e.replace("github.event.action", repr(action))
+    elif "github.event.action" in e:
+        raise ValueError(f"an if: reads github.event.action, and no action was given: {expr!r}")
     if results is None:
         e = e.replace("!cancelled()", "True").replace("success()", "True").replace("always()", "True")
     else:
@@ -772,8 +788,9 @@ def unwrap(raw):
 #   SUITE_CONDITIONED_JOBS: each run step that runs a test suite (suite_names), and no other run step. A step that runs no suite,
 #   such as a doc step or a lint check, takes none. Every suite step of the three lint jobs reads the skip (SuiteStepsTakeTheRecordsOnlySkip).
 RECORDS_ONLY_CONDITION = "needs.scope.outputs.records_only_skip != 'true'"
-CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + ("checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3")
-SUITE_CONDITIONED_JOBS = ("checks", "checks-hooks", "checks-rest")
+CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + ("checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3",
+                                                             "checks-windows-rest-4", "checks-windows-rest-5")
+SUITE_CONDITIONED_JOBS = ("checks", "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2")
 SPEC_JOBS = CONDITIONED_JOBS + SUITE_CONDITIONED_JOBS
 # The records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). A run whose diff turns no test flag on gets the scope output
 # SHORT_RUN_OUTPUT, true. Its heavy jobs (short_run_heavy_jobs) skip on it, and the lint family and the debt retire job still run.
@@ -1057,15 +1074,15 @@ def linux_flag_problems(name, scope_condition):
 
 
 def scope_condition_property_problems(name, scope_condition, job, flag=None):
-    """G keeps the scope condition's rules: it reads the job's own scope flag, and it is one disjunction (a `&&` in it means a step's E
-    was not parenthesised, so E runs inside the scope condition). A Linux job's condition follows the flags exactly (linux_flag_problems).
-    Any other job's condition is true on push, schedule and dispatch with every flag false, true on pull_request with every flag true,
-    and false on pull_request with every flag false."""
+    """G keeps the scope condition's rules: it reads the job's own scope flag, and it is one disjunction (a `&&` in it, outside
+    QUEUE_EVENT_CLAUSE, means a step's E was not parenthesised, so E runs inside the scope condition). A Linux job's condition follows
+    the flags exactly (linux_flag_problems). Any other job's condition is true on push, schedule and dispatch with every flag false,
+    true on pull_request with every flag true, and false on pull_request with every flag false."""
     own = flag or name.replace("-", "_")
     problems = []
     if f"needs.scope.outputs.{own}" not in scope_condition:
         problems.append(f"{name}: scope condition does not read needs.scope.outputs.{own}: {scope_condition}")
-    if "&&" in scope_condition:
+    if "&&" in scope_condition.replace(QUEUE_EVENT_CLAUSE, ""):
         problems.append(f"{name}: scope condition has &&, so a step's condition is not parenthesised: {scope_condition}")
     try:
         if is_linux(job):
@@ -1113,16 +1130,25 @@ def draft_guard_only(expr):
 DRAFT_GUARD = "github.event_name != 'pull_request' || !github.event.pull_request.draft"
 # Each merge and rest job's scope output, read by its suite steps as the gated Windows jobs read theirs (checks-windows reads
 # checks_windows). checks-windows-rest-2 reads its own output, which repeats checks_windows_rest's value.
+# checks-windows-rest-4 reads checks_windows_rest; checks-windows-rest-5 reads checks_windows_rest_2, as -3 does.
 SUITE_FLAG = {**{name: "checks_windows_merge" for name in WINDOWS_MERGE_JOBS}, "checks-windows-rest": "checks_windows_rest",
-              "checks-windows-rest-2": "checks_windows_rest_2", "checks-windows-rest-3": "checks_windows_rest_2"}
+              "checks-windows-rest-2": "checks_windows_rest_2", "checks-windows-rest-3": "checks_windows_rest_2",
+              "checks-windows-rest-4": "checks_windows_rest", "checks-windows-rest-5": "checks_windows_rest_2"}
 SWEEP_STEP_CMDS = ("python3 janitor/mutate_sweep.py", "python janitor/mutate_sweep.py")
 # checks-macos keeps its sweep-union checkout and setup (sweep_job_problems reads them), so it stays a sweep job after its sweep steps left.
-SWEEP_JOBS = ("checks-macos", "checks-macos-sweep", "checks-windows-sweep")
+SWEEP_JOBS = ("checks-macos", "checks-macos-sweep", "checks-windows-sweep", "checks-windows-sweep-2")
 
 
-def sweep_union(own):
-    """The condition a sweep job's checkout and setup carry: its own flag, the sweep flag, or an event other than pull_request (R62)."""
-    return f"needs.scope.outputs.{own} == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request'"
+def starts_on_merge_group(job):
+    """True when a merge queue run starts the job: its job-level if holds on a merge_group run for some value of the scope flags."""
+    return not job["if"] or any(eval_if(job["if"], "merge_group", flag) for flag in ("true", "false"))
+
+
+def sweep_union(own, queue=False):
+    """The condition a sweep job's checkout and setup carry: its own flag, the sweep flag, or an event other than pull_request (R62).
+    A job that a merge queue run starts (queue) reads QUEUE_EVENT_CLAUSE for that event, so the run follows its flags."""
+    event = QUEUE_EVENT_CLAUSE if queue else "github.event_name != 'pull_request'"
+    return f"needs.scope.outputs.{own} == 'true' || needs.scope.outputs.sweep == 'true' || {event}"
 
 
 def full_suite_problems(name, job):
@@ -1163,16 +1189,18 @@ def sweep_job_problems(name, job, flag=None):
     suite = [st for st in job["steps"] if not st.get("uses") and key(st) not in SWEEP_STEP_CMDS]
     setup = [st for st in job["steps"] if st.get("uses")]
     conds = {scope_candidate(e) for e in map(step_if, suite) if e is not None}
-    if len(conds) != 1:
-        return problems + [f"{name}: its suite steps carry no one scope condition (none carries one, or they disagree)"]
-    scope_condition = conds.pop()
-    problems += scope_condition_property_problems(name, scope_condition, job, flag)
-    for st in suite:
-        if scope_condition_rest(step_if(st), scope_condition) is None:
-            problems.append(f"{name}: step {st.get('name') or st.get('run')} lacks the scope condition: {step_if(st)}")
+    if suite:  # a job that holds only the mutation step (one step per job) has no suite step to carry the condition
+        if len(conds) != 1:
+            return problems + [f"{name}: its suite steps carry no one scope condition (none carries one, or they disagree)"]
+        scope_condition = conds.pop()
+        problems += scope_condition_property_problems(name, scope_condition, job, flag)
+        for st in suite:
+            if scope_condition_rest(step_if(st), scope_condition) is None:
+                problems.append(f"{name}: step {st.get('name') or st.get('run')} lacks the scope condition: {step_if(st)}")
+    want = sweep_union(own, starts_on_merge_group(job))
     for st in setup:
-        if step_if(st) != sweep_union(own):
-            problems.append(f"{name}: {st.get('uses')} carries {step_if(st)!r}, want {sweep_union(own)!r}")
+        if step_if(st) != want:
+            problems.append(f"{name}: {st.get('uses')} carries {step_if(st)!r}, want {want!r}")
     for st in job["steps"]:
         if key(st) in SWEEP_STEP_CMDS and "needs.scope.outputs.sweep == 'true'" not in (step_if(st) or ""):
             problems.append(f"{name}: the sweep mutation step does not read the sweep flag: {step_if(st)}")
@@ -1267,10 +1295,11 @@ def hardening_problems(text):
     if n != 1 or merge_homes != ["checks-windows-merge"]:
         problems.append(f"MERGE_TESTS appears {n} times in checks.yml, in {merge_homes}, want 1 in checks-windows-merge (the slice's env)")
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
+    # The Linux merge shard steps (LINUX_MERGE_CMD) are homes too: each sets its own MERGE_SHARD in its env.
     for var in SHARD_VAR.values():
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
-                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD))
+                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) == LINUX_MERGE_CMD))
         mentions = sum(strip_comment(line).count(var) for line in text.splitlines())  # a comment that names the var is no home
         if mentions != homes:
             problems.append(f"{var} appears {mentions} times in checks.yml, want {homes} (once per shard step's env)")
@@ -1529,6 +1558,13 @@ def linux_split_problems(text):
             problems.append(f"{cmd!r} runs {len(homes)} times in {LINUX_SPLIT}: {[j for j, _ in homes]}")
         else:
             problems += pin_problems(homes[0][0], homes[0][1], cmd, want_if, want_shell, keep_running=True)
+    for cmd, (want_if, want_shell, shard_jobs, var) in LINUX_SHARDED.items():
+        for index, job in enumerate(shard_jobs, 1):
+            steps = [st for st in step_blocks(job_block(text, job) or "") if cmd in run_lines(st)]
+            if len(steps) != 1:
+                problems.append(f"{job}: {cmd!r} runs {len(steps)} times, want once (shard {index} of {len(shard_jobs)})")
+            else:
+                problems += pin_problems(job, steps[0], cmd, want_if, want_shell, want_env={var: f"{index}/{len(shard_jobs)}"}, keep_running=True)
     return problems
 
 
@@ -1743,6 +1779,17 @@ class WindowsSplit(unittest.TestCase):
         for label, text in bad.items():
             with self.subTest(defect=label):
                 self.assertTrue(waiting_page_problems(text), label)
+
+    def test_scope_condition_names_an_and_outside_the_queue_clause(self):
+        # A `&&` in a scope condition is allowed only inside QUEUE_EVENT_CLAUSE. Named failure: a step's E joined to the scope
+        # condition without parentheses, so E runs inside it. The real jobs are read by test_scope_job_checks_every_other_job.
+        job, flag = {"os": "windows-latest"}, "pointer_windows"
+        good = f"needs.scope.outputs.{flag} == 'true' || {QUEUE_EVENT_CLAUSE}"
+        bad = f"needs.scope.outputs.{flag} == 'true' || github.event_name != 'pull_request' && github.event_name != 'merge_group'"
+        self.assertEqual(scope_condition_property_problems("pointer-windows", good, job, flag), [],
+                         "the queue clause, parenthesised, is named as a missing parenthesis")
+        self.assertTrue([p for p in scope_condition_property_problems("pointer-windows", bad, job, flag) if "has &&" in p],
+                        "a top-level && in a scope condition is not named")
 
     def test_scope_job_checks_every_other_job(self):
         self.assertEqual(scope_problems(self.text), [])
@@ -2001,7 +2048,8 @@ class WindowsSplit(unittest.TestCase):
 
         # Ruling (owner, 21:19 CST Nov 24 2026): the base job's full step is off on a ready pull_request, and its slice step runs
         # there (the R62 merge slice is back). The good doc has both steps in the owner's shape.
-        full_new = full_e.replace("!cancelled() && ", "!cancelled() && github.event_name != 'pull_request' && ", 1)
+        # Built from the literal text, not from BASE_IF_PIN, the pin this case is checked against: a wrong base pin must fail it.
+        full_new = full_e.replace("!cancelled() && ", "!cancelled() && github.event_name != 'pull_request' && ", 1).replace("checks_windows_merge == 'true' || github.event_name != 'pull_request'", "checks_windows_merge == 'true' || " + QUEUE_EVENT_CLAUSE)
 
         def doc(with_slice=False, env="windows-slice", full=full_e, slice_cond=slice_e):
             full_step = f"      - name: Full\n        if: ${{{{ ({scope_condition}) && {full} }}}}\n        run: python merge/test_merge.py\n"
@@ -2156,19 +2204,19 @@ class WindowsSplit(unittest.TestCase):
         def shard_job(name, shard, os_="ubuntu-latest"):
             return (f"  {name}:\n    runs-on: {os_}\n    steps:\n      - run: python3 hooks/mutate_guard.py\n"
                     f"        env:\n          MUTATE_SHARD: {shard}\n")
-        three = "jobs:\n" + shard_job("checks-mutate-guard", "1/3") + shard_job("checks-mutate-guard-b", "2/3") \
-            + shard_job("checks-mutate-guard-c", "3/3")
-        self.assertEqual(mutate_problems(three), [])
-        self.assertTrue(mutate_problems(three.replace("checks-mutate-guard-c", "checks")))  # a shard in the lint job
-        self.assertTrue(mutate_problems(three.replace("checks-mutate-guard-c:\n    runs-on: ubuntu-latest",
-                                                      "checks-mutate-guard-c:\n    runs-on: windows-latest")))  # on Windows
-        self.assertEqual(mutate_problems(three.replace("MUTATE_SHARD: 2/3", "MUTATE_SHARD: \"2/3\"  # shard two")), [])  # quotes and comment
-        self.assertEqual(mutate_problems("jobs:\n" + shard_job("checks-mutate-guard-c", "3/3") + shard_job("checks-mutate-guard", "1/3")
-                                         + shard_job("checks-mutate-guard-b", "2/3")), [])  # job order is free
-        self.assertTrue(mutate_problems(three.replace("2/3", "1/3")))  # two shards run the same mutants
-        self.assertTrue(mutate_problems(three.replace("        env:\n          MUTATE_SHARD: 3/3\n", "")))  # no shard set: runs all
-        self.assertTrue(mutate_problems("jobs:\n" + shard_job("checks-mutate-guard", "1/3")))  # shards 2 and 3 missing
-        self.assertTrue(mutate_problems(three + shard_job("checks", "1/3")))  # runs twice
+        n = len(MUTATE_JOBS)  # the fixture is one job per shard of MUTATE_JOBS, so a shard count change moves it with the constant
+        parts = [shard_job(name, f"{i}/{n}") for i, name in enumerate(MUTATE_JOBS, 1)]
+        full = "jobs:\n" + "".join(parts)
+        self.assertEqual(mutate_problems(full), [])
+        self.assertTrue(mutate_problems(full.replace(MUTATE_JOBS[2], "checks")))  # a shard in the lint job
+        self.assertTrue(mutate_problems(full.replace(f"{MUTATE_JOBS[2]}:\n    runs-on: ubuntu-latest",
+                                                     f"{MUTATE_JOBS[2]}:\n    runs-on: windows-latest")))  # on Windows
+        self.assertEqual(mutate_problems(full.replace(f"MUTATE_SHARD: 2/{n}", f"MUTATE_SHARD: \"2/{n}\"  # shard two")), [])  # quotes and comment
+        self.assertEqual(mutate_problems("jobs:\n" + "".join(reversed(parts))), [])  # job order is free
+        self.assertTrue(mutate_problems(full.replace(f"2/{n}", f"1/{n}")))  # two shards run the same mutants
+        self.assertTrue(mutate_problems(full.replace(f"        env:\n          MUTATE_SHARD: {n}/{n}\n", "")))  # no shard set: runs all
+        self.assertTrue(mutate_problems("jobs:\n" + shard_job(MUTATE_JOBS[0], f"1/{n}")))  # shards 2 to n missing
+        self.assertTrue(mutate_problems(full + shard_job("checks", f"1/{n}")))  # runs twice
 
 
 def split_doc(jobs):
@@ -2385,6 +2433,9 @@ class SplitJobs(unittest.TestCase):
             jobs = {job: list(rs[cuts[k]:cuts[k + 1]]) for k, job in enumerate(LINUX_SPLIT)}
             for job, row in extra:
                 jobs[job].append(row)
+            # The Linux merge suite's shard jobs (in LINUX_SPLIT too): each also runs it once, with its own MERGE_SHARD (LINUX_SHARDED).
+            for k, job in enumerate(LINUX_MERGE_JOBS, 1):
+                jobs[job].append((LINUX_MERGE_CMD, LINUX_CODE, None, {"MERGE_SHARD": f"{k}/{len(LINUX_MERGE_JOBS)}"}))
             return split_doc({job: ("ubuntu-latest", share) for job, share in jobs.items()})
 
         self.assertEqual(linux_split_problems(doc(rows)), [])
@@ -3123,18 +3174,19 @@ def runs_with_condition(job, st, event, flag_value, draft, skip_value):
     return expr is None or eval_if(expr, event, flag_value, draft=draft)
 
 
-def eval_with(expr, event, values, default="false", draft=False):
-    """eval_if with one value per scope flag: `values` maps a flag to its value, and every other flag reads `default`."""
-    return bool(eval_value(expr, event, default, draft=draft, values=values))
+def eval_with(expr, event, values, default="false", draft=False, action=None):
+    """eval_if with one value per scope flag: `values` maps a flag to its value, and every other flag reads `default`.
+    `action` is the event's action (github.event.action), such as ready_for_review; an if: that reads it needs one."""
+    return bool(eval_value(expr, event, default, draft=draft, values=values, action=action))
 
 
-def runs_with_values(job, st, event, values, draft=False):
+def runs_with_values(job, st, event, values, draft=False, action=None):
     """runs_on with one value per scope output (eval_with), the job's own if counted too. It reads the step's raw `if:`, so a
     records-only value in `values` counts."""
-    if job["if"] is not None and not eval_with(job["if"], event, values, draft=draft):
+    if job["if"] is not None and not eval_with(job["if"], event, values, draft=draft, action=action):
         return False
     expr = st.get("if")
-    return expr is None or eval_with(expr, event, values, draft=draft)
+    return expr is None or eval_with(expr, event, values, draft=draft, action=action)
 
 
 class SweepOnReadyPull(unittest.TestCase):
@@ -3197,6 +3249,22 @@ class SweepOnReadyPull(unittest.TestCase):
             with self.subTest(job=job):
                 self.assertEqual(step_env(st), {}, f"{label} sweep step has an env: {step_env(st)}")
                 self.assertEqual(run_lines(st), [cmd], f"{label} sweep step runs {run_lines(st)}, want {cmd}")
+
+
+class WindowsSweepJobs(unittest.TestCase):
+    """One step per Windows sweep job: the janitor fixture suite and the mutation test each run in a job of their own (SWEEP_JOBS)."""
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.jobs = all_jobs(f.read())
+
+    def test_each_windows_sweep_job_holds_one_step(self):
+        # Named failure: a Windows sweep job runs both the fixture suite and the mutation test, so their two caps share one job.
+        for job in (name for name in SWEEP_JOBS if name.startswith("checks-windows-sweep")):
+            with self.subTest(job=job):
+                self.assertIn(job, self.jobs, f"{job} is not a job in checks.yml")
+                runs = [st.get("run") for st in self.jobs[job]["steps"] if st.get("run")]
+                self.assertEqual(len(runs), 1, f"{job} runs {len(runs)} steps, want one: {runs}")
 
 
 class ReadyPullShards(unittest.TestCase):
@@ -4509,6 +4577,7 @@ INSTALL_VAR = "INSTALL_SRC_SHARD"
 # (suite, its step's run line, its shard variable, the family of jobs that must hold its shards)
 SHARD_SUITES = (
     ("windows merge", MERGE_CMD, MERGE_VAR, WINDOWS_MERGE_JOBS),
+    ("linux merge", LINUX_MERGE_CMD, MERGE_VAR, LINUX_MERGE_JOBS),
     ("windows guard", GUARD_CMD, GUARD_VAR, WINDOWS_GUARD_JOBS),
     ("linux guard", LINUX_GUARD, GUARD_VAR, LINUX_GUARD_JOBS),
     ("install checkout-detection", INSTALL_CMD, INSTALL_VAR, INSTALL_JOBS),

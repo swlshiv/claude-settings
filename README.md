@@ -30,7 +30,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `testing/` | A shared test helper, `skip-locally-fail-in-ci.mjs`. |
 | `tools/` | `mem-monitor.ps1`, a manual Windows memory monitor. No installer lands it, and no hook runs it. |
 | `docs/decisions/`, `docs/debts/`, `docs/plans/` | The records: one file per ruling, known gap or deferred item, and plan. See `docs/debts/README.md`. |
-| `docs/` | The generated pages: `records.md` indexes the records, `catalog.md` lists hooks, mods and skills. |
+| `docs/` | `records.md` indexes the records and `catalog.md` lists hooks, mods and skills. CI writes both to the `pages` branch, so main holds neither: `git show origin/pages:docs/records.md`. Compare the page's line 3 (`Built from commit <sha>`) with `git rev-parse origin/main`; where they differ, prefer a local build: `python3 lint/hook_catalog.py --out <scratch>`. <!-- ste-disable-line STALE001 --> |
 | `.github/` | `checks.yml`, the CI that checks this repo, and this repo's stamp config. |
 | `.claude/` | Instructions that load only in sessions on this repo. |
 | `.gitattributes`, `.gitignore` | The line-ending rules, and the files that git leaves out. |
@@ -91,16 +91,23 @@ rm -f "$f"
 exit 0
 ```
 
-Also set these as environment variables in the same cloud environment menu. They are
+Also paste these as environment variables in the same cloud environment menu. They are
 the `env` keys of `settings.json` (read `settings.json` `env`; decision `agent-model-cap`),
 but a session can start without them. Measured in another session: the SessionStart refresh
 rewrites `settings.json` after Claude Code reads it.
 
-* `CLAUDE_CODE_SUBAGENT_MODEL=sonnet`
-* `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet`
-* `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`
-* `PLAYWRIGHT_SKIP_BROWSER_GC=1` (decision `playwright-install-once`)
-* `MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git` (decision `session-messages`)
+```text
+CLAUDE_CODE_SUBAGENT_MODEL=sonnet
+CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet
+CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1
+PLAYWRIGHT_SKIP_BROWSER_GC=1
+MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git
+CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=92
+```
+
+The last three belong to decisions `playwright-install-once`, `session-messages` and
+`idle-resume-compacts`. Cloud sessions set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` themselves;
+the value set here generally wins (the owner, 14:34 CST Dec 13, 2026).
 
 The cloud image already has Playwright's Chromium in `/opt/pw-browsers`. Sessions set
 `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`. A setup

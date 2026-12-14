@@ -19,7 +19,8 @@ Five merges are on main:
 Created at 06:56 CST Dec 12, 2026 (created_at 06:56:24 CST), on `swlshiv/claude-settings`:
 
 - Ruleset id `29362865`, name `main-merge-queue-trial`.
-- Merge queue: method MERGE, build 5, merge 1 to 5, min entries 1, wait 0 minutes, grouping ALLGREEN, check timeout 90 minutes.
+- Merge queue at creation: method MERGE, build 5, merge 1 to 5, min entries 1, wait 0 minutes, grouping ALLGREEN, check timeout 90 minutes.
+- Merge queue live at 17:29 CST Dec 13, 2026 (read back): build 5, merge at most 100, check timeout 360 minutes (GitHub's maximum; see decision `merge-needs-current-base`).
 - Required check `all-jobs-passed`, with app id (integration_id) 15368.
 - No bypass actors.
 - Classic branch protection on main stays as it is.
