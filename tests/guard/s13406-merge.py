@@ -58,6 +58,13 @@ for _name, _command in (
 sh("pr-body-empty: an edit with no body flag is allowed", "gh pr edit 12 --title x", "allow", cwd=NOGIT)
 sh("pr-body-empty: a body that holds the placeholder word in prose is allowed",
    "gh pr edit 12 --body 'replace the PLACEHOLDER text in the summary'", "allow", cwd=NOGIT)
+# A body read from a file (--body-file) is judged on its text: a blank file is refused, a filled one is allowed.
+sh("pr-body-empty: create with a blank body file is refused",
+   "gh pr create --draft --title x --body-file " + slash(PR_BODY_BLANK), "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: edit to a blank body file is refused",
+   "gh pr edit 12 --body-file " + slash(PR_BODY_BLANK), "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: create with a filled body file is allowed",
+   "gh pr create --draft --title x --body-file " + slash(MSG_NOGIT), "allow", cwd=NOGIT)
 # The MCP create and update tools carry the body as a field, and the same rule judges that field (decision blank-pr-body-refused).
 # Each create passes draft true, so the draft-pr rule does not answer first.
 add("pr-body-empty: MCP create with an empty body is refused", "deny", rule=PR_BODY_RULE,
