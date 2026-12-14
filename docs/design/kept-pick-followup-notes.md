@@ -83,7 +83,7 @@ the page read or not".
 6. **Where the reply lands (`#s=reply`).** Every option keeps the strip row. In Back in its tier and
    in A Follow-ups area, the open strip row adds "Go to its card" (drawn open on the tier option
    only; the area option draws the row closed).
-   - Back in its tier (`f-place-tier`): the card returns to its tier, marked Your turn and New reply,
+   - Back in its tier (its card, id f-place-tier): the card returns to its tier, marked Your turn and New reply,
      as a comment's card returns today. Gain: one rule for every item he owes; no new area. Loss: it
      sits among cards that ask for a pick.
    - A Follow-ups area (`f-place-area`): a new area above the tiers holds only kept picks with a reply.
@@ -140,7 +140,7 @@ exception and the `act: "close"` case.
 
 ## Critique pass
 
-Run as `impeccable critique` in one context: this designer has no sub-agent tool, and the snapshot
+Run as `impeccable critique` in one context: this designer has no agent tool, and the snapshot
 step is outside the write scope. The launcher context step did not run; the repo has no PRODUCT.md
 or DESIGN.md.
 
