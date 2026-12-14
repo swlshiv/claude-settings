@@ -59,6 +59,16 @@ def loads_dynamic(name):
     return importlib.import_module(name)
 
 
+def loads_by_path():
+    import importlib.util
+    return importlib.util.spec_from_file_location("fx_target", "fx_target.py")
+
+
+def loads_by_path_dynamic(path):
+    import importlib.util
+    return importlib.util.spec_from_file_location("fx_target", path)
+
+
 def unrelated():
     return 1
 """
@@ -70,7 +80,7 @@ FIXTURE = {
 }
 FIXTURE_CHECKS = {("fx_caller", name) for name in (
     "direct_user", "calls_target", "by_value", "reads_constant", "imports_only", "loads_by_name", "loads_dynamic",
-    "unrelated")}
+    "loads_by_path", "loads_by_path_dynamic", "unrelated")}
 # the five checks that reach an importlib load of feedback_guard (reread_check.inbox_closed); judge and
 # answered_claims.answered_claim_hit were already selected
 FEEDBACK_GUARD_LOADERS = (
@@ -126,19 +136,20 @@ def case_import_only_selects_check():
 
 
 def case_literal_load_selects_check():
-    """A check that loads a module by a literal name is selected for that module."""
-    return fixture_problems("fx_target", must=("loads_by_name",))
+    """A check that loads a module by a literal name, or by a literal file path, is selected for that module."""
+    return fixture_problems("fx_target", must=("loads_by_name", "loads_by_path"))
 
 
 def case_dynamic_load_selects_every_module():
-    """A check with a load that has no literal target is selected for every named module."""
-    return fixture_problems("fx_callee", must=("loads_dynamic",))
+    """A check with a load that has no literal target, a name or a file path, is selected for every named module."""
+    return fixture_problems("fx_callee", must=("loads_dynamic", "loads_by_path_dynamic"))
 
 
 def case_unrelated_checks_not_selected():
-    """Green control: a check that uses no named module is not selected, and a direct call still selects its check."""
+    """Green control: a check that uses no named module is not selected, and a direct call still selects its check. A load
+    by a literal path names only its module, so fx_callee does not select it."""
     return fixture_problems("fx_callee", must=("direct_user",), must_not=("unrelated", "imports_only", "loads_by_name",
-                                                                             "calls_target"))
+                                                                             "calls_target", "loads_by_path"))
 
 
 def case_unreached_module_is_whole_run():
