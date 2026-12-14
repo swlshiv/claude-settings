@@ -25234,6 +25234,8 @@ class ReviewArgs(ReviewEnv):
     def test_head_needs_review_record(self):
         _out, err = self.assert_usage_error("7", "--head", REVIEW_HEAD)
         self.assertIn("go with --review-record", err)
+        _out, err = self.assert_usage_error("7", "--post")
+        self.assertIn("--review-record", err, "--post alone is refused, but the refusal does not name --review-record")
         rc, out, err = self.run_args("7")
         self.assertEqual(rc, 0, out + err)
 
