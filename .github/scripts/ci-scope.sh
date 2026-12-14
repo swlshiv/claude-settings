@@ -260,8 +260,14 @@ if [ -n "$files" ]; then
     case "$f" in
       hooks/mutate_guard.py|hooks/mutate_shared.py|hooks/_nowindow.py|hooks/cut_list.py|hooks/git_bash.py|hooks/tree_export.py|lint/rule_audit.py|testing/tracked_tree.py) selector_changed=1 ;;
     esac
-    # The selector maps a .py path to the suites that test it. No other path: a suite may read it through a folder listing.
-    case "$f" in *.py) ;; *) unmapped=1 ;; esac
+    # The selector maps a .py path to the suites that test it, and a .md path under docs/ to the suites that name it: a suite that lists a
+    # folder is in WHOLE_TREE_SUITES, and a doc step also runs on its doc flag. No other path is mapped. The first arm's records are mapped
+    # neither: a suite reads each under a name it builds at run time, or product code reads it with no proof that each reader is picked.
+    case "$f" in
+      docs/decisions/agent-model-cap.md|docs/decisions/session-tiers.md|docs/decisions/standing-merge-grant.md|docs/decisions/auto-mode-owner-acts.md|docs/debts/windows-merge-dead-pid-trees.md) unmapped=1 ;; # glossary-ok: the records' file names
+      *.py|docs/*.md) ;;
+      *) unmapped=1 ;;
+    esac
   done <<< "$files"
   # SCOPE_FILES (the header) skips the guard-inputs pass below, which reads every changed path of the range, and keeps the landed-dir read.
   if [ -z "${SCOPE_FILES:-}" ]; then
@@ -323,7 +329,7 @@ case "$on" in *" code "*) case "$on" in *" guard "*) on="$on checks_guard " ;; e
 # (checks.yml: the term names the step's own suite). A push or a merge queue run with a proven base picks, and so does a draft pull request
 # (DRAFT=true, whose diff is BASE_SHA...HEAD): the selector (hooks/mutate_guard.py --lint-suites, found by this script's own path) lists the
 # suites that test the changed paths, and the list adds WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder
-# readers). Every other case is `all`: a code run whose diff holds a path that is not .py, a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
+# readers). Every other case is `all`: a code run whose diff holds a path the selector cannot map (the last case above), a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
 # (bin/ci-job makes no picks of its own for this), a run with no readable range, a run whose every flag is on (a path the table does not name, a change to
 # this script or the workflow), a change to the selector or its imports, and a selector that exits non-zero or runs past
 # CI_SCOPE_SELECTOR_LIMIT seconds (60 by default). The wrapper's own python reads WHOLE_TREE_SUITES by `ast`, so it runs no code of the selector.
