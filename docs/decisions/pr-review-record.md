@@ -11,6 +11,11 @@ Owner, 2026-11-01 04:26 CST, waiting-page item 113 a. Source: the brief. The wai
 
 Source: `waiting/items/builder-probe-round-4.json` on the roadmap branch. That grant covers only that change (rule `outcomes-grant-covers-named-act`). The coordinator's brief for step `record-granted-round` lets the record hold a granted round.
 
+Owner, 2026-12-13 20:16 CST, asked whether the tool posting its own review record should ask him each time. Words: "i dont need to be asked at all on that". The coordinator relayed it.
+
+- `merge <pr> --review-record --post` posts with no ask.
+- The `merge * --review-record *` allow rules in `settings.json` admit that call.
+
 Owner, 2026-11-10 14:07 CST, typed in the retrospective session. The coordinator relayed it at 14:08 CST. Words: "i agree on letting it survive a clean merge where batch ci sees the problem rather than asecond review i agree it shd be mechanical tooo"
 
 - A clean merge of main keeps a review log valid. The merge tool proves the merge mechanically.

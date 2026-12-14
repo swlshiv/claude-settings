@@ -4182,12 +4182,12 @@ REVIEW_READ_TIMEOUT = 30  # seconds for one gh read
 REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's timeout, the command-hook-timeout row (settings.json); the question and relay checks run outside this budget
 REVIEW_NO_PR = (
     "Review-record guard: a line of this reply claims a review PASS but names no pull request. Name it as #<n> on that "
-    "line, and give it a review record for its live head (`merge <pr> --review-record ...`, then post the record on the PR)."
+    "line, and give it a review record for its live head (`merge <pr> --review-record ... --post` posts it on the PR)."
 )
 REVIEW_NO_RECORD = (
     "Review-record guard: this reply claims a review PASS for PR #%d, and that PR has no review record for its live head. "
     "Remedy: have the reviewer run `merge %d --review-record --head <the head the reviewer read> --kind <kind> --guard "
-    "<yes|no> --round <N:ROLE:MODEL:VERDICT>`, post the record it prints as a comment on PR #%d, then report again."
+    "<yes|no> --round <N:ROLE:MODEL:VERDICT> --post`, which posts the record as a comment on PR #%d, then report again."
 )
 # The record for the live head is posted, but merge's review_state reads it open or held: name that state and its why.
 REVIEW_NOT_DONE = (
@@ -4197,7 +4197,7 @@ REVIEW_NOT_DONE = (
 REVIEW_UNPARSED = (
     "Review-record guard: this reply claims a review PASS for PR #%d, and the newest review record on that PR does not parse, "
     "so merge reads no record from it.%s Remedy: have the reviewer run `merge %d --review-record --head <the head the reviewer "
-    "read> --kind <kind> --guard <yes|no> --round <N:ROLE:MODEL:VERDICT>`, post the record it prints as a new comment on "
+    "read> --kind <kind> --guard <yes|no> --round <N:ROLE:MODEL:VERDICT> --post`, which posts the record as a new comment on "
     "PR #%d, then report again."
 )
 REVIEW_UNPARSED_CI = (" Cause: the CI line must be the last line before `---`, and nothing may follow it; a line after the CI "
