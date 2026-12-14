@@ -204,6 +204,7 @@ temporary worktree, one `git show` and one run of the records generator, once pe
 """
 import bisect
 import datetime
+import html
 import json
 import os
 import re
@@ -218,6 +219,7 @@ from _transcript import (  # noqa: E402
 import layout  # noqa: E402
 import _clause  # noqa: E402
 import search_claims  # noqa: E402  the Sheet check parser and search matcher (one home)
+from _transcript import queued_prompt, _record_text  # noqa: E402
 
 HOOKS_DIR = os.path.join(HERE, "..", "hooks")
 _STAMP = re.compile(rb'^INSTALL_ID = "([^"]+)"', re.MULTILINE)
@@ -1353,7 +1355,9 @@ def agent_pin(role):
 def _closed_by_notice(text):
     """The agent ids a completion notice in `text` closes: stall_watch's parser, the one home.
     It loads on first use, and a missing module closes nothing, so a spawn stays running."""
-    sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
+    folder = os.path.join(HERE, "..", "hooks")
+    if folder not in sys.path:  # one entry, however many notices are read
+        sys.path.insert(0, folder)
     try:
         from stall_watch import closed_by_notice
     except ImportError:
@@ -1366,12 +1370,27 @@ class Spawned(dict):
     finished = frozenset()
 
 
-def spawn_models(records):
-    """Map each named role spawned in `records` to the set of model families it ran on.
+def _named_spawn(call):
+    """(role, model family) of the tool call `call` when it spawns a named role, else None.
 
     A spawn's model is its call's `model` field, else its agent file's pin, else
     CLAUDE_CODE_SUBAGENT_MODEL; Claude Code reads them in that order. A spawn none of them
-    resolve adds '' (unknown), which never counts as a mismatch.
+    resolve gives '' (unknown).
+    """
+    if call.get("name") not in SPAWN_TOOLS:
+        return None
+    inp = call.get("input") or {}
+    role = str(inp.get("subagent_type") or "").lower().rsplit(":", 1)[-1].strip()  # "cs-build:builder" is a builder
+    if role not in NAMED_ROLES:
+        return None
+    return role, model_family(inp.get("model")) or model_family(agent_pin(role)) or \
+        model_family(os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL"))
+
+
+def spawn_models(records):
+    """Map each named role spawned in `records` to the set of model families it ran on.
+
+    A spawn's model is _named_spawn's. An unknown one adds '', which never counts as a mismatch.
 
     A running spawn has no result yet, or only a background-launch result. It joins the map
     but not `finished`.
@@ -1395,18 +1414,67 @@ def spawn_models(records):
     found, finished = Spawned(), set()
     for rec in records:
         for b in tool_uses(rec):
-            if b.get("name") not in SPAWN_TOOLS or b.get("id") in failed:
+            spawn = None if b.get("id") in failed else _named_spawn(b)
+            if spawn is None:
                 continue
-            inp = b.get("input") or {}
-            role = str(inp.get("subagent_type") or "").lower().rsplit(":", 1)[-1].strip()  # "cs-build:builder" is a builder
-            if role not in NAMED_ROLES:
-                continue
-            model = model_family(inp.get("model")) or model_family(agent_pin(role)) or \
-                model_family(os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL"))
+            role, model = spawn
             found.setdefault(role, set()).add(model)
             if not b.get("id") or b.get("id") in answered:  # no id: no result to wait for
                 finished.add(role)
     found.finished = frozenset(finished)
+    return found
+
+
+def _message_text(rec):
+    """The text of `rec` when it is a message of the main session (a user record, a queued_command attachment), else ''.
+    A tool result, a compaction summary or an agent's own record only quotes a notice."""
+    if rec.get("type") != "user":
+        return queued_prompt(rec) or ""
+    if rec.get("isSidechain") or rec.get("isCompactSummary"):
+        return ""
+    return _record_text(rec)
+
+
+def _notice_blocks(text):
+    """Each task notice in `text`, from its opening tag through its closing tag."""
+    close = TASK_NOTIFICATION_TAG.replace("<", "</", 1)
+    parts = (part.partition(close) for part in text.split(TASK_NOTIFICATION_TAG)[1:])
+    return [TASK_NOTIFICATION_TAG + body + end for body, end, _after in parts]
+
+
+def report_window_models(records, window):
+    """spawn_models of the report window that done_models_problem judges: the spawns made in `window` (the records
+    of `records` since the previous report). A role with such a spawn also gets the model of each of its spawns whose
+    agent has a completion notice in `window`: an agent started before the report and reported after it, a resumed
+    agent's later run included. That late completion adds no role and leaves `finished` alone. A peer session's record
+    is no notice, and a notice whose text already appeared before the window is a repeat and adds nothing."""
+    found = spawn_models(window)
+    if not found:
+        return found
+    earlier, done = None, set()
+    for rec in window:
+        if is_peer(rec):
+            continue
+        for block in _notice_blocks(_message_text(rec)):
+            if earlier is None:  # read once, and only when the window holds a notice
+                earlier = [t for t in map(_message_text, records[:len(records) - len(window)])
+                           if TASK_NOTIFICATION_TAG in t]
+            if not any(block in t for t in earlier):
+                done.update(_closed_by_notice(block))
+    if not done:
+        return found
+    # The notice names the agent id; the spawn call's result carries that id, foreground or background.
+    calls = set()
+    for rec in records:
+        result = rec.get("toolUseResult")
+        agent = result.get("agentId") if isinstance(result, dict) else None
+        if isinstance(agent, str) and agent in done:
+            calls.update(b.get("tool_use_id") for b in tool_results(rec))
+    for rec in records:
+        for b in tool_uses(rec):
+            spawn = _named_spawn(b) if b.get("id") in calls else None
+            if spawn and spawn[0] in found:
+                found[spawn[0]].add(spawn[1])
     return found
 
 
@@ -1451,8 +1519,9 @@ def done_models_problem(text, spawned, every=None, window=None):
     """Name what Done gets wrong about the spawned roles' models, else ''.
 
     `spawned` is the turn's spawns and sets which roles Done must name. `every` is the whole transcript's
-    spawns, a compaction included. `window` is the spawns made since the session's previous report (the whole
-    transcript with none). Two checks judge each model Done names for a role:
+    spawns, a compaction included. `window` is report_window_models' map: the spawns made since the session's
+    previous report (the whole transcript with none), widened by late completions. Two checks judge each model Done
+    names for a role:
     - it must be one that role ran in the turn or anywhere in the transcript; a spawn whose model is unknown ''
       in the turn lets any name pass, and an unknown earlier spawn is no model;
     - when the role has spawns in the window and all are resolved, at least one model named for it must be one
@@ -2102,6 +2171,52 @@ def asks_a_question(text):
     return bool(QUESTION_MARK_RE.search(QUOTED_RE.sub("", kept)))
 
 
+# Quotes and brackets around a question become spaces, so a wrapped sentence matches its bare twin; a
+# single quote goes only at a word edge, so "don't" keeps its apostrophe.
+WRAP_RE = re.compile(r"[\"“”()\[\]{}]|(?<!\w)['‘’]|['‘’](?!\w)")
+SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
+MARKUP_RE = re.compile(r"[*_`]")
+
+
+def _question_sentences(text):
+    """The "?" sentences of `text`, markup and wrapping quotes stripped, whitespace collapsed, case folded.
+    A sentence ends at ".", "!" or "?" before whitespace or the end of a line, never inside "v3.0" or "bar.py".
+    Splitting first, then keeping the pieces that end in "?", reads a long line in linear time."""
+    plain = WRAP_RE.sub(" ", MARKUP_RE.sub("", html.unescape(text)))
+    found = set()
+    for line in plain.splitlines():
+        for piece in SENTENCE_END_RE.split(line.strip()):
+            piece = " ".join(piece.split()).casefold()
+            if piece.endswith("?"):
+                found.add(re.sub(r"^\W+", "", piece))
+    return found - {"", "?"}
+
+
+def _same_question(quote, sent):
+    """Equal, or one ends the other at a word boundary and the shorter has 4 words or more (so a label
+    like "Q:" before the sentence matches, but "ok?" inside "Lane 3 is ok?" or "Ready?" in "Already?" does not)."""
+    short, long_ = sorted((quote, sent), key=len)
+    if short == long_:
+        return True
+    return long_.endswith(" " + short) and len(short.split()) >= 4
+
+
+def relayed_question(records, text):
+    """True when a "?" sentence that Input Needed quotes or blockquotes matches a "?" sentence of a peer
+    message anywhere in `records` (questions-reach-page: the reply relays a peer's question for the owner).
+    A quote of the owner's own words, or of a sentence no peer sent, is no relay."""
+    section = input_needed_section(text)
+    if not section.strip():
+        return False
+    spans = [m.group(0)[1:-1] for m in QUOTED_RE.finditer(section)]
+    spans += [re.sub(r"^[\s>]+", "", line) for line in section.splitlines() if line.lstrip().startswith(">")]
+    asked = set().union(*(_question_sentences(span) for span in spans))
+    if not asked:
+        return False
+    mail = set().union(*(_question_sentences(_record_text(rec)) for rec in records if is_peer(rec)))
+    return any(_same_question(q, m) for q in asked for m in mail)
+
+
 # compaction-carry: after a compaction the session reports two lines, `Recovered:` (what it got back
 # from git, the page or a digest) and `Handoff gave:` (what the handoff supplied that the summary
 # did not), each until one lands. A label counts only where it starts an item: at line start (after
@@ -2477,10 +2592,11 @@ LANE_QUEUED_REFUSAL = owner_line(
     "one-time check-in has fired and a send to a different session that names the parent followed")
 
 
-def question_problem(records, turn, text, hook):
+def question_problem(records, turn, text, hook, relayed=False):
     """(refusal, note) for a reply whose Input Needed item asks the owner a question (a pick or a "?"
     sentence), judged on `turn`, the records after the last incoming message (questions-reach-page). The
-    ack of a send this turn made to the writer or the parent starts no turn.
+    ack of a send this turn made to the writer or the parent starts no turn. `relayed` (relayed_question) owes
+    the same send for a peer's question that Input Needed quotes, which asks_a_question skips.
     Owner-facing: a send to the page writer, or an items write to this repo's page. The writer is the newest
     meta/page read's; with no such read at all, the layout's `page-writer` (its ack starts no turn either).
     A send to the newest read's writer does not count when its desktop result says queued or undelivered
@@ -2500,7 +2616,7 @@ def question_problem(records, turn, text, hook):
     import and a transcript read, only in a session with a remote id. A lane reads no layout; an owner-facing
     turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
     has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
-    if not (offers_a_pick(text) or asks_a_question(text)):
+    if not (relayed or offers_a_pick(text) or asks_a_question(text)):
         return "", ""
     writer = page_writer_id(records)
     acks = {writer: {writer}} if writer else {}
@@ -4247,7 +4363,7 @@ def rewrite_problems(hook):
         text = last_reply(hook)
         spawned = spawn_models(records[idx + 1:])
         reasons = []
-        models = done_models_problem(text, spawned, spawn_models(records), spawn_models(records_since_report(records, text)))
+        models = done_models_problem(text, spawned, spawn_models(records), report_window_models(records, records_since_report(records, text)))
         if kind == NAMES_MARKER:  # the correction of a wrong-name refusal: only the wrong name is judged again
             return [MODELS_REASON % models] if WRONG_NAME_MARK in models else []
         if models:
@@ -4929,7 +5045,11 @@ def _stop_hook():
     note = ""
     pick_reason = ""
     try:
-        pick_reason, note = question_problem(records, turn, text, hook)
+        try:
+            relayed = relayed_question(records, text)
+        except Exception:  # a relay check that could not run reads as no relay, so the older checks still run
+            relayed = False
+        pick_reason, note = question_problem(records, turn, text, hook, relayed=relayed)
     except Exception:
         pass
     review, review_note = "", ""
@@ -5046,7 +5166,7 @@ def _stop_hook():
             "a Done line does not say BUILT, RECORDED or OTHER, or says BUILT or RECORDED with no PR or commit: "
             + repr(item)))
     spawned = spawn_models(after)
-    models = (done_models_problem(text, spawned, spawn_models(records), spawn_models(records_since_report(records, text)))
+    models = (done_models_problem(text, spawned, spawn_models(records), report_window_models(records, records_since_report(records, text)))
               if shape_ok else "")
     if models:
         reasons.append(MODELS_REASON % models)
