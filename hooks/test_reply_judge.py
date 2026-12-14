@@ -237,7 +237,8 @@ MISSING_ROWS = object()  # the rows file is absent: GUARD_ROUTE_ROWS names a pat
 
 
 def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, session=REPLY_SESSION,
-             fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local", transcript=None):
+             fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local", transcript=None,
+             hook_path=None):
     """One Stop, one new process. With no `config`, the config dir is fresh and empty, so the
     Stop is the session's first. A shared `config` carries the counter from Stop to Stop.
     `text` may be ABSENT: the payload then has no last_assistant_message key at all.
@@ -248,7 +249,7 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
     `doable` is the id the "doable_if_shown" stub looks for in the prompt.
     `surface` is "local" (the default: CLAUDE_CODE_REMOTE is unset) or "cloud" (CLAUDE_CODE_REMOTE is "true").
     `transcript` is the Stop's transcript_path: a list of records, written to the run folder, or a path sent as it is
-    (an unreadable one). None sends no transcript_path key."""
+    (an unreadable one). None sends no transcript_path key. `hook_path` is the script to run; None runs MODULE_PATH."""
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     os.makedirs(base, exist_ok=True)
@@ -300,7 +301,7 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
     if text is ABSENT:
         del payload["last_assistant_message"]
     proc = subprocess.run(
-        [sys.executable, MODULE_PATH],
+        [sys.executable, hook_path or MODULE_PATH],
         input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=60, env=env, cwd=base,
     )
@@ -1746,10 +1747,20 @@ def case_undoable_pick_finding_logs_its_rule():
 # The judge gets the standing grants from the one home, the Standing grants section of this repo's .claude/CLAUDE.md,
 # so it can tell a pick that a grant covers from one it cannot take. The case pins the merge grant's sentence,
 # copied word for word from that section: a merge that the merge grant covers is the session's to take.
+# With no such file the judge is told of no grant: the second half runs a copy with no .claude/ folder.
 GRANTS_FILE = os.path.join(REPO_ROOT, ".claude", "CLAUDE.md")
 MERGE_GRANT = "any session may merge a PR in any of the owner's repos with the merge tool, under every merge check."
+GRANT_LEAD = "The owner's standing grant, as data: "  # the lead-in the judge reads before the grant sentence
 MERGE_PICK = ("Done: the judge reads the grants.\n"
               "Input Needed: merge my PR now, or re-queue it behind the lane?\n")
+
+
+def copy_install_root(root):
+    """hooks/ and lint/ side by side under `root`, as install_root reads them, with no test files. The copy has no
+    .claude/ folder, so its judge reads no standing-grant file (GRANTS_PATH is ../.claude/CLAUDE.md beside hooks/)."""
+    skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
+    shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
+    shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
 
 
 def case_prompt_carries_the_standing_grants():
@@ -1760,7 +1771,31 @@ def case_prompt_carries_the_standing_grants():
     run = run_hook(MERGE_PICK, answer=OK_ANSWER)
     check("prompt: carries the merge grant as the Standing grants section words it",
           MERGE_GRANT in run.prompt(), run.prompt()[:300])
-    check("prompt: names the standing grants", "standing grant" in run.prompt().lower(), run.prompt()[:300])
+    check("prompt: carries the grant with its lead-in, as the judge reads it",
+          GRANT_LEAD + MERGE_GRANT in run.prompt(), run.prompt()[:300])
+    sentences = rule_sentences(run, MERGE_PICK)
+    check("prompt: a sentence flags an Input Needed pick that a standing grant lets the session take, even a merge",
+          has_pin(sentences, ("input needed",), ("flag",), ("grant",), ("merge",)), sentences)
+    check("prompt: the cannot-be-undone rule yields to a standing grant",
+          has_pin(sentences, ("never flag",), ("cannot be undone",), ("unless",), ("grant",)), sentences)
+
+    # No grant file. Scope first (P7): one call whose prompt holds the ask rule and the cannot-be-undone rule, so the
+    # absence checks cannot pass on an empty or a new-rules-only prompt.
+    root = os.path.join(ROOT, "no-grant")
+    copy_install_root(root)
+    bare = run_hook(MERGE_PICK, answer=OK_ANSWER, hook_path=os.path.join(root, "hooks", "reply_judge.py"))
+    bare_sentences = rule_sentences(bare, MERGE_PICK)
+    check("no grant file: one call that judges the older rules, the ask rule among them",
+          carries_older_rules(bare) and ASK_RULE in bare.prompt(), bare.prompt()[:300])
+    check("no grant file: the cannot-be-undone rule is in the prompt",
+          has_pin(bare_sentences, ("never flag",), ("cannot be undone",)), bare_sentences)
+    check("no grant file: the prompt carries no grant sentence", MERGE_GRANT not in bare.prompt(), bare.prompt()[:300])
+    check("no grant file: no sentence flags a pick a standing grant lets the session take",
+          not has_pin(bare_sentences, ("input needed",), ("flag",), ("grant",)), bare_sentences)
+    check("no grant file: the cannot-be-undone rule has no unless exception",
+          not has_pin(bare_sentences, ("never flag",), ("cannot be undone",), ("unless",)), bare_sentences)
+    check("no grant file: the another-repo rule has no unless exception",
+          not has_pin(bare_sentences, ("never flag",), ("another repo", "other repo"), ("unless",)), bare_sentences)
 
 
 # --------------------------------------------------------------------------- c148
@@ -3879,10 +3914,8 @@ class CostTests(unittest.TestCase):
 
     def test_a_missing_limit_row_fails_open_with_one_stderr_line(self):
         folder = self.folder()
-        root = os.path.join(folder, "root")  # hooks/ and lint/ side by side, as install_root reads them
-        skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
-        shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
-        shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
+        root = os.path.join(folder, "root")
+        copy_install_root(root)
         hooks = os.path.join(root, "hooks")  # the copy's limit row is taken out; the repo's limits file is not touched
         limits_file = os.path.join(hooks, "limits.json")
         with open(limits_file, encoding="utf-8") as handle:
