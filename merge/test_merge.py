@@ -34365,7 +34365,7 @@ class DraftReady(CloudSession):
         message = self.commit_message(pushed[-1])
         self.assertNotIn(f"Drops-lines: {CONCEPT_PAGE}", message, "the ready pass names a concept page in a Drops-lines line though its rewrite drops no line of it: " + message)
         self.assertEqual(rc, 0, "the draft with a concept page its generator only adds to exited %s, not 0: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [101], "the concept check did not let the draft go ready once: " + out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready: " + out)
 
     def test_a_ready_pass_refuses_a_held_roadmap_copy_it_cannot_refresh_and_pushes_nothing(self):  # new: none covers a failed refresh of a roadmap copy this checkout holds
         concept_store(self, "Keep the merge pilot small.")
@@ -34412,7 +34412,7 @@ class DraftReady(CloudSession):
         concept = [args for args in RecordsEnv.generator_calls(self) if "--concepts" in args]
         self.assertEqual(concept, [], "the ready pass ran the concept write in a repo whose head tracks no concept page: %s" % out)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: %s" % out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed the catalog, so it did not mark the draft ready: %s" % out)
         pushed = self.lane_pushes(101)
         self.assertTrue(pushed, "control: the ready pass pushed no commit for the tracked catalog: %s" % out)
         self.assertIn("docs/catalog.md", self.pushed_files(pushed[-1]), "control: the ready pass did not rebuild the tracked catalog: %s" % out)
