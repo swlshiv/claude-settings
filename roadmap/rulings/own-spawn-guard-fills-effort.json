@@ -1,0 +1,11 @@
+{
+  "id": "own-spawn-guard-fills-effort",
+  "at": "2026-12-14T00:11:00-06:00",
+  "title": "The spawn guard fills an Agent call's effort from the model table when the session set none",
+  "ruling": "Owner, 00:11 CST Dec 14, in the compaction sizing chat (relayed by that session), answering \"should the spawn guard fill an Agent call's effort from the model table when the session set none\": \"yes build it, ensure u do a bin prior work scan first though\". So it is built, after a prior-work scan.",
+  "quote": "yes build it, ensure u do a bin prior work scan first though",
+  "source": "Message from session \"Size compaction per lane and role with Shivam\" to triage, 00:12 CST Dec 14 2026, quoting the owner (relayed; wording not checked by triage).",
+  "status": "open",
+  "supersedes_none": "a new guard behaviour; triage knows of no ruling it replaces",
+  "step": "role-models-and-windows"
+}
