@@ -2376,6 +2376,7 @@ class GuardModuleFamilyTests(unittest.TestCase):
         scratchpad-owner, handoff-item-desc, handoff-plan-unread and handoff-lost-ask sections from its own row. The other
         handoff families have no mutant in that module."""
         families = guard_table().get("hooks/guard_handoff.py") or []
+        # copy-of: hooks/mutate_guard.py: this pin names each family the handoff row must hold, so a row that drops one fails here
         for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-plan-unread",
                        "handoff-lost-ask"):
             with self.subTest(family=family):
