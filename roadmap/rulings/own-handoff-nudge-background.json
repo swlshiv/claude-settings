@@ -1,0 +1,11 @@
+{
+  "id": "own-handoff-nudge-background",
+  "at": "2026-12-13T21:57:00-06:00",
+  "title": "A background Sonnet agent does the handoff rewrites at the two nudges, planned later",
+  "ruling": "Owner, 21:57 CST Dec 13, in the compaction sizing chat (relayed by that session): \"approved\" on \"The nudge would tell the session to start one and carry on.\" and \"ok approved\" on \"Plan it later (recommended). Gain: your work is barely interrupted, and it is planned after the open handoff changes (PRs 4801 and 4805) land. Lose: about 274k more tokens per compaction cycle if each rewrite costs what an audit does.\" So a background Sonnet agent does the handoff rewrites at the two nudges; the session starts it and carries on; it is planned after PRs 4801 and 4805.",
+  "quote": "ok approved",
+  "source": "Message from session \"Size compaction per lane and role with Shivam\" to triage, 21:58 CST Dec 13, quoting the owner (relayed; wording not checked by triage).",
+  "status": "open",
+  "supersedes_none": "builds on own-810-subagent-writes-handoff; replaces only the consultant reading there that a hook refuses the Stop, which was not the owner's words",
+  "step": "handoff-written-by-hook"
+}
