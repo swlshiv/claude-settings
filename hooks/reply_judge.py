@@ -30,9 +30,9 @@ each handed-off step is checked for its reason and the check. It is also checked
 be undone, which the session takes and does not ask (rule questions-go-to-owner), and for a pick a standing grant lets
 the session take, even a merge. The merge grant's first sentence rides the older rules' prompt, read at import from its
 one home, the "Merge in any repo" bullet under "Standing grants" in this repo's .claude/CLAUDE.md (`read_merge_grant`).
-It is the one grant carried: the Stop runs in every repo, and the other grants are about one repo or a measurement. A
-tree with no such file carries no grant and prints nothing. Cost: one small file read per process; no model call, new
-process or file. The label is read in code, not by the
+It is the one grant carried; the prompt holds no other grant. With no grant read, the prompt has no grant sentence, no
+flag for a grant-covered pick and no "unless a standing grant" exception; a tree with no such file prints nothing. Cost:
+one small file read per process; no model call, new process or file. The label is read in code, not by the
 model, from lint/report_guard.py LABEL_ORDER (the one home; lint/ lands beside hooks/). If that
 import fails, the Stop is judged and one stderr line says so.
 
@@ -138,6 +138,12 @@ def read_merge_grant():
 
 
 GRANT_SENTENCE = read_merge_grant()
+# The grant wording rides only with the grant itself: with none read, the judge is told of no grant.
+UNDOABLE_GRANT_EXCEPTION = ", unless a standing grant lets the session take it" if GRANT_SENTENCE else ""
+GRANT_FLAG_SENTENCE = ("Also flag an Input Needed item whose pick a standing grant lets the session take, even a merge; "
+                       "the fix is to ask the consultant when one is reachable, else a refuter, first, "
+                       "then take it under the grant and name it under Done. " + GRANT_SENTENCE) if GRANT_SENTENCE else ""
+OTHER_REPO_GRANT_EXCEPTION = ", unless a standing grant covers the pick" if GRANT_SENTENCE else ""
 
 OK_SHAPE = {"ok": (True, False)}
 # The newer-rules-only prompt reads no `ok`, so an answer that leaves it out still counts: its `new_rules` items are
@@ -251,13 +257,11 @@ INSTRUCTIONS_OLDER = (
     "questions-go-to-owner: flag an Input Needed item whose pick can be undone, such as now or later, "
     "a branch, a draft, a file edit or a folder move; before the session takes that pick, it asks the consultant "
     "when one is reachable, else a refuter, then takes the pick and names it under Done. "
-    "Never flag a pick that cannot be undone, such as a merge, a deploy, a delete with no copy, spend or a message to a person, "
-    "unless a standing grant lets the session take it. "
-    "Also flag an Input Needed item whose pick a standing grant lets the session take, even a merge; "
-    "the fix is to take it under the grant and name it under Done. "
-    + GRANT_SENTENCE +
+    "Never flag a pick that cannot be undone, such as a merge, a deploy, a delete with no copy, spend or a message to a person"
+    + UNDOABLE_GRANT_EXCEPTION + ". "
+    + GRANT_FLAG_SENTENCE +
     "Never flag a pick that changes the owner's goal: what to build, a product's scope, or what the owner wants. "
-    "Never flag work in another repo. "
+    "Never flag work in another repo" + OTHER_REPO_GRANT_EXCEPTION + ". "
     "Never flag a pick another rule keeps for the owner's grant, such as a model switch or a stale decision. "
     "Also flag an Input Needed item that asks the owner to pick between visual options, a look or a layout, "
     "and only links to them, such as a link to a folder, a repo or a file; each option needs its own picture or design in the item. "
