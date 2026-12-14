@@ -2,7 +2,7 @@
 """Selects the test files a draft lane PR touches, for .github/workflows/lane-touched-tests.yml.
 
 The Linux and Windows lists hold only a test the pull request edits (owner, about 15:20 CST Dec 13, 2026). A test the change only
-reaches is named in the log and left to the merge queue's full run, save one (owner, 17:45 CST Dec 13, 2026): a change that
+reaches is named in the log and left to the merge queue's run, save one (owner, 17:45 CST Dec 13, 2026): a change that
 touches or deletes a guard module lists GUARD_FUZZ_SUITE on Linux. The macOS list holds each selected test that is a macOS
 subject, edited or reached: no other run before main is on macOS.
 
