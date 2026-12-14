@@ -71,7 +71,7 @@ Each selected test then lands in one of these places, each printed with its reas
                   each skip with its reason
 An unreadable diff (no BASE_SHA on a HEAD with one parent, a base that names no commit, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
-flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
+flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block that is not a hang-shell `run.shell`, or a run line that names a test after anything but
 an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
 The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
 with a reason, and a line with no interpreter after the words still exits 1. A trailing backslash joins a line to the next. A step with `shell: powershell` or `pwsh` is read
@@ -693,12 +693,13 @@ def shell_name(value):
 
 
 def defaults_run_the_hang_shell(lines, start):
-    """True when the workflow-level `defaults:` block that ends at line index `start` holds only `run.shell`, a hang-shell line with no shell name: a step that
-    names no shell then runs the runner's own default shell, as it does without the block. Any other default would change how a step reads."""
+    """True when the `defaults:` block (a workflow's, or a job's) whose key is the line before index `start` holds only `run.shell`, a hang-shell line with no
+    shell name: a step that names no shell then runs the runner's own default shell, as it does without the block. Any other default would change how a step reads."""
+    own = len(lines[start - 1]) - len(lines[start - 1].lstrip(" "))
     body = []
     for line in lines[start:]:
         if line.strip() and not line.lstrip().startswith("#"):
-            if not line.startswith(" "):
+            if len(line) - len(line.lstrip(" ")) <= own:
                 break
             body.append(line)
     if len(body) != 2 or body[0].strip() != "run:" or not body[1].strip().startswith("shell:"):
@@ -751,7 +752,7 @@ def ci_jobs(text):
         if indent == prop_indent and m and not m["dash"]:
             in_steps = m["key"] == "steps"
             step_indent, step_col, step_no = None, None, 0
-            if m["key"] == "defaults":
+            if m["key"] == "defaults" and not defaults_run_the_hang_shell(lines, i):
                 fail(f"{CI_PATH} line {i} sets job {job}'s defaults, which this cannot read: a default shell would change how a step reads")
             if in_steps and m["value"] and not m["value"].startswith("#"):
                 fail(f"{CI_PATH} line {i} writes job {job}'s steps on one line, which this cannot read: {line.strip()!r}")
