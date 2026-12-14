@@ -318,3 +318,53 @@ def runc_quiet_case():
 RUNC_QUIET_LABEL = "run-cancel: a run view, rerun, list, GET of the cancel route or watch reads no run and is not a cancel"
 LOG_FAMILY[RUNC_QUIET_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((RUNC_QUIET_LABEL, runc_quiet_case),)
+
+
+# `rerun-after-body-edit-guard`. A CI re-run replays the event of the run it repeats, so a job that reads the pull request body
+# (lint/check_debt_retire.py reads GITHUB_EVENT_PATH) still judges the body as it stood at that run's push. So a re-run after a
+# body edit that no push followed reads the old body. The refusal says so and names a new commit, the act that reads the new body.
+# Each transcript holds the session's earlier calls, one line each; the guard judges the re-run that comes after them.
+RERUN_RULE = "rerun-after-body-edit-guard"
+RERUN_CALL = "gh run rerun %d" % RUNC_RUN
+RERUN_FAILED = "gh run rerun %d --failed" % RUNC_RUN
+RERUN_BODY_EDIT = "gh pr edit 12 --body 'the new summary'"
+RERUN_TITLE_EDIT = "gh pr edit 12 --title x"
+RERUN_PUSH = "git push origin HEAD:lane-x"
+RERUN_TRANSCRIPTS = {                                   # name -> the earlier calls, as (tool, input)
+    "edit": [("Bash", {"command": RERUN_BODY_EDIT})],
+    "edit-push": [("Bash", {"command": RERUN_BODY_EDIT}), ("Bash", {"command": RERUN_PUSH})],
+    "mcp-edit": [("mcp__github__update_pull_request", {"pullNumber": 12, "body": "the new summary"})],
+    "title-edit": [("Bash", {"command": RERUN_TITLE_EDIT})],
+    "no-edit": [("Bash", {"command": "git status"})],
+}
+
+
+def rerun_path(name):
+    return os.path.join(RUNC_DIR, "rerun-%s.jsonl" % name)
+
+
+def _rerun_line(index, tool, tool_input):
+    return json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "rr-%d" % index, "name": tool, "input": tool_input}]}})
+
+
+def _build_rerun_transcripts():
+    os.makedirs(RUNC_DIR, exist_ok=True)
+    for name, calls in RERUN_TRANSCRIPTS.items():
+        with open(rerun_path(name), "w", encoding="utf-8") as handle:
+            handle.write("".join(_rerun_line(i, tool, tool_input) + "\n" for i, (tool, tool_input) in enumerate(calls)))
+
+
+lazy_fixture([rerun_path(name) for name in RERUN_TRANSCRIPTS], _build_rerun_transcripts)
+sh("rerun-after-body-edit: a re-run after a body edit is refused, and names the old body and a new commit", RERUN_CALL,
+   "deny", RERUN_RULE, transcript=rerun_path("edit"), cwd=NOGIT, carries=("old body", "new commit"))
+sh("rerun-after-body-edit: a re-run of the failed jobs after a body edit is refused", RERUN_FAILED,
+   "deny", RERUN_RULE, transcript=rerun_path("edit"), cwd=NOGIT, carries=("old body", "new commit"))
+sh("rerun-after-body-edit: a re-run after an MCP body edit is refused", RERUN_CALL,
+   "deny", RERUN_RULE, transcript=rerun_path("mcp-edit"), cwd=NOGIT, carries=("old body", "new commit"))
+sh("rerun-after-body-edit: a re-run after a body edit and a later push is allowed", RERUN_CALL,
+   "allow", transcript=rerun_path("edit-push"), cwd=NOGIT)
+sh("rerun-after-body-edit: a re-run after a title edit is allowed", RERUN_CALL,
+   "allow", transcript=rerun_path("title-edit"), cwd=NOGIT)
+sh("rerun-after-body-edit: a re-run with no body edit in the session is allowed", RERUN_CALL,
+   "allow", transcript=rerun_path("no-edit"), cwd=NOGIT)
