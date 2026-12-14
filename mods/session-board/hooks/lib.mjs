@@ -29,7 +29,8 @@ const LIVE = new Set(['pending', 'running', 'waiting'])
 const NON_USER_ORIGINS = new Set(['plugin', 'peer', 'peer-send-message', 'projects-relay', 'channel', 'coordinator', 'observer', 'observer-activity', 'task-notification', 'scheduled-trigger', 'auto-continuation'])
 export const isUserOrigin = origin => !(origin && typeof origin === 'object' && NON_USER_ORIGINS.has(origin.kind))
 // Prompts that end a safe stop. An allow list, unlike isUserOrigin: an origin the host cannot name keeps the stop mark.
-const PERSON_ORIGINS = new Set(['composer', 'bridge', 'sdk'])
+// `sdk` is left out: desktop wake notes arrive with it, and no person typed them.
+const PERSON_ORIGINS = new Set(['composer', 'bridge'])
 export const isPersonPrompt = origin => PERSON_ORIGINS.has(origin?.kind)
 
 // Plain text for anything shown. Control, format and bidi characters become spaces. Markup
