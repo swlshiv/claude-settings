@@ -15,8 +15,8 @@ from guard_merge import (
 )
 from guard_rule9 import (
     FLOOR_WORD, LANE_EFFORT_REASON, LANE_MODEL_FLOOR_REASON, LANE_REPO_TAG_REASON, LANE_START_SETTINGS_REASON,
-    LANE_TITLE_REASON, below_the_floor, floor_hit, held_model, lane_effort_hit, lane_repo_tag_hit,
-    lane_start_settings_hit, lane_title_hit,
+    below_the_floor, floor_hit, held_model, lane_effort_hit, lane_repo_tag_hit,
+    lane_start_settings_hit,
 )
 from shared_names import REPO_TAG, is_lane_create_session
 
@@ -95,9 +95,6 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
     lane_missing = lane_start_settings_hit(tool, tool_input)
     if lane_missing:
         hits.append(("lane-start-settings", LANE_START_SETTINGS_REASON, lane_missing))
-    lane_title = lane_title_hit(tool, tool_input)
-    if lane_title:
-        hits.append(("lane-title-slug", LANE_TITLE_REASON, lane_title))
     doubled = step_dup_hit(tool, tool_input, transcript) if judge_step else None
     if doubled:
         hits.append(("lane-step-dup", doubled[1], doubled[0]))
@@ -129,7 +126,6 @@ def refuse_lane_start(tool: str, hits: list) -> None:
             "lane-effort-pin": ("lane-effort-pin", LANE_EFFORT_REASON),
             "lane-repo-tag": ("lane-repo-tag", LANE_REPO_TAG_REASON),
             "lane-start-settings": ("lane-start-settings", LANE_START_SETTINGS_REASON),
-            "lane-title-slug": ("lane-title-slug", LANE_TITLE_REASON),
         }.get(rule, ("lane-one-topic", BRIEF_TOPIC_REASON))
         last = len(rest) == 1
         refuse(tool, "deny", code, lane_start_text(rest), matched if last else "; ".join(m for _, _, m in rest),
