@@ -383,7 +383,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        script that does not parse, so the code could not be judged. An override lifts it.
                        (guard-hooks-fail-closed)
 
-Other tools, in `judge` order:
+Other tools, in `judge` order (an allowed Agent or Task call with no effort then gets its row's, `effort_fill`):
   worktree-home        deny. Text: hooks/guard_checkout.py
   protected-path       deny. A write to a path the repo that holds it lists under "protected-paths" in its layout
                        extras file, and to that file itself: a Write family call, a shell write (redirect, `tee`,
@@ -1311,6 +1311,7 @@ while True:
             lift_passed_hit,
             opus_spawn_hit,
             loop_where,
+            effort_fill,
         )
         _loading = "guard_brief"
         import guard_brief  # noqa: F401  its names come in by the from-import below
@@ -2700,10 +2701,20 @@ def main() -> None:
                                         payload.get("transcript_path"), hook="guard.py")
     except Exception:
         pass  # a guard_core without the setter has no override: every refusal stands
+    def filled():
+        return effort_fill(str(payload.get("tool_name", "")), payload.get("tool_input"))
+
+    try:
+        guard_core.set_lift_rewrite(filled)  # a lifted spawn runs, so it gets its effort too
+    except Exception:
+        pass  # a guard_core without the setter prints its lift line alone
     try:
         judge(payload)
         audit_flag_clear_after_allow(payload)
         reread_check.agent_rewrite(payload)
+        updated = filled()  # judge() returned, so the call is allowed: no refused or asked call reaches this
+        if updated:  # no permissionDecision: the normal permission flow runs
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": updated}}))
     except SystemExit:
         raise
     except Exception as exc:

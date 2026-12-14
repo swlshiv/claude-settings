@@ -848,7 +848,7 @@ NO_POINTER_EXCEPTIONS = (
     ("CLAUDE.md", "Reviewers run Sonnet from round 2 on", HOLD, "-", "held"),
     (".claude/CLAUDE.md", "Any session may run, without asking the owner first, a short `claude -p` run on the owner's own login with model Haiku", HOLD, "-", "held"),
 ) + _words("hooks/call_judge.py", "the Explore spawn judges test a spawn's model field against the models an audit Explore may run and the plain Explore's model",
-           ("explore_off_model", "sonnet", "opus"), ("spawn_judged", "haiku")) \
+           ("explore_off_model", "sonnet", "opus"), ("spawn_judged", "haiku"), ("audit_on_opus", "opus")) \
   + _words("hooks/config_watch.py", "it reads settings files for a cap above Sonnet, the ceiling, and compares the name",
            ("first_sight_silent", "sonnet"), ("cap_lift_value", "sonnet"), ("lift_candidate", "sonnet")) \
   + _words("hooks/guard.py", "the guard refuses a Fable spawn by its name", ("judge", "fable")) \

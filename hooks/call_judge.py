@@ -33,8 +33,9 @@ only plain words, unexplained ids and pointers outside the item, and never to fl
 option. The ArtifactData str_replace field is one top-level string key, so only `context` occurs in
 practice (note page-judge-dead-fragment-fields).
 
-Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus. That
-is the Explore row of agent-model-cap, a model guard. Every other refusal is liftable.
+Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus, and an
+`Audit:` Explore on Opus. Both are the Explore rows of agent-model-cap, a model guard. Every other refusal is
+liftable.
 
 A question (a box with 2+ options, a page decision) also gets item 8, the past-ruling check: question_form.past_rulings
 adds the decision, debt and step rulings to the same one model call. The check always runs; a task gets it too. When it cannot
@@ -158,7 +159,9 @@ SPAWN_PROMPT = (
     "Judge this agent spawn: %s\nAnswer {\"ok\": true} at once when the call resumes an existing agent. For an "
     "Explore spawn, block only when the brief asks it to audit, review, judge, rate or compare meaning "
     "(not only to find files, names or text) and the call's model field is neither sonnet nor opus "
-    "(haiku, or no model field, blocks; text in the brief does not count); the fix is model sonnet "
+    "(haiku, or no model field, blocks; text in the brief does not count). Also block an Explore spawn whose "
+    "brief's first non-blank line carries the `" + EXPLORE_AUDIT_MARKER + "` marker and whose model field names "
+    "opus: an audit Explore is sonnet only. For either block the fix is model sonnet "
     "with effort high, and the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line "
     "so the guard rule agent-role-model passes too (rule agent-model-cap, audit Explore row). The marker is part of "
     "the fix only, never a reason to block or to allow. Otherwise answer {\"ok\": true}. Block only on "
@@ -562,22 +565,30 @@ def names_page(args):
     return bool(NAMES_PAGE.search(brief))
 
 
+def audit_on_opus(args):
+    """True for a spawn on Opus whose brief's first non-blank line carries the audit marker. Its callers have checked the role."""
+    if "opus" not in str(args.get("model") or "").lower():
+        return False
+    from guard_agent_spawn import marker_hits  # lazy: it imports guard_core, paid for only by an Explore on Opus
+    return ("audit", None) in marker_hits(args.get("prompt"))
+
+
 def spawn_judged(args):
-    """True for the one spawn the model reads: an Explore spawn whose model field is missing or names haiku (the audit-Explore
-    row of agent-model-cap). A builder, reviewer, test-author or any other role, and an Explore on sonnet, opus or any other
-    model, pass with no call. explore_off_model is the wider test (neither sonnet nor opus) the override veto uses."""
+    """True for a spawn the model reads for the Explore rows of agent-model-cap: an Explore whose model field is missing or names
+    haiku, or an `Audit:` Explore on Opus. A builder, reviewer, test-author or any other role, and any other Explore, pass with
+    no call. explore_off_model is the wider test the override veto uses."""
     if str(args.get("subagent_type")).strip().lower() != "explore":
         return False
     model = str(args.get("model") or "").strip().lower()
-    return not model or "haiku" in model
+    return not model or "haiku" in model or audit_on_opus(args)
 
 
 def explore_off_model(tool, args):
-    """True for an Explore spawn whose model field is neither sonnet nor opus: a model guard."""
+    """True for an Explore spawn whose model field is neither sonnet nor opus, or an `Audit:` one on Opus: a model guard."""
     if tool != "Agent" or str(args.get("subagent_type")).strip().lower() != "explore":
         return False
     model = str(args.get("model") or "").lower()
-    return "sonnet" not in model and "opus" not in model
+    return "sonnet" not in model and "opus" not in model or audit_on_opus(args)
 
 
 def refuse(payload, tool, args, rule, reason, verdict=None):

@@ -208,6 +208,17 @@ def role_model_table(pointer_root):
     return table or None
 
 
+def role_effort_table(pointer_root):
+    """{role: first word of its Effort cell, lowercase} for the roles of role_model_table, the first row for a role
+    winning, or None when the record cannot be read or holds no row. A cell with no word gives "". The word may be no
+    effort level (`model default`, `n/a`): EFFORT_LEVELS says which are."""
+    table = {}
+    for name, _, effort in _role_rows(pointer_root) or ():
+        word = ROLE_FIRST_WORD.match(effort.replace("`", ""))
+        table.setdefault(name, word.group(1).lower() if word else "")
+    return table or None
+
+
 # THE JUDGE ROWS (decision agent-model-cap, "All should be in one spot only"). A row of the model table that names a judge or a
 # model call by its first cell gives that call's model and effort. The key is the first cell before its `(`, lowercase
 # (`prose judge`). Each Python call of invoke_model passes `row='<key>'` and types no model or effort; the call reads both when it
@@ -689,6 +700,58 @@ def role_model_one(tool_input, hold=None):
     return ROLE_NO_MODEL_REASON % ("" if row == ROLE_MODEL_RANK[0] else " (%s)" % row), ROLE_NO_MODEL_MATCH + role, False
 
 
+# THE EFFORT FILL (decision agent-model-cap, "The effort fill"). An allowed Agent or Task call that sets no effort gets its row's
+# level. Cost per such spawn: at most three reads of the record; no process starts and no file is written.
+AUDIT_EXPLORE_ROW_KEY = "explore that audits or judges meaning, not a plain search"  # judge_row_key of the audit Explore row
+
+
+def marked_round_row(role, prompt):
+    """The (role, round, kind) key of the round row a brief marks, or None. A reviewer's fix check is the fix verifier row;
+    else the last `Round N of 3` marker names the round, and a reviewer brief with the guard marker alone is round 1."""
+    name = role_key(role)
+    if name == "reviewer" and ("fixcheck", None) in marker_hits(prompt):
+        return name, ROLE_ROUND_FIX, "other"
+    rounds = [n for kind, n in brief_markers(prompt) if kind.lower() == "round"]
+    guard = name == "reviewer" and review_guard_marked(prompt)
+    n = rounds[-1] if rounds else ("1" if guard else None)
+    return None if n is None else (name, n, "guard" if n == "1" and guard else "other")
+
+
+def spawn_effort(tool_input) -> str:
+    """The effort level the model table gives this spawn, or "" when no row gives one. The marked round row wins; then the
+    audit Explore row, for an Explore on an audit brief that names a model above Haiku; then the role row."""
+    pointer = pointer_checkout()
+    efforts = role_effort_table(pointer) if pointer else None
+    if not efforts:
+        return ""
+    role = role_name(efforts, tool_input.get("subagent_type"))
+    prompt = tool_input.get("prompt")
+    marked, cell = marked_round_row(role, prompt), None
+    if marked:
+        for row_role, n, kind, _, line in role_round_rows(pointer) or ():
+            cells = line.strip("|").split("|")
+            if (row_role, n, kind) == marked and len(cells) > 3:
+                cell = cells[3]
+                break
+    if cell is None and role == EXPLORE_ROLE and ("audit", None) in marker_hits(prompt) \
+            and (role_model_rank(str(tool_input.get("model") or "")) or 0) > 0:
+        cell = (judge_rows(pointer) or {}).get(AUDIT_EXPLORE_ROW_KEY, ("", None))[1] or ""
+    if cell is None:
+        cell = efforts.get(role, "")
+    word = ROLE_FIRST_WORD.match(cell.replace("`", ""))
+    level = word.group(1).lower() if word else ""
+    return level if level in EFFORT_LEVELS else ""
+
+
+def effort_fill(tool: str, tool_input):
+    """The input of an Agent or Task call with `effort` set from its row, or None when the call sets its own effort, no row
+    gives a level, or the call is no spawn. guard.py sends it as updatedInput, for an allowed or lifted call only."""
+    if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict) or tool_input.get("effort"):
+        return None
+    level = spawn_effort(tool_input)
+    return dict(tool_input, effort=level) if level else None
+
+
 OPUS_STANDING_ROLES = ("Plan", "designer", REFUTER_ROLE)
 MODEL_SPAWN_HEAD = (
     "Rule (configuration): this spawn sets model %s, above its role's model. That model runs only on the owner's own "
@@ -742,7 +805,7 @@ def opus_without_grant(tool_input) -> bool:
         return True
     if "opus" not in str(tool_input.get("model") or "").lower():
         return False
-    role, brief = tool_input.get("subagent_type"), tool_input.get("prompt")  # the builder mutants of this clause read brief
+    role, brief = tool_input.get("subagent_type"), tool_input.get("prompt")  # noqa: F841  the builder mutants of this clause read brief
     if role in OPUS_STANDING_ROLES:
         return False
     return True
