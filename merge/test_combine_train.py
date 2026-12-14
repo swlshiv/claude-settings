@@ -1627,13 +1627,14 @@ class BatchMemberOwnRunGreen(unittest.TestCase):
         why = [line for line in out.splitlines() if re.search(r"fewer than two|merge alone|no (integration )?branch built", line, re.I)]
         self.assertTrue(why, "one member left builds nothing and prints no line that says why: %s" % shown(out, err))
 
-    def hint_text(self, fx, history=None):
+    def hint_text(self, fx, history=None, rules=()):
         """The combine hint of the fixture's repo, as the lane lint prints it: merge.combine_hint, with the build's runs read through the shim. The host
-        serves the integration history (folding_history by default), so the backlog is measured, not counted; the load reads 1.0 per CPU."""
+        serves the integration history (folding_history by default), so the backlog is measured, not counted; the load reads 1.0 per CPU. `rules` is
+        the base's rules the host serves itself (served_history), such as a merge_queue rule; a GraphQL read is the shim's."""
         hint = io.StringIO()
         env = {"PATH": fx["shims"] + os.pathsep + os.environ.get("PATH", "")}
         host = merge.Host(cwd=fx["root"])
-        served_history(host, *(history or folding_history()))
+        served_history(host, *(history or folding_history()), rules=rules)
         with unittest.mock.patch.dict(os.environ, env), \
                 unittest.mock.patch.object(merge, "other_lane_lint_pids", lambda root: [4242]), \
                 unittest.mock.patch.object(merge, "reviewed_read", fx["stub"]), \
@@ -1914,6 +1915,25 @@ class BuildQueueWindow(unittest.TestCase):
         rc, out, err, chain = build_run(control)
         self.assertIsNotNone(chain, "control: a readable, empty queue left no %s branch; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
         self.assertEqual(rc, 0, "control: a readable, empty queue exits %s, not 0: %s" % (rc, shown(out, err)))
+
+
+class HintQueueWindow(unittest.TestCase):
+    """The combine hint (merge.combine_hint) under a merge queue: a member inside the window is no member, so the hint names the rest and prints,
+    before its names line, a line that says why the member is left out."""
+
+    def test_hint_leaves_out_a_member_inside_the_queue_window_and_says_why(self):
+        # The base's merge_queue rule is served by the host's own REST fake (hint_text's rules); the queue's order is the shim's GraphQL reply.
+        fx = reviewed_fixture(BATCH12, served={"graphql": queue_in_order([MID])})  # MID sits at position 1, inside the window of 3
+        text = BatchMemberOwnRunGreen.hint_text(self, fx, rules=[MERGE_QUEUE])
+        names = BatchMemberOwnRunGreen.names_line(text)
+        self.assertTrue(names, "the combine hint has no names line: %s" % text[:300])
+        named = sorted(int(n) for n in re.findall(r"#(\d+)", names))
+        self.assertNotIn(MID, named, "the combine hint names #%d, which sits inside the queue window and is no member: %s" % (MID, text[:300]))
+        self.assertEqual(named, [n for n in TWELVE[1:] if n != MID], "the combine hint names %s, not the members behind the front outside the window" % named)
+        lines = text.splitlines()
+        names_at = next(i for i, line in enumerate(lines) if "passing records" in line)
+        why = [line for line in lines[:names_at] if re.search(r"#%d is left out of the combine: .*position 1 of the merge queue" % MID, line)]
+        self.assertTrue(why, "the combine hint prints no line before its names for #%d, which sits at position 1 of the queue: %s" % (MID, "\n".join(lines)[:300]))
 
 
 if __name__ == "__main__":

@@ -70,13 +70,14 @@ def folding_history():
 
 class RecordedHost:
     """A fake of the REST reads a host gives: pages(rel) for a list and api(rel) for one object (merge.Host.pages, merge.Host.api). It serves
-    the closed pull list, the open pull list (`open_pulls`, the open integration PRs a case holds, none by default), the base's rules (none) and
-    the runs of a head it holds. `handles` says whether a route is one of them; `calls` keeps every route it answered.
+    the closed pull list, the open pull list (`open_pulls`, the open integration PRs a case holds, none by default), the base's rules (`rules`,
+    none by default) and the runs of a head it holds. `handles` says whether a route is one of them; `calls` keeps every route it answered.
     api answers (code, text) as merge.Host.api does, so the reader's host_json takes the tuple branch the real host takes."""
 
-    def __init__(self, pulls=(), runs=None, open_pulls=()):
+    def __init__(self, pulls=(), runs=None, open_pulls=(), rules=()):
         self.pulls, self.runs, self.calls = list(pulls), dict(runs or {}), []
         self.open_list = list(open_pulls)
+        self.rules = list(rules)
 
     def sha_of(self, rel):
         m = re.search(r"actions/runs\?.*head_sha=([0-9a-f]{40})", rel)
@@ -94,7 +95,7 @@ class RecordedHost:
     def answer(self, rel, wrap):
         self.calls.append(rel)
         if rel.startswith("rules/branches/"):
-            return []  # no ruleset: the base has no merge queue rule and no required check
+            return list(self.rules)  # the base's rules: none unless a case passes some (a merge_queue rule), so no queue and no required check
         if "state=closed" in rel:
             return list(self.pulls)
         if "state=open" in rel:
@@ -113,11 +114,11 @@ class RecordedHost:
         return 0, json.dumps(self.answer(rel, wrap=True))
 
 
-def served_history(host, prs, runs, open_pulls=()):
-    """Serve the closed integration PRs `prs`, the open pull list `open_pulls` (none by default), the base's rules (none) and the runs `runs`
-    ({head sha: [run]}) from `host` itself: its REST reads answer those routes, and every other route is read the real way (the shim's, in the
-    cases that use one). -> the RecordedHost that answers, for its call log."""
-    fake = RecordedHost(pulls=prs, runs=runs, open_pulls=open_pulls)
+def served_history(host, prs, runs, open_pulls=(), rules=()):
+    """Serve the closed integration PRs `prs`, the open pull list `open_pulls` (none by default), the base's rules `rules` (none by default) and the
+    runs `runs` ({head sha: [run]}) from `host` itself: its REST reads answer those routes, and every other route is read the real way (the
+    shim's, in the cases that use one; a GraphQL read is always the shim's). -> the RecordedHost that answers, for its call log."""
+    fake = RecordedHost(pulls=prs, runs=runs, open_pulls=open_pulls, rules=rules)
     real_pages, real_api = getattr(host, "pages", None), getattr(host, "api", None)  # a fake host may have one of the two reads only
 
     def unserved(rel):
