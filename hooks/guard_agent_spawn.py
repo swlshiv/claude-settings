@@ -745,7 +745,7 @@ def spawn_effort(tool_input) -> str:
 
 def effort_fill(tool: str, tool_input):
     """The input of an Agent or Task call with `effort` set from its row, or None when the call sets its own effort, no row
-    gives a level, or the call is no spawn. guard.py sends it as updatedInput, for an allowed or lifted call only."""
+    gives a level, or the call is no spawn. guard.py sends it as updatedInput, for an allowed call only."""
     if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict) or tool_input.get("effort"):
         return None
     level = spawn_effort(tool_input)

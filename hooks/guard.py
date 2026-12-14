@@ -2701,18 +2701,12 @@ def main() -> None:
                                         payload.get("transcript_path"), hook="guard.py")
     except Exception:
         pass  # a guard_core without the setter has no override: every refusal stands
-    def filled():
-        return effort_fill(str(payload.get("tool_name", "")), payload.get("tool_input"))
-
-    try:
-        guard_core.set_lift_rewrite(filled)  # a lifted spawn runs, so it gets its effort too
-    except Exception:
-        pass  # a guard_core without the setter prints its lift line alone
     try:
         judge(payload)
         audit_flag_clear_after_allow(payload)
         reread_check.agent_rewrite(payload)
-        updated = filled()  # judge() returned, so the call is allowed: no refused or asked call reaches this
+        # judge() returned: a refused, asked or lifted call exits inside it, so none is rewritten
+        updated = effort_fill(str(payload.get("tool_name", "")), payload.get("tool_input"))
         if updated:  # no permissionDecision: the normal permission flow runs
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": updated}}))
     except SystemExit:

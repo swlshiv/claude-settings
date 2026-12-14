@@ -2406,26 +2406,6 @@ _lifted_rules: list = []  # the rules an override lifted in this call, in order
 _service_lifts: list = []  # the names an in service grant lifted in this call (the rule, then the grant's own name), in order
 
 
-_lift_rewrite = []  # at most one callable: the new tool input a lifted call runs with, or None
-
-
-def set_lift_rewrite(rewrite) -> None:
-    _lift_rewrite[:] = [rewrite]
-
-
-def lift_output() -> dict:
-    """The hookSpecificOutput of a lifted act: the context line, and the call's rewritten input when guard.py set one.
-    A rewrite that fails leaves the input as it was: the lift stands."""
-    block = {"hookEventName": "PreToolUse", "additionalContext": lift_notice()}
-    try:
-        updated = _lift_rewrite[0]() if _lift_rewrite else None
-    except Exception:
-        updated = None
-    if updated:
-        block["updatedInput"] = updated
-    return block
-
-
 def lift_notice() -> str:
     """The one notice for the rules an override lifted in this call, and for what an in service grant lifted. An in service
     grant for a hook names the rule it lifted and the hook, so the owner sees both."""
@@ -2476,7 +2456,9 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
                     return True  # a later refusal of this call carries the notice, so stdout holds one object
                 # Claude never sees the stderr of a hook that exits 0, so the lift goes on stdout as one context line with
                 # no permissionDecision. Compact separators keep it short; it grows by one rule name for each rule lifted in the call.
-                print(json.dumps({"hookSpecificOutput": lift_output()}, separators=(",", ":")))
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                                         "additionalContext": lift_notice()}},
+                                 separators=(",", ":")))
                 sys.exit(0)
     record(tool, decision, rule, matched)
     # A reason that ends with COMPLY_TAIL keeps it last: the notice and the override line go before it.
