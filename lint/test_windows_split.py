@@ -492,7 +492,7 @@ def mac_step_key(name, cond, run, env):
 
 def macos_conservation_problems(text):
     """Each old macOS job's steps land in the new jobs that split it (MAC_SPLIT_INTO): one new home each, and each install shard once.
-    Also each new job's runs-on and job-level if equal the old job's, it has a cap, its wake step names it, and ci-done needs it.
+    Also each new job's runs-on and job-level if equal the old job's, it carries no 75-minute cap, its wake step names it, and ci-done needs it.
     One problem per cause; a problem names the old job or the new job it is about."""
     problems = []
     jobs = all_jobs(text)
@@ -510,8 +510,8 @@ def macos_conservation_problems(text):
                 problems.append(f"{job}: runs-on is {jobs[job]['os']}, {old} has {MAC_RUNS_ON}")
             if jobs[job]["if"] != old_if:
                 problems.append(f"{job}: job-level if is not {old}'s: {jobs[job]['if']!r}")
-            if not re.search(r"^    timeout-minutes: \d+", blk, re.M):
-                problems.append(f"{job}: no timeout-minutes")
+            if re.search(r"^    timeout-minutes:[ \t]*75\b", blk, re.M):
+                problems.append(f"{job}: carries timeout-minutes 75, which owner ruling 22:08 CST Dec 13 2026 removes")
             if (f"          job: {job}\n") not in blk:
                 problems.append(f"{job}: its wake step does not name {job}")
             if not re.search(rf"^      - {re.escape(job)}$", ci_done, re.M):
@@ -2268,7 +2268,7 @@ def without_need(text, job, name):
 
 class StepConservation(unittest.TestCase):
     """The macOS split keeps every old step: each step of shell-macos and checks-macos lands in exactly one new job, and each install
-    shard once. Each new job keeps the old runs-on and job-level if, has a cap, names its own wake step, and ci-done needs it. Each case
+    shard once. Each new job keeps the old runs-on and job-level if, carries no 75-minute cap, names its own wake step, and ci-done needs it. Each case
     reads the real checks.yml, or a fixture built from it with one defect."""
 
     def setUp(self):
@@ -2297,7 +2297,7 @@ class StepConservation(unittest.TestCase):
         blk = job_block(self.text, "checks-macos-sweep")
         self.assertIsNotNone(blk, "checks.yml has no checks-macos-sweep job")
         self.assertEqual(self.text.count(blk), 1, "the fixture: checks-macos-sweep's block appears once")
-        empty = self.text.replace(blk, "    runs-on: macos-latest\n    needs: scope\n    timeout-minutes: 75\n    steps:\n", 1)
+        empty = self.text.replace(blk, "    runs-on: macos-latest\n    needs: scope\n    steps:\n", 1)
         problems = macos_conservation_problems(empty)
         for name in ("Janitor sweep fixture suite", "Janitor sweep mutation test"):
             with self.subTest(step=name):
