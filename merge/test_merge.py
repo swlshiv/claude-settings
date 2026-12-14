@@ -25411,6 +25411,15 @@ class MergeFlow(CloudSession):
         self.assertEqual(len(posts), 1, f"--review-record --post posted {len(posts)} comments for a record that differs from the one at the head, want 1:\n{out}{err}")
         self.assertEqual(posts[0].rstrip("\n"), posted_body(self, out).rstrip("\n"), "the posted comment is not the printed record:\n" + out)
 
+    def test_a_refused_post_stops_and_prints_the_record(self):
+        head = self.head()
+        self.set(post_fail=rest_err(403, "Resource not accessible by integration"))
+        rc, out, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head, "--post")
+        self.assertEqual(rc, 1, "a refused post did not stop the run with exit 1:\n" + out + err)
+        self.assertEqual(parse_text(self, posted_body(self, out))["head"], head, "the refused post did not print the record:\n" + out)
+        self.assertIn("failed", err, "the refused post named no failure:\n" + err)
+        self.assertEqual(self.posts(), [], "a refused post kept a comment")
+
     def test_a_pull_request_with_no_record_is_not_done(self):
         head = self.head()
         rc, out, err = self.call("--reviewed")
