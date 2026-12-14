@@ -41,6 +41,7 @@ from datetime import datetime as _datetime, timedelta as _timedelta, timezone as
 import test_rule_audit as audit  # noqa: E402  the cite pattern and the exempt list, one home (lint/test_rule_audit.py)
 import test_compliance_probes as aligned  # noqa: E402  the aligned group's record and citing-unit fixture text, one home (lint/test_compliance_probes.py)
 import stale_cites  # noqa: E402  the guard's rule dirs, one home (lint/stale_cites.py)
+from test_windows_split import check_row_name  # noqa: E402  the one home of the map from a job id to the name its check row carries (checks.yml, through job_names)
 import layout  # noqa: E402  where each kind of record lives, one home (lint/layout.py)
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: no hook module shadows one this suite imports
@@ -34852,7 +34853,7 @@ class ReadyRunsHost(merge.Host):
     and `pages` answers the jobs of a run (`jobs_of`: run id -> jobs). Every other read answers []. The judge is merge.Host.draft_ready_rows itself."""
 
     def __init__(self, runs_of, jobs_of):
-        super().__init__(required=["checks"], base="main", minute=60, now=lambda: 0.0, pause=lambda s: None)
+        super().__init__(required=["checks"], base="main", minute=60, now=lambda: 0.0, pause=lambda s: None, cwd=REPO_ROOT)  # cwd: the checkout whose workflows name the jobs
         self.runs_of, self.jobs_of = runs_of, jobs_of
 
     def runs(self, sha):
@@ -34867,8 +34868,9 @@ def ready_run(rid, status="completed", name=merge.Host.READY_FLOW, event="pull_r
     return {"databaseId": rid, "name": name, "event": event, "status": status, "url": "https://github.com/o/r/actions/runs/%d" % rid}
 
 def ready_job(rid, jid, conclusion, steps, name="checks"):
-    """One job of run `rid`: `steps` is {step name: conclusion}, the steps of that job as the jobs read lists them."""
-    return {"id": jid, "name": name, "conclusion": conclusion, "html_url": job_link(rid, jid),
+    """One job of run `rid`: `steps` is {step name: conclusion}, the steps of that job as the jobs read lists them. `name` is the job's id
+    in checks.yml; its row carries the name checks.yml gives it (check_row_name)."""
+    return {"id": jid, "name": check_row_name(name), "conclusion": conclusion, "html_url": job_link(rid, jid),
             "steps": [{"name": st, "conclusion": c} for st, c in steps.items()]}
 
 class DraftReadyRowsJudge(unittest.TestCase):
@@ -34879,6 +34881,7 @@ class DraftReadyRowsJudge(unittest.TestCase):
     ROW = "check invariants"
 
     def read(self, runs, jobs, rows=(ROW,)):
+        self.assertNotEqual(check_row_name("checks"), "checks", "the job's check name is its id, so these cases probe no name map")
         return ReadyRunsHost({READY_SHA: runs}, jobs).draft_ready_rows(READY_SHA, merge.ready_job_groups(list(rows)))
 
     def test_a_passed_step_of_a_finished_job_reads_as_pass_with_its_job_link(self):

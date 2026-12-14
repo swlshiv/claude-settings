@@ -34,7 +34,7 @@ from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, D
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
 from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
 from all_jobs_passed_rules import FAN_IN, job_key  # noqa: E402  the one home of the comment job's name (ci-done), and of a job-level key's value
-from test_windows_split import NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB  # noqa: E402  the one home of the bookkeeping job names
+from test_windows_split import NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, check_row_name  # noqa: E402  the one home of the bookkeeping job names, and of the map from a job id to its check name
 import test_ci_scope as scope  # noqa: E402  the one home of the scope script's run (a scratch repo, then ci-scope.sh)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
@@ -266,7 +266,7 @@ def planned_nightly_skip(text):
 # checks-hooks' header and its job-level if in checks.yml. A case swaps that if line for its own, so the subject is the job's one if.
 # The if is the records-only skip, then the short-run clause (ruling MQa; only the records file's own delta skips it, ruling own-830-c),
 # then the fast-PR clause (checks-hooks is a named scope skip, so its if reads pr_full: all_jobs_passed_rules.PR_FULL_CLAUSE).
-HOOKS_HEAD = "  checks-hooks:\n\n    runs-on: ubuntu-latest\n    needs: scope\n"
+HOOKS_HEAD = "  checks-hooks:\n    name: \"%s\"\n\n    runs-on: ubuntu-latest\n    needs: scope\n" % check_row_name("checks-hooks")  # the job's name line is its check row's name
 HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + SHORT_RUN_CLAUSE + PR_FULL_CLAUSE + " }}\n"
 
 
