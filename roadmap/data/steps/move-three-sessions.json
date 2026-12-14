@@ -1,0 +1,12 @@
+{
+  "id": "move-three-sessions",
+  "title": "Move three open sessions to the Windows PC",
+  "status": "blocked",
+  "phase": "now",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-14T13:15:27-06:00",
+  "why": "His words 13:12 CST Dec 14, in the session-move lane, relayed: \"Take lane ready-stage, lane sesion-start, and github app token for the merge tool those 3 sessions over\".",
+  "note": "The session-move lane (account-switch) holds the work. It waits on his pick of how to carry the files: a temporary release file on the private mailbox repo (the lane's pick) or a drive. He chose moving these three over building a move command first or stopping.",
+  "source": "message from session Lane account-switch, 13:15 CST Dec 14 2026"
+}
