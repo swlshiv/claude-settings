@@ -3276,7 +3276,10 @@ class DiskStopTest(unittest.TestCase):
         inner = [sys.executable, "-c", disk_floor.LAUNCHER, V, sys.executable, child_py]
         with watch_on():
             env = dict(os.environ)
-        env.update(stand_in_env(home=FULL_FALLING, log=self.log))
+        # Ten clear reads (5 s) lead the outer's drive list, so the inner chain starts and reads before the fall. A nested verdict that
+        # watched would read clear in that time and put its pid in the log.
+        home = [disk_floor.CLEAR] * 10 + [(4.0, 100.0)]
+        env.update(stand_in_env(home=home, log=self.log))
         env["VERDICT_LOG"] = os.path.join(self.d, "v.log")
         proc = subprocess.Popen(DISK_LAUNCH + inner, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
         try:
