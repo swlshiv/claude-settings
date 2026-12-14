@@ -4959,6 +4959,10 @@ if a[:1] != ["api"]:
         sys.exit(0)
     if a[:2] == ["run", "watch"]:
         sys.exit(0)
+    if a[:2] == ["pr", "ready"] and "--undo" not in a and os.environ.get("CLAUDE_CODE_REMOTE") != "true":  # Host.ready on a computer: `gh pr ready <n>` marks the draft ready; a cloud session has no GraphQL and falls through to graphql()
+        if S.get("ready_fail"):  # the text of a refused mark (a case sets it)
+            print(S["ready_fail"]); sys.exit(1)
+        S["draft"] = False; save(); sys.exit(0)
     if a[:1] == ["auth"]:  # `gh auth token --user <login>` prints the login's seeded token, or exits 1 when none is seeded; any other auth call (gh auth switch) only logs
         if a[1:2] == ["token"]:
             tok = (S.get("auth_tokens") or {}).get(a[a.index("--user") + 1] if "--user" in a else "")
@@ -9040,7 +9044,7 @@ class CloseReplaced(Env):
     repo, and not as `see #N` or `related #N`. A number list counts only when the line or sentence ends right after it, so `Replaces #1 in the docs`
     names nothing. Each case reads the fake gh's calls: at most one read of each named pull request, one
     `PATCH pulls/<N> state=closed` and one pointer comment for each open one, and no call at all to a pull request the body does not close.
-    The close does not wait on the ready mark: the real Host's ready returns False, and the step still closes. A batch integration PR closes none
+    The close does not wait on the ready mark: a mark the host refuses (ready_fail) and the step still closes. A batch integration PR closes none
     of its members at --ready; a landed `--confirm` of it closes each open member, with a `Merged in #N as <sha>` pointer (owner goal, 10:47 CST
     Nov 20: members close only after it merges). Not a GhHalf subclass: the GhHalf tests must not run twice."""
     set, calls, gh_host, go, gh_state = GhHalf.set, GhHalf.calls, GhHalf.gh_host, GhHalf.go, GhHalf.gh_state
@@ -22709,8 +22713,8 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         return rc, out
 
     def local_draft_go(self, checks, runs, required=("all-jobs-passed",), workflow=False, **gh_state):
-        """A local confirm of a draft PR, run as a computer runs it. merge.Host.ready sends no REST route (route pr-ready-gh-api-cloud is unmeasured),
-        so the case stands in for it: the stand-in records each number it is asked to mark and answers ready. The base's stamp names the same
+        """A local confirm of a draft PR, run as a computer runs it. On a computer merge.Host.ready runs `gh pr ready`, which this case does not run:
+        the stand-in records each number it is asked to mark and answers ready. The base's stamp names the same
         list the host reads, so no defaults notice prints. `required` is a list of check names, or a stamp value ("first-proof", "none") taken as it is.
         `workflow` puts the draft workflow on the head, so the head owes a draft run. `gh_state` adds more fake-gh keys to the draft (runs_fail).
         -> (rc, output, marked numbers)."""
@@ -36770,7 +36774,7 @@ class TypeLabelSync(Env):
         return [l for l in self.calls().splitlines() if l.split(" ", 1)[0] == verb and "/labels" in l]
 
     def ready(self):
-        self.set(pr_number=7, draft=True)  # --ready never marks the draft (Host.ready sends nothing), so the PR stays a draft and the run reads the sync alone
+        self.set(pr_number=7, draft=True)  # --ready marks the draft through the fake's `gh pr ready` (FAKE_GH_PR), and the cases read the label sync alone
         return self.run_merge("7", "--ready", host=self.gh_host())
 
     def go(self):
