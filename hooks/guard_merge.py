@@ -2980,7 +2980,6 @@ READY_MARK_BG_NOTE = (
     "wait for its completion notice, or Read that output file once the run finishes, then repeat the call. "
 )
 READY_OUTPUT_READ_MAX = 4_000_000  # bytes read from the end of a counted run's output file: the pass line is printed last
-READY_SCRIPT_OUTPUT_READ_MAX = 400_000  # the same read for the output of a call with no ready flag in its text (a wrapper script): each background call of the session may be one, so the read is smaller
 READY_FAST_FLAG = "--fast-checks"  # a run with it builds no records page, so a call naming it stands for nothing, wrapper script or not
 READY_LINE_LEAD = "merge: "  # every READY_*_FMT line opens with this; a result with no such text holds no ready line, so the patterns run only on a result that has it
 
@@ -3035,12 +3034,12 @@ def _notice_text(rec) -> str:
     return ""
 
 
-def _read_output_file(path: str, limit: int = READY_OUTPUT_READ_MAX):
-    """The last `limit` bytes of the file at `path` as text, or None when it cannot be read."""
+def _read_output_file(path: str):
+    """The last READY_OUTPUT_READ_MAX bytes of the file at `path` as text, or None when it cannot be read."""
     try:
         with open(path, "rb") as handle:
             handle.seek(0, os.SEEK_END)
-            handle.seek(max(0, handle.tell() - limit))
+            handle.seek(max(0, handle.tell() - READY_OUTPUT_READ_MAX))
             return handle.read().decode("utf-8", "replace")
     except OSError:
         return None
@@ -3108,7 +3107,7 @@ def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, s
             if script and ready_elapsed() >= _ready_scan_ends():  # a call with no ready flag may be any of the session's background calls: it never spends the head read's share
                 continue
             counted.add(path)  # one read per file, a missing file included
-            body = _read_output_file(path, READY_SCRIPT_OUTPUT_READ_MAX if script else READY_OUTPUT_READ_MAX)  # the notice names the file, and a ready start of this transcript named the same path
+            body = _read_output_file(path)  # the notice names the file, and a ready start of this transcript named the same path
             if body is not None:
                 read_paths.add(path)
                 shas |= _ready_stood_shas(body, merge)
