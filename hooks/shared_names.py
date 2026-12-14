@@ -235,8 +235,8 @@ def lane_switch_line(slug: str) -> str:
     """The prompt line that follows the Lane brief line (ruling own-1051-a-lane-switches-to-lane-branch): the lane switches its checkout to its lane branch
     first, since the guard proves a cloud lane by that branch (ruling own-998-b-lane-branch-proof) and the branch is one of lane_head_refs.
     The worktree comes before the switch: rule pointer-head refuses a switch in the pointer checkout, which a cloud claude-settings checkout is."""
-    return ("Before any other act, call the EnterWorktree tool with `name` set to `%s` and no `path` (skip that call when your session is already "
-            "in a worktree of its own). Then, in that worktree, run `git switch -c lane/%s` (`git switch lane/%s` when that branch already exists), "
+    return ("Before any other act, call the EnterWorktree tool with `name` set to `%s` and no `path` (when it answers that the session is already "
+            "in a worktree, go on). Then run `git switch -c lane/%s` (`git switch lane/%s` when that branch already exists), "
             "then run `git branch --show-current` so its output is in the session: this lane's checkout must sit on that branch, which proves the lane "
             "to the merge guard." % (slug, slug, slug))
 
