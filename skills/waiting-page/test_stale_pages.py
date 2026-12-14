@@ -27,6 +27,7 @@ LINT = os.path.realpath(os.path.join(HERE, "..", "..", "lint"))
 HOOKS = os.path.realpath(os.path.join(HERE, "..", "..", "hooks"))
 sys.path.insert(0, LINT)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+import layout  # noqa: E402  the one home of the layout reader and of the account variable's name (lint/layout.py)
 
 TEMPLATE = os.path.join(HERE, "page.html")
 with open(TEMPLATE, encoding="utf-8") as f:
@@ -162,6 +163,7 @@ class Stale(unittest.TestCase):
         """Every script run goes through here, so the timeout bounds each one. `extra_env` adds variables to the run."""
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         env.pop(FOUND_ENV, None)  # a caller's step folder must not turn the found-false check on in another case
+        env.pop(layout.ACCOUNT_ENV, None)  # a caller's account picks which waiting page a case reads
         if home is not None:
             env["HOME"] = home
         env.update(extra_env or {})
@@ -4937,7 +4939,8 @@ class SessionLine(unittest.TestCase):
     differs from main's blob, and nothing when it is equal. With no local stamp either, neither stamp exists, and the line names
     the page and says its freshness is unknown, with no page-built stamp (decision page-stale-publish: an unread state is named,
     never silent). A repo with no waiting page prints nothing. Every run exits 0 and prints no traceback. Each silence case
-    asserts that before it asserts the silence."""
+    asserts that before it asserts the silence. The turn-start cases run the hook (hooks/local_time.py) as a staged install
+    against this same fixture: see staged()."""
 
     run_script = Stale.run_script  # the one script-run helper of this file: it reads no instance state
     RECORD = "roadmap/data/meta/page-built.json"
@@ -4968,6 +4971,28 @@ class SessionLine(unittest.TestCase):
             write_text(os.path.join(root, ".claude", "layout-extras.json"),
                        json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
         return root
+
+    def record_root(self, name="record", origin_head=False):
+        """A record-branch checkout: origin/main holds the extras file that names the page, and the checkout's own files do not,
+        so the turn reads the page from the default branch. `origin_head` also sets origin/HEAD to origin/main."""
+        root = self.root(name, extras=False)
+        extras = os.path.join(root, *layout.layout()["extras"].split("/"))
+        write_text(extras, json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "main")
+        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        if origin_head:
+            git(root, "update-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        os.remove(extras)
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "record")
+        return root
+
+    def move_default_branch(self, root):
+        """origin/main of `root` moves to a new commit with the same tree, as a merge that adds no file does."""
+        tree = git(root, "rev-parse", "refs/remotes/origin/main^{tree}").stdout.strip()
+        moved = git(root, "commit-tree", tree, "-p", "refs/remotes/origin/main", "-m", "moved").stdout.strip()
+        git(root, "update-ref", "refs/remotes/origin/main", moved)
 
     def roadmap(self, root, record):
         """origin/roadmap of `root` is a commit that holds the record file with the text `record`, or no record file when None."""
@@ -5117,6 +5142,268 @@ class SessionLine(unittest.TestCase):
         r = self.session_run(root)
         self.assert_clean(r)
         self.assertEqual(r.stdout, "", "a repo with no waiting page and no stamp printed a line:\n" + r.stdout)
+
+    # The turn-start hook (hooks/local_time.py, UserPromptSubmit) prints the behind line once per page version per session.
+    # Each case runs the hook as a staged install (staged) against this class's fixture: the clone, the repo and the stamps.
+    TURN_NOW = "2026-12-13T13:17:00-06:00"  # the hook's clock (LOCAL_TIME_NOW), so no case reads the real time (P5)
+    READ_VERBS = ("cat-file", "show", "rev-parse", "for-each-ref", "config", "log", "rev-list", "symbolic-ref")
+    NETWORK_VERBS = ("fetch", "ls-remote", "pull", "clone", "push", "remote")
+    TURN_GIT_BOUND = 2  # git starts one turn may make: the measured count (hooks/local_time.py docstring, decision page-stale-publish)
+    TURN_GIT_BOUND_NO_EXTRAS = 3  # a checkout with no extras file and origin/HEAD set (the same docstring)
+    TURN_GIT_BOUND_NO_EXTRAS_NO_HEAD = 4  # a checkout with no extras file and no origin/HEAD (the same docstring)
+
+    def staged(self):
+        """The hook's staged install, built once per case: a fake ~/.claude with this repo's hooks and lint folders linked
+        (link_repo_dirs), the skill's script and splice copied in as the installer copies them, and a pointer to the fixture
+        clone. The copied script starts with one line that writes self.probe, so a case sees the page tool being imported.
+        Returns (home, claude)."""
+        if getattr(self, "staged_home", None) is None:
+            home = os.path.join(self.tmp.name, "home")
+            claude = os.path.join(home, ".claude")
+            installed = os.path.join(claude, "skills", "waiting-page")
+            os.makedirs(installed)
+            self.probe = os.path.join(self.tmp.name, "page-tool-imported")
+            with open(CMD, encoding="utf-8") as f:
+                script = f.read()
+            write_text(os.path.join(installed, "stale_pages.py"), "open(%r, 'a').close()\n" % self.probe + script)
+            shutil.copy2(SPLICE, os.path.join(installed, "splice.py"))
+            link_repo_dirs(claude)
+            write_text(os.path.join(claude, "CLAUDE.md"), "@%s/CLAUDE.md\n" % self.main)
+            self.staged_home = (home, claude)
+        return self.staged_home
+
+    def git_shim(self):
+        """A `git` on PATH that appends its arguments to a log, then runs the real git. Returns (log path, PATH value)."""
+        if os.name == "nt":
+            self.skipTest("a sh shim does not run on Windows")
+        real = shutil.which("git")
+        bin_dir = os.path.join(self.tmp.name, "shim")
+        os.makedirs(bin_dir)
+        log = write_text(os.path.join(self.tmp.name, "git-calls.log"), "")
+        shim = os.path.join(bin_dir, "git")
+        write_text(shim, '#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n' % (log, real))
+        os.chmod(shim, 0o755)
+        return log, bin_dir + os.pathsep + os.environ.get("PATH", "")
+
+    def git_calls(self, log):
+        with open(log, encoding="utf-8") as f:
+            return [ln.strip() for ln in f if ln.strip()]
+
+    def turn(self, root, session, path=None):
+        """One UserPromptSubmit run of the staged hook for `session`, with `root` as the payload's cwd. `path` replaces PATH
+        (the git shim). Returns the completed process."""
+        home, claude = self.staged()
+        body = {"hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": "hello", "cwd": root}
+        env = dict(os.environ, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=claude, LOCAL_TIME_NOW=self.TURN_NOW,
+                   PYTHONDONTWRITEBYTECODE="1")
+        for name in ("MAILBOX_REPO", "MAILBOX_CACHE"):  # the live mailbox is not this case's
+            env.pop(name, None)
+        env.pop(layout.ACCOUNT_ENV, None)  # the caller's account picks the waiting page; each case names its own
+        if path is not None:
+            env["PATH"] = path
+        return subprocess.run([sys.executable, os.path.join(claude, "hooks", "local_time.py")], input=json.dumps(body),
+                              capture_output=True, text=True, env=env, cwd=home, timeout=60)
+
+    def assert_turn_ran(self, proc):
+        """The turn ran: exit 0, the time line first, and no `local_time:` failure line on stderr. Each case asserts this before its claim."""
+        self.assertEqual(proc.returncode, 0, "the turn exited %d: %s" % (proc.returncode, proc.stderr))
+        self.assertTrue(proc.stdout.startswith("Local time: "), "the turn printed no time line first:\n" + proc.stdout)
+        self.assertNotIn("local_time:", proc.stderr, "the hook failed open: " + proc.stderr)
+
+    def behind_lines(self, proc):
+        return [ln for ln in proc.stdout.splitlines() if self.BEHIND in ln]
+
+    def assert_one_behind_line(self, proc):
+        """The turn ran and printed one line that says the page is behind main's page.html. Returns that line."""
+        self.assert_turn_ran(proc)
+        lines = self.behind_lines(proc)
+        self.assertEqual(len(lines), 1, "want one behind line in the turn:\n" + proc.stdout)
+        self.assertIn(URL % "sspage", lines[0], "the line does not name the repo's page: " + lines[0])
+        return lines[0]
+
+    def new_main_version(self, text):
+        """Commit `text` as main's page.html and move origin/main to it, as a merged page change does."""
+        write_text(os.path.join(self.main, "skills", "waiting-page", "page.html"), text)
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-q", "-m", "page")
+        git(self.main, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def files_under(self, folder):
+        """The relative paths of every file under `folder`."""
+        names = set()
+        for dirpath, _dirs, files in os.walk(folder):
+            for name in files:
+                names.add(os.path.relpath(os.path.join(dirpath, name), folder))
+        return names
+
+    def test_3_turn_start_prints_the_behind_line_and_says_republish_first(self):  # new: none covers the turn-start page-behind line
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        line = self.assert_one_behind_line(self.turn(root, "turn-a"))
+        self.assertTrue("republish" in line.lower() and "first" in line.lower(),
+                        "the behind line does not tell the writer to republish its page first: " + line)
+
+    def test_3_turn_start_prints_the_behind_line_once_per_session_per_version(self):  # new: none covers the turn-start page-behind line
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(root, "turn-a"))  # scope: the first turn printed the line
+        second = self.turn(root, "turn-a")
+        self.assert_turn_ran(second)
+        self.assertEqual(self.behind_lines(second), [], "the same session got the behind line again for the same version:\n" + second.stdout)
+
+    def test_3_turn_start_prints_the_behind_line_again_for_a_new_main_version(self):  # new: none covers the turn-start page-behind line
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(root, "turn-a"))
+        self.new_main_version("<!doctype html>\n<title>Queue, newer</title>\n")
+        self.assert_one_behind_line(self.turn(root, "turn-a"))
+
+    def test_3_turn_start_prints_the_behind_line_for_each_session(self):  # new: none covers the turn-start page-behind line
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(root, "turn-a"))
+        self.assert_one_behind_line(self.turn(root, "turn-b"))  # one session's mark never hides the line from another
+
+    def test_3_turn_start_prints_nothing_for_a_current_page(self):  # new: none covers the turn-start page-behind line
+        root = self.root()
+        self.roadmap(root, self.record(self.main_blob))  # equals main's blob: current
+        quiet = self.turn(root, "turn-a")
+        self.assert_turn_ran(quiet)
+        self.assertEqual(self.behind_lines(quiet), [], "a current page printed the behind line, or the hook read another main:\n" + quiet.stdout)
+        behind = self.root("behind")
+        self.roadmap(behind, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(behind, "turn-b"))  # control: the same install prints a page that is behind
+
+    def test_3_a_repo_with_no_page_costs_no_page_tool_import_and_no_git(self):  # new: none covers the turn-start page-behind line
+        root = self.root("nopage", extras=False)
+        log, path = self.git_shim()
+        quiet = self.turn(root, "turn-a", path=path)
+        self.assert_turn_ran(quiet)
+        self.assertEqual(self.behind_lines(quiet), [], "a repo with no waiting page printed a behind line:\n" + quiet.stdout)
+        self.assertFalse(os.path.exists(self.probe), "a repo with no waiting page imported the page tool; the gate is one file check")
+        self.assertEqual(self.git_calls(log), [], "a repo with no waiting page started git")
+        behind = self.root("behind")
+        self.roadmap(behind, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(behind, "turn-b", path=path))  # control: a page's repo in the same install prints the line
+
+    def test_3_a_turn_with_no_change_to_a_ref_or_record_starts_no_git(self):
+        log, path = self.git_shim()
+        for kind, root in (("checkout", self.root()), ("record", self.record_root())):
+            with self.subTest(kind=kind):
+                self.roadmap(root, self.record(self.other_blob))
+                write_text(log, "")
+                self.assert_one_behind_line(self.turn(root, "turn-" + kind, path=path))
+                self.assertTrue(self.git_calls(log), "the first turn read no git, so it could not read main's page")  # scope
+                write_text(log, "")
+                second = self.turn(root, "turn-" + kind, path=path)
+                self.assert_turn_ran(second)
+                self.assertEqual(self.git_calls(log), [], "a turn with no change to a ref or record started git")
+
+    def test_3_a_moved_origin_main_ref_starts_git_again(self):
+        log, path = self.git_shim()
+        for kind in ("checkout", "record"):
+            with self.subTest(kind=kind):
+                root = self.root() if kind == "checkout" else self.record_root()
+                self.roadmap(root, self.record(self.other_blob))
+                write_text(log, "")
+                self.assert_one_behind_line(self.turn(root, "turn-" + kind, path=path))
+                write_text(log, "")
+                if kind == "checkout":
+                    self.new_main_version("<!doctype html>\n<title>Queue, newer</title>\n")
+                else:
+                    self.move_default_branch(root)
+                second = self.turn(root, "turn-" + kind, path=path)
+                self.assert_turn_ran(second)
+                self.assertTrue(self.git_calls(log), "a moved %s origin/main ref started no git, so the turn could not see the new version" % kind)
+
+    def test_3_the_line_writes_only_the_session_mark_beyond_a_quiet_turn(self):  # new: none covers the turn-start page-behind line
+        quiet = self.root("quiet")
+        self.roadmap(quiet, self.record(self.main_blob))
+        behind = self.root("behind")
+        self.roadmap(behind, self.record(self.other_blob))
+        self.staged()
+        probe = os.path.relpath(self.probe, self.tmp.name)
+
+        def files():
+            return self.files_under(self.tmp.name) - {probe}  # the probe marks an import, so it is not a file a turn writes
+
+        before = files()
+        self.assert_turn_ran(self.turn(quiet, "quiet-session"))
+        quiet_added = {n.replace("quiet-session", "<session>") for n in files() - before}
+        before = files()
+        self.assert_one_behind_line(self.turn(behind, "line-session"))
+        line_added = {n.replace("line-session", "<session>") for n in files() - before}
+        self.assertEqual(len(line_added), len(quiet_added) + 1,
+                         "the line turn wrote %r, a quiet turn wrote %r: want a quiet turn's files and one mark"
+                         % (sorted(line_added), sorted(quiet_added)))
+        self.assertLessEqual(quiet_added, line_added, "the line turn lost a file that a quiet turn writes")
+
+    def test_3_the_turn_reads_git_only_locally_and_within_the_bound(self):  # new: none covers the turn-start page-behind line
+        log, path = self.git_shim()
+        kinds = (("own-extras", self.root(), self.TURN_GIT_BOUND),
+                 ("no-extras-with-head", self.record_root("head", origin_head=True), self.TURN_GIT_BOUND_NO_EXTRAS),
+                 ("no-extras-no-head", self.record_root("record"), self.TURN_GIT_BOUND_NO_EXTRAS_NO_HEAD))
+        for turn, (kind, root, bound) in enumerate(kinds):
+            with self.subTest(kind=kind):
+                self.roadmap(root, self.record(self.other_blob))
+                write_text(log, "")
+                proc = self.turn(root, "turn-%d" % turn, path=path)  # a session's mark keeps the version it printed: one session per kind
+                self.assert_one_behind_line(proc)
+                calls = self.git_calls(log)
+                self.assertTrue(calls, "the line came with no git read")
+                self.assertLessEqual(len(calls), bound, "a %s turn made %d git starts, the bound is %d: %r" % (kind, len(calls), bound, calls))
+                for call in calls:
+                    words = call.split()
+                    if words[:1] == ["-C"]:
+                        words = words[2:]
+                    self.assertIn(words[0], self.READ_VERBS, "a git start that is not a local read: " + call)
+                    self.assertEqual(set(words) & set(self.NETWORK_VERBS), set(), "a git start that reaches the network: " + call)
+
+    def test_3_control_a_behind_page_keeps_exit_zero_and_the_time_line(self):  # green control: passes on the old code
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_turn_ran(self.turn(root, "turn-a"))
+
+    def test_3_a_repo_whose_default_branch_holds_no_page_starts_no_git_on_a_quiet_turn(self):
+        root = self.root("nopage-main", extras=False)
+        git(root, "commit", "-q", "--allow-empty", "-m", "main")
+        git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        log, path = self.git_shim()
+        first = self.turn(root, "turn-a", path=path)
+        self.assert_turn_ran(first)
+        self.assertEqual(self.behind_lines(first), [], "a repo whose default branch holds no page printed a behind line:\n" + first.stdout)
+        write_text(log, "")
+        quiet = self.turn(root, "turn-a", path=path)
+        self.assert_turn_ran(quiet)
+        self.assertEqual(self.git_calls(log), [], "a quiet turn in a repo whose default branch holds no page started git")
+
+    def session_folder(self, name):
+        """The folder of the session file `name`, which a turn wrote under this case's temp folder."""
+        for dirpath, _dirs, files in os.walk(self.tmp.name):
+            if name in files:
+                return dirpath
+        self.fail("no session file %s: the turn wrote none" % name)
+
+    def test_3_a_failed_mark_write_leaves_the_next_turn_printing(self):
+        root = self.root()
+        self.roadmap(root, self.record(self.other_blob))
+        quiet = self.root("quiet")
+        self.roadmap(quiet, self.record(self.main_blob))
+        self.assert_turn_ran(self.turn(quiet, "turn-probe"))  # a current page writes the session's check file and no mark
+        mark = os.path.join(self.session_folder("turn-probe.pagecheck"), "turn-a.pageshown")
+        os.mkdir(mark)  # a folder stands where the mark file goes, so the mark cannot be written
+        failed = self.turn(root, "turn-a")
+        self.assert_one_behind_line(failed)  # a failed mark still prints the line: only the mark and the check file go unwritten
+        os.rmdir(mark)
+        retry = self.turn(root, "turn-a")
+        self.assert_one_behind_line(retry)
+
+    def test_3_the_turn_reads_the_extras_file_at_the_path_the_layout_names(self):
+        root = self.root("at-layout", extras=False)
+        write_text(os.path.join(root, *layout.layout()["extras"].split("/")),
+                   json.dumps({"kinds": {}, "waiting-page": URL % "sspage"}))
+        self.roadmap(root, self.record(self.other_blob))
+        self.assert_one_behind_line(self.turn(root, "turn-a"))
 
 
 if __name__ == "__main__":
