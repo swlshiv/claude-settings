@@ -9,7 +9,8 @@ FAMILY = "pr-create-session-link"
 #
 # THE FIXTURES. STAMPREPO and STAMPNOBLOCK, from section 13406, are reused and not rebuilt (one home). STAMPREPO's stamp holds a
 # `merge` block, so it is a merge-tool repo. STAMPNOBLOCK's stamp holds none. Each case names its session through `env`:
-# CLAUDE_CODE_REMOTE_SESSION_ID=cse_x reads as session_x. decide() drops the runner's own id, so no case sees a stray one.
+# CLAUDE_CODE_REMOTE_SESSION_ID=cse_x reads as session_x, and CLAUDE_CODE_HOST_SESSION_ID=local_<uuid> names a desktop session.
+# decide() drops the runner's own ids, so no case sees a stray one.
 # Each case passes config=MERGECFG, whose rules file points at this repo, so the merge tool loads for any copy of the guard.
 
 PCSL_RULE = "pr-create-session-link"
@@ -20,10 +21,18 @@ PCSL_LINE = "Session: " + PCSL_LINK              # where the refusal's line star
 PCSL_OWN = PCSL_LINE + "session_x"              # this session's line (env cse_x)
 PCSL_OTHER = PCSL_LINE + "session_y"            # another session's line
 PCSL_ENV = {"CLAUDE_CODE_REMOTE_SESSION_ID": "cse_x"}
-PCSL_LOCAL = {"CLAUDE_CODE_REMOTE_SESSION_ID": None}   # a local session: the id is unset
+PCSL_LOCAL = {"CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_HOST_SESSION_ID": None}   # a session with no id at all
 PCSL_TARGET_LACKS = ("create_pull_request", "gh pr create")  # the refusal names neither the tool nor the command it refuses
 PCSL_FIELDS = {"owner": "y", "repo": "x", "title": "x", "head": "h", "base": "main"}
 PCSL_REFUSED = dict(expected="deny", rule=PCSL_RULE, carries=PCSL_OWN, lacks=PCSL_TARGET_LACKS)
+# A desktop session names itself by its plain local id, not a URL. The ids are fixed digits, never the runner's own.
+PCSL_HOST_ID = "local_11111111-2222-3333-4444-555555555555"       # this session's CLAUDE_CODE_HOST_SESSION_ID
+PCSL_HOST_OTHER_ID = "local_66666666-7777-8888-9999-aaaaaaaaaaaa"  # another desktop session's id
+PCSL_HOST_ENV = {"CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_HOST_SESSION_ID": PCSL_HOST_ID}
+PCSL_HOST_LINE = "Session: " + PCSL_HOST_ID
+PCSL_HOST_OTHER_LINE = "Session: " + PCSL_HOST_OTHER_ID
+PCSL_HOST_REFUSED = dict(expected="deny", rule=PCSL_RULE, carries=PCSL_HOST_LINE,
+                         lacks=PCSL_TARGET_LACKS + (PCSL_LINK + "local_",))  # the line is the plain id: the URL form is not printed
 
 
 def pcsl_create(name, expected, rule=None, cwd=STAMPREPO, env=PCSL_ENV, carries=(), lacks=(), **fields):
@@ -40,6 +49,11 @@ def _pcsl_scope():
     materialize(STAMPREPO)
     materialize(STAMPNOBLOCK)
     problems = []
+    import re
+    import own_session  # hooks/own_session.py, the one home of the local id shape; the guard test runs from hooks/, so it is on sys.path
+    for host in (PCSL_HOST_ID, PCSL_HOST_OTHER_ID):
+        if not re.fullmatch(own_session._LOCAL_ID, host):
+            problems.append("%s is not a local id of the shape the rule reads" % host)
     for where, has_block in ((STAMPREPO, True), (STAMPNOBLOCK, False)):
         if not os.path.isdir(os.path.join(where, ".git")):
             problems.append("%s is not a git tree" % where)
@@ -53,7 +67,7 @@ def _pcsl_scope():
             problems.append("%s has %s merge block" % (where, "no" if has_block else "a"))
     if problems:
         return False, "; ".join(problems)
-    return True, "the merge repo holds a merge block, the plain repo holds none, and both are git trees"
+    return True, "the merge repo holds a merge block, the plain repo holds none, both are git trees, and the local ids have the shape the rule reads"
 
 
 # Refused: the body names no link of this session. The reason gives the line to add, and it names no tool or command.
@@ -84,6 +98,19 @@ add("pr-create-session-link: an MCP update of a pull request is allowed, the rul
     tool=PCSL_UPDATE, cwd=STAMPREPO, env=PCSL_ENV, config=MERGECFG, owner="y", repo="x", pullNumber=12,
     body="Updated the description only.")
 
+# A desktop session with no cloud id is judged by its plain local line, in any repo. The refusals come first.
+pcsl_create("pr-create-session-link: a local create with no body is refused", env=PCSL_HOST_ENV, **PCSL_HOST_REFUSED)
+pcsl_create("pr-create-session-link: a local create whose body holds another local id's line is refused", env=PCSL_HOST_ENV,
+            body="Summary.\n\n" + PCSL_HOST_OTHER_LINE + "\n", **PCSL_HOST_REFUSED)
+pcsl_create("pr-create-session-link: a local create in a repo with no merge tool is refused", env=PCSL_HOST_ENV,
+            cwd=STAMPNOBLOCK, **PCSL_HOST_REFUSED)
+pcsl_create("pr-create-session-link: a local create whose body holds its own line is allowed", expected="allow", env=PCSL_HOST_ENV,
+            body="Summary of the change.\n\n" + PCSL_HOST_LINE + "\n")
+# Both ids set: the cloud id is this session's id, so the local line does not satisfy the rule, and the refusal names the cloud line only.
+pcsl_create("pr-create-session-link: a local create under a cloud id needs the cloud line, not the local one",
+            env={"CLAUDE_CODE_REMOTE_SESSION_ID": "cse_x", "CLAUDE_CODE_HOST_SESSION_ID": PCSL_HOST_ID}, body=PCSL_HOST_LINE,
+            expected="deny", rule=PCSL_RULE, carries=PCSL_OWN, lacks=PCSL_TARGET_LACKS + (PCSL_HOST_ID,))
+
 
 def pcsl_override_check():
     """The owner types `override` after a refused create: the next create passes once, then the create after it is refused again.
@@ -111,7 +138,7 @@ def pcsl_override_check():
 
 
 # This section loads after the join of LOG_CHECKS_EXTRA (section 40805), so its log checks join LOG_CHECKS directly, as section 40806 does.
-PCSL_SCOPE_LABEL = "pr-create-session-link: the merge repo and the plain repo hold the stamps their cases name"
+PCSL_SCOPE_LABEL = "pr-create-session-link: the merge repo and the plain repo hold the stamps their cases name, and the local ids have the rule's shape"
 PCSL_OVERRIDE_LABEL = "pr-create-session-link: a one-act override lifts a refused create once, then the next create is refused again"
 LOG_FAMILY[PCSL_SCOPE_LABEL] = FAMILY
 LOG_FAMILY[PCSL_OVERRIDE_LABEL] = FAMILY
