@@ -1,6 +1,17 @@
 {
   "rows": [
     {
+      "id": "after-merge-lock-wait",
+      "value": 300,
+      "unit": "s",
+      "samples": 531,
+      "imposer": "the install run of the after-merge steps, measured",
+      "source": "The install's own run (merge/install_from_main.sh start to end) took 13 s at the median, 44 s at the 90th percentile and 62 s at the 95th, n = 531 runs in ~/.claude/claude-settings-install.log (the December runs, read 2026-12-12).",
+      "date": "2026-12-12",
+      "source_kind": "outside-measured",
+      "note": "Seconds one after-merge run waits for another run's turn at the clone's local base and afterMerge (merge/merge.py AFTER_MERGE_LOCK_WAIT_SECONDS, read by after_merge_lock and confirm). Five minutes outlasts a few installs ahead of it. Unmeasured past that: no reading shows how many runs queue behind one another."
+    },
+    {
       "id": "agent-hook-timeout",
       "value": 60,
       "unit": "s",
@@ -9,6 +20,17 @@
       "date": "2026-12-02",
       "source_kind": "outside-doc",
       "note": "The default timeout of an agent hook."
+    },
+    {
+      "id": "audit-silence-seconds",
+      "value": 600,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 20:20 CST Dec 9 2026: ten minutes of silence pauses the audit hold (decision precompact-handoff, item 21)",
+      "date": "2026-12-09",
+      "source_kind": "owner-ruling",
+      "note": "Seconds the handoff audit agent may write nothing before the hold pauses (hooks/reread_check.py, audit_silent). The longest measured audit was 9.3 min."
     },
     {
       "id": "bash-call-seconds",
@@ -71,6 +93,28 @@
       "note": "Date is the record's code read of Claude Code 2.1.316; this lane re-read the record and baseline on 2026-12-02. Remote flags can change it."
     },
     {
+      "id": "enqueue-lock-poll-seconds",
+      "value": 5,
+      "unit": "s",
+      "samples": 5,
+      "imposer": "the merge lock take, measured",
+      "source": "Phase lines of five enqueue runs of 2026-12-12 (#4701, #4704, #4708, #4709, #4710), n = 5: the take phase ran 3 to 4 s.",
+      "date": "2026-12-12",
+      "source_kind": "outside-measured",
+      "note": "Seconds between two takes of the merge lock while an enqueue run waits for a live lock (merge/merge.py ENQUEUE_LOCK_POLL_SECONDS, read by take_merge_lock). A take takes 3 to 4 s itself, so a 5 s pause roughly doubles the time between two reads. No reading shows 5 s is better than another pause: unmeasured, a bandaid."
+    },
+    {
+      "id": "enqueue-lock-wait-seconds",
+      "value": 60,
+      "unit": "s",
+      "samples": 5,
+      "imposer": "the merge lock hold of an enqueue run, measured",
+      "source": "Phase lines of five enqueue runs of 2026-12-12 (#4701, #4704, #4708, #4709, #4710), n = 5: each held the merge lock 15 to 21 s.",
+      "date": "2026-12-12",
+      "source_kind": "outside-measured",
+      "note": "Seconds an enqueue run waits for a live merge lock before it refuses as a PUT merge does at once (merge/merge.py ENQUEUE_LOCK_WAIT_SECONDS, read by take_merge_lock). A minute outlasts the enqueue ahead of it and one more. A PUT merge holds the lock for minutes, and no wait is meant to outlast that."
+    },
+    {
       "id": "github-job-minutes",
       "value": 360,
       "unit": "min",
@@ -79,6 +123,16 @@
       "date": "2026-12-02",
       "source_kind": "outside-doc",
       "note": "Self-hosted runners allow 5 days."
+    },
+    {
+      "id": "github-rest-timeout",
+      "value": 10,
+      "unit": "s",
+      "imposer": "GitHub REST API",
+      "source": "https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api: \"If GitHub takes more than 10 seconds to process an API request, GitHub will terminate the request\"",
+      "date": "2026-12-13",
+      "source_kind": "outside-doc",
+      "note": "The time limit of the merge tool's App mint (merge/merge.py mint_app_token): its token POST, and its local openssl call, which no outsider limits."
     },
     {
       "id": "hook-additional-context-table-chars",

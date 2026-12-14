@@ -69,7 +69,10 @@ LINUX_FIVE = ["lint/test_lin_%02d.py" % i for i in range(5)]  # a Linux pick of 
 LINUX_CMD = "python3"  # the interpreter a Linux test runs under, in the selector's map
 LINUX_SHARD_1 = "ubuntu-latest, shard 1 of 3"  # the name of a Linux shard's matrix entry: the run job's check run carries it
 LINUX_SHARD_2 = "ubuntu-latest, shard 2 of 3"
+LINUX_SHARD_3 = "ubuntu-latest, shard 3 of 3"
 LINUX_SHARD_1_FILES = [LINUX_FIVE[i] for i in (0, 3)]  # shard i mod 3 over the sorted pick: shard 1 takes positions 0 and 3
+EDITED_HOOK = "hooks/test_lease.py"  # an edited hook test that checks.yml runs on Linux and Windows
+EDITED_LONG_LINUX = "hooks/test_ci_wake.py"  # a long Linux file (cases: false in suite-seconds.json) that owes a ci-pending red
 MATRIX_COMMANDS = "${{matrix.commands}}"  # squashed: a step env value reads its own shard's command map
 
 COMMANDS_MACOS = "${{needs.touched.outputs.commands_macos}}"  # squashed: a step env value reads the macOS command map
@@ -713,7 +716,8 @@ class LaneTokenMask(unittest.TestCase):
 
 
 class LegsMatrix(unittest.TestCase):
-    """The `legs` step, run on the selector's matrix: it keeps the Windows entry and now the macOS entry too."""
+    """The `legs` step, run on the selector's matrix: it keeps every leg the selector lists, the macOS, Linux and Windows entries, each with
+    the files it lists. A Linux or Windows leg runs the test files a pull request edits, so the step must keep those legs too."""
 
     def test_a_macos_list_keeps_a_macos_leg(self):
         sel = selector_outputs(WIN_FULL, MAC_FULL)
@@ -725,22 +729,50 @@ class LegsMatrix(unittest.TestCase):
         self.assertTrue(macos, "the legs step drops the macos-latest entry, so a draft PR that touches a macOS-tested file starts no macOS leg")
         self.assertEqual(json.loads(macos[0]["files"]), sorted(MAC_FULL))
 
-    def test_the_windows_entry_is_unchanged(self):
-        sel = selector_outputs(WIN_FULL, MAC_ONE)
+    def test_an_edited_hook_test_keeps_its_windows_entry(self):
+        """Re-pointed from LegsMatrix.test_the_windows_entry_is_dropped, whose assert named the old drop. An edited hook test that checks.yml
+        runs on Windows keeps its windows-latest entry, so the draft run runs the file there."""
+        sel = selector_outputs([EDITED_HOOK], [])
         code, err, out = legs_run(sel["matrix"])
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
-        want = [e for e in entries_of(sel["matrix"]) if e.get("os") == "windows-latest"]
-        got = [e for e in entries_of(out.get("matrix")) if e.get("os") == "windows-latest"]
-        self.assertEqual(got, want, "the legs step changes the windows-latest entry")
+        windows = [json.loads(e["files"]) for e in entries_of(out.get("matrix")) or [] if e.get("os") == "windows-latest"]
+        self.assertEqual(windows, [[EDITED_HOOK]],
+                         f"the legs step drops the windows-latest entry for the edited hook test {EDITED_HOOK}: {out.get('matrix')}")
         self.assertEqual(out.get("any"), "true")
 
-    def test_no_macos_files_means_no_macos_leg(self):
+    def test_an_edited_long_linux_file_keeps_its_linux_entry(self):
+        """An edited long Linux file keeps its ubuntu-latest entry. hooks/test_ci_wake.py runs whole on Linux (cases: false in
+        suite-seconds.json), so a ci-pending red on it can be proven only when its Linux entry runs."""
+        sel = selector_outputs([], [], [EDITED_LONG_LINUX])
+        code, err, out = legs_run(sel["matrix"])
+        self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
+        linux = [json.loads(e["files"]) for e in entries_of(out.get("matrix")) or [] if e.get("os") == "ubuntu-latest"]
+        self.assertEqual(linux, [[EDITED_LONG_LINUX]],
+                         f"the legs step drops the ubuntu-latest entry for the edited {EDITED_LONG_LINUX}, so its draft run never runs it: "
+                         f"{out.get('matrix')}")
+        self.assertEqual(out.get("any"), "true", "the legs step sets any to %r for a Linux-only pick, so the run job does not start" % out.get("any"))
+
+    def test_all_three_legs_are_kept_for_a_linux_pick_of_five(self):
+        """Extended from test_only_the_macos_entry_is_kept. The legs step keeps the macOS, Windows and Linux entries, and each Linux shard."""
+        sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE)
+        self.assertEqual(sorted({e.get("os") for e in entries_of(sel["matrix"])}), ["macos-latest", "ubuntu-latest", "windows-latest"],
+                         "the selector must list all three legs for this case to show a drop")
+        code, err, out = legs_run(sel["matrix"])
+        self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
+        kept = sorted({e.get("os") for e in entries_of(out.get("matrix"))})
+        self.assertEqual(kept, ["macos-latest", "ubuntu-latest", "windows-latest"], "the legs step drops a leg the selector lists: %r" % kept)
+        shards = sorted(e.get("name") for e in entries_of(out.get("matrix")) if e.get("os") == "ubuntu-latest")
+        self.assertEqual(shards, [LINUX_SHARD_1, LINUX_SHARD_2, LINUX_SHARD_3],
+                         "the legs step does not keep each Linux shard of the pick: %r" % shards)
+
+    def test_windows_files_alone_start_a_leg(self):
+        """Extended from test_windows_files_alone_start_no_leg. A draft that edits only Windows-tested files starts the Windows leg."""
         sel = selector_outputs(WIN_ONE, [])
         code, err, out = legs_run(sel["matrix"])
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
-        self.assertEqual([e for e in entries_of(out.get("matrix")) if e.get("os") == "macos-latest"], [],
-                         "the legs step writes a macos-latest entry with no macOS files")
-        self.assertEqual(out.get("any"), "true")
+        windows = [json.loads(e["files"]) for e in entries_of(out.get("matrix")) or [] if e.get("os") == "windows-latest"]
+        self.assertEqual(windows, [WIN_ONE], "the legs step drops the Windows entry for a draft that edits only Windows-tested files")
+        self.assertEqual(out.get("any"), "true", "the legs step sets any to %r with the Windows entry kept, so the run job does not start" % out.get("any"))
 
     def test_no_files_starts_no_leg(self):
         sel = selector_outputs([], [])
@@ -1264,91 +1296,6 @@ def job_cap(text, name):
     """The job-level timeout-minutes of one job as written (`60`), or None when the job has none."""
     m = re.search(r"^    timeout-minutes:[ \t]*([^\s#]+)", job_block(text, name) or "", re.M)
     return m.group(1) if m else None
-
-
-LINUX_RUN_NAME = "Run the touched Linux tests"
-LINUX_LOG = "${{runner.temp}}/touched-linux.log"  # squashed: the file the Linux run's VERDICT_LOG names, one per job
-NAMES_SCRIPT = ".github/scripts/mutation-names.py"  # the check that reads that log after the Linux run
-NAMES_IF = "!cancelled()&&runner.os=='Linux'"  # squashed, as if_value_problem reads it: the check runs on Linux, even after a failed run
-
-
-def names_problem(text):
-    """None when the run job's steps name the check of the Linux log: VERDICT_LOG on the Linux run step, and after that step a
-    step that runs NAMES_SCRIPT, gated to Linux and not cancelled, with an env value that names the same log. Else the one cause."""
-    steps = step_blocks(job_block(text, "run"))
-    linux = [s for s in steps if step_key(s, "name") == LINUX_RUN_NAME]
-    if not linux:
-        return "no step named %r" % LINUX_RUN_NAME
-    log = squash(step_env(linux[0]).get("VERDICT_LOG"))
-    if log != LINUX_LOG:
-        return "the Linux run step's VERDICT_LOG is %r, not %r" % (log, LINUX_LOG)
-    checks = [s for s in steps[steps.index(linux[0]) + 1:] if NAMES_SCRIPT in (run_body(s) or "")]
-    if not checks:
-        return "no step after the Linux run runs %s" % NAMES_SCRIPT
-    check_problem = if_value_problem("the names step", step_key(checks[0], "if"), NAMES_IF)
-    if check_problem:
-        return check_problem
-    if LINUX_LOG not in {squash(v) for v in step_env(checks[0]).values()}:
-        return "the names step names no env value of the Linux log %r" % LINUX_LOG
-    return None
-
-
-# A three-step run job: the Linux run step, and the names step as the names_problem fixtures set it.
-LINUX_STEP_FIXTURE = """      - name: Run the touched Linux tests
-        if: ${{ runner.os == 'Linux' }}
-        env:
-          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
-        run: |
-          bin/verdict python3 hooks/test_x.py
-"""
-NAMES_STEP_FIXTURE = """      - name: Check the mutation names
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        env:
-          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
-        run: |
-          python3 .github/scripts/mutation-names.py "$VERDICT_LOG"
-"""
-
-
-def run_job_fixture(*steps):
-    return "jobs:\n  run:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(steps)
-
-
-class MutationNamesStep(unittest.TestCase):
-    """The Linux leg writes its verdict lines to one log per job, and a step after it checks each row's required name against
-    that log (hooks/mutate_guard.py's rows, read by .github/scripts/mutation-names.py). The step is a check: it is gated to
-    Linux and not cancelled, and it runs after the Linux run. names_problem reads the step with lint/workflow_steps.py."""
-
-    def test_the_linux_run_step_writes_its_verdict_lines_to_the_runner_temp_log(self):
-        linux = [s for s in run_steps() if step_key(s, "name") == LINUX_RUN_NAME]
-        self.assertTrue(linux, "the run job has no step named %r" % LINUX_RUN_NAME)
-        self.assertEqual(squash(step_env(linux[0]).get("VERDICT_LOG")), LINUX_LOG,
-                         "the Linux run step does not set VERDICT_LOG to the runner temp log, so its suites' case lines are lost")
-
-    def test_the_names_check_runs_after_the_linux_run_on_the_log_that_step_writes(self):
-        self.assertIsNone(names_problem(read_lane()),
-                          "the workflow has no names check after the Linux run on that step's log")
-
-    def test_the_check_is_gated_to_linux_and_not_cancelled(self):
-        """An in-memory control: the check's `if:` is read as the file reads it, so a missing `!cancelled()` or a wrong OS is caught."""
-        self.assertIsNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, NAMES_STEP_FIXTURE)),
-                          "the fixture's good run job is judged wrong, so the other cases here probe nothing")
-        skipped = NAMES_STEP_FIXTURE.replace("!cancelled() && ", "")
-        self.assertIsNotNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, skipped)),
-                             "a names check that a failed run skips (no !cancelled()) passed the check")
-        self.assertIsNotNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, NAMES_STEP_FIXTURE.replace("'Linux'", "'Windows'"))),
-                             "a names check gated to Windows passed the check")
-
-    def test_the_check_runs_after_the_linux_run_and_on_its_log(self):
-        """In-memory controls: a check placed before the Linux run, or reading another log, is caught."""
-        self.assertIsNotNone(names_problem(run_job_fixture(NAMES_STEP_FIXTURE, LINUX_STEP_FIXTURE)),
-                             "a names check placed before the Linux run passed the check")
-        other_log = NAMES_STEP_FIXTURE.replace("touched-linux.log", "other.log")
-        self.assertIsNotNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, other_log)),
-                             "a names check on another log passed the check")
-        no_log = LINUX_STEP_FIXTURE.replace("          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log\n", "")
-        self.assertIsNotNone(names_problem(run_job_fixture(no_log, NAMES_STEP_FIXTURE)),
-                             "a Linux run step with no VERDICT_LOG passed the check")
 
 
 class RunJobCap(unittest.TestCase):

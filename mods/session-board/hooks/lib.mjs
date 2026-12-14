@@ -405,11 +405,11 @@ export function questionRefusal(agents, tasks, started = 0) {
   return `Question box refused: ${why.join(', and ')}. A box stops the session until the owner answers. Ask in your reply instead, and send the question to the waiting page's writer in the same turn. Then keep working on what does not depend on the answer (rule questions-go-to-owner).`
 }
 
-// The usage brake (rule usage-brake). The level is the all-models seven_day window of the session's own measure event, or
-// null with no reading. five_hour, a per-model window and the gateway's spend_limit set none, so an account with no
-// seven_day window never brakes.
+// The usage brake (rule usage-brake). The level is the higher of the all-models five_hour and seven_day windows of the
+// session's own measure event, or null with no reading. A per-model window and the gateway's spend_limit set none, so an
+// account with neither window never brakes.
 export const BRAKE_RULE = 'usage-brake'
-const BRAKE_WINDOW = 'seven_day'
+const BRAKE_WINDOWS = new Map([['five_hour', 'five-hour'], ['seven_day', 'seven-day']])
 // An Agent or Task spawn that lands open work still passes at the spawn row: these types, or a brief that opens with one of these lines.
 const BRAKE_SPAWN_TYPES = new Set(['reviewer', 'refuter', 'Explore'])
 const BRAKE_BRIEF = /^(?:Round [23] of 3|Fix check)(?![\w])/
@@ -425,15 +425,15 @@ const isNewWorkSpawn = (tool, input) => SPAWN_TOOLS.has(tool) && !(
 // the highest such row. windDown marks the row where the session gets one /safe-stop prompt per crossing.
 // call: { tool, input, sessionId, agentId }
 export const BRAKE_LEVELS = [
-  { at: 88, text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
-  { at: 90, text: 'Start no new session.', refuses: c => startsSession(c.tool) },
+  { at: 88, name: 'no Workflow', text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
+  { at: 90, name: 'no new session', text: 'Start no new session.', refuses: c => startsSession(c.tool) },
   {
-    at: 92, windDown: true,
+    at: 92, windDown: true, name: 'wind-down',
     text: 'Start no new-work Agent or Task spawn: only a reviewer, a refuter, Explore, or a brief that opens with Round 2 of 3, Round 3 of 3 or Fix check may start. Land the work that is open.',
     refuses: c => isNewWorkSpawn(c.tool, c.input),
   },
   {
-    at: 95,
+    at: 95, name: 'hard stop',
     text: "Hard stop: every call is refused, an agent's too, except in the main session one git push, status, add or commit line and the write of your own handoff. Commit and push your work, write the handoff, and stop.",
     refuses: c => {
       const git = c.tool === 'Bash' && c.input && typeof c.input.command === 'string' && BRAKE_GIT.test(c.input.command) && !chainsCommands(c.input.command)
@@ -441,10 +441,51 @@ export const BRAKE_LEVELS = [
     },
   },
 ]
+// The lines in force are four numbers, one per row, in row order. BRAKE_LEVELS holds the defaults; the person's saved
+// lines (store key BRAKE_LEVELS_KEY, written by /brake) replace the `at` of each row. brakeRows is read at each
+// session.measure reading, never once at load.
+export const BRAKE_LEVELS_KEY = 'brake-levels'
+export const BRAKE_DEFAULT_LINES = BRAKE_LEVELS.map(r => r.at)
+// The four lines in ascending order, each a number from 1 to 100, else null. Rows must stay ascending: each row adds to the rows under it.
+export function parseLines(list) {
+  if (!Array.isArray(list) || list.length !== BRAKE_LEVELS.length) return null
+  if (!list.every((n, i) => typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= 100 && (i === 0 || n > list[i - 1]))) return null
+  return list.slice()
+}
+// The text of /brake's four numbers, or null when it is not four ascending numbers.
+export const parseLinesText = text => parseLines(String(text ?? '').trim().split(/[\s,]+/).map(w => (/^\d+(?:\.\d+)?$/.test(w) ? Number(w) : NaN)))
+// What a store value holds: { lines, custom }. A missing, bad or out-of-order value gives the defaults, never no brake.
+export function brakeLines(raw) {
+  const lines = raw && typeof raw === 'object' ? parseLines(raw.levels) : null
+  return lines ? { lines, custom: lines.some((n, i) => n !== BRAKE_DEFAULT_LINES[i]) } : { lines: BRAKE_DEFAULT_LINES.slice(), custom: false }
+}
+export const brakeRows = lines => BRAKE_LEVELS.map((r, i) => ({ ...r, at: lines[i] }))
 // Under the lowest row nothing is refused, so a call is not examined at all.
-export const BRAKE_LOWEST = Math.min(...BRAKE_LEVELS.map(r => r.at))
+export const brakeLowest = rows => rows[0].at
 // The row that sends the wind-down prompt.
-export const BRAKE_WIND_DOWN = BRAKE_LEVELS.find(r => r.windDown).at
+export const brakeWindDown = rows => rows.find(r => r.windDown).at
+
+// The read-out: each window's last reading and reset time, the level in force at `now`, the next line and the lines in force.
+export function brakeReadout(windows, now, lines, custom) {
+  const rows = brakeRows(lines)
+  const shown = `${lines.join(' ')} (${custom ? 'saved with /brake' : 'default'})`
+  if (!windows.length) return 'Usage brake: no reading yet, so nothing is refused. The saved lines are read at each reading.'
+  const { level } = brakeLevelAt(windows, now)
+  const read = windows.map(w => {
+    const ms = typeof w.resetsAt === 'string' ? Date.parse(w.resetsAt) : NaN
+    const reset = Number.isFinite(ms) ? new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'short' }) : ''
+    const gone = hasReset(w, now) ? ' That window has reset, so it sets no level.' : ''
+    return `Usage brake: ${Number(w.percentUsed.toFixed(1))}% of the ${BRAKE_WINDOWS.get(w.kind)} limit${reset ? `, resets ${reset}` : ''}.${gone}`
+  })
+  const row = level === null ? undefined : rows.filter(r => level >= r.at).pop()
+  const next = rows.find(r => level === null || level < r.at)
+  return [
+    ...read,
+    row ? `In force: the ${row.at}% line, ${row.name}.` : `In force: nothing (under the ${rows[0].at}% line).`,
+    next ? `Next: the ${next.at}% line, ${next.name}.` : 'Next: none, this is the last line.',
+    `Lines in force: ${shown}. Change them with /brake 88 90 92 95 (four ascending numbers); it reaches every session at its next reading.`,
+  ].join('\n')
+}
 
 // Whether the shell runs this line as more than one command. One pass over quotes and comments: outside quotes a
 // ; | & ` $( or line break chains, and so does a redirect to a file (< or >), except a fd duplicate (>&2, 2>&1). Single
@@ -475,12 +516,24 @@ export function chainsCommands(line) {
   return false
 }
 
-export function brakeLevel(rateLimits) {
-  let level = null
+const hasReset = (w, now) => Date.parse(w.resetsAt) <= now
+// { level, name } of the windows still running at `now`: the highest percent and that window's name. A window whose reset
+// time has passed sets none, since its reading is from before the refill. level is null with none running.
+export function brakeLevelAt(windows, now) {
+  let top = null
+  for (const w of windows) if (!hasReset(w, now) && (top === null || w.percentUsed > top.percentUsed)) top = w
+  return top ? { level: top.percentUsed, name: BRAKE_WINDOWS.get(top.kind) } : { level: null, name: null }
+}
+// { level, windows } of the all-models windows: each kind's highest entry, and the highest percent among them. level is
+// null with no reading.
+export function brakeReading(rateLimits) {
+  const best = new Map()
   for (const w of Array.isArray(rateLimits) ? rateLimits : []) {
-    if (w && typeof w === 'object' && w.kind === BRAKE_WINDOW && typeof w.percentUsed === 'number' && Number.isFinite(w.percentUsed)) level = Math.max(level ?? 0, w.percentUsed)
+    if (!(w && typeof w === 'object' && BRAKE_WINDOWS.has(w.kind) && typeof w.percentUsed === 'number' && Number.isFinite(w.percentUsed))) continue
+    if (!best.has(w.kind) || w.percentUsed > best.get(w.kind).percentUsed) best.set(w.kind, { kind: w.kind, percentUsed: w.percentUsed, resetsAt: typeof w.resetsAt === 'string' ? w.resetsAt : null })
   }
-  return level
+  const windows = [...BRAKE_WINDOWS.keys()].filter(k => best.has(k)).map(k => best.get(k))
+  return { level: windows.length ? Math.max(...windows.map(w => w.percentUsed)) : null, windows }
 }
 
 const openingLine = text => (typeof text === 'string' ? text.split(/\r?\n/).find(l => l.trim()) ?? '' : '').trim()
@@ -495,13 +548,13 @@ function isHandoffWrite(tool, input, sessionId) {
 
 // { reason, matched } when the brake refuses this call at this level, else null. The reason comes from the highest row that
 // stops the call, so it never names a number the table does not hold.
-export function brakeRefusal(level, tool, input, sessionId, agentId) {
-  if (typeof level !== 'number' || level < BRAKE_LOWEST) return null
+export function brakeRefusal(level, tool, input, sessionId, agentId, table = BRAKE_LEVELS, name = null) {
+  if (typeof level !== 'number' || level < brakeLowest(table)) return null
   const call = { tool, input, sessionId, agentId }
-  const row = BRAKE_LEVELS.filter(r => level >= r.at).reverse().find(r => r.refuses(call))
+  const row = table.filter(r => level >= r.at).reverse().find(r => r.refuses(call))
   if (!row) return null
   const pct = Number(level.toFixed(1))
-  return { matched: `${pct}% ${clean(tool, 40)}`, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%, over the ${row.at}% line. ${row.text}` }
+  return { matched: `${pct}% ${clean(tool, 40)}`, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%${name ? ` of the ${name} limit` : ''}, over the ${row.at}% line. ${row.text}` }
 }
 
 // Python for the hooks folder: the one handed in, else the config folder's own (CLAUDE_CONFIG_DIR, else ~/.claude).

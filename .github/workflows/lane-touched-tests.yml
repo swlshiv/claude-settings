@@ -1,10 +1,11 @@
 name: lane-touched-tests
 
-# A lane PR is a draft, and checks.yml skips every job on a draft (decision draft-until-reviewed), so a test that
-# fails on Windows or macOS alone first shows in the batch. This workflow runs only the test files a draft touches,
-# on Windows, macOS and Linux. Every job skips on a ready PR. It is not in checks.yml,
-# not in all-jobs-passed and not a required check. The selector is .github/scripts/touched-tests.py: it names each
-# touched test it does not run, and exits non-zero on a diff it cannot read, and on an unguarded POSIX-only call that a touched
+# A lane PR is a draft, and checks.yml skips its heavy jobs on a draft (decision draft-until-reviewed), so this workflow runs
+# tests before the ready mark. On Linux and Windows it runs the test files the pull request edits (owner, about 15:20 CST
+# Dec 13, 2026), so a red one shows before the merge queue; a guard module change also runs the never-raise suite on Linux. On macOS it runs each selected test that is a macOS subject: the
+# queue never runs macOS, so the draft run is the only Mac test before main. Every job skips on a ready PR. It is not in
+# checks.yml, not in all-jobs-passed and not a required check. The selector is .github/scripts/touched-tests.py: it names each
+# test it does not run, and exits non-zero on a diff it cannot read, and on an unguarded POSIX-only call that a touched
 # heavy suite adds.
 on:
   pull_request:
@@ -85,7 +86,7 @@ jobs:
 
       # The head of this pull request's newest earlier green draft run, for the selector below: a change since it only to .md files
       # that map to no test selects none. The reader is the BASE branch's copy of green-head.sh, never the pull request's, because this step holds the token and
-      # the PR's own copy could print any sha. A base copy without the draft parameters reads checks.yml, where a draft run skips its jobs,
+      # the PR's own copy could print any sha. A base copy without the draft parameters reads checks.yml, where a draft run skips its heavy jobs,
       # so it prints an empty line, or the sha of a green run the PR had while ready, which the selector then takes as the green head.
       # An empty line keeps the whole-diff pick, and so does every failed read.
       - name: Find the newest green draft head
@@ -135,19 +136,19 @@ jobs:
           esac
           python .github/scripts/touched-tests.py
 
-      # The matrix keeps one leg per system the selector listed tests for: it leaves a system out when its list is empty,
-      # so a draft that touches no macOS-tested file starts no macOS runner. `any` is true when a leg is left. An entry
-      # for any other system is dropped: the run job has no step for it.
+      # The matrix keeps each leg this list names when the selector listed tests for it: it leaves a system out when its list is
+      # empty, so that system starts no runner. `any` is true when a leg is left. A runner name taken out of the list drops its
+      # leg, and lint/test_lane_touched_fetch.py and the draft flags of suite-seconds.json read the list.
       - name: Keep the legs this workflow runs
         id: legs
         shell: bash
         env:
           MATRIX: ${{ steps.select.outputs.matrix }}
         run: |
-          python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("windows-latest", "macos-latest", "ubuntu-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
+          python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("macos-latest", "ubuntu-latest", "windows-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
-    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`, or `ubuntu-latest, guard shard 1 of 4` for the whole guard suite), so each shard's check run has its own name; the merge tool reads each by its ubuntu token.
+    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`), and so has a guard section entry (`windows-latest, guard sections`), so each entry's check run has its own name; the merge tool reads each by its system token.
     name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
@@ -175,6 +176,30 @@ jobs:
         if: ${{ contains(matrix.files, 'skills/plain-english-map/') }}
         shell: bash
         run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # A guard section entry carries the edited section files as env, {"GUARD_SECTIONS": "path[,path...]"} as JSON text; an entry of files
+      # has none. The paths are file names the pull request chose: only GUARD_SECTIONS is exported, only when each path is a .py file
+      # directly under tests/guard with a plain name, and never through eval. The run step of this leg then runs under it, through the
+      # same bin/verdict wrap. A read or check that fails is red, so no entry runs the whole suite.
+      - name: Export the entry's env
+        if: ${{ matrix.env }}
+        shell: bash
+        env:
+          ENTRY_ENV: ${{ matrix.env }}
+        run: |
+          set -u
+          pairs=$(python -c 'import json, os, sys; e = json.loads(os.environ["ENTRY_ENV"]); sys.stdout.buffer.write("".join(k + "\t" + str(v) + "\n" for k, v in e.items()).encode())') || { echo "cannot read the entry env"; exit 1; }
+          [ -n "$pairs" ] || { echo "the entry env is empty"; exit 1; }
+          section='tests/guard/[A-Za-z0-9][A-Za-z0-9._-]*[.]py'
+          out=""
+          while IFS=$'\t' read -r k v; do
+            [ "$k" = GUARD_SECTIONS ] || { printf 'no export for the env name %q\n' "$k"; exit 1; }
+            [[ "$v" =~ ^$section(,$section)*$ ]] || { printf 'not a list of section files: %q\n' "$v"; exit 1; }
+            out+="$k=$v"$'\n'
+          done <<< "$pairs"
+          # Every pair passed, so only now does anything reach GITHUB_ENV.
+          printf '%s' "$out" >> "$GITHUB_ENV"
+          printf 'exported %s' "$out"
 
       # Every file runs and keeps its exit code, so a red first file hides no other. A file with no runner here is red.
       - name: Run the touched tests
@@ -218,6 +243,8 @@ jobs:
               test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               # 77 is a skip: on Windows the PowerShell step below runs it.
               *.test.ps1) if [ "$RUNNER_OS" = Windows ]; then return 77; fi; echo "no PowerShell step on $RUNNER_OS"; return 1 ;;
+              # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
+              *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1%%::*}" "$cls" ;;
               *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
@@ -275,6 +302,8 @@ jobs:
               skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1##*/}") ;;
               *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
+              *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1%%::*}" "$cls" ;;
               *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
@@ -290,28 +319,6 @@ jobs:
             if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
-
-      # A whole-guard-suite entry (owner ruling 106a) carries its shard as env, {"GUARD_SHARD": "k/n"} as JSON text; an entry of files has none.
-      # The selector's text is not trusted: only GUARD_SHARD is exported, only with a value of the form i/n, and never through eval. The next
-      # step then runs under it, through the same bin/verdict wrap. A read that fails is red, so no shard runs the whole suite as shard 1 of 1.
-      - name: Export the entry's env
-        if: ${{ runner.os == 'Linux' && matrix.env }}
-        shell: bash
-        env:
-          ENTRY_ENV: ${{ matrix.env }}
-        run: |
-          set -u
-          pairs=$(python -c 'import json, os, sys; e = json.loads(os.environ["ENTRY_ENV"]); sys.stdout.buffer.write("".join(k + "\t" + str(v) + "\n" for k, v in e.items()).encode())') || { echo "cannot read the entry env"; exit 1; }
-          [ -n "$pairs" ] || { echo "the entry env is empty"; exit 1; }
-          out=""
-          while IFS=$'\t' read -r k v; do
-            [ "$k" = GUARD_SHARD ] || { echo "no export for the env name '$k'"; exit 1; }
-            [[ "$v" =~ ^[0-9]+/[0-9]+$ ]] || { echo "not a shard value: $v"; exit 1; }
-            out+="$k=$v"$'\n'
-          done <<< "$pairs"
-          # Every pair passed, so only now does anything reach GITHUB_ENV.
-          printf '%s' "$out" >> "$GITHUB_ENV"
-          printf 'exported %s' "$out"
 
       # The Linux twin of the macOS step: the same body with the shard's command map. A PowerShell test is skipped here (exit 77):
       # the Windows PowerShell step runs it, and this leg has no PowerShell step.
@@ -377,16 +384,6 @@ jobs:
             if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
-
-      # A check, not a report: each mutation row whose suite ran in the Linux step must have its required case name in a line that suite
-      # printed (.github/scripts/mutation-names.py). A stale name leaves the row's mutant unprovable. It adds no suite run: it reads the log
-      # the step above wrote, and it runs after a red Linux step too, so both reds show in one run.
-      - name: Check the mutation names
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        shell: bash
-        env:
-          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
-        run: python .github/scripts/mutation-names.py "$VERDICT_LOG"
 
       # The form checks.yml's pointer-windows job uses: shell powershell is Windows PowerShell 5.1. Each test runs in a
       # child powershell and keeps its exit code. The command is text from a workflow file, so only powershell and

@@ -1,0 +1,1 @@
+- s43741-rewrite-case-subsumed: `_ah_rewrite_after_report_sets_no_read_flag` in tests/guard/s43741-compaction-audit-hold.py repeats the first half of `_ah_second_rewrite_same_window_sets_no_flag`, with the same flow, read-flag check and Bash check. The second case adds a second write. The first case cannot go red where the second stays green. Seen: 2026-12-13 x1
