@@ -47,7 +47,7 @@ sys.path.insert(0, HERE)
 
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import workflow_steps as ws  # noqa: E402  the one home of the step parser
-from test_ci_scope import DOC_CASES, DOC_FLAGS, doc_groups, suite_steps, run as scope_run  # noqa: E402  ci-scope.sh run in a temp repo, the doc groups, the suite-step reader
+from test_ci_scope import DOC_CASES, DOC_FLAGS, doc_groups, step_runs, suite_steps, run as scope_run  # noqa: E402  ci-scope.sh run in a temp repo, the doc groups, the step `if:` reader, the suite-step reader
 from test_windows_split import (  # noqa: E402  the one home of the `if:` evaluator, the scope conditions and the doc condition builder
     NO_MD_SCOPE_CONDITION, SCOPE_DOC_AGENTS, SCOPE_DOC_ANY, SCOPE_DOC_DECISIONS, SCOPE_DOC_DECISIONS_MAP_OTHER, SCOPE_DOC_DECISIONS_OTHER,
     SCOPE_DOC_DECISIONS_RULES, SCOPE_DOC_DECISIONS_RULES_OTHER, SCOPE_DOC_RULES, SCOPE_DOC_SKILLS, SCOPE_DOC_SKILLS_AGENTS,
@@ -1425,6 +1425,23 @@ class DocsOnlyPullRequestSteps(ChecksStepBase):
         self.assertEqual(got.get("code"), "false", f"{path} set code: {got}")
         step = self.named(self.steps(), "Landed-directory check fixture suite")
         self.assertFalse(runs_on(if_of(step), got), f"the landed-dirs suite runs for a docs-only edit to {path}: its if is {if_of(step)!r}")
+
+
+class DocsOnlyQueueRunSteps(ChecksStepBase):
+    """A docs-only merge queue run: each doc step of the run's groups runs, whatever the suites list names. A pull request's suites output
+    is `all`, so DocsOnlyPullRequestSteps never reaches the suites term. A queue run's list holds the selector's picks, and a doc step whose
+    `if:` reads the suites term without its doc flag beside it skips its own doc change when no pick names its suite."""
+
+    def test_each_doc_step_of_a_docs_only_queue_run_runs_whatever_the_suites_list_names(self):
+        for path, _ in DOC_CASES:
+            with self.subTest(path=path):
+                got = scope_run([path], existing=[path], event="merge_group", base="auto")
+                self.assertEqual(got.get("code"), "false", f"{path} set code: {got}")
+                steps = self.steps()
+                ran = {name for name in DOC_STEPS if step_runs(if_of(self.named(steps, name)), got, "merge_group")}
+                want = {name for name, groups in DOC_STEPS.items() if set(groups) & doc_groups(path)}
+                self.assertEqual(sorted(ran), sorted(want),
+                                 f"{path} on a queue run: the doc steps that run are not the ones that list its groups; suites {got.get('suites')!r}")
 
 
 # A failed step does not stop the later steps of the `checks` job. Every test and lint step runs, and the job ends red when any step
