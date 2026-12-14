@@ -2356,9 +2356,9 @@ class Host:
         same-head runs; a cancel beside only a skip or alone stays red; a fail or timeout is never dropped).
         Also red: a head with entries where none is pass or pending (all skipping): no check ran on it,
         unless something is pending. `branch` names the PR branch the remedy says not to dispatch on. A dispatch run skips DRAFT_SKIP_CHECK, so when it is
-        required the remedy names a new push or a reopen, not a dispatch: marking a PR ready starts no run.
+        required the remedy names `gh pr ready` or a new push, not a dispatch. A workflow with no `ready_for_review` trigger starts no run at ready, so the remedy says so.
         Pending: a pending entry, or a required name with no entry, or, when nothing is red, a required DRAFT_SKIP_CHECK whose
-        entries are all skipping (a draft run on a base with no merge queue skipped it; no run has passed it yet). Any other required
+        entries are all skipping (a draft run on the same head skipped it; no run has passed it yet). Any other required
         name that only skipped reads green. `ignore` maps a name to its reason:
         those checks are left out of red and pending, and named in `ignored`."""
         ignore = ignore or {}
@@ -2367,8 +2367,8 @@ class Host:
         red = [f"{k}: {b} {l}".strip() for k, rows in live.items() for b, l in rows if b not in ("pass", "skipping", "pending")]
         pending = sorted({k for k, rows in live.items() if any(b == "pending" for b, _ in rows)} | {k for k in names if not got.get(k)})
         if live and not red and not pending and not any(b == "pass" for rows in live.values() for b, _ in rows):
-            fix = ("Start a run with a new push, or by closing and reopening a ready PR: marking a PR ready starts no run. Mark a draft ready once a run passes" if DRAFT_SKIP_CHECK in names
-                   else f"Do not dispatch on `{branch}`. Either push anew, or {EMPTY_COMMIT_ROUTE}")
+            fix = ("Mark the PR ready, or push anew if the PR is ready. If marking it ready starts no run (a workflow with no `ready_for_review` trigger), push anew, or close and reopen the PR" if DRAFT_SKIP_CHECK in names
+                   else f"Do not dispatch on `{branch}`. Either push anew after you mark the PR ready, or {EMPTY_COMMIT_ROUTE}")
             fix += f". {READY_ROUTES}"
             red = [f"{NO_CHECK_RAN}. {fix}"]
         if not red and DRAFT_SKIP_CHECK in names and live.get(DRAFT_SKIP_CHECK) and all(b == "skipping" for b, _ in live[DRAFT_SKIP_CHECK]):
@@ -3132,7 +3132,7 @@ def draft_idle(host):
     """merge --draft-idle: draft each open non-draft pull request whose head is red and idle (idle_prs.sweep). -> the exit code. Reads the open list once, and writes only the draft calls and comments."""
     return idle_prs_module().sweep(host, say, (Stop, OSError), DRAFT_ROUTES)
 
-DRAFT_SKIP_CHECK = REQUIRED_CHECK  # the one required check a draft run skips on a base with no merge queue (actions/all-jobs-passed): its skip means no run has proved the head, not green
+DRAFT_SKIP_CHECK = REQUIRED_CHECK  # the one required check a draft run may skip (actions/all-jobs-passed; here only on a base with no merge queue): its skip means no run has proved the head, not green
 
 def merge_read(wt, base_ref, sha):
     """-> (state, files) of the merge of `sha` into the tip of `base_ref` (merge_tree): "clean", "conflict" with its paths, or "unknown" with one
@@ -8478,7 +8478,7 @@ def live_review_state(h, rec, live, main, claims=None, earlier=(), source=None):
 
 def rollup_green(h, n, head):
     """True only when the ROLLUP_JOB rows of the newest run on `head` are all a pass and no older run's red row survives `superseded`. The newest run is the largest id in
-    the row links (/actions/runs/<id>/): two runs can sit on one head (a draft run that skips the rollup job on a base with no merge queue, then a reopen's run that passes it), so the newer
+    the row links (/actions/runs/<id>/): two runs can sit on one head (a draft run that skips the rollup job, then a later run that passes it), so the newer
     run decides. An older run's skipped, cancelled or pending row is ignored. An older run's red row (bucket "fail" or "timed out ...") holds the
     rollup not green unless h.checks drops it (`superseded`: the newest run of that workflow has a pass or pending row of the same name), so the skip line never
     prints for a head the check then refuses. A red row that nothing newer clears (the newest run of that workflow lacks the name or skipped it, or another workflow) still holds it. A row that names no run cannot be
