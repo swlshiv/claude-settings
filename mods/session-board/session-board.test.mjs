@@ -727,13 +727,13 @@ await test('safe-stop: sends one prompt that names the handoff file', async () =
   assert.ok(out.text.startsWith('Safe stop sent.') && out.text.includes(HANDOFF), `reply: ${out.text}`)
   same(h.pythonCalls[0][h.pythonCalls[0].length - 1], 'run', 'python mode argument')
   // The prompt: write the handoff at its path, replacing any old one (a session may have none), and reply in one blockquote
-  // with bold Done, Deviations and Next, holding the branch, the uncommitted files, the unpushed commits and the running agents.
+  // with bold Done, Deviations, Input Needed and Next, holding the branch, the uncommitted files, the unpushed commits and the running agents.
   const sent = h.submitted[0]
   assert.match(sent, /replac/i, `the prompt does not say an old handoff is replaced: ${sent}`)
   assert.doesNotMatch(sent, /rewrite/i, `the prompt says rewrite: ${sent}`)
   assert.doesNotMatch(sent, /one line/i, `the prompt asks for one line: ${sent}`)
   assert.match(sent, /blockquote/i, `the reply is not asked as a blockquote: ${sent}`)
-  assert.match(sent, /bold[^.]*\bDone\b[^.]*\bDeviations\b[^.]*\bNext\b/i, `the reply does not name bold Done, Deviations, Next: ${sent}`)
+  assert.match(sent, /bold[^.]*\bDone\b[^.]*\bDeviations\b[^.]*\bInput Needed\b[^.]*\bNext\b/i, `the reply does not name bold Done, Deviations, Input Needed, Next: ${sent}`)
   for (const item of [/branch/i, /uncommitted/i, /unpushed/i, /running agents/i]) assert.match(sent, item, `the reply does not ask for ${item}: ${sent}`)
 })
 
@@ -1769,6 +1769,17 @@ await test('usage brake at 88%: one /safe-stop prompt per crossing, the safe-sto
   same(jump.submitted.length, 1, 'wind-down prompts after a jump from 80% to 96%')
 })
 
+await test('usage brake at 88%: a window at or over the line whose reset time has passed sends no /safe-stop prompt and marks nothing; the same window still running sends one', async () => {
+  const at = ms => new Date(NOW + ms).toISOString()
+  const control = await brakeHost({ python: pyOk() })
+  await measure(control, [{ kind: 'five_hour', percentUsed: 96, resetsAt: at(3_600_000) }, { kind: 'seven_day', percentUsed: 10, resetsAt: at(3_600_000) }])
+  same(control.submitted.length, 1, 'control: a five-hour window at 96% still running sends the wind-down prompt')
+  const h = await brakeHost({ python: pyOk() })
+  await measure(h, [{ kind: 'five_hour', percentUsed: 96, resetsAt: at(-60_000) }, { kind: 'seven_day', percentUsed: 10, resetsAt: at(3_600_000) }])
+  same(h.submitted.length, 0, 'wind-down prompts for a five-hour window whose reset has passed')
+  assert.equal(h.store.has('brake:' + ID), false, 'a wind-down marker was written for a window whose reset has passed')
+})
+
 // The git lines the brake lets through at 92%: one command, in the main session. The four verbs share one shape rule.
 const GIT_AT_92 = { push: 'git push origin HEAD:usage-brake-mod', status: 'git status', add: 'git add mods/session-board/hooks/lib.mjs', commit: 'git commit -m "fix"' }
 // Refused: a line the shell runs as more than one command. That is a chain character outside quotes (&&, ;, |, a backtick,
@@ -1918,12 +1929,12 @@ await test('usage brake read-out: /brake and /board text show the last reading, 
   const h = await brakeHost()
   assert.match((await brakeCmd(h, '')).text, /no reading/i, 'read-out before any reading')
   const bare = (await brakeCmd(h, '')).text
-  for (const [at, word] of [[82, 'workflows'], [85, 'sessions'], [88, 'winddown'], [92, 'hardstop'], [96, 'block']]) assert.match(bare, new RegExp(`${at}[^\\n]*${word}`), `bare /brake: the ${at} line is named ${word}`)
+  for (const [at, word] of [[82, 'workflows'], [85, 'sessions'], [88, 'winddown'], [92, 'save'], [96, 'hardstop']]) assert.match(bare, new RegExp(`^\\s*${at} ${word}:`, 'm'), `bare /brake: the ${at} table row is named ${word}`)
   assert.match(bare, /load[^\n]*normal/i, 'bare /brake: the load brake reads normal with no mode file')
   await measure(h, [{ kind: 'seven_day', percentUsed: 91.2, resetsAt: '2027-02-12T19:00:00Z' }])
   const t = (await brakeCmd(h, '')).text
   assert.match(t, /91\.2%/, 'percent'); assert.match(t, /Feb 1[23]/, 'reset day'); assert.match(t, /88%[^\n]*wind/i, 'level in force')
-  assert.match(t, /92%[^\n]*hardstop/i, 'next line'); assert.match(t, /82 85 88 92 96/, 'lines in force'); assert.match(t, /default/, 'marks the default')
+  assert.match(t, /92%[^\n]*save/i, 'next line'); assert.match(t, /82 85 88 92 96/, 'lines in force'); assert.match(t, /default/, 'marks the default')
   assert.match(await boardText(h), /91\.2%/, '/board text carries the read-out')
   await measure(h, [{ kind: 'seven_day', percentUsed: 50, resetsAt: 'not a date' }])
   assert.match((await brakeCmd(h, '')).text, /50%/, 'a bad reset time does not hide the percent')
@@ -1965,13 +1976,13 @@ await test('usage brake /brake: input that is not four ascending numbers saves n
   const one = await brakeHost()
   await brakeCmd(one, 'usage sessions 84')
   same(one.store.get(LEVELS_KEY)?.levels, [82, 84, 88, 92, 96], 'scope: usage sessions 84 saves, the control for the refusals below')
-  for (const bad of ['usage sessions 88', 'usage hardstop 87', 'usage winddown 95', 'usage workflows 91', 'usage block 92']) {
+  for (const bad of ['usage sessions 88', 'usage hardstop 87', 'usage winddown 95', 'usage workflows 91', 'usage hardstop 92']) {
     const before = JSON.stringify(one.store.get(LEVELS_KEY))
     const r = await brakeCmd(one, bad)
     assert.equal(JSON.stringify(one.store.get(LEVELS_KEY)), before, `"${bad}" changed the saved lines`)
     assert.match(r.text, /ascend|order/i, `"${bad}": the reply does not say the lines must ascend`)
   }
-  for (const bad of ['usage turbo 90', 'usage sesions 90', 'usage please set sessions to 90', 'usage 90']) {
+  for (const bad of ['usage turbo 90', 'usage sesions 90', 'usage please set sessions to 90', 'usage 90', 'usage block 98']) {
     const before = JSON.stringify(one.store.get(LEVELS_KEY))
     const r = await brakeCmd(one, bad)
     assert.equal(JSON.stringify(one.store.get(LEVELS_KEY)), before, `"${bad}" changed the saved lines`)
@@ -2046,6 +2057,7 @@ const added = (h, before) => [...h.store.keys()].filter(k => !before.has(k)) // 
 const buttons = tree => kids(tree).filter(n => n.name === 'Button')
 const resumeButton = (tree, id) => buttons(tree).find(n => n.props.label === 'Resume' && String(n.props.key).includes(id))
 const resumeAll = tree => buttons(tree).find(n => n.props.label === 'Resume all stopped')
+const rowButton = (tree, id) => buttons(tree).find(n => n.props.key === 'row-' + id) // the session's own row, so a missing Resume means something
 const openBoard = h => fire(h, 'command.run', { command: 'board', args: '' })
 
 await test('safe-stop: a sent safe stop marks the session stopped, and a plan marks nothing', async () => {
@@ -2079,6 +2091,35 @@ await test('stopped mark: session end clears it, and so does an end for a resume
     await fire(h, 'session.end', { sessionId: ID, reason })
     same(mark.filter(k => h.store.has(k)), [], `${reason}: stop mark left after the end`)
   }
+})
+
+await test('stopped mark: a turn the person types clears it; the safe-stop and resume prompts do not, and Resume all stopped sends the cleared session nothing', async () => {
+  const store = new Map()
+  const a = await brakeHost({ python: pyOk(handoffOf(ID)), store, env: { HOME: '/home/u' } })
+  await safe(a, '')
+  const b = await brakeHost({ sid: OTHER, python: pyOk(handoffOf(OTHER)), store, env: { HOME: '/home/u' } })
+  await safe(b, '')
+  const c = await brakeHost({ sid: THIRD, store })
+  // The prompts the mod sends start turns of their own: those turns keep the mark.
+  await fire(a, 'turn.start', { text: lib.safeStopMessage(PROMPT, handoffOf(ID)), turnId: 't1' })
+  await fire(a, 'turn.start', { text: lib.resumeMessage(handoffOf(ID)), turnId: 't2' })
+  await openBoard(c)
+  assert.ok(rowButton(await pane(c), ID), 'no row for the session, so the Resume check below proves nothing')
+  assert.ok(resumeButton(await pane(c), ID), 'a prompt the mod sent cleared the stop mark')
+  // The person types a turn in a: its mark clears, and b keeps its own.
+  await fire(a, 'turn.start', { text: 'check the build log', turnId: 't3' })
+  await openBoard(c)
+  const tree = await pane(c)
+  assert.ok(rowButton(tree, ID), 'no row for the session the person typed in')
+  assert.ok(!resumeButton(tree, ID), 'Resume still shows on the row the person typed in')
+  assert.ok(resumeButton(tree, OTHER), 'no Resume on the row still stopped')
+  const sent = [a.submitted.length, b.submitted.length]
+  await resumeAll(tree).props.onPress()
+  await settle()
+  await tickBeat(a)
+  await tickBeat(b)
+  same(a.submitted.length, sent[0], 'Resume all stopped sent the session the person typed in a prompt')
+  same(b.submitted.length, sent[1] + 1, 'Resume all stopped: the still-stopped session got no prompt')
 })
 
 await test('usage brake: a session whose own reading is older uses a peer\'s newer reading of its account; another account, an older peer reading and no reading of its own change nothing', async () => {
@@ -2264,8 +2305,9 @@ await test('usage brake /brake usage <word> <n>: each word sets its one line, th
     ['usage sessions 86', [82, 86, 88, 92, 96]],
     ['usage wind down 89%', [82, 85, 89, 92, 96]],
     ['usage winddown 89', [82, 85, 89, 92, 96]],
-    ['usage hard stop 94', [82, 85, 88, 94, 96]],
-    ['usage block 98', [82, 85, 88, 92, 98]],
+    ['usage save 94', [82, 85, 88, 94, 96]],
+    ['usage hard stop 94', [82, 85, 88, 92, 94]],
+    ['usage hardstop 98', [82, 85, 88, 92, 98]],
   ]) {
     const h = await brakeHost()
     const r = await brakeCmd(h, args)
@@ -2273,8 +2315,8 @@ await test('usage brake /brake usage <word> <n>: each word sets its one line, th
     assert.match(r.text, new RegExp(want.join(' ')), `${args}: the reply does not name the lines in force`)
   }
   const saved = await brakeHost({ seed: [[LEVELS_KEY, { levels: [60, 70, 80, 90, 95], at: 1 }]] })
-  await brakeCmd(saved, 'usage hard stop 91')
-  same(saved.store.get(LEVELS_KEY)?.levels, [60, 70, 80, 91, 95], 'the one-line edit starts from the saved lines: hard stop 91 on 60/70/80/90/95')
+  await brakeCmd(saved, 'usage save 91')
+  same(saved.store.get(LEVELS_KEY)?.levels, [60, 70, 80, 91, 95], 'the one-line edit starts from the saved lines: save 91 on 60/70/80/90/95')
   const plugin = await brakeHost()
   await brakeCmd(plugin, 'usage sessions 84', { kind: 'plugin' })
   assert.equal(plugin.store.has(LEVELS_KEY), false, 'a plugin-origin one-line save wrote the store')
