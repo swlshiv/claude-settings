@@ -4359,7 +4359,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_impeccable.py": ["impeccable"],
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
-    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet four family sections.
+    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
+    # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
     "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-plan-unread",
                                "handoff-lost-ask"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
