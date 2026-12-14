@@ -4,6 +4,7 @@ The one home of the step parser. lint/test_windows_split.py reads the Windows sp
 bin/ci-job runs a job's steps locally with it. It reads the layout checks.yml keeps: jobs at 2 spaces,
 `      - ` steps, step keys at 8 spaces, `env:` keys and `run: |` bodies at 10.
 """
+import ast
 import os
 import re
 import sys
@@ -69,19 +70,56 @@ def step_blocks(block):
 
 # A `shell:` line that runs a step under bin/hang-shell (decision hang-stop): the shell it wraps is the word before the script argument `{0}`.
 # With no word, it is the runner's own default shell, and the line is a workflow's `defaults.run.shell`. A Windows job's line starts `python`, the launcher its jobs use; every other line starts `python3`.
-HANG_SHELL = re.compile(r'python3? -I -c "[^"]*bin/hang-shell[^"]*"(?: (bash|pwsh|powershell))? \{0\}')
+# Group 1 is the `-c` snippet, which must run the wrapper (runs_the_wrapper); group 2 is the shell word.
+HANG_SHELL = re.compile(r'python3? -I -c "([^"]*)"(?: (bash|pwsh|powershell))? \{0\}')
+
+
+def names_the_wrapper(node, names):
+    """True when a parsed expression is the wrapper's path: a string that ends in bin/hang-shell, a `+` whose right side is one, or a name in `names`."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        node = node.right
+    if isinstance(node, ast.Name):
+        return node.id in names
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith("bin/hang-shell")
+
+
+def runs_the_wrapper(snippet):
+    """True when a `-c` snippet hands bin/hang-shell to runpy.run_path, in a statement of its own or as the last part of an `and`.
+    Read as Python, so a string that only mentions the path or the call is no run."""
+    try:
+        tree = ast.parse(snippet)
+    except (SyntaxError, ValueError):
+        return False
+    paths = set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and names_the_wrapper(node.value, paths):
+            paths.update(target.id for target in node.targets if isinstance(target, ast.Name))
+        elif isinstance(node, ast.Expr):
+            call = node.value
+            if isinstance(call, ast.BoolOp) and isinstance(call.op, ast.And):
+                call = call.values[-1]
+            if (isinstance(call, ast.Call) and ast.unparse(call.func) == "runpy.run_path" and call.args
+                    and names_the_wrapper(call.args[0], paths)):
+                return True
+    return False
+
+
+def hang_shell_line(value):
+    """The match of a `shell:` value that runs bin/hang-shell, or None."""
+    m = HANG_SHELL.fullmatch(value or "")
+    return m if m and runs_the_wrapper(m.group(1)) else None
 
 
 def shell_name(value):
     """The shell a `shell:` value names: the one a hang-shell line wraps, else the value as written. None stays None."""
-    m = HANG_SHELL.fullmatch(value or "")
-    return m.group(1) if m and m.group(1) else value
+    m = hang_shell_line(value)
+    return m.group(2) if m and m.group(2) else value
 
 
 def is_hang_shell_default(value):
     """True when a `shell:` value runs bin/hang-shell with no shell name, so each step that names none runs the runner's own default shell, as without it."""
-    m = HANG_SHELL.fullmatch(value or "")
-    return bool(m) and m.group(1) is None
+    m = hang_shell_line(value)
+    return bool(m) and m.group(2) is None
 
 
 def step_key(step, key):
