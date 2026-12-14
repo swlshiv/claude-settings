@@ -2700,6 +2700,42 @@ class ReachedSuiteList(SelectorBase):
         self.assertEqual(self.linux_commands(outputs, self.SUITE), ["python3"],
                          f"an edited {self.SUITE} does not keep the interpreter of its checks.yml job: {outputs.get('matrix')}")
 
+    def suite_fuzzed_modules(self):
+        """The hook modules the never-raise suite fuzzes directly, read from the suite's own dispatch(). The suite loads in a child
+        process, so this process keeps no hook module of its own, and the list is never retyped here."""
+        code = dedent("""
+            import importlib.util, json, sys
+            spec = importlib.util.spec_from_file_location("never_raise_suite", sys.argv[1])
+            suite = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(suite)
+            print(json.dumps(sorted({key[0] for key in suite.dispatch()[0]})))
+        """)
+        proc = subprocess.run([sys.executable, "-c", code, os.path.join(REPO_ROOT, self.SUITE)],
+                              capture_output=True, text=True, cwd=REPO_ROOT)
+        self.assertEqual(proc.returncode, 0, f"the never-raise suite does not load for its dispatch: {proc.stderr.strip()[-400:]}")
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_every_hook_module_the_never_raise_suite_fuzzes_matches_a_reached_path(self):
+        """A hook module that the never-raise suite fuzzes must match a path of its REACHED_SUITES entry, so a change to it runs the
+        fuzz on the draft run. The modules come from the suite's own dispatch, so a new module that the entry misses goes red."""
+        modules = self.suite_fuzzed_modules()
+        self.assertIn("guard_core", modules, "the suite's dispatch names no guard_core module, so this case probes nothing")
+        patterns = dict(self.constant("REACHED_SUITES")).get(self.SUITE, ())
+        self.assertTrue(patterns, f"the reached-suite list names no paths for {self.SUITE}")
+        missing = sorted(m for m in modules if not any(fnmatch.fnmatchcase(f"hooks/{m}.py", p) for p in patterns))
+        self.assertEqual(missing, [], f"the reached-suite entry for {self.SUITE} names no path for these fuzzed hook modules: {missing}")
+
+    def test_a_pull_request_that_edits_the_suite_runs_it_whole_on_linux(self):
+        """An edit to the never-raise suite runs it whole even when a guard module changes too: its Linux command has no `--modules`
+        word, since the suite's own edit is the change under test."""
+        guard = "hooks/guard_core.py"
+        base = with_checks({guard: "old\n", self.SUITE: GUARD_SUITE_TEXT}, linux_checks([self.SUITE]))
+        outputs, stdout = self.run_outputs(base, {guard: "new\n", self.SUITE: "new\n"})
+        for path in (guard, self.SUITE):
+            self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
+        self.assertEqual(self.linux_commands(outputs, self.SUITE), ["python3"],
+                         f"an edit to {self.SUITE} with a guard module changed does not run the suite whole on Linux: {outputs.get('matrix')}")
+
 
 if __name__ == "__main__":
     unittest.main()
