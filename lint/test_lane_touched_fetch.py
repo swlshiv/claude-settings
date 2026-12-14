@@ -21,7 +21,6 @@ other line of any workflow may name the variable or a self-hosted runner, except
 
     python3 lint/test_lane_touched_fetch.py
 """
-import ast
 import importlib.util
 import json
 import os
@@ -260,27 +259,19 @@ def read_lines(path):
         return f.read().splitlines()
 
 
-def ci_job_text(skip=None):
-    """bin/ci-job's source, copied into the sandbox as the harness copies its other stubs. With `skip`, its HANG_DEFAULT_SKIP line
-    names that value instead. The edit must hit that line once, or it raises, so no case passes on a copy that did not change."""
+def ci_job_text():
+    """bin/ci-job's source, copied into the sandbox as the harness copies its other stubs."""
     with open(CI_JOB, encoding="utf-8") as f:
-        text = f.read()
-    if skip is None:
-        return text
-    edited, n = re.subn(r'^HANG_DEFAULT_SKIP = "[^"]*"', lambda _: 'HANG_DEFAULT_SKIP = "%s"' % skip, text, count=1, flags=re.M)
-    if n != 1:
-        raise AssertionError("bin/ci-job has no HANG_DEFAULT_SKIP line to change")
-    return edited
+        return f.read()
 
 
-def run_step(step, env_values, runner_os, hang=None, skip=None):
+def run_step(step, env_values, runner_os, hang=None):
     """(process, recorded lines, verdict calls) of one run step's script. `python` and `python3` are recording stubs: a
     recorded line is `<interpreter> <file>`, so a run shows which interpreter ran which file. `bin/verdict` in the step's
     folder is a recording stub (VERDICT_STUB) that passes its command through: each verdict call is (VERDICT_HANG_SECONDS,
     VERDICT_FULL_LOG, the command it wrapped), so a file that runs through bin/verdict shows here. `hang` names the command
-    the verdict stub stops with exit 124. `bin/ci-job` in the folder is a copy of the real file, with HANG_DEFAULT_SKIP set to
-    `skip` when one is given (ci_job_text). The caller's VERDICT_* variables never reach the step, and each step value reads as
-    the runner gives it (its quotes and comment gone)."""
+    the verdict stub stops with exit 124. `bin/ci-job` in the folder is a copy of the real file (ci_job_text). The caller's
+    VERDICT_* variables never reach the step, and each step value reads as the runner gives it (its quotes and comment gone)."""
     folder = fresh_dir()
     bindir = os.path.join(folder, "stubs")
     os.makedirs(bindir)
@@ -295,7 +286,7 @@ def run_step(step, env_values, runner_os, hang=None, skip=None):
         f.write(VERDICT_STUB)
     os.chmod(verdict, 0o755)
     with open(os.path.join(folder, "bin", "ci-job"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(ci_job_text(skip))
+        f.write(ci_job_text())
     record = os.path.join(folder, "record.txt")
     verdict_record = os.path.join(folder, "verdicts.txt")
     env = {k: v for k, v in os.environ.items() if not k.startswith("VERDICT_")}
@@ -1184,17 +1175,6 @@ class DesignShape(unittest.TestCase):
         self.assertIsNone(other_jobs_problem(text, "run"), "the design expression trips the scan of other lines")
 
 
-def hang_default_skip():
-    """bin/ci-job's HANG_DEFAULT_SKIP, read from its source with the ast module: the file's code never runs here, and no copy of
-    the value lives in this test."""
-    with open(CI_JOB, encoding="utf-8") as f:
-        tree = ast.parse(f.read(), CI_JOB)
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "HANG_DEFAULT_SKIP" for t in node.targets):
-            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                return node.value.value
-    raise AssertionError("bin/ci-job has no top-level string constant HANG_DEFAULT_SKIP")
-
 
 LEG_NAMES = ("Windows", "macOS", "Linux")
 LEG_CMD = {"Windows": WIN_CMD, "macOS": MAC_CMD, "Linux": LINUX_CMD}
@@ -1226,17 +1206,17 @@ def leg_env(leg, step, files):
     return env
 
 
-def run_leg(leg, files, hang=None, skip=None):
+def run_leg(leg, files, hang=None):
     """(process, recorded lines, verdict calls) of one leg's run step on `files`, in this order."""
     step = leg_step(leg)
     if step is None:
         raise AssertionError("no run step reads the %s leg's command map" % leg)
-    return run_step(step, leg_env(leg, step, files), leg, hang, skip)
+    return run_step(step, leg_env(leg, step, files), leg, hang)
 
 
 class VerdictWrapLegs(unittest.TestCase):
     """Each leg's per-file loop, run on stubs. A file that exits 124 prints HANG, not FAIL, and the loop runs on. Every listed file runs
-    through bin/verdict, a file whose path names the bin/ci-job skip value too: a mutation suite gets the same hang stop as any file."""
+    through bin/verdict, a file whose path names mutate too: a mutation suite gets the same hang stop as any file."""
 
     def test_a_file_that_exits_124_prints_hang_not_fail_and_the_loop_runs_on(self):
         hung, ok = PAIR
@@ -1252,35 +1232,17 @@ class VerdictWrapLegs(unittest.TestCase):
                                 "the %s leg stopped at the hung file: %s did not run" % (leg, ok))
                 self.assertNotEqual(proc.returncode, 0, "the %s leg exits 0 with a hung file: a hang is red" % leg)
 
-    def test_a_file_whose_path_names_the_skip_value_runs_through_bin_verdict(self):
+    def test_a_file_whose_path_names_mutate_runs_through_bin_verdict(self):
         plain = PAIR[0]
-        skip_file = "lint/test_%s_probe.py" % hang_default_skip()
+        mutate_file = "lint/test_mutate_probe.py"  # a mutation suite gets the hang stop as any file does (owner, 23:30 CST Dec 13, 2026)
         for leg in LEG_NAMES:
             with self.subTest(leg=leg):
-                _proc, recorded, calls = run_leg(leg, [plain, skip_file])
+                _proc, recorded, calls = run_leg(leg, [plain, mutate_file])
                 cmd = LEG_CMD[leg]
-                self.assertEqual(recorded, [f"{cmd} {plain}", f"{cmd} {skip_file}"],
+                self.assertEqual(recorded, [f"{cmd} {plain}", f"{cmd} {mutate_file}"],
                                  "the %s leg runs other files or another interpreter than the listed pair" % leg)
-                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{cmd} {plain}"), (HANG_SECONDS, FULL_LOG, f"{cmd} {skip_file}")],
-                                 "the %s leg runs the file that names the skip value without bin/verdict, so it has no hang stop" % leg)
-
-    def test_the_skip_value_no_longer_splits_the_listed_files(self):
-        """The sandbox's bin/ci-job names zzskip as HANG_DEFAULT_SKIP. Every listed file runs through bin/verdict, the file whose path holds
-        zzskip and the one whose path holds the real constant (read from the real bin/ci-job by hang_default_skip) alike."""
-        real = hang_default_skip()
-        self.assertNotIn("zzskip", real, "the real HANG_DEFAULT_SKIP is zzskip: the sandbox value would name the wrapped file too")
-        bare, wrapped = "lint/test_zzskip_probe.py", "lint/test_%s_probe.py" % real
-        files = [PAIR[0], bare, wrapped]
-        for leg in LEG_NAMES:
-            with self.subTest(leg=leg):
-                _proc, recorded, calls = run_leg(leg, files, skip="zzskip")
-                cmd = LEG_CMD[leg]
-                self.assertEqual(recorded, [f"{cmd} {f}" for f in files],
-                                 "the %s leg runs other files or another interpreter than the listed trio" % leg)
-                want = [f"{cmd} {f}" for f in files]
-                got = [c[2] for c in calls]
-                self.assertEqual(got, want, "the %s leg runs a listed file without bin/verdict: it wrapped %r, want %r" % (leg, got, want))
-
+                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{cmd} {plain}"), (HANG_SECONDS, FULL_LOG, f"{cmd} {mutate_file}")],
+                                 "the %s leg runs the file whose path names mutate without bin/verdict, so it has no hang stop" % leg)
 
 # The jobs of this workflow, written out here as the expected set. No job sets a time cap: the global scan in
 # lint/test_checks_step_scope.py holds every workflow to none (decision time-limits-end-hangs-only).
