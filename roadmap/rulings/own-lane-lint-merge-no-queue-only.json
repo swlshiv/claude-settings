@@ -1,0 +1,10 @@
+{
+  "id": "own-lane-lint-merge-no-queue-only",
+  "at": "2026-12-14T00:53:00-06:00",
+  "title": "The root rule says a lane-lint PASS can merge only where main has no merge queue",
+  "ruling": "Owner, 00:53 CST Dec 14, in lane ready-stage-in-ci's chat (relayed by that lane): he quoted \"Keep the edit (my pick). Gain: queue repos stop being told of a route that does not work. Lose: the rule gets a little longer in every repo.\" and typed \"correct\". So the root merge rule is edited to allow a lane-lint PASS merge only where main has no merge queue.",
+  "quote": "correct",
+  "source": "Lane ready-stage-in-ci message to triage, 00:53 CST Dec 14 2026, quoting the owner (relayed; wording not checked by triage). The lane homes it in the merge records on PR 4861.",
+  "status": "open",
+  "supersedes_none": "narrows a root rule sentence; replaces no filed ruling"
+}
