@@ -2705,6 +2705,10 @@ class ParkedStale(FolderCase):
 WOKE = "2026-11-05T13:10:00Z"
 EARLY = "2026-11-05T02:40:00Z"  # long before WOKE: the incident shape, an answer that stayed unread that long
 LATER_REPLY = "2026-11-05T03:40:00Z"  # an item reply an hour after EARLY, still before WOKE
+FU_ANSWER = "2026-12-13T12:00:00Z"  # a follow-up pick, and its first message
+FU_SECOND = "2026-12-13T12:40:00Z"  # the owner's second message on the same follow-up
+FU_READ = "2026-12-13T12:50:00Z"  # the writer's reply, and its receipt's read, after both messages
+FU_WAKE = "2026-12-13T13:00:00Z"  # the writer's previous wake, after the reply
 UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-missing \S+ \(|notify-step-lane \S+ \(|notify-lane \S+ \(|answer-undelivered \S+ \(|unread: clean$|unknown: |note: ")  # the mode's own line shapes; notify-lane matches too, so a run that prints the old name reaches the rename check, not the shape check
 
 
@@ -3351,6 +3355,29 @@ class UnreadStale(FolderCase):
         rc, out = self.run_unread()
         self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line(answer["item"], item["data"]["n"], "ops", EARLY)]),
                          "a follow-up %s with a note and no reply was not listed as needing a reply: %s" % (label, out))
+
+    # A follow-up message the writer did not read. lastAnswer holds the messages the writer read when it replied, so a message newer than all of them
+    # keeps the answer waiting on the writer, though the reply is newer than the answer. The control holds both messages in lastAnswer: the same
+    # reply then clears the line.
+    def follow_up_store(self, read_messages):
+        """The answer at FU_ANSWER with two messages, and a reply at FU_READ, which the writer wrote after it read `read_messages` (lastAnswer)."""
+        messages = [{"text": "Blue, please.", "at": FU_ANSWER}, {"text": "Blue too?", "at": FU_SECOND}]
+        answer = dict(pick_answer_entry("colour-pick", FU_ANSWER)["data"], n=143, note="Blue, please.", followup=True, messages=messages)
+        last = {"choice": "a", "note": "Blue, please.", "at": FU_ANSWER, "followup": True, "messages": read_messages}
+        item = item_entry("colour-pick", "open", n=143, owner="ops", reply="Blue is ready soon.", replied=FU_READ, lastAnswer=last)
+        self.store(meta={"writer": "triage", "woke": FU_WAKE}, items=[item], answers=[{"id": "colour-pick", "data": answer}],
+                   receipts=[receipt_entry("colour-pick", read=FU_READ)])
+        return self.run_unread(codes=(0, 1))
+
+    def test_a_follow_up_message_the_writer_did_not_read_keeps_the_answer_listed_though_its_reply_is_newer(self):
+        rc, out = self.follow_up_store(read_messages=[{"text": "Blue, please.", "at": FU_ANSWER}])
+        self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("colour-pick", 143, "ops", FU_ANSWER)]),
+                         "a follow-up message the writer did not read cleared the answer's needs-reply line: " + out)
+
+    def test_a_follow_up_whose_messages_the_writer_read_is_clean_with_the_same_reply(self):
+        both = [{"text": "Blue, please.", "at": FU_ANSWER}, {"text": "Blue too?", "at": FU_SECOND}]
+        rc, out = self.follow_up_store(read_messages=both)
+        self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a follow-up whose messages the writer read was listed as needing a reply: " + out)
 
     def test_a_full_store_lists_each_none_question_with_no_reply_and_no_other(self):
         count = 120  # a full page of answers: every third asks a question and has no reply, the others are picks
