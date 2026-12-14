@@ -58,7 +58,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
 from test_windows_split import ALL_JOBS_PASSED_JOB, CHECKS, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_SHARDS, PUSH_SKIP_JOB, all_jobs, eval_if, eval_value, job_outputs_of  # noqa: E402  the one home of the checks.yml reader and the shard list
-from all_jobs_passed_rules import FAN_IN, needs_of, split_jobs  # noqa: E402  the one home of the needs reader
+from all_jobs_passed_rules import FAN_IN, QUEUE_DEFERRED_JOB, needs_of, split_jobs  # noqa: E402  the one home of the needs reader
 from workflow_steps import job_block, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the job parser
 import test_all_jobs_passed as all_jobs_home  # noqa: E402  the one home of the child workflow fixtures (CHILD_GOOD)
 from test_no_nightly_schedule import read_on  # noqa: E402  the one home of the reader of a workflow's on: block
@@ -196,11 +196,17 @@ def check_run(conclusion="success", status="completed", started_at=EARLY, name=R
     return {"name": name, "status": status, "conclusion": conclusion, "started_at": started_at}
 
 
+def off_on_pull_request(name):
+    """True when a job of checks.yml is skipped on a full pull request run of a base with no merge queue: it never runs on a pull
+    request, or it is the fast-PR marker, which runs only when pr_full is false (a base with a merge queue)."""
+    return name in OFF_ON_PR or name == QUEUE_DEFERRED_JOB
+
+
 def ready_head_runs(changes=None, extra=()):
     """The check runs of a ready batch head, one per job of checks.yml, as GitHub lists them: every job succeeded, and the jobs that
     never run on a pull request are skipped. `changes` maps a job name to the check_run keyword arguments it gets instead, or to None
     to leave that job's run out. `extra` adds runs of the same names, such as a re-run."""
-    runs = {name: check_run(name=name, conclusion="skipped" if name in OFF_ON_PR else "success") for name in ALL_RUN_JOBS}
+    runs = {name: check_run(name=name, conclusion="skipped" if off_on_pull_request(name) else "success") for name in ALL_RUN_JOBS}
     for name, change in (changes or {}).items():
         if change is None:
             runs.pop(name, None)
@@ -559,10 +565,10 @@ def job_row(name, conclusion="success", steps=None, status="completed"):
 
 
 def full_run_jobs(changes=None):
-    """The jobs of a full, ready pull request run of checks.yml: every job passed with its steps, and the jobs that never run on a pull
-    request are skipped with no steps. `changes` maps a job name to the job_row keyword arguments it gets instead, or to None to leave
-    that job out."""
-    jobs = {name: job_row(name, "skipped", steps=[]) if name in OFF_ON_PR else job_row(name) for name in ALL_RUN_JOBS}
+    """The jobs of a full, ready pull request run of checks.yml on a base with no merge queue: every job passed with its steps, and the jobs
+    that never run on a pull request, and the fast-PR marker, are skipped with no steps. `changes` maps a job name to the job_row keyword
+    arguments it gets instead, or to None to leave that job out."""
+    jobs = {name: job_row(name, "skipped", steps=[]) if off_on_pull_request(name) else job_row(name) for name in ALL_RUN_JOBS}
     for name, change in (changes or {}).items():
         if change is None:
             jobs.pop(name, None)
@@ -1079,20 +1085,25 @@ class MacosJobsOffMergedPullRequest(LiveHead):
         self.assertEqual(value, "false", "the newest run has no all-jobs-passed job, so no rollup judged the skip: skip=false")
 
 
-def records_only_changes(scope="success", rollup="success"):
+FAST_PR_MARK = {QUEUE_DEFERRED_JOB: {"conclusion": "success"}}  # pr_full is false on a base with a merge queue, so the fast-PR marker ran
+
+
+def records_only_changes(scope="success", rollup="success", extra=None):
     """full_run_jobs changes for a records-only pull request run: every suite job skipped with no steps. `scope` and `rollup` are the
-    conclusions of the scope and all-jobs-passed jobs. None leaves that job out."""
+    conclusions of the scope and all-jobs-passed jobs. None leaves that job out. `extra` maps more job names to changes."""
     changes = {name: {"conclusion": "skipped", "steps": []} for name in SUITE_JOBS}
     changes[SCOPE_JOB] = None if scope is None else {"conclusion": scope}
     changes[ROLLUP_NAME] = None if rollup is None else {"conclusion": rollup}
+    changes.update(extra or {})
     return changes
 
 
-def records_only_check_runs(scope="success", rollup="success"):
-    """The same records-only run as the check runs of a batch head. None leaves that run out."""
+def records_only_check_runs(scope="success", rollup="success", extra=None):
+    """The same records-only run as the check runs of a batch head. None leaves that run out. `extra` maps more job names to changes."""
     changes = {name: {"conclusion": "skipped"} for name in SUITE_JOBS}
     changes[SCOPE_JOB] = None if scope is None else {"conclusion": scope}
     changes[ROLLUP_NAME] = None if rollup is None else {"conclusion": rollup}
+    changes.update(extra or {})
     return ready_head_runs(changes)
 
 
@@ -1116,13 +1127,17 @@ class RecordsOnlyRun(LiveHead):
         self.assertEqual({name: got.get(name) for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
                          "the fixture must skip every suite job")
 
-    def assert_gap(self, scope, rollup, cause):
-        """On both paths the same records-only shape, with this scope and rollup conclusion, stays a gap: skip=false."""
-        jobs = full_run_jobs(records_only_changes(scope, rollup))
-        runs = records_only_check_runs(scope, rollup)
+    def assert_gap(self, scope, rollup, cause, extra=None):
+        """On both paths the same records-only shape, with this scope and rollup conclusion, stays a gap: skip=false. `extra` maps more
+        job names to changes, such as the fast-PR marker, and each one's conclusion is asserted before the verdict (P7)."""
+        jobs = full_run_jobs(records_only_changes(scope, rollup, extra))
+        runs = records_only_check_runs(scope, rollup, extra)
         for path, rows, source in (("merged pull request", jobs, {"fake": records_only_lone_fake(jobs)}), ("batch head", runs, {"runs": runs})):
             with self.subTest(path=path):
                 self.shape(rows, scope, rollup)
+                got = {row["name"]: row["conclusion"] for row in rows}
+                for name, change in (extra or {}).items():
+                    self.assertEqual(got.get(name), change["conclusion"], "the fixture's %s must be %s on this run" % (name, change["conclusion"]))
                 value, text = self.skip_on(**source)
                 self.assertEqual(value, "false", "%s: %s, so its skipped suite jobs are gaps: skip=false (%s)" % (path, cause, text.strip()[-200:]))
 
@@ -1132,6 +1147,14 @@ class RecordsOnlyRun(LiveHead):
         value, text = self.skip_on(fake=records_only_lone_fake(jobs))
         self.assertEqual(value, "true", "a records-only merged pull request run passed, so its skipped suite jobs are proven and the push skips: skip=true (%s)"
                          % text.strip()[-200:])
+
+    # A queued ready run has the records-only shape: scope and all-jobs-passed succeeded, and every suite job was skipped, since the draft
+    # run counts and the lint and heavy jobs skip with it. Its fast-PR marker (queue-deferred) succeeded, because pr_full is false on a base
+    # with a merge queue, so its suites run in the merge queue. Such a run proves nothing for main, so a push on main must not skip its
+    # suites on that run's word. The records-only controls above carry no marker.
+    def test_the_records_only_shape_of_a_queued_ready_run_stays_a_gap_on_both_paths(self):
+        self.assert_gap("success", "success", "the run is a queued ready run, whose fast-PR marker ran, so its suites run in the merge queue",
+                        extra=FAST_PR_MARK)
 
     def test_a_records_only_batch_head_run_skips_the_push(self):
         runs = records_only_check_runs()
@@ -1759,6 +1782,7 @@ class ProvenBaseWiring(unittest.TestCase):
     mutant of the workflow text, made in the copy red-run makes, so a cut in that wiring fails its own case."""
     PR_BASE = "3" * 40  # the pull request's base sha, as github.event.pull_request.base.sha carries it
     PUSH_BASE = "4" * 40  # the base push-skip's decide step writes on a push
+    QUEUE_BASE = "5" * 40  # the base of a merge group's queue group, as github.event.merge_group.base_sha carries it
 
     def setUp(self):
         with open(CHECKS, encoding="utf-8") as f:
@@ -1767,14 +1791,16 @@ class ProvenBaseWiring(unittest.TestCase):
     def scope_steps(self):
         return step_blocks(job_block(self.text, "scope") or "")
 
-    def resolve(self, event, pr_base, push_base):
+    def resolve(self, event, pr_base, push_base, queue_base=None):
         """BASE_SHA of the scope job's detect step, as GitHub resolves it for `event`: pr_base is the pull request's base sha (None off a
-        pull request) and push_base is the value of needs.push-skip.outputs.base."""
+        pull request), push_base is the value of needs.push-skip.outputs.base, and queue_base is github.event.merge_group.base_sha (None
+        off a merge group)."""
         steps = [s for s in self.scope_steps() if step_key(s, "id") == "scope"]
         self.assertEqual(len(steps), 1, "the scope job must have one step with id scope")
         expr = step_env(steps[0]).get("BASE_SHA")
         self.assertIsNotNone(expr, "the scope step sets no BASE_SHA, so the scope job reads no base")
         expr = expr.replace("github.event.pull_request.base.sha", repr(pr_base))
+        expr = expr.replace("github.event.merge_group.base_sha", repr(queue_base))
         got = eval_value(expr, event, "", outputs={PUSH_SKIP_JOB: {"base": push_base}})
         return "" if got is None else got  # GitHub renders a null or unset value in an env as the empty string
 
@@ -1798,6 +1824,10 @@ class ProvenBaseWiring(unittest.TestCase):
     def test_scope_base_is_empty_on_a_workflow_dispatch(self):
         got = self.resolve("workflow_dispatch", None, self.PUSH_BASE)
         self.assertEqual(got, "", "a dispatch run never scopes, so BASE_SHA must be empty even with a push base, got %r" % (got,))
+
+    def test_scope_base_is_the_queue_base_on_a_merge_group(self):
+        got = self.resolve("merge_group", None, self.PUSH_BASE, queue_base=self.QUEUE_BASE)
+        self.assertEqual(got, self.QUEUE_BASE, "on a merge group BASE_SHA must be the queue group's base, got %r" % (got,))
 
     def test_scope_checks_out_with_full_history_so_the_base_is_in_the_clone(self):
         checkouts = [s for s in self.scope_steps() if "actions/checkout@" in s]

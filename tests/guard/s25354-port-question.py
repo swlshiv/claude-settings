@@ -10,11 +10,10 @@ PQ_CTX = "Duo Card in Hand ports the web app's Card in Hand screen."
 PQ_DEPARTS = "Departs from: web/src/cardInHand.ts:closeCardInHand \u2014 Suspense cards stay in Suspense"
 PQ_HOLDS = "Card in Hand plan is blocked on this."
 PQ_URL = "https://claude.ai/artifact/pqpage"   # the waiting page of the fixture repo below
-PQ_REPO = os.path.join(ROOT, "pqrepo")
-os.makedirs(os.path.join(PQ_REPO, ".git"), exist_ok=True)
-os.makedirs(os.path.join(PQ_REPO, ".claude"), exist_ok=True)
-with open(os.path.join(PQ_REPO, ".claude", "layout-extras.json"), "w", encoding="utf-8") as _f:
-    json.dump({"kinds": {}, "waiting-page": PQ_URL}, _f)
+# The fixture repo is a checkout whose origin holds lease/triage for PQ_HOLDER: the page writer is the lease holder (rule
+# page-writer-only). Each item write of these cases names PQ_HOLDER as its session, so the write reaches the rule it tests.
+PQ_HOLDER = "session_PWHOLDER01"
+PQ_REPO = lt_lease_clone("pqrepo", holder=PQ_HOLDER, page=PQ_URL)  # hooks/lease.py through s13410's fixture, built on first use
 
 
 # The lines a waiting-page decision carries (rule question-form, its cases in the owner-judge section: the
@@ -82,7 +81,7 @@ def pq(name, expected, item, action="set", **extra):
     kw = dict(action=action, collection="items", doc_id="suspense-cards", data=item)
     kw.update(extra)
     add("port question: " + name, expected, "port-question" if expected == "deny" else None,
-        tool="ArtifactData", cwd=PQ_REPO, **{"url": PQ_URL, **kw})
+        tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, **{"url": PQ_URL, **kw})
 
 
 PQ_GOOD = pq_item(port=True, context=PQ_CTX + "\n" + PQ_DEPARTS, holds=None)
@@ -155,10 +154,10 @@ pq("an update that changes a status only is allowed", "allow", {"status": "close
 pq("an update that carries no port fields is allowed on today's item", "allow",
    {"rank": 3, "rankWhy": "Blocks the release."}, action="update")
 add("port question: a batch with today's item among the sets is denied", "deny", "port-question",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},
             {"op": "set", "collection": "items", "doc_id": "suspense-cards", "data": pq_item()}])
-add("port question: a batch of good sets is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO,
+add("port question: a batch of good sets is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER,
     url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "items", "doc_id": "suspense-cards", "data": PQ_GOOD}])
 os.makedirs(os.path.join(ROOT, "pq"), exist_ok=True)
@@ -169,9 +168,9 @@ with open(PQ_FILE_BAD, "w", encoding="utf-8") as _f:
 with open(PQ_FILE_GOOD, "w", encoding="utf-8") as _f:
     json.dump(PQ_GOOD, _f)
 add("port question: file_path data with today's item is denied", "deny", "port-question",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="set", collection="items",
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="set", collection="items",
     doc_id="suspense-cards", file_path=PQ_FILE_BAD)
-add("port question: file_path data that departs is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO,
+add("port question: file_path data that departs is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER,
     url=PQ_URL, action="set", collection="items", doc_id="suspense-cards", file_path=PQ_FILE_GOOD)
 
 # A copy install with the install's lint/ and skills/ beside its hooks/. question_form.py finds lint/layout.py
@@ -181,7 +180,7 @@ QF_COPY = os.path.join(ROOT, "qfcopy")
 QF_COPY_GUARD = os.path.join(QF_COPY, "hooks", "guard.py")
 lazy_fixture([QF_COPY], lambda: guard_d_copy_build(QF_COPY, "qfcopy", with_lint=True))
 add("port question: a copy install with lint/ beside it denies a batch with today's item", "deny", "port-question",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch", guard=QF_COPY_GUARD,
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch", guard=QF_COPY_GUARD,
     writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},
             {"op": "set", "collection": "items", "doc_id": "suspense-cards", "data": pq_item()}])
 add("port question: a copy install with lint/ beside it allows a plain call (control)", "allow",
@@ -254,17 +253,17 @@ def broken_qf_build():
 
 lazy_fixture([QF_BROKEN], broken_qf_build)
 add("port question: a copy whose question_form.py will not import refuses a port item as guard-crash",
-    "deny", "guard-crash", carries=("guard-crash", "run install.sh", "No override lifts"), tool="ArtifactData", cwd=PQ_REPO,
+    "deny", "guard-crash", carries=("guard-crash", "run install.sh", "No override lifts"), tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER,
     url=PQ_URL, action="set", collection="items", doc_id="suspense-cards", data=pq_item(),
     guard=os.path.join(QF_BROKEN, "hooks", "guard.py"),
     crash=True)   # the refusal logs its guard-crash row, which decide reads as a crash unless the case declares it
-add("port question: an unreadable file_path fails open", "allow", tool="ArtifactData", cwd=PQ_REPO,
+add("port question: an unreadable file_path fails open", "allow", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER,
     url=PQ_URL, action="set", collection="items", doc_id="suspense-cards",
     file_path=os.path.join(ROOT, "pq", "missing.json"))
 add("port question: the refusal says what to add", "deny", "port-question",
-    carries=("Departs from:", "holds", "port"), tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="set",
+    carries=("Departs from:", "holds", "port"), tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="set",
     collection="items", doc_id="suspense-cards", data=pq_item())
-add("port question: a read is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="list",
+add("port question: a read is allowed", "allow", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="list",
     collection="items")
 
 

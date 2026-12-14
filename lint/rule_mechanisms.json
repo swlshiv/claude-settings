@@ -147,7 +147,7 @@
     "parallelism-keep-going": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "A check would need the queue at turn end, each item's open questions, and which follow-ups the session found; no file holds them. The owner deferred a Stop check that refuses an idle turn end until the gap repeats (step c59, Oct 26)."
+        "reason": "A check would need the queue at turn end, each item's open questions, and which follow-ups the session found; no file holds them. The owner deferred a Stop check that refuses an idle turn end until the gap repeats (step c59, Oct 26). The Stop reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply that says it waits and names nothing it waits for, per reply-judge-samples-never-refuses."
       }
     },
     "parallelism-argue-max-parallelism": {
@@ -812,7 +812,7 @@
     "roles-findings-are-debts-or-notes": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "A prose rule. No check reads the debt store yet; one would have to find each open finding in the repo and check that it has a debt."
+        "reason": "A prose rule. No check reads the debt store yet; one would have to find each open finding in the repo and check that it has a debt. The Stop reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply that names a finding and gives it no home, per reply-judge-samples-never-refuses."
       }
     },
     "building-comments-say-why": {

@@ -41,7 +41,7 @@ A Windows-only break in an unmarked guard or merge test now reaches main. A read
 
 - The marking audit judged 130 cases: 67 guard, 59 merge, and 4 merge-skip-by-nature cases marked today. It did not judge 638 more: 261 guard and 377 merge. Count: `grep -v '^#' claude-settings-windows-unmarked-cases.tsv | cut -f1,6 | sort | uniq -c`, run on the audit file, which sits outside this repo. The slice stays incomplete until the marking build lands. Debt `windows-slice-marks-incomplete`.
 - Only 51 of 1,356 guard log checks can carry the Windows flag today. The flag comes from the hand list `WINDOWS_CHECKERS`. The audit gave these counts; they were not re-read for this record.
-- A red daily on a Windows shard that left the rollup is not shown to the next merge until the follow-up lane `red-main-reads-back-to-daily` lands. The 22:27 CST ruling put this cut first. Debt `red-daily-not-yet-visible`.
+- A red daily on a Windows shard that left the rollup is shown to the next merge: the red-main read takes the scheduled runs as their own list (`push-skip-on-proven-tree`, Risk C). No revert lifts it. Debt `red-daily-not-yet-visible`.
 
 ## Departs from
 
