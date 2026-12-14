@@ -324,7 +324,7 @@ LOG_CHECKS = LOG_CHECKS + ((RUNC_QUIET_LABEL, runc_quiet_case),)
 
 # `rerun-after-body-edit-guard`. A CI re-run replays the event of the run it repeats, so a job that reads the pull request body
 # (lint/check_debt_retire.py reads GITHUB_EVENT_PATH) still judges the body as it stood at that run's push. So a re-run after a
-# body edit that no push followed reads the old body. The refusal says so and names a new commit, the act that reads the new body.
+# body edit that no push followed reads the old body. The note says so and names a new commit, the act that reads the new body.
 # Each transcript holds the session's earlier calls, one line each; the guard judges the re-run that comes after them.
 RERUN_CALL = "gh run rerun %d" % RUNC_RUN
 RERUN_FAILED = "gh run rerun %d --failed" % RUNC_RUN
