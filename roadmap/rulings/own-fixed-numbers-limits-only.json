@@ -1,0 +1,11 @@
+{
+  "id": "own-fixed-numbers-limits-only",
+  "at": "2026-12-13T21:34:00-06:00",
+  "title": "The fixed-numbers ruling covers numbers that limit, not numbers that are only displayed",
+  "ruling": "Owner, 21:34 CST Dec 13, typed in triage chat, answering whether the Dec 13 fixed-numbers ruling covers only sizes or also times and counts, and whether display-only numbers are covered: \"numbers that are only displayed are. not covered its just limitation numbers like time limits yk\". So numbers that are only displayed are not covered; the ruling is about numbers that limit, such as time limits.",
+  "quote": "numbers that are only displayed are. not covered its just limitation numbers like time limits yk",
+  "source": "Owner's chat message to triage, 21:34 CST Dec 13 (direct, this session).",
+  "status": "open",
+  "supersedes_none": "narrows the scope of the Dec 13 static-numbers ruling; replaces no ruling",
+  "step": "fixed-number-limits-census"
+}

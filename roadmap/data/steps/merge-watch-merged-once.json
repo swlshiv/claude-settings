@@ -1,12 +1,13 @@
 {
   "id": "merge-watch-merged-once",
   "title": "The merge watch says 'merged as' once, not repeatedly",
-  "status": "doing",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-13T15:00:00-06:00",
+  "updatedAt": "2026-12-13T21:35:00-06:00",
   "why": "The reminder repeats.",
-  "note": "Its lane, merge-watch-merged-once, is in flight. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked).",
-  "source": "lane ready-stage-in-ci message, Dec 13 2026"
+  "note": "Its lane, merge-watch-merged-once, is in flight. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked). 21:35 CST Dec 13: done, PR 4797 merged 20:40 CST (the watch is silent on an already merged queued PR).",
+  "source": "lane ready-stage-in-ci message, Dec 13 2026",
+  "pr": 4797
 }
