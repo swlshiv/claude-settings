@@ -40,9 +40,9 @@ PR_FULL_CLAUSE = f" && {PR_FULL_CONDITION}"
 # The one job the daily keeps on a proven head (mutation-report: the queue never runs its steps, so it proves nothing for it) ends its if in this form instead: a pull request, a push and a
 # merge group read the same as the plain clause, since github.event_name is not schedule there.
 PR_FULL_DAILY_CLAUSE = f" && ({PR_FULL_CONDITION} || github.event_name == 'schedule')"
-# The clause each lint family job and the debt retire job carry last in their job-level if: none starts on the run of marking a draft ready while the base has a merge queue, since the draft
-# run counts. check.sh passes those skips only on the scope output draft_proven. The other readers judge an if without it (without_ready).
-READY_CLAUSE = f" && (github.event.action != 'ready_for_review' || {PR_FULL_CONDITION})"
+# The clause each lint family job and the debt retire job carry last in their job-level if: none starts on the run of marking a draft ready once the draft run of that head is proven (scope's
+# draft_proven, written only on a queued base), since that run counts. Unproven, they run and decide. check.sh passes those skips on the same output. The other readers judge an if without it (without_ready).
+READY_CLAUSE = " && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true')"
 QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job: it runs only when pr_full is false; the merge tool reads its check row (merge/merge.py QUEUE_DEFERRED_JOB)
 DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,), CHECKS_DEBT_JOB: (COMMENT_DELTA_CLAUSE,),
                  "checks-2": (), "checks-3": (COMMENT_DELTA_CLAUSE,), "checks-4": ()}  # checks-3 carries the checks job-level if word for word; checks-2 and checks-4 hold no comment lint, so they have no clause and skip on the records-only skip alone (the keys keep them among the run-condition jobs off_problems reads)

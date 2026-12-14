@@ -414,9 +414,9 @@ fi
 [ "${EVENT:-}" = schedule ] && [ "${QUEUE_PROVEN:-}" = true ] && pr_full=false
 echo "pr_full=$pr_full" >> "$GITHUB_OUTPUT"
 echo "draft_unqueued=$draft_unqueued" >> "$GITHUB_OUTPUT"
-# queued_ready: true only on the run of marking a draft ready while the base has a merge queue. checks.yml starts no lint job there, since the draft run before the queue counts.
-# draft_proven: true only on such a run when the newest earlier run of this very head passed scope and all-jobs-passed (green-head.sh, BEFORE_RUN). all-jobs-passed passes the
-# skips on it. A red, running, missing or unreadable earlier run writes false, so the rollup reads the skipped lint jobs as red. Cost: two REST reads on each such run.
+# queued_ready: true only on the run of marking a draft ready while the base has a merge queue.
+# draft_proven: true only on such a run when the newest earlier run of this very head passed scope and all-jobs-passed (green-head.sh, BEFORE_RUN). checks.yml then starts no lint
+# job, and all-jobs-passed passes the skips. A red, running, missing or unreadable earlier run writes false, so the lint jobs run and decide. Cost: two REST reads on each such run.
 queued_ready=false
 draft_proven=false
 if [ "$queued" = true ] && [ "${DRAFT:-}" != true ] && [ "${PR_ACTION:-}" = ready_for_review ]; then
