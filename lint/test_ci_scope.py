@@ -3351,10 +3351,9 @@ class ReadyRunOnTheQueue(unittest.TestCase):
         return bool(split.eval_value(expr, "pull_request", "false", draft=False, values=flags, action=action,
                                      results=defaultdict(lambda: "success")))
 
-    # Named failure (F3, draft head 69baa24d1e): the ready run on a queued base starts no lint step even while its draft run is still
-    # running, so the skipped lint jobs read red on the ready run and stay red. Re-pointed from the pin that no lint step starts on that
-    # run whatever the draft's state. Only a proven draft (draft_proven "true") leaves the ready run no lint step. Each other row starts
-    # the lint steps a synchronize run starts on the same queued base. The some-step check keeps the control from passing on no steps.
+    # On a queued base, the ready run starts its lint steps unless the draft run is proven (draft_proven "true"). A proven draft leaves the
+    # ready run no lint step. Each other row starts the lint steps a synchronize run starts on the same queued base. The some-step check
+    # keeps the control from passing on no steps.
     def test_a_ready_run_on_a_merge_queue_base_starts_its_lint_steps_only_when_the_draft_run_is_not_proven(self):
         synced = self.starts(run(["README.md"], rules=QUEUE_RULES), "synchronize")
         self.assertIn(True, synced.values(), "no lint step starts on a synchronize run on a queued base, so the control checks nothing")

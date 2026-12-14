@@ -1148,10 +1148,10 @@ class RecordsOnlyRun(LiveHead):
         self.assertEqual(value, "true", "a records-only merged pull request run passed, so its skipped suite jobs are proven and the push skips: skip=true (%s)"
                          % text.strip()[-200:])
 
-    # Named failure (F4, draft head 69baa24d1e): a queued ready run has the records-only shape. Its scope and all-jobs-passed succeeded and
-    # every suite job was skipped, since the draft run counts and the lint jobs and heavy jobs skip with it. Its fast-PR marker ran, since
-    # pr_full is false on a base with a merge queue, so its suites run in the merge queue and it proves nothing for main. Read as a proof,
-    # a later push on main skips every suite. The records-only controls above carry no marker.
+    # A queued ready run has the records-only shape: scope and all-jobs-passed succeeded, and every suite job was skipped, since the draft
+    # run counts and the lint and heavy jobs skip with it. Its fast-PR marker (queue-deferred) succeeded, because pr_full is false on a base
+    # with a merge queue, so its suites run in the merge queue. Such a run proves nothing for main, so a push on main must not skip its
+    # suites on that run's word. The records-only controls above carry no marker.
     def test_the_records_only_shape_of_a_queued_ready_run_stays_a_gap_on_both_paths(self):
         self.assert_gap("success", "success", "the run is a queued ready run, whose fast-PR marker ran, so its suites run in the merge queue",
                         extra=FAST_PR_MARK)

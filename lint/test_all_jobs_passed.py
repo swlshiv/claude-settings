@@ -1048,10 +1048,10 @@ class FastPrRollup(unittest.TestCase):
         code, out = check_sh(self.needs_json(flags, skipped=self.named), self.skips)
         self.assertNotEqual(code, 0, f"{label} passes a named skip whose {PR_FULL} is true: {out}")
 
-    # Named failure (F3, draft head 69baa24d1e): a ready run on a queued base whose draft run is still running starts no lint job, so the
-    # rollup reads each skipped lint job red and the ready run stays red for good. Here each needed job starts when its own if says so and
-    # reads success, and every other needed job reads skipped. The scope outputs are the real ones of that run. A proven draft is the
-    # green control: draft_proven passes the same skips.
+    # On a queued base, a ready run whose draft run is still running starts its lint jobs. The rollup must pass them as the ifs start them,
+    # since a skipped lint job that the rollup needs would leave the ready run red. Each needed job starts when its own if says so and
+    # reads success; every other needed job reads skipped. The scope outputs are the real ones of that run. A proven draft passes the same
+    # skips, through draft_proven.
     def test_a_queued_ready_run_passes_the_rollup_with_the_jobs_its_ifs_start(self):
         ready = scope.ReadyRunOnTheQueue.run_of(9, "HEAD", None, "in_progress")
         cases = {
