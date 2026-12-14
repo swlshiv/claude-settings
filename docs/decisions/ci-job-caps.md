@@ -2,6 +2,10 @@
 
 ## The ruling
 
+Owner, 2026-12-13 19:58 CST: the guard progress beat suite CI step has no step-level time limit. Its job, `checks-mutate-guard` (60 min), keeps its cap.
+
+Owner, 2026-12-13 20:06 CST: the other five short step caps that decision `hang-stop` listed (3, 3, 5, 5 and 5 min) have no step-level time limit either. Their jobs keep their caps.
+
 Owner, 2026-11-01 18:44 CST: each owner repo raises its job caps generously, as a stopgap, until its time-pinned tests are gone. The owner named the CI fix step that ends the stopgap; it reads as decision `test-strategy-reset` (tests prove outcomes and never fail on runner speed). This repo's caps, with their measured runs, are in the table below.
 
 Owner, 2026-11-10 12:11 CST, to triage: "i thought i'd already established to coordinator that all time related tests need to be deprecating (that's prob alrdy recorded) but also to generously raise time limits in the interim so that tests dont fail off time".
