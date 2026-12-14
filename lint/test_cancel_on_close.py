@@ -16,7 +16,8 @@ events once, and reports unknown when the events read fails or holds no converte
 the workflow fires on converted_to_draft as well as closed, and on merge_group checks_requested. QueueSelects proves
 select_replaced_queue_runs picks an older unfinished queue run of the same pull request at another head, never the newest,
 never another pull request's, never a run of another event or workflow, never a run at the group's own head. QueueCancel
-proves cancel_replaced_queue_runs cancels what it picks, and cancels nothing when a read fails.
+proves cancel_replaced_queue_runs cancels what it picks, never a run whose group branch is still live, and cancels nothing
+when a read fails.
 
 Run with:  python3 lint/test_cancel_on_close.py -v
 """
@@ -66,6 +67,13 @@ OWN_RUN = 303  # the cancel-on-close run that the merge_group event started; it 
 THIRD_SHA = "1234567890abcdef1234567890abcdef12345678"
 CHECKS_NAME = "checks"
 CANCEL_NAME = "cancel-on-close"
+# The live group branches a merge queue lists, GET repos/R/git/matching-refs/heads/gh-readonly-queue/.
+REFS_ROUTE = f"repos/{REPO_FULL}/git/matching-refs/heads/gh-readonly-queue/"
+# The reviewer's probe: group 101 at head bbbb is still live, and the cancel job at head aaaa has a newer run id.
+PROBE_LIVE_RUN = 101
+PROBE_NEW_RUN = 105
+PROBE_LIVE_SHA = "bbbb" * 10
+PROBE_OWN_SHA = "aaaa" * 10
 
 
 def read_text(path):
@@ -482,9 +490,11 @@ class FakeGh:
     would then cancel nothing, and a case would fail for a cause other than its own."""
 
     def __init__(self, runs=(), states=("closed",), pr=None, open_prs=(), pr_read_fails=False, open_read_fails=False,
-                 runs_read_fails=False, events=(), events_read_fails=False, own=None, own_read_fails=False):
+                 runs_read_fails=False, events=(), events_read_fails=False, own=None, own_read_fails=False,
+                 refs=None, refs_read_fails=False):
         self.runs, self.states = list(runs), list(states)
         self.own, self.own_read_fails = own, own_read_fails
+        self.refs, self.refs_read_fails = refs, refs_read_fails
         self.pr = pr_dict() if pr is None else pr
         self.open_prs = list(open_prs)
         self.pr_read_fails, self.open_read_fails = pr_read_fails, open_read_fails
@@ -516,6 +526,13 @@ class FakeGh:
             if self.events_read_fails:
                 return done(argv, 1, "", "fake gh: the events read failed")
             return served(argv, self.events, jq)
+        if path == REFS_ROUTE:
+            if self.refs_read_fails:
+                return done(argv, 1, "", "fake gh: the live ref list failed")
+            if self.refs is None:
+                return done(argv, 1, "", "fake gh: no case gives live refs")
+            return served(argv, [{"ref": f"refs/heads/{name}", "object": {"sha": HEAD_SHA, "type": "commit"}}
+                                 for name in self.refs], jq)
         if path == f"{RUNS_ROUTE}/{OWN_RUN}":
             if self.own_read_fails:
                 return done(argv, 1, "", "fake gh: the own run read failed")
@@ -1026,6 +1043,11 @@ def queue_page():
     return [queue_run(OLD_QUEUE_RUN, QUEUE_PR, OLD_SHA), queue_run(NEW_QUEUE_RUN, QUEUE_PR, HEAD_SHA), own_run()]
 
 
+def queue_refs():
+    """The live group branches a merge queue lists: only the new group's, so the replaced group's branch is gone."""
+    return [queue_branch(QUEUE_PR, HEAD_SHA)]
+
+
 class QueueSelects(ScriptCase):
     """select_replaced_queue_runs(runs, own_run, repo) -> the ids of the queue runs to cancel. own_run is the run that a
     merge_group event started. A run is picked when it is an unfinished merge_group checks run of the same pull request, at
@@ -1075,8 +1097,9 @@ class QueueSelects(ScriptCase):
 
 
 class QueueCancel(ScriptCase):
-    """cancel_replaced_queue_runs(repo, own_run_id) cancels what select_replaced_queue_runs picks. It reads the own run and
-    the unfinished runs with GET calls, and cancels nothing when either read fails."""
+    """cancel_replaced_queue_runs(repo, own_run_id) cancels what select_replaced_queue_runs picks, minus every run whose group
+    branch is live. It reads the own run, the unfinished runs and the live group branches with GET calls, and cancels nothing
+    when any of those reads fails."""
 
     def cancel(self, fake):
         mod = self.module()
@@ -1094,26 +1117,39 @@ class QueueCancel(ScriptCase):
                 self.fail(f"cancel_replaced_queue_runs raised {type(e).__name__}: {e}")
 
     def test_the_queue_path_cancels_the_replaced_run_and_never_the_newest(self):
-        fake = FakeGh(runs=queue_page(), own=own_run())
+        fake = FakeGh(runs=queue_page(), own=own_run(), refs=queue_refs())
         self.cancel(fake)
         self.assertEqual(cancelled_ids(fake.calls), [OLD_QUEUE_RUN],
                          "the queue path did not cancel the replaced queue run alone")
 
     def test_a_failed_run_list_read_cancels_nothing(self):
-        fake = FakeGh(runs=queue_page(), own=own_run(), runs_read_fails=True)
+        fake = FakeGh(runs=queue_page(), own=own_run(), runs_read_fails=True, refs=queue_refs())
         self.cancel(fake)
         self.assertEqual(cancelled_ids(fake.calls), [], "a failed run list read still cancelled a run")
 
     def test_a_failed_own_run_read_cancels_nothing(self):
-        fake = FakeGh(runs=queue_page(), own=own_run(), own_read_fails=True)
+        fake = FakeGh(runs=queue_page(), own=own_run(), own_read_fails=True, refs=queue_refs())
         self.cancel(fake)
         self.assertEqual(cancelled_ids(fake.calls), [], "a failed read of the own run still cancelled a run")
 
     def test_every_queue_path_read_is_a_get(self):
-        fake = FakeGh(runs=queue_page(), own=own_run())
+        fake = FakeGh(runs=queue_page(), own=own_run(), refs=queue_refs())
         self.cancel(fake)
         reads = [argv for argv in fake.calls if not CANCEL_RE.fullmatch(path_of(argv) or "")]
         self.assertTrue(all(has_get(argv) for argv in reads), "a queue path read does not say -X GET")
+
+    def test_a_live_queue_run_is_never_cancelled_even_below_the_newest_id(self):
+        live = queue_run(PROBE_LIVE_RUN, QUEUE_PR, PROBE_LIVE_SHA)
+        newer = queue_run(PROBE_NEW_RUN, QUEUE_PR, PROBE_OWN_SHA)
+        refs = [queue_branch(QUEUE_PR, PROBE_LIVE_SHA), queue_branch(QUEUE_PR, PROBE_OWN_SHA)]
+        fake = FakeGh(runs=[live, newer, own_run(sha=PROBE_OWN_SHA)], own=own_run(sha=PROBE_OWN_SHA), refs=refs)
+        self.cancel(fake)
+        self.assertEqual(cancelled_ids(fake.calls), [], "a queue run whose group branch is still live was cancelled")
+
+    def test_a_failed_live_ref_read_cancels_nothing(self):
+        fake = FakeGh(runs=queue_page(), own=own_run(), refs=queue_refs(), refs_read_fails=True)
+        self.cancel(fake)
+        self.assertEqual(cancelled_ids(fake.calls), [], "a failed live ref read still cancelled a run")
 
 
 class ParserControl(unittest.TestCase):
