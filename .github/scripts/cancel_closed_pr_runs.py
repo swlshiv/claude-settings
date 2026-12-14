@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Cancels CI runs nobody needs, for .github/workflows/cancel-on-close.yml: the runs of a pull request that was closed or
-went back to draft, and a merge queue run that a newer group of the same pull request replaced.
+went back to draft, and the run of a merge queue group whose branch the queue deleted unmerged.
 
-Usage: cancel_closed_pr_runs.py PR_NUMBER OWNER/REPO           (env: GH_TOKEN, read by the gh CLI)
-       cancel_closed_pr_runs.py --replaced-queue OWNER/REPO    (env: GH_TOKEN, and GITHUB_RUN_ID of the merge_group run)
+Usage: cancel_closed_pr_runs.py PR_NUMBER OWNER/REPO         (env: GH_TOKEN, read by the gh CLI)
+       cancel_closed_pr_runs.py --deleted-queue OWNER/REPO   (env: GH_TOKEN, DELETED_REF, DELETED_REF_TYPE)
 
 With a PR number it re-reads the PR from the API instead of trusting the event, lists the repo's runs that have not finished, and cancels
 each one select_runs picks. A closed PR loses every unfinished run of its head branch. An open draft PR loses only the
@@ -13,10 +13,11 @@ nothing. It fails safe: any other state, another open PR on the same head branch
 fails cancels nothing, and an unreadable input exits non-zero so the run shows red; the draft path names such a read
 "unknown".
 
-GitHub does not cancel a queue run when the queue replaces its group, and no Actions trigger reports a replaced group:
-the new group's run is the signal. With --replaced-queue it reads its own run, which names the new group, and cancels what
-select_replaced_queue_runs picks, less each run whose group branch still exists. A read that fails cancels nothing and
-exits non-zero. Stdlib only, hooks/_nowindow.py included.
+GitHub does not cancel a queue run when the queue replaces its group. The queue deletes a group's branch when the group
+merges or is replaced, and that delete event is the signal. With --deleted-queue it cancels the unfinished `checks` queue
+runs of the deleted branch, less each run the base branch already holds (the group merged) and the run at the head of a
+live branch of the same name (the group was rebuilt). It makes every read before the first cancel, so a failed read cancels
+nothing and exits non-zero. Stdlib only, hooks/_nowindow.py included.
 """
 import datetime
 import json
@@ -33,12 +34,13 @@ except ImportError:  # the cancel still runs without the helper, and gh then sta
 
 # The run statuses GitHub lists as not finished. A completed run has nothing left to cancel.
 ACTIVE_STATUSES = ("queued", "in_progress", "waiting", "pending", "requested")
-# The workflow whose full run a PR's return to draft, or a replaced queue group, cancels (the `name:` of
+# The workflow whose full run a PR's return to draft, or a deleted queue group, cancels (the `name:` of
 # .github/workflows/checks.yml).
 CHECKS_WORKFLOW = "checks"
-QUEUE_ARG = "--replaced-queue"
+QUEUE_ARG = "--deleted-queue"
+QUEUE_PREFIX = "gh-readonly-queue/"
 # The branch of a merge queue group: gh-readonly-queue/<base branch>/pr-<number>-<base sha>.
-QUEUE_BRANCH = re.compile(r"gh-readonly-queue/(.+)/pr-([0-9]+)-[0-9a-f]+")
+QUEUE_BRANCH = re.compile(QUEUE_PREFIX + r"(.+)/pr-[0-9]+-[0-9a-f]+")
 DRAFT_EVENT = "converted_to_draft"
 TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -163,34 +165,18 @@ def count_other_pr_runs(runs, pr, repo, default_branch):
                and not _lists_this_pr(run, pr.get("number")))
 
 
-def _queue_group(run):
-    """(base branch, PR number) of a merge_group run, or None when it is another event or its branch names no group."""
-    if not isinstance(run, dict) or run.get("event") != "merge_group":
-        return None
-    branch = run.get("head_branch")
-    named = QUEUE_BRANCH.fullmatch(branch) if isinstance(branch, str) else None
-    return (named.group(1), int(named.group(2))) if named else None
-
-
-def select_replaced_queue_runs(runs, own_run, repo):
-    """The ids of the queue runs a newer group replaced. own_run is the run a merge_group event started. A pick is an
-    unfinished merge_group `checks` run of this repo, for the same PR, at another head than own_run, and never the newest
-    such run in the list (run ids rise with creation). The newest is kept even when own_run is at another head: a cancel
-    job that started late must not cancel a group newer than its own. Run id order does not prove a group is gone, so the
-    caller also keeps each pick whose group branch still exists."""
-    group = _queue_group(own_run)
-    head = own_run.get("head_sha") if group else None
-    if not head or not isinstance(runs, list):
-        return []
+def deleted_group_runs(runs, branch, repo):
+    """{run id: head sha} of the unfinished merge_group `checks` runs of this repo on the queue branch."""
     heads = {}  # by run id: a run that changed status between two list reads is listed twice
     for run in runs:
-        if _queue_group(run) != group or run.get("name") != CHECKS_WORKFLOW or run.get("status") not in ACTIVE_STATUSES:
+        if not isinstance(run, dict) or run.get("event") != "merge_group" or run.get("head_branch") != branch:
+            continue
+        if run.get("name") != CHECKS_WORKFLOW or run.get("status") not in ACTIVE_STATUSES:
             continue
         head_repo = run.get("head_repository")
         if isinstance(head_repo, dict) and head_repo.get("full_name") == repo and type(run.get("id")) is int:
             heads[run["id"]] = run.get("head_sha")
-    newest = max(heads, default=None)
-    return [run_id for run_id, sha in heads.items() if run_id != newest and sha and sha != head]
+    return heads
 
 
 class ReadError(Exception):
@@ -224,19 +210,15 @@ def _json_lines(args):
     return items
 
 
-def _read_object(path, what):
-    out = read_text(["-X", "GET", path])
-    try:
-        value = json.loads(out)
-    except ValueError as e:
-        raise ReadError(f"{what} is not JSON: {e}")
-    if not isinstance(value, dict):
-        raise ReadError(f"{what} read is not an object")
-    return value
-
-
 def read_pr(repo, pr_number):
-    return _read_object(f"repos/{repo}/pulls/{pr_number}", "the PR")
+    out = read_text(["-X", "GET", f"repos/{repo}/pulls/{pr_number}"])
+    try:
+        pr = json.loads(out)
+    except ValueError as e:
+        raise ReadError(f"the PR is not JSON: {e}")
+    if not isinstance(pr, dict):
+        raise ReadError("the PR read is not an object")
+    return pr
 
 
 def list_active_runs(repo):
@@ -258,14 +240,26 @@ def list_open_prs_on_head(repo, pr):
                         "-f", f"head={owner}:{pr['head']['ref']}", "-f", "per_page=100", "--jq", ".[]"])
 
 
-def list_live_queue_branches(repo):
-    """The branches of the merge queue groups that still exist. A group the queue replaced has lost its branch."""
-    refs = _json_lines(["-X", "GET", "--paginate", f"repos/{repo}/git/matching-refs/heads/gh-readonly-queue/",
-                        "--jq", ".[]"])
-    names = [ref.get("ref") if isinstance(ref, dict) else None for ref in refs]
-    if not all(isinstance(name, str) and name.startswith("refs/heads/") for name in names):
-        raise ReadError("a live queue ref names no branch")
-    return {name[len("refs/heads/"):] for name in names}
+def live_queue_heads(repo):
+    """{branch: head sha} of the merge queue group branches that exist now."""
+    heads = {}
+    for ref in _json_lines(["-X", "GET", "--paginate", f"repos/{repo}/git/matching-refs/heads/{QUEUE_PREFIX}",
+                            "--jq", ".[]"]):
+        name = ref.get("ref") if isinstance(ref, dict) else None
+        target = ref.get("object") if isinstance(ref, dict) else None
+        sha = target.get("sha") if isinstance(target, dict) else None
+        if not (isinstance(name, str) and name.startswith("refs/heads/") and sha):
+            raise ReadError("a live queue ref names no branch or commit")
+        heads[name.removeprefix("refs/heads/")] = sha
+    return heads
+
+
+def base_holds(repo, base, sha):
+    """True when the base branch already holds sha, so its group merged."""
+    status = read_text(["-X", "GET", f"repos/{repo}/compare/{base}...{sha}", "--jq", ".status"]).strip()
+    if status not in ("ahead", "behind", "identical", "diverged"):
+        raise ReadError(f"the compare of {base}...{sha} gave no status")
+    return status in ("behind", "identical")
 
 
 def cancel_runs(repo, ids):
@@ -282,43 +276,46 @@ def cancel_runs(repo, ids):
     return failed
 
 
-def cancel_replaced_queue_runs(repo, own_run_id):
-    """Cancels the queue runs that the group of run own_run_id replaced. Returns the exit code."""
+def cancel_deleted_queue_runs(repo, ref, ref_type):
+    """Cancels the unmerged runs of a deleted merge queue branch and returns the exit code. ref is the delete event's ref,
+    bare or under refs/heads/."""
+    if not ref or not ref_type:
+        print("nothing cancelled: unknown: the deleted ref or its type is empty", file=sys.stderr)
+        return 1
+    branch = ref.removeprefix("refs/heads/")
+    if ref_type != "branch" or not branch.startswith(QUEUE_PREFIX):
+        print(f"the deleted {ref_type} {branch} is no merge queue branch: nothing cancelled")
+        return 0
     try:
-        own_run = _read_object(f"repos/{repo}/actions/runs/{own_run_id}", "the own run")
-        if _queue_group(own_run) is None:
-            raise ReadError("the own run names no merge queue group")
-        runs = list_active_runs(repo)
-        picked = select_replaced_queue_runs(runs, own_run, repo)
-        # Read after the run list: a group that formed during the list is then among the live branches.
-        live = list_live_queue_branches(repo)
-        branches = {run.get("id"): run.get("head_branch") for run in runs}
-        ids = [run_id for run_id in picked if branches[run_id] not in live]
+        named = QUEUE_BRANCH.fullmatch(branch)
+        if not named:
+            raise ReadError(f"the branch {branch} names no merge queue group")
+        runs = deleted_group_runs(list_active_runs(repo), branch, repo)
+        # Read after the run list: a group rebuilt during the list is then among the live branches.
+        live = live_queue_heads(repo).get(branch)
+        ids = [run_id for run_id, sha in runs.items()
+               if sha and sha != live and not base_holds(repo, named.group(1), sha)]
         failed = cancel_runs(repo, ids)
     except ReadError as e:
         print(f"nothing cancelled: unknown: {e}", file=sys.stderr)
         return 1
-    print(f"{len(ids)} replaced queue run(s) selected, {failed} failed")
+    print(f"{len(ids)} run(s) selected for {branch}, {failed} failed")
     return 1 if failed else 0
 
 
 def main(argv):
-    if len(argv) != 3 or not (argv[1].isdigit() or argv[1] == QUEUE_ARG) or "/" not in argv[2]:
+    if len(argv) == 3 and argv[1] == QUEUE_ARG and "/" in argv[2]:
+        return cancel_deleted_queue_runs(argv[2], os.environ.get("DELETED_REF", ""), os.environ.get("DELETED_REF_TYPE", ""))
+    if len(argv) != 3 or not argv[1].isdigit() or "/" not in argv[2]:
         print(f"usage: cancel_closed_pr_runs.py PR_NUMBER|{QUEUE_ARG} OWNER/REPO", file=sys.stderr)
         return 2
+    pr_number, repo = int(argv[1]), argv[2]
     # Read before any gh call: an unreadable id cannot be left out of the cancel, so nothing may be cancelled.
     raw_run_id = os.environ.get("GITHUB_RUN_ID", "")
     if raw_run_id and not (raw_run_id.isascii() and raw_run_id.isdigit()):
         print(f"nothing cancelled: GITHUB_RUN_ID is not a number: {raw_run_id!r}", file=sys.stderr)
         return 1
     own_run_id = int(raw_run_id) if raw_run_id else None
-    repo = argv[2]
-    if argv[1] == QUEUE_ARG:
-        if own_run_id is None:
-            print("nothing cancelled: GITHUB_RUN_ID is empty", file=sys.stderr)
-            return 1
-        return cancel_replaced_queue_runs(repo, own_run_id)
-    pr_number = int(argv[1])
     draft_mode = False
     try:
         pr = read_pr(repo, pr_number)
