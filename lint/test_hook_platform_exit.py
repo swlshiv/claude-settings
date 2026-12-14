@@ -21,10 +21,17 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   reaches python, and the PostToolUse matcher covers that tool name. An MCP call with draft absent or
   true starts none, even when its body holds the ready words. The confirm row (`if` Bash(*confirm*) and
   PowerShell(*confirm*)) runs the same command: a merge with --confirm reaches python, and ci_wake.merge_calls reads it.
+  A backslash-newline continued `merge N --confirm` is read the same way.
+  A `merge N --ready` reaches python on some row whose `if` runs for it (the head's CI watch needs python).
 - stall_watch --hook, a foreground call: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
   pythons report os.name "posix".
+- MergeReadyWatch: the hook that a `merge N --ready` row starts, run for real, watches the head's run on an open PR that is not
+  a draft. A green head run gives one line that says to run `merge N --confirm`; a red one gives its failed jobs. A draft PR, and
+  the quoted, heredoc and comment forms, start no watch. A backslash-newline continued `merge N --ready` (the flag on the next
+  line) watches as the one-line form does. Its harness is loaded from hooks/test_ci_wake.py, not copied.
 Override the settings file with HOOK_PLATFORM_EXIT_SETTINGS.
 """
+import importlib.util
 import json
 import os
 import re
@@ -192,8 +199,24 @@ class SimBootRecord(Quiet):
                                            self.script)
 
 
+def if_admits(rule, tool, command):
+    """True when a settings `if` rule (`Bash(*ready*)`) runs its hook for a call of `tool` with `command`. The reading is
+    the one lint/test_settings_matcher.py `if_matches` gives: a glob over the text, case-sensitive for Bash and not for
+    PowerShell. A copy here, not an import: that file is a test module, and importing it runs its own setup."""
+    m = re.fullmatch(r"(\w+)\((.*)\)", rule or "")
+    if not m or m.group(1) != tool:
+        return False
+    flags = re.S | (re.I if tool == "PowerShell" else 0)
+    return re.fullmatch(".*".join(re.escape(part) for part in m.group(2).split("*")), command, flags) is not None
+
+
 class CiWake(Quiet):
     script = "ci_wake.py"
+
+    def admitting_rows(self, tool, command):
+        """The ci_wake rows whose `if` runs for this call. A row with no `if` runs for each call its matcher covers."""
+        return [cmd for ev, matcher, cond, cmd in script_hooks(self.script)
+                if ev == "PostToolUse" and re.fullmatch(matcher, tool) and (cond is None or if_admits(cond, tool, command))]
 
     def command(self, tool="Bash", word="ready"):
         """The ci_wake row the harness runs for this tool and word: the PostToolUse row whose matcher covers the tool and
@@ -218,8 +241,11 @@ class CiWake(Quiet):
         reads = getattr(ci_wake, "merge_calls", None)
         self.assertTrue(callable(reads), "hooks/ci_wake.py has no merge_calls to read a merge --confirm with")
         got = bool(reads(command, tool, "/x"))
-        self.assertEqual(got, want, "ci_wake.merge_calls %s %r: re-point this case"
-                         % ("no longer reads a merge in" if want else "now reads a merge in", command))
+        if want:
+            msg = "ci_wake.merge_calls does not read a merge in %r" % command
+        else:
+            msg = "ci_wake.merge_calls reads a merge in %r: re-point this control" % command
+        self.assertEqual(got, want, msg)
 
     @staticmethod
     def payload(command, tool="Bash", response="", response_first=False, indent=None, description="d",
@@ -336,9 +362,10 @@ class CiWake(Quiet):
         # The confirm row (`if` Bash(*confirm*) / PowerShell(*confirm*)) carries the same command text as the ready row. So a
         # merge with --confirm reaches python there, with the same bytes, and ci_wake reads it as a merge. A quoted --confirm
         # reaches python too (the row is no parser, as for --undo), and ci_wake reads no merge in it. A merge without --confirm
-        # starts none.
+        # starts none. A --confirm continued onto a second line (a backslash-newline) is a merge too: it reaches python, and
+        # ci_wake reads it as one.
         for command, tool in (("merge 4399 --confirm", "Bash"), ("~/.claude/bin/merge 4399 --confirm", "Bash"),
-                              ("merge 4399 --confirm", "PowerShell")):
+                              ("merge 4399 --confirm", "PowerShell"), ("merge 4399 \\\n  --confirm", "Bash")):
             with self.subTest(command=command, tool=tool):
                 self.assert_merge_watch(command, tool, want=True)
                 payload = self.payload(command, tool)
@@ -351,6 +378,25 @@ class CiWake(Quiet):
         plain = "merge 4399 --fast-checks"
         self.assert_merge_watch(plain, "Bash", want=False)
         self.assert_does_nothing(run_row(self.command("Bash", "confirm"), self.script, self.payload(plain)))
+
+    def test_merge_ready_reaches_python_on_a_row_whose_if_admits_it(self):
+        # A `merge N --ready` starts the CI watch of the head's run, and that watch runs in python. So some ci_wake row whose
+        # `if` runs for the call must reach python with the same bytes. Today the ready row's `if` (Bash(*ready*)) runs for it,
+        # and the shell prefilter exits before python, since the prefilter reads only `gh ... ready` and `--confirm`. Which row
+        # admits it is the builder's choice, so this asks only that one that does reaches python. Control: merge --confirm
+        # reaches python on the confirm row, as it does today.
+        self.assert_reaches_python(run_row(self.command("Bash", "confirm"), self.script, self.payload("merge 4399 --confirm")),
+                                   self.script)
+        for command, tool in (("merge 4399 --ready", "Bash"), ("~/.claude/bin/merge 4399 --ready", "Bash"),
+                              ("merge 4399 --ready", "PowerShell")):
+            with self.subTest(command=command, tool=tool):
+                payload = self.payload(command, tool)
+                rows = self.admitting_rows(tool, command)
+                self.assertTrue(rows, "no ci_wake row's if runs for %r" % command)
+                reached = [r for r in (run_row(row, self.script, payload) for row in rows) if r[1]]
+                self.assertTrue(reached, "no ci_wake row whose if runs for %r starts python" % command)
+                self.assert_reaches_python(reached[0], self.script)
+                self.assertEqual(reached[0][2], payload.encode("utf-8"))
 
     def test_multi_line_payload_reaches_python_unchanged(self):
         # `i=$(cat)` drops trailing newlines only; every other byte must arrive.
@@ -444,6 +490,65 @@ class CiWake(Quiet):
         self.assertIn('"draft":false', payload)
         self.assert_reaches_python(result, self.script)
         self.assertEqual(result[2], payload.encode("utf-8"))
+
+def ci_wake_cases():
+    """The case harness of hooks/test_ci_wake.py, loaded from that file: its fakes, fixtures and expect_* checks. One home:
+    that file keeps its cases, and this file calls the shared helpers. Loaded in setUpClass, so the other classes do not
+    pay for its setup (a temp folder and the stubs)."""
+    spec = importlib.util.spec_from_file_location(
+        "ci_wake_cases", os.path.join(HERE, "..", "hooks", "test_ci_wake.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class MergeReadyWatch(unittest.TestCase):
+    """A `merge N --ready` on an open PR that is not a draft watches the PR head's run, as `gh pr ready N` does. The hook
+    runs for real (hooks/ci_wake.py). The harness's expect_* checks append to its FAILS list and never raise, so each form
+    checks its own slice of that list."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.w = ci_wake_cases()
+
+    def test_merge_ready_watches_the_head_run_and_says_confirm_on_green(self):
+        w = self.w
+        for tool, command in ((w.bash, "merge 4399 --ready"), (w.bash, "~/.claude/bin/merge 4399 --ready"),
+                              (w.powershell, "merge 4399 --ready"), (w.bash, "merge 4399 \\\n  --ready")):
+            label = "%s (%s tool)" % (command, "PowerShell" if tool is w.powershell else "Bash")
+            with self.subTest(form=label):
+                n = len(w.FAILS)
+                res = w.run_hook(tool(command), w.fixture([w.pr(4399)], [w.LATE_906]), launcher=w.FAST_SLEEP_LAUNCHER)
+                w.expect_verdict(label, res, "green")
+                w.expect_watch(label, res, ["906"] * 3)
+                w.check("%s: the green line says to run merge 4399 --confirm" % label,
+                        any("merge 4399 --confirm" in line for line in res.lines), w.why(res))
+                w.check("%s: one REST read of PR 4399" % label, len(w.pr_reads(res, 4399)) == 1, w.why(res))
+                self.assertEqual(w.FAILS[n:], [])
+
+        with self.subTest(form="merge 4399 --ready, head run red"):
+            n = len(w.FAILS)
+            res = w.run_hook(w.bash("merge 4399 --ready"), w.fixture([w.pr(4399)], [w.RED]), launcher=w.FAST_SLEEP_LAUNCHER)
+            w.expect_verdict("merge 4399 --ready, head run red", res, "red", names_in=["unit", "e2e"], names_out=["lint"])
+            w.expect_watch("merge 4399 --ready, head run red", res, ["902"])
+            self.assertEqual(w.FAILS[n:], [])
+
+        # Controls: a draft PR and the quoted forms start no watch on the old code too, so they are the green side of this case.
+        with self.subTest(form="merge 4399 --ready, PR still a draft"):
+            n = len(w.FAILS)
+            res = w.run_hook(w.bash("merge 4399 --ready"), w.fixture([w.pr(4399, draft=True)], [w.GREEN]))
+            w.expect_silent("merge 4399 --ready, PR still a draft", res)
+            w.expect_no_watch("merge 4399 --ready, PR still a draft", res)
+            self.assertEqual(w.FAILS[n:], [])
+
+        for command in ('echo "merge 4399 --ready"', "cat <<'EOF'\nmerge 4399 --ready\nEOF", "# merge 4399 --ready"):
+            with self.subTest(command=command):
+                n = len(w.FAILS)
+                res = w.run_hook(w.bash(command), w.fixture([w.pr(4399)], [w.GREEN]))
+                w.expect_silent("control: %r starts no watch" % command, res)
+                w.expect_no_gh("control: %r makes no gh call" % command, res)
+                self.assertEqual(w.FAILS[n:], [])
+
 
 if __name__ == "__main__":
     unittest.main()

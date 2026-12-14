@@ -18,7 +18,7 @@ check reads that debt's Retire paragraph from the base and runs what it names, o
             green and on the PR head or a commit above it. A cite also clears a check that could not run here (unknown);
             a red check is never cleared by a cite.
 
-Exit 1 on any finding. CI runs this CLI on a pull request (checks.yml): it reads the PR body from the event file
+Exit 1 on any finding. CI runs this CLI on a merge queue run, and on a ready pull request with no queue (checks.yml; a queue run writes its own event file): it reads the PR body from the event file
 (GITHUB_EVENT_PATH) and a cited run through `gh` (GH_TOKEN). With no event file the body is unread, so a close that
 needs a cite reads unknown, never prose. Design: decision debt-close-runs-retire.
 """

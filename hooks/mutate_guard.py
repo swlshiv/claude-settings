@@ -52,6 +52,7 @@ catcher suite: `CAUGHT`, `MISS` or `UNKNOWN` per defect. With `--base`, each id 
 with a family row also prints its `hooks/test_guard.py::<family>` lines beside the suites that import it.
 """
 
+import ast
 import contextlib
 import fnmatch
 import functools
@@ -5686,6 +5687,7 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
     env["CLAUDE_CONFIG_DIR"] = config_dir
     env.pop("MUTATE_ONLY", None)
     env.pop("MUTATE_SHARD", None)  # the shard picks mutants for this run; a suite must not read it
+    env.pop("MUTATE_SINCE", None)  # the base for the rows this run adds; a suite must not read it
     if only:
         env["MUTATE_ONLY"] = only  # the suites run just the cases whose name holds this
     # stderr goes to a temp file, not a pipe: test_guard.py leaves a `sleep 300` that holds the suite's
@@ -5732,6 +5734,56 @@ def mutation_parts(entry):
     required = entry[4] if len(entry) > 4 else None
     only_on = entry[5] if len(entry) > 5 else None
     return label, old, new, target, required, only_on
+
+
+# MUTATE_SINCE=<full sha> runs only the rows that the commit lacks, or lists with another row. A row is the same only when
+# the whole row matches, target and only_on included. The commit is read with git show and its text is parsed, never run:
+# the MUTATIONS table and each hooks/mutants/*.py ROWS list are read with ast.literal_eval, so no code from the base runs.
+def _base_text(root, sha, rel):
+    """The text of `rel` at commit `sha`. Raise ValueError when git cannot show it."""
+    done = _nowindow.run(["git", "-C", root, "show", "%s:%s" % (sha, rel)], capture_output=True, encoding="utf-8",
+                         errors="replace", stdin=subprocess.DEVNULL)
+    if done.returncode != 0:
+        raise ValueError("%s cannot be read at %s: %s" % (rel, sha, done.stderr.strip()))
+    return done.stdout
+
+
+def _literal_assign(text, name, rel):
+    """The value of the module-level `name = <literal>` assignment in `text`. Raise ValueError when there is none,
+    the text does not parse, or the value is not a literal."""
+    try:
+        tree = ast.parse(text, filename=rel)
+    except SyntaxError as error:
+        raise ValueError("%s does not parse: %s" % (rel, error)) from error
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
+            try:
+                return ast.literal_eval(node.value)
+            except (ValueError, TypeError, SyntaxError) as error:
+                raise ValueError("%s: %s is not a literal (%s)" % (rel, name, error)) from error
+    raise ValueError("%s has no %s assignment" % (rel, name))
+
+
+def base_mutation_rows(sha):
+    """The rows that commit `sha` holds, as mutation_parts tuples: its MUTATIONS table, then the ROWS of each direct
+    hooks/mutants/*.py file. Raise ValueError when `sha` is not a full sha, a file cannot be read, a table is not a
+    literal, or a row is not a tuple of 3 to 6 fields. An unreadable base is an error, never no new rows."""
+    if len(sha) != 40 or any(ch not in "0123456789abcdef" for ch in sha):
+        raise ValueError("%r is not a full commit sha" % sha)
+    root = os.path.dirname(HERE)
+    rel = "hooks/mutate_guard.py"
+    rows = list(_literal_assign(_base_text(root, sha, rel), "MUTATIONS", rel))
+    listed = _nowindow.run(["git", "-C", root, "ls-tree", "-r", "--name-only", sha, "--", "hooks/mutants"],
+                           capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    if listed.returncode != 0:
+        raise ValueError("hooks/mutants cannot be listed at %s: %s" % (sha, listed.stderr.strip()))
+    for name in listed.stdout.splitlines():
+        if name.endswith(".py") and posixpath.dirname(name) == "hooks/mutants":
+            rows.extend(_literal_assign(_base_text(root, sha, name), "ROWS", name))
+    for row in rows:
+        if not isinstance(row, tuple) or not 3 <= len(row) <= 6:
+            raise ValueError("a row of %s is not a tuple of 3 to 6 fields: %r" % (sha, row))
+    return {mutation_parts(row) for row in rows}
 
 
 # The folders a copied guard reads beside its hooks folder. lay_out and main copy each one from git's own list of its
@@ -6061,6 +6113,20 @@ def main() -> int:
         if not chosen:
             print("ERROR no mutation named: %s" % only)
             return 1
+
+    # MUTATE_SINCE=<full sha> keeps the rows the commit lacks, or lists with another row. With no such row it prints
+    # the count and runs none. An unreadable base is an error that runs no row. It filters after MUTATE_ONLY.
+    since = os.environ.get("MUTATE_SINCE")
+    if since:
+        try:
+            base = base_mutation_rows(since)
+        except ValueError as error:
+            print("ERROR MUTATE_SINCE: %s" % error)
+            return 1
+        chosen = [entry for entry in chosen if mutation_parts(entry) not in base]
+        if not chosen:
+            print("0 mutations added since %s" % since)
+            return 0
 
     # The pid in the name lets merge.py's sweep remove this folder after a run that died before its cleanup.
     # The signal handlers go on before the folder is made, so a TERM, HUP or INT ends the run through the `finally` below.

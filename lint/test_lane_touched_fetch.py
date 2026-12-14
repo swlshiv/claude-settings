@@ -69,7 +69,10 @@ LINUX_FIVE = ["lint/test_lin_%02d.py" % i for i in range(5)]  # a Linux pick of 
 LINUX_CMD = "python3"  # the interpreter a Linux test runs under, in the selector's map
 LINUX_SHARD_1 = "ubuntu-latest, shard 1 of 3"  # the name of a Linux shard's matrix entry: the run job's check run carries it
 LINUX_SHARD_2 = "ubuntu-latest, shard 2 of 3"
+LINUX_SHARD_3 = "ubuntu-latest, shard 3 of 3"
 LINUX_SHARD_1_FILES = [LINUX_FIVE[i] for i in (0, 3)]  # shard i mod 3 over the sorted pick: shard 1 takes positions 0 and 3
+EDITED_HOOK = "hooks/test_lease.py"  # an edited hook test that checks.yml runs on Linux and Windows
+EDITED_LONG_LINUX = "hooks/test_ci_wake.py"  # a long Linux file (cases: false in suite-seconds.json) that owes a ci-pending red
 MATRIX_COMMANDS = "${{matrix.commands}}"  # squashed: a step env value reads its own shard's command map
 
 COMMANDS_MACOS = "${{needs.touched.outputs.commands_macos}}"  # squashed: a step env value reads the macOS command map
@@ -713,8 +716,8 @@ class LaneTokenMask(unittest.TestCase):
 
 
 class LegsMatrix(unittest.TestCase):
-    """The `legs` step, run on the selector's matrix: it keeps only the macOS entry. The merge queue runs the Linux and Windows legs in
-    full (owner, 23:21 CST Dec 12, 2026), so the draft run repeats none of them."""
+    """The `legs` step, run on the selector's matrix: it keeps every leg the selector lists, the macOS, Linux and Windows entries, each with
+    the files it lists. A Linux or Windows leg runs the test files a pull request edits, so the step must keep those legs too."""
 
     def test_a_macos_list_keeps_a_macos_leg(self):
         sel = selector_outputs(WIN_FULL, MAC_FULL)
@@ -726,30 +729,50 @@ class LegsMatrix(unittest.TestCase):
         self.assertTrue(macos, "the legs step drops the macos-latest entry, so a draft PR that touches a macOS-tested file starts no macOS leg")
         self.assertEqual(json.loads(macos[0]["files"]), sorted(MAC_FULL))
 
-    def test_the_windows_entry_is_dropped(self):
-        sel = selector_outputs(WIN_FULL, MAC_ONE)
+    def test_an_edited_hook_test_keeps_its_windows_entry(self):
+        """Re-pointed from LegsMatrix.test_the_windows_entry_is_dropped, whose assert named the old drop. An edited hook test that checks.yml
+        runs on Windows keeps its windows-latest entry, so the draft run runs the file there."""
+        sel = selector_outputs([EDITED_HOOK], [])
         code, err, out = legs_run(sel["matrix"])
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
-        got = [e for e in entries_of(out.get("matrix")) if e.get("os") == "windows-latest"]
-        self.assertEqual(got, [], "the legs step keeps the windows-latest entry, so the draft run repeats the Windows leg the merge queue runs")
+        windows = [json.loads(e["files"]) for e in entries_of(out.get("matrix")) or [] if e.get("os") == "windows-latest"]
+        self.assertEqual(windows, [[EDITED_HOOK]],
+                         f"the legs step drops the windows-latest entry for the edited hook test {EDITED_HOOK}: {out.get('matrix')}")
         self.assertEqual(out.get("any"), "true")
 
-    def test_only_the_macos_entry_is_kept(self):
+    def test_an_edited_long_linux_file_keeps_its_linux_entry(self):
+        """An edited long Linux file keeps its ubuntu-latest entry. hooks/test_ci_wake.py runs whole on Linux (cases: false in
+        suite-seconds.json), so a ci-pending red on it can be proven only when its Linux entry runs."""
+        sel = selector_outputs([], [], [EDITED_LONG_LINUX])
+        code, err, out = legs_run(sel["matrix"])
+        self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
+        linux = [json.loads(e["files"]) for e in entries_of(out.get("matrix")) or [] if e.get("os") == "ubuntu-latest"]
+        self.assertEqual(linux, [[EDITED_LONG_LINUX]],
+                         f"the legs step drops the ubuntu-latest entry for the edited {EDITED_LONG_LINUX}, so its draft run never runs it: "
+                         f"{out.get('matrix')}")
+        self.assertEqual(out.get("any"), "true", "the legs step sets any to %r for a Linux-only pick, so the run job does not start" % out.get("any"))
+
+    def test_all_three_legs_are_kept_for_a_linux_pick_of_five(self):
+        """Extended from test_only_the_macos_entry_is_kept. The legs step keeps the macOS, Windows and Linux entries, and each Linux shard."""
         sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE)
         self.assertEqual(sorted({e.get("os") for e in entries_of(sel["matrix"])}), ["macos-latest", "ubuntu-latest", "windows-latest"],
                          "the selector must list all three legs for this case to show a drop")
         code, err, out = legs_run(sel["matrix"])
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
         kept = sorted({e.get("os") for e in entries_of(out.get("matrix"))})
-        self.assertEqual(kept, ["macos-latest"], "the legs step keeps a leg other than macOS: %r" % kept)
+        self.assertEqual(kept, ["macos-latest", "ubuntu-latest", "windows-latest"], "the legs step drops a leg the selector lists: %r" % kept)
+        shards = sorted(e.get("name") for e in entries_of(out.get("matrix")) if e.get("os") == "ubuntu-latest")
+        self.assertEqual(shards, [LINUX_SHARD_1, LINUX_SHARD_2, LINUX_SHARD_3],
+                         "the legs step does not keep each Linux shard of the pick: %r" % shards)
 
-    def test_windows_files_alone_start_no_leg(self):
+    def test_windows_files_alone_start_a_leg(self):
+        """Extended from test_windows_files_alone_start_no_leg. A draft that edits only Windows-tested files starts the Windows leg."""
         sel = selector_outputs(WIN_ONE, [])
         code, err, out = legs_run(sel["matrix"])
         self.assertEqual(code, 0, f"the legs step exits {code} on this matrix: {err}")
-        self.assertEqual(entries_of(out.get("matrix")), [],
-                         "the legs step keeps a leg for a draft that touches only Windows-tested files: the draft run keeps only the macOS leg")
-        self.assertEqual(out.get("any"), "false")
+        windows = [json.loads(e["files"]) for e in entries_of(out.get("matrix")) or [] if e.get("os") == "windows-latest"]
+        self.assertEqual(windows, [WIN_ONE], "the legs step drops the Windows entry for a draft that edits only Windows-tested files")
+        self.assertEqual(out.get("any"), "true", "the legs step sets any to %r with the Windows entry kept, so the run job does not start" % out.get("any"))
 
     def test_no_files_starts_no_leg(self):
         sel = selector_outputs([], [])
@@ -860,6 +883,24 @@ class RunStepBinding(unittest.TestCase):
                          "the Linux run step runs other files than its shard's list, or another interpreter")
         self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{LINUX_CMD} {f}") for f in LINUX_SHARD_1_FILES],
                          "the Linux run step does not run each file of its shard through bin/verdict with the hang stop and the full log")
+
+
+class MutateSinceOneStep(unittest.TestCase):
+    """The mutate entry's base, MUTATE_SINCE, reaches the Linux run step's env and no other line of the workflow. A job, workflow or
+    GITHUB_ENV setting would reach every later step, and hooks/test_mutate_mutants.py passes its environment to a child run, so a
+    wider setting would reach that child's mutation run too. No shard word is set (MUTATE_SHARD)."""
+
+    def test_mutate_since_is_set_on_the_linux_run_step_only(self):
+        text = read_lane()
+        linux = leg_step("Linux")
+        self.assertIsNotNone(linux, "no run step reads the Linux leg's command map, so the mutate entry has no run step")
+        raw = step_env(linux).get("MUTATE_SINCE")
+        self.assertIsNotNone(raw, "the Linux run step sets no MUTATE_SINCE, so the mutate entry's run has no merge base")
+        self.assertIn("matrix", squash(raw), f"the Linux run step's MUTATE_SINCE is not read from the matrix entry: {raw!r}")
+        outside = [line for line in live_lines(text) if "MUTATE_SINCE" in line and line not in linux]
+        self.assertEqual(outside, [], "a line outside the Linux run step names MUTATE_SINCE, so the base reaches other steps or the job")
+        sharded = [line for line in live_lines(text) if "MUTATE_SHARD" in line]
+        self.assertEqual(sharded, [], "a line of the lane workflow names MUTATE_SHARD: the mutate run is whole, not sharded")
 
 
 class ReaderIgnoresComments(unittest.TestCase):
