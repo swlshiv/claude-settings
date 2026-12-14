@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Question: may a session open a pull request whose body does not name that session? Ruling: no, for a session with a known id, in any repo and any folder. Guard rule `pr-create-session-link` refuses the create and prints the line to add (roadmap step `pr-create-session-link`). The owner, typed 20:48 CST Dec 13, 2026: "agreed -- idk how enforceable it can be it'd need a refuter btu then yea agreed". He answered: "Stamp every pull request. Gain: each one names its session, visible from any machine. Lose: a session that only pushes or comments is not named on it."
+Question: may a session open a pull request whose body does not name that session? Ruling: no, for a session with a known id, in any repo and any folder. Guard rule `pr-create-session-link` refuses the create and prints the line to add (roadmap step `pr-create-session-link`). The owner, typed 20:48 CST Dec 13, 2026: "agreed -- idk how enforceable it can be it'd need a refuter btu then yea agreed". He agreed to this proposal, which is not in his words: "Stamp every pull request. Gain: each one names its session, visible from any machine. Lose: a session that only pushes or comments is not named on it." A refuter ran before the build.
 
 - The line. A cloud session: `Session: https://claude.ai/code/session_<x>`; the link counts anywhere in the body. A desktop session: `Session: local_<uuid>`, on a line of its own; a `claude.ai/code/local_` URL does not count.
 - The id. The cloud id first (`remote_session_id` in `hooks/override.py`), else `CLAUDE_CODE_HOST_SESSION_ID` when it has the local id shape. A host id of another shape is no id, and the create passes.
@@ -17,12 +17,9 @@ Question: may a session open a pull request whose body does not name that sessio
 - A pull request opened on the web page.
 - One opened through `gh api`, GraphQL or `curl`, or by the `gh pr new` alias.
 - A `gh pr create` inside a script file.
-- A bot's pull request.
 - A later edit of the body that drops the line.
 - A session that only pushes to or comments on a pull request.
 - Whether every guard process sees the host id is unmeasured. A guard with no id passes the create.
-
-The `step-` leases hold no pull request list, so they do not show which session opened a pull request.
 
 ## Incident, risk and cost
 
