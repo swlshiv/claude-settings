@@ -206,12 +206,19 @@ def tokens_path() -> str:
 
 
 def brief_round(brief: str):
-    """"fix-verifier", the round or try number the brief states, or None. The markers are the guard's own."""
-    from guard_agent_spawn import marker_scan  # here, so a missing guard costs the token line and nothing else
+    """"fix-verifier" for a brief with a fix verifier marker, else the N of its `Round N of 3` marker, else None.
+    A builder's `Try N of 3` is no round. The markers are the guard's own; the guard reads
+    `Round N of 3 (fix check)` as round N, so this reads the suffix behind the guard's line-start round row."""
+    # Imported here, so a missing hook costs the token line and nothing else.
+    from guard_agent_spawn import marker_scan
+    from shared_names import BRIEF_MARKERS, FIX_CHECK_MARKER  # glossary-ok: the name is the code's own
     found = marker_scan(brief)
-    if any(kind == "fixcheck" for kind, _ in found):
+    suffix = r"[ \t]*\(" + re.escape(FIX_CHECK_MARKER) + r"\)"  # glossary-ok: the name is the code's own
+    if any(kind == "fixcheck" for kind, _ in found) or any(  # glossary-ok: the name is the code's own
+            re.search(rx + suffix, brief) for kind, rx, position in BRIEF_MARKERS
+            if kind == "round" and position == "line-start"):
         return "fix-verifier"
-    return next((int(n) for kind, n in found if kind in ("round", "try")), None)
+    return next((int(n) for kind, n in found if kind == "round"), None)
 
 
 def transcript_usage(path: str):
