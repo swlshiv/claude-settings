@@ -413,9 +413,9 @@ const BRAKE_WINDOWS = new Map([['five_hour', 'five-hour'], ['seven_day', 'seven-
 // An Agent or Task spawn that lands open work still passes at the spawn row: these types, or a brief that opens with one of these lines.
 const BRAKE_SPAWN_TYPES = new Set(['reviewer', 'refuter', 'Explore'])
 const BRAKE_BRIEF = /^(?:Round [23] of 3|Fix check)(?![\w])/
-// The four git lines the hard stop leaves open to the main session: push, status, add, commit.
+// The four git lines the saving step leaves open to the main session: push, status, add, commit.
 const BRAKE_GIT = /^\s*git(?:\s+-C\s+\S+)?\s+(?:push|status|add|commit)(?:\s|$)/
-const BRAKE_WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
+const BRAKE_HANDOFF_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit'])
 
 const isNewWorkSpawn = (tool, input) => SPAWN_TOOLS.has(tool) && !(
   input && typeof input === 'object' && (BRAKE_SPAWN_TYPES.has(input.subagent_type) || BRAKE_BRIEF.test(openingLine(input.prompt))))
@@ -425,36 +425,42 @@ const isNewWorkSpawn = (tool, input) => SPAWN_TOOLS.has(tool) && !(
 // the highest such row. windDown marks the row where the session gets one /safe-stop prompt per crossing.
 // call: { tool, input, sessionId, agentId }
 export const BRAKE_LEVELS = [
-  { at: 88, word: 'workflows', name: 'no Workflow', what: 'Workflow is refused', text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
-  { at: 90, word: 'sessions', name: 'no new session', what: 'session starts are refused too', text: 'Start no new session.', refuses: c => startsSession(c.tool) },
+  { at: 82, word: 'workflows', name: 'no Workflow', what: 'Workflow is refused', text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
+  { at: 85, word: 'sessions', name: 'no new session', what: 'session starts are refused too', text: 'Start no new session.', refuses: c => startsSession(c.tool) },
   {
-    at: 92, windDown: true, word: 'winddown', name: 'wind-down',
+    at: 88, windDown: true, word: 'winddown', name: 'wind-down',
     what: 'new-work Agent and Task spawns are refused too, and one /safe-stop prompt is sent',
     text: 'Start no new-work Agent or Task spawn: only a reviewer, a refuter, Explore, or a brief that opens with Round 2 of 3, Round 3 of 3 or Fix check may start. Land the work that is open.',
     refuses: c => isNewWorkSpawn(c.tool, c.input),
   },
   {
-    at: 95, word: 'hardstop', name: 'hard stop',
-    what: "every call is refused, but the main session's git push, status, add or commit and its handoff write",
-    text: "Hard stop: every call is refused, an agent's too, except in the main session one git push, status, add or commit line and the write of your own handoff. Commit and push your work, write the handoff, and stop.",
+    at: 92, word: 'hardstop', name: 'hardstop, the saving step',
+    what: "every call is refused, but the main session's git push, status, add or commit and its handoff read and write",
+    text: "Saving step: every call is refused, an agent's too, except in the main session one git push, status, add or commit line and the read and write of your own handoff. Commit and push your work, write your handoff, and stop.",
     refuses: c => {
       const git = c.tool === 'Bash' && c.input && typeof c.input.command === 'string' && BRAKE_GIT.test(c.input.command) && !chainsCommands(c.input.command)
-      return !!c.agentId || !(git || isHandoffWrite(c.tool, c.input, c.sessionId))
+      return !!c.agentId || !(git || isOwnHandoff(c.tool, c.input, c.sessionId))
     },
   },
+  {
+    at: 96, word: 'block', name: 'block',
+    what: 'every call is refused',
+    text: "Block: every call is refused. Only the person's typed override lifts it.",
+    refuses: () => true,
+  },
 ]
-// The lines in force are four numbers, one per row, in row order. BRAKE_LEVELS holds the defaults; the person's saved
+// The lines in force are five numbers, one per row, in row order. BRAKE_LEVELS holds the defaults; the person's saved
 // lines (store key BRAKE_LEVELS_KEY, written by /brake) replace the `at` of each row. brakeRows is read at each
 // session.measure reading, never once at load.
 export const BRAKE_LEVELS_KEY = 'brake-levels'
 export const BRAKE_DEFAULT_LINES = BRAKE_LEVELS.map(r => r.at)
-// The four lines in ascending order, each a number from 1 to 100, else null. Rows must stay ascending: each row adds to the rows under it.
+// The five lines in ascending order, each a number from 1 to 100, else null. Rows must stay ascending: each row adds to the rows under it.
 export function parseLines(list) {
   if (!Array.isArray(list) || list.length !== BRAKE_LEVELS.length) return null
   if (!list.every((n, i) => typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= 100 && (i === 0 || n > list[i - 1]))) return null
   return list.slice()
 }
-// The text of /brake's four numbers, or null when it is not four ascending numbers.
+// The text of /brake's five numbers, or null when it is not five ascending numbers.
 export const parseLinesText = text => parseLines(String(text ?? '').trim().split(/[\s,]+/).map(w => (/^\d+(?:\.\d+)?$/.test(w) ? Number(w) : NaN)))
 // `<word> <n>`, one line by its row's word; `wind down` and `hard stop` may be two words, and a % may follow the number.
 // { row, n }, or null for any other text.
@@ -523,7 +529,7 @@ export function brakeReadout(windows, now, lines, custom) {
   const rows = brakeRows(lines)
   const shown = `${lines.join(' ')} (${custom ? 'saved with /brake' : 'default'})`
   const table = rows.map(r => `  ${r.at} ${r.word}: ${r.what}.`)
-  const set = `Lines in force: ${shown}. Change them with /brake usage 88 90 92 95 (four ascending numbers), or one with /brake usage <word> <n>; a save reaches every session at its next reading.`
+  const set = `Lines in force: ${shown}. Change them with /brake usage ${BRAKE_DEFAULT_LINES.join(' ')} (five ascending numbers), or one with /brake usage <word> <n>; a save reaches every session at its next reading.`
   if (!windows.length) return ['Usage brake: no reading yet, so nothing is refused. The saved lines are read at each reading.', ...table, set].join('\n')
   const { level } = brakeLevelAt(windows, now)
   const read = windows.map(w => {
@@ -592,12 +598,27 @@ export function brakeReading(rateLimits) {
   return { level: windows.length ? Math.max(...windows.map(w => w.percentUsed)) : null, windows }
 }
 
+// A saved reading (store key usage:<id>, { at, windows }), or null when the value holds none.
+export function readSaved(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const at = num(raw.at, 0, 8.64e15)
+  const { windows } = brakeReading(raw.windows)
+  return at !== null && windows.length ? { at, windows } : null
+}
+// The newest reading of the account of `mine`: `mine`, or a newer one of `others` whose seven-day window resets at the same
+// time. That reset time is all that names an account here, so a reading without one matches nothing.
+export function accountReading(mine, others) {
+  const reset = r => r.windows.find(w => w.kind === 'seven_day')?.resetsAt
+  const own = reset(mine)
+  return others.reduce((best, o) => (own && o.at > best.at && reset(o) === own ? o : best), mine)
+}
+
 const openingLine = text => (typeof text === 'string' ? text.split(/\r?\n/).find(l => l.trim()) ?? '' : '').trim()
 
-// This session's own handoff file, the one write the hard stop leaves open: <anything>/handoffs/<session id>.md.
-function isHandoffWrite(tool, input, sessionId) {
+// This session's own handoff file, the one file the saving step leaves open: <anything>/handoffs/<session id>.md.
+function isOwnHandoff(tool, input, sessionId) {
   const p = input && typeof input === 'object' ? input.file_path : null
-  if (!BRAKE_WRITES.has(tool) || !isId(sessionId) || typeof p !== 'string') return false
+  if (!BRAKE_HANDOFF_TOOLS.has(tool) || !isId(sessionId) || typeof p !== 'string') return false
   const path = p.replace(/\\/g, '/')
   return !path.split('/').includes('..') && path.endsWith('/handoffs/' + sessionId + '.md')
 }
@@ -642,7 +663,11 @@ export const SAFE_STOP_SENT = 'Safe stop sent.'
 // /safe-stop. The text goes to the session as a prompt. The handoff hook's own prompt file holds
 // the rules for the file itself. No handoff writer lives in this mod.
 export const safeStopMessage = (prompt, handoff) =>
-  `Safe stop. Finish or park the step you are on. Start no new work and no new agent. Then follow ${prompt} and rewrite your handoff at ${handoff}: the whole file, never append. When done, reply with one line: branch, uncommitted files, unpushed commits, running agents.`
+  `Safe stop. Finish or park the step you are on. Start no new work and no new agent. Then follow ${prompt} and write your handoff at ${handoff}: the whole file, replacing any old one, never append. When done, reply with one blockquote that holds bold Done, Deviations and Next, with the branch, the uncommitted files, the unpushed commits and the running agents`
+
+// What a session sends itself after a Resume press on /board.
+export const resumeMessage = handoff =>
+  `Resume. The person pressed Resume on /board. Read your handoff at ${handoff} and go on from its next steps.`
 
 export function safeStopPlan(text, missing) {
   const steps = ["/safe-stop would: (1) ask the installed handoff hook (hooks/precompact_handoff.py) for this session's handoff and prompt paths; (2) send this session one prompt."]
