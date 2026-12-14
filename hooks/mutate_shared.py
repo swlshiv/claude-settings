@@ -286,11 +286,14 @@ def diagnostic_lines(output: str) -> list:
 
 
 def print_saw(lines) -> None:
-    """Print the first WRONG_CAUSE_LINES_SHOWN of `lines` as `saw:` lines, then a count of the rest."""
-    for line in lines[:WRONG_CAUSE_LINES_SHOWN]:
-        print("            saw: %s" % line.strip(), flush=True)
-    if len(lines) > WRONG_CAUSE_LINES_SHOWN:
-        print("            saw: ... and %d more" % (len(lines) - WRONG_CAUSE_LINES_SHOWN), flush=True)
+    """Print the first WRONG_CAUSE_LINES_SHOWN of `lines` as `saw:` lines, then the list's total line. An empty list
+    prints nothing: it has no line to show and no count to give."""
+    from cut_list import render
+    shown = [l.strip() for l in lines]
+    if not shown:
+        return
+    for line in render(shown, WRONG_CAUSE_LINES_SHOWN):
+        print("            saw: %s" % line, flush=True)
 
 
 def control_verdict(code, red, seen=(), ran=None):
@@ -319,8 +322,8 @@ def names_required(red, required: str) -> bool:
 
 def case_lines(lines):
     """The case lines of one suite's stdout: those that start PASS, FAIL or `ok ` (test_call_judge.py's pass). Every suite
-    here prints its case lines with one of the three; a SKIP line is no case the run counts. The runner's `ran` list and the
-    names check (.github/scripts/mutation-names.py) both read it from here."""
+    here prints its case lines with one of the three; a SKIP line is no case the run counts. The runner's `ran` list reads
+    it from here."""
     return [line for line in lines if line.startswith(("PASS", "FAIL", "ok "))]
 
 

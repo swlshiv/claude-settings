@@ -155,6 +155,16 @@ skips_case pass "records-only run: every job the run did not start passes as ski
 skips_case fail "records-only flag not true: the same skipped jobs stay red" "$map_json" "{$RECORDS_NOT_ONLY,$MAC_SKIPPED,$RECORDS_JOBS_SKIPPED,$LINT_OK}"
 skips_case fail "records-only run with a failed needed job: the rollup stays red" "$map_json" "{$RECORDS_ONLY,$MAC_SKIPPED,$RECORDS_JOBS_SKIPPED,\"checks-windows\":{\"result\":\"failure\"},$LINT_OK}"
 skips_case fail "records-only run with the scope job failed: the skipped jobs stay red" "$map_json" "{$RECORDS_SCOPE_FAILED,$MAC_SKIPPED,$RECORDS_JOBS_SKIPPED,$LINT_OK}"
+# (h) the fast-PR form (plan D of the queue builds): a named skip reads its pr_full flag. The map is this suite's own literal, as above.
+# A queued pull request writes pr_full "false", and its named skip passes. A merge queue run, a base with no queue rule and a failed
+# rules read write "true"; a scope job that wrote no flag, or wrote it empty, leaves the skip red too.
+map_pr='{"checks-rest":["pr_full"]}'
+PR_REST_SKIPPED='"checks-rest":{"result":"skipped"},"lint":{"result":"success"}'
+skips_case pass "fast-PR form: a queued pull request's named skip passes with pr_full false" "$map_pr" "{\"scope\":{\"result\":\"success\",\"outputs\":{\"pr_full\":\"false\"}},$PR_REST_SKIPPED}"
+skips_case fail "fast-PR form: pr_full true keeps the named skip red (merge queue run, queue off, unread rules)" "$map_pr" "{\"scope\":{\"result\":\"success\",\"outputs\":{\"pr_full\":\"true\"}},$PR_REST_SKIPPED}"
+skips_case fail "fast-PR form: pr_full absent keeps the named skip red" "$map_pr" "{\"scope\":{\"result\":\"success\",\"outputs\":{}},$PR_REST_SKIPPED}"
+skips_case fail "fast-PR form: pr_full empty keeps the named skip red" "$map_pr" "{\"scope\":{\"result\":\"success\",\"outputs\":{\"pr_full\":\"\"}},$PR_REST_SKIPPED}"
+
 # (i) action.yml declares scope-skips as an optional input with default '', and its one step passes it to check.sh as SCOPE_SKIPS.
 inputs_static() { # inputs_static <action.yml>: one line per problem, none when clean
   python3 -I - "$1" <<'PY'

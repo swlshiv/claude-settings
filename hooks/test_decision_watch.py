@@ -818,8 +818,24 @@ def case_invoke_model_argv():
         _invoke_model_argv_body()
 
 
+def _pointer_with_decision_watch_row(model, effort, key="decision watch (`hooks/decision_watch.py`)"):
+    """A rules pointer's folder whose model record holds the row `key` (the decision watch row unless a case names another) at `model`
+    and `effort`, written by the caller."""
+    root = tempfile.mkdtemp(dir=_test_temp.run_folder())
+    record = os.path.join(root, "docs", "decisions", "agent-model-cap.md")
+    os.makedirs(os.path.dirname(record))
+    with open(record, "w", encoding="utf-8") as handle:
+        handle.write("| Point | Model | Effort |\n|---|---|---|\n"
+                     "| %s | %s | %s |\n" % (key, model, effort))
+    return root
+
+
 def _invoke_model_argv_body():
     captured = {}
+    # The row the pointer's record holds is a model and effort that neither the fallback (haiku, xhigh) nor the live row holds, so a
+    # reader that always fell back, or that read the clone's record, fails the argv checks below.
+    row_model, row_effort = "sonnet", "medium"
+    pointer = _pointer_with_decision_watch_row(row_model, row_effort)
 
     def fake_run(argv, **kwargs):
         captured["argv"] = argv
@@ -827,10 +843,12 @@ def _invoke_model_argv_body():
         envelope = json.dumps({"result": json.dumps({"verdict": "ALLOW"})})
         return _FakeCompletedProcess(0, envelope, "")
 
+    import guard_agent_spawn
     real_subprocess_run = dw.subprocess.run
     dw.subprocess.run = fake_run
     try:
-        verdict, error = dw.invoke_model("JUDGE THIS PROMPT")
+        with mock.patch.object(guard_agent_spawn, "pointer_checkout", lambda: pointer):
+            verdict, error = dw.invoke_model("JUDGE THIS PROMPT")
     finally:
         dw.subprocess.run = real_subprocess_run
 
@@ -842,8 +860,8 @@ def _invoke_model_argv_body():
     # The prompt travels on stdin, never in argv: Windows refuses a command line past 32,767
     # chars (WinError 206), so a prompt in argv cannot reach `claude` at its real size.
     pairs = list(zip(argv, argv[1:]))
-    check("invoke_model_argv: --model haiku in argv", ("--model", "haiku") in pairs, argv)
-    check("invoke_model_argv: --effort xhigh in argv", ("--effort", "xhigh") in pairs, argv)
+    check("invoke_model_argv: --model is the decision watch row's model in argv", ("--model", row_model) in pairs, argv)
+    check("invoke_model_argv: --effort is the decision watch row's effort in argv", ("--effort", row_effort) in pairs, argv)
     check("invoke_model_argv: prompt is not in argv",
           not any("JUDGE THIS PROMPT" in arg for arg in argv), argv)
     check("invoke_model_argv: prompt arrives on stdin",
@@ -851,20 +869,24 @@ def _invoke_model_argv_body():
     # Catches: the child runs with a timeout other than the module's MODEL_TIMEOUT.
     check("invoke_model_argv: subprocess gets the module timeout",
           kwargs.get("timeout") == dw.MODEL_TIMEOUT, kwargs.get("timeout"))
-    # --effort xhigh is checked above; its position is free, so it is dropped before the compare.
+    # The program is the path _program resolves on PATH (a full path where `claude` is installed, the bare name where it is not),
+    # so the check reads its stem, and the rest of the line is compared exactly.
+    program = os.path.splitext(os.path.basename(argv[0]))[0] if argv else ""
+    check("invoke_model_argv: the program is claude, by any path", program == "claude", argv[:1])
+    # --effort is checked above; its position is free, so it is dropped before the compare.
     if "--effort" in argv:
         i = argv.index("--effort")
         argv = argv[:i] + argv[i + 2:]
     expected = [
-        "claude", "-p",
-        "--model", "haiku",
+        "-p",
+        "--model", row_model,
         "--output-format", "json",
         "--tools", "",
         "--safe-mode",
         "--permission-mode", "plan",
     ]
     print("invoke_model argv: %r" % argv)
-    check("invoke_model_argv: matches the expected restricted command line", argv == expected, argv)
+    check("invoke_model_argv: matches the expected restricted command line", argv[1:] == expected, argv)
 
     judge_cwd = kwargs.get("cwd")
     check("invoke_model_argv: cwd is set", bool(judge_cwd), judge_cwd)
@@ -1640,7 +1662,12 @@ def case_emit_prompt_prints_needs_model_and_calls_no_model():
     # --emit-prompt on a due model call prints {needs_model, prompt, model, key} and
     # spawns no model. It writes no cache, so a second run still asks.
     name = "emit_needs"
-    with scratch_config(name):
+    # The mod row's model is read from a record this case writes, at a model that is neither the fallback (haiku) nor the live
+    # row's (haiku), so a reader that printed the fallback fails the model check.
+    import guard_agent_spawn
+    row_model = "sonnet"
+    pointer = _pointer_with_decision_watch_row(row_model, "high", key="decision watch mod (`mods/decision-watch/hooks/register.mjs`)")
+    with scratch_config(name), mock.patch.object(guard_agent_spawn, "pointer_checkout", lambda: pointer):
         hook = _judged_hook(name)
         out1, spawns1 = _main_in_process(hook, ["--emit-prompt"])
         out2, _ = _main_in_process(hook, ["--emit-prompt"])
@@ -1656,7 +1683,8 @@ def case_emit_prompt_prints_needs_model_and_calls_no_model():
     check("emit-prompt: prints exactly needs_model, prompt, model, key",
           isinstance(got, dict) and set(got) == {"needs_model", "prompt", "model", "key"}, out1[:200])
     check("emit-prompt: needs_model is true", isinstance(got, dict) and got.get("needs_model") is True, out1[:200])
-    check("emit-prompt: model is MODEL", isinstance(got, dict) and got.get("model") == dw.MODEL, out1[:200])
+    check("emit-prompt: model is the mod row's model from the record this case wrote",
+          isinstance(got, dict) and got.get("model") == row_model, out1[:200])
     check("emit-prompt: prompt names the protected file",
           isinstance(got, dict) and "CLAUDE.md" in str(got.get("prompt")), out1[:200])
     check("emit-prompt: the prompt is the one run() would send",

@@ -167,8 +167,8 @@ a `set` of receipts/<id> with `read` and `filed` at --now (default: the clock, I
 answers/<id>, with `"pinned"` true or false beside `writes`. A write carries `if_version` from --item-version, --answer-version or --receipt-version, else from
 the fetched wrapper's `version`, else none (--receipt names the receipt already stored). With the item or answer (or a named receipt) unpinned, the first line
 on stderr is `unpinned: <docs>` and `pinned` is false; the payload still prints. Exit 0.
-Exit 2 with one `unknown:` line and no payload when the item is open and routed, awaiting a done report, and --done is not passed (`item waits for a done report`): it has `waits`, or a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at`. An open item with `lane` and a plain pick (no matching `lastAnswer`) closes without --done, and the helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: the closer messages that lane. Also when a file cannot be read, the ids differ, the answer has no readable `at`, or the answer is a
-`none` that asks a question and --reply has no text. Also when the answer's `at` is before the item's `lastAnswer.at`: a later answer holds the item.
+Exit 2 with one `unknown:` line and no payload when the item is open and routed, awaiting a done report, and --done is not passed (`item waits for a done report`): it has `waits`, or a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at`. An open item with `lane` and a plain pick (no matching `lastAnswer`) closes without --done, and the helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: the closer messages that lane. Also when a file cannot be read, the ids differ, the answer has no readable `at`, or the answer holds a
+note (not the legacy note, not a park), whatever the pick and `done`, and --reply has no text. A reply already on the item does not count: pass it again. Also when the answer's `at` is before the item's `lastAnswer.at`: a later answer holds the item.
 --delivered-to names the lane address a message went to, and --msg that message's id: the receipt gets a `delivered` entry
 {addr, msg, at: --now} after the entries of the --receipt file, which are always kept (the write is a set, so without --receipt they are lost).
 Exit 2 too when one of the two flags has no partner or no text, or the receipt's `delivered` is not a list. Cost: one python process, reads up to 3 files, writes none, starts no git, no timer.
@@ -1250,12 +1250,17 @@ def has_text(value):
 LEGACY_NOTE = "accepted pick"  # page.html LEGACY_NOTE: the note an old pick carried; it says nothing
 
 
-def asks_back(item, answer):
-    """True when the saved answer asked something back, as page.html asksBack reads it: a note with text (not the legacy one), and either a decision's
-    `none` pick or a task whose `done` is not true. A plain pick, and a task note marked done, ask nothing. Of these, only the `none` pick needs
-    a written reply before a close (SKILL.md, "Route and close")."""
+def carries_note(answer):
+    """True when the saved answer holds the owner's own words: a note with text, not the legacy one, on an answer that is not a park. A close of such
+    an answer needs --reply, whatever the pick, even when the item already holds a reply (SKILL.md, "Route and close")."""
     note = answer.get("note")
-    if not has_text(note) or note == LEGACY_NOTE or answer.get("act") == "park":
+    return has_text(note) and note != LEGACY_NOTE and answer.get("act") != "park"
+
+
+def asks_back(item, answer):
+    """True when the saved answer asked something back, as page.html asksBack reads it: a note (carries_note), and either a decision's
+    `none` pick or a task whose `done` is not true. A plain pick, and a task note marked done, ask nothing."""
+    if not carries_note(answer):
         return False
     return answer.get("done") is not True if item.get("kind") == "task" else answer.get("choice") == "none"
 
@@ -1375,8 +1380,8 @@ def close_batch_mode(argv):
     if args.reply_batch and not has_text(reply):
         print("unknown: the reply batch of %s needs a written reply (--reply <text>)" % doc_id)
         return 2
-    if answer.get("choice") == "none" and asks_back(item, answer) and not has_text(reply):
-        print("unknown: the answer of %s asks something back: it needs a written reply (--reply <text>)" % doc_id)
+    if carries_note(answer) and not has_text(reply):
+        print("unknown: the answer of %s carries a note: it needs a written reply (--reply <text>)" % doc_id)
         return 2
     sending = args.delivered_to is not None or args.msg is not None
     if sending and not (has_text(args.delivered_to) and has_text(args.msg)):
