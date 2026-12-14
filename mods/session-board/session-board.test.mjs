@@ -2093,24 +2093,67 @@ await test('stopped mark: session end clears it, and so does an end for a resume
   }
 })
 
-await test('stopped mark: a turn the person types clears it; the safe-stop and resume prompts do not, and Resume all stopped sends the cleared session nothing', async () => {
+// The stop mark clears by the origin of a prompt, through prompt.submit. The host starts each turn with its text: a prompt
+// the mod sent opens with the plugin's line, and a background notice is a tag. A turn start alone clears nothing.
+const NOTICE = '<task-notification><task-id>bg1</task-id><status>completed</status></task-notification>'
+const PERSON_KINDS = new Set(['composer', 'bridge', 'sdk'])
+const hostTurnText = (kind, text) => (kind === 'plugin' ? 'The session-board plugin sent a message: ' + text : text)
+// The fake prompt.submit: the event goes to the hooks unchanged; the last step starts the turn with the host's text and returns the prompt as it entered.
+const submit = (h, text, kind) => chain(h, 'prompt.submit', { text, wait: false, origin: { kind } }, async e => {
+  await fire(h, 'turn.start', { text: hostTurnText(e.origin.kind, e.text), turnId: 't1' })
+  return { text: e.text, origin: e.origin }
+})
+// A stopped session on its own store, and a board host on that store that reads whether a row still shows Resume.
+async function stoppedRow() {
+  const store = new Map()
+  const s = await brakeHost({ python: pyOk(handoffOf(ID)), store, env: { HOME: '/home/u' } })
+  await safe(s, '')
+  const probe = await brakeHost({ sid: THIRD, store })
+  const resumeShown = async id => {
+    await openBoard(probe)
+    const tree = await pane(probe)
+    assert.ok(rowButton(tree, id), `no row for ${id.slice(0, 8)}, so the Resume check proves nothing`)
+    return Boolean(resumeButton(tree, id))
+  }
+  return { s, resumeShown }
+}
+
+await test('stopped mark: a prompt the person submits (composer, bridge, sdk) clears it; a plugin, notice, peer, schedule or continuation prompt keeps it; a turn start alone clears nothing; Resume all stopped sends the cleared session nothing', async () => {
+  // One prompt per origin, each to its own stopped session. The first row, the person's own, is the green control.
+  const rows = [
+    ['composer prompt', 'composer', 'check the build log'],
+    ['bridge prompt', 'bridge', 'check the build log'],
+    ['sdk prompt', 'sdk', 'check the build log'],
+    ['safe-stop prompt of the mod', 'plugin', lib.safeStopMessage(PROMPT, handoffOf(ID))],
+    ['resume prompt of the mod', 'plugin', lib.resumeMessage(handoffOf(ID))],
+    ['background notice', 'task-notification', NOTICE],
+    ['peer message', 'peer', 'a message from another session'],
+    ['scheduled prompt', 'scheduled-trigger', 'the scheduled check'],
+    ['auto-continuation', 'auto-continuation', 'continue'],
+  ]
+  for (const [label, kind, text] of rows) {
+    const { s, resumeShown } = await stoppedRow()
+    assert.ok(await resumeShown(ID), `${label}: no Resume on the stopped row before the prompt`)
+    await submit(s, text, kind)
+    const shown = await resumeShown(ID)
+    assert.equal(shown, !PERSON_KINDS.has(kind), PERSON_KINDS.has(kind) ? `${label}: the person's prompt did not clear the stop mark` : `${label}: the prompt cleared the stop mark`)
+  }
+  // A turn start alone, with no prompt before it, clears nothing.
+  const turn = await stoppedRow()
+  assert.ok(await turn.resumeShown(ID), 'a turn start alone: no Resume on the stopped row before the turn start')
+  await fire(turn.s, 'turn.start', { text: 'check the build log', turnId: 't1' })
+  assert.ok(await turn.resumeShown(ID), 'a turn start alone cleared the stop mark')
+  // The person's prompt clears a's mark and b keeps its own; Resume all stopped sends a nothing and sends b its prompt.
   const store = new Map()
   const a = await brakeHost({ python: pyOk(handoffOf(ID)), store, env: { HOME: '/home/u' } })
   await safe(a, '')
   const b = await brakeHost({ sid: OTHER, python: pyOk(handoffOf(OTHER)), store, env: { HOME: '/home/u' } })
   await safe(b, '')
+  await submit(a, 'check the build log', 'composer')
   const c = await brakeHost({ sid: THIRD, store })
-  // The prompts the mod sends start turns of their own: those turns keep the mark.
-  await fire(a, 'turn.start', { text: lib.safeStopMessage(PROMPT, handoffOf(ID)), turnId: 't1' })
-  await fire(a, 'turn.start', { text: lib.resumeMessage(handoffOf(ID)), turnId: 't2' })
-  await openBoard(c)
-  assert.ok(rowButton(await pane(c), ID), 'no row for the session, so the Resume check below proves nothing')
-  assert.ok(resumeButton(await pane(c), ID), 'a prompt the mod sent cleared the stop mark')
-  // The person types a turn in a: its mark clears, and b keeps its own.
-  await fire(a, 'turn.start', { text: 'check the build log', turnId: 't3' })
   await openBoard(c)
   const tree = await pane(c)
-  assert.ok(rowButton(tree, ID), 'no row for the session the person typed in')
+  assert.ok(rowButton(tree, ID), 'no row for the session the person typed in, so the Resume check below proves nothing')
   assert.ok(!resumeButton(tree, ID), 'Resume still shows on the row the person typed in')
   assert.ok(resumeButton(tree, OTHER), 'no Resume on the row still stopped')
   const sent = [a.submitted.length, b.submitted.length]
