@@ -6,8 +6,9 @@ false. A step that reads a .md file stays unscoped. The step lists are the audit
 
 Pinned here:
   1. each NO-MD and NAMES-ONLY step carries the scope condition, exactly.
-  2. each MUST-STAY-UNSCOPED step has no scope output in its `if:`, and each PR-only step keeps its own `if:`.
-  3. each MAIN_STEPS name is a step of the checks job (no rename or drop), and a step outside MAIN_STEPS reads no scope output.
+  2. each MUST-STAY-UNSCOPED step has no scope output in its `if:` (the suites term aside), and each PR-only step keeps its own `if:`.
+  3. each MAIN_STEPS name is a step of the checks job (no rename or drop), and a step outside MAIN_STEPS reads no scope output
+     but the records-only skip and its own suites term (SuiteStepsNameTheirOwnSuite).
   4. a docs-only pull request leaves `code` false, skips each scoped step, and leaves STE lint running.
      The fail-safe flags are not repeated: lint/test_ci_scope.py pins them in Scope.test_push_schedule_and_dispatch_run_everything_even_for_docs,
      Scope.test_unreadable_diff_runs_everything, and Scope.test_merge_change_turns_the_merge_job_on (a .py change sets code).
@@ -57,6 +58,7 @@ from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACO
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
+from test_ci_scope import suite_paths, suites_term  # noqa: E402  the suite path of a step, and the suites term every suite step carries (decision scope-queue-steps)
 
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
@@ -946,7 +948,8 @@ class UnscopedAndPrOnlySteps(ChecksStepBase):
         steps = self.steps()
         for name in MUST_STAY_UNSCOPED:
             with self.subTest(step=name):
-                expr = job_if_without_records(if_of(self.named(steps, name))) or ""
+                # The suites term (SuitesTermRead) is the one more read a suite step takes: it is taken off, and any other scope read fails.
+                expr = without_suites_term(job_if_without_records(if_of(self.named(steps, name))) or "")
                 self.assertNotIn("needs.scope.outputs", expr, "step %r reads a scope output in its if: %r" % (name, expr))
 
     def test_each_pr_only_step_keeps_its_pull_request_if(self):
@@ -1683,6 +1686,77 @@ MUTATION_JOBS = (*MUTATE_JOBS, "mutation-report")  # the shard jobs, then the re
 def hang_step(text, job, name):
     """The step of `job` named `name`, read with the step parser (lint/workflow_steps.py), or None."""
     return next((st for st in ws.step_blocks(ws.job_block(text, job) or "") if identity(st) == name), None)
+
+
+# The suites term every suite step carries (decision scope-queue-steps; test_ci_scope.suites_term): the step runs when the suites output is
+# `all`, or lists the step's own suite, padded.
+SUITES_TERM_READ = re.compile(r"contains\(needs\.scope\.outputs\.suites, ' ([^']*) '\)")
+
+
+def without_suites_term(expr):
+    """`expr` with each suites term taken off, with the `&&` that joined it, so a check of the other reads sees only those."""
+    rest = re.sub(r"\(needs\.scope\.outputs\.suites == 'all' \|\| contains\(needs\.scope\.outputs\.suites, ' [^']* '\)\)", "TERM", expr or "")
+    rest = re.sub(r"\s*&&\s*TERM|TERM\s*&&\s*|TERM", "", rest)
+    return rest.strip()
+
+
+# The suite steps no suites term reaches, each with its reason. The selector reads Python test files only (mutate_guard.py --lint-suites),
+# so a Node or shell suite cannot be picked, and it stays on every run. Each name must be a suite step of a split job that runs a
+# non-Python file; a stale name fails (SuiteStepsNameTheirOwnSuite.test_each_always_on_step_is_a_real_non_python_suite_step).
+ALWAYS_ON_SUITE_STEPS = {
+    "Record stamp engine fixture suite": "a Node suite (actions/stamp/test_stamp.mjs): the selector reads Python files only",
+    "Scanner trap lint": "a Node suite (lint/test_scanner_traps.mjs): the selector reads Python files only",
+    "Record stamp action fixture suite": "a shell suite (actions/stamp/test_action.sh): the selector reads Python files only",
+}
+
+
+class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
+    """Reading stated here (the brief's literal reading): every suite step of the split jobs, flag-gated or not, names its own suite in
+    its if:, except the ALWAYS_ON_SUITE_STEPS names. The plan's narrower reading (the 65 steps whose only scope read is the records-only
+    skip) is an Input Needed item. A step's own suite is the one its run line names (test_ci_scope.suite_paths)."""
+
+    def suite_steps_of_split_jobs(self):
+        text = read_repo(WORKFLOW)
+        out = []
+        for job in SPLIT_JOBS:
+            block = ws.job_block(text, job)
+            if block is None:
+                continue
+            for st in ws.step_blocks(block):
+                if runs_suite(st):
+                    out.append((job, st))
+        return out
+
+    def test_every_suite_step_names_its_own_suite_and_no_other(self):
+        for job, st in self.suite_steps_of_split_jobs():
+            name = identity(st)
+            if name in ALWAYS_ON_SUITE_STEPS:
+                continue
+            paths = suite_paths(st)
+            with self.subTest(job=job, step=name):
+                raw = value(st, "if") or ""
+                named = SUITES_TERM_READ.findall(raw)
+                self.assertTrue(paths, "%s / %r is a suite step with no suite path" % (job, name))
+                self.assertEqual(sorted(set(named)), sorted(set(paths)),
+                                 "%s / %r runs %s and its if: %r must name exactly that suite in the suites term" % (job, name, paths, raw))
+                self.assertIn("needs.scope.outputs.suites == 'all'", raw, "%s / %r: the term takes every step on suites all" % (job, name))
+                self.assertIn(RECORDS_ONLY_CONDITION, raw, "%s / %r keeps the records-only skip beside its term" % (job, name))
+
+    def test_each_always_on_step_is_a_real_non_python_suite_step(self):
+        found = {identity(st): (job, paths) for job, st in self.suite_steps_of_split_jobs() for paths in [suite_paths(st)]}
+        for name, reason in ALWAYS_ON_SUITE_STEPS.items():
+            with self.subTest(step=name):
+                self.assertTrue(reason.strip(), "the always-on entry %r has no reason" % name)
+                self.assertIn(name, found, "always-on step %r is no suite step of the split jobs: a stale name" % name)
+                paths = found[name][1]
+                self.assertFalse(any(p.endswith(".py") for p in paths), "always-on step %r runs a Python suite %s: it takes the term" % (name, paths))
+
+    def test_every_non_python_suite_step_is_always_on(self):
+        for job, st in self.suite_steps_of_split_jobs():
+            name = identity(st)
+            if not any(p.endswith(".py") for p in suite_paths(st)):
+                with self.subTest(job=job, step=name):
+                    self.assertIn(name, ALWAYS_ON_SUITE_STEPS, "%s / %r runs a non-Python suite %s and has no always-on reason" % (job, name, suite_paths(st)))
 
 
 class HangStopWrap(unittest.TestCase):
