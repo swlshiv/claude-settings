@@ -274,6 +274,100 @@ def ll_budget_check():
     return True, "the judge is granted %g s: the app's limit less an existing judge-margin row" % granted
 
 
+def ll_noted_rows(config):
+    """The guard.log rows of `config` that are noted rows for handoff-lost-ask."""
+    return [line for line in ll_log_lines(config) if ll_rule_of(line) == LL_RULE and line.split("\t")[2:3] == ["noted"]]
+
+
+def ll_lost_lines_here(config, before, after):
+    """handoff_lost_lines of one Write, in this process, with CLAUDE_CONFIG_DIR at `config`, where guard.log is written.
+    Returns (lost, stderr text). The variable is restored on the way out."""
+    import contextlib
+    import io
+    import guard_handoff as ll_guard
+    saved = os.environ.get("CLAUDE_CONFIG_DIR")
+    os.environ["CLAUDE_CONFIG_DIR"] = config
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(out):
+            lost = ll_guard.handoff_lost_lines("Write", before, after, LL_SID)
+    finally:
+        if saved is None:
+            os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        else:
+            os.environ["CLAUDE_CONFIG_DIR"] = saved
+    return lost, out.getvalue()
+
+
+def ll_no_time_check():
+    """With no time left in the hook, a removing write is not judged: it is let through, and guard.log gets one noted row for
+    handoff-lost-ask. The no-time path writes stderr only today, so the row is the proof that the path was taken."""
+    import limits as ll_limits
+    import swlshiv_precompaction as ll_swl
+    config = os.path.join(ROOT, "ll-cfg", "no-time")
+    before, after = ll_text([LL_KEEP, LL_ASK]), ll_text([LL_KEEP])
+    if not ll_swl.removed_numbered(before, after):   # scope: the write removes a line, so the rule reaches its budget
+        return False, "the test write removes no line, so the no-time path is not reached"
+    real = ll_limits.seconds_left
+    ll_limits.seconds_left = lambda budget, started, now=None: 0.0   # the hook's time is spent
+    try:
+        lost, _stderr = ll_lost_lines_here(config, before, after)
+    finally:
+        ll_limits.seconds_left = real
+    if lost:
+        return False, "with no time left the removing write had lines %s judged lost, want none judged" % lost
+    rows = ll_noted_rows(config)
+    if len(rows) != 1:
+        return False, "guard.log has %d noted rows for handoff-lost-ask, want 1" % len(rows)
+    return True, "with no time left a removing write is let through, and guard.log gets one noted row"
+
+
+def ll_raises_check():
+    """A judge call that raises is let through, and guard.log gets one noted row for handoff-lost-ask. The raise reaches the
+    outer except, which writes stderr only today."""
+    import decision_watch as ll_judge
+    config = os.path.join(ROOT, "ll-cfg", "raises")
+    before, after = ll_text([LL_KEEP, LL_ASK]), ll_text([LL_KEEP])
+    reached = []
+    real = ll_judge.invoke_model
+
+    def raising(prompt, *args, **kwargs):
+        reached.append(prompt)   # scope: the call was made
+        raise RuntimeError("probe: the judge call failed")
+
+    ll_judge.invoke_model = raising
+    try:
+        lost, _stderr = ll_lost_lines_here(config, before, after)
+    finally:
+        ll_judge.invoke_model = real
+    if len(reached) != 1:
+        return False, "the judge was called %d times, want 1" % len(reached)
+    if lost:
+        return False, "a judge call that raised had lines %s judged lost, want none" % lost
+    rows = ll_noted_rows(config)
+    if len(rows) != 1:
+        return False, "guard.log has %d noted rows for handoff-lost-ask after the raise, want 1" % len(rows)
+    return True, "a judge call that raises is let through, and guard.log gets one noted row"
+
+
+def ll_quiet_check():
+    """A removal the model reads as kept is judged and let through, and guard.log gets no noted row for handoff-lost-ask. The
+    row marks a call that could not be judged, not each call that was."""
+    config = ll_config("quiet", [LL_KEEP, LL_ASK])
+    tool, tool_input, agent_id = ll_removal(config, "a Write")
+    ll_set(verdicts={LL_PHRASE: "kept"})
+    got = ll_call(config, tool, tool_input, agent_id)
+    calls = fake_claude.count(ll_stub())
+    if calls != 1:   # scope: the removal reached the judge
+        return False, "the model was called %d times for a removing write, want 1" % calls
+    if got[0] != "allow":
+        return False, "a line the model reads as kept got %s (%s), want allowed" % (got[0], got[1][:80])
+    rows = ll_noted_rows(config)
+    if rows:
+        return False, "guard.log has %d noted rows for handoff-lost-ask on a judged kept line, want none" % len(rows)
+    return True, "a removal the model reads as kept is allowed and writes no noted row"
+
+
 def ll_service_check():
     """The rule id is never granted in service: override.py refuses the name with its own reason."""
     import override as ll_override_module
@@ -287,6 +381,10 @@ LL_CHECKS += [
     ("handoff-lost-ask: a move of a file no handoff names is free, and the model is not called", ll_other_move_check),
     ("handoff-lost-ask: the judge that reads a removal is granted the app's limit less an existing judge-margin row",
      ll_budget_check),
+    ("handoff-lost-ask: with no time left in the hook, a removing write is let through and writes one noted guard.log row",
+     ll_no_time_check),
+    ("handoff-lost-ask: a judge call that raises is let through and writes one noted guard.log row", ll_raises_check),
+    ("handoff-lost-ask: a removal the model reads as kept writes no noted guard.log row", ll_quiet_check),
     ("handoff-lost-ask: a removed line the model marks done passes after one model call", ll_done_check),
     ("handoff-lost-ask: at full size the model is sent the whole handoff and every removed line", ll_full_size_check),
     ("handoff-lost-ask: an owner's override lifts one lost-ask refusal, then the next is refused", ll_override_check),
