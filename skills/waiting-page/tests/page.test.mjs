@@ -7427,6 +7427,25 @@ test("ask sheet: control: a send receipt with no sheet open loses its Undo send 
   await need(page.locator("#sent .sent-one"), "the receipt closed before the 9 s were up, so no Undo count shows");
   assert.equal(await page.locator("#undoBtn").count(), 0, "the receipt still offers Undo send 9 s after its Send with no sheet open");
 });
+// With the send receipts behind the open sheet, the newest receipt's Undo send sits in the sheet's head row, between "Ask" and Close, and
+// takes the send back as the receipt's own Undo does (docs/design/page-sheet-bar-fixes-notes.md, item 1). The head row is `.sh-h`.
+const SHEET_UNDO = (page) => ASK_SHEET(page).locator(".sh-h").getByRole("button", { name: /^Undo send/ });
+for (const [width, height] of [[390, 700], [667, 375]]) {
+  test(`ask sheet: with a send receipt behind the open sheet, its Undo send is in the sheet's head row and takes the send back, at ${width} by ${height}`, async (t) => {
+    const a = mk("bar-a", 1);
+    const page = await open(t, { items: [a], viewport: { width, height } }); if (!page) return;
+    await barSend(page, a);
+    await need(page.locator("#sent .sent-one"), "no send receipt is showing, so the sheet's head Undo is not tested");
+    await openAskSheet(page);
+    await mustHave(page, ASK.box, "Ask box");
+    assert.equal(await page.locator("#sent").isVisible(), false, `at ${width} by ${height} the send receipt is not behind the open sheet, so the head row is not tested`);
+    const n = await SHEET_UNDO(page).count();
+    assert.equal(n, 1, `with the Ask sheet open at ${width} by ${height}, its head row holds ${n} Undo send buttons, not 1: the receipt's Undo is not in the sheet`);
+    await SHEET_UNDO(page).click();
+    const took = await page.waitForFunction((id) => !window.__answers()[id], a.id, { timeout: 1500 }).then(() => true, () => false);
+    assert.equal(took, true, `the head row's Undo send did not take back No. ${a.n}'s send: its answer is still saved`);
+  });
+}
 test("ask receipt: control: at 1280 by 900 with a send receipt beside an ask receipt, the send receipt shows its headline, item number and Undo send", async (t) => {
   const a = mk("bar-a", 1);
   const page = await open(t, { items: [a, CARD_1130], viewport: { width: 1280, height: 900 } }); if (!page) return;
