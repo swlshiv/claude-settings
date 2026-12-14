@@ -1,0 +1,1 @@
+- disk-busy-never-first-under-50gb: Once PR 4827 (disk stop) merges, on a drive under 50 GB the Full disk line (15% of the drive or 5 GB, the smaller) sits above the Busy disk line (10% or 15 GB, the smaller). So the disk Busy refusal never fires first there. Decision `machine-load-brake` (the machine load brake) does not say so. Seen: 2026-12-13 x1

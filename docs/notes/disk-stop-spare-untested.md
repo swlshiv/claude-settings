@@ -1,0 +1,1 @@
+- disk-stop-spare-untested: Once PR 4827 (disk stop) merges, no case in the `DiskStopTest` class of `lint/test_verdict.py` checks that the merge tool, `ci-job --lint` or `ci-job --plan` is spared from the disk stop. No case checks that a look-alike, such as `python3 merge/test_x.py`, is still stopped. Seen: 2026-12-13 x1
