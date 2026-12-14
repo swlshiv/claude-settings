@@ -21584,6 +21584,52 @@ OTHER_PR_BODY = "Small edit.\n\nhttps://claude.ai/code/session_another_session\n
 CARRIED_BODY = OTHER_PR_BODY + "Carried by: " + OWN_SESSION_LINK + "\n"  # another session's pull request, carried here by a line that names this session (owner pick a, standing-merges-stragglers)
 CARRIED_ELSEWHERE_BODY = OTHER_PR_BODY + "Carried by: https://claude.ai/code/session_third_session\n"  # the same, with the carry line naming a third session
 BARE_MENTION_BODY = "Small edit, raised in " + OWN_SESSION_LINK + ".\n\nhttps://claude.ai/code/session_another_session\n"  # this session's link named in the text, with no carry line; the closing link is another session's
+DESKTOP_ID = "local_11111111-2222-3333-4444-555555555555"        # a desktop session's CLAUDE_CODE_HOST_SESSION_ID: fixed digits, never the runner's own
+DESKTOP_OTHER_ID = "local_66666666-7777-8888-9999-aaaaaaaaaaaa"   # another desktop session's id
+
+
+class OwnSessionLinkReads(unittest.TestCase):
+    """The one reader of a pull request body's session line is hooks/own_session.py (own_session_link), and merge.py imports it. A cloud
+    session names itself by its session_<x> URL. A desktop session with no cloud id names itself by a `Session: <local id>` line, the
+    plain id, not a URL. With both ids set, the cloud id decides. Ruling of 20:48 CST Dec 13 2026: every pull request names its session."""
+
+    def link_with(self, body, env):
+        """merge.own_session_link(body) with the session variables set to `env` (None unsets one) and the cloud and desktop ids unset otherwise."""
+        values = {"CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_HOST_SESSION_ID": None, **env}
+        with unittest.mock.patch.dict(os.environ):
+            for name, value in values.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            return merge.own_session_link(body)
+
+    def test_the_session_link_reader_has_one_home_in_the_own_session_module(self):
+        import own_session  # hooks/own_session.py, on sys.path from merge.py's import
+        home = getattr(own_session, "own_session_link", None)
+        self.assertIsNotNone(home, "hooks/own_session.py holds no own_session_link, so the session link has no one home there")
+        self.assertIs(merge.own_session_link, home, "merge.py's own_session_link is a second copy, not the one in hooks/own_session.py")
+
+    def test_a_desktop_session_with_no_cloud_id_is_named_by_its_plain_local_line(self):
+        import own_session
+        import re
+        self.assertIsNotNone(re.fullmatch(own_session._LOCAL_ID, DESKTOP_ID), "the case's id is not the local id shape the rule reads")
+        body = "Summary of the change.\n\nSession: " + DESKTOP_ID + "\n"
+        self.assertTrue(self.link_with(body, {"CLAUDE_CODE_HOST_SESSION_ID": DESKTOP_ID}),
+                        "a body with this desktop session's Session line does not name the session")
+
+    def test_another_desktop_sessions_line_does_not_name_this_one(self):
+        body = "Summary of the change.\n\nSession: " + DESKTOP_OTHER_ID + "\n"
+        self.assertFalse(self.link_with(body, {"CLAUDE_CODE_HOST_SESSION_ID": DESKTOP_ID}),
+                         "another desktop session's Session line names this session")
+
+    def test_with_both_ids_set_the_cloud_id_decides(self):
+        both = {"CLAUDE_CODE_REMOTE_SESSION_ID": "cse_x", "CLAUDE_CODE_HOST_SESSION_ID": DESKTOP_ID}
+        self.assertFalse(self.link_with("Summary.\n\nSession: " + DESKTOP_ID + "\n", both),
+                         "the desktop line named the session while a cloud id is set")
+        self.assertTrue(self.link_with("Summary.\n\nhttps://claude.ai/code/session_x\n", both),
+                        "the cloud line did not name the session while both ids are set")
+
 
 class StandingMergeRole(CloudSession):
     """Ruling own-tiny-fixes-b: a standing session (a coordinator, a triage or a consultant, decision session-tiers)
