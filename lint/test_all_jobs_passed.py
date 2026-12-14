@@ -20,10 +20,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
+from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_value, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
 from test_windows_split import ALL_JOBS_PASSED_JOB, LINT_FAMILY, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, short_run_heavy_jobs, unwrap  # noqa: E402  the one home of the rollup job name, the lint family, the shard list, the records-only skip, the short run output and the suite flags
 from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, PR_FULL_CLAUSE, QUEUE_DEFERRED_JOB,  # noqa: E402  the one home of the rules
                                    SHORT_RUN_CLAUSE, all_problems,
@@ -1046,6 +1047,36 @@ class FastPrRollup(unittest.TestCase):
         self.assertTrue(self.named, "scope-skips names no job, so the refusal has no named skip to refuse")
         code, out = check_sh(self.needs_json(flags, skipped=self.named), self.skips)
         self.assertNotEqual(code, 0, f"{label} passes a named skip whose {PR_FULL} is true: {out}")
+
+    # Named failure (F3, draft head 69baa24d1e): a ready run on a queued base whose draft run is still running starts no lint job, so the
+    # rollup reads each skipped lint job red and the ready run stays red for good. Here each needed job starts when its own if says so and
+    # reads success, and every other needed job reads skipped. The scope outputs are the real ones of that run. A proven draft is the
+    # green control: draft_proven passes the same skips.
+    def test_a_queued_ready_run_passes_the_rollup_with_the_jobs_its_ifs_start(self):
+        ready = scope.ReadyRunOnTheQueue.run_of(9, "HEAD", None, "in_progress")
+        cases = {
+            "the draft run passed": ([ready, scope.ReadyRunOnTheQueue.run_of(8, "HEAD")],
+                                     {"8": {"scope": "success", "all-jobs-passed": "success"}}, "true"),
+            "the draft run is still running": ([ready, scope.ReadyRunOnTheQueue.run_of(8, "HEAD", None, "in_progress")], {}, "false"),
+        }
+        jobs = all_jobs(self.text)
+        for label, (runs, run_jobs, proven) in cases.items():
+            with self.subTest(draft=label):
+                flags = scope_run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES, runs=runs, jobs=run_jobs)
+                self.assertEqual(flags.get("queued_ready"), "true", f"{label}: queued_ready is {flags.get('queued_ready')!r}")
+                self.assertEqual(flags.get("draft_proven"), proven, f"{label}: draft_proven is {flags.get('draft_proven')!r}")
+                needs = {}
+                for name in self.needed:
+                    if name == "scope":
+                        needs[name] = {"result": "success", "outputs": flags}
+                        continue
+                    expr = jobs.get(name, {}).get("if")
+                    starts = expr is None or bool(eval_value(expr, "pull_request", "false", draft=False, values=flags, action="ready_for_review",
+                                                             results=defaultdict(lambda: "success")))
+                    needs[name] = {"result": "success" if starts else "skipped"}
+                unnamed = sorted(n for n, row in needs.items() if row["result"] == "skipped" and n not in self.named)
+                code, out = check_sh(needs, self.skips)
+                self.assertEqual(code, 0, f"{label}: the rollup refuses the ready run, whose skipped jobs the scope map does not name: {unnamed}")
 
     # Control, green on the old rollup: every job ran, so the rollup passes a queued pull request with no skip at all.
     def test_a_queued_pull_request_with_every_job_run_passes(self):
