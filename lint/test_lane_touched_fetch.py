@@ -71,6 +71,7 @@ LINUX_SHARD_1 = "ubuntu-latest, shard 1 of 3"  # the name of a Linux shard's mat
 LINUX_SHARD_2 = "ubuntu-latest, shard 2 of 3"
 LINUX_SHARD_3 = "ubuntu-latest, shard 3 of 3"
 LINUX_SHARD_1_FILES = [LINUX_FIVE[i] for i in (0, 3)]  # shard i mod 3 over the sorted pick: shard 1 takes positions 0 and 3
+REACHED_SUITE = "hooks/test_checks_never_raise.py"  # a reached suite: its Linux command names the changed modules after `--modules`
 EDITED_HOOK = "hooks/test_lease.py"  # an edited hook test that checks.yml runs on Linux and Windows
 EDITED_LONG_LINUX = "hooks/test_ci_wake.py"  # a long Linux file (cases: false in suite-seconds.json) that owes a ci-pending red
 MATRIX_COMMANDS = "${{matrix.commands}}"  # squashed: a step env value reads its own shard's command map
@@ -180,12 +181,14 @@ def read_outputs(path):
     return found
 
 
-def selector_outputs(windows, macos, linux=()):
-    """The selector's GITHUB_OUTPUT values for these lists, written by the selector's own write_outputs."""
+def selector_outputs(windows, macos, linux=(), linux_commands=None):
+    """The selector's GITHUB_OUTPUT values for these lists, written by the selector's own write_outputs. `linux_commands`
+    ({path: command}) gives a Linux file a command other than its interpreter, as a reached suite's `--modules` command is."""
     spec = importlib.util.spec_from_file_location("touched_tests", SELECTOR)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    cmds = {"windows": {f: WIN_CMD for f in windows}, "macos": {f: MAC_CMD for f in macos}, "linux": {f: LINUX_CMD for f in linux}}
+    named = linux_commands or {}
+    cmds = {"windows": {f: WIN_CMD for f in windows}, "macos": {f: MAC_CMD for f in macos}, "linux": {f: named.get(f, LINUX_CMD) for f in linux}}
     out = os.path.join(fresh_dir(), "select-output.txt")
     with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": out}):
         module.write_outputs(list(windows), list(macos), cmds, list(linux))
@@ -869,20 +872,57 @@ class RunStepBinding(unittest.TestCase):
         self.assertTrue(bound, "no step of the run job reads matrix.commands, so a Linux shard has no command map of its own")
         self.assertTrue(has_value(bound[0], MATRIX_FILES), "the Linux run step does not read matrix.files")
 
+    def run_one_linux_file(self, step, path, command):
+        """(process, recorded lines, verdict calls) of the Linux run step for a one-file shard: `path` with its `command` as the
+        selector writes it, the step's matrix values read from that shard's entry."""
+        sel = selector_outputs([], [], [path], {path: command})
+        entry = next((e for e in entries_of(sel["matrix"]) if e.get("os") == LINUX_OS), None)
+        self.assertIsNotNone(entry, f"the selector wrote no Linux entry for {path}: {sel['matrix']}")
+        outputs = job_outputs(job_block(read_lane(), "touched"))
+        env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(step).items()}
+        return run_step(step, env_values, "Linux")
+
     def test_the_linux_run_step_runs_only_its_shards_list(self):
         bound = [s for s in run_steps() if has_value(s, MATRIX_COMMANDS)]
         self.assertTrue(bound, "no step of the run job reads matrix.commands, so a Linux shard has no command map of its own")
-        sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE)
-        entry = next((e for e in entries_of(sel["matrix"]) if e.get("name") == LINUX_SHARD_1), None)
-        self.assertIsNotNone(entry, f"the selector wrote no {LINUX_SHARD_1!r} entry for a Linux pick of five: {sel['matrix']}")
-        outputs = job_outputs(job_block(read_lane(), "touched"))
-        env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bound[0]).items()}
-        proc, recorded, calls = run_step(bound[0], env_values, "Linux")
-        self.assertEqual(proc.returncode, 0, f"the Linux run step exits {proc.returncode}: {proc.stderr.strip()}")
-        self.assertEqual(recorded, [f"{LINUX_CMD} {f}" for f in LINUX_SHARD_1_FILES],
-                         "the Linux run step runs other files than its shard's list, or another interpreter")
-        self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{LINUX_CMD} {f}") for f in LINUX_SHARD_1_FILES],
-                         "the Linux run step does not run each file of its shard through bin/verdict with the hang stop and the full log")
+        with self.subTest(arm="shard"):
+            sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE)
+            entry = next((e for e in entries_of(sel["matrix"]) if e.get("name") == LINUX_SHARD_1), None)
+            self.assertIsNotNone(entry, f"the selector wrote no {LINUX_SHARD_1!r} entry for a Linux pick of five: {sel['matrix']}")
+            outputs = job_outputs(job_block(read_lane(), "touched"))
+            env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bound[0]).items()}
+            proc, recorded, calls = run_step(bound[0], env_values, "Linux")
+            self.assertEqual(proc.returncode, 0, f"the Linux run step exits {proc.returncode}: {proc.stderr.strip()}")
+            self.assertEqual(recorded, [f"{LINUX_CMD} {f}" for f in LINUX_SHARD_1_FILES],
+                             "the Linux run step runs other files than its shard's list, or another interpreter")
+            self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{LINUX_CMD} {f}") for f in LINUX_SHARD_1_FILES],
+                             "the Linux run step does not run each file of its shard through bin/verdict with the hang stop and the full log")
+        # A reached suite's command names its changed modules after `--modules`. The step passes those paths after the file.
+        for modules in (["hooks/guard_core.py"], ["hooks/guard_core.py", "hooks/guard_stream.py"]):
+            with self.subTest(arm="modules", modules=modules):
+                command = " ".join([LINUX_CMD, "--modules", *modules])
+                proc, recorded, calls = self.run_one_linux_file(bound[0], REACHED_SUITE, command)
+                self.assertEqual(proc.returncode, 0, f"the Linux run step exits {proc.returncode} for {command!r}: {proc.stdout.strip()}")
+                want = f"{LINUX_CMD} {REACHED_SUITE} --modules {' '.join(modules)}"
+                self.assertEqual(recorded, [want], "the Linux run step does not pass the --modules paths after the file")
+                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, want)],
+                                 "the --modules run of the reached suite is not run through bin/verdict with the hang stop and the full log")
+        # A command whose module word is no plain hooks/ path is refused, so nothing runs for it: a command substitution, a glob, a
+        # bash form in the interpreter's place. The substitution's sentinel is the proof that nothing ran it.
+        sentinel = os.path.join(fresh_dir(), "injected")
+        refusals = (
+            ("a command substitution", f"{LINUX_CMD} --modules $(touch {sentinel})"),
+            ("a glob", f"{LINUX_CMD} --modules hooks/*.py"),
+            ("a bash form", "bash --modules hooks/guard_core.py"),
+        )
+        for label, command in refusals:
+            with self.subTest(refusal=label):
+                proc, recorded, calls = self.run_one_linux_file(bound[0], REACHED_SUITE, command)
+                self.assertEqual(proc.returncode, 1, f"the Linux run step exits {proc.returncode}, not 1, for {label} in {command!r}")
+                self.assertIn(f"FAIL {REACHED_SUITE} (exit 1)", proc.stdout,
+                              f"the Linux run step does not name {REACHED_SUITE} as failed for {label}: {proc.stdout.strip()}")
+                self.assertEqual(recorded, [], f"the Linux run step ran {REACHED_SUITE} for {label}: {recorded}")
+                self.assertFalse(os.path.exists(sentinel), f"the Linux run step ran the command substitution in {command!r}")
 
 
 class ReaderIgnoresComments(unittest.TestCase):
