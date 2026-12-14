@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit e889067b7c57dc76fa0f388f4de29370a568745f
+Built from commit 775e045d9d4da92cd85c217ee22af16aa81689e0
 
 This page lists every record in this repo: the rules in `CLAUDE.md`, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -269,7 +269,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `opt-in-ci-templates-composite` | Eight templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. | [`docs/decisions/opt-in-ci-templates-composite.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/opt-in-ci-templates-composite.md) |
 | `option-keys-are-letters` | The waiting page shows an option by its position, as a letter: the first option is A, the second B (`skills/waiting-page/page.html`, symbol `letterOf`). | [`docs/decisions/option-keys-are-letters.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/option-keys-are-letters.md) |
 | `opus-grant-expires` | An Opus agent is enabled for one repository, on the owner's grant in chat (`roles-opus-override-guarded`). | [`docs/decisions/opus-grant-expires.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/opus-grant-expires.md) |
-| `outsider-fixed-numbers` | A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the owner picked it. | [`docs/decisions/outsider-fixed-numbers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/outsider-fixed-numbers.md) |
+| `outsider-fixed-numbers` | owner, 2026-12-12 14:10 CST: Static counts that cut a run are banned. | [`docs/decisions/outsider-fixed-numbers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/outsider-fixed-numbers.md) |
 | `owner-feedback-inbox` | A hook writes every owner message to a per-session inbox. | [`docs/decisions/owner-feedback-inbox.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/owner-feedback-inbox.md) |
 | `owner-judge-test` | A session asks the owner a decision only when he can judge it from what he already knows. | [`docs/decisions/owner-judge-test.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/owner-judge-test.md) |
 | `pace-numbers-reader` | The pace-numbers rule (`reports-batch-pace-numbers`, root CLAUDE.md) gives four numbers after each merge, as OTHER items under Done. | [`docs/decisions/pace-numbers-reader.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/pace-numbers-reader.md) |
