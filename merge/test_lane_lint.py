@@ -8260,16 +8260,18 @@ class LaneLintDiskFloor(LaneFixture):
         with unittest.mock.patch.object(merge, "git", git):
             yield adds
 
-    def refusal_run(self, cloud, free_gib, total_gib=DISK_GIB):
-        """`merge 7 --lane-lint` with `free_gib` free on a `total_gib` drive, the lint stubbed to PASS. -> (rc, output, worktree adds)."""
-        self.assertLess(free_gib, full_floor_gib(total_gib), "the case reads %s GiB, not under the full floor; it proves nothing" % free_gib)
+    def refusal_run(self, cloud, free_gib, total_gib=DISK_GIB, floor=None):
+        """`merge 7 --lane-lint` with `free_gib` free on a `total_gib` drive, the lint stubbed to PASS. `floor` is the full floor the
+        case reads against, GiB; None reads the guard's live constants. -> (rc, output, worktree adds)."""
+        floor = full_floor_gib(total_gib) if floor is None else floor
+        self.assertLess(free_gib, floor, "the case reads %s GiB, not under the full floor of %s GiB; it proves nothing" % (free_gib, floor))
         self.use_ci_job(PASSING, 0)
         with self.disk_reading(free_gib=free_gib, total_gib=total_gib), self.worktree_adds() as adds:
             rc, text = self.run_lane("--lane-lint", "7", cloud=cloud)
         return rc, text, adds
 
-    def assert_refused_before_any_tree(self, rc, text, adds, free_gib, total_gib=DISK_GIB):
-        floor = full_floor_gib(total_gib)
+    def assert_refused_before_any_tree(self, rc, text, adds, free_gib, total_gib=DISK_GIB, floor=None):
+        floor = full_floor_gib(total_gib) if floor is None else floor
         self.assertEqual(rc, 1, "the lane lint went ahead with %s GiB free of %d GiB, under the full floor of %s GiB: %s"
                          % (free_gib, total_gib, floor, text))
         self.assertRegex(text, r"(?i)\bdisk\b", "the disk refusal does not name the disk: " + text)
@@ -8290,10 +8292,10 @@ class LaneLintDiskFloor(LaneFixture):
         self.assertIsNotNone(match, "the disk refusal names no full sweep, `sweep.py --root <repo> --confirm`: " + text)
         self.assertEqual(match.group(1), self.co, "the sweep the refusal names is for %s, not this checkout" % match.group(1))
 
-    def test_a_small_drive_refuses_under_its_five_percent_share(self):
-        """On a 40 GiB drive the floor is the 5% share, 2 GiB, which is the smaller term: 1.2 GiB free is full."""
-        rc, text, adds = self.refusal_run(cloud=True, free_gib=1.2, total_gib=40)
-        self.assert_refused_before_any_tree(rc, text, adds, 1.2, total_gib=40)
+    def test_a_small_drive_refuses_under_its_fifteen_percent_share(self):
+        """On a 30 GiB drive the floor is the 15% share, 4.5 GiB, which is the smaller term (the 5 GiB cap is larger): 4.0 GiB free is full."""
+        rc, text, adds = self.refusal_run(cloud=True, free_gib=4.0, total_gib=30, floor=4.5)
+        self.assert_refused_before_any_tree(rc, text, adds, 4.0, total_gib=30, floor=4.5)
 
     def test_fifty_gib_free_goes_ahead_in_a_cloud_and_a_local_session(self):  # the control
         self.use_ci_job(PASSING, 0)
@@ -8304,12 +8306,12 @@ class LaneLintDiskFloor(LaneFixture):
                 self.assertEqual(rc, 0, "50 GiB free on a %d GiB drive was refused: %s" % (DISK_GIB, out))
                 self.assertEqual(len(pass_lines(out)), 1, out)
 
-    def test_three_gib_free_on_a_small_drive_goes_ahead_because_the_share_is_the_smaller_term(self):  # the control of the share case
-        self.assertGreater(3.0, full_floor_gib(40), "the control reads under the full floor; it proves nothing")
+    def test_four_point_eight_gib_free_on_a_thirty_gib_drive_goes_ahead_because_the_share_is_the_smaller_term(self):  # the control of the share case
+        self.assertGreater(4.8, 4.5, "the control reads under the 15% share of 30 GiB, 4.5 GiB; it proves nothing")
         self.use_ci_job(PASSING, 0)
-        with self.disk_reading(free_gib=3.0, total_gib=40):
+        with self.disk_reading(free_gib=4.8, total_gib=30):
             rc, out = self.lint_run("--lane-lint", "7", cloud=True)
-        self.assertEqual(rc, 0, "3 GiB free on a 40 GiB drive was refused, though its floor is %s GiB: %s" % (full_floor_gib(40), out))
+        self.assertEqual(rc, 0, "4.8 GiB free on a 30 GiB drive was refused, though its floor is 4.5 GiB: %s" % out)
         self.assertEqual(len(pass_lines(out)), 1, out)
 
     def unknown_disk_run(self, cloud):
