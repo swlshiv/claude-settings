@@ -262,7 +262,9 @@ runs_are "$(gh_run ci success 2026-01-02 https://runs/green-2 workflow_dispatch 
 jobs_of 1 checks:failure
 jobs_of 2 scope:success
 t red red-schedule-is-not-cleared-by-a-newer-green-dispatch-without-its-job "" "" https://runs/red-1
-runs_are "$(gh_run links success 2026-01-02 https://runs/green-2 workflow_dispatch 2)" "$(gh_run links failure 2026-01-01 https://runs/red-1 schedule 1)"
+# F12: behind a full page of push runs, the dispatch run is off the page (the trim sees it below the page's oldest run). It clears the kept schedule run,
+# so the trim keeps it and the schedule run stays cleared. The old trim drops the dispatch run, the schedule run counts again, and the alarm opens an issue.
+runs_are "$(push_page)" "$(gh_run links success 2025-12-21 https://runs/green-2 workflow_dispatch 2)" "$(gh_run links failure 2025-12-20 https://runs/red-1 schedule 1)"
 jobs_of 1 readme-links:failure
 jobs_of 2 readme-links:success
 t green joyous-red-schedule-is-cleared-by-a-newer-green-dispatch-with-its-job "" "" "" "actions/runs/1/jobs actions/runs/2/jobs"
