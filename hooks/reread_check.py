@@ -591,7 +591,8 @@ def parse_audit(text):
 
 def _new_scan(tu=None, spawned=None):
     return {"tu": tu, "agent": None, "texts": [], "spawned": spawned, "error": False, "answered": False,
-            "noticed": False, "lost": False, "agents": set(), "stops": set(), "stopped": False}
+            "noticed": False, "lost": False, "agents": set(), "stops": set(), "stopped": False,
+            "compacted": None}
 
 
 def _parse_time(value):
@@ -633,6 +634,7 @@ def _scan_audit(transcript, by_path):
                     continue
                 if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
                     seen = _new_scan()   # an older compaction's spawn and report do not count
+                    seen["compacted"] = _parse_time(rec.get("timestamp"))
                     continue
                 blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
                 answered = False
@@ -643,6 +645,7 @@ def _scan_audit(transcript, by_path):
                         earlier = seen
                         seen = _new_scan(b.get("id"), _parse_time(rec.get("timestamp")))
                         seen["agents"], seen["stops"] = earlier["agents"], earlier["stops"]
+                        seen["compacted"] = earlier["compacted"]
                         seen["stopped"] = earlier["stopped"] or (earlier["lost"] and not _parsed_reply(earlier["texts"]))
                     elif seen["agents"] and b.get("type") == "tool_use" and b.get("name") == "TaskStop":
                         seen["stops"].add(b.get("id"))
@@ -684,14 +687,17 @@ def _parsed_reply(texts):
     return next((p for p in (parse_audit(t) for t in reversed(texts) if isinstance(t, str)) if p), None)
 
 
-def audit_reply(transcript):
+def audit_reply(transcript, extra=None):
     """(agent id, parsed lists) for the session's newest audit spawn in `transcript` after its last compact_boundary:
     the agent id when that spawn launched a background agent (else None), and parse_audit of its reply, taken from the
     spawn's own tool result or, for a background agent, from a later record that names the agent id. (None, None) when
-    the transcript holds no such spawn or its reply cannot be read. Never raises."""
+    the transcript holds no such spawn or its reply cannot be read. extra (a dict, filled in place) gets `compacted`, the
+    last compact_boundary's time, None when there is none or it cannot be read. Never raises."""
     seen = _scan_audit(transcript, True)
     if not seen:
         return None, None
+    if extra is not None:
+        extra["compacted"] = seen["compacted"]
     return seen["agent"], _parsed_reply(seen["texts"])
 
 
@@ -985,9 +991,9 @@ def rewrite_check(payload):
             return ""
         base = found[0]
         path = payload.get("transcript_path")
-        agent, parsed, live, jobs = None, None, [], {}
+        agent, parsed, live, jobs, scan = None, None, [], {}, {}
         if isinstance(path, str) and path:
-            agent, parsed = audit_reply(path)
+            agent, parsed = audit_reply(path, scan)
             try:
                 # By name, not an import statement: only this Stop process reads the jobs, and the guard that imports
                 # this file never runs stall_watch (hooks/test_guard.py's macOS arm check follows import statements).
@@ -996,10 +1002,12 @@ def rewrite_check(payload):
                     written = os.path.getmtime(ph.handoff_path(sid))
                 except OSError:
                     written = None
-                # An agent that began after the rewrite was written was not there to keep. The audit agent stays, so
-                # the quiet rule below still sees it.
+                # An agent that began after the rewrite was written was not there to keep. Only a write after the last
+                # compaction is a rewrite. The audit agent stays, so the quiet rule below still sees it.
+                compacted = scan.get("compacted")
+                rewritten = written is not None and compacted is not None and written > compacted.timestamp()
                 live = [j for j, info in jobs.items()
-                        if j == agent or not info[4] or written is None or info[3] is None or info[3] <= written]
+                        if j == agent or not info[4] or not rewritten or info[3] is None or info[3] <= written]
             except Exception as e:
                 sys.stderr.write("reread_check: cannot read the running jobs: %s\n" % e)
         if agent and agent in live:
