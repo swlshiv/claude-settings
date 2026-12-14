@@ -3219,20 +3219,22 @@ PENDING_LINE = "lint\tpending\t0\thttps://github.com/%s/%s/actions/runs/%s/job/7
 PASS_LINE = "lint\tpass\t2m3s\thttps://github.com/%s/%s/actions/runs/%s/job/7001" % (CI_OWNER, CI_REPO, RUN_ID)
 
 
-def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO):
+def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO, check_in=True):
     """The call that opens a PR this session created, with its result. route 'gh' is a Bash `gh pr create`, whose
     stdout names the PR's URL. route 'mcp' is the GitHub create_pull_request, whose result is the PR object: its number,
     html_url, draft and head ref. ok False is a failed gh create: its error text holds the URL of a PR that already
     existed, and no PR is opened. out, when given, is the stdout of the call (a chained command prints more). repo is
-    the repo the PR is in, CI_REPO when left out."""
+    the repo the PR is in, CI_REPO when left out. check_in: a successful create is followed by one check-in, so the
+    wait a draft create opens is covered and a case reads only what it tests. check_in False leaves the create alone."""
     url = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, repo, number)
+    after = [checkin(SEND_LATER)] if check_in else []
     if route == "mcp":
         inp = {"owner": CI_OWNER, "repo": repo, "title": "Lane", "base": "main", "draft": draft}
         if head:
             inp["head"] = head
         rec = tool_call(MCP_CREATE, inp)
         body = json.dumps({"number": int(number), "html_url": url, "draft": draft, "head": {"ref": head}})
-        return [rec, tool_result(rec["message"]["content"][0]["id"], body)]
+        return [rec, tool_result(rec["message"]["content"][0]["id"], body)] + after
     cmd = command or 'gh pr create%s%s --title "Lane" --body "x"' % (" --draft" if draft else "",
                                                                     " --head " + head if head else "")
     rec = call(cid(), cmd, desc="Open the PR")
@@ -3240,7 +3242,7 @@ def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, ou
     if not ok:
         text = "Exit code 1\naborted: a pull request for this branch already exists: " + url
         return [rec, tool_result(call_id, text, is_error=True, tool_use_result="Error: " + text)]
-    return [rec, bash_result(call_id, out if out is not None else url + "\n")]
+    return [rec, bash_result(call_id, out if out is not None else url + "\n")] + after
 
 
 def status_read(form, target, state, tie=None, command=None):
