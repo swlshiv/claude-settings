@@ -15,7 +15,8 @@ Modes:
   handoff exists, refuses once per turn and names the handoff path. With that flag cleared
   and the audit flag still set, it refuses once per turn and names the Audit: remedy. With the audit
   flag cleared and the rewrite flag set, it runs the rewrite check: the rewritten handoff must still hold
-  the ids it held at PreCompact, the audit's MISSING items and each running job or agent.
+  the ids it held at PreCompact, the audit's MISSING items, each running job or agent, and each pull request the
+  session opened that GitHub does not show merged or closed.
 
 Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per session,
 <config dir>/state/handoff/<session_id>.reread, .audit, .rewrite and .gone. Three modes, JSON on stdin:
@@ -49,7 +50,8 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       each token the audit's MISSING list names, and each job or agent that still runs (stall_watch.scan_jobs). A token
       the audit's DONE or STALE list names may go, and so may a `#N` or `fb-` id the guard proved done at the write
       (<sid>.gone: gather_proofs; REST shows the PR merged or closed, the owner-feedback inbox marks the id closed). It stays quiet while the audit agent
-      itself still runs. A passing check, or a baseline that is unreadable, clears the rewrite flag. It makes no REST call.
+      itself still runs. A passing check, or a baseline that is unreadable, clears the rewrite flag. Its one REST read is
+      of each opened pull request the handoff does not name (open_opened).
   --stop (Stop)  with the flag set and the handoff file present, prints
       {"decision": "block", "reason": ...} naming the handoff path. Exits quietly on
       stop_hook_active, so it cannot loop. The flag stays set until the handoff is read,
@@ -813,7 +815,8 @@ def rewrite_state(flag):
 
 
 REWRITE_WHY = {"base": "in the handoff at compaction", "missing": "the audit lists it MISSING",
-               "live": "a job or agent that still runs", "quote": "a quote of the owner's words"}
+               "live": "a job or agent that still runs", "quote": "a quote of the owner's words",
+               "opened": "a pull request this session opened%s, not shown merged or closed"}
 
 # The drop proofs the guard gathers at a rewrite write (gather_proofs). One REST read per distinct dropped `#N`, run
 # PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays), all within
@@ -1042,6 +1045,23 @@ def gather_proofs(sid, after_text, cwd):
         return []
 
 
+def open_opened(opened, text, required, cwd):
+    """(`#N`, repo) for each pull request of `opened` (stall_watch.scan_ci_wait: (number, repo) pairs) that `text` does
+    not name and that GitHub does not show merged or closed. A failed or unknown read keeps it. One REST read per such
+    pull request, in its own repo (a repo of None is this one), and none for one `text` names or `required` already
+    holds. Every one is read: no count cap."""
+    by_repo = {}
+    for number, repo in opened:
+        token = "#" + number
+        if token not in required and not _held(text, token):
+            by_repo.setdefault(repo, []).append(int(number))
+    found = []
+    for repo, numbers in by_repo.items():   # one call per repo: read_pr_states keys its answers by number alone
+        states = read_pr_states(numbers, cwd, max_ids=len(numbers), repo=repo)
+        found += [("#%d" % n, repo) for n in numbers if states.get(n) not in ("MERGED", "CLOSED")]
+    return found
+
+
 def _remove(path):
     """Delete one file; a file that is already gone, or cannot be removed, is no error here."""
     try:
@@ -1054,8 +1074,9 @@ def rewrite_check(payload):
     """Judge the rewritten handoff once the audit spawn has set the rewrite flag. Returns the Stop block's reason, or
     "" to pass. Required in the handoff: the `#N`, `fb-`, `step:`, `lane:` and `plan:` ids it held at PreCompact (the
     state file's baseline), the tokens the audit's MISSING list names, the jobs and agents that still run
-    (stall_watch.scan_jobs), and each quote of the owner's words the old handoff held (stored_quotes; quote_freed says
-    when one may go). A quote is met only inside a double-quoted span. A MISSING token is met only inside a new double-quoted span (newly_quoted) when it
+    (stall_watch.scan_jobs), each quote of the owner's words the old handoff held (stored_quotes; quote_freed says
+    when one may go), and `#N` for each pull request the session opened that GitHub does not show merged or closed
+    (stall_watch.scan_ci_wait, open_opened): no audit list frees one. A quote is met only inside a double-quoted span. A MISSING token is met only inside a new double-quoted span (newly_quoted) when it
     holds white space (the owner's words), or when the old handoff held it and it is no id (ph.kept_tokens, a running job or
     an agent id). Any other MISSING token is met only when the rewrite holds it, and more times than the old handoff did. A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
     at the write frees it (the .gone file; judge_items is the one judge), or, for a `plan:` id, when the record branch no
@@ -1063,8 +1084,8 @@ def rewrite_check(payload):
     live jobs, and no token may go on the audit's word. It stays quiet while the audit agent itself runs. A state file with no usable
     baseline passes and clears the flag, with one line on stderr. A pass clears the flag and the .gone file. A block stamps the flag with
     the handoff's hash, and a Stop with stop_hook_active true on that same text passes. So it blocks once per Stop
-    chain: a Stop without stop_hook_active judges the text again, and a changed text blocks again. Makes no REST call.
-    Never raises."""
+    chain: a Stop without stop_hook_active judges the text again, and a changed text blocks again. Its only REST reads
+    are open_opened's. Never raises."""
     try:
         sid = payload["session_id"]
         flag = ph.rewrite_flag_path(sid)
@@ -1088,7 +1109,7 @@ def rewrite_check(payload):
             return ""
         base = found[0]
         path = payload.get("transcript_path")
-        agent, reply, live, agent_id = None, "", [], None
+        agent, reply, live, agent_id, opened = None, "", [], None, []
         if isinstance(path, str) and path:
             agent, reply = _audit_read(path)
             try:
@@ -1100,6 +1121,11 @@ def rewrite_check(payload):
                 sys.stderr.write("reread_check: cannot read the running jobs: %s\n" % e)
         if agent and agent in live:
             return ""   # the audit has not reported: nothing to judge against yet
+        if isinstance(path, str) and path:
+            try:
+                opened = importlib.import_module("stall_watch").scan_ci_wait(path)[5]   # by name, as above
+            except Exception as e:
+                sys.stderr.write("reread_check: cannot read the pull requests this session opened: %s\n" % e)
         parsed = parse_audit(reply)
         audit_gone = {t for key in ("DONE", "STALE") for t in (parsed or {}).get(key, [])}
         need = [(t, "base") for t in judge_items(
@@ -1129,6 +1155,8 @@ def rewrite_check(payload):
                     why += "; the handoff at compaction held it %d time(s), so write it %d time(s)" % (old, old + 1)
                 lacking[(t, why)] = None
         lacking = list(lacking)
+        unnamed = open_opened(opened, text, {t for t, _ in lacking}, payload.get("cwd"))
+        lacking += [(t, REWRITE_WHY["opened"] % (" in %s" % repo if repo else "")) for t, repo in unnamed]
         if not lacking:
             os.remove(flag)
             _remove(ph.gone_path(sid))
@@ -1141,14 +1169,16 @@ def rewrite_check(payload):
                   "under the audit's DONE list says its work landed, names no other PR, and has as its first token one "
                   "that the old handoff held once, inside that quote."
                   ) if any(why == REWRITE_WHY["quote"] for _, why in lacking) else ""
+        ours = (" A pull request this session opened goes only when GitHub shows it merged or closed: no DONE or STALE "
+                "line frees it.") if unnamed else ""
         return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s. "
                 "Remedy: write the whole handoff again and keep each token, in a few words on its line. A token may go "
                 "only when the audit's DONE or STALE list names it%s, when the guard proved it done at your write (GitHub "
                 "shows its pull request merged or closed, or the owner-feedback inbox marks it closed), when it is a "
                 "`plan:` pointer whose plan the record branch no longer holds, or when it is a job that no longer runs. "
                 "If none of that holds, keep the token for this one rewrite. If the size limit leaves no room, summarize "
-                "text, never drop a token.%s (decision precompact-handoff)"
-                % (len(lacking), shown, why_none, quoted))
+                "text, never drop a token.%s%s (decision precompact-handoff)"
+                % (len(lacking), shown, why_none, quoted, ours))
     except Exception as e:
         sys.stderr.write("reread_check: rewrite check: %s\n" % e)
         return ""

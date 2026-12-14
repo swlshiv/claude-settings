@@ -1441,10 +1441,12 @@ class OpenedPRs:
     to one (decision ci-wait-reads-run-status). opened is {PR number: (head branch or None, repo or None)}, oldest
     first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name. checked is
     {folder: the branch the transcript shows checked out there}. folders is {folder: repo} for each folder where a
-    PR-create call with no -R ran: its PR is in that folder's own repo. Built from the transcript's records alone."""
+    PR-create call with no -R ran: its PR is in that folder's own repo. made is {(PR number, repo key): repo}, every PR
+    opened: opened keeps one repo per number for the ties, made keeps the same number in two repos apart. Built from the
+    transcript's records alone."""
 
     def __init__(self):
-        self.opened, self.heads, self.checked, self.folders = {}, [], {}, {}
+        self.opened, self.heads, self.checked, self.folders, self.made = {}, [], {}, {}, {}
 
     def add_head(self, kind, key, sha):
         self.heads.append((kind, key, sha))
@@ -1453,6 +1455,7 @@ class OpenedPRs:
     def opens(self, number, branch, repo):
         self.opened.pop(number, None)
         self.opened[number] = (branch, repo)
+        self.made[(number, repo_key(repo))] = repo
 
     def newest(self, match):
         """The newest opened PR number for which match(number, branch, repo) holds, else None."""
@@ -1725,7 +1728,9 @@ def app_watches(watch, number, repo):
 
 
 def scan_ci_wait(transcript):
-    """(open_ci_wait's answer, cancels, live, desktop, autofix). desktop is true when a record read says the session is the
+    """(open_ci_wait's answer, cancels, live, desktop, autofix, opened). opened is each PR the transcript shows this
+    session opened (OpenedPRs.made), as (number, repo or None) pairs, the number a string: the handoff rewrite check
+    reads it (reread_check.rewrite_check). desktop is true when a record read says the session is the
     desktop app's (its remedy then names Auto-fix first, CI_REMEDY_DESKTOP). autofix is true when the app has Auto-fix on
     for the open wait's PR (app_watches): the block then says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
     cancels is the check-ins to delete, as (PR, tool, returned id, fire
@@ -1874,7 +1879,8 @@ def scan_ci_wait(transcript):
         live = (wait[0], wait[2], [(wait[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
                                    if c in wait[1] and placed[c][0] not in gone])
     open_pr = wait[0] if wait and not wait[1] else None
-    return open_pr, cancels, live, desktop, bool(wait) and app_watches(watch, wait[0], wait[2])
+    autofix = bool(wait) and app_watches(watch, wait[0], wait[2])
+    return open_pr, cancels, live, desktop, autofix, [(number, repo) for (number, _), repo in prs.made.items()]
 
 
 def open_ci_wait(transcript):
@@ -2054,7 +2060,7 @@ def stop():
         SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None
         now = float(os.environ.get("STALL_WATCH_NOW") or time.time())
         if CI_CHECKIN_TOOLS:  # with no tool names no check-in can be seen, so no wait is read
-            pr, cancels, live, desktop, autofix = scan_ci_wait(call["transcript_path"])
+            pr, cancels, live, desktop, autofix, _ = scan_ci_wait(call["transcript_path"])
             if live:
                 # The one GitHub read of a Stop. A numbered wait the transcript left open may have been merged by hand:
                 # read it only when a check-in not yet fired could need deleting. A wait with no check-in starts no
