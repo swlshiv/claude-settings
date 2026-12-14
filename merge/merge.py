@@ -456,6 +456,7 @@ AUTO_MERGE_LINE = ("merge: the checks are done and this cloud session has no Gra
 AUTO_MERGE_CALL = "mcp__github__enable_pr_auto_merge"
 FAST_ONLY_STOP = ("the green proof of {sha} is fast-only: its run skipped the suite jobs (the {job} job ran), and only a merge group runs them. The PUT would merge it with no suite proof. "
                   "Merge it through the merge queue, or push a head whose run is full. Nothing was claimed or pushed " + QUEUE_CITE)
+UNFINISHED_STATUSES = ("requested", "waiting", "pending", "queued", "in_progress")  # every GitHub run status short of completed, in the order a run moves; GitHub's status filter takes one a call
 ENQUEUE_MUTATION = "mutation($id: ID!, $oid: GitObjectID) { enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $oid}) { mergeQueueEntry { id } } }"
 REFUSED_CITE = "(decision standing-merge-grant, only a proven refusal reverts the claim: a refusal reply with the pull request still OPEN)"
 READ_CITE = "(decision no-merge-during-batch-ci, a failed read refuses, and unknown is red)"
@@ -1742,6 +1743,39 @@ class Host:
         if c:
             raise Stop("reading the queued CI runs failed " + READ_CITE + ": " + out)
         return int(json.loads(out)["total_count"])
+
+    def unfinished_runs(self):
+        """-> the merge queue runs not yet completed, as queue_runs.py reads them: one list per status in UNFINISHED_STATUSES, every page, never the memo. A failed read is a Stop."""
+        rows = {}
+        for status in UNFINISHED_STATUSES:
+            for r in self.pages("actions/runs", "workflow_runs", fields={"event": queue_runs_module().RUN_EVENT, "status": status}, memo=False):
+                try:
+                    # copy-of: hooks/test_ci_wake.py: the run row keys queue_runs.py reads, which run() there stubs
+                    rows[r["id"]] = {"databaseId": r["id"], "name": r["name"], "event": r["event"], "headBranch": r["head_branch"], "status": r["status"], "headSha": r["head_sha"]}
+                except (KeyError, TypeError):
+                    raise Stop(f"a run of the unfinished runs list cannot be read {READ_CITE}: {r}") from None
+        return list(rows.values())
+
+    def queue_branches(self):
+        """-> the names of the live queue branches (gh-readonly-queue/...), every page, never the memo. A failed read is a Stop. So is a list that names none: queue_runs.py asks only when a queue
+        run is unfinished, and an empty answer then cannot be told from a wrong one, so a live group's run is never cancelled on it."""
+        refs = self.pages("git/matching-refs/heads/gh-readonly-queue", memo=False)
+        try:
+            names = [r["ref"].removeprefix("refs/heads/") for r in refs if r["ref"].startswith("refs/heads/gh-readonly-queue/")]
+        except (KeyError, TypeError, AttributeError):
+            raise Stop(f"the queue branch list cannot be read {READ_CITE}: {refs}") from None
+        if not names:
+            raise Stop("GitHub listed no gh-readonly-queue branch while a queue run is unfinished (decision run-cancel)")
+        return names
+
+    def on_base(self, base, sha):
+        """True when the branch `base` contains the commit `sha` (holds_head_gh, one compare read). A failed read is a Stop."""
+        return self.holds_head_gh(sha, base)
+
+    def cancel_run(self, run_id):
+        """Cancel one workflow run. -> (True, "") or (False, why)."""
+        c, out = self.api(f"actions/runs/{run_id}/cancel", method="POST")
+        return (False, out) if c else (True, "")
 
     def read_pr(self, n):
         """-> the pr() fields of pull request n, one read, with no change to this Host. A failed read is a Stop."""
@@ -3224,13 +3258,25 @@ READY_ROUTES = ("Mark ready in cloud by MCP update_pull_request draft=false; on 
 DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true; on a computer by `gh pr ready --undo` "
                 "(route pr-draft-mcp-cloud, route pr-draft-gh-cli-local)")
 
-def idle_prs_module():
-    """-> merge/idle_prs.py, the one home of the idle red rule. Loaded here, not at the top: it imports nothing from this file, which may be the running script."""
+def sibling_module(name):
+    """-> merge/<name>.py. Loaded when used, not at the top: it imports nothing from this file, which may be the running script."""
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.append(here)
-    import idle_prs
-    return idle_prs
+    return importlib.import_module(name)
+
+def idle_prs_module():
+    """-> merge/idle_prs.py, the one home of the idle red rule."""
+    return sibling_module("idle_prs")
+
+def queue_runs_module():
+    """-> merge/queue_runs.py, the one home of the replaced queue run rule."""
+    return sibling_module("queue_runs")
+
+def cancel_replaced_runs(host):
+    """Cancel the merge queue runs GitHub has replaced (queue_runs.cancel_replaced, decision run-cancel). It changes no verdict and no exit code. A scripted host that reads no runs is skipped."""
+    if hasattr(host, "unfinished_runs"):
+        queue_runs_module().cancel_replaced(host, say, (Stop, OSError))
 
 def draft_idle(host):
     """merge --draft-idle: draft each open non-draft pull request whose head is red and idle (idle_prs.sweep). -> the exit code. Reads the open list once, and writes only the draft calls and comments."""
@@ -7581,6 +7627,7 @@ def enqueue_step(host, n, sha, info, lifts, fail):
         fail("the enqueue was refused " + REFUSED_CITE + ":\n" + why)
     note_lifts()
     say(f"merge: #{n} enqueued at {sha[:9]}.", QUEUED_LINE)
+    cancel_replaced_runs(host)
     return 0
 
 FIRST_PROOF_REMEDY = " Run `merge --lane-lint {n}` to prove the head, or wait for its run to finish, then run again."  # a pending proof under "first-proof": the two ways to a proof
@@ -7922,6 +7969,7 @@ def confirm_merged(root, cfg, n, host, info):
     tmp = wt = None
     try:
         say(MERGED_BY_QUEUE_LINE.format(n=n, commit=commit[:9]))
+        cancel_replaced_runs(host)
         for ref in (f"+refs/heads/{base}:refs/remotes/origin/{base}", f"+refs/pull/{n}/head:refs/remotes/origin/pull/{n}"):  # the head is on the base through the merge commit; the pull ref covers a squash
             c, out = git(root, "fetch", "-q", "origin", ref)
             if c and ref.startswith("+refs/heads/"):
