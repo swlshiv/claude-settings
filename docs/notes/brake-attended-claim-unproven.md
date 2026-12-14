@@ -1,0 +1,1 @@
+- brake-attended-claim-unproven: PR 4817 (brake command, open draft), review nit. The comment above the `/brake load` write test in `mods/session-board/session-board.test.mjs` says "Only the owner's attended write sets it." No check proves that claim. Seen: 2026-12-13 x1
