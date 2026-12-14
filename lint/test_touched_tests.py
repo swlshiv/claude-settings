@@ -28,7 +28,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import uuid
 from textwrap import dedent
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -2530,14 +2532,23 @@ class SectionFilter(unittest.TestCase):
 
     def test_a_section_file_whose_checks_all_skip_on_this_system_passes_with_os_forced_to_nt(self):
         """A section whose one check is a skip under os.name == 'nt', as the real sections write it. With os forced to nt, the
-        filter names the skip and exits 0, and runs no check. The forced name is set after the standard library loads (the
-        suite's own import reads ntpath then), and the section folder is a temp folder, so no real section loads."""
+        filter names the skip and exits 0, and runs no check. The child's temp root holds a run folder two hours old, named for
+        this live process, so its run-folder sweep asks the pid check whether that run is alive. The check reads the real
+        platform, not the forced name, so it answers from posix and the child exits 0. The section folder is a temp folder,
+        so no real section loads."""
         path = self.section_folder("if os.name == 'nt':\n    skip_case('fixture: a check that needs ps', 'Windows has no ps')\n"
                                    "else:\n    add('fixture: a check that runs on posix', 'allow')\n")
         code = ("import ast, atexit, contextlib, hashlib, io, json, math, os, pathlib, re, runpy, shutil, signal, stat, "
                 "subprocess, sys, tempfile, threading, time, uuid\nos.name = 'nt'\n"
                 "sys.argv = ['hooks/test_guard.py']\nrunpy.run_path('hooks/test_guard.py', run_name='__main__')\n")
-        env = self.child_env(GUARD_SECTION_DIR=os.path.dirname(path), GUARD_SECTIONS=path)
+        temp_root = tempfile.mkdtemp(dir=self.run_dir)  # tempfile reads TMPDIR first on every OS; TMP and TEMP cover Windows
+        stale = os.path.join(temp_root, os.path.basename(_test_temp.TEMP_ROOT), "%d-%s" % (os.getpid(), uuid.uuid4().hex))
+        os.makedirs(stale)
+        two_hours_ago = time.time() - 2 * 60 * 60  # over the sweep's one hour, so it asks the pid check; under its one day
+        os.utime(stale, (two_hours_ago, two_hours_ago))
+        self.assertTrue(os.path.isdir(stale), "the stale run folder is planted in the child's temp root")
+        env = self.child_env(GUARD_SECTION_DIR=os.path.dirname(path), GUARD_SECTIONS=path,
+                             TMPDIR=temp_root, TMP=temp_root, TEMP=temp_root)
         run = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=600)
         self.assertEqual(run.returncode, 0, f"the all-skip section exits {run.returncode} with os forced to nt: {run.stdout}{run.stderr}")
         self.assertIn("SKIP  fixture: a check that needs ps", run.stdout, run.stdout + run.stderr)
