@@ -25636,6 +25636,7 @@ class ReviewFixBase(ReviewEnv):
                 rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(*comments))
                 self.assert_refused_for_start(rc, out, err)
                 self.assertIn(remedy, err, "the refusal does not say how to post the missing log:\n" + err)
+                self.assertIn("above the top round of every log already there", err, "the refusal hides that a restarting log is refused:\n" + err)
         failed = review_comment(2, 7, record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_PASS, fix=(fix_verifier_line(verdict="FAIL", head=self.EARLIER_HEAD),)))
         first = review_comment(1, 7, record_text(head=self.EARLIER_HEAD, rounds=REVIEW_PASS))
         rc, out, err = self.review_with_base(self.EARLIER_HEAD, self.record_host(first, failed))
