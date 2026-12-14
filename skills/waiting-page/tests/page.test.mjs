@@ -4425,7 +4425,8 @@ test("reopen: a kept pick that a reply returns shows its pick as made, with no o
 // chip off the page, before the writer has set the item closed.
 test("closed by That answers it: a record with act close takes the card and its rail chip off the page, read or not", async (t) => {
   const it = mk("closed-kept", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("closed-kept-o", 2, { added: NEW_ADDED });
-  const page = await open(t, { items: [it, other], answers: answerOf(it, "a", { note: "Kept it.", followup: true, act: "close" }), clock: LOAD_AT }); if (!page) return;
+  // open() waits for its first item's card, and the closed item draws none, so the open card leads.
+  const page = await open(t, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true, act: "close" }), clock: LOAD_AT }); if (!page) return;
   await need(card(page, other), `No. ${other.n} is not on the page, so the closed item is not read against it`);
   assert.equal(await page.locator(`#item-${it.id}`).count(), 0, `No. ${it.n}, closed by That answers it, is still on the page`);
   assert.equal(await page.locator(`#c-${it.id}`).count(), 0, `No. ${it.n}, closed by That answers it, still has a rail chip`);
