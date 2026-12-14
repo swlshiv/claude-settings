@@ -1,0 +1,12 @@
+{
+  "id": "flaky-lease-status-line-test",
+  "title": "A flaky test can turn the daily run red: the sim-lease status test sometimes finds the waiter on no single line",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-14T06:54:36-06:00",
+  "why": "One flake made the last daily run red, and stable is meant to move on that run (step stable-and-the-full-run).",
+  "note": "Filed 06:54 CST Dec 14 from the Coordinator. Run 49183095643 (head 2286461cf8), job checks-3, test_status_lists_each_lease_and_waiter_on_its_own_line_with_the_load in lint/test_sim_lease.py failed \"2 != 1 : the waiter is not on exactly one status line\". Attempt 2 of the run passed on the same head (GitHub REST). No fix lane. The Coordinator asked for a debt: no debt record is filed, since that needs a pull request and Triage is paused.",
+  "source": "claude-settings Coordinator message to triage, 06:54 CST Dec 14 2026"
+}
