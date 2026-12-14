@@ -5507,14 +5507,16 @@ class GhHalf(Env):
 
     def test_a_red_main_run_read_through_gh_merges_the_merge(self):
         """Re-pointed by ruling Q5 v (owner, chat, 10:42 CST Nov 20, 2026): a PR may merge onto a red main, so the red run read through gh does not refuse it."""
-        # the red-main check's REST reads through the real gh call: one page of main's runs, then the red run's jobs
+        # the red-main check's REST reads through the real gh call: one page of main's runs for each judged event, then the red run's jobs
         push_base(self, {".github/workflows/checks.yml": MAIN_WORKFLOW})  # only a workflow file on main is judged
         self.proven_parent()  # the merge the tool makes on the head reads its proof on the lane's head, which the fake gh must know
         self.set(base_runs=[main_run(901, "failure")], base_jobs={"901": [main_job("scope", "success"), main_job("checks", "failure", 20)]})
         rc, out = self.go()
         self.assertEqual(rc, 0, out)
         self.assertIn("checks", out)
-        self.assertIn("GET actions/runs branch=main per_page=100", self.calls())  # one page of 100, the most a page gives (MAIN_RUNS_READ)
+        want = sorted(f"GET actions/runs branch=main event={e} per_page=100" for e in merge.Host.BASE_EVENTS)  # one page of 100 for each judged event of events.json, asked by event=
+        reads = {line for line in self.calls().splitlines() if line.startswith("GET actions/runs branch=main")}  # the flow reads main's runs more than once: the distinct requests are the check
+        self.assertEqual(sorted(reads), want, "the red-main read is not one page of 100 per judged event")
         self.assertIn("PUT pulls/7/merge", self.calls(), "the red main refused the merge call (ruling Q5 v)")
 
     def red_main_then_merge(self, *flags, unreadable=False):
