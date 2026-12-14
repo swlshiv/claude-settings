@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""After the shell ready command `gh pr ready <N>` (Bash or PowerShell), or an `mcp__github__update_pull_request` call with `draft` false, waits for CI on that PR head. Then wakes the session with one line: green, red, cancelled or unknown, with the names of failing jobs. After `merge <N> --confirm` it watches the push run of the commit the merge put on main, and wakes only when the merge tool's verdict on that run needs a person (see Merge watch).
+"""After a shell ready command, `gh pr ready <N>` or `merge <N> --ready` (Bash or PowerShell), or an `mcp__github__update_pull_request` call with `draft` false, waits for CI on that PR head. Then wakes the session with one line: green, red, cancelled or unknown, with the names of failing jobs. After `merge <N> --confirm` it watches the push run of the commit the merge put on main, and wakes only when the merge tool's verdict on that run needs a person (see Merge watch).
 
 PostToolUse hook for the Bash and PowerShell tools and for the GitHub MCP `update_pull_request` tool,
-registered with `asyncRewake: true`. Two calls start a watch: `gh pr ready <N>`, and an MCP `update_pull_request`
+registered with `asyncRewake: true`. Three calls start a watch: `gh pr ready <N>`, `merge <N> --ready`, and an MCP `update_pull_request`
 with `draft` false (the cloud's ready route, since `gh pr ready` gets 403 in cloud; route pr-ready-gh-cli-cloud;
 decision ci-wait-reads-run-status, The CI wake-up). The MCP call names its PR by `owner`, `repo` and `pullNumber` in tool_input.
-A call with `draft` absent or true starts none. Each `gh pr ready` in a command gets its own watch, in this one
+A call with `draft` absent or true starts none. `merge <N> --ready` is the merge tool's ready route: the watch reads
+PR <N> in the checkout the call acts in (a -C or --repo-dir value that names a folder, else the call's folder), and its
+green line ends with `run merge <N> --confirm`. Each ready call in a command gets its own watch, in this one
 process. A push command starts none; the merge that lands on main starts the merge watch below. Per PR it reads the head once. It lists that head's runs until a run settles the
 wait (`settled`), waits on it, lists once more at once for a late run, and prints one line. The checkout the hook runs
 in decides what settles: when its .github/workflows files define the rollup job (`all-jobs-passed`, merge.py ROLLUP_JOB;
@@ -34,9 +36,10 @@ schedule, plus one job-log read per watch, made only for a red wake (the first f
 
 Merge watch. `merge <N> --confirm` (the one recogniser is stall_watch `ci_events`) starts a watch of the merge's own push
 run. It reads the PR once, by REST, and the base's rules once. A base with a merge_queue rule is watched on the PR's
-merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap; wakes on merged, on a red group run with its
-failed jobs (ejected, when the PR is closed unmerged), and `still queued` at the deadline; ends silent when no group run
-shows in QUEUE_WINDOW). Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read.
+merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap; wakes on a merge during the watch, on a
+red group run with its failed jobs (ejected, when the PR is closed unmerged), and `still queued` at the deadline; ends
+silent when no group run shows in QUEUE_WINDOW). On that base a PR already MERGED at the watch's first read starts no
+watch and says nothing. Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read.
 A checkout with no workflow file starts none either (a local read). The merge commit's sha holds one per-sha lock, so a
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed, except a run whose name merge.ignoreChecks holds (the pages run: the
@@ -76,10 +79,11 @@ if HERE not in sys.path:
 # failed import ends in an unknown line, never a traceback and exit 1.
 
 MCP_READY_TOOL = "mcp__github__update_pull_request"   # the cloud's ready route: draft false marks a PR ready
-# The word every shell ready call carries, as written (`gh pr ready`). The hook's own check, ready_call and
+# The word every shell ready call carries, as written (`gh pr ready`, `merge N --ready`). The hook's own check, ready_call and
 # the `if` filters on its Bash and PowerShell rows in settings.json (`Bash(*ready*)`) all read it, so a call
 # the hook acts on is a call the filter starts it for.
 READY_WORD = "ready"
+READY_FLAG = "--" + READY_WORD   # `merge <N> --ready`, the merge tool's ready route
 # The word every `merge <N> --confirm` call carries, as the filter reads it. The `if` filters on the Bash and PowerShell
 # rows (`Bash(*confirm*)`) and the hook's own text check read it. That the call is a merge is stall_watch `ci_events`' reading.
 CONFIRM_WORD = "confirm"
@@ -284,6 +288,32 @@ def triggers(command, powershell):
     return found
 
 
+def merge_ready_calls(command, cwd, tool_name="Bash"):
+    """-> [(number, folder)], one per `merge <N> --ready` in the shell command: the merge tool marks PR <N> ready, as
+    `gh pr ready <N>` does. The words are read as stall_watch `ci_events` reads a merge call, so quoted text, a heredoc
+    body, a comment and a `command -v` lookup start nothing; that reader drops this call, since --ready merges nothing.
+    folder is the -C or --repo-dir value that names a folder, else cwd: a value the hook cannot read (a shell variable)
+    names none, so the call's own folder is used, as exported_repo does for GH_REPO."""
+    from guard_core import resolve_command
+    import stall_watch
+    found = {}
+    powershell = tool_name == "PowerShell"
+    for shell_words in stall_watch.shell_calls(command, keep_quoted=True, powershell=powershell):   # keep_quoted: a quoted -C value stays
+        start = resolve_command(shell_words)   # `verdict merge 5 --ready` runs merge
+        if start is None:
+            continue
+        words = shell_words[start:]
+        if not stall_watch.merge_word(words[0]) or READY_FLAG not in words or stall_watch.lookup_prefix(shell_words[:start]):
+            continue
+        number = stall_watch.pr_ref(words[1:])
+        if not number.isdigit():
+            continue
+        chosen = stall_watch.flag_value(words, ("-C", "--repo-dir"))
+        folder = os.path.join(cwd or os.getcwd(), os.path.expanduser(chosen)) if chosen else ""
+        found[number] = folder if os.path.isdir(folder) else cwd
+    return list(found.items())
+
+
 def mcp_ready_calls(tool_input):
     """-> [(selector, repo)] for a GitHub MCP update_pull_request call that marks a PR ready, else [].
     Only `draft` false is a ready call: an absent or true `draft` starts none. The PR is the owner, repo
@@ -448,9 +478,8 @@ def push_done(runs, cwd=None):
 
 def wait_for(sha, cwd, deadline, repo="", push=False, ignore=()):
     """List the head's runs, watch each one (not a cancelled twin), then read each with its jobs.
-    A run that ends skipped is no run: the draft PR's run skips, and the run of `gh pr ready`
-    comes after it. While no run that ran is judged, list again, `pauses` apart; the last
-    pause ends at the deadline, with one list there. After the first run that ran is judged,
+    A run that ends skipped is no run: every job of it skipped, and the real run is still to come.
+    While no run that ran is judged, list again, `pauses` apart; the last pause ends at the deadline, with one list there. After the first run that ran is judged,
     list once more at once, even when the deadline has passed, and judge any run not yet read there, then
     return. The re-list past the deadline may add one list call plus one view per new run. A run still going at the re-list reads as pending, so Unknown. The runs come back
     newest first, as judge_runs reads them: the re-list's runs go ahead of the runs read before,
@@ -707,6 +736,15 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir):
         return "CI unknown on %s: %s: %s" % (ident, type(e).__name__, e)
 
 
+def watch_merge_ready(number, folder, deadline, lock_dir):
+    """-> the one output line of the watch a `merge <number> --ready` starts, or None when it starts none. It is the ready
+    watch (`watch_pr`), and a green line also says the next step."""
+    line = watch_pr(number, "", folder, deadline, lock_dir)
+    if line and line.startswith("CI green "):
+        line += "; run merge %s --confirm" % number
+    return line
+
+
 def merge_calls(command, tool_name, cwd):
     """-> the PR numbers of each `merge <N> --confirm` in the shell command, as stall_watch `ci_events` reads them: the one
     recogniser of that call (a quoted or heredoc `--confirm`, a check mode and an unknown flag are no merge there). A
@@ -739,8 +777,9 @@ def queue_runs(number, repo, cwd):
 
 def watch_queue(pr, number, repo, cwd, deadline, lock_dir):
     """-> the one wake line of a PR on a base with a merge queue, or None when no watch starts. Each poll, on the `pauses`
-    schedule, lists the PR's merge_group runs once, then reads the PR again. A merged PR wakes `merged as <sha>`. A group run
-    that completed red wakes red with its failed jobs, and says ejected when the PR is closed unmerged. A closed PR with no red
+    schedule, lists the PR's merge_group runs once, then reads the PR again. A PR that merges while watched wakes
+    `merged as <sha>` (`watch_merge` starts no watch on one already merged). A group run that completed red wakes red with
+    its failed jobs, and says ejected when the PR is closed unmerged. A closed PR with no red
     run, or an open one with no group run inside QUEUE_WINDOW, ends silent. The deadline wakes `still queued`."""
     gaps = pauses()
     window = time.monotonic() + QUEUE_WINDOW
@@ -766,14 +805,15 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir):
         if pr["state"] == "CLOSED" or (not runs and window - time.monotonic() <= 0):
             return None   # closed with no red group run, or never queued
         if left <= 0:
-            return "PR %s still queued at the deadline: run merge %s --confirm again" % (number, number)
+            return "PR %s still queued at the deadline" % number
         time.sleep(min(next(gaps), left))
         pr = read_pr(number, repo, cwd, merge=True)
 
 
 def watch_merge(number, repo, cwd, deadline, lock_dir):
     """-> the one output line of a merge watch, or None when it starts no watch or the verdict needs no person. The PR is
-    read once by REST: only a MERGED PR with a merge commit sha is watched (a refused or unlanded confirm reads open)."""
+    read once by REST. On a base with no merge queue, only a MERGED PR with a merge commit sha is watched (a refused or
+    unlanded confirm reads open). On a queue base, only a PR that is not MERGED is watched (`watch_queue`)."""
     ident = "PR" + number
     try:
         pr = read_pr(number, repo, cwd, merge=True)
@@ -783,7 +823,9 @@ def watch_merge(number, repo, cwd, deadline, lock_dir):
             return None
         repo = repo_of_url(pr.get("url")) or repo
         if queues(pr, repo, cwd):
-            return watch_queue(pr, number, repo, cwd, deadline, lock_dir)
+            # A PR already merged at this first read means this is the after-merge confirm: a PR just enqueued cannot merge
+            # before the read, since the queue runs its group checks first. So nothing is left to wait for.
+            return None if merged else watch_queue(pr, number, repo, cwd, deadline, lock_dir)
         if not merged:
             return None
         ident = sha[:9]
@@ -823,16 +865,17 @@ def main():
     if not isinstance(data, dict) or data.get("tool_name") not in ("Bash", "PowerShell", MCP_READY_TOOL):
         return 0
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and os.path.isdir(data["cwd"]) else None
-    merges = []
+    merges, ready_merges = [], []
     if data["tool_name"] == MCP_READY_TOOL:
         calls = mcp_ready_calls(data.get("tool_input"))
     else:
         command = data["tool_input"]["command"]
         if READY_WORD not in command and CONFIRM_WORD not in command:
-            return 0   # no `gh pr ready` or `merge --confirm` can hide here: no import, so a broken install wakes no `ls`
+            return 0   # no ready call or `merge --confirm` can hide here: no import, so a broken install wakes no `ls`
         calls = triggers(command, data["tool_name"] == "PowerShell") if READY_WORD in command else []
+        ready_merges = merge_ready_calls(command, cwd, data["tool_name"]) if READY_FLAG in command else []
         merges = merge_calls(command, data["tool_name"], cwd) if CONFIRM_WORD in command else []
-    if not calls and not merges:
+    if not calls and not merges and not ready_merges:
         return 0
     try:
         budget = float(os.environ.get("CI_WAKE_DEADLINE") or DEFAULT_DEADLINE)
@@ -842,7 +885,7 @@ def main():
     lock_dir = os.environ.get("CI_WAKE_LOCK_DIR") or os.path.join(tempfile.gettempdir(), "ci-wake-locks")
     from guard_merge import merge_module
     merge_module()   # load once here, before the threads
-    lines = [None] * (len(calls) + len(merges))
+    lines = [None] * (len(calls) + len(merges) + len(ready_merges))
 
     def work(i, selector, repo):
         lines[i] = watch_pr(selector, repo, cwd, deadline, lock_dir)
@@ -850,8 +893,13 @@ def main():
     def work_merge(i, number):
         lines[i] = watch_merge(number, "", cwd, deadline, lock_dir)
 
+    def work_ready_merge(i, number, folder):
+        lines[i] = watch_merge_ready(number, folder, deadline, lock_dir)
+
     threads = [threading.Thread(target=work, args=(i, *call), daemon=True) for i, call in enumerate(calls)]
     threads += [threading.Thread(target=work_merge, args=(len(calls) + i, n), daemon=True) for i, n in enumerate(merges)]
+    threads += [threading.Thread(target=work_ready_merge, args=(len(calls) + len(merges) + i, *call), daemon=True)
+                for i, call in enumerate(ready_merges)]
     for t in threads:
         t.start()
     for t in threads:

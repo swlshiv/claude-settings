@@ -5,14 +5,15 @@ It also blocks a chat answer to a page item with no send to the page writer, a g
 Reads <config dir>/handoffs/<session_id>.inbox.md, which local_time.py writes for every owner message,
 and the session's handoff beside it. A burst is the messages saved since the last Stop when they are
 two or more, or one message of three or more non-blank lines or two or more bullet lines (BULLET).
-Only a burst's messages need items: a lone short message never triggers the guard. The turn state file
+Only a burst's messages need items: a lone short message never triggers the guard, except a message the owner typed
+while the session ran: local_time.py leaves its key in <session_id>.inbox.mid, and it needs items like a burst's. The turn state file
 <session_id>.inbox.turns (local_time.inbox_paths) holds how many messages earlier Stops saw and which
 were bursts. Each Stop updates it, even with stop_hook_active, so a message is classed once, in the
 turn it arrived. A missing or damaged state file counts every saved message as this turn's. It blocks
 a turn end in these cases:
   - a burst's message has no item lines under it and no spare item. A spare item has the message's minute
-    in its id (`fb-HHMM-`) and sits under a later heading of another minute, under 12 hours after the message
-    (place_spares); every check judges it as that message's item. The reason gives the feedback log's absolute
+    in its id (`fb-HHMM-`) and sits under a later heading of another minute, not before the message and before that
+    clock minute on the next calendar day (place_spares); every check judges it as that message's item. The reason gives the feedback log's absolute
     path, the message's heading line and its line number, and an example item. Items added in any later turn
     count, because each Stop reads the whole file;
   - an item line is not `- <id> [<kind>] -> <home>`, kind one of ruling, task, question, note, standing, page, repo
@@ -101,7 +102,7 @@ a turn end in these cases:
     answer "143 b" never reached the page writer) and F43 ("99 a (done)", same shape), in the
     owner-feedback audit. Cost: one git rev-parse per such block, and a transcript read, inside the
     Stop process. No file written. The transcript is read only for such a block in a repo with a
-    waiting page, or for an open page item. The cost case proves it;
+    waiting page, or for an open page item or an open answered question. The cost case proves it;
   - chat-grant-needs-home. An owner block whose text, fenced text left out, holds a grant word
     (GRANT: approval, approve, approved, grant, granted, authorize, authorized, authorised, go ahead,
     go-ahead, "permission to", "permissions to"; whole words, any case; a bare "permission" is none)
@@ -135,6 +136,14 @@ a turn end in these cases:
     one. Cost: the shared reads of Homes.prefetch, inside the Stop process: per repo at most 3 git
     starts, plus one rev-parse per distinct folder an absolute home names, however many closed notes. When the cwd is in no git repo, the check passes and a systemMessage
     says so;
+  - answered-mark-needs-sent-reply. An open `[question] -> answered` item (checked in every block that holds one, burst
+    or not; a `[closed]` one is never checked) needs one assistant text record after the owner record that anchors its
+    block, anchored as a page item's is. The Stop payload's `last_assistant_message` counts too, when it is not the last
+    text before that record: at Stop the last reply may not be in the transcript yet. Any text counts: no model judges
+    whether it answers. Limits: a payload with no transcript_path passes in silence, and a transcript that cannot be
+    read, or with no owner record for the block, passes with a systemMessage. Risk kind: likely risk. A line marked
+    answered with no answer sent (roadmap step answered-mark-needs-sent-reply, Dec 13 2026, relayed and not measured).
+    Cost: one transcript read per Stop that holds such an item, shared with the page check's. No process, file or timer;
   - an open standing item has an id that is not a whole token in the handoff;
   - audit-hold-defer (decision owner-feedback-inbox; decision precompact-handoff, item 16). While the compaction-audit hold
     reads held (reread_check.audit_held), none of the cases above blocks: the reasons go out as a systemMessage that says the
@@ -275,7 +284,6 @@ HEADING_PREFIX = local_time.HEADING_PREFIX  # the heading and stamp the writer e
 HEADER = re.compile(re.escape(HEADING_PREFIX) + local_time.STAMP_PATTERN + "$")
 STAMP_HHMM = re.compile(local_time.STAMP_PATTERN)
 ITEM_MINUTE = re.compile(r"- fb-(\d{4})-")  # an item line's id minute, HHMM
-SPARE_WINDOW = timedelta(hours=12)  # an id minute has no date, so a spare counts only this soon after
 # The home each kind without a file home takes, as the decision gives it.
 KIND_WORDS = {"question": "answered", "note": "noted (closed: a tracked file, step:<slug> or page:<n>; "
               "not-a-grant when a grant word is no grant)", "standing": "handoff", "page": "page:<n>",
@@ -290,6 +298,8 @@ OLD_NOTES_KEY = "debt-notes"  # the frozen notes file: read for backlog lines an
 NOTES_README = "README.md"  # the notes folder's own file, never a note
 FAIL_OPEN = "Feedback guard: ruling and task homes not checked (%s)."
 FAIL_OPEN_SENDS = "Feedback guard: %s sends not checked (%s)."  # label: page or repo
+ANSWERED_LABEL = "answered"  # the Pages.skip label of an answered question whose reply could not be read
+FAIL_OPEN_ANSWERED = "Feedback guard: answered questions not checked (%s)."
 FAIL_OPEN_CLOSED = "Feedback guard: closed note homes not checked (%s)."
 FAIL_OPEN_FILING = "Feedback guard: page filing not checked (%s)."
 FAIL_OPEN_FORM = "Feedback guard: page form not checked (%s)."
@@ -357,11 +367,25 @@ def read_state(turns, count):
     return seen, burst, judged
 
 
-def burst_indexes(blocks, seen, burst):
+def read_mid_keys(session_id):
+    """The keys (local_time.mid_key) of the messages the owner typed while the session ran, from the file capture
+    writes beside the inbox: the empty set when the file is missing, unreadable or the id has no path."""
+    path = local_time.mid_turn_path(session_id)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return {ln.strip() for ln in f if ln.strip()}
+    except (OSError, TypeError, UnicodeDecodeError):
+        return set()
+
+
+def burst_indexes(blocks, seen, burst, mid=()):
     """Classes the messages saved since the last Stop (those from index `seen`) and returns the
-    indexes of every burst message so far."""
+    indexes of every burst message so far. A message typed mid-turn (its key is in `mid`) needs items
+    whatever its length or its Stop window, so it joins the burst."""
     if is_burst([b["text"] for b in blocks[seen:]]):
         burst = burst | set(range(seen, len(blocks)))
+    elif mid:
+        burst = burst | {i for i in range(seen, len(blocks)) if local_time.mid_key(blocks[i]["stamp"], blocks[i]["text"]) in mid}
     return burst
 
 
@@ -433,6 +457,14 @@ def heading_time(stamp):
         return None
 
 
+def clock_time(stamp):
+    """The date and time a heading's stamp shows on the local clock, with no offset, or None as in heading_time."""
+    try:
+        return datetime.fromisoformat(stamp[:16])
+    except ValueError:
+        return None
+
+
 def example_item(stamp):
     """An item line the check accepts (ITEM and JOT) for the message at `stamp`: id `fb-HHMM-1`."""
     minute = heading_minute(stamp)
@@ -442,17 +474,18 @@ def example_item(stamp):
 def place_spares(blocks, burst):
     """`blocks` as the checks read them. A burst message with no items takes one spare item of its heading's
     minute from a later heading, and the item is then judged as its own. That heading is of another minute
-    (one of the same minute keeps its items) and under SPARE_WINDOW after the message. One item covers one
-    message."""
+    (one of the same minute keeps its items), is not before the message, and shows a date and clock time before
+    the message's clock minute on the next calendar day, when the id's minute comes round again. One item covers
+    one message."""
     out = [dict(b, items=list(b["items"])) for b in blocks]
     for n, b in enumerate(out):
         if b["items"] or n not in burst:
             continue
-        minute, sent = heading_minute(b["stamp"]), heading_time(b["stamp"])
+        minute, sent, shown = heading_minute(b["stamp"]), heading_time(b["stamp"]), clock_time(b["stamp"])
         for later in out[n + 1:]:
             at = heading_time(later["stamp"])
-            if (heading_minute(later["stamp"]) == minute or sent is None or at is None
-                    or not timedelta() <= at - sent < SPARE_WINDOW):
+            if (heading_minute(later["stamp"]) == minute or sent is None or at is None or at < sent
+                    or clock_time(later["stamp"]) >= shown + timedelta(days=1)):
                 continue
             found = next((i for i, ln in enumerate(later["items"])
                           if (m := ITEM_MINUTE.match(ln)) and m.group(1) == minute), None)
@@ -1006,8 +1039,9 @@ class Pages:
     for the systemMessage line. An unreadable transcript stands down every block; a block with no
     owner record stands down alone."""
 
-    def __init__(self, path):
+    def __init__(self, path, last_message=None):
         self.path, self.records, self.owners, self.unread, self.skip = path, None, None, None, {}
+        self.last_message = last_message if isinstance(last_message, str) else ""
         self.failed, self.queued, self.delivered, self.cleared = set(), set(), set(), {}
 
     def _load(self):
@@ -1031,6 +1065,19 @@ class Pages:
                 if text is not None:
                     self.owners.append((i, norm(text)))
         return not self.unread
+
+    def replied(self, text, k, stamp):
+        """False only when an assistant text follows nowhere after the owner record that anchors the k-th block with
+        this text: not in the transcript, and not as the hook's last_assistant_message, which the transcript may not
+        hold yet. That message counts only when it differs from the last text before the record. True too when there
+        is no transcript_path, or the check stands down."""
+        if not self.path:
+            return True
+        start = self._start(text, k, stamp, ANSWERED_LABEL)
+        if start is None or _last_text(self.records[start:]):
+            return True
+        last = norm(self.last_message)
+        return bool(last) and last != norm(_last_text(self.records[:start]))
 
     def is_writer(self, session_id):
         """True when the transcript's newest meta/page get names `session_id` as the page writer. False when it
@@ -1524,6 +1571,12 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
                 found = None if it[3] else repo_problem(it[0], it[1], text, seen[text], b["stamp"], pages)
                 if found:
                     out.append(found)
+            elif it[1].startswith("[question]"):
+                if (pages is not None and not it[3] and home_word(it[1]).rstrip(".,;:").lower() == KIND_WORDS["question"]
+                        and not pages.replied(text, seen[text], b["stamp"])):
+                    out.append("%s is marked %s, and the transcript shows no reply after the owner's message at %s:"
+                               " write the answer in the reply, then end the turn again"
+                               % (it[0], KIND_WORDS["question"], b["stamp"]))
             elif homes is not None and it[1].startswith(("[ruling]", "[task]")):
                 found = homes.problem(it[0], it[1][1:it[1].index("]")], it[1], grant)
                 if found:
@@ -2190,7 +2243,7 @@ def inbox_stop(hook):
         homes, flags, note = Homes(hook.get("cwd"), session_repo(hook.get("session_id"))), [], None
         if blocks is not None:
             seen, burst, judged = read_state(turns, len(blocks))
-            burst = burst_indexes(blocks, seen, burst)
+            burst = burst_indexes(blocks, seen, burst, read_mid_keys(hook.get("session_id")))
             flags, note = judge_stop(homes, inbox, blocks, judged)
             ids = [it[0] for b in blocks for it in map(item, b["items"]) if it is not None and it[2]]
             write_state(turns, len(blocks), burst, list(dict.fromkeys((judged or []) + ids)))
@@ -2206,11 +2259,12 @@ def inbox_stop(hook):
                     handoff = f.read()
             except OSError:
                 handoff = ""
-            pages = Pages(hook.get("transcript_path"))
+            pages = Pages(hook.get("transcript_path"), hook.get("last_assistant_message"))
             found = problems(blocks, handoff, homes, burst, pages, inbox, hook.get("session_id"))
             reasons = found  # a mark never blocks: it goes in systemMessage, ahead of the notes
             notes = flags + ([FAIL_OPEN % homes.skip] if homes.skip else []) + ([note] if note else []) + (
-                [FAIL_OPEN_SENDS % (label, "; ".join(why)) for label, why in sorted(
+                [FAIL_OPEN_ANSWERED % "; ".join(why) if label == ANSWERED_LABEL
+                 else FAIL_OPEN_SENDS % (label, "; ".join(why)) for label, why in sorted(
                     pages.skip.items(), key=lambda kv: kv[0] != "page")])
             if homes.skip_closed:
                 notes.append(FAIL_OPEN_CLOSED % homes.skip_closed)

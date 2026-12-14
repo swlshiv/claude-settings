@@ -17,7 +17,7 @@ The owner's reading, Nov 1 20:54 CST: the rule keeps main from moving under a ru
 - The guard reads the other PRs only after this head is settled.
 - Required names: the repo's pinned `merge.requiredChecks` list, else the ruleset or the branch protection. The guard's ruling (orchestrator, Oct 28): with none (HTTP 404), every reported pending check on the other ready PR counts. A protection read that fails any other way is unknown, and denies.
 - A failed read refuses. Unknown is red, as in decision ci-unknown-is-red (an unknown read in CI is red).
-- The refusal names the other PR, and the check with its link or the workflow that runs. It says to wait. `--express` keeps the brake and adds the prose-only entry rule (ruling R59 part 5, a ruled prose change skips the batch queue and runs only the checks that read its files; decision owner-override). The session that watches the other PR wakes when its run ends. A red run also posts the CI-done comment (rule git-ci-done-comment-wakes).
+- The refusal names the other PR, and the check with its link or the workflow that runs. It says to wait. `--express` keeps the brake and adds the prose-only entry rule (ruling R59 part 5, a ruled prose change skips the batch queue and runs only the checks that read its files; decision owner-override). The session that watches the other PR wakes when its run ends. A red run also posts the CI-done comment (action `ci-done-comment`).
 - No reason flag lifts this refusal.
 
 Express lane:
