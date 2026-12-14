@@ -279,8 +279,8 @@
   merge <pr> --ready      a lane's one act on its own draft: the draft step of --confirm (merges origin/<base> into no head: a head that lacks its tip but merges
                           cleanly is kept and the green draft run stands; rebuild the records page; run the repo's ready checks: the ci-job
                           steps on that head, the debt-close lint and the open-PR clash on the head; one plain push of the page commit,
-                          or no push when its page is current; ask the host to mark the PR
-                          ready) and nothing more. A PR that is ready already is left as it is. It
+                          or no push when its page is current; mark the PR ready, on a computer by `gh pr ready` and only
+                          when the run pushed no page commit: after a push, a later run marks it) and nothing more. A PR that is ready already is left as it is. It
                           merges no pull request, takes no lock and needs no merge role. A red head or a head that conflicts with the base is not marked ready.
                           The step also closes each open PR the body names as replaced, after the checks and the push and before the ready mark.
                           A cloud session that records the standing role gets one warning line first when the body lacks its own `Session: https://claude.ai/code/<id>` link
@@ -297,6 +297,9 @@
                           A conflict on the generated index alone (the records page and the catalog) is skipped with one note line, since CI and the merge tool rebuild them; a conflict on any other path, a concept page included, is still a clash.
                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
+  merge <pr> --take-out   take this session's own pull request out of its base's merge queue (GraphQL dequeuePullRequest), under the merge lock. Merges nothing.
+                          Refused: a cloud session (no GraphQL), a batch integration PR (its freeze block holds its lanes), a base with no queue or a queue rule with no
+                          max_entries_to_build, a PR that is not queued, and a PR among the first max_entries_to_build entries, which are being built (take_out).
   merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the cs-step slug of the session's own record. The role file records the lane
                           alone. A batch runner's or a standing session's role is the hat lease it holds (ruling 992a): lease/batch-runner makes a batch runner, and
                           lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that merges only its own pull request (see standing_refusal).
@@ -315,7 +318,7 @@ GitHub App installation token, on the App's budget (app_token; decision gh-api-b
 A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT pulls/N/merge and a push to refs/heads, so the lock is a
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
-(no lane-lint lift), Host.enqueue sends the one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session prints the MCP auto-merge call instead.
+(no lane-lint lift), Host.enqueue sends the merge path's one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session prints the MCP auto-merge call instead.
 `merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
 An enqueue holds the merge lock for one span (confirm): the queue-entry read (Host.queue_entries), the `git merge-tree` of the head with each entry's head (queue_clash) and the enqueue call; the fetch of the branch heads runs before the take. The record claim, its push, prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the span (take_merge_lock, patient). confirm refuses on a conflict, naming the entry and files, and on a failed read: the queue, a head the clone lacks, or a merge-tree with no answer (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
@@ -460,6 +463,7 @@ FAST_ONLY_STOP = ("the green proof of {sha} is fast-only: its run skipped the su
                   "Merge it through the merge queue, or push a head whose run is full. Nothing was claimed or pushed " + QUEUE_CITE)
 UNFINISHED_STATUSES = ("requested", "waiting", "pending", "queued", "in_progress")  # every GitHub run status short of completed, in the order a run moves; GitHub's status filter takes one a call
 ENQUEUE_MUTATION = "mutation($id: ID!, $oid: GitObjectID) { enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $oid}) { mergeQueueEntry { id } } }"
+DEQUEUE_MUTATION = "mutation($id: ID!) { dequeuePullRequest(input: {id: $id}) { mergeQueueEntry { id } } }"
 QUEUE_ENTRIES_QUERY = ("query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) "
                        "{ entries(first: 100) { pageInfo { hasNextPage } nodes { position state pullRequest { number headRefOid } } } } } }")
 QUEUE_ENTRY_GONE = "UNMERGEABLE"  # a merge-queue entry state: GitHub is about to drop the entry, so a head need not clear it
@@ -2110,6 +2114,14 @@ class Host:
     def enqueue(self, n, sha):
         """Put pull request n in the base's merge queue at head `sha` (GraphQL enqueuePullRequest, expectedHeadOid: GitHub refuses a head that moved). -> (True, "") or (False, why).
         Arms nothing else. A network error raises NetStop, never a refusal: the entry may exist."""
+        return self.queue_write(n, ENQUEUE_MUTATION, "-f", f"oid={sha}")
+
+    def dequeue(self, n):
+        """Take pull request n out of its base's merge queue (GraphQL dequeuePullRequest). -> (True, "") or (False, why). A network error raises NetStop, never a refusal: the entry may be gone."""
+        return self.queue_write(n, DEQUEUE_MUTATION)
+
+    def queue_write(self, n, mutation, *fields):
+        """Send one merge-queue mutation for pull request n, whose node id is its `id` variable. -> (True, "") or (False, why)."""
         c, out = self.api(f"pulls/{n}", memo=False)
         try:
             node = json.loads(out)["node_id"] if not c else None
@@ -2117,7 +2129,7 @@ class Host:
             node = None
         if not node:
             return False, f"cannot read the node id of #{n}: {out}"
-        c, out = self.gh(["api", "graphql", "-f", f"query={ENQUEUE_MUTATION}", "-f", f"id={node}", "-f", f"oid={sha}"], self.cwd)
+        c, out = self.gh(["api", "graphql", "-f", f"query={mutation}", "-f", f"id={node}", *fields], self.cwd)
         return (False, out) if c else (True, "")
 
     def queue_entries(self):
@@ -2697,10 +2709,12 @@ class Host:
         self.pause(30)  # no gh call: the next pass reads the checks (decision ci-wait-reads-run-status)
 
     def ready(self, n):
-        """Mark a draft ready after the records step. -> (ok, why). Bandaid: it sends nothing and returns False. `gh pr ready`
-        is GraphQL, which a cloud session answers with HTTP 403, and this tool sends no GraphQL (c53). The REST route this tool
-        could send is unmeasured (route pr-ready-gh-api-cloud). The caller then says to mark it ready by the session's route."""
-        return False, f"this tool sends no GraphQL and no unmeasured REST route. {READY_ROUTES}"
+        """Mark a draft ready after the records step. -> (ok, why). Locally `gh pr ready <n>`. A cloud session gets HTTP 403 on that GraphQL call, so
+        it sends nothing and answers (False, the routes): the caller prints them. The REST route is unmeasured (route pr-ready-gh-api-cloud). A failed call is (False, its output)."""
+        if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+            return False, f"a cloud session has no GraphQL. {READY_ROUTES}"
+        c, out = self.gh(["pr", "ready", str(n), *self._repo_args()], self.cwd, idempotent=True)
+        return (False, out) if c else (True, "")
 
     def to_draft(self, n):
         """Return pull request n to draft. -> (ok, why). Locally `gh pr ready <n> --undo`. A cloud session gets HTTP 403 on that GraphQL call, so
@@ -7262,8 +7276,8 @@ def ready_checks_while_waiting(root, checks, n, info, base, default):
     return []
 
 def draft_step(root, cfg, n, host, info, merge_main=False):
-    """`merge <pr> --confirm` on a draft: rebuild the generated pages on the head (the records page, the catalog, the concept pages: rebuild_pages), push the one commit, mark the pull request ready, and
-    stop. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
+    """`merge <pr> --confirm` on a draft: rebuild the generated pages on the head (the records page, the catalog, the concept pages: rebuild_pages), push the one commit, and
+    stop. A run that pushed no page commit also marks the pull request ready. After a push the mark waits for the next run. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
     merge_main (only `merge <pr> --ready` passes it): the step merges main into no head. A head that lacks the tip but merges cleanly with it keeps its head and the green draft run stands; the page is rebuilt on that head, a stale page is one more commit, the ready checks run once on it, and one plain push sends any page commit. A conflict stops, as holds_base reads it.
     On the default base, a conflict (holds_base) or a Record-claim head stops the step. On another base the step pushes nothing, never reads the claim, and marks the pull request ready once any readyChecks pass on the dry merge of the head into the base; a conflict stops it there only when readyChecks are declared (open_merge_worktree). A failed check or push leaves the pull request a draft. The step moves the head only by its own page commit.
     Order of the gates, before any push: the head's checks (head_state: red or unread stops), the head's config (head_config_refusal), then draft_run_verdict, which must read pass for the head as the PR holds it. An unknown run on a head that holds no draft workflow counts as a pass; any other state stops and the pull request stays a draft.
@@ -7311,6 +7325,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     if not checks:
         say(READY_NO_CHECKS_LINE)
     default = base == cfg["defaultBranch"]
+    sent = False  # this run pushed a page commit
     if not default:
         say(f"merge: {base} is not the default branch ({cfg['defaultBranch']}). The records page is rebuilt only for it. Nothing was pushed.")
         if not checks:
@@ -7338,7 +7353,6 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                         say(f"merge: {stands}. The green run stands.")
                 rebuilt, ran, dropped = rebuild_pages(wt, base)  # the changed generated pages, one commit; the call site rebuild_records had (decision records-index-at-merge)
                 sha = commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=dropped) if rebuilt else None
-                sent = False
 
                 def send():  # the one push of the step: HEAD holds the tool's own commit only (the page), in a worktree cut from the head
                     nonlocal sent
@@ -7363,8 +7377,10 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
         finally:
             drop_worktree(root, tmp, wt)
     close_replaced(host, n, info)  # after the checks and the push, so a red or refused step closes nothing; before the ready mark, which may stay unmarked
-    ok, why = host.ready(n)
-    if ok:
+    ok, why = (False, "") if sent else host.ready(n)  # a head this run pushed takes no mark from it
+    if sent:
+        say(f"merge: #{n} stays a draft: this run pushed a page commit, so it did not mark the pull request ready. After the draft run of the new head shows, run this again. No pull request was merged.")
+    elif ok:
         say(f"merge: #{n} is ready now. No pull request was merged. When its run is green, run --confirm again to merge.")
     else:
         say(f"merge: #{n} stays a draft ({' '.join(why.split()) or 'no reason given'}). Mark it ready after its draft run shows, then run --confirm again to merge. No pull request was merged.")
@@ -7416,12 +7432,15 @@ def lock_limit(name):
         return globals()[name]
     return limits.limit(LOCK_LIMIT_ROWS[name])
 
-def take_merge_lock(lock, base, patient=False):
+ENQUEUE_SPAN = "enqueue (the queue read, the merge-trees and the enqueue call)"  # what a queue run does under the merge lock
+
+def take_merge_lock(lock, base, patient=False, span=ENQUEUE_SPAN):
     """The one place the merge lock is taken, for every path (confirm), always for the fixed LOCK_TTL_SECONDS.
     `patient` (a queue run before its enqueue span, which holds the lock for the queue read, the merge-trees and the enqueue call: the hold is unmeasured): a live lock (Held) is waited for in tries of ENQUEUE_LOCK_POLL_SECONDS through the lock's own
     pause, and the last Held stops the run as before. The wait ends at the first of two bounds: the monotonic deadline ENQUEUE_LOCK_WAIT_SECONDS from the first try (each try makes two
     remote reads, so a count of pauses alone would run longer), and the count of tries, ENQUEUE_LOCK_WAIT_SECONDS // ENQUEUE_LOCK_POLL_SECONDS. The count is what ends a run whose pause
-    sleeps no real time (a test lock's stubbed pause, on a frozen clock). Any other stop ends the wait at once. Not patient (a PUT merge): the first Held stops."""
+    sleeps no real time (a test lock's stubbed pause, on a frozen clock). Any other stop ends the wait at once. Not patient (a PUT merge): the first Held stops.
+    `span` names what the run holds the lock for, in the one wait line. A take-out (take_out) waits as an enqueue does, under its own span."""
     tries, deadline, wait_seconds, poll_seconds = 0, 0, 0, 0  # a PUT merge reads no row: the first Held stops it
     if patient:
         wait_seconds, poll_seconds = lock_limit("ENQUEUE_LOCK_WAIT_SECONDS"), lock_limit("ENQUEUE_LOCK_POLL_SECONDS")
@@ -7436,7 +7455,7 @@ def take_merge_lock(lock, base, patient=False):
             if tries <= 0 or time.monotonic() >= deadline:
                 raise
             if not said:
-                say(f"merge: {e}\nmerge: this run holds the lock only for its enqueue (the queue read, the merge-trees and the enqueue call), so it waits up to {wait_seconds} s for it.")
+                say(f"merge: {e}\nmerge: this run holds the lock only for its {span}, so it waits up to {wait_seconds} s for it.")
                 said = True
             tries -= 1
             getattr(lock, "pause", time.sleep)(poll_seconds)
@@ -7672,6 +7691,58 @@ def wait_head_green(host, n, sha, minutes, needs_proof):
             say(f"merge: waiting, with the lock released, for the checks of the healed head {sha[:9]} (at most {minutes} minutes) ...")
             said = True
         host.pause(host.minute)
+
+def take_out_refusal(info, h, repo_dir=None):
+    """-> why this session may not take `info`'s pull request out of the queue (it is not its own), or None. A lane: lane_own_pr_refusal. A session with a hat lease or a cloud
+    session id: the body holds its own link (own_session_link). A local session with neither is unjudged, as --confirm and --ready leave it."""
+    from override import remote_session_id
+    record = read_merge_record(repo_dir)
+    if record and record["role"] == LANE_ROLE:
+        return lane_own_pr_refusal(info, h, marking_ready=True, repo_dir=repo_dir)
+    if (record or remote_session_id()) and not own_session_link(info.get("body")):
+        return "this session did not open this pull request, so it may not take it out of the queue."
+    return None
+
+def take_out(n, host, lock, info, session="", repo_dir=None):
+    """`merge <pr> --take-out`: take this session's own pull request out of its base's merge queue. -> 0, or Stop with nothing taken out.
+    The queue read and the removal run under the merge lock, as an enqueue does, so no enqueue of this tool slips between them.
+    The first max_entries_to_build entries of the queue are being built and stay in; the number is the base's merge_queue rule's, never one of this code's."""
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        raise Stop(f"a cloud session has no GraphQL, so it can neither read the merge queue nor take #{n} out of it. Run it on a computer. Nothing was taken out {QUEUE_CITE}")
+    if info["state"] != "OPEN":
+        raise Stop(f"the pull request is {info['state']}. Nothing was taken out {QUEUE_CITE}")
+    why = take_out_refusal(info, host, repo_dir)
+    if why:
+        raise Stop(f"{why} {ROLE_CITE}")
+    if is_integration_pr(info):
+        raise Stop(f"#{n} is a batch integration pull request, and its frozen block holds its lanes. Nothing was taken out {FREEZE_CITE}")
+    base = info["base"]
+    host.use_memo = False  # each read is fresh (Host.use_memo)
+    rule = host.queue_rule()
+    if not rule:
+        raise Stop(f"{base} has no merge queue, so #{n} is in none. Nothing was taken out {QUEUE_CITE}")
+    window = (rule.get("parameters") or {}).get("max_entries_to_build")
+    if not isinstance(window, int):
+        raise Stop(f"the merge_queue rule of {base} holds no max_entries_to_build, so which entries are being built is unknown. Nothing was taken out {QUEUE_CITE}")
+    lock.holder = {"pr": n, "branch": info["branch"], "session": session}
+    with release_on_signals():
+        token = take_merge_lock(lock, base, patient=True, span="removal from the queue (the queue read and the dequeue call)")
+        try:
+            host.before_wait = getattr(lock, "extend_for", None)
+            queued = [m for m, _ in host.queue_entries()]  # an UNMERGEABLE entry is left out, which only moves a later one nearer the front
+            if n not in queued:
+                raise Stop(f"#{n} is not an entry of the merge queue of {base}, or GitHub marks it {QUEUE_ENTRY_GONE} and drops it itself. Nothing was taken out {QUEUE_CITE}")
+            position = queued.index(n) + 1
+            if position <= window:
+                raise Stop(f"#{n} is entry {position} of the queue, and the first {window} entries are being built (max_entries_to_build). Nothing was taken out {QUEUE_CITE}")
+            ok, why = host.dequeue(n)
+            if not ok:
+                raise Stop(f"#{n} was not taken out of the merge queue: {why} {QUEUE_CITE}")
+        finally:
+            host.before_wait = None
+            lock.release(base, token)
+    say(f"merge: #{n} is out of the merge queue of {base}. No pull request was merged.")
+    return 0
 
 def queue_clash(host, wt, n, sha):
     """-> the refusal text when the head `sha` of #n conflicts, by `git merge-tree`, with the head of a merge-queue entry ahead of it (Host.queue_entries), else "". The text names each entry
@@ -10537,6 +10608,7 @@ def build_parser():
     p.add_argument("--step", metavar="SLUG", help="with --role lane: the cs-step slug of this session's own record; the lane's confirm runs only on a pull request whose head is that step's lane branch")
     p.add_argument("--ready", action="store_true", help="mark a lane's draft pull request ready (after its review, and again after any return to draft): on the default branch the records step and the repo's ready checks, then close each open pull request the body names as replaced, then the host's mark; a ready pull request is left as it is; merges no pull request, takes no lock")
     p.add_argument("--fast-checks", action="store_true", help="the pre-ready run on a dry merge of the pull request onto its base, read-only: one pass, fail or unknown line per check; takes no lock, pushes nothing, marks nothing ready, posts nothing")
+    p.add_argument("--take-out", action="store_true", help="take this session's own pull request out of the base's merge queue, under the merge lock; refused for an entry that is being built and for a batch integration PR; merges nothing")
     p.add_argument("--unlock", nargs="?", const=True, metavar="BRANCH")
     p.add_argument("--undo-check-unknown-ok", default="", metavar="REASON", help="go on when the silent-undo check cannot read the history; logged")
     p.add_argument("--base-red-ok", default="", metavar="REASON", help="go on when the base's latest run is red or unreadable (this merge carries the fix); logged")
@@ -10701,6 +10773,9 @@ def run_main(argv, host=None, lock=None, hosts=None):
         p.error("--draft-idle stands alone")
     if a.idle_lanes or a.touches or a.release_check or a.audit_prs or a.review_tally or a.draft_idle or a.main_run:
         pass  # stands alone: checked above
+    elif a.take_out:
+        if a.pr is None or a.confirm or a.unlock is not None or a.role is not None or a.reviewed or a.review_record or a.lane_lint or a.ready or a.fast_checks:
+            p.error("--take-out takes a pull request number and stands alone")
     elif a.fast_checks:  # the read-only pre-ready run: no lock, no push, no ready mark
         if a.pr is None or a.confirm or a.unlock is not None or a.role is not None or a.reviewed or a.review_record or a.lane_lint or a.ready:
             p.error("--fast-checks takes a pull request number and stands alone")
@@ -10848,6 +10923,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 info = h.pr(a.pr)  # the PR's base decides which config; confirm and preview reuse this read
             except (subprocess.TimeoutExpired, OSError, ValueError) as e:  # ValueError: gh printed a reply that is not JSON. The second step of a two-step confirm reads here with its claim already pushed, so no read that could not run may revert it
                 raise Unproven(f"the result is unknown: the pull request #{a.pr} could not be read: {type(e).__name__}: {' '.join(str(e).split())[:300]}. This run changed nothing; a claim an earlier run pushed stays on its branch. Run again {UNKNOWN_CITE}.") from e
+        if a.take_out:  # before the conflict refusal and the config read: a conflicting entry may leave the queue, and nothing here reads the config
+            return take_out(a.pr, h, lock, info, a.session, a.repo_dir)
         if a.review_record:
             if info["state"] != "OPEN":
                 raise Stop(f"the pull request is {info['state']} " + REVIEW_CITE)

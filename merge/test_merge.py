@@ -200,6 +200,7 @@ class FakeHost:
         self.queue_ahead, self.queue_snapshots, self.queue_stop = [], [], None  # queue_ahead: (number, head) of each entry ahead, in queue order (queue_entries); queue_snapshots: each read of the queue; queue_stop: the reason a read stops with, in place of an answer (an unreadable queue)
         self.queue, self.enqueued, self.on_enqueue = None, [], None  # queue: the base's merge_queue rule a case sets (QUEUE_RULE), None for no queue; enqueued: each (n, sha) enqueue call; on_enqueue: a hook that runs inside the call, with the lock held
         self.lock_probe, self.queue_lock = None, []  # lock_probe: a callable Env sets to read the merge lock on origin (True while it is held); queue_lock: that read at each queue read, in order
+        self.dequeued, self.dequeue_lock, self.on_dequeue = [], [], None  # dequeued: each n a take-out call removed from the queue; dequeue_lock: the merge lock's read inside each call; on_dequeue: a hook that runs inside the call, with the lock held
         self.fast_only_on = False  # a case sets True: the head's suite jobs were skipped by the fast-PR flag (build D), so the green proof is fast-only
         self.merge_commit = None  # the merge commit of the pull request once a queue merged it (pr() reports it as merge_commit); None while it is open
         self.state_reads = []  # the sha of each head_state read, in order: a case proves a read named the sha it waited on
@@ -271,6 +272,13 @@ class FakeHost:
         self.enqueued.append((n, sha))
         if self.on_enqueue:
             self.on_enqueue()
+        return True, ""
+
+    def dequeue(self, n):  # the fake of Host.dequeue (GitHub's dequeuePullRequest for pull request n) -> (ok, why); on_dequeue runs inside the call
+        self.dequeued.append(n)
+        self.dequeue_lock.append(self.lock_probe() if self.lock_probe else None)
+        if self.on_dequeue:
+            self.on_dequeue()
         return True, ""
 
     def fast_only(self, sha):  # the fake of Host.fast_only: True when the head's suite jobs were skipped by the fast-PR flag (build D)
@@ -4961,6 +4969,10 @@ if a[:1] != ["api"]:
         sys.exit(0)
     if a[:2] == ["run", "watch"]:
         sys.exit(0)
+    if a[:2] == ["pr", "ready"] and "--undo" not in a and os.environ.get("CLAUDE_CODE_REMOTE") != "true":  # Host.ready on a computer: `gh pr ready <n>` marks the draft ready; a cloud session has no GraphQL and falls through to graphql()
+        if S.get("ready_fail"):  # the text of a refused mark (a case sets it)
+            print(S["ready_fail"]); sys.exit(1)
+        S["draft"] = False; save(); sys.exit(0)
     if a[:1] == ["auth"]:  # `gh auth token --user <login>` prints the login's seeded token, or exits 1 when none is seeded; any other auth call (gh auth switch) only logs
         if a[1:2] == ["token"]:
             tok = (S.get("auth_tokens") or {}).get(a[a.index("--user") + 1] if "--user" in a else "")
@@ -9050,7 +9062,7 @@ class CloseReplaced(Env):
     repo, and not as `see #N` or `related #N`. A number list counts only when the line or sentence ends right after it, so `Replaces #1 in the docs`
     names nothing. Each case reads the fake gh's calls: at most one read of each named pull request, one
     `PATCH pulls/<N> state=closed` and one pointer comment for each open one, and no call at all to a pull request the body does not close.
-    The close does not wait on the ready mark: the real Host's ready returns False, and the step still closes. A batch integration PR closes none
+    The close does not wait on the ready mark: a mark the host refuses (ready_fail) and the step still closes. A batch integration PR closes none
     of its members at --ready; a landed `--confirm` of it closes each open member, with a `Merged in #N as <sha>` pointer (owner goal, 10:47 CST
     Nov 20: members close only after it merges). Not a GhHalf subclass: the GhHalf tests must not run twice."""
     set, calls, gh_host, go, gh_state = GhHalf.set, GhHalf.calls, GhHalf.gh_host, GhHalf.go, GhHalf.gh_state
@@ -9214,6 +9226,12 @@ class CloseReplaced(Env):
 
     def test_a_replaces_line_closes_the_named_open_pull_request_at_ready(self):
         rc, out = self.ready(3210, "Replaces #1636", named=[(1636, "open")])
+        self.assert_closed_with_pointer(1636, 3210, out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_refused_ready_mark_still_closes_the_named_open_pull_request(self):  # the close does not wait on the mark: a refused `gh pr ready` leaves the pull request a draft, and the close stands
+        rc, out = self.ready(3210, "Replaces #1636", named=[(1636, "open")], ready_fail="HTTP 422: Unprocessable Entity")
+        self.assertIn("stays a draft", out, "scope: the refused mark was not printed as a draft that stays: " + out)  # the mark was refused, so the close runs past a draft
         self.assert_closed_with_pointer(1636, 3210, out)
         self.assertEqual(rc, 0, out)
 
@@ -14580,7 +14598,7 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.log1("%s", "origin/feat"), "Rebuild the records page")
         self.assertEqual(self.show("feat", merge.RECORDS_PAGE), page().strip())
-        self.assertEqual(self.host.readies, [7])
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
         self.assertEqual(self.head("main"), main_before, "the draft step moved main")
         self.assertFalse(getattr(self.host, "merged", False), out)
 
@@ -14621,10 +14639,12 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(rc, 0, out)
         shape = ["concepts" if "--concepts" in args else "records-only" if RECORDS_ONLY in args else "catalog" for args in self.generator_calls()]
         self.assertEqual(shape, ["catalog", "concepts", "records-only"], "the draft ready pass did not run the three generated-page writes in order: %s" % shape)
+        rc, out = self.run_merge("7", "--confirm")  # marks the draft ready on the head phase one pushed; merges nothing
+        self.assertEqual(rc, 0, out)
         before = self.generator_runs()
         runs = []
         DraftReady.spy_rebuilds(self, [], runs)  # the one spy of the rebuild and generator runs, reused here
-        rc, out = self.run_merge("7", "--confirm")
+        rc, out = self.run_merge("7", "--confirm")  # the merge path, on that ready head
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), "the merge path did not merge the head the ready pass pushed: %s" % out)
         ran = self.generator_calls()[before:]
@@ -14835,7 +14855,7 @@ class RecordsRebuild(RecordsEnv):
         self.assertIn(merge.RECORDS_PAGE, self.log1("%(trailers:key=Drops-lines,valueonly)", after))
         self.assertEqual(self.log1("%(trailers:key=Record-claim,valueonly)", after).strip(), "")
         self.assertEqual(self.show("feat", merge.RECORDS_PAGE), page("gap-one").strip())
-        self.assertEqual(self.host.readies, [7])
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
         self.assertFalse(getattr(self.host, "merged", False), out)
 
     def test_prepare_claims_no_record_numbers(self):
@@ -14849,20 +14869,25 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(sh(self.co, "git", "log", f"{before}..{after}", "--format=%s"), "Rebuild the records page")
         self.assertEqual(sh(self.co, "git", "log", f"{before}..{after}", "--format=%(trailers:key=Record-claim,valueonly)").strip(), "")
         self.assertIn("id: pending", self.show("feat", "docs/decisions/second.md"))
-        self.assertEqual(self.host.readies, [7])
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_prepare_then_confirm_merges_the_head_prepare_pushed(self):
-        # The one CI run of a batch: the draft confirm pushes the page and marks the pull request ready. The ready confirm
-        # finds the page current, pushes nothing, and merges the sha the draft step pushed.
+        # The one CI run of a batch: the draft confirm pushes the page and stays a draft. The next confirm finds the page current,
+        # pushes nothing and marks the pull request ready. The confirm after that merges the sha the draft step pushed.
         self.kinds_off()
         self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
         rc, out = self.draft_confirm()
         self.assertEqual(rc, 0, out)
         prepared = self.head()
-        self.assertFalse(self.host.draft, "the draft confirm did not mark the pull request ready")
+        self.assertTrue(self.host.draft, "the draft confirm marked the pull request ready after it pushed the page")
         rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.host.readies, [7], "the ready confirm marked it ready again")
+        self.assertEqual(self.head(), prepared, "the mark run pushed a commit")
+        self.assertEqual(self.host.readies, [7], "the mark run did not mark it ready once")
+        self.assertFalse(getattr(self.host, "merged", False), "the mark run merged the pull request: " + out)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.host.readies, [7], "the merge run marked it ready again")
         # deleteBranch removes `feat` after the merge, so read the merge commit instead. Its second parent is the sha
         # the draft step pushed. The ready confirm pushed no commit after it, and waited on none.
         self.assertEqual(self.rev("origin/main^2"), prepared, "the ready confirm pushed a commit after the draft step")
@@ -14890,7 +14915,7 @@ class RecordsRebuild(RecordsEnv):
         rc, out = self.draft_confirm()
         self.assertNotEqual(rc, 0, "refused push: " + out)
         self.assertEqual(self.head(), before, "refused push: the head moved")
-        self.assertEqual(len(self.host.readies), 2, "refused push: the pull request was marked ready")
+        self.assertEqual(len(self.host.readies), 1, "refused push: the pull request was marked ready")  # the stale page's run pushed and took no mark; the current page's run took the one; the refused push takes none
         self.assertEqual(asked, [], "refused push: merge was called")
         self.main_debt_conflicts()  # main moves on with a conflicting debt: the head is behind it
         rc, out = self.draft_confirm()
@@ -14910,7 +14935,7 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(len(told), 1, out)
         self.assertNotEqual(self.head(), before, "the push was not kept")
         self.assertEqual(self.show("feat", merge.RECORDS_PAGE), page("gap-one").strip())
-        self.assertEqual(self.host.readies, [7])
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
         self.assertTrue(self.host.draft, "the refused ready cleared the draft flag")
         self.assertFalse(getattr(self.host, "merged", False), out)
 
@@ -14925,7 +14950,7 @@ class RecordsRebuild(RecordsEnv):
         self.assertNotIn("BEHIND", out)
         self.assertNotEqual(self.head(), before, "the stale page was not pushed")
         self.assertEqual(self.show("feat", merge.RECORDS_PAGE), page("gap-one").strip())
-        self.assertEqual(self.host.readies, [7])
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_prepare_says_unknown_not_behind_when_the_base_cannot_be_read(self):
         self.kinds_off()
@@ -14975,8 +15000,9 @@ class RecordsRebuild(RecordsEnv):
     def test_prepare_under_the_lock_releases_it_before_the_draft_step(self):
         # A PR that turns draft once the lock is held: confirm releases the lock before the draft step, so the draft step's ready call runs
         # with no lock held and no before_wait. The CPU wait has no time cap, so none may run under the lock.
+        # No debt and a current page: a push would withhold the mark this case needs, and the mark is what the ready call makes.
         self.kinds_off()
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
+        self.on("feat", {merge.RECORDS_PAGE: page()})
         lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
         self.turn_draft_once_locked(lock)
         real_ready, seen, held = self.host.ready, [], []
@@ -14991,7 +15017,9 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(seen, [None], "the draft step's ready call ran with a before_wait, not None: %s" % (seen,))
         self.assertEqual(held, [False], "the merge lock was held when the draft step's ready call ran: %s" % (held,))
         self.assertFalse(self.lock_ref(), "the lock was not released")
-        self.assertEqual(len(self.run_texts), 2, out)  # the claim run stops; the merge run merges the claim
+        self.assertFalse(getattr(self.host, "merged", False), "the draft run that marked ready also merged: " + out)
+        rc, out = self.run_merge("7", "--confirm")  # the next run merges the head the mark left
+        self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), out)
 
     def test_no_merge_lock_is_held_during_the_draft_steps_cpu_wait(self):
@@ -15061,15 +15089,15 @@ class RecordsRebuild(RecordsEnv):
         self.assertIn("--confirm` on the draft first", claim, out)
 
     def test_prepare_a_pushed_page_with_a_refused_ready_does_not_read_as_a_failure(self):
-        # The real host's ready() always returns (False, why), so every draft step ends here. The push worked, so no line says "could not".
+        # A run that pushes a page does not call ready, so a refusal set here is never read. The push worked, so no line says "could not".
         self.kinds_off()
         self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        self.host.ready_refuse = merge.Host.ready(None, 1)[1]
+        self.host.ready_refuse = "the host refused the change to ready"
         before = self.head()
         rc, out = self.draft_confirm()
         self.assertEqual(rc, 0, out)
         self.assertNotEqual(self.head(), before, "precondition: the page was pushed")
-        self.assertEqual(self.host.readies, [7])
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
         self.assertNotIn("could not", out)
 
     # A base that lists a generated page in its .gitignore and holds none (origin/main after the page left the tree). The head's edit
@@ -22870,8 +22898,8 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         return rc, out
 
     def local_draft_go(self, checks, runs, required=("all-jobs-passed",), workflow=False, **gh_state):
-        """A local confirm of a draft PR, run as a computer runs it. merge.Host.ready sends no REST route (route pr-ready-gh-api-cloud is unmeasured),
-        so the case stands in for it: the stand-in records each number it is asked to mark and answers ready. The base's stamp names the same
+        """A local confirm of a draft PR, run as a computer runs it. On a computer merge.Host.ready runs `gh pr ready`, which this case does not run:
+        the stand-in records each number it is asked to mark and answers ready. The base's stamp names the same
         list the host reads, so no defaults notice prints. `required` is a list of check names, or a stamp value ("first-proof", "none") taken as it is.
         `workflow` puts the draft workflow on the head, so the head owes a draft run. `gh_state` adds more fake-gh keys to the draft (runs_fail).
         -> (rc, output, marked numbers)."""
@@ -33743,7 +33771,7 @@ class DraftReady(CloudSession):
         with self.ready_check_answers("pass") as ran:
             rc, out = self.run_merge("101", "--confirm")
         self.assertTrue(ran, "a rebuilt page took the draft run's pass for its row, though the page changed after that run: %s" % out)
-        self.assertEqual(self.host.readies, [101], "the rebuilt page's draft confirm did not mark #101 ready once: %s" % out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_a_debt_close_is_refused_though_the_draft_run_passed_the_ready_rows(self):
         """A covered pass skips the ready row, never the debt-close lint: the rebuilt page deletes a debt, and the lint refuses the close."""
@@ -34310,7 +34338,7 @@ class DraftReady(CloudSession):
         rc, out = self.ready_text()
         self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a page main tracks: %s" % (rc, out))
         self.assertTrue(self.page_pushes(merge.RECORDS_PAGE), "the records page main still tracks was not rebuilt and pushed: " + out)
-        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: " + out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_a_ready_pass_does_not_commit_a_concept_page_main_dropped_beside_one_it_rebuilds(self):  # red on the old code: the concept write commits the page main dropped
         kept = "docs/concepts/second-pilot.md"
@@ -34332,7 +34360,7 @@ class DraftReady(CloudSession):
         self.assertEqual(self.page_at(self.lane_pushes()[-1], CONCEPT_PAGE), self.page_at(head, CONCEPT_PAGE),
                          "the dropped concept page in the pushed commit is not the head's copy: " + out)
         self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a concept page main dropped: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: " + out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_a_base_tree_that_cannot_be_read_stops_the_ready_pass_and_never_reads_as_untracked(self):  # red on the old code: the base is never read
         self.untracked_lane(rels=(merge.RECORDS_PAGE,))  # the base's read of the page fails below, so it must not read as "main dropped it"
@@ -34388,7 +34416,7 @@ class DraftReady(CloudSession):
     def test_a_failing_debt_close_still_refuses_a_draft_confirm_and_marks_nothing(self):  # control: green on the old code
         self.assert_failing_close_still_refused("--confirm")
 
-    def test_a_draft_that_deletes_no_debt_runs_rebuild_check_push_then_ready_as_today(self):  # control: green on the old code
+    def test_a_draft_that_deletes_no_debt_pushes_and_leaves_the_mark_to_the_next_run(self):
         """A draft that adds a debt and deletes none. Its head has no row for the debt, so the rebuild changes the page. The run is today's:
         the rebuild, then the debt-close lint (it passes: nothing closes), then the push, then the ready mark."""
         self.ready_checks_on_main()
@@ -34405,7 +34433,7 @@ class DraftReady(CloudSession):
         self.assertIn("pass debt retire", out, "scope: the debt-close lint did not pass a draft that closes nothing: " + out)
         self.assertEqual(rc, 0, "the draft that deletes no debt exited %s, not 0: %s" % (rc, out))
         self.assertEqual(events, [("rebuild",), ("check", "debt"), ("push", "lane-101")], f"the draft that deletes no debt ran in another order than today (run order: {events})")
-        self.assertEqual(self.host.readies, [101], "the draft that deletes no debt was not marked ready once: " + out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_ready_alone_marks_a_lane_draft_ready_once_and_merges_nothing(self):  # per-lane, from the Q2 pick: --ready is not batch-only
         self.lane(101)
@@ -34486,7 +34514,7 @@ class DraftReady(CloudSession):
         self.assertEqual(self.verified_runs(pushed[-1]), [merge._GENERATOR, plain], "the ready pass's Verified line does not name exactly the runs it made (records, then the catalog): " + message)
         self.assertIn(f"Drops-lines: {merge.CATALOG_PAGE} -- ", message, "the ready pass's commit does not drop the rebuilt catalog's lines: " + message)
         self.assertEqual(rc, 0, "the draft with a rebuilt catalog exited %s, not 0: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [101], "the catalog check did not let the draft go ready once: " + out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_a_ready_pass_whose_catalog_the_generator_still_leaves_stale_refuses_on_the_hook_catalog_check(self):  # control: green on the old code
         self.use_fake_generator()
@@ -34535,7 +34563,7 @@ class DraftReady(CloudSession):
         concept = "python3 lint/" + os.path.basename(REAL_GENERATOR) + " --concepts"  # the concept write, as rebuild_pages starts it
         self.assertEqual(self.verified_runs(pushed[-1]), [merge._GENERATOR, concept], "the ready pass's Verified line does not name exactly the runs it made (records, then the concept pages): " + message)
         self.assertEqual(rc, 0, "the draft with a rebuilt concept page exited %s, not 0: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [101], "the concept check did not let the draft go ready once: " + out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_a_ready_pass_leaves_a_catalog_the_head_generator_already_renders(self):  # new: none covers a head whose own generator renders the catalog differently
         self.use_fake_generator()
@@ -34560,7 +34588,7 @@ class DraftReady(CloudSession):
         plain = [args for args in RecordsEnv.generator_calls(self) if RECORDS_ONLY not in args and "--concepts" not in args]
         self.assertEqual(plain, [], "the ready pass ran the plain catalog generator in a repo that tracks no docs/catalog.md: %s" % out)
         self.assertEqual(rc, 0, "a repo with hooks/ and no catalog stopped its ready pass (exit %s): %s" % (rc, out))
-        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: %s" % out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
         pushed = self.lane_pushes(101)
         self.assertEqual([self.pushed_files(sha) for sha in pushed], [[merge.RECORDS_PAGE]], "the ready pass's commit is not the records page alone: %s" % out)
         self.assertIn(merge.VERIFIED_PAGE, self.commit_message(pushed[-1]), "the ready pass's records-page commit does not carry the records page's own Verified line")
@@ -34628,7 +34656,7 @@ class DraftReady(CloudSession):
         self.assertIn(f"Drops-lines: {CONCEPT_PAGE} -- ", message,
                       "the ready pass's commit does not name the concept page whose line its own generator drops, so the silent-undo check refuses the tool's commit: " + message)
         self.assertEqual(rc, 0, "the draft with a concept page its own generator shortens exited %s, not 0: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [101], "the concept check did not let the draft go ready once: " + out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_a_ready_pass_names_no_concept_page_in_a_drops_line_when_its_generator_matches_the_bases(self):  # control: green on the old code
         self.use_fake_generator(concept="old line A\n")
@@ -34665,7 +34693,7 @@ class DraftReady(CloudSession):
         message = self.commit_message(pushed[-1])
         self.assertNotIn(f"Drops-lines: {CONCEPT_PAGE}", message, "the ready pass names a concept page in a Drops-lines line though its rewrite drops no line of it: " + message)
         self.assertEqual(rc, 0, "the draft with a concept page its generator only adds to exited %s, not 0: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [101], "the concept check did not let the draft go ready once: " + out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready: " + out)
 
     def test_a_ready_pass_refuses_a_held_roadmap_copy_it_cannot_refresh_and_pushes_nothing(self):  # new: none covers a failed refresh of a roadmap copy this checkout holds
         concept_store(self, "Keep the merge pilot small.")
@@ -34702,7 +34730,7 @@ class DraftReady(CloudSession):
         self.assertTrue(concept, "the ready pass stopped before the concept write when origin has no roadmap branch: " + out)
         self.assertNotIn("git fetch origin roadmap failed", out, "the ready pass named a missing roadmap branch as a failure it stops on: " + out)
         self.assertEqual(rc, 0, "a ready pass with no roadmap branch on origin exited %s, not 0: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [101], "a ready pass with no roadmap branch on origin did not mark #101 ready once: " + out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_a_ready_pass_in_a_repo_with_no_concept_page_runs_no_concept_write(self):
         self.use_fake_generator()
@@ -34712,7 +34740,7 @@ class DraftReady(CloudSession):
         concept = [args for args in RecordsEnv.generator_calls(self) if "--concepts" in args]
         self.assertEqual(concept, [], "the ready pass ran the concept write in a repo whose head tracks no concept page: %s" % out)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: %s" % out)
+        self.assertEqual(self.host.readies, [], "the draft step pushed the catalog, so it did not mark the draft ready: %s" % out)
         pushed = self.lane_pushes(101)
         self.assertTrue(pushed, "control: the ready pass pushed no commit for the tracked catalog: %s" % out)
         self.assertIn("docs/catalog.md", self.pushed_files(pushed[-1]), "control: the ready pass did not rebuild the tracked catalog: %s" % out)
@@ -34949,7 +34977,7 @@ class DraftReady(CloudSession):
         self.assertEqual(self.parents(pushed), [old], "the page commit does not sit on the old head alone:\n" + text)
         self.assertEqual(self.log1("%s", pushed), merge.PAGE_SUBJECT, "the pushed head is not the records page commit:\n" + text)
         self.assertEqual(self.lane_pushes(), [pushed], "the run pushed the lane other than once:\n" + text)
-        self.assertEqual(self.host.readies, [101])
+        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_a_draft_whose_merge_with_the_tip_conflicts_stops_and_pushes_nothing(self):  # control: green on the old code
         old = self.lane(101)
@@ -37509,7 +37537,7 @@ class TypeLabelSync(Env):
         return [l for l in self.calls().splitlines() if l.split(" ", 1)[0] == verb and "/labels" in l]
 
     def ready(self):
-        self.set(pr_number=7, draft=True)  # --ready never marks the draft (Host.ready sends nothing), so the PR stays a draft and the run reads the sync alone
+        self.set(pr_number=7, draft=True)  # --ready marks the draft through the fake's `gh pr ready` (FAKE_GH_PR), and the cases read the label sync alone
         return self.run_merge("7", "--ready", host=self.gh_host())
 
     def go(self):
@@ -38193,6 +38221,209 @@ class ReviewTallySinceForm(unittest.TestCase):
         rc, out, host = self.run_tally("--since", "2026-11-14T00:00:00Z")
         self.assertEqual(rc, 0, f"--review-tally with a UTC --since exits {rc}: {out[-300:]}")
         self.assertEqual([rel for rel, _fields in host.list_calls], ["issues/comments"], "the tally did not read the comments once")
+
+class ReadyMarkHost(unittest.TestCase):
+    """The real merge.Host.ready. On a computer it marks a draft ready with `gh pr ready <n>` (the repo's -R, no --undo) and returns (True, ""); a refused call returns its output. A cloud session has no GraphQL, so it sends nothing and returns the routes (READY_ROUTES)."""
+
+    def host(self, sent, answer=(0, "")):
+        h = merge.Host(repo=FAKE_REPO, cwd=os.getcwd())
+        h.gh = lambda args, cwd=None, **kw: (sent.append(list(args)), answer)[1]  # records each gh call and answers it; no gh runs
+        return h
+
+    def test_a_computer_marks_the_draft_ready_with_gh_pr_ready(self):
+        sent = []
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": ""}):
+            ok, why = self.host(sent).ready(7)
+        self.assertEqual(sent, [["pr", "ready", "7", "-R", FAKE_REPO]], "the local ready mark sent no `gh pr ready 7 -R <repo>`: %r" % sent)
+        self.assertTrue(ok, why)
+
+    def test_a_refused_ready_mark_returns_the_refusal_output(self):
+        sent = []
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": ""}):
+            ok, why = self.host(sent, answer=(1, "HTTP 422: Unprocessable Entity")).ready(7)
+        self.assertFalse(ok, "a refused ready mark reads as marked")
+        self.assertIn("HTTP 422", why, "the refusal's output did not reach the caller: %r" % why)
+
+    def test_a_cloud_session_sends_no_ready_mark_and_names_the_routes(self):
+        sent = []
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}):
+            ok, why = self.host(sent).ready(7)
+        self.assertEqual(sent, [], "a cloud session sent a gh call for the ready mark: %r" % sent)
+        self.assertFalse(ok)
+        self.assertIn(merge.READY_ROUTES, why, "the cloud ready refusal does not name the routes")
+
+
+class TakeOut(Env):
+    """`merge <pr> --take-out`: this session's own pull request leaves the base's merge queue (Host.dequeue, GitHub's dequeuePullRequest).
+    The removal runs under the merge lock, as an enqueue does. A refusal sends no dequeue. It refuses a pull request among the entries being
+    built: the first max_entries_to_build entries of the queue, read from the base's merge_queue rule and never a number in code, and a rule
+    with no such parameter refuses too. It refuses a batch integration pull request, whose freeze block holds its lanes (FREEZE_CITE)."""
+
+    def queued_at(self, position, max_entries=None):
+        """Pull request 7 is entry `position` (0-based) of the queue: `position` entries ahead of it. The base's rule holds max_entries_to_build,
+        QUEUE_RULE's value unless the case gives one."""
+        window = QUEUE_RULE["parameters"]["max_entries_to_build"] if max_entries is None else max_entries
+        self.host.queue = {"type": "merge_queue", "parameters": dict(QUEUE_RULE["parameters"], max_entries_to_build=window)}
+        self.host.queue_ahead = [(100 + i, f"{100 + i:040x}") for i in range(position)] + [(7, self.head())]
+
+    def take_out(self):
+        """-> (rc, stdout and stderr together) of `merge 7 --take-out`. A usage error's SystemExit is read as its code (run_args)."""
+        rc, out, err = self.run_args("7", "--take-out")
+        return rc, out + err
+
+    @contextlib.contextmanager
+    def as_session(self, **env):
+        """Run the block with the cloud variables unset, and `env` set over them (a None unsets its name). Restored on exit."""
+        values = {"CLAUDE_CODE_REMOTE": None, "CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_SESSION_ID": None, **env}
+        with unittest.mock.patch.dict(os.environ):
+            for name, value in values.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            yield
+
+    def put_lane_role(self, step):
+        """-> a config folder that holds this session's lane role for `step`, the file read_merge_record reads from CLAUDE_CONFIG_DIR. Each call makes its own
+        folder: every case shares the run's config folder, and a role file left there would judge the next case."""
+        cfg = tempfile.mkdtemp(dir=run_folder())
+        put(os.path.join(cfg, "state", "merge-role.json"), json.dumps({"session": ROLE_SESSION, "role": "lane", "step": step}))
+        return cfg
+
+    def test_an_entry_past_the_build_window_is_taken_out_with_one_dequeue(self):
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # the first entry outside the window
+        rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [7], "the entry past the build window was not taken out of the queue once: " + text)
+        self.assertEqual(rc, 0, text)
+
+    def test_an_entry_inside_the_build_window_is_refused_and_no_dequeue_is_sent(self):
+        self.queued_at(position=2)  # entry 2 of a queue that builds QUEUE_RULE's window, so it is being built
+        rc, text = self.take_out()
+        self.assertIn(merge.QUEUE_CITE, text, "an entry being built was not refused with the queue decision cited: " + text)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual(self.host.dequeued, [], "an entry being built was taken out of the queue: " + text)
+
+    def test_the_build_window_is_the_rules_max_entries_to_build_and_no_other_number(self):
+        for window, want in ((2, [7]), (3, [])):  # entry 2 is past a window of 2 and inside a window of 3
+            with self.subTest(max_entries_to_build=window):
+                self.host.dequeued = []
+                self.queued_at(position=2, max_entries=window)
+                rc, text = self.take_out()
+                self.assertEqual(self.host.dequeued, want, "the window read from the rule decided wrongly: " + text)
+
+    def test_a_rule_with_no_max_entries_to_build_refuses_and_names_the_parameter(self):
+        self.queued_at(position=9)
+        self.host.queue = {"type": "merge_queue", "parameters": {"merge_method": "MERGE"}}  # no window in the rule
+        rc, text = self.take_out()
+        self.assertIn("max_entries_to_build", text, "the refusal does not name the parameter it could not read: " + text)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual(self.host.dequeued, [], "a rule with no max_entries_to_build took the entry out on a guessed window: " + text)
+
+    def test_a_batch_integration_pull_request_is_refused_past_the_window_too(self):
+        batch = merge.integration_branch("x")
+        self.push_branch(batch)
+        self.host.branch = batch
+        self.host.body = "\n".join(merge.freeze_lines("x", {8: f"{8:040x}", 9: f"{9:040x}"}))
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only its freeze block can refuse it
+        self.assertTrue(merge.is_integration_pr(self.host.pr(7)), "scope: #7 is not read as a batch integration PR")
+        rc, text = self.take_out()
+        self.assertIn(merge.FREEZE_CITE, text, "the batch integration pull request was not refused with its freeze block cited: " + text)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual(self.host.dequeued, [], "a batch integration pull request was taken out of the queue: " + text)
+
+    def test_a_session_that_did_not_open_the_pull_request_is_refused_past_the_window_too(self):
+        # Ownership by the body's own link: a local session with an id and no lease or role record (take_out_refusal's last branch).
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only ownership can refuse
+        self.host.body = OTHER_PR_BODY  # another session's link only
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE_SESSION_ID": ROLE_SESSION}):
+            self.assertIsNone(merge.read_merge_record(self.co), "scope: this session holds a merge record, so the ownership branch is not the one that refuses")
+            rc, text = self.take_out()
+        self.assertIn("this session did not open this pull request, so it may not take it out of the queue.", text, "the refusal does not name the ownership check: " + text)
+        self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual(self.host.dequeued, [], "a pull request this session did not open was taken out of the queue: " + text)
+
+    def test_a_session_whose_own_link_is_in_the_body_takes_it_out_past_the_window(self):  # control: the same setup with this session's link
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])
+        self.host.body = OWN_SESSION_LINK + "\n"
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE_SESSION_ID": ROLE_SESSION}):
+            rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [7], "the session's own pull request was not taken out past the window: " + text)
+        self.assertEqual(rc, 0, text)
+
+    def test_the_removal_runs_under_the_merge_lock_and_the_queue_is_read_under_it(self):
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])
+        self.host.lock_probe = self.lock_ref  # True while the merge lock is held on origin
+        rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [7], "scope: the entry was not taken out, so the lock reads prove nothing: " + text)
+        self.assertEqual(self.host.dequeue_lock, [True], "the removal ran without the merge lock: " + text)
+        self.assertTrue(self.host.queue_lock and all(self.host.queue_lock), "the queue was read without the merge lock: %r" % self.host.queue_lock)
+        self.assertFalse(self.lock_ref(), "the merge lock was left held after the removal")
+
+    def test_a_removal_is_not_sent_while_another_run_holds_the_merge_lock(self):
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])
+        rc, text = self.take_out()  # control: with the lock free, the same entry is taken out, so the refusal below is the lock's doing
+        self.assertEqual(self.host.dequeued, [7], "control: the entry was not taken out with the merge lock free: " + text)
+        self.host.dequeued = []
+        rival = merge.GitLock(self.other, now=lambda: self.now)
+        rival_ref = rival.acquire("main", 600)  # another run's live lock: it never lets go in this case
+        self.lock.pause = lambda seconds: None  # no real wait, whatever bound the removal takes
+        with unittest.mock.patch.object(merge, "ENQUEUE_LOCK_WAIT_SECONDS", 0, create=True):
+            rc, text = self.take_out()
+        self.assertNotEqual(rc, 0, "a removal under a lock another run holds was not refused: " + text)
+        self.assertEqual(self.host.dequeued, [], "a removal was sent while another run held the merge lock: " + text)
+        self.assertEqual(self.head("merge-lock/main"), rival_ref, "the removal moved the other run's merge lock")
+
+    def test_a_pull_request_that_is_not_open_is_refused_and_no_dequeue_is_sent(self):
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only the state check can refuse; the open case is the control above
+        self.host.pr_state = "CLOSED"
+        rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [], "a closed pull request was taken out of the queue: " + text)
+        self.assertIn("the pull request is CLOSED", text, "the refusal does not name the state: " + text)
+        self.assertIn(merge.QUEUE_CITE, text, "the refusal does not cite the queue decision: " + text)
+        self.assertEqual(rc, 1, text)
+
+    def test_a_pull_request_the_queue_does_not_hold_is_refused_and_no_dequeue_is_sent(self):
+        window = QUEUE_RULE["parameters"]["max_entries_to_build"]
+        self.queued_at(position=window)  # past the window, so a dequeue of it would have been sent; the open case above is the control
+        self.host.queue_ahead = [entry for entry in self.host.queue_ahead if entry[0] != 7]  # the queue read no longer holds #7
+        rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [], "a pull request the queue does not hold was taken out: " + text)
+        self.assertIn("is not an entry of the merge queue of main", text, "the refusal does not name the queue read: " + text)
+        self.assertIn(merge.QUEUE_CITE, text, "the refusal does not cite the queue decision: " + text)
+        self.assertEqual(rc, 1, text)
+
+    def test_a_batch_runners_lease_refuses_a_pull_request_it_did_not_open(self):
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only the lease's ownership check can refuse
+        self.host.body = OTHER_PR_BODY
+        with self.as_session(CLAUDE_CODE_SESSION_ID=LOCAL_SID):
+            rc, text = self.take_out()  # control: no lease is held, so this local session reads no record and has no cloud id: the entry goes out
+            self.assertEqual(self.host.dequeued, [7], "control: the entry was not taken out with no lease held: " + text)
+            self.host.dequeued = []
+            CloudSession.take_lease(self, "batch-runner", holder=LOCAL_SID)  # the lease this local session holds on origin (lease/batch-runner)
+            self.assertEqual(merge.read_merge_record(self.co), {"role": "batch-runner"}, "scope: the held lease does not read as the batch runner's record")
+            rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [], "a batch runner holding its lease took out a pull request it did not open: " + text)
+        self.assertIn("this session did not open this pull request, so it may not take it out of the queue.", text, "the refusal does not name the ownership check: " + text)
+        self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
+        self.assertEqual(rc, 1, text)
+
+    def test_a_lane_is_refused_a_pull_request_its_step_does_not_carry(self):
+        # The lane branch is read only with a cloud id and no CLAUDE_CODE_REMOTE=true: take_out stops a cloud session first, at the GraphQL refusal.
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only the lane's step check can refuse
+        self.host.repo = merge.LANE_MERGE_REPO  # lane_own_pr_refusal: a lane merges in its own repo only
+        with self.as_session(CLAUDE_CODE_REMOTE_SESSION_ID=ROLE_SESSION, CLAUDE_CONFIG_DIR=self.put_lane_role("feat")):
+            rc, text = self.take_out()  # control: the step carries this pull request's branch, feat
+            self.assertEqual(self.host.dequeued, [7], "control: a lane did not take out the pull request its step carries: " + text)
+            self.host.dequeued = []
+        with self.as_session(CLAUDE_CODE_REMOTE_SESSION_ID=ROLE_SESSION, CLAUDE_CONFIG_DIR=self.put_lane_role("other")):
+            self.assertEqual(merge.read_merge_record(self.co), {"role": "lane", "step": "other"}, "scope: the lane role does not read as the lane's record")
+            rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [], "a lane took out a pull request its step does not carry: " + text)
+        self.assertIn("this session may merge only the pull request its own step carries", text, "the refusal does not name the step check: " + text)
+        self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
+        self.assertEqual(rc, 1, text)
+
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--sigchild":
