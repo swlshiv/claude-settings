@@ -1947,6 +1947,23 @@ class Host:
             self.rules_read = (self.base, rules)
         return next((r for r in self.rules_read[1] if isinstance(r, dict) and r.get("type") == "merge_queue"), None)
 
+    def queue_order(self):
+        """-> the PR numbers in the base's merge queue, every session's, in position order (GraphQL mergeQueue entries: REST has no read of them). The first 100 entries are read,
+        which is GitHub's most for max_entries_to_build, so a PR past them is past every window. Any failed read raises Stop: a cloud session answers GraphQL with HTTP 403
+        (route graphql-gh-api-cloud), and an unreadable queue frees nothing."""
+        query = ("query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) "
+                 "{ entries(first: 100) { nodes { position pullRequest { number } } } } } }")
+        owner_name = self.repo.split("/", 1) if self.repo else ["{owner}", "{repo}"]  # gh fills the two placeholders from the repo of the working directory
+        flag = "-f" if self.repo else "-F"
+        c, out = self.gh(["api", "graphql", "-f", f"query={query}", flag, f"owner={owner_name[0]}", flag, f"name={owner_name[1]}", "-f", f"branch={self.base}"], self.cwd)
+        if c:
+            raise Stop(f"cannot read the merge queue of {self.base}: {out}")
+        try:
+            nodes = json.loads(out)["data"]["repository"]["mergeQueue"]["entries"]["nodes"]
+            return [n["pullRequest"]["number"] for n in sorted(nodes, key=lambda n: n["position"])]
+        except (ValueError, KeyError, TypeError):
+            raise Stop(f"cannot read the merge queue of {self.base}: the reply holds no entries ({out[:200]})")
+
     def enqueue(self, n, sha):
         """Put pull request n in the base's merge queue at head `sha` (GraphQL enqueuePullRequest, expectedHeadOid: GitHub refuses a head that moved). -> (True, "") or (False, why).
         Arms nothing else. A network error raises NetStop, never a refusal: the entry may exist."""

@@ -151,10 +151,18 @@ def tag(members):
     return " ".join(f"#{n}" for n in members)
 
 
+ABSENT = object()  # measures has no "queue" key: the base has no merge_queue rule
+
+
+def queue_free(number, queue):
+    """True when PR `number` can be batched: it is not in the queue, or its position (1 is the front, every session's entries counted) is past the window."""
+    return number not in queue["order"] or queue["order"].index(number) + 1 > queue["window"]
+
+
 def batch_verdict(members, measures):
     """-> BatchVerdict(fold, reason): fold when k lane lints, one at a time, cost more seconds than one lint of the batch head plus the clash rate times one
-    rebuild (k * lint > lint + clash_rate * rebuild; lint is a floor, so each time in the reason reads "at least"), with k the members that hold no proof (a head with a proof merges alone: stamp first-proof). `members` are
-    {"number": N, "proof": bool}; `measures` is read_measures' dict. Any input that is None, and a load at or over the CPU limit (guard_load_brake.cpu_limit), go alone, and the reason says which.
+    rebuild (k * lint > lint + clash_rate * rebuild; lint is a floor, so each time in the reason reads "at least"), with k the free members that hold no proof (a head with a proof merges alone: stamp first-proof; a member is free when measures["queue"] is absent, or the member is not in the queue or sits past its window: a member inside the window is already being built). `members` are
+    {"number": N, "proof": bool}; `measures` is read_measures' dict. Any input that is None (a queue that cannot be read included), and a load at or over the CPU limit (guard_load_brake.cpu_limit), go alone, and the reason says which.
     A function of its inputs and of the CPU limit in force: it reads the CPU limit's row and the brake mode file (state/brake-mode.json), nothing else. The reason carries no PR number, so a hint line that holds it names only the members."""
     unknown = [label for key, label in MEASURES if measures.get(key) is None and not (key == "rebuild_seconds" and measures.get("clash_rate") == 0)]  # clash 0 times any rebuild is 0: a clean history needs no rebuild time
     if unknown:
@@ -162,13 +170,18 @@ def batch_verdict(members, measures):
     import guard_load_brake  # the one home of the CPU limit and of this caller's word for an over CPU; hooks/ is on sys.path through merge.py
     if guard_load_brake.judge_cpu(measures["load"], "combine", LOAD_PLATFORM)["action"] == "merge alone":
         return BatchVerdict(False, f"the load is {measures['load']:.1f} per CPU, at or over the limit of {guard_load_brake.cpu_limit(LOAD_PLATFORM):.1f}, so the batch goes alone, and a lint waits for the load to fall, then starts")
-    k = sum(1 for m in members if not m.get("proof"))
+    queue = measures.get("queue", ABSENT)
+    if queue is None:
+        return BatchVerdict(False, "the merge queue cannot be read, so which PRs sit past its window is unknown, and the batch goes alone")
+    free = [m for m in members if queue is ABSENT or queue_free(m["number"], queue)]
+    k = sum(1 for m in free if not m.get("proof"))
     rebuild = measures["rebuild_seconds"] or 0.0  # None only when the clash rate is 0 (unknown above), so the term is 0
     one_by_one = k * measures["lint_seconds"]
     batched = measures["lint_seconds"] + measures["clash_rate"] * rebuild
     return BatchVerdict(one_by_one > batched,
                         f"{k} lane lints one at a time take at least {minutes(one_by_one)} min; one batch lint and the expected rebuild take at least {minutes(batched)} min "
-                        f"(lint time is a floor: {minutes(measures['lint_seconds'])} min idle; clash rate {measures['clash_rate']:.2f}, rebuild {minutes(rebuild)} min)")
+                        f"(lint time is a floor: {minutes(measures['lint_seconds'])} min idle; clash rate {measures['clash_rate']:.2f}, rebuild {minutes(rebuild)} min)"
+                        + ("" if queue is ABSENT else f"; the queue builds {queue['window']} at once, and {len(members) - len(free)} of the {len(members)} members sit inside that window, so they are not counted"))
 
 
 def integration_counts(pull):
@@ -211,7 +224,10 @@ def read_measures(host):
     """-> {"lint_seconds", "clash_rate", "rebuild_seconds", "load"}, each a number or None (unknown). Read on demand, nothing kept. Host reads: one list of
     closed pulls (the newest page), then one run list for each of the REBUILT_READ newest integration PRs that were rebuilt (a `Dropped:` line in the
     block), so at most four. clash_rate is the dropped members over all members of the integration PRs on that page; rebuild_seconds is the median
-    time of their checks runs. Without an integration PR both are None, and a failed read leaves what it feeds None: never a guess, never 0."""
+    time of their checks runs. Without an integration PR both are None, and a failed read leaves what it feeds None: never a guess, never 0.
+    The key "queue" (not one of MEASURES: it holds no minutes) is absent when the base has no merge_queue rule (a host with no queue_rule reads as none), None when
+    Host.queue_rule or Host.queue_order fails, else {"window": max_entries_to_build, "order": the whole queue's PR numbers in position order}. It costs one rules read
+    (kept for the run) and, under a merge_queue rule, one GraphQL read."""
     values = {"lint_seconds": LINT_SECONDS, "clash_rate": None, "rebuild_seconds": None, "load": merge.mutate_load_per_cpu()}
     try:
         pulls = host_json(host.api("pulls?state=closed", fields={"sort": "updated", "direction": "desc", "per_page": 100}))
@@ -230,6 +246,15 @@ def read_measures(host):
             values["rebuild_seconds"] = statistics.median(times)
     except Exception:  # a failed read is unknown, never a verdict: merge.py's Stop is no name this tool may reach
         values["clash_rate"] = values["rebuild_seconds"] = None
+    try:
+        rule = getattr(host, "queue_rule", lambda: None)()
+        if rule is not None:
+            window = rule["parameters"]["max_entries_to_build"]
+            if not isinstance(window, int) or isinstance(window, bool) or window < 1:
+                raise ValueError("no window")
+            values["queue"] = {"window": window, "order": list(host.queue_order())}
+    except Exception:  # merge.Stop included: an unread queue is None, which batch_verdict reads as unknown, never as no queue
+        values["queue"] = None
     return values
 
 
