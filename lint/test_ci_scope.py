@@ -3101,10 +3101,10 @@ class RecordsOnlyShortRun(unittest.TestCase):
         lint = [*split.LINT_FAMILY, split.CHECKS_DEBT_JOB]
         jobs = split.all_jobs(text)
         values = {"records_only_skip": "false", split.SHORT_RUN_OUTPUT: "true"}
-        running = [n for n in heavy if split.eval_value(jobs[n]["if"], "pull_request", "false", values=values)]
+        running = [n for n in heavy if split.eval_value(jobs[n]["if"], "pull_request", "false", values=values, action="synchronize")]
         self.assertEqual(running, [], f"heavy jobs still run on a short run: {running}")
         stopped = [n for n in lint if not split.eval_value(jobs[n]["if"], "pull_request", "false",
-                                                           results={"scope": "success"}, values=values)]
+                                                           results={"scope": "success"}, values=values, action="synchronize")]
         self.assertEqual(stopped, [], f"lint jobs skip on a short run: {stopped}")
 
     def test_a_decision_that_turns_on_the_guard_is_no_short_run(self):
