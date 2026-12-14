@@ -521,8 +521,8 @@ def macos_conservation_problems(text):
                 problems.append(f"{job}: runs-on is {jobs[job]['os']}, {old} has {MAC_RUNS_ON}")
             if jobs[job]["if"] != old_if:
                 problems.append(f"{job}: job-level if is not {old}'s: {jobs[job]['if']!r}")
-            if re.search(r"^    timeout-minutes:[ \t]*75\b", blk, re.M):
-                problems.append(f"{job}: carries the 75-minute job cap, which is removed")
+            if re.search(r"^    timeout-minutes:", blk, re.M):
+                problems.append(f"{job}: sets a time cap, which the owner ruling removes")
             if (f"          job: {job}\n") not in blk:
                 problems.append(f"{job}: its wake step does not name {job}")
             if not re.search(rf"^      - {re.escape(job)}$", ci_done, re.M):
@@ -2771,13 +2771,13 @@ def skip_job_problems(text):
 
 
 def skip_block_problems(text):
-    """R61 part 3: the skip job's own block holds a timeout, exactly read-only actions and contents, and a skip output that a step sets."""
+    """R61 part 3: the skip job's own block holds no time cap, exactly read-only actions and contents, and a skip output that a step sets."""
     if NIGHTLY_SKIP_JOB not in all_jobs(text):
         return [f"no {NIGHTLY_SKIP_JOB} job: a scheduled run has nothing to read"]
     block = job_block(text, NIGHTLY_SKIP_JOB) or ""
     problems = []
-    if not re.search(r"^    timeout-minutes:[ \t]*\d+", block, re.M):
-        problems.append(f"{NIGHTLY_SKIP_JOB} has no timeout-minutes number")
+    if re.search(r"^    timeout-minutes:", block, re.M):
+        problems.append(f"{NIGHTLY_SKIP_JOB} sets a time cap, which the owner ruling removes")
     perms = re.search(r"^    permissions:[ \t]*(?:#[^\n]*)?\n((?:      \S[^\n]*\n)+)", block, re.M)
     got = dict(re.findall(r"^      (\w+):[ \t]*(\S+)", perms.group(1), re.M)) if perms else {}
     if got != {"actions": "read", "contents": "read"}:
@@ -2927,8 +2927,8 @@ class MacOnceByBatch(unittest.TestCase):
         # Named failure: no skip job, or one with a job-level if, so it is skipped on a pull request and every job behind scope skips.
         self.assertEqual(skip_job_problems(self.text), [])
 
-    def test_the_nightly_skip_holds_a_timeout_read_only_permissions_and_a_skip_output(self):
-        # Named failure: the skip job can write, has no cap, or has no skip output for scope to read.
+    def test_the_nightly_skip_holds_no_time_cap_read_only_permissions_and_a_skip_output(self):
+        # Named failure: the skip job can write, sets a time cap the owner ruling removes, or has no skip output for scope to read.
         self.assertEqual(skip_block_problems(self.text), [])
 
     def test_scope_waits_on_the_skip_and_skips_a_scheduled_run_only_when_the_skip_says_skip(self):
@@ -2961,12 +2961,12 @@ class MacOnceByBatch(unittest.TestCase):
                 self.assertTrue(job_check_problems(name, all_jobs(job_text(name, if_))[name]), label)
 
     def test_checker_sees_the_nightly_skip_defects(self):
-        # The control: an ubuntu skip job with no job-level if, its timeout, read-only permissions and skip output passes, and so does
+        # The control: an ubuntu skip job with no job-level if, no time cap, read-only permissions and skip output passes, and so does
         # a scope that waits on it. Each defect below is flagged, and only the named defect.
-        # Trailing comments on the if, the cap, the permissions and the outputs headers, and a # inside a quoted step, read as
+        # Trailing comments on the if, the permissions and the outputs headers, and a # inside a quoted step, read as
         # text or as a comment as YAML does: none of them changes the answer.
         nightly_skip = ("  nightly-skip:\n    runs-on: ubuntu-latest\n"
-                "    timeout-minutes: 5  # the cap\n    permissions:  # read-only\n      actions: read  # reads runs\n      contents: read\n"
+                "    permissions:  # read-only\n      actions: read  # reads runs\n      contents: read\n"
                 "    outputs:  # the gate's answer\n      skip: ${{ steps.decide.outputs.skip }}\n"
                 "    steps:\n      - id: gate\n        run: echo \"skip=false # not a comment\" >> \"$GITHUB_OUTPUT\"\n")
         scope = ("  scope:\n    if: ${{ always() && needs.nightly-skip.outputs.skip != 'true' && needs.push-skip.outputs.skip != 'true' }}\n"
@@ -2989,7 +2989,7 @@ class MacOnceByBatch(unittest.TestCase):
             with self.subTest(defect=label):
                 self.assertTrue(skip_job_problems("jobs:\n" + text), label)
         block_bad = {
-            "no timeout": nightly_skip.replace("    timeout-minutes: 5  # the cap\n", ""),
+            "a time cap": nightly_skip.replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    timeout-minutes: 5  # the cap\n", 1),
             "contents write": nightly_skip.replace("contents: read", "contents: write"),
             "no skip output": nightly_skip.replace("    outputs:  # the gate's answer\n      skip: ${{ steps.decide.outputs.skip }}\n", ""),
         }
@@ -3300,15 +3300,15 @@ class ReadyPullShards(unittest.TestCase):
         keys = [key(st) for st in jobs["checks-windows-merge"]["steps"]]
         self.assertEqual(keys.count(SLICE), 1, f"checks-windows-merge runs {SLICE!r} {keys.count(SLICE)} times, want 1")
 
-    def test_each_windows_slice_host_job_carries_no_75_cap_and_keeps_its_slice_step(self):
-        # Named failure: a base job that hosts a Windows slice still carries timeout-minutes 75, the job cap that is removed, or it no
-        # longer runs its slice step. The job's net is then GitHub's own limit, and the slice step still runs.
+    def test_each_windows_slice_host_job_carries_no_time_cap_and_keeps_its_slice_step(self):
+        # Named failure: a base job that hosts a Windows slice still sets timeout-minutes, a time cap the owner ruling of 23:30 CST
+        # Dec 13 2026 removes, or it no longer runs its slice step. The job's net is then GitHub's own limit, and the slice step still runs.
         jobs = windows_jobs(self.text)
         for name, slice_step in SLICE_OF.items():
             with self.subTest(job=name):
                 self.assertIn(name, jobs, f"no {name} job")
-                self.assertIsNone(re.search(r"^    timeout-minutes:[ \t]*75\b", job_block(self.text, name) or "", re.M),
-                                  f"{name} hosts a Windows slice and still carries timeout-minutes 75, the job cap that is removed")
+                self.assertIsNone(re.search(r"^    timeout-minutes:", job_block(self.text, name) or "", re.M),
+                                  f"{name} hosts a Windows slice and still sets timeout-minutes, a time cap the owner ruling removes")
                 keys = [key(st) for st in jobs[name]["steps"]]
                 self.assertEqual(keys.count(slice_step), 1, f"{name} runs {slice_step!r} {keys.count(slice_step)} times, want 1")
 

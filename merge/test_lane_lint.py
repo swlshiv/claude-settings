@@ -1873,22 +1873,20 @@ class LaneLint(LaneFixture):
         self.assertEqual(rc, 0, text)
         self.assert_one_mutation_test_run(head)
 
-    def test_mutation_test_shard_jobs_each_start_in_turn_under_their_own_cap(self):
-        """Why: the mutation test runs in eight shard jobs, each with its own cap. The lint starts each shard's run in turn, with that shard's
-        MUTATE_SHARD and under its own job's cap. The caps differ here, since equal caps cannot tell a job's own cap from the first job's."""
-        jobs = shard_jobs()
-        jobs[SHARD_JOBS[1]] = with_edit(jobs[SHARD_JOBS[1]], r"^    timeout-minutes: \d+", "    timeout-minutes: 45")
-        jobs[SHARD_JOBS[2]] = with_edit(jobs[SHARD_JOBS[2]], r"^    timeout-minutes: \d+", "    timeout-minutes: 30")
+    def test_mutation_test_shard_jobs_each_start_in_turn_with_no_time_cap(self):
+        """Why: the mutation test runs in eight shard jobs. The owner ruling of 23:30 CST Dec 13 2026 removes every job time cap, so no shard
+        job names a cap, and the lint starts each shard's run in turn, with that shard's MUTATE_SHARD and no time cap of its own."""
+        jobs = {job: with_edit(text, r"^    timeout-minutes: \d+\n", "") for job, text in shard_jobs().items()}
         for i, job in enumerate(SHARD_JOBS, 1):
             self.assertIn("      - name: Guard mutation test, shard %d/8\n" % i, jobs[job], "precondition: %s has no step for shard %d/8" % (job, i))
         self.use_ci_job(PASSING, 0)
         head = self.push_sharded_lane(jobs)
         rc, text = self.timed_lint(60, "--lane-lint", "7")
-        self.assertEqual(rc, 0, "the lint refused a sharded head whose eight shard runs are clean: " + text)
+        self.assertEqual(rc, 0, "the lint refused a sharded head whose eight shard runs are clean and carry no cap: " + text)
         self.assertEqual([c["shard"] for c in self.mutation_test_calls()], ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"],
                          "the lint did not start the eight shard runs in shard order, one each: " + text)
-        self.assertEqual([k.get("timeout") for k in self.mutation_test_kwargs], [job_cap(jobs[job], job) * 60 for job in SHARD_JOBS],
-                         "a shard run was not started under its own job's cap: " + text)
+        self.assertEqual([k.get("timeout") for k in self.mutation_test_kwargs], [None] * 8,
+                         "a shard run was started under a time cap, which the owner ruling removes: " + text)
         self.assert_mutation_test_runs_at(head, 8)
 
     def test_mutation_test_one_job_head_with_the_old_step_name_still_runs_once(self):  # the control: the one-job head the lint read before the split still runs once
@@ -1910,14 +1908,14 @@ class LaneLint(LaneFixture):
         self.assertNotEqual(rc, 0, "the lint passed a shard job whose run is not one line: " + text)
         self.assertIn(SHARD_JOBS[2], text, "the stop does not name the shard job whose run is not one line: " + text)
 
-    def test_mutation_test_shard_job_without_a_timeout_stops_the_lint_and_names_that_job(self):  # the second job, not the first, is the one without a cap
+    def test_mutation_test_shard_job_without_a_time_cap_is_not_a_stop_and_its_run_has_no_cap(self):  # the second job has no cap, the first keeps one
         jobs = shard_jobs()
         jobs[SHARD_JOBS[1]] = with_edit(jobs[SHARD_JOBS[1]], r"^    timeout-minutes: \d+\n", "")
         self.use_ci_job(PASSING, 0)
         self.push_sharded_lane(jobs)
         rc, text = self.timed_lint(60, "--lane-lint", "7")
-        self.assertNotEqual(rc, 0, "the lint passed a shard job with no timeout-minutes: " + text)
-        self.assertIn(SHARD_JOBS[1], text, "the stop does not name the shard job with no timeout-minutes: " + text)
+        self.assertEqual(rc, 0, "the lint stopped on a shard job with no time cap, which the owner ruling removes: " + text)
+        self.assertIsNone(self.mutation_test_kwargs[1].get("timeout"), "the second shard run was started under a time cap: " + text)
 
     def test_mutation_test_shard_that_fails_fails_the_lint_names_its_job_and_starts_no_later_shard(self):
         """Why: a FAIL in one shard decides the lint, so the shards after it are not run. Shard 2/8 lets a mutant survive here."""

@@ -264,10 +264,11 @@ class WorkflowShape(unittest.TestCase):
     def test_job_runs_on_ubuntu_latest(self):
         self.assertEqual(job_value(self.job(), "runs-on"), "ubuntu-latest", "the job does not run on ubuntu-latest")
 
-    def test_job_sets_a_timeout(self):
+    def test_job_sets_no_time_cap(self):
+        # Named failure: the job sets timeout-minutes, a time cap the owner ruling of 23:30 CST Dec 13 2026 removes. The job ends at
+        # GitHub's own limit, and its hang is stopped by the hang shell (test_hang_shell.py).
         value = job_value(self.job(), "timeout-minutes")
-        self.assertIsNotNone(value, "the job has no timeout-minutes")
-        self.assertRegex(value, r"^\d+$", "the job's timeout-minutes is not a number of minutes")
+        self.assertIsNone(value, "the job sets timeout-minutes %r, a time cap the owner ruling removes" % value)
 
     def test_job_permissions_are_actions_write_contents_read_and_pull_requests_read(self):
         perms = mapping_at(self.job().split("\n"), "permissions", 4)

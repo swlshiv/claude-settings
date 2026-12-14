@@ -1095,8 +1095,8 @@ class OtherJobsNameNoMacVariable(unittest.TestCase):
 
     def test_a_name_in_another_job_is_caught(self):
         text = read_lane()
-        touched = mutate_block(text, job_block(text, "touched"), "    timeout-minutes: 5\n",
-                               "    timeout-minutes: 5\n    env:\n      MAC: self-hosted\n")
+        touched = mutate_block(text, job_block(text, "touched"), "    runs-on: ubuntu-latest\n",
+                               "    runs-on: ubuntu-latest\n    env:\n      MAC: self-hosted\n")
         self.assertIsNotNone(other_jobs_problem(touched, "run"), "the scan passed a self-hosted runner name in the touched job")
         run_env = mutate_block(text, job_block(text, "run"), "    strategy:\n", "    env:\n      MAC: ${{ vars.MAC_RUNS_ON }}\n    strategy:\n")
         self.assertIsNotNone(other_jobs_problem(run_env, "run"), "the scan passed the variable read in the macOS leg's env, not its runs-on")
@@ -1258,9 +1258,9 @@ class VerdictWrapLegs(unittest.TestCase):
                                  % (leg, got, want))
 
 
-# Each job's job-level timeout-minutes, written out here as the expected set. None is no cap: the run job has none, so
-# GitHub's own job limit is its only net under the hang stop (decision ci-job-caps).
-EXPECTED_JOB_CAPS = {"touched": "5", "run": None}
+# Each job's job-level timeout-minutes, written out here as the expected set. None is no cap. The owner ruling of 23:30 CST Dec 13 2026
+# removes every time cap: GitHub's own job limit is the net, and the hang shell stops a hang (decision time-limits-end-hangs-only).
+EXPECTED_JOB_CAPS = {"touched": None, "run": None}
 
 
 def job_names(text):
@@ -1276,17 +1276,17 @@ def job_cap(text, name):
 
 
 class RunJobCap(unittest.TestCase):
-    """The run job has no job-level cap, and each other job keeps the cap main gives it: the workflow's jobs are main's set."""
+    """No job in this workflow sets a time cap, and the workflow's jobs are the set pinned here."""
 
-    def test_the_run_job_has_no_cap_and_each_other_job_keeps_main_cap(self):
+    def test_no_job_in_the_lane_touched_workflow_sets_a_time_cap(self):
         text = read_lane()
         self.assertEqual(sorted(job_names(text)), sorted(EXPECTED_JOB_CAPS),
                          "the workflow's jobs differ from main's set, so a job was added or dropped without its cap being pinned here")
         for name, want in sorted(EXPECTED_JOB_CAPS.items()):
             with self.subTest(job=name):
                 got = job_cap(text, name)
-                self.assertEqual(got, want, "the %s job's timeout-minutes is %s, want %s: the run job has no cap (ruling 102a), "
-                                 "and every other job keeps main's" % (name, got or "none", want or "none"))
+                self.assertEqual(got, want, "the %s job sets timeout-minutes %s, a time cap the owner ruling removes; want %s"
+                                 % (name, got or "none", want or "none"))
 
 
 if __name__ == "__main__":

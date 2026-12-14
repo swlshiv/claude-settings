@@ -57,6 +57,7 @@ from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACO
 from test_windows_split import MUTATE_JOBS, CAP_75_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i); the 28 jobs that held the 75-minute cap
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
+from test_hang_shell import WRAPPER, job_default_shell, top_default_shell  # noqa: E402  the one home of the hang shell's shell-line readers
 
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
@@ -1667,10 +1668,10 @@ HANG_WRAP = (
     ("shell-macos-2", "install.sh checkout-detection suite (shard 2 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/2"}),
     ("checks-macos", "Guard fixture suite (macOS slice)", MACOS_GUARD, MACOS_SLICE_ENV),
 )
-# The three Linux push steps set the hang stop to 600 s (decision hang-stop, N); the two macOS steps to a floor of 300 s.
-HANG_LINUX_JOBS = ("checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3")
-# The six short step caps the hang stop does not cover (decision hang-stop, the first build's scope): job, step name, timeout-minutes.
-HANG_SHORT_CAPS = (
+# The idle stop is 600 s on every job (owner ruling 23:30 CST Dec 13 2026; decision hang-stop): a step sets it to 600, or leaves it to the default.
+IDLE_STOP_SECONDS = "600"
+# The six short step caps the hang stop replaced (owner ruling 23:30 CST Dec 13 2026): job, step name, the timeout-minutes each held.
+HANG_SHORT_CAP_STEPS = (
     ("checks", "Code-check tools", "5"),
     ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
     ("checks-macos", "Record stamp engine fixture suite", "5"),
@@ -1684,6 +1685,21 @@ MUTATION_JOBS = (*MUTATE_JOBS, "mutation-report")  # the shard jobs, then the re
 def hang_step(text, job, name):
     """The step of `job` named `name`, read with the step parser (lint/workflow_steps.py), or None."""
     return next((st for st in ws.step_blocks(ws.job_block(text, job) or "") if identity(st) == name), None)
+
+
+def timeout_lines():
+    """'file:line' for each line that sets timeout-minutes: a job's, a step's, or a composite action's step, in every workflow file
+    and every actions/*/action.yml. A comment that names the key is no setting: the line must start with the key."""
+    rels = [os.path.join(".github", "workflows", n) for n in sorted(os.listdir(os.path.join(ROOT, ".github", "workflows")))]
+    actions = os.path.join(ROOT, "actions")
+    rels += [os.path.join("actions", n, "action.yml") for n in sorted(os.listdir(actions))
+             if os.path.isfile(os.path.join(actions, n, "action.yml"))]
+    found = []
+    for rel in rels:
+        for i, line in enumerate(read_repo(rel).split("\n"), 1):
+            if re.match(r"\s*(?:- )?timeout-minutes:", line):
+                found.append("%s:%d" % (rel, i))
+    return found
 
 
 def workflow_job_caps():
@@ -1701,8 +1717,8 @@ def workflow_job_caps():
 
 
 class HangStopWrap(unittest.TestCase):
-    """The six long CI steps run through bin/verdict, with VERDICT_HANG_SECONDS and VERDICT_FULL_LOG (1) on the step, and no step cap.
-    The six wrapped jobs carry no job-level cap: GitHub's own job limit is their net (decisions hang-stop and ci-job-caps).
+    """The six long CI steps run under the hang shell (test_hang_shell.py): each keeps its command and env, its idle stop is the 600 s
+    default, and no step or job carries a time cap. GitHub's own job limit is a job's net (owner ruling 23:30 CST Dec 13 2026; decision hang-stop).
     The step parser reads the step keys. A job-level key is read by the one-line match lint/test_windows_split.py uses for a job's
     timeout-minutes, since the step parser has no job-level reader."""
 
@@ -1714,12 +1730,13 @@ class HangStopWrap(unittest.TestCase):
         self.assertIsNotNone(st, "%s has no step named %r" % (job, name))
         return st
 
-    def test_each_wrapped_step_runs_its_command_through_verdict(self):
+    def test_each_wrapped_step_runs_its_own_command(self):
+        # The command stays whole, bare or behind bin/verdict: the hang shell (test_hang_shell.py HangShellWiring) is the stop now.
         for job, name, cmd, _env in HANG_WRAP:
             with self.subTest(step=name):
                 got = ws.drop_comment(ws.run_body(self.step(job, name)) or "").strip()
-                self.assertEqual(got, VERDICT_RUN + cmd, "%s: step %r runs %r, want %r (its own command through bin/verdict)"
-                                 % (job, name, got, VERDICT_RUN + cmd))
+                self.assertIn(got, (cmd, VERDICT_RUN + cmd), "%s: step %r runs %r, want its own command %r, bare or behind bin/verdict"
+                              % (job, name, got, cmd))
 
     def test_each_wrapped_step_keeps_its_env_arguments(self):
         for job, name, _cmd, env in HANG_WRAP:
@@ -1729,15 +1746,12 @@ class HangStopWrap(unittest.TestCase):
                     self.assertEqual(got.get(key), want, "%s: step %r env %s is %r, want %r (an argument the wrap must keep)"
                                      % (job, name, key, got.get(key), want))
 
-    def test_each_wrapped_step_sets_the_hang_stop_seconds(self):
+    def test_each_wrapped_step_keeps_the_idle_stop_at_600_seconds(self):
         for job, name, _cmd, _env in HANG_WRAP:
             with self.subTest(step=name):
                 got = ws.step_env(self.step(job, name)).get("VERDICT_HANG_SECONDS")
-                if job in HANG_LINUX_JOBS:
-                    self.assertEqual(got, "600", "%s: step %r VERDICT_HANG_SECONDS is %r, want 600 (a Linux push step)" % (job, name, got))
-                else:
-                    self.assertTrue(got is not None and got.isdigit() and int(got) >= 300,
-                                    "%s: step %r VERDICT_HANG_SECONDS is %r, want a whole number of at least 300" % (job, name, got))
+                self.assertIn(got, (None, IDLE_STOP_SECONDS), "%s: step %r VERDICT_HANG_SECONDS is %r, want none (the 600 s default) or %s: "
+                              "every job has the same idle stop" % (job, name, got, IDLE_STOP_SECONDS))
 
     def test_each_wrapped_step_sets_the_full_log_switch_to_one(self):
         for job, name, _cmd, _env in HANG_WRAP:
@@ -1768,56 +1782,58 @@ class HangStopWrap(unittest.TestCase):
                 self.assertIsNone(got, "%s: step %r still has timeout-minutes %s; the hang stop replaces a covered step's cap"
                                   % (job, name, got))
 
-    def test_no_workflow_job_carries_the_75_minute_cap(self):
-        # Named failure: a workflow job still carries timeout-minutes 75, the job cap that is removed. A job with
-        # no timeout-minutes gets GitHub's own 360, the net under the hang stop (decision hang-stop).
-        # Scope first: the scan reads the jobs of every workflow file, and each job that held the cap is among them.
+    def test_no_workflow_job_step_or_action_step_carries_a_timeout(self):
+        # Named failure: a workflow job or step, or a composite action's step, still sets timeout-minutes. The owner ruling of
+        # 23:30 CST Dec 13 2026 removes every time cap. A job with none ends at GitHub's own 360 minutes, and the hang stop ends a hang first.
+        # Scope first: the scan reads checks.yml's jobs, and each of the 28 jobs that held the 75 cap is among them.
         jobs = workflow_job_caps()
         self.assertIn((os.path.basename(WORKFLOW), "checks-install-checkout"), jobs, "the scan read no checks.yml job, so it proves nothing")
         for job in CAP_75_JOBS:
             with self.subTest(job=job):
-                key = (os.path.basename(WORKFLOW), job)
-                self.assertIn(key, jobs, "checks.yml has no %s job" % job)
-                self.assertIsNone(jobs.get(key), "%s still carries timeout-minutes %s: remove it, and GitHub's 360 is its net"
-                                  % (job, jobs.get(key)))
-        carrying = sorted("%s: %s" % key for key, cap in jobs.items() if cap == "75")
-        self.assertEqual(carrying, [], "these jobs carry the 75-minute cap, which is removed: %s"
-                         % ", ".join(carrying))
+                self.assertIn((os.path.basename(WORKFLOW), job), jobs, "checks.yml has no %s job" % job)
+        found = timeout_lines()
+        self.assertEqual(found, [], "these lines still set a time cap, which the owner ruling removes: %s" % ", ".join(found))
 
     def test_exactly_the_six_steps_run_through_verdict(self):
-        routed = set()
-        for job in all_jobs(self.text):
-            for st in ws.step_blocks(ws.job_block(self.text, job) or ""):
-                if ws.drop_comment(ws.run_body(st) or "").strip().startswith(VERDICT_RUN):
-                    routed.add((job, identity(st)))
-        self.assertEqual(routed, {(job, name) for job, name, _, _ in HANG_WRAP},
-                         "the steps that run through bin/verdict are not the six (decision hang-stop)")
+        # Re-pointed from the six-step verdict list: the six long steps run under the workflow's hang shell (test_hang_shell.py),
+        # so each inherits the default shell, which calls the wrapper, and none names a shell of its own.
+        self.assertIn(WRAPPER, top_default_shell(self.text) or "", "checks.yml's top-level defaults.run.shell does not call %s, "
+                      "so the six long steps have no hang stop" % WRAPPER)
+        for job, name, _cmd, _env in HANG_WRAP:
+            with self.subTest(step=name):
+                self.assertIsNone(ws.step_key(self.step(job, name), "shell"), "%s: step %r names its own shell, which skips the hang shell"
+                                  % (job, name))
+                own = job_default_shell(ws.job_block(self.text, job) or "")
+                self.assertTrue(own is None or WRAPPER in own, "%s sets its own defaults.run.shell %r, which skips the hang shell" % (job, own))
 
-    def test_six_short_step_caps_keep_their_timeouts(self):
-        for job, name, want in HANG_SHORT_CAPS:
+    def test_six_short_steps_carry_no_timeout(self):
+        # Named failure: a short step still sets the cap it held before the owner ruling of 23:30 CST Dec 13 2026: the hang stop is the limit.
+        for job, name, _was in HANG_SHORT_CAP_STEPS:
             with self.subTest(step=name):
                 got = value(self.step(job, name), "timeout-minutes")
-                self.assertEqual(got, want, "%s: step %r timeout-minutes is %r, want %s (a short cap the hang stop does not cover)"
-                                 % (job, name, got, want))
+                self.assertIsNone(got, "%s: step %r still sets timeout-minutes %s, a cap the owner ruling removes" % (job, name, got))
 
-    def test_no_windows_job_step_sets_the_hang_stop(self):
+    def test_no_windows_job_step_sets_a_time_cap_or_a_stop_other_than_the_idle_stop(self):
+        # The Windows steps get the same idle stop as the rest: none sets it, or sets it to 600 (the stop works on Windows through the job object).
         for job in sorted(windows_jobs(self.text)):
             with self.subTest(job=job):
                 for st in ws.step_blocks(ws.job_block(self.text, job) or ""):
-                    self.assertNotIn("VERDICT_HANG_SECONDS", ws.step_env(st),
-                                     "%s: step %r sets VERDICT_HANG_SECONDS; the stop works on Windows, and a Windows CI "
-                                     "step keeps its job cap (decision hang-stop)" % (job, identity(st)))
+                    got = ws.step_env(st).get("VERDICT_HANG_SECONDS")
+                    self.assertIn(got, (None, IDLE_STOP_SECONDS), "%s: step %r sets VERDICT_HANG_SECONDS %r, want none or %s, the idle stop on every job"
+                                  % (job, identity(st), got, IDLE_STOP_SECONDS))
 
-    def test_no_mutation_step_runs_through_verdict_or_sets_the_hang_stop(self):
+    def test_each_mutation_step_has_the_silent_limit_and_no_idle_stop(self):
+        # A mutation step is quiet for longer than the idle stop, so it gets the silent-output limit (VERDICT_SILENT_SECONDS) and no idle stop:
+        # VERDICT_HANG_SECONDS is 0, off. Named failure: a mutation step has no silent limit, or keeps the 600 s idle stop that stops a quiet shard.
         for job in MUTATION_JOBS:
             with self.subTest(job=job):
                 self.assertIsNotNone(ws.job_block(self.text, job), "%s is not a job in %s" % (job, WORKFLOW))
                 for st in ws.step_blocks(ws.job_block(self.text, job)):
-                    run = ws.drop_comment(ws.run_body(st) or "").strip()
-                    self.assertFalse(run.startswith(VERDICT_RUN), "%s: step %r runs through bin/verdict; no mutation step is wrapped yet (decision hang-stop)"
-                                     % (job, identity(st)))
-                    self.assertNotIn("VERDICT_HANG_SECONDS", ws.step_env(st), "%s: step %r sets VERDICT_HANG_SECONDS; no mutation step is stopped yet"
-                                     % (job, identity(st)))
+                    env = ws.step_env(st)
+                    self.assertEqual(env.get("VERDICT_HANG_SECONDS"), "0", "%s: step %r has VERDICT_HANG_SECONDS %r, want 0 (the idle stop is off for a mutation step)"
+                                     % (job, identity(st), env.get("VERDICT_HANG_SECONDS")))
+                    self.assertIn("VERDICT_SILENT_SECONDS", env, "%s: step %r sets no VERDICT_SILENT_SECONDS, so a quiet shard has no limit"
+                                  % (job, identity(st)))
 
 
 # The folder a mutation shard saves its verdicts in: the name hooks/mutate_shared.py reads (VERDICT_DIR_ENV).

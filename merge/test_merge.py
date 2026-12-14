@@ -16691,15 +16691,20 @@ class StampDeadlineFloor(Env):
         self.assertNotIn("raise merge.deadlineMinutes", out)
 
 
+GITHUB_JOB_LIMIT_MINUTES = 360  # GitHub's per-job maximum: a job with no timeout-minutes ends there (merge.py clamps its floor at this too)
+
+
 class RepoDeadlineFloor(unittest.TestCase):
-    """The repo's own merge.deadlineMinutes against the job caps in its own workflow files. Red while the wait is below the floor."""
-    def test_the_repos_deadline_is_at_least_the_largest_job_cap_plus_five(self):
+    """The repo's own merge.deadlineMinutes against its workflow files. The owner ruling of 23:30 CST Dec 13 2026 removes every job
+    time cap, so each job ends at GitHub's own limit, and the deadline must wait at least that long. Red while a job sets a cap or the
+    deadline is below the limit."""
+    def test_the_repos_deadline_is_at_least_github_job_limit_since_no_job_has_a_cap(self):
         deadline = json.loads((REPO / ".github" / "stamp.json").read_bytes())["merge"]["deadlineMinutes"]
         caps = [int(m.group(1)) for p in sorted((REPO / ".github" / "workflows").glob("*.yml"))
                 for m in re.finditer(rb"^ {4}timeout-minutes: *(\d+)\r?$", p.read_bytes(), re.M)]
-        self.assertTrue(caps, "no job timeout-minutes found under .github/workflows")
-        self.assertGreaterEqual(deadline, max(caps) + 5,
-                                f"merge.deadlineMinutes is {deadline}; the largest job cap is {max(caps)}, so it must be at least {max(caps) + 5}")
+        self.assertEqual(caps, [], f"these job caps are still set, and the owner ruling removes them: {caps}")
+        self.assertGreaterEqual(deadline, GITHUB_JOB_LIMIT_MINUTES,
+                                f"merge.deadlineMinutes is {deadline}; a job with no cap runs to {GITHUB_JOB_LIMIT_MINUTES} minutes, so it must be at least that")
 
 
 # ------------------------------------------------------------------ CI time caps: guard read, root caps, quoted caps
