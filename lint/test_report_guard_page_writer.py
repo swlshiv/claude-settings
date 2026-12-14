@@ -14,6 +14,7 @@ The unknown-writer refusal names the repo's page-writer key and its extras file 
 
     python3 lint/test_report_guard_page_writer.py -v
 """
+import calendar
 import json
 import os
 import re
@@ -21,6 +22,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,18 +47,28 @@ MSG_ID = "5c1e9d20-3b7a-4f8e-a6d4-0b2c9e7f1a35"  # the message id a desktop send
 QUEUED_HOLDING = "that session is holding it (a turn is in progress there, or its host or process is away) and runs it when that clears."
 QUEUED_BEHIND = "that session accepted it behind other work and runs it when that finishes."
 QUEUED_WORDINGS = (("holding", QUEUED_HOLDING), ("behind other work", QUEUED_BEHIND))
+EPOCH = calendar.timegm((2026, 12, 11, 10, 0, 0))  # the fixture's base time, UTC: every stamp and fire time is seconds after it
 
 
-def desktop_result(delivery, ok=True, wording=QUEUED_HOLDING):
+def stamped(records, seconds):
+    """`records`, each stamped `seconds` after EPOCH in UTC. The clock is the fixture's; no record reads the real one."""
+    stamp = datetime.fromtimestamp(EPOCH + seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    for rec in records:
+        rec["timestamp"] = stamp
+    return records
+
+
+def desktop_result(delivery, ok=True, wording=QUEUED_HOLDING, target=DESKTOP_WRITER):
     """A desktop send's tool result text, in the measured form: JSON whose message ends with the delivery state
-    (delivered, queued or undelivered) and the message id. A queued result carries `wording`, one of QUEUED_WORDINGS."""
+    (delivered, queued or undelivered) and the message id. A queued result carries `wording`, one of QUEUED_WORDINGS.
+    `target` is the session the message went to."""
     if delivery == "delivered":
-        middle = "Message delivered to session %s (\"triage\"); its turn has started on it." % DESKTOP_WRITER
+        middle = "Message delivered to session %s (\"triage\"); its turn has started on it." % target
     elif delivery == "queued":
         middle = ("Message queued for session %s (\"triage\"): %s Don't wait on it; check back with list_events if the "
-                  "outcome matters." % (DESKTOP_WRITER, wording))
+                  "outcome matters." % (target, wording))
     else:
-        middle = "Message to session %s (\"triage\")." % DESKTOP_WRITER
+        middle = "Message to session %s (\"triage\")." % target
     text = "Forwarded to Claude Desktop's session messaging: %s (delivery: %s; message_id: %s)" % (middle, delivery, MSG_ID)
     return json.dumps({"success": ok, "message": text}, separators=(",", ":"))
 
@@ -436,26 +448,167 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
         refusal = self.page_read_refusal(root, send)
         self.assertNotEqual(refusal, "", "a delivery marker in the send's input passed as delivery on the page-read path")
 
-    def checkin(self, recurring=False, name="CronCreate"):
+    def checkin(self, recurring=False, name="CronCreate", set_at=None, fires_at=None, failed=False, delay_minutes=None):
         """The scheduling call that sets a check-in: CronCreate by default, whose `recurring` input says whether it
-        repeats. A one-time check-in has recurring false. name picks another tool, such as another server's create_trigger."""
-        return self.call(name, {"cron": "17 9 25 11 *", "prompt": "Read the target session and verify the send.",
-                                "recurring": recurring}, result="Scheduled.")
+        repeats. A one-time check-in has recurring false. name picks another tool, such as another server's create_trigger.
+        set_at stamps the call and its result, seconds after EPOCH. fires_at is when the check-in fires, seconds after EPOCH;
+        a CronCreate result gives it in milliseconds (toolUseResult.nextFireAt). failed makes the result an error.
+        delay_minutes, when given, is the input's delay in place of CronCreate's cron expression: the shape create_trigger
+        takes. Its fire time is set_at plus that delay, which the transcript reader works out, so fires_at stays None."""
+        fire = None if fires_at is None else {"nextFireAt": (EPOCH + fires_at) * 1000}
+        inp = {"prompt": "Read the target session and verify the send.", "recurring": recurring}
+        if delay_minutes is None:
+            inp["cron"] = "17 9 25 11 *"
+        else:
+            inp["delay_minutes"] = delay_minutes
+        recs = self.call(name, inp, result="Error: the schedule did not take." if failed else "Scheduled.", is_error=failed,
+                         tool_use_result=fire)
+        return recs if set_at is None else stamped(recs, set_at)
+
+    def wakeup(self, set_at, delay):
+        """A desktop ScheduleWakeup check-in, one-time: it fires `delay` seconds after the call, its delaySeconds input."""
+        return stamped(self.call("ScheduleWakeup", {"delaySeconds": delay, "prompt": "Verify the queued send."},
+                                 result="Scheduled."), set_at)
+
+    def escalation(self, at, message=None, to=OTHER_ID, is_error=False):
+        """A send to another session, the escalation a check-in makes once it fires, `at` seconds after EPOCH. Its message
+        names the queued send's target unless `message` says otherwise. Its result is delivered, or an error when is_error."""
+        text = message if message is not None else "The pick sent to %s did not run; read that session." % DESKTOP_WRITER
+        result = "Error: the message could not be sent; no session was reached." if is_error else self.DELIVERED
+        return stamped(self.call("SendMessage", {"to": to, "message": text}, result=result, is_error=is_error), at)
 
     def queued_send(self, marker, is_error=False):
         """A SendMessage to the desktop writer whose result is the queued form, with `marker`, one of QUEUED_WORDINGS."""
         return self.send(to=DESKTOP_WRITER, result=desktop_result("queued", wording=marker), is_error=is_error)
 
-    def test_desktop_queued_send_with_a_same_turn_checkin_counts(self):
-        # Control, green on the old code. Catches:a queued desktop send refused although the same turn set a one-time
-        # check-in for it (CronCreate with recurring false, or create_trigger on the claude-code-remote server), so a
-        # send the rule counts still reads as not sent.
+    def queued_at(self, marker, at):
+        """queued_send, stamped `at` seconds after EPOCH."""
+        return stamped(self.queued_send(marker), at)
+
+    def parent_send(self, result, target=PARENT_ID):
+        """A desktop send_message from a lane to its parent, with `result` as its tool result. target is the session_id it
+        names: the parent's id, or the alias @parent that the guard's own remedy gives."""
+        return self.call("mcp__ccd_session_mgmt__send_message", {"session_id": target, "message": "pick"}, result=result)
+
+    def test_desktop_queued_send_with_only_a_same_turn_checkin_is_refused(self):
+        # Catches: a queued desktop send counted on a one-time check-in set in the same turn, with nothing after the check-in
+        # to show the send reached its session. The check-in sets a timer. The send counts once the timer has fired and a
+        # send to another session names the target, or once the target writes back (queued_send_cleared). Both check-in
+        # forms, CronCreate with recurring false and create_trigger on the claude-code-remote server, are refused alike.
         root = self.desktop_root()
         for label, marker in QUEUED_WORDINGS:
             for name in ("CronCreate", REMOTE_TRIGGER):
                 with self.subTest(wording=label, checkin=name):
                     refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(name=name)])
-                    self.assertEqual(refusal, "", "a queued desktop send with a same-turn one-time %s was refused: %s" % (name, refusal))
+                    self.assertNotEqual(refusal, "", "a queued desktop send counted on a same-turn one-time %s alone" % name)
+
+    def test_desktop_queued_send_then_a_fired_checkin_and_an_escalation_naming_it_counts(self):
+        # Control for the refusals around it. Catches: a queued desktop send refused although its one-time check-in fired and
+        # a send to another session then named the target, which shows the send reached it. A CronCreate fires at the time
+        # its result gives; a ScheduleWakeup fires its delaySeconds after the call.
+        root = self.desktop_root()
+        checkins = (("CronCreate", lambda: self.checkin(set_at=20, fires_at=60)),
+                    ("ScheduleWakeup", lambda: self.wakeup(set_at=20, delay=40)))
+        for label, marker in QUEUED_WORDINGS:
+            for name, checkin in checkins:
+                with self.subTest(wording=label, checkin=name):
+                    acts = [*self.queued_at(marker, 10), *checkin(), *self.escalation(at=70)]
+                    self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                    refusal = self.question_refusal(root, acts)
+                    self.assertEqual(refusal, "", "a queued desktop send, a fired one-time %s, then an escalation that names "
+                                     "the target, was refused: %s" % (name, refusal))
+
+    def test_desktop_queued_send_with_no_fired_checkin_and_an_escalation_naming_it_is_refused(self):
+        # Catches: a queued desktop send counted on a one-time check-in that did not clear it: no escalation after the fire
+        # time, an escalation that names no target, an escalation before the fire time, or an escalation that failed. The
+        # check-in set in the same turn is the only cover each of these has, and it covers none of them.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            armed = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60)]
+            shapes = (("no escalation", armed),
+                      ("an escalation that names no target", [*armed, *self.escalation(at=70, message="Please check the queue.")]),
+                      ("an escalation before the fire time", [*armed, *self.escalation(at=50)]),
+                      ("an escalation that failed", [*armed, *self.escalation(at=70, is_error=True)]))
+            for shape, acts in shapes:
+                with self.subTest(wording=label, shape=shape):
+                    refusal = self.question_refusal(root, acts)
+                    self.assertNotEqual(refusal, "", "a queued desktop send counted on a same-turn one-time check-in with %s" % shape)
+
+    def test_desktop_queued_send_with_a_recurring_checkin_past_its_fire_time_is_refused(self):
+        # Catches: a recurring CronCreate counted as fired once its result's fire time passed, then an escalation named the
+        # target. A recurring check-in repeats, is never one-time, and never clears a queued send.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                acts = [*self.queued_at(marker, 10), *self.checkin(recurring=True, set_at=20, fires_at=60),
+                        *self.escalation(at=70)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a recurring CronCreate past its fire time, then an escalation that names the "
+                                    "target, cleared a queued desktop send")
+
+    def test_desktop_queued_send_with_a_failed_checkin_past_its_fire_time_is_refused(self):
+        # Catches: a failed one-time CronCreate counted as fired once its fire time passed, then an escalation named the
+        # target. A check-in whose result is an error set no timer, so it never fires.
+        root = self.desktop_root()
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label):
+                acts = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60, failed=True),
+                        *self.escalation(at=70)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a failed one-time CronCreate past its fire time, then an escalation that names "
+                                    "the target, cleared a queued desktop send")
+
+    def test_desktop_queued_send_to_the_parent_in_a_lane_counts_only_once_it_is_cleared(self):
+        # The parent's reply after the send is the control, for each target form. Catches: a lane's queued send to its parent
+        # counted with no reply, or with only a same-turn one-time check-in. The target is the parent's session id, or the
+        # @parent alias that the guard's own remedy names (session_id @parent). The alias is not the parent id the queued-send
+        # check matches, so a queued send to it passed with no reply and no check-in. An uncleared send is refused with the lane
+        # text, which must say the send was made and only queued, not that it was not sent: a lane that reads "not sent"
+        # resends and double-messages its parent. The last block is the control: a lane that sent nothing still reads "not sent".
+        root = self.desktop_root()
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV  # the lane's own record is read from the transcript
+        lane = trs.own_record(trs.TRIAGE_ID, ["cs-build:lane"], parent=PARENT_ID)
+        queued = desktop_result("queued", target=PARENT_ID)
+        for target in (PARENT_ID, "@parent"):
+            with self.subTest(target=target, shape="the parent's reply after the send"):
+                acts = [*lane, *self.parent_send(queued, target=target), desktop_peer_record(PARENT_ID)]
+                self.assertEqual(self.question_refusal(root, acts), "",
+                                 "a lane's queued send to %s, then the parent's reply, was refused" % target)
+            with self.subTest(target=target, shape="the queued send alone"):
+                sent = self.parent_send(queued, target=target)
+                self.assertEqual(transcript.send_targets(sent[0]["message"]["content"][0]), {target},
+                                 "scope: the lane's send does not name %s" % target)
+                acts = [*lane, *sent]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a lane's queued send to %s, with no check-in and no reply, passed" % target)
+                self.assert_lane_text_says_only_queued(refusal, target)
+            with self.subTest(target=target, shape="a same-turn one-time check-in only"):
+                acts = [*lane, *self.parent_send(queued, target=target), *self.checkin()]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the lane's send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "a lane's queued send to %s, with only a same-turn one-time check-in, passed"
+                                    % target)
+                self.assert_lane_text_says_only_queued(refusal, target)
+        with self.subTest(shape="a lane that sent nothing to its parent"):
+            refusal = self.question_refusal(root, [*lane])
+            self.assertNotEqual(refusal, "", "scope: a lane with no send to its parent passed, so its refusal text is not read")
+            self.assertIn("not sent to its parent", refusal,
+                          "a lane that sent nothing to its parent is no longer refused as not sent to its parent")
+
+    def assert_lane_text_says_only_queued(self, refusal, target):
+        """The lane refusal for an uncleared queued send to the parent. It does not say the send was not sent, and it says the
+        send was only queued: the first clause of QUEUED_FACT, read from the guard so no words are copied into this file."""
+        fact = trg.RG.QUEUED_FACT.split(",")[0]
+        self.assertTrue(fact, "scope: QUEUED_FACT has no first clause to check the lane text against")
+        with self.subTest(target=target, claim="not refused as not sent to the parent"):
+            self.assertNotIn("not sent to its parent", refusal,
+                             "a lane's queued send to %s was made and only queued, yet was refused as not sent to its parent"
+                             % target)
+        with self.subTest(target=target, claim="names that the send was only queued"):
+            self.assertIn(fact, refusal, "a lane's queued send to %s was refused without saying the send was only queued" % target)
 
     def test_desktop_queued_send_refusal_tells_the_session_to_checkin_and_verify(self):
         # Catches:the refusal for a queued send with no same-turn check-in saying only that the send
@@ -478,18 +631,33 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                 refusal = self.question_refusal(root, self.queued_send(marker))
                 self.assertNotEqual(refusal, "", "a queued desktop send with no check-in passed the pick check")
 
-    def test_desktop_queued_send_with_a_recurring_checkin_is_refused(self):
+    def test_desktop_queued_send_with_a_checkin_that_does_not_count_is_refused(self):
         # Catches: a schedule call that is not this session's one-time check-in counted as one, so a send is taken as
-        # checked. Two shapes are refused: a recurring CronCreate (green on the old code), and another MCP server's
-        # create_trigger (Neon's database trigger), which the old check read by its last name part (red on the old code).
+        # checked. A recurring CronCreate is refused with no fire time (green on the old code). Another MCP server's
+        # create_trigger (Neon's database trigger) fires, then an escalation names the target, and is still refused: the
+        # check read it by its last name part, so it cleared the send. The desktop's own one-time CronCreate and
+        # ScheduleWakeup on the same timeline clear it (the control). The clock is the fixture's seconds after EPOCH: the send
+        # at 10, the check-in set at 20, fired at 80 (a one-minute delay, or a nextFireAt of 80), the escalation at 100.
         root = self.desktop_root()
         for label, marker in QUEUED_WORDINGS:
             with self.subTest(wording=label, checkin="a recurring CronCreate"):
                 refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(recurring=True)])
                 self.assertNotEqual(refusal, "", "a queued desktop send with a recurring schedule call passed the pick check")
-            with self.subTest(wording=label, checkin="another MCP server's create_trigger"):
-                refusal = self.question_refusal(root, [*self.queued_send(marker), *self.checkin(name=NEON_TRIGGER)])
-                self.assertNotEqual(refusal, "", "a queued desktop send with another MCP server's create_trigger passed the pick check")
+            with self.subTest(wording=label, checkin="another MCP server's create_trigger, fired, then an escalation"):
+                acts = [*self.queued_at(marker, 10), *self.checkin(name=NEON_TRIGGER, delay_minutes=1, set_at=20),
+                        *self.escalation(at=100)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                refusal = self.question_refusal(root, acts)
+                self.assertNotEqual(refusal, "", "another MCP server's create_trigger, fired at 80 and then an escalation that "
+                                    "names the target, cleared a queued desktop send")
+            for name, checkin in (("CronCreate", lambda: self.checkin(set_at=20, fires_at=80)),
+                                  ("ScheduleWakeup", lambda: self.wakeup(set_at=20, delay=60))):
+                with self.subTest(wording=label, checkin="the desktop's one-time %s, fired, then the same escalation" % name):
+                    acts = [*self.queued_at(marker, 10), *checkin(), *self.escalation(at=100)]
+                    self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                    refusal = self.question_refusal(root, acts)
+                    self.assertEqual(refusal, "", "a desktop %s fired at 80, then an escalation that names the target, did not "
+                                     "clear a queued send: %s" % (name, refusal))
 
     def test_desktop_queued_send_with_a_checkin_from_an_earlier_turn_is_refused(self):
         # Control, green on the old code. Catches: a check-in set in an earlier turn counted for this turn's queued send.
@@ -525,16 +693,16 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                 refusal = self.question_refusal(root, [*self.queued_send(marker), reply])
                 self.assertNotEqual(refusal, "", "a reply from another session counted as the target's reply for a queued send")
 
-    def test_desktop_queued_send_with_a_same_turn_checkin_counts_on_the_page_read_path(self):
-        # Catches:the page-read writer path refusing a queued send that the same turn's one-time
-        # check-in covers, as it refuses the send alone.
+    def test_desktop_queued_send_with_only_a_same_turn_checkin_is_refused_on_the_page_read_path(self):
+        # Catches: the page-read writer path counting a queued send on a same-turn one-time check-in alone, as the key path
+        # did. The same rule holds on both paths, since both read queued_send_cleared.
         root = self.page_read_repo()
         for label, marker in QUEUED_WORDINGS:
             for shape, send in self.page_read_sends(desktop_result("queued", wording=marker)):
                 with self.subTest(wording=label, shape=shape):
                     refusal = self.page_read_refusal(root, [*send, *self.checkin()])
-                    self.assertEqual(refusal, "", "a queued desktop %s with a same-turn one-time check-in to the writer the page "
-                                     "read names was refused: %s" % (shape, refusal))
+                    self.assertNotEqual(refusal, "", "a queued desktop %s counted on a same-turn one-time check-in alone, on the "
+                                        "page-read path" % shape)
 
     def test_desktop_queued_send_then_a_reply_from_the_target_counts_on_the_page_read_path(self):
         # Catches:the page-read writer path refusing a queued send whose target later sent a message back.
@@ -613,27 +781,33 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                                     "page read names (%s)" % label)
 
     def checkin_order_cases(self):
-        """The two orders of a queued send and a one-time check-in in one turn, per wording: (label, after, before), where
-        `after` puts the check-in after the send (the control) and `before` puts it ahead of the send (the red)."""
+        """The two orders of a queued send and a fired one-time check-in in one turn, per wording: (label, after, before).
+        `after` sets the check-in after the send, and its escalation follows the fire time: the control, the send counts.
+        `before` sets the same check-in ahead of the send, with the same escalation: the red, a check-in before the send
+        covers nothing."""
         for label, marker in QUEUED_WORDINGS:
-            yield label, [*self.queued_send(marker), *self.checkin()], [*self.checkin(), *self.queued_send(marker)]
+            after = [*self.queued_at(marker, 10), *self.checkin(set_at=20, fires_at=60), *self.escalation(at=70)]
+            before = [*self.checkin(set_at=5, fires_at=60), *self.queued_at(marker, 10), *self.escalation(at=70)]
+            yield label, after, before
 
     def test_desktop_checkin_before_a_queued_send_does_not_count(self):
         # Catches: a one-time check-in set before the queued send in the same turn counted for that send. A check-in covers
         # a queued send only when it is set after the send, so it can verify that the send reached its session. The
-        # check-in after the send is the control. Both paths: the key writer, and the writer the page read names.
+        # check-in after the send, fired and followed by its escalation, is the control. Both paths: the key writer, and the
+        # writer the page read names.
         root = self.desktop_root()
         read_root = self.page_read_repo()
         for label, after, before in self.checkin_order_cases():
             with self.subTest(wording=label, path="key writer"):
                 control = self.stop_reason(root, after)
-                self.assertEqual(control, "", "scope: a queued send with a same-turn check-in after it was refused: %s" % control)
+                self.assertEqual(control, "", "scope: a queued send with a fired check-in and its escalation after it was refused: %s"
+                                 % control)
                 refusal = self.stop_reason(root, before)
                 self.assertNotEqual(refusal, "", "a one-time check-in set before a queued send counted for it (key writer)")
             with self.subTest(wording=label, path="page read"):
                 control = self.page_read_stop(read_root, after)
-                self.assertEqual(control, "", "scope: a queued send with a same-turn check-in after it was refused on the "
-                                 "page-read path: %s" % control)
+                self.assertEqual(control, "", "scope: a queued send with a fired check-in and its escalation after it was refused on "
+                                 "the page-read path: %s" % control)
                 refusal = self.page_read_stop(read_root, before)
                 self.assertNotEqual(refusal, "", "a one-time check-in set before a queued send counted for it (page-read path)")
 
@@ -652,6 +826,117 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                     self.assertIn("one-time", refusal, "the refusal for a queued send lost the word one-time (%s)" % path)
                     self.assertIn("recurring false", refusal, "the refusal for a queued send does not say a CronCreate "
                                   "check-in needs recurring false (%s)" % path)
+
+
+class BoxProblemTests(PickFixture, unittest.TestCase):
+    """box_problem judges an AskUserQuestion box at PreToolUse. The box is not in the transcript, so the turn is what
+    follows the last incoming message, and the box stands for the question with no reply text. Its route is
+    question_problem's: an owner-facing box needs a delivered send to the page writer in the turn, or an items write to
+    the waiting page; a lane's box needs a send to its parent; a box counts in a repo with no waiting page. The page
+    writer's own box is owner-facing too, though its record names a parent. The Stop-side box cases
+    (QuestionReachesPageTests.test_qm_green_box_in_the_turn_passes and test_ln_red_box_or_items_write_blocks,
+    PickGuardTests.test_pk_green_unknown_page_box_and_write_pass) judge a reply through question_problem, not this check."""
+
+    lane_record = trg.QuestionReachesPageTests.lane_record  # the lane's own get_session result (one home)
+    LANE_ENV = trg.QuestionReachesPageTests.LANE_ENV  # the lane's remote id; override reads it as LANE_ID
+    LANE_ID = trg.QuestionReachesPageTests.LANE_ID  # the id lane_record names for this session
+    PARENT = trg.QuestionReachesPageTests.PARENT
+    items_write = trg.QuestionReachesPageTests.items_write  # the items write a question makes on this repo's page (one home)
+
+    def box_hook(self, root, acts, before=(), incoming=None):
+        """(records, hook) for a box asked after `acts` in its turn. `before` holds earlier turns, ahead of the message the
+        turn starts on (the owner's, unless `incoming` gives another). The box itself is not in the records."""
+        records = [*before, *([trg.human("decide")] if incoming is None else incoming), *acts]
+        hook = {"transcript_path": trg.write_transcript(records, self.run_dir), "cwd": root}
+        return records, hook
+
+    def box_refusal(self, root, acts, before=(), incoming=None):
+        """The refusal box_problem gives a box asked after `acts` in its turn, judged from `root`. '' passes."""
+        records, hook = self.box_hook(root, acts, before=before, incoming=incoming)
+        return trg.RG.box_problem(records, hook)
+
+    def page_repo(self, name, page=True):
+        """A fixture repo whose extras file names FIXTURE_WRITER as page writer and the waiting page, or no page when
+        page is false. The scope is checked first: the key and the page read as the case needs them."""
+        root = self.make_repo(name, page=page, writer=FIXTURE_WRITER)
+        if page:
+            self.assertEqual(layout.page_writer_key(root), FIXTURE_WRITER, "scope: the fixture's extras file does not name its page writer")
+            self.assertTrue(str(layout.waiting_page(root)).startswith("https://"), "scope: the fixture's extras file names no waiting page url: %r" % layout.waiting_page(root))
+        return root
+
+    def test_bx_red_owner_box_with_no_send_is_refused(self):
+        # Catches: an owner's box in a repo with a waiting page passing with no same-turn send to the page writer. The box is
+        # the question, so the page writer must hear it in the turn it is asked.
+        root = self.page_repo("box_owner")
+        refusal = self.box_refusal(root, [])
+        self.assertNotEqual(refusal, "", "an owner's box with no same-turn send to the page writer passed the box check")
+
+    def test_bx_green_delivered_send_to_the_writer_in_the_turn_passes(self):
+        # Catches: a delivered send to the page writer in the same turn not counted for the owner's box, so the box is refused.
+        root = self.page_repo("box_sent")
+        for label, send in (("session_id", self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED)),
+                            ("to", self.send(to=FIXTURE_WRITER, result=self.DELIVERED))):
+            with self.subTest(field=label):
+                refusal = self.box_refusal(root, send)
+                self.assertEqual(refusal, "", "a box after a delivered send to the page writer in the same turn was refused: %s" % refusal)
+
+    def test_bx_red_send_in_an_earlier_turn_does_not_count(self):
+        # Catches: a delivered send from an earlier turn counted for this turn's box, so a box with no send in its own turn
+        # passes. The control is the same send in the turn, which the case above passes.
+        root = self.page_repo("box_earlier")
+        before = [trg.human("first"), *self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED), trg.assistant_text("Sent earlier.")]
+        refusal = self.box_refusal(root, [], before=before)
+        self.assertNotEqual(refusal, "", "a send from an earlier turn counted for this turn's box")
+
+    def test_bx_red_lane_box_with_no_send_is_refused(self):
+        # Catches: a lane's box passing with no send to its parent. A lane's box never reaches the owner.
+        root = self.page_repo("box_lane")
+        os.environ[REMOTE_ENV] = self.LANE_ENV
+        refusal = self.box_refusal(root, [], before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
+        self.assertNotEqual(refusal, "", "a lane's box with no send to its parent passed the box check")
+
+    def test_bx_green_lane_send_to_the_parent_passes(self):
+        # Catches: a lane's send to its parent, in either field, not counted for the lane's box, so the box is refused.
+        root = self.page_repo("box_lane_sent")
+        os.environ[REMOTE_ENV] = self.LANE_ENV
+        for label, send in (("@parent", self.send(to="@parent", result=self.DELIVERED)),
+                            ("parent id", self.send(session_id=self.PARENT, result=self.DELIVERED))):
+            with self.subTest(target=label):
+                refusal = self.box_refusal(root, send, before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
+                self.assertEqual(refusal, "", "a lane's box after a send to %s was refused: %s" % (label, refusal))
+
+    def test_bx_red_page_writer_box_with_no_send_or_items_write_is_refused(self):
+        # Catches: the page writer's own box passing with nothing in its turn. Its record names a parent, which does not make
+        # the box a lane's, so it takes the owner-facing route: with no send to the writer and no items write, it is refused.
+        root = self.page_repo("box_triage")
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
+        before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
+        records, hook = self.box_hook(root, [], before=before)
+        self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
+                        "scope: the triage record does not read as the page writer, so the case proves nothing")
+        refusal = trg.RG.box_problem(records, hook)
+        self.assertNotEqual(refusal, "", "the page writer's own box with no send and no items write passed the box check")
+
+    def test_bx_green_page_writer_box_with_an_items_write_in_the_turn_passes(self):
+        # Catches: the page writer's items write to its own waiting page in its turn not counted for its box, so the box is
+        # refused. The control of the case above: the same session and box, with the items write in the turn.
+        root = self.page_repo("box_triage_write")
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
+        before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
+        self.assertTrue(layout.is_waiting_page_url(root, self.PAGE), "scope: the fixture's extras file does not name this page")
+        records, hook = self.box_hook(root, self.items_write(), before=before)
+        self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
+                        "scope: the triage record does not read as the page writer, so the case proves nothing")
+        refusal = trg.RG.box_problem(records, hook)
+        self.assertEqual(refusal, "", "the page writer's box after its items write to the page in the turn was refused: %s" % refusal)
+
+    def test_bx_green_box_in_a_repo_with_no_page_passes(self):
+        # Catches: a box refused in a repo with no waiting page, where the box is the route.
+        root = self.page_repo("box_bare", page=False)
+        self.assertFalse(str(layout.waiting_page(root)).startswith("https://"),
+                         "scope: the repo with no page names a waiting page: %r" % layout.waiting_page(root))
+        refusal = self.box_refusal(root, [])
+        self.assertEqual(refusal, "", "a box in a repo with no waiting page was refused: %s" % refusal)
 
 
 class PeerSenderTests(unittest.TestCase):

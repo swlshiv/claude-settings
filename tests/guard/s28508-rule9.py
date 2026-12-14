@@ -367,12 +367,14 @@ add("ceiling: Agent Plan with model opus is allowed (standing grant)", "allow",
     tool="Agent", prompt="Design the plan.", model="opus", subagent_type="Plan")
 add("ceiling: Task Plan with model claude-opus-5-5 is allowed (standing grant)", "allow",
     tool="Task", prompt="Design the plan.", model="claude-opus-5-5", subagent_type="Plan")
-# The designer and the design reviewer run Opus by the owner's standing grant
-# (decision design-agents). A near-miss role name earns no grant.
-for _role in ("designer", "design-reviewer"):
-    for _tool, _model in (("Agent", "opus"), ("Task", "claude-opus-5-5")):
-        add("ceiling: %s %s on %s is allowed (standing grant)" % (_tool, _role, _model), "allow",
-            tool=_tool, prompt="Draw the mockup.", model=_model, subagent_type=_role)
+# The designer runs Opus by the owner's standing grant (decision design-agents). The design reviewer has none: the owner's
+# ruling of 15:49 CST Dec 12, 2026 calls "The design reviewer runs Opus" stale, and it runs Sonnet at high effort, so its Opus
+# spawn is denied like a near-miss name's. A near-miss role name earns no grant.
+for _tool, _model in (("Agent", "opus"), ("Task", "claude-opus-5-5")):
+    add("ceiling: %s designer on %s is allowed (standing grant)" % (_tool, _model), "allow",
+        tool=_tool, prompt="Draw the mockup.", model=_model, subagent_type="designer")
+    add("ceiling: %s design-reviewer on %s is denied (no standing grant, ruling 15:49 CST Dec 12, 2026)" % (_tool, _model), "deny",
+        CEILING, tool=_tool, prompt="Review the mockup.", model=_model, subagent_type="design-reviewer")
 for _role in ("design", "designers", "design-review", "Designer"):
     add("ceiling: Agent %s on opus is denied (no standing grant)" % _role, "deny", CEILING,
         tool="Agent", prompt="Draw the mockup.", model="opus", subagent_type=_role)

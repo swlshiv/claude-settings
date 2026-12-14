@@ -26,7 +26,7 @@ READY_LITERAL_KEPT = ("merge: the ready checks (",  # READY_PASS_FMT and READY_P
                       "merge: the records page on ",  # READY_RECORDS_CURRENT_FMT
                       "merge: the records page pushed to ")  # READY_RECORDS_PUSHED_FMT
 READY_FIELD_LINES = (rb"merge: \S+ is merged into \S+ at [0-9a-f]{7,40}, here only\. Nothing is pushed yet\.",  # READY_MERGED_FMT
-                     rb"merge: [0-9a-f]{7,40} on \S+ holds a Record-claim \([^)\n]*\), so the draft step adds no page commit on top of it\.")  # "merge: " + READY_CLAIM_STOP_FMT
+                     rb"merge: [0-9a-f]{7,40} on \S+ holds a Record-claim \([^\n]*\), so the draft step adds no page commit on top of it\.")  # "merge: " + READY_CLAIM_STOP_FMT
 # The lines of merge/merge.py's draft step that the merge guard reads (hooks/guard_merge.py _ready_stood_shas): the pass line, or, in a repo with no ready checks, the lines that name the head. bin/verdict imports no
 # merge.py (an 8000-line module, on every run), so each form is written here and lint/test_verdict.py (ReadyPassLine, NoChecksReadyLines) builds each line from merge.py's own templates and checks it is kept.
 # READY_FIELD_LINES: the merged-here and claim-stop lines open with a field, so a fixed prefix cannot name them; they match a pattern (merge.py READY_LINE_FIELDS holds the field shapes).

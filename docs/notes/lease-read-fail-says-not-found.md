@@ -1,0 +1,1 @@
+- lease-read-fail-says-not-found: the pick guard says no live `lease/triage` row was found when the lease read failed, where the state is unknown (decision `questions-go-to-owner`). Seen: 2026-12-13 x1

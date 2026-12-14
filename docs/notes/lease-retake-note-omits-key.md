@@ -1,0 +1,1 @@
+- lease-retake-note-omits-key: note `lease-retake-needs-host-id` leaves out that the pick guard prints its give-back remedy only when the `page-writer` key gives no usable id. Seen: 2026-12-13 x1
