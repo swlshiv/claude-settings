@@ -142,9 +142,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 1916205a81e2d0d399d8d26532e1de4dbb904378
+Built from store commit 7137ae28de9a8c1f962455d75c5e325486d0eee3
 
-Built from records commit ae94166600907dcd00fa95e22b3b89529d8fa0d9
+Built from records commit 24d56d6ce455305ad0bf0b9fb56b00f56b6b9bcb
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -325,7 +325,6 @@ Built from records commit ae94166600907dcd00fa95e22b3b89529d8fa0d9
 - record, 2026-12-03: The guard reads the code inside python3 -c and node -e, and a call with a single-quoted body runs with no prompt, ruling text: `` Owner, 2026-12-03 09:36 CST, item fb-0936-1, option a, "approved": build the guard fix first, so the guard reads the code inside `python3 -c` and `node -e`. `` — inline-code-guard, no step
 - record, no date: A pull request opened by MCP carries its session's link in the body, ruling text: `` Question: may a session open a pull request by the GitHub MCP create tool with a body that holds no `Session: https://claude.ai/code/<id>` line for its own sess… `` — pr-create-session-link, no step
 - record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
-- record, no date: A re-run after a pull request body edit reads the old body, ruling text: `Question: may a session re-run a CI run after it edits the pull request body, with no push between?` — rerun-after-body-edit-guard, no step
-- record, no date: A cancel of a moving CI run is refused, ruling text: `Question: may a session cancel a CI run?` — run-cancel, no step
+- record, no date: A session's cancel of a moving CI run is refused, ruling text: `Question: who may cancel a CI run?` — run-cancel, no step
 - unknown: record guard-reads-turn-guard-on has no ruling section
 <!-- concept-rulings:end -->

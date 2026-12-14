@@ -25,9 +25,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit e946b35122c25c579b5a063ac3b2be2ee887c948
 
-Built from records commit d012b3aaeb889d1b03b0eca8b383f1113a5270d9
+Built from records commit b6498d25af041305f1597fdddbf54c5885b434cb
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -74,6 +74,7 @@ Built from records commit d012b3aaeb889d1b03b0eca8b383f1113a5270d9
 - record, no date: "The lost-work list skips lease branches" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, no date: "Measured limit." — gh-api-budget, no step
+- record, no date: "The App reads." — gh-api-budget, no step
 - record, no date: "Budget from each reply." — gh-api-budget, no step
 - record, no date: "Read kinds." — gh-api-budget, no step
 - record, no date: "The memo and its bypass." — gh-api-budget, no step

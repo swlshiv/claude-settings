@@ -449,9 +449,8 @@ def push_done(runs, cwd=None):
 
 def wait_for(sha, cwd, deadline, repo="", push=False, ignore=()):
     """List the head's runs, watch each one (not a cancelled twin), then read each with its jobs.
-    A run that ends skipped is no run: the draft PR's run skips, and the run of `gh pr ready`
-    comes after it. While no run that ran is judged, list again, `pauses` apart; the last
-    pause ends at the deadline, with one list there. After the first run that ran is judged,
+    A run that ends skipped is no run: every job of it skipped, and the real run is still to come.
+    While no run that ran is judged, list again, `pauses` apart; the last pause ends at the deadline, with one list there. After the first run that ran is judged,
     list once more at once, even when the deadline has passed, and judge any run not yet read there, then
     return. The re-list past the deadline may add one list call plus one view per new run. A run still going at the re-list reads as pending, so Unknown. The runs come back
     newest first, as judge_runs reads them: the re-list's runs go ahead of the runs read before,
