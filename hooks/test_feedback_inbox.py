@@ -1147,7 +1147,8 @@ def case_guard_router_home_names_the_tracked_ruling_homes():
 # --------------------------------------------------------------------------- spare items (minute match)
 # An empty burst message counts as covered by an item whose id minute (fb-HHMM-N) is its heading's minute, when the
 # item sits lower in the file, under a later message. An item under a later message of the same minute never covers
-# it, and one item covers one message only. The heading that holds the item must be under 12 hours after the message.
+# it, and one item covers one message only. The heading that holds the item must not be before the message, and must
+# be earlier than the message's same clock minute on the next calendar day (its own date and time, by the clock).
 # The covering cases are red on the old code; the controls beside them pass on it.
 
 SPARE_DAY = "2026-12-12 %s CST (UTC-06:00)"  # a message heading's stamp, by its HH:MM
@@ -1170,17 +1171,22 @@ def no_items_for(reason, hhmm):
     return reason.count("the message at %s (" % spare_header(hhmm))
 
 
+def dated_header(when):
+    """The heading stamp for `when`: 'YYYY-MM-DD HH:MM' in CST, or a full stamp with its own zone, taken as given."""
+    return when if "(UTC" in when else "%s CST (UTC-06:00)" % when
+
+
 def dated_stop(cfg, sid, rows):
-    """Writes the inbox from (when, text, items) rows, `when` being 'YYYY-MM-DD HH:MM' in CST, and an empty handoff,
-    then runs the guard. Use it where the rows span more than one day."""
-    write_inbox(cfg, sid, [("%s CST (UTC-06:00)" % when, text, items) for when, text, items in rows])
+    """Writes the inbox from (when, text, items) rows, `when` as dated_header reads it, and an empty handoff, then runs the
+    guard. Use it where the rows span more than one day, or a zone change."""
+    write_inbox(cfg, sid, [(dated_header(when), text, items) for when, text, items in rows])
     write_file(handoff_of(cfg, sid), "# Handoff\n")
     return guard(cfg, sid)
 
 
 def no_items_at(reason, when):
-    """How many reasons say the message stamped `when` ('YYYY-MM-DD HH:MM') has no items."""
-    return reason.count("the message at %s CST (UTC-06:00) (" % when)
+    """How many reasons say the message stamped `when` (as dated_header reads it) has no items."""
+    return reason.count("the message at %s (" % dated_header(when))
 
 
 def case_spare_item_below_covers_its_empty_message():
@@ -1271,27 +1277,73 @@ def case_same_minute_block_keeps_its_own_item():
           no_items_for(block_reason(p) or "", "10:09") == 0, block_reason(p))
 
 
-def case_spare_covers_only_within_twelve_hours():
-    """A spare covers an empty message only when its block's heading is under 12 hours after that message. An empty
-    12-12 10:09 message is not covered from under a 12-13 10:11 heading, so it still blocks. An empty 12-12 23:59
-    message is covered from under a 12-13 00:01 heading, 2 minutes later, so the Stop passes. That pass is a control:
-    the window must not cut a midnight crossing short."""
+def case_spare_covers_until_the_same_minute_next_day():
+    """A spare covers an empty message while its block's heading is earlier than the message's same clock minute on the
+    next calendar day, and not before the message. Each heading is judged by its own date and time, on the clock.
+    Covers, red on the old code, which takes 12 hours: an empty 12-12 10:09 message, from under a 12-13 10:08 heading
+    (23 h 59 min later); and across the fall back, an empty 10-31 23:41 CDT message, from under an 11-01 23:30 CST
+    heading (earlier by the clock, 24 h 49 min later in instants). Blocks, controls green on the old code too: a 12-13
+    10:11 heading and a 12-13 10:09 heading (the same minute); an earlier heading, 12-12 10:05, lower in the file; and
+    across the spring forward, a 03-08 23:45 CDT heading after a 03-07 23:41 CST message (later by the clock). A 12-12
+    23:59 message covered from under a 12-13 00:01 heading is a control too: no window may cut a midnight short."""
     cfg = new_cfg()
-    p = dated_stop(cfg, "twelve-late", (
+    p = dated_stop(cfg, "until-covered", (
+        ("2026-12-12 10:09", "first message, no items", ()),
+        ("2026-12-13 10:08", "second message", ("- fb-1008-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
+    ))
+    expect_silent("until minute: a spare 23 h 59 min after the message covers it, so the Stop passes", p)
+    check("until minute: the 12-12 10:09 message is not reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-late", (
         ("2026-12-12 10:09", "first message, no items", ()),
         ("2026-12-13 10:11", "second message", ("- fb-1011-1 [note] -> noted", "- fb-1009-1 [note] -> noted")),
     ))
-    expect_block("twelve hours: a spare under a heading 24 hours later blocks", p)
-    check("twelve hours: the 12-12 10:09 message is still reported as having no items",
+    expect_block("until minute: a spare under a 12-13 10:11 heading, after the same minute, blocks", p)
+    check("until minute: the 12-12 10:09 message is still reported as having no items",
           no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 1, block_reason(p))
     cfg = new_cfg()
-    p = dated_stop(cfg, "twelve-midnight", (
+    p = dated_stop(cfg, "until-same", (
+        ("2026-12-12 10:09", "first message, no items", ()),
+        ("2026-12-13 10:09", "second message", ("- fb-1009-1 [note] -> noted",)),
+    ))
+    expect_block("until minute: a spare under a 12-13 10:09 heading, the same minute, blocks", p)
+    check("until minute: the 12-12 10:09 message is still reported as having no items, same minute next day",
+          no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-earlier", (
+        ("2026-12-12 10:09", "first message, no items", ()),
+        ("2026-12-12 10:05", "second message", ("- fb-1009-1 [note] -> noted",)),
+    ))
+    expect_block("until minute: a spare under a 10:05 heading, before the message, blocks", p)
+    check("until minute: the 12-12 10:09 message is still reported as having no items, heading before it",
+          no_items_at(block_reason(p) or "", "2026-12-12 10:09") == 1, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-midnight", (
         ("2026-12-12 23:59", "first message, no items", ()),
         ("2026-12-13 00:01", "second message", ("- fb-0001-1 [note] -> noted", "- fb-2359-1 [note] -> noted")),
     ))
-    expect_silent("twelve hours: a 23:59 message is covered from under a 00:01 heading, so it passes", p)
-    check("twelve hours: the 12-12 23:59 message is not reported as having no items",
+    expect_silent("until minute: a 23:59 message is covered from under a 00:01 heading, so it passes", p)
+    check("until minute: the 12-12 23:59 message is not reported as having no items",
           no_items_at(block_reason(p) or "", "2026-12-12 23:59") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-fall-back", (
+        ("2026-10-31 23:41 CDT (UTC-05:00)", "first message, no items", ()),
+        ("2026-11-01 23:30 CST (UTC-06:00)", "second message",
+         ("- fb-2330-1 [note] -> noted", "- fb-2341-1 [note] -> noted")),
+    ))
+    expect_silent("until minute, fall back: a spare under an 11-01 23:30 heading covers a 10-31 23:41 message", p)
+    check("until minute, fall back: the 10-31 23:41 message is not reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-10-31 23:41 CDT (UTC-05:00)") == 0, block_reason(p))
+    cfg = new_cfg()
+    p = dated_stop(cfg, "until-spring-forward", (
+        ("2026-03-07 23:41 CST (UTC-06:00)", "first message, no items", ()),
+        ("2026-03-08 23:45 CDT (UTC-05:00)", "second message",
+         ("- fb-2345-1 [note] -> noted", "- fb-2341-1 [note] -> noted")),
+    ))
+    expect_block("until minute, spring forward: a spare under a 03-08 23:45 heading blocks a 03-07 23:41 message", p)
+    check("until minute, spring forward: the 03-07 23:41 message is still reported as having no items",
+          no_items_at(block_reason(p) or "", "2026-03-07 23:41 CST (UTC-06:00)") == 1, block_reason(p))
 
 
 def case_spare_item_keeps_its_home_check():
@@ -7386,7 +7438,7 @@ CASES = (
     case_same_minute_block_keeps_its_own_item,
     case_spare_item_keeps_its_home_check,
     case_spare_item_covers_only_its_own_empty_message,
-    case_spare_covers_only_within_twelve_hours,
+    case_spare_covers_until_the_same_minute_next_day,
     case_page_send_message_proof_passes,
     case_page_sendmessage_proof_passes,
     case_page_send_with_error_result_does_not_count,
