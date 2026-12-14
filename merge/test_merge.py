@@ -15059,10 +15059,10 @@ class RecordsRebuild(RecordsEnv):
         self.assertIn("--confirm` on the draft first", claim, out)
 
     def test_prepare_a_pushed_page_with_a_refused_ready_does_not_read_as_a_failure(self):
-        # The real host's ready() always returns (False, why), so every draft step ends here. The push worked, so no line says "could not".
+        # A run that pushes a page does not call ready, so a refusal set here is never read. The push worked, so no line says "could not".
         self.kinds_off()
         self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        self.host.ready_refuse = merge.Host.ready(None, 1)[1]
+        self.host.ready_refuse = "the host refused the change to ready"
         before = self.head()
         rc, out = self.draft_confirm()
         self.assertEqual(rc, 0, out)
