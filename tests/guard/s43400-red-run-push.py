@@ -524,14 +524,28 @@ def rr_below_control_case():
     return True, "the printed commands below the tip, run in a copy, leave the lane clean"
 
 
-RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal says the owner must reword the commits, "
-                      "and prints no git command")
+RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the remedy takes no owner, and its printed lease push "
+                      "is one the force-push guard allows")
 LOG_FAMILY[RR_REWRITTEN_LABEL] = FAMILY
+# A forced-push form the force-push guard denies, word-bounded: `--force` is a substring of `--force-with-lease` and of
+# `--force-if-includes`, so a plain `in` test would refuse the lease form the guard allows. `+refspec` is a forced push too.
+RR_BARE_FORCE = re.compile(r"(?<![\w-])--force(?![\w-])|(?<![\w-])-f(?![\w-])|(?<!\S)\+\S+")
+RR_LEASE_SHA = re.compile(r"--force-with-lease=\S+:\S+")
+RR_REWRITTEN_LACKS = ("git switch", "git checkout", "cherry-pick", "new branch", "replacement PR")
+
+
+def _rr_push_fill(span, branch, sha):
+    """One printed push as a command: the branch, the lease's sha and the source filled in, each other placeholder a word
+    a shell passes through unchanged."""
+    filled = span.replace("<sha>", sha).replace("<branch>", branch).replace("<ref>", branch).replace("<src>", "HEAD")
+    return re.sub(r"<[^>]*>", "s", filled)
 
 
 def rr_rewritten_remedy_case():
-    """A flagged commit on a branch rewritten since its push. The refusal says the owner must reword it and prints no git
-    command. Why: a reword would rewrite pushed history, which no session does (RED_RUN_PUSHED_FIX)."""
+    """A flagged commit on a branch rewritten since its push. The remedy takes no owner: it says to reword the commit and push
+    with a lease the force-push guard allows. Why: a lease protects newer remote work, so a safe push needs no owner's word
+    (decision stale-safe-force-push, owner ruling 2026-11-23 11:07 CST). Each printed push runs after a reword made here, so
+    the verdict reads the push rule alone."""
     materialize(RR_REWRITTEN)
     rewritten = run_vcs(RR_REWRITTEN, "merge-base", "--is-ancestor", "origin/topic", "HEAD")
     if rewritten.returncode != 1:
@@ -540,11 +554,39 @@ def rr_rewritten_remedy_case():
     if got != "deny" or RR_RULE not in reason:
         return False, "a push of a rewritten branch is %s, want deny under %s: %s" % (got, RR_RULE, reason[:100])
     remedy = reason.split("Remedy:", 1)[-1]
-    if "owner" not in remedy:
-        return False, "the refusal for a rewritten branch does not say the owner must act: %s" % remedy[:120]
-    if re.search(r"\bgit\b", remedy):
-        return False, "the refusal for a rewritten branch names git, which prints a command: %s" % remedy[:120]
-    return True, "the refusal for a rewritten branch says the owner must reword, and prints no git command"
+    if re.search(r"\bowner\b", remedy, re.IGNORECASE):
+        return False, "remedy still says owner: %s" % remedy[:120]
+    lacked = [fragment for fragment in RR_REWRITTEN_LACKS if fragment in remedy]
+    if lacked:
+        return False, "the remedy names %r, a route the pushed-history rule forbids" % lacked[0]
+    forced = RR_BARE_FORCE.search(remedy)
+    if forced:
+        return False, "the remedy names %r, a forced push the force-push guard denies" % forced.group(0)
+    if not (("--force-with-lease" in remedy and "--force-if-includes" in remedy) or RR_LEASE_SHA.search(remedy)):
+        return False, "the remedy names no lease the force-push guard allows: %s" % remedy[:120]
+    if not re.search(r"\breword\b|--amend|amend!", remedy, re.IGNORECASE):
+        return False, "the remedy does not say to reword the flagged commit: %s" % remedy[:120]
+    flagged = run_vcs(RR_REWRITTEN, "rev-parse", "--short=7", "HEAD").stdout.strip()
+    main = run_vcs(RR_REWRITTEN, "rev-parse", "origin/main").stdout.strip()
+    if _rr_remedy_commands(remedy, flagged):
+        problem = _rr_remedy_holds(RR_REWRITTEN, "rewritten", remedy, flagged, main)
+        if problem:
+            return False, problem
+    copy = _rr_copy(RR_REWRITTEN, "rewritten-push")
+    _rr_run(copy, "commit", "-q", "--amend", "-m", RR_SUBJECT, "-m", RR_NONE_LINE)
+    sha = run_vcs(copy, "rev-parse", "origin/topic").stdout.strip()
+    for span in re.findall(r"`([^`]*)`", remedy):
+        if not re.search(r"\bgit push\b", span):
+            continue
+        if "--force-with-lease" not in span:
+            return False, "the remedy prints a push with no lease: `%s`" % span
+        filled = _rr_push_fill(span, "topic", sha)
+        if re.search(r"(?<![\w/.-])(main|master)(?![\w/.-])", filled):
+            return False, "the printed push `%s` names the default branch, which the force-push guard denies" % filled
+        got, reason = decide(_rr_case(filled, copy))
+        if got != "allow":
+            return False, "the printed push `%s`, run after the reword, is %s, want allow: %s" % (filled, got, reason[:100])
+    return True, "the remedy takes no owner, and each printed lease push is allowed after the reword"
 
 
 RR_SHELL_NEUTRAL_LABEL = ("red-run: each git command a refusal prints starts with `git` and ends in no caret, so cmd.exe, "
