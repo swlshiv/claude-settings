@@ -2560,6 +2560,89 @@ class JanitorSweepSelection(SelectorBase):
                          f"the Linux entry for {self.TEST} carries an env, so it is not a plain entry: {entries[0]}")
 
 
+class MutateEntrySelection(SelectorBase):
+    """A pull request that edits hooks/mutate_guard.py, or a file directly under hooks/mutants/, adds one Linux entry that runs
+    hooks/mutate_guard.py whole, with MUTATE_SINCE set to the merge base of the base and the head, so the draft run runs the
+    mutants the pull request adds or alters (owner, 15:20 CST Dec 13, 2026, and 20:17 CST: "can't it base atop of it?"). The entry
+    names no shard and sets no other env. Any other diff adds no such entry. The base is the merge base, not the base branch's tip,
+    because the base branch moves on after the pull request branches."""
+
+    MUTATE = "hooks/mutate_guard.py"
+    MUTANT = "hooks/mutants/example_rows.py"
+
+    def mutate_entries(self, outputs):
+        """The matrix entries that run hooks/mutate_guard.py, in matrix order."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        return [entry for entry in self.json_value(outputs["matrix"], "matrix")["include"]
+                if self.MUTATE in self.json_list(entry.get("files", "[]"), "files")]
+
+    def assert_one_mutate_entry(self, outputs, merge_base):
+        """Exactly one matrix entry runs hooks/mutate_guard.py: a Linux entry whose only file is that one, run as python3, with
+        env MUTATE_SINCE set to `merge_base` and nothing else (so no MUTATE_SHARD)."""
+        entries = self.mutate_entries(outputs)
+        self.assertEqual(len(entries), 1, f"{len(entries)} matrix entries run {self.MUTATE}, not one: {outputs.get('matrix')}")
+        entry = entries[0]
+        self.assertEqual(entry.get("os"), "ubuntu-latest", f"the entry that runs {self.MUTATE} is not on the Linux runner: {entry}")
+        self.assertTrue(str(entry.get("name", "")).startswith("ubuntu-latest"),
+                        f"the entry that runs {self.MUTATE} has a name that does not start with its runner, which the merge tool reads: {entry}")
+        self.assertEqual(self.json_list(entry["files"], "files"), [self.MUTATE],
+                         f"the entry that runs {self.MUTATE} lists other files as well: {entry}")
+        self.assertEqual(self.json_value(entry.get("commands", "{}"), "commands"), {self.MUTATE: "python3"},
+                         f"the entry that runs {self.MUTATE} does not run it as python3: {entry}")
+        self.assertEqual(self.json_value(entry.get("env", "{}"), "env"), {"MUTATE_SINCE": merge_base},
+                         f"the entry that runs {self.MUTATE} does not set env MUTATE_SINCE to the merge base alone (no MUTATE_SHARD): {entry}")
+
+    def advance_base(self, repo, base_sha):
+        """Moves the base branch past `base_sha` with one commit the pull request does not have. The checkout returns to the pull
+        request's head, detached. -> the new base tip."""
+        head = git(repo, "rev-parse", "HEAD")
+        git(repo, "checkout", "-q", "-b", "base-moves-on", base_sha)
+        write(repo, "lint/unrelated.py", "x = 1\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "base moves on")
+        tip = git(repo, "rev-parse", "HEAD")
+        git(repo, "checkout", "-q", "--detach", head)
+        return tip
+
+    def test_a_change_to_the_mutate_guard_adds_one_linux_entry_at_the_merge_base(self):
+        repo, base_sha, out = self.fixture({self.MUTATE: "old\n"}, {self.MUTATE: "new\n"})
+        r, outputs = self.select(repo, base_sha, out)
+        self.assertEqual(r.returncode, 0, f"the selector exited {r.returncode} on a readable diff:\n{r.stdout}{r.stderr}")
+        self.assert_one_mutate_entry(outputs, base_sha)
+
+    def test_a_change_to_a_file_under_hooks_mutants_adds_the_same_entry(self):
+        repo, base_sha, out = self.fixture({self.MUTANT: "ROWS = []\n"}, {self.MUTANT: "ROWS = [1]\n"})
+        r, outputs = self.select(repo, base_sha, out)
+        self.assertEqual(r.returncode, 0, f"the selector exited {r.returncode} on a readable diff:\n{r.stdout}{r.stderr}")
+        self.assert_one_mutate_entry(outputs, base_sha)
+
+    def test_the_mutate_since_sha_is_the_merge_base_not_the_base_tip(self):
+        repo, merge_base, out = self.fixture({self.MUTATE: "old\n"}, {self.MUTATE: "new\n"})
+        head = git(repo, "rev-parse", "HEAD")
+        tip = self.advance_base(repo, merge_base)
+        self.assertEqual(git(repo, "merge-base", tip, head), merge_base,
+                         "the fixture: the merge base of the moved base and the head is not the branch point, so this case probes nothing")
+        r, outputs = self.select(repo, tip, out)
+        self.assertEqual(r.returncode, 0, f"the selector exited {r.returncode} on a readable diff:\n{r.stdout}{r.stderr}")
+        self.assert_one_mutate_entry(outputs, merge_base)
+
+    def test_a_diff_that_touches_no_mutant_adds_no_mutate_entry(self):
+        other = "lint/test_other_thing.py"
+        repo, base_sha, out = self.fixture({other: "old\n"}, {other: "new\n"})
+        r, outputs = self.select(repo, base_sha, out)
+        self.assertEqual(r.returncode, 0, f"the selector exited {r.returncode} on a readable diff:\n{r.stdout}{r.stderr}")
+        self.assertEqual(self.mutate_entries(outputs), [], f"a diff that touches no mutant lists an entry that runs {self.MUTATE}: {outputs}")
+        self.assertNotIn("MUTATE_SINCE", outputs.get("matrix", ""), f"a diff that touches no mutant sets MUTATE_SINCE: {outputs}")
+
+    def test_an_unreadable_base_stops_the_selector_and_writes_no_list_for_a_mutant_change(self):
+        repo, base_sha, out = self.fixture({self.MUTATE: "old\n"}, {self.MUTATE: "new\n"})
+        missing = "1" * 40  # a full sha that names no commit in this checkout
+        self.assertEqual(git(repo, "cat-file", "-t", base_sha), "commit", "the fixture: the real base is not a commit")
+        r, outputs = self.select(repo, missing, out)
+        self.assertEqual(r.returncode, 1, f"the selector exited {r.returncode}, not 1, on a base it cannot read:\n{r.stdout}{r.stderr}")
+        self.assertEqual(outputs, {}, f"the selector wrote a list on a base it cannot read, not a stop: {outputs}")
+
+
 # The five paths the selector never skips for: a change to any of them keeps the whole-diff pick (decision ci-unknown-is-red).
 GUARD_PATHS = (".github/scripts/touched-tests.py", ".github/workflows/lane-touched-tests.yml", ".github/scripts/green-head.sh",
                "hooks/mutate_guard.py", CI_PATH)
