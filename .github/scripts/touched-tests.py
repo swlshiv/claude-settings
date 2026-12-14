@@ -18,7 +18,7 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
                                 (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
                                 run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). An edited tests/guard
-                                section file adds one Linux and one Windows entry per family it names (`ubuntu-latest, guard family kill`),
+                                section file adds one Linux and one Windows entry per family of its checks (`ubuntu-latest, guard family kill`),
                                 each for GUARD_SUITE with "env" ({"GUARD_FAMILY": name} as JSON text) that the run job exports
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
@@ -55,8 +55,8 @@ Each selected test then lands in one of these places, each printed with its reas
                   An edited merge/test_merge.py: the Linux and Windows legs list a unit `merge/test_merge.py::<Class>` for each
                   class the change reaches (reached_test_classes in hooks/mutate_guard.py) and run `merge/test_merge.py <Class>`. A leading
                   MERGE_SHARD word on the job's line is dropped, since the class names are the narrowing.
-                  An edited tests/guard section file: each leg runs GUARD_SUITE under GUARD_FAMILY, once per family the file gives its
-                  checks (section_families). hooks/test_guard.py itself keeps the skip.
+                  An edited tests/guard section file: each leg runs GUARD_SUITE under GUARD_FAMILY, once per family the suite registers
+                  for the file's checks (section_families). hooks/test_guard.py itself keeps the skip.
                   An edited janitor/test_sweep.py (PLAIN_HEAVY): listed whole on Linux and Windows.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
@@ -66,7 +66,7 @@ Each selected test then lands in one of these places, each printed with its reas
                   Linux and Windows only when the pull request edits it (GUARD_FUZZ_SUITE: see above); skipped on each other OS,
                   each skip with its reason
 An unreadable diff (no BASE_SHA, git fails) or a checks.yml it cannot read exits 1 and writes no output
-(decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
+(decision ci-unknown-is-red). A `GUARD_SUITE --families-of` read that fails does the same (section_families). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
 an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
 The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
@@ -132,6 +132,7 @@ GUARD_MODULES = "hooks/guard*.py"
 
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
+FAMILIES_TIMEOUT = 180  # seconds for GUARD_SUITE --families-of, under the touched job's 5-minute cap
 
 # The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
 HEAVY = {
@@ -890,31 +891,34 @@ def linux_entries(files, commands):
             for n, shard in enumerate(shards, 1)]
 
 
-def _family_value(node):
-    """The expression through which `node` gives a section's check a family, or None: the value of a `FAMILY = ...` or
-    `LOG_FAMILY[...] = ...` assignment, or the second argument of a `<name>_register(label, family, ...)` call."""
-    if isinstance(node, ast.Assign):
-        for t in node.targets:
-            name = t.value if isinstance(t, ast.Subscript) else t
-            if isinstance(name, ast.Name) and name.id == ("LOG_FAMILY" if isinstance(t, ast.Subscript) else "FAMILY"):
-                return node.value
-    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id.endswith("_register") and len(node.args) > 1:
-        return node.args[1]
-    return None
-
-
-def section_families(path):
-    """The GUARD_FAMILY values of the section file `path`: each literal string _family_value finds in it, else "misc", the
-    runner's default. A line that puts an earlier family back holds no literal. A file that cannot be read or parsed gives none:
-    heavy_offences already exits 1 on it."""
+def section_families(paths):
+    """The GUARD_FAMILY values of the section files `paths`, read from the suite's own registry: `GUARD_SUITE --families-of`, run in the
+    checkout, prints `<basename>\t<families>` for each. A file it names on stderr, on a non-zero exit, takes "misc", the runner's
+    default family. Each other case exits 1, so no family list is empty or guessed (decision ci-unknown-is-red): a mode that cannot
+    run or end, or a file it gives neither a line nor a stderr name."""
+    mode = f"{GUARD_SUITE} --families-of"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
     try:
-        with open(path, "rb") as f:
-            tree = ast.parse(f.read())
-    except (OSError, SyntaxError, ValueError, RecursionError):
-        return []
-    values = (_family_value(node) for node in ast.walk(tree))
-    names = [v.value for v in values if isinstance(v, ast.Constant) and isinstance(v.value, str)]
-    return list(dict.fromkeys(names)) or ["misc"]
+        run = subprocess.run([sys.executable, GUARD_SUITE, "--families-of", *paths], env=env, capture_output=True, encoding="utf-8",
+                             errors="replace", timeout=FAMILIES_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        fail(f"{mode} did not run to its end: {err}")
+    errors = run.stderr.splitlines()
+    for line in errors:
+        print(f"{mode}: {line}")
+    if run.returncode not in (0, 1):
+        fail(f"{mode} exited {run.returncode}, so no section family is known")
+    listed = dict(line.split("\t", 1) for line in run.stdout.splitlines() if "\t" in line)
+    families = []
+    for path in paths:
+        name = os.path.basename(path)
+        if listed.get(name):
+            families += listed[name].split(",")
+        elif run.returncode and any(line.startswith((f"{path}:", f"{name}:")) for line in errors):
+            families.append("misc")
+        else:
+            fail(f"{mode} gave no family for {path} and did not name it (exit {run.returncode})")
+    return list(dict.fromkeys(families))
 
 
 def family_entry(runner, family, command):
@@ -952,10 +956,11 @@ def list_class_units(test, base, texts, lists, cmds):
     return problems
 
 
-def guard_family_entries(families, texts, cmds):
-    """The matrix entries that run each family of `families` on each of EDITED_LEGS. The Windows run step reads the command map
-    of its OS, not the entry's, so the suite's command is added there."""
-    entries, on = [], []
+def guard_family_entries(sections, texts, cmds):
+    """The matrix entries that run each family of the section files `sections` on each of EDITED_LEGS. The families are read only
+    when a leg can run GUARD_SUITE. The Windows run step reads the command map of its OS, not the entry's, so the suite's command
+    is added there."""
+    legs = []
     for word, runner in EDITED_LEGS:
         cmd = leg_command(GUARD_SUITE, word, texts)
         if cmd is None:
@@ -963,11 +968,13 @@ def guard_family_entries(families, texts, cmds):
             continue
         if word == "windows":
             cmds[word][GUARD_SUITE] = cmd
-        entries += [family_entry(runner, family, cmd) for family in families]
-        on.append(word)
-    for family in families if on else ():
-        print(f"run {GUARD_SUITE} with GUARD_FAMILY={family} on {' and '.join(on)}")
-    return entries
+        legs.append((word, runner, cmd))
+    if not legs:
+        return []
+    families = section_families(sections)
+    for family in families:
+        print(f"run {GUARD_SUITE} with GUARD_FAMILY={family} on {' and '.join(word for word, _, _ in legs)}")
+    return [family_entry(runner, family, cmd) for _, runner, cmd in legs for family in families]
 
 
 def flag(listed):
@@ -1072,7 +1079,7 @@ def main():
     cmds = {word: {} for word in texts}
     offences = []
     linux_skips = {}  # test -> why the Linux leg skips a test its checks.yml job runs
-    families = {}  # the families of the edited section files, as ordered keys
+    sections = []  # the edited tests/guard section files
     for test in sorted(selected):
         edited = test in touched
         heavy = reason(test, HEAVY)
@@ -1084,7 +1091,7 @@ def main():
             if edited and test == CLASS_UNIT_SUITE:
                 offences += list_class_units(test, base, texts, lists, cmds)
             elif edited and fnmatch.fnmatchcase(test, SECTION_GLOB) and test.endswith(".py"):
-                families.update(dict.fromkeys(section_families(test)))
+                sections.append(test)
             continue
         for word in texts:
             cmd, env = command_for(test, texts[word], env_ok=word == "linux")
@@ -1126,11 +1133,12 @@ def main():
                 listed.append(word)
         if listed:
             print(f"run {test} on {' and '.join(listed)}")
-    guard = guard_family_entries(families, texts, cmds) if families else []
     if offences:
         for line in offences:
             print(f"touched-tests: {line}", file=sys.stderr)
         sys.exit(1)
+    # After the offences: a section file that cannot be parsed stops the suite's load, and its offence line says why.
+    guard = guard_family_entries(sections, texts, cmds) if sections else []
     write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard)
 
 
