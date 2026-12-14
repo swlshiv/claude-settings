@@ -15,8 +15,10 @@ Output names pinned (the `scope` job re-exports them as job outputs):
   records_only_skip  true exactly when the records-only shortcut forced the 13 flags off (RecordsOnlyPush pins it)
   records_only_short_run  true exactly when no test flag is on (RecordsOnlyShortRun pins it; the heavy jobs skip on it)
   DOC_FLAGS  doc_decisions, doc_rules, doc_skills, doc_agents, doc_glossary, doc_map, doc_other, doc_any (DocGroups pins them)
-  pr_full    false only on a pull_request whose base has a merge_queue rule; true on any other event and on a failed rules read
-             (FastPrFlag pins it; the stub gh answers the rules read)
+  pr_full    false on a draft pull_request (env DRAFT=true; no rules read), on a pull_request whose base has a merge_queue rule,
+             and on a schedule whose QUEUE_PROVEN is exactly "true" (the daily's queue proof); true on any other event or value
+             and on a failed rules read
+             (FastPrFlag pins the draft and queue rules, QueueProvenFlag the daily's proof; the stub gh answers the rules read)
 
 Run with:  python3 lint/test_ci_scope.py -v
 """
@@ -163,8 +165,8 @@ def guard_read_folders():
     return folders
 
 
-# The fast-PR flag (plan D of the queue builds): the scope job writes PR_FULL false only on a pull_request whose base has a merge_queue
-# rule. The script reads the base's rules once, through `gh api repos/$REPO/rules/branches/main`; run() answers that read with a stub gh
+# The fast-PR flag (plan D of the queue builds): the scope job writes PR_FULL false on a draft pull_request (DRAFT=true: the draft run keeps the
+# lint family on GitHub) and on a pull_request whose base has a merge_queue rule. The script reads the base's rules once, through `gh api repos/$REPO/rules/branches/main`; run() answers that read with a stub gh
 # on PATH, whose rules are the `rules` argument of run(): one of the three texts below, or None for a failed read.
 PR_FULL = "pr_full"
 PLAIN_RULES = '[{"type":"required_status_checks","parameters":{"required_status_checks":[]}}]'  # a base with no queue rule
@@ -183,7 +185,8 @@ exit 1
 
 def run(paths, event="pull_request", base="auto", existing=(), landed=None, head_ref="", green=None,
         green_sibling=False, green_head=None, contents=None, green_contents=None, facts=None, merged=None, moves=None,
-        guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES):
+        guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES, draft=False,
+        queue_proven=None):
     """-> {name: 'true'|'false'} the script wrote. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
     given, is SCOPE_FILES: the script reads those paths in place of the diff, with the same BASE_SHA range as the other cases. `head_ref` is HEAD_REF,
     empty when not given, so no HEAD_REF of the caller's environment reaches the script. `base` is BASE_SHA: "auto" is the base
@@ -209,7 +212,8 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
     (git diff --name-only --no-renames GREEN_HEAD HEAD), `delta_pr_head` (the same to the head commit) and `ancestor`
     (GREEN_HEAD is an ancestor of HEAD). `rules` is the base's rules JSON the stub gh answers the scope job's read with (PLAIN_RULES
     by default, so the other cases see no queue rule); None makes that read fail. GH_TOKEN and REPO are set as the workflow sets them,
-    and a caller's GH_REPO never reaches the script."""
+    and a caller's GH_REPO never reaches the script. `queue_proven` is QUEUE_PROVEN (the daily's queue_proven output), None when not
+    given; a caller's QUEUE_PROVEN never reaches the script."""
     contents = contents or {}
     green_texts = {**contents, **(green_contents or {})}  # the earlier head's text: its own, else the head's
     moves = moves or {}
@@ -304,9 +308,15 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         out = os.path.join(d, "..", f"out-{os.getpid()}.txt")
         env = dict(os.environ, EVENT=event, GITHUB_OUTPUT=out, HEAD_REF=head_ref,
                    BASE_SHA=base_sha, GREEN_HEAD=green_sha if green_head is None else green_head)
+        env.pop("DRAFT", None)  # a caller's value never reaches the script; only `draft` sets it (the draft run, ci-scope.sh's pr_full)
+        if draft:
+            env["DRAFT"] = "true"
         env.pop("PR_HEAD", None)  # a caller's value never reaches the script; only `merged` sets it
         if merged is not None:
             env["PR_HEAD"] = head_sha
+        env.pop("QUEUE_PROVEN", None)  # a caller's value never reaches the script; only `queue_proven` sets it
+        if queue_proven is not None:
+            env["QUEUE_PROVEN"] = queue_proven
         env.pop("SCOPE_FILES", None)  # a caller's value never reaches the script; only `scope_files` sets it
         if scope_files is not None:
             env["SCOPE_FILES"] = "\n".join(scope_files)
@@ -3187,9 +3197,9 @@ class DataFileReads(unittest.TestCase):
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class FastPrFlag(unittest.TestCase):
-    """The fast-PR flag pr_full (plan D of the queue builds). It is false only on a pull_request whose base has a merge_queue rule,
-    read once from the base (the stub gh answers that read). A merge queue run, a base with no queue rule and a failed read each keep
-    it true, so a skip the rollup passes is only ever a skip on a queued pull request."""
+    """The fast-PR flag pr_full (plan D of the queue builds). It is false on a draft pull_request (no rules read) and on a pull_request
+    whose base has a merge_queue rule, read once from the base (the stub gh answers that read). A merge queue run, a base with no queue
+    rule and a failed read each keep it true, so a skip the rollup passes is only ever a skip on a draft or a queued pull request."""
 
     # Named failure: a queued pull request keeps every heavy job, so the fast form saves nothing on the queue's own inputs.
     def test_a_pull_request_on_a_base_with_a_merge_queue_rule_sets_pr_full_false(self):
@@ -3213,6 +3223,14 @@ class FastPrFlag(unittest.TestCase):
         got = run(["README.md"], rules=None)
         self.assertEqual(got.get(PR_FULL), "true", f"a failed rules read: {PR_FULL} is {got.get(PR_FULL)!r}")
 
+    # Named failure: a draft pull request keeps every heavy job, so its run is no fast-PR form. The draft is read from DRAFT alone: a failed
+    # rules read leaves it false too, since the draft run makes no rules read.
+    def test_a_draft_pull_request_sets_pr_full_false_whatever_the_rules_read(self):
+        for label, rules in (("a plain rule set", PLAIN_RULES), ("a failed rules read", None)):
+            with self.subTest(rules=label):
+                got = run(["lint/check_glossary.py"], draft=True, rules=rules)
+                self.assertEqual(got.get(PR_FULL), "false", f"a draft pull request ({label}): {PR_FULL} is {got.get(PR_FULL)!r}")
+
     # Control, green on the old script: the queue rule changes pr_full and no other flag.
     def test_the_queue_rule_changes_no_flag_but_pr_full(self):
         for paths in (["README.md"], ["hooks/guard.py"], ["install.sh"]):
@@ -3222,6 +3240,41 @@ class FastPrFlag(unittest.TestCase):
                 queued.pop(PR_FULL, None)
                 plain.pop(PR_FULL, None)
                 self.assertEqual(queued, plain, f"a queue rule changes a flag other than {PR_FULL}: {queued} against {plain}")
+
+
+class QueueProvenFlag(unittest.TestCase):
+    """The daily's queue proof turns the fast-PR flag pr_full off on a schedule (owner, 23:21 CST Dec 12, 2026): nightly-skip writes
+    queue_proven, and checks.yml passes it to scope as QUEUE_PROVEN. Only a schedule whose QUEUE_PROVEN is exactly "true" reads false,
+    since a queue run of that commit ran the heavy jobs the daily would run. Every other value and every other event keeps it true."""
+
+    # Named failure: the daily runs the heavy jobs a merge queue run of its own head already passed, so the daily spends the queue's work twice.
+    def test_a_schedule_with_queue_proven_true_sets_pr_full_false(self):
+        got = run(["README.md"], event="schedule", base="", queue_proven="true")
+        self.assertEqual(got.get(PR_FULL), "false", f"a schedule whose QUEUE_PROVEN is true: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a schedule reads any other value as a proof, so a daily skips heavy jobs no queue run proved.
+    def test_a_schedule_with_any_other_queue_proven_value_keeps_pr_full_true(self):
+        for value in ("false", "", "TRUE", "yes", "1", " true"):
+            with self.subTest(queue_proven=value):
+                got = run(["README.md"], event="schedule", base="", queue_proven=value)
+                self.assertEqual(got.get(PR_FULL), "true", f"a schedule with QUEUE_PROVEN={value!r}: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Named failure: a push, a pull request or a merge queue run reads the daily's proof, and turns a heavy job off that nothing else runs.
+    def test_any_other_event_with_queue_proven_true_keeps_pr_full_true(self):
+        for event, base in (("push", ""), ("merge_group", ""), ("workflow_dispatch", ""), ("pull_request", "auto")):
+            with self.subTest(event=event):
+                got = run(["README.md"], event=event, base=base, queue_proven="true")
+                self.assertEqual(got.get(PR_FULL), "true", f"{event} with QUEUE_PROVEN=true: {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    # Control, green on the old script: the daily's proof changes pr_full and no other flag.
+    def test_the_queue_proof_changes_no_flag_but_pr_full(self):
+        for paths in (["README.md"], ["hooks/guard.py"], ["install.sh"]):
+            with self.subTest(paths=paths):
+                proven = run(paths, event="schedule", base="", queue_proven="true")
+                unproven = run(paths, event="schedule", base="", queue_proven="false")
+                proven.pop(PR_FULL, None)
+                unproven.pop(PR_FULL, None)
+                self.assertEqual(proven, unproven, f"the daily's queue proof changes a flag other than {PR_FULL}: {proven} against {unproven}")
 
 
 if __name__ == "__main__":
