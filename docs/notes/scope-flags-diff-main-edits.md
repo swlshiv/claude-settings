@@ -1,0 +1,1 @@
+- scope-flags-diff-main-edits: on a pull request, .github/scripts/ci-scope.sh (line 45) diffs `BASE_SHA...HEAD`. A checkout merged with main holds main's edits since the pull request opened, so the scope flags can turn on for main's changes. The test picker already diffs from the first parent (commit 2f32c4e503). Over-runs only; cost unmeasured. Seen: 2026-12-14 x1
