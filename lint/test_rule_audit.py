@@ -532,6 +532,19 @@ class CitationTests(unittest.TestCase):
         self.assertIn("no test", self.problem(rebound + 'send("a wrapped case")\n', "a wrapped case", exists_only=True) or "",
                       "a def that rebinds its label counts as a wrapper, so its call resolves the case")
 
+    def test_label_through_a_wrapper_of_a_wrapper_resolves(self):
+        # A section file may wrap a wrapper: `tgt("label", ...)` over `send(name, ...)` over `add(name, ...)`. The label
+        # reaches the registrar two defs down, so a call to the outer def registers the case.
+        # Catches: _label_wrappers reading one level only, so a Case trailer that extends a case registered two wrappers
+        # down reads as no registered case and fails check_red_run.
+        wrap2 = 'def send(name, who):\n    add(name, "deny", who)\n\ndef tgt(name, who):\n    send(name, who)\n\n'
+        problem = self.problem(wrap2 + 'tgt("a wrapped case", "x")\n', "a wrapped case")
+        self.assertIsNone(problem, "a label two wrappers down does not resolve: %s" % problem)
+        problem = self.problem(wrap2 + 'tgt("a wrapped case", "x")\n', "a wrapped case", exists_only=True)
+        self.assertIsNone(problem, "a label two wrappers down is no registered case for a Case trailer: %s" % problem)
+        self.assertIn("no test", self.problem(wrap2 + 'tgt("another case", "x")\n', "a wrapped case", exists_only=True),
+                      "a call with another label registers no case of this name")
+
     def test_mjs_registration_resolves_and_a_comment_is_red(self):
         self.assertIsNone(self.problem(NODE_TEST + 'test("it works", () => {});\n', "it works", "t.mjs"))
         self.assertIn("registers no test", self.problem(NODE_TEST + '// test("it works", () => {});\n',

@@ -106,7 +106,7 @@ EXPLORE_AUDIT_MARKER = "Audit:"
 # reads the `1 guard` round row of the model record for it. It is the review record's field line for such a change, which
 # merge/merge.py review_body writes, so the record and the brief carry one text.
 REVIEW_GUARD_MARKER = "Guard or check: yes"
-# A reviewer may run Sonnet, above its Haiku row, when its brief's first non-blank line starts with this marker: the brief is a fix check.
+# A reviewer brief whose first non-blank line starts with this marker is a fix check, which runs the fix verifier round row.
 FIX_CHECK_MARKER = "Fix check"
 
 # THE BRIEF MARKER TABLE (rules agent-role-model, roles-third-round-steps-up; decision agent-model-cap). One row per

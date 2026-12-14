@@ -1,7 +1,6 @@
 """The guard's review-policy family: the readers of the role record's effort, review and role-list rows.
 
-guard.py is the only entry point. The family holds the effort words (`EFFORT_LEVELS`), the record-branch reader
-(`record_branch_of`), the role effort table (`role_effort_table`), the review rows and their one reader
+guard.py is the only entry point. The family holds the record-branch reader (`record_branch_of`), the review rows and their one reader
 (`review_policy_table`, `review_policy`, `review_policy_drift`, with `REVIEW_POLICY_*`), and the lint-time drift
 readers (`role_round_drift`, `role_list_drift`, with `ROLE_BUILTINS`). The merge tool and lint read them through
 `guard`. The rule index stays in guard.py's header.
@@ -12,8 +11,8 @@ import re
 
 from guard_agent_spawn import (
     EFFORT_LEVELS,  # noqa: F401  read as guard.EFFORT_LEVELS by lint/check_agent_models.py (pin_effort_problem); its home is guard_agent_spawn
-    EXPLORE_ROLE, OPUS_STANDING_ROLES, ROLE_DEFAULT, ROLE_FIRST_WORD, ROLE_MODEL_RANK, _role_record_text, _role_rows,
-    role_agent_keys, role_model_table, role_round_rows,
+    EXPLORE_ROLE, OPUS_STANDING_ROLES, ROLE_DEFAULT, ROLE_MODEL_RANK, _role_record_text, role_agent_keys, role_model_table,
+    role_round_rows,
 )
 from guard_core import layout_module as _layout_module
 from guard_merge import DEFAULT_RECORD_BRANCH
@@ -28,17 +27,6 @@ def record_branch_of(root):
         return layout.record_branch(root)
     except Exception:
         return DEFAULT_RECORD_BRANCH
-
-
-def role_effort_table(pointer_root):
-    """{role: first word of its Effort cell, lowercase} for the roles of role_model_table, the first row for a role
-    winning, or None when the record cannot be read or holds no row. A cell with no word gives "". The word may be no
-    effort level (`model default`, `n/a`): EFFORT_LEVELS says which are."""
-    table = {}
-    for name, _, effort in _role_rows(pointer_root) or ():
-        word = ROLE_FIRST_WORD.match(effort.replace("`", ""))
-        table.setdefault(name, word.group(1).lower() if word else "")
-    return table or None
 
 
 # THE REVIEW ROWS (decision agent-model-cap, "The round rows", second table). A table under the header `Kind | Guard or check |

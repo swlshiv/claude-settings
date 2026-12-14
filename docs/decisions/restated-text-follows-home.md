@@ -14,7 +14,7 @@
 
 The goal had no home until this record. The answer is a pointer, not a copy: text that restates a rule names the rule's id, and a check or a judge reads the live rule. Only the agent-file deletion (see Agents) is built, and only in this PR. The rest is not built yet. The record cites filed with this record are text only.
 
-Premise checked: decision `agent-model-cap` gives haiku to the test-author, the record-writer and the round-1 reviewer, and sonnet to the builder. So the owner's expectation of mostly Haiku work holds for test and record work. Each `.py` edit is a builder's, and runs the model of the builder row.
+Premise checked: decision `agent-model-cap` gives haiku to the record-writer, and sonnet to the test-author, the reviewer and the builder. So the owner's expectation of mostly Haiku work holds for record work only. Each `.py` edit is a builder's, and runs the model of the builder row.
 
 ## The question
 

@@ -1,10 +1,10 @@
 ---
 name: test-author
 description: Writes or changes tests and test config for one briefed task, in its own git worktree. Never edits product code. Never builds or reviews.
-model: haiku
+model: sonnet
 isolation: worktree
-effort: xhigh
-autoCompactWindow: 300000
+effort: low
+autoCompactWindow: 550000
 disallowedTools: mcp__*
 ---
 

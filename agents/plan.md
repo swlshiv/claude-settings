@@ -2,7 +2,8 @@
 name: Plan
 description: Read-only planning agent. Designs an implementation plan for a task: the acts, the files, the risks. Reads and greps. Never edits.
 model: opus
-effort: high
+effort: medium
+autoCompactWindow: 500000
 disallowedTools: Edit, Write, NotebookEdit, mcp__*
 ---
 

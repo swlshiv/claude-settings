@@ -3,7 +3,8 @@ name: record-writer
 description: Writes or rewrites docs and records (Markdown only) for one briefed task, in its own git worktree. Never edits code, tests, CI or config.
 model: haiku
 isolation: worktree
-effort: xhigh
+effort: high
+autoCompactWindow: 600000
 disallowedTools: mcp__*
 ---
 
