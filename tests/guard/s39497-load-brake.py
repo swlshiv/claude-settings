@@ -1684,8 +1684,8 @@ def lb_cloud_disk_check(tool, free, total, want, side, tool_input=None, backgrou
                         ruled_point=None):
     """A cloud call on a disk of `total` GB with `free` GB free. `side` is "under" or "above": where the free space
     must sit against the full point. That is checked first, so a case whose numbers drift past the point fails on its
-    scope, not on the verdict. `ruled_point` (GB), when given, is the point the case reads against, written as the
-    owner's ruling: a moved share then fails on the verdict, not on the scope. `memory` None leaves memory unread.
+    scope, not on the verdict. `ruled_point` (GB), when given, is the point the case reads against, as a literal: a
+    moved share then fails on the verdict, not on the scope. `memory` None leaves memory unread.
     `fake` runs the real reader on a linux host."""
     def check():
         point = lb_full_point(total) if ruled_point is None else ruled_point
