@@ -1,0 +1,169 @@
+# PROBE, not for merge. The same line at workflow level, and the short path form with no bootstrap.
+name: "probe-hang-shell-top"
+on:
+  push:
+    branches:
+      - "probe-hang-shell"
+permissions:
+  contents: "read"
+defaults:
+  run:
+    shell: |-
+      python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" {0}
+jobs:
+  top-ubuntu:
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 15
+    env:
+      VERDICT_HANG_SECONDS: "60"
+    steps:
+      - name: "pre-checkout"
+        id: "pre_checkout"
+        run: |
+          echo "pre-checkout wrapped=[$HANG_SHELL]"
+          echo pre-two
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "top-after"
+        id: "top_after"
+        run: |
+          echo "wrapped=$HANG_SHELL"
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME pre_checkout=${{ steps.pre_checkout.outcome }}"
+          echo "OUTCOME top_after=${{ steps.top_after.outcome }}"
+  plain-ubuntu:
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: |-
+          python3 -I "${{ github.workspace }}/probe/hang_shell.py" {0}
+    env:
+      VERDICT_HANG_SECONDS: "60"
+    steps:
+      - name: "plain-pre-checkout"
+        id: "plain_pre_checkout"
+        run: |
+          echo ran
+        continue-on-error: true
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "plain-after"
+        id: "plain_after"
+        run: |
+          echo "wrapped=$HANG_SHELL"
+      - name: "plain-workdir"
+        id: "plain_workdir"
+        run: |
+          echo ran-in-working-directory
+        working-directory: "probe"
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME plain_pre_checkout=${{ steps.plain_pre_checkout.outcome }}"
+          echo "OUTCOME plain_after=${{ steps.plain_after.outcome }}"
+          echo "OUTCOME plain_workdir=${{ steps.plain_workdir.outcome }}"
+  top-macos:
+    runs-on: "macos-latest"
+    timeout-minutes: 15
+    env:
+      VERDICT_HANG_SECONDS: "60"
+    steps:
+      - name: "pre-checkout"
+        id: "pre_checkout"
+        run: |
+          echo "pre-checkout wrapped=[$HANG_SHELL]"
+          echo pre-two
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "top-after"
+        id: "top_after"
+        run: |
+          echo "wrapped=$HANG_SHELL"
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME pre_checkout=${{ steps.pre_checkout.outcome }}"
+          echo "OUTCOME top_after=${{ steps.top_after.outcome }}"
+  plain-macos:
+    runs-on: "macos-latest"
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: |-
+          python3 -I "${{ github.workspace }}/probe/hang_shell.py" {0}
+    env:
+      VERDICT_HANG_SECONDS: "60"
+    steps:
+      - name: "plain-pre-checkout"
+        id: "plain_pre_checkout"
+        run: |
+          echo ran
+        continue-on-error: true
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "plain-after"
+        id: "plain_after"
+        run: |
+          echo "wrapped=$HANG_SHELL"
+      - name: "plain-workdir"
+        id: "plain_workdir"
+        run: |
+          echo ran-in-working-directory
+        working-directory: "probe"
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME plain_pre_checkout=${{ steps.plain_pre_checkout.outcome }}"
+          echo "OUTCOME plain_after=${{ steps.plain_after.outcome }}"
+          echo "OUTCOME plain_workdir=${{ steps.plain_workdir.outcome }}"
+  top-windows:
+    runs-on: "windows-latest"
+    timeout-minutes: 15
+    env:
+      VERDICT_HANG_SECONDS: "60"
+    steps:
+      - name: "pre-checkout"
+        id: "pre_checkout"
+        run: |
+          echo "pre-checkout wrapped=$env:HANG_SHELL"
+          echo 'pre-two'
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "top-after"
+        id: "top_after"
+        run: |
+          echo "wrapped=$env:HANG_SHELL"
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME pre_checkout=${{ steps.pre_checkout.outcome }}"
+          echo "OUTCOME top_after=${{ steps.top_after.outcome }}"
+  plain-windows:
+    runs-on: "windows-latest"
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: |-
+          python3 -I "${{ github.workspace }}/probe/hang_shell.py" {0}
+    env:
+      VERDICT_HANG_SECONDS: "60"
+    steps:
+      - name: "plain-pre-checkout"
+        id: "plain_pre_checkout"
+        run: |
+          echo ran
+        continue-on-error: true
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "plain-after"
+        id: "plain_after"
+        run: |
+          echo "wrapped=$env:HANG_SHELL"
+      - name: "plain-workdir"
+        id: "plain_workdir"
+        run: |
+          echo ran-in-working-directory
+        working-directory: "probe"
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME plain_pre_checkout=${{ steps.plain_pre_checkout.outcome }}"
+          echo "OUTCOME plain_after=${{ steps.plain_after.outcome }}"
+          echo "OUTCOME plain_workdir=${{ steps.plain_workdir.outcome }}"

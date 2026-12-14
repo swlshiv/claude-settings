@@ -1,0 +1,531 @@
+# PROBE, not for merge. One job-level defaults.run.shell line puts run steps under the hang stop.
+name: "probe-hang-shell"
+on:
+  push:
+    branches:
+      - "probe-hang-shell"
+permissions:
+  contents: "read"
+jobs:
+  wrapped-ubuntu:
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: |-
+          python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" {0}
+    env:
+      VERDICT_HANG_SECONDS: "60"
+    steps:
+      - name: "pre-checkout"
+        id: "pre_checkout"
+        run: |
+          echo "pre-checkout wrapped=[$HANG_SHELL]"
+          echo pre-two
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "multi-line"
+        id: "multi_line"
+        run: |
+          a=one
+          echo "$a wrapped=$HANG_SHELL LC_CTYPE=[$LC_CTYPE]"
+          echo to-stderr > /dev/stderr
+          for x in 1 2; do
+            echo "loop $x"
+          done
+          echo last-line
+      - name: "fail-mid"
+        id: "fail_mid"
+        run: |
+          echo before
+          false
+          echo AFTER-must-not-print
+        continue-on-error: true
+      - name: "pipe-default"
+        id: "pipe_default"
+        run: |
+          false | true
+          echo no-pipefail-by-default
+        continue-on-error: true
+      - name: "exit-seven"
+        id: "exit_seven"
+        run: |
+          echo leaving
+          exit 7
+        continue-on-error: true
+      - name: "env-write"
+        id: "env_write"
+        run: |
+          echo "PROBE_VAL=hello-$RUNNER_OS" >> "$GITHUB_ENV"
+      - name: "env-read"
+        id: "env_read"
+        run: |
+          test "$PROBE_VAL" = "hello-$RUNNER_OS"
+          echo "read $PROBE_VAL"
+      - name: "warning"
+        id: "warning"
+        run: |
+          echo "::warning::probe-warning-$RUNNER_OS"
+      - name: "workdir"
+        id: "workdir"
+        run: |
+          echo "wrapped=$HANG_SHELL cwd=$PWD"
+          ls hang_shell.py
+        working-directory: "probe"
+      - name: "stream"
+        id: "stream"
+        run: |
+          for i in 1 2 3 4 5; do
+            echo "tick $i"
+            sleep 10
+          done
+      - name: "big"
+        id: "big"
+        run: |
+          for i in $(seq 1 20000); do echo "big-row $i"; done
+          echo BIG-END
+      - name: "background"
+        id: "background"
+        run: |
+          sleep 60 &
+          echo left-a-background-process
+      - name: "silent-sleep"
+        id: "silent_sleep"
+        run: |
+          echo going-quiet
+          sleep 150
+          echo SLEPT-to-the-end
+        continue-on-error: true
+      - name: "busy-loop"
+        id: "busy_loop"
+        run: |
+          end=$((SECONDS+90))
+          while [ $SECONDS -lt $end ]; do :; done
+          echo busy-done
+      - name: "bash-pipefail"
+        id: "bash_pipefail"
+        run: |
+          false | true
+          echo AFTER-must-not-print
+        continue-on-error: true
+        shell: |-
+          python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" bash {0}
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME pre_checkout=${{ steps.pre_checkout.outcome }}"
+          echo "OUTCOME multi_line=${{ steps.multi_line.outcome }}"
+          echo "OUTCOME fail_mid=${{ steps.fail_mid.outcome }}"
+          echo "OUTCOME pipe_default=${{ steps.pipe_default.outcome }}"
+          echo "OUTCOME exit_seven=${{ steps.exit_seven.outcome }}"
+          echo "OUTCOME env_write=${{ steps.env_write.outcome }}"
+          echo "OUTCOME env_read=${{ steps.env_read.outcome }}"
+          echo "OUTCOME warning=${{ steps.warning.outcome }}"
+          echo "OUTCOME workdir=${{ steps.workdir.outcome }}"
+          echo "OUTCOME stream=${{ steps.stream.outcome }}"
+          echo "OUTCOME big=${{ steps.big.outcome }}"
+          echo "OUTCOME background=${{ steps.background.outcome }}"
+          echo "OUTCOME silent_sleep=${{ steps.silent_sleep.outcome }}"
+          echo "OUTCOME busy_loop=${{ steps.busy_loop.outcome }}"
+          echo "OUTCOME bash_pipefail=${{ steps.bash_pipefail.outcome }}"
+  stock-ubuntu:
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 15
+    steps:
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "multi-line"
+        id: "multi_line"
+        run: |
+          a=one
+          echo "$a wrapped=$HANG_SHELL LC_CTYPE=[$LC_CTYPE]"
+          echo to-stderr > /dev/stderr
+          for x in 1 2; do
+            echo "loop $x"
+          done
+          echo last-line
+      - name: "fail-mid"
+        id: "fail_mid"
+        run: |
+          echo before
+          false
+          echo AFTER-must-not-print
+        continue-on-error: true
+      - name: "pipe-default"
+        id: "pipe_default"
+        run: |
+          false | true
+          echo no-pipefail-by-default
+        continue-on-error: true
+      - name: "exit-seven"
+        id: "exit_seven"
+        run: |
+          echo leaving
+          exit 7
+        continue-on-error: true
+      - name: "which"
+        id: "which"
+        run: |
+          command -v python python3 bash
+        continue-on-error: true
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME multi_line=${{ steps.multi_line.outcome }}"
+          echo "OUTCOME fail_mid=${{ steps.fail_mid.outcome }}"
+          echo "OUTCOME pipe_default=${{ steps.pipe_default.outcome }}"
+          echo "OUTCOME exit_seven=${{ steps.exit_seven.outcome }}"
+          echo "OUTCOME which=${{ steps.which.outcome }}"
+  wrapped-macos:
+    runs-on: "macos-latest"
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: |-
+          python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" {0}
+    env:
+      VERDICT_HANG_SECONDS: "60"
+    steps:
+      - name: "pre-checkout"
+        id: "pre_checkout"
+        run: |
+          echo "pre-checkout wrapped=[$HANG_SHELL]"
+          echo pre-two
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "multi-line"
+        id: "multi_line"
+        run: |
+          a=one
+          echo "$a wrapped=$HANG_SHELL LC_CTYPE=[$LC_CTYPE]"
+          echo to-stderr > /dev/stderr
+          for x in 1 2; do
+            echo "loop $x"
+          done
+          echo last-line
+      - name: "fail-mid"
+        id: "fail_mid"
+        run: |
+          echo before
+          false
+          echo AFTER-must-not-print
+        continue-on-error: true
+      - name: "pipe-default"
+        id: "pipe_default"
+        run: |
+          false | true
+          echo no-pipefail-by-default
+        continue-on-error: true
+      - name: "exit-seven"
+        id: "exit_seven"
+        run: |
+          echo leaving
+          exit 7
+        continue-on-error: true
+      - name: "env-write"
+        id: "env_write"
+        run: |
+          echo "PROBE_VAL=hello-$RUNNER_OS" >> "$GITHUB_ENV"
+      - name: "env-read"
+        id: "env_read"
+        run: |
+          test "$PROBE_VAL" = "hello-$RUNNER_OS"
+          echo "read $PROBE_VAL"
+      - name: "warning"
+        id: "warning"
+        run: |
+          echo "::warning::probe-warning-$RUNNER_OS"
+      - name: "workdir"
+        id: "workdir"
+        run: |
+          echo "wrapped=$HANG_SHELL cwd=$PWD"
+          ls hang_shell.py
+        working-directory: "probe"
+      - name: "stream"
+        id: "stream"
+        run: |
+          for i in 1 2 3 4 5; do
+            echo "tick $i"
+            sleep 10
+          done
+      - name: "big"
+        id: "big"
+        run: |
+          for i in $(seq 1 20000); do echo "big-row $i"; done
+          echo BIG-END
+      - name: "background"
+        id: "background"
+        run: |
+          sleep 60 &
+          echo left-a-background-process
+      - name: "silent-sleep"
+        id: "silent_sleep"
+        run: |
+          echo going-quiet
+          sleep 150
+          echo SLEPT-to-the-end
+        continue-on-error: true
+      - name: "busy-loop"
+        id: "busy_loop"
+        run: |
+          end=$((SECONDS+90))
+          while [ $SECONDS -lt $end ]; do :; done
+          echo busy-done
+      - name: "bash-pipefail"
+        id: "bash_pipefail"
+        run: |
+          false | true
+          echo AFTER-must-not-print
+        continue-on-error: true
+        shell: |-
+          python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" bash {0}
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME pre_checkout=${{ steps.pre_checkout.outcome }}"
+          echo "OUTCOME multi_line=${{ steps.multi_line.outcome }}"
+          echo "OUTCOME fail_mid=${{ steps.fail_mid.outcome }}"
+          echo "OUTCOME pipe_default=${{ steps.pipe_default.outcome }}"
+          echo "OUTCOME exit_seven=${{ steps.exit_seven.outcome }}"
+          echo "OUTCOME env_write=${{ steps.env_write.outcome }}"
+          echo "OUTCOME env_read=${{ steps.env_read.outcome }}"
+          echo "OUTCOME warning=${{ steps.warning.outcome }}"
+          echo "OUTCOME workdir=${{ steps.workdir.outcome }}"
+          echo "OUTCOME stream=${{ steps.stream.outcome }}"
+          echo "OUTCOME big=${{ steps.big.outcome }}"
+          echo "OUTCOME background=${{ steps.background.outcome }}"
+          echo "OUTCOME silent_sleep=${{ steps.silent_sleep.outcome }}"
+          echo "OUTCOME busy_loop=${{ steps.busy_loop.outcome }}"
+          echo "OUTCOME bash_pipefail=${{ steps.bash_pipefail.outcome }}"
+  stock-macos:
+    runs-on: "macos-latest"
+    timeout-minutes: 15
+    steps:
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "multi-line"
+        id: "multi_line"
+        run: |
+          a=one
+          echo "$a wrapped=$HANG_SHELL LC_CTYPE=[$LC_CTYPE]"
+          echo to-stderr > /dev/stderr
+          for x in 1 2; do
+            echo "loop $x"
+          done
+          echo last-line
+      - name: "fail-mid"
+        id: "fail_mid"
+        run: |
+          echo before
+          false
+          echo AFTER-must-not-print
+        continue-on-error: true
+      - name: "pipe-default"
+        id: "pipe_default"
+        run: |
+          false | true
+          echo no-pipefail-by-default
+        continue-on-error: true
+      - name: "exit-seven"
+        id: "exit_seven"
+        run: |
+          echo leaving
+          exit 7
+        continue-on-error: true
+      - name: "which"
+        id: "which"
+        run: |
+          command -v python python3 bash
+        continue-on-error: true
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME multi_line=${{ steps.multi_line.outcome }}"
+          echo "OUTCOME fail_mid=${{ steps.fail_mid.outcome }}"
+          echo "OUTCOME pipe_default=${{ steps.pipe_default.outcome }}"
+          echo "OUTCOME exit_seven=${{ steps.exit_seven.outcome }}"
+          echo "OUTCOME which=${{ steps.which.outcome }}"
+  wrapped-windows:
+    runs-on: "windows-latest"
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: |-
+          python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" {0}
+    env:
+      VERDICT_HANG_SECONDS: "60"
+    steps:
+      - name: "pre-checkout"
+        id: "pre_checkout"
+        run: |
+          echo "pre-checkout wrapped=$env:HANG_SHELL"
+          echo 'pre-two'
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "multi-line"
+        id: "multi_line"
+        run: |
+          $a = 'one'
+          Write-Output "$a wrapped=$env:HANG_SHELL LC_CTYPE=[$env:LC_CTYPE]"
+          [Console]::Error.WriteLine('to-stderr')
+          Write-Output 'last-line'
+      - name: "fail-mid"
+        id: "fail_mid"
+        run: |
+          Write-Output 'before'
+          Get-Item C:\no-such-path
+          Write-Output 'AFTER-must-not-print'
+        continue-on-error: true
+      - name: "native-then-cmdlet"
+        id: "native_then_cmdlet"
+        run: |
+          cmd /c exit 3
+          Write-Output 'after-native'
+        continue-on-error: true
+      - name: "native-then-native"
+        id: "native_then_native"
+        run: |
+          cmd /c exit 3
+          cmd /c exit 0
+          Write-Output 'after-native'
+        continue-on-error: true
+      - name: "exit-seven"
+        id: "exit_seven"
+        run: |
+          Write-Output 'leaving'
+          exit 7
+        continue-on-error: true
+      - name: "env-write"
+        id: "env_write"
+        run: |
+          "PROBE_VAL=hello-$env:RUNNER_OS" >> $env:GITHUB_ENV
+      - name: "env-read"
+        id: "env_read"
+        run: |
+          if ($env:PROBE_VAL -ne "hello-$env:RUNNER_OS") { throw "PROBE_VAL=$env:PROBE_VAL" }
+          Write-Output "read $env:PROBE_VAL"
+      - name: "warning"
+        id: "warning"
+        run: |
+          Write-Output '::warning::probe-warning-Windows'
+      - name: "workdir"
+        id: "workdir"
+        run: |
+          Write-Output "wrapped=$env:HANG_SHELL cwd=$((Get-Location).Path)"
+          Get-Item hang_shell.py | % Name
+        working-directory: "probe"
+      - name: "stream"
+        id: "stream"
+        run: |
+          1..5 | % { Write-Output "tick $_"; Start-Sleep 10 }
+      - name: "big"
+        id: "big"
+        run: |
+          1..20000 | % { "big-row $_" }
+          Write-Output 'BIG-END'
+      - name: "silent-sleep"
+        id: "silent_sleep"
+        run: |
+          Write-Output 'going quiet'
+          Start-Sleep 150
+          Write-Output 'SLEPT-to-the-end'
+        continue-on-error: true
+      - name: "busy-loop"
+        id: "busy_loop"
+        run: |
+          $end = (Get-Date).AddSeconds(90)
+          $i = 0
+          while ((Get-Date) -lt $end) { $i++ }
+          Write-Output 'busy-done'
+      - name: "bash-multi"
+        id: "bash_multi"
+        run: |
+          a=one
+          echo "$a wrapped=$HANG_SHELL"
+          echo to-stderr > /dev/stderr
+        shell: |-
+          python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" bash {0}
+      - name: "bash-pipefail"
+        id: "bash_pipefail"
+        run: |
+          false | true
+          echo AFTER-must-not-print
+        continue-on-error: true
+        shell: |-
+          python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" bash {0}
+      - name: "bash-silent"
+        id: "bash_silent"
+        run: |
+          echo going-quiet
+          sleep 150
+          echo SLEPT-to-the-end
+        continue-on-error: true
+        shell: |-
+          python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" bash {0}
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME pre_checkout=${{ steps.pre_checkout.outcome }}"
+          echo "OUTCOME multi_line=${{ steps.multi_line.outcome }}"
+          echo "OUTCOME fail_mid=${{ steps.fail_mid.outcome }}"
+          echo "OUTCOME native_then_cmdlet=${{ steps.native_then_cmdlet.outcome }}"
+          echo "OUTCOME native_then_native=${{ steps.native_then_native.outcome }}"
+          echo "OUTCOME exit_seven=${{ steps.exit_seven.outcome }}"
+          echo "OUTCOME env_write=${{ steps.env_write.outcome }}"
+          echo "OUTCOME env_read=${{ steps.env_read.outcome }}"
+          echo "OUTCOME warning=${{ steps.warning.outcome }}"
+          echo "OUTCOME workdir=${{ steps.workdir.outcome }}"
+          echo "OUTCOME stream=${{ steps.stream.outcome }}"
+          echo "OUTCOME big=${{ steps.big.outcome }}"
+          echo "OUTCOME silent_sleep=${{ steps.silent_sleep.outcome }}"
+          echo "OUTCOME busy_loop=${{ steps.busy_loop.outcome }}"
+          echo "OUTCOME bash_multi=${{ steps.bash_multi.outcome }}"
+          echo "OUTCOME bash_pipefail=${{ steps.bash_pipefail.outcome }}"
+          echo "OUTCOME bash_silent=${{ steps.bash_silent.outcome }}"
+  stock-windows:
+    runs-on: "windows-latest"
+    timeout-minutes: 15
+    steps:
+      - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"
+      - name: "multi-line"
+        id: "multi_line"
+        run: |
+          $a = 'one'
+          Write-Output "$a wrapped=$env:HANG_SHELL LC_CTYPE=[$env:LC_CTYPE]"
+          [Console]::Error.WriteLine('to-stderr')
+          Write-Output 'last-line'
+      - name: "fail-mid"
+        id: "fail_mid"
+        run: |
+          Write-Output 'before'
+          Get-Item C:\no-such-path
+          Write-Output 'AFTER-must-not-print'
+        continue-on-error: true
+      - name: "native-then-cmdlet"
+        id: "native_then_cmdlet"
+        run: |
+          cmd /c exit 3
+          Write-Output 'after-native'
+        continue-on-error: true
+      - name: "native-then-native"
+        id: "native_then_native"
+        run: |
+          cmd /c exit 3
+          cmd /c exit 0
+          Write-Output 'after-native'
+        continue-on-error: true
+      - name: "exit-seven"
+        id: "exit_seven"
+        run: |
+          Write-Output 'leaving'
+          exit 7
+        continue-on-error: true
+      - name: "which"
+        id: "which"
+        run: |
+          Get-Command python, python3 -All -ErrorAction Continue | % Source
+        continue-on-error: true
+      - name: "report"
+        if: "always()"
+        run: |
+          echo "OUTCOME multi_line=${{ steps.multi_line.outcome }}"
+          echo "OUTCOME fail_mid=${{ steps.fail_mid.outcome }}"
+          echo "OUTCOME native_then_cmdlet=${{ steps.native_then_cmdlet.outcome }}"
+          echo "OUTCOME native_then_native=${{ steps.native_then_native.outcome }}"
+          echo "OUTCOME exit_seven=${{ steps.exit_seven.outcome }}"
+          echo "OUTCOME which=${{ steps.which.outcome }}"

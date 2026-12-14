@@ -407,4 +407,4 @@ def main(argv):
     names = [i for i, l in enumerate(lines) if i not in keep and CASE_NAME.match(l)][-NAMES:]  # a failing case's name line stays even when a long run's hot lines push it out of the last CAP
     print("\n".join(lines[i][:NAME_WIDTH] if i in names else lines[i] for i in sorted(keep.union(names))))
     return rc
-sys.exit(main(sys.argv[1:]))
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))  # probe: lets probe/hang_shell.py import the hang check
