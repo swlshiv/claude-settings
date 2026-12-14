@@ -707,13 +707,13 @@ AUDIT_EXPLORE_ROW_KEY = "explore that audits or judges meaning, not a plain sear
 
 def marked_round_row(role, prompt):
     """The (role, round, kind) key of the round row a brief marks, or None. A reviewer's fix check is the fix verifier row;
-    else the last `Round N of 3` marker names the round, and a reviewer brief with the guard marker alone is round 1."""
+    else the last `Round N of 3` marker names the round, and a reviewer brief with the guard marker alone names the first."""
     name = role_key(role)
     if name == "reviewer" and ("fixcheck", None) in marker_hits(prompt):
         return name, ROLE_ROUND_FIX, "other"
-    rounds = [n for kind, n in brief_markers(prompt) if kind.lower() == "round"]
+    marks = [number for marker, number in brief_markers(prompt) if marker.lower() == "round"]
     guard = name == "reviewer" and review_guard_marked(prompt)
-    n = rounds[-1] if rounds else ("1" if guard else None)
+    n = marks[-1] if marks else ("1" if guard else None)
     return None if n is None else (name, n, "guard" if n == "1" and guard else "other")
 
 
