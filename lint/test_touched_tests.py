@@ -19,8 +19,10 @@ Output names pinned (the selector writes them to $GITHUB_OUTPUT):
 
 Run with:  python3 lint/test_touched_tests.py -v
 """
+import contextlib
 import fnmatch
 import importlib.util
+import io
 import json
 import os
 import re
@@ -2341,12 +2343,47 @@ class SectionFamilySelection(SelectorBase):
                 found.append(self.json_value(entry.get("env", "{}"), "env").get("GUARD_FAMILY"))
         return found
 
-    def assert_family_runs(self, section, text, families, base=None):
+    @staticmethod
+    def families_stub(table, exits=None):
+        """A hooks/test_guard.py that answers `--families-of` from `table` ({section name: families}) as the suite's mode does: a
+        stdout line for each name the table holds, and a stderr line for any other file. It exits 1 for such a file, or with
+        `exits` when that is given."""
+        last = "sys.exit(1 if failed else 0)" if exits is None else f"sys.exit({exits})"
+        return ("import os, sys\n"
+                f"TABLE = {table!r}\n"
+                "failed = False\n"
+                "for path in sys.argv[2:]:\n"
+                "    name = os.path.basename(path)\n"
+                "    if TABLE.get(name):\n"
+                "        print('%s\\t%s' % (name, ','.join(TABLE[name])))\n"
+                "    else:\n"
+                "        print('%s: no registered check' % path, file=sys.stderr)\n"
+                "        failed = True\n"
+                + last + "\n")
+
+    def in_folder(self, folder, call, *args):
+        """`call(*args)` from `folder` as the working directory, with its stdout held: the selector's mode runs from there. A call
+        that stops the job fails the case with the reason it gave."""
+        here = os.getcwd()
+        os.chdir(folder)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                return call(*args)
+        except SystemExit as stop:
+            self.fail(f"the selector stopped the job: {stop}")
+        finally:
+            os.chdir(here)
+
+    def assert_family_runs(self, section, text, families, base=None, table=None):
         """Editing `section` from `base` to `text` runs each of `families` once on each leg, with GUARD_FAMILY set to it. With no
-        `base`, the edit changes the `x = 1` line of `text` to `x = 0`."""
+        `base`, the edit changes the `x = 1` line of `text` to `x = 0`. The fixture's hooks/test_guard.py answers the mode from
+        `table` (by default `families` for `section`); an empty table names the section on stderr, as the mode does for a file
+        with no check."""
         if base is None:
             base = text.replace("x = 1\n", "x = 0\n", 1)
-        outputs, _ = self.run_outputs({section: base}, {section: text})
+        if table is None:
+            table = {os.path.basename(section): families}
+        outputs, _ = self.run_outputs({section: base, "hooks/test_guard.py": self.families_stub(table)}, {section: text})
         for os_name in ("windows-latest", "ubuntu-latest"):
             with self.subTest(os=os_name):
                 self.assertEqual(sorted(self.family_entries(outputs, os_name)), sorted(families),
@@ -2358,7 +2395,7 @@ class SectionFamilySelection(SelectorBase):
                                 ["agent-full-lint"])
 
     def test_a_section_file_with_no_family_line_runs_the_misc_family(self):
-        self.assert_family_runs("tests/guard/s00442-misc.py", "# section 442\nx = 1\n", ["misc"])
+        self.assert_family_runs("tests/guard/s00442-misc.py", "# section 442\nx = 1\n", ["misc"], table={})
 
     def test_a_section_file_with_two_family_lines_runs_each_family(self):
         self.assert_family_runs("tests/guard/s00443-two-families.py",
@@ -2368,8 +2405,9 @@ class SectionFamilySelection(SelectorBase):
     def test_a_section_that_sets_its_family_outside_a_family_line_runs_the_families_its_checks_carry(self):
         """Three real sections take their checks' family from LOG_FAMILY or from a register helper's argument, and none has a
         FAMILY line. The selector gave each misc, which runs none of their checks, so an edit to one ran no check of its own.
-        An edit to each runs the families the suite registers for its checks (suite_registry). Every section file is checked
-        against that registry: a check whose family no draft leg runs passes unrun."""
+        An edit to each runs the families the suite registers for its checks (suite_registry). The selector reads every section
+        file in one batched call (families_of_sections): its families must hold each family the suite registers, and the
+        pinned families of the files it gave too few (FamiliesOfMode.PINNED), which the mode is not asked for."""
         registry = self.suite_registry()
         for section in ("tests/guard/s39498-fixtureless-fresh.py", "tests/guard/s39500-opt-in-row.py",
                         "tests/guard/s43810-guards-never-ask.py"):
@@ -2383,14 +2421,36 @@ class SectionFamilySelection(SelectorBase):
         self.assertTrue(any(registry.values()), "the suite gives no check a family, so this case probes nothing")
         self.assertEqual(sorted(registry), sections, "the suite did not load every file in tests/guard, so the rest is unseen")
         selector = self.selector_module()
-        short = []
-        for name in sections:
-            carried = registry[name]
-            listed = selector.section_families(os.path.join(REPO_ROOT, "tests", "guard", name))
-            missing = sorted(set(carried) - set(listed))
-            if missing:
-                short.append(f"{name}: its checks carry {carried}, the selector gives {listed}, so {missing} run on no draft leg")
-        self.assertFalse(short, f"{len(short)} section file(s) whose checks would not all run on the draft legs:\n" + "\n".join(short))
+        paths = [os.path.join("tests", "guard", name) for name in sections]
+        listed = set(self.in_folder(REPO_ROOT, selector.families_of_sections, paths))
+        registered = {family for families in registry.values() for family in families}
+        pinned = {family for _, families in FamiliesOfMode.PINNED for family in families.split(",")}
+        self.assertLessEqual(registered, listed, f"the selector's families miss {sorted(registered - listed)}, which the suite registers")
+        self.assertLessEqual(pinned, listed, f"the selector's families miss {sorted(pinned - listed)}, pinned for the files it gave too few")
+
+    def test_a_batch_names_misc_for_a_file_the_mode_names_on_stderr_and_no_other(self):
+        """A file the mode names on stderr takes misc. A file the mode lists takes its own families, and no misc."""
+        folder = tempfile.mkdtemp(dir=self.run_dir)
+        os.makedirs(os.path.join(folder, "hooks"))
+        with open(os.path.join(folder, "hooks", "test_guard.py"), "w", encoding="utf-8") as handle:
+            handle.write(self.families_stub({"s1-listed.py": ["alpha", "beta"]}))
+        selector = self.selector_module()
+        listed = ["tests/guard/s1-listed.py"]
+        named = ["tests/guard/s2-named.py"]
+        self.assertEqual(sorted(self.in_folder(folder, selector.families_of_sections, listed)), ["alpha", "beta"],
+                         "a file the mode lists does not take exactly the families it lists")
+        self.assertEqual(sorted(self.in_folder(folder, selector.families_of_sections, listed + named)), ["alpha", "beta", "misc"],
+                         "a file the mode names on stderr does not take misc")
+
+    def test_a_mode_that_exits_two_stops_the_job_even_when_it_listed_each_file(self):
+        """The mode exits 2 after it printed a line for the edited file: the selector exits non-zero and writes no matrix."""
+        section = "tests/guard/s43885-agent-full-lint.py"
+        base = {section: "x = 1\n", "hooks/test_guard.py": self.families_stub({os.path.basename(section): ["agent-full-lint"]}, exits=2)}
+        repo, sha, out = self.fixture(base, {section: "x = 0\n"})
+        r, outputs = self.select(repo, sha, out)
+        self.assertNotEqual(r.returncode, 0, "the selector exits 0 when the mode exits 2 after listing the file")
+        self.assertIn("exited 2", r.stderr, f"the selector does not name the mode's exit: {r.stderr}")
+        self.assertNotIn("matrix", outputs, "the selector wrote a matrix from a mode that exited 2")
 
     def suite_registry(self):
         """{section file name: families} from `hooks/test_guard.py --families-of` over every tests/guard file: the families the
