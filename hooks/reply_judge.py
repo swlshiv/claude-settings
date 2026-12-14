@@ -28,8 +28,15 @@ The log's named reader is the owner at his review.
 
 Input Needed: a reply with an Input Needed item is judged on every Stop, besides the sample, so
 each handed-off step is checked for its reason and the check. It is also checked for a pick that can
-be undone, which the session takes and does not ask (rule questions-go-to-owner). The label is read in code, not by the
-model, from lint/report_guard.py LABEL_ORDER (the one home; lint/ lands beside hooks/). If that
+be undone, which the session takes and does not ask (rule questions-go-to-owner), and for a pick a standing grant lets
+the session take, even a merge. The merge grant's first sentence rides the older rules' prompt, read from its
+one home, the "Merge in any repo" bullet under "Standing grants" in this repo's .claude/CLAUDE.md (`read_merge_grant`).
+It is read when a prompt is built (`with_grant`), never at import, so lint/report_guard.py's import for the Input
+Needed reader opens no rules file.
+It is the one grant carried; the prompt holds no other grant. With no grant read, the prompt has no grant sentence, no
+flag for a grant-covered pick and no "unless a standing grant" exception; a tree with no such file prints nothing. Cost:
+one small file read per prompt that holds the older rules; no model call, new process or file. The label is read in
+code, not by the model, from lint/report_guard.py LABEL_ORDER (the one home; lint/ lands beside hooks/). If that
 import fails, the Stop is judged and one stderr line says so.
 
 Blocked on: a reply that says "blocked on" (any case) is judged on every Stop too, so the model can
@@ -111,6 +118,45 @@ except Exception as exc:
           % (type(exc).__name__, exc), file=sys.stderr)
 WIDENS_LABEL_SENTENCE = ("Also flag an option that widens a shared tool offered without the owner's widening label"
                          + (", the words \"%s\". " % WIDENS_TEXT if WIDENS_TEXT else ". "))
+
+GRANTS_PATH = os.path.join(HERE, "..", ".claude", "CLAUDE.md")
+
+
+def read_merge_grant():
+    """The prompt's sentence that holds the merge standing grant, read from GRANTS_PATH, or "" when it cannot be read.
+    A missing file is silent: a copy of hooks/ and lint/ alone has no grants. A file that is there but does not give the
+    grant prints one stderr line."""
+    try:
+        with open(GRANTS_PATH, encoding="utf-8") as f:
+            section = f.read().partition("\n## Standing grants")[2].partition("\n## ")[0]
+        grant = re.search(r"\*\*Merge in any repo\*\*\s*\([^)]*\):\s*([^.]*\.)", section)
+        return "The owner's standing grant, as data: %s " % " ".join(grant.group(1).split())
+    except FileNotFoundError:
+        return ""
+    except Exception as exc:
+        print("reply judge: cannot read the merge standing grant (%s: %s); the prompt carries none"
+              % (type(exc).__name__, exc), file=sys.stderr)
+        return ""
+
+
+# Where the grant wording sits in the older rules' instructions. `with_grant` fills each slot.
+UNDOABLE_GRANT_SLOT = "<undoable grant exception>"
+GRANT_FLAG_SLOT = "<grant flag sentence>"
+OTHER_REPO_GRANT_SLOT = "<other repo grant exception>"
+
+
+def with_grant(instructions):
+    """`instructions` with its grant slots filled from the grant file as it reads now. The grant wording rides only
+    with the grant itself: with none read, the judge is told of no grant."""
+    grant = read_merge_grant()
+    undoable = ", unless a standing grant lets the session take it" if grant else ""
+    flag = ("Also flag an Input Needed item whose pick a standing grant lets the session take, even a merge; "
+            "the fix is to ask the consultant when one is reachable, else a refuter, first, "
+            "then take it under the grant and name it under Done. " + grant) if grant else ""
+    other_repo = ", unless a standing grant covers the pick" if grant else ""
+    return (instructions.replace(UNDOABLE_GRANT_SLOT, undoable).replace(GRANT_FLAG_SLOT, flag)
+            .replace(OTHER_REPO_GRANT_SLOT, other_repo))
+
 
 OK_SHAPE = {"ok": (True, False)}
 # The newer-rules-only prompt reads no `ok`, so an answer that leaves it out still counts: its `new_rules` items are
@@ -224,9 +270,11 @@ INSTRUCTIONS_OLDER = (
     "questions-go-to-owner: flag an Input Needed item whose pick can be undone, such as now or later, "
     "a branch, a draft, a file edit or a folder move; before the session takes that pick, it asks the consultant "
     "when one is reachable, else a refuter, then takes the pick and names it under Done. "
-    "Never flag a pick that cannot be undone, such as a merge, a deploy, a delete with no copy, spend or a message to a person. "
+    "Never flag a pick that cannot be undone, such as a merge, a deploy, a delete with no copy, spend or a message to a person"
+    + UNDOABLE_GRANT_SLOT + ". "
+    + GRANT_FLAG_SLOT +
     "Never flag a pick that changes the owner's goal: what to build, a product's scope, or what the owner wants. "
-    "Never flag work in another repo. "
+    "Never flag work in another repo" + OTHER_REPO_GRANT_SLOT + ". "
     "Never flag a pick another rule keeps for the owner's grant, such as a model switch or a stale decision. "
     "Also flag an Input Needed item that asks the owner to pick between visual options, a look or a layout, "
     "and only links to them, such as a link to a folder, a repo or a file; each option needs its own picture or design in the item. "
@@ -341,6 +389,10 @@ BARE_CLAIM_MARK = "bare claim"  # the judge calls the finding this; a main-claim
 # the newer two.
 INSTRUCTIONS_HEAD = "Judge the final reply below against thirteen rules. "
 INSTRUCTIONS = INSTRUCTIONS_HEAD + INSTRUCTIONS_OLDER + INSTRUCTIONS_NEW + INSTRUCTIONS_TAIL
+# lint/check_prompt_rule_ids.py reads the assignment above from the source. The name is then deleted, so that a reader
+# of the attribute INSTRUCTIONS reaches __getattr__ and gets the grant filled in, never the slots.
+INSTRUCTIONS_TEMPLATE = INSTRUCTIONS
+del INSTRUCTIONS
 INSTRUCTIONS_READS = INSTRUCTIONS_HEAD + INSTRUCTIONS_OLDER + READS_SENTENCE + INSTRUCTIONS_NEW + INSTRUCTIONS_TAIL
 INSTRUCTIONS_NEW_ONLY = ("Judge the final reply below against two rules. " + INSTRUCTIONS_NEW
                          + INSTRUCTIONS_TAIL_NEW_ONLY)
@@ -353,6 +405,12 @@ INSTRUCTIONS_TAIL_NEW_READS = (
     + NEW_RULES_FIELD)
 INSTRUCTIONS_NEW_READS = ("Judge the final reply below against two rules and one claim check. " + READS_SENTENCE
                           + INSTRUCTIONS_NEW + INSTRUCTIONS_TAIL_NEW_READS)
+
+
+def __getattr__(name):
+    if name == "INSTRUCTIONS":
+        return with_grant(INSTRUCTIONS_TEMPLATE)
+    raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
 ROUTE_ROWS_MAX = 30  # bounds the prompt when one act holds many rows (unmeasured)
@@ -572,7 +630,7 @@ def build_prompt(reply, older=True, reads=None):
         reply = reply[:half] + "\n[middle of the reply cut for length]\n" + reply[-half:]
     use_reads = reads is not None
     if older:
-        instructions = INSTRUCTIONS_READS if use_reads else INSTRUCTIONS
+        instructions = with_grant(INSTRUCTIONS_READS if use_reads else INSTRUCTIONS_TEMPLATE)
     else:
         instructions = INSTRUCTIONS_NEW_READS if use_reads else INSTRUCTIONS_NEW_ONLY
     if use_reads and reads[1]:
