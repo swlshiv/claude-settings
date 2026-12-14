@@ -6,6 +6,6 @@
 
 **Decision.** `machine-load-brake`: the load brake, which the compile queue waits through before it asks for a slot.
 
-**Retire.** The prog field reads python's and node's value flags with no import of `hooks/guard_frozen.py`. A case in `hooks/test_compile_queue_cpu.py` shows it closed: it fails on the current code and passes after the fix.
+**Retire.** The prog field reads python's and node's value flags with no import of `hooks/guard_frozen.py`. A case that the fix adds to `hooks/test_compile_queue_cpu.py` shows it closed: it fails on the current code and passes after the fix.
 
 Seen: 2026-12-13 x1
