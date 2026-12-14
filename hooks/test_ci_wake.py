@@ -4130,7 +4130,8 @@ def main():
     check("gh pr ready 12 && gh pr ready 13: run list read at most four times (one list and one re-list per PR)",
           count(res, "run", "list") <= 4, why(res))
 
-    # A push starts no watch, in any form, and a merge that is not a --confirm starts none either.
+    # A push starts no watch unless its output names the new head and a draft PR is open for the branch. A merge that is
+    # not a --confirm starts none either.
     case_push_with_no_open_draft_pr_starts_no_watch_and_reads_one_pr()
 
     res = run_hook(bash("git push origin hook-wave-2 && gh pr ready 12"), fixture(READY, [GREEN]))
