@@ -1646,6 +1646,7 @@ class Host:
         for status in UNFINISHED_STATUSES:
             for r in self.pages("actions/runs", "workflow_runs", fields={"event": queue_runs_module().RUN_EVENT, "status": status}, memo=False):
                 try:
+                    # copy-of: hooks/test_ci_wake.py: the run row keys queue_runs.py reads, which run() there stubs
                     rows[r["id"]] = {"databaseId": r["id"], "name": r["name"], "event": r["event"], "headBranch": r["head_branch"], "status": r["status"], "headSha": r["head_sha"]}
                 except (KeyError, TypeError):
                     raise Stop(f"a run of the unfinished runs list cannot be read {READ_CITE}: {r}") from None
