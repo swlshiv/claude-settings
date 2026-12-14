@@ -1782,6 +1782,7 @@ class ProvenBaseWiring(unittest.TestCase):
     mutant of the workflow text, made in the copy red-run makes, so a cut in that wiring fails its own case."""
     PR_BASE = "3" * 40  # the pull request's base sha, as github.event.pull_request.base.sha carries it
     PUSH_BASE = "4" * 40  # the base push-skip's decide step writes on a push
+    QUEUE_BASE = "5" * 40  # the base of a merge group's queue group, as github.event.merge_group.base_sha carries it
 
     def setUp(self):
         with open(CHECKS, encoding="utf-8") as f:
@@ -1790,14 +1791,16 @@ class ProvenBaseWiring(unittest.TestCase):
     def scope_steps(self):
         return step_blocks(job_block(self.text, "scope") or "")
 
-    def resolve(self, event, pr_base, push_base):
+    def resolve(self, event, pr_base, push_base, queue_base=None):
         """BASE_SHA of the scope job's detect step, as GitHub resolves it for `event`: pr_base is the pull request's base sha (None off a
-        pull request) and push_base is the value of needs.push-skip.outputs.base."""
+        pull request), push_base is the value of needs.push-skip.outputs.base, and queue_base is github.event.merge_group.base_sha (None
+        off a merge group)."""
         steps = [s for s in self.scope_steps() if step_key(s, "id") == "scope"]
         self.assertEqual(len(steps), 1, "the scope job must have one step with id scope")
         expr = step_env(steps[0]).get("BASE_SHA")
         self.assertIsNotNone(expr, "the scope step sets no BASE_SHA, so the scope job reads no base")
         expr = expr.replace("github.event.pull_request.base.sha", repr(pr_base))
+        expr = expr.replace("github.event.merge_group.base_sha", repr(queue_base))
         got = eval_value(expr, event, "", outputs={PUSH_SKIP_JOB: {"base": push_base}})
         return "" if got is None else got  # GitHub renders a null or unset value in an env as the empty string
 
@@ -1821,6 +1824,10 @@ class ProvenBaseWiring(unittest.TestCase):
     def test_scope_base_is_empty_on_a_workflow_dispatch(self):
         got = self.resolve("workflow_dispatch", None, self.PUSH_BASE)
         self.assertEqual(got, "", "a dispatch run never scopes, so BASE_SHA must be empty even with a push base, got %r" % (got,))
+
+    def test_scope_base_is_the_queue_base_on_a_merge_group(self):
+        got = self.resolve("merge_group", None, self.PUSH_BASE, queue_base=self.QUEUE_BASE)
+        self.assertEqual(got, self.QUEUE_BASE, "on a merge group BASE_SHA must be the queue group's base, got %r" % (got,))
 
     def test_scope_checks_out_with_full_history_so_the_base_is_in_the_clone(self):
         checkouts = [s for s in self.scope_steps() if "actions/checkout@" in s]
