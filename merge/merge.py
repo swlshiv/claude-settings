@@ -51,7 +51,7 @@
                           CI queue (`GET actions/runs`, status queued, per_page 1, total_count). An empty queue says the PR goes alone and reads no ready list. A queue that is not empty
                           reads the ready, reviewed PRs (reviewed_read) and names the set `combine_train.py --build` takes (the ready rows but the front PR, the lowest number), with the queue depth. When the minutes verdict (combine_train.batch_verdict) folds them, a batch
                           runner gets the `combine_train.py --build` command and any other session is told to hand them to the batch runner; otherwise they merge alone. Each line gives the verdict's reason. A member whose head
-                          clashes with this one (`git merge-tree`) is named. A failed read, a failed fetch of heads for the clash read, or a merge-tree answer of unknown prints one line saying so. A hint only: no verdict and no exit code changes. Cost: one GET, and on a non-empty queue one ready-list read, up to four reads for the verdict's measures plus the base's rules and, under a merge_queue rule, one GraphQL queue read (combine_train.read_measures) and, on a fold, the member runs.
+                          clashes with this one (`git merge-tree`) is named. A failed read, a failed fetch of heads for the clash read, or a merge-tree answer of unknown prints one line saying so. A hint only: no verdict and no exit code changes. Cost: one GET, and on a non-empty queue one ready-list read, up to four reads for the verdict's measures plus the base's rules and, under a merge_queue rule, one GraphQL queue read (combine_train.read_measures; the open pull list is the ready-list read's) and, on a fold, the member runs.
   merge --unlock [branch] remove the merge lock on the branch (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
   merge <pr> --review-record --head SHA --kind K --guard yes|no [--round N:ROLE:MODEL:VERDICT ...]
                           [--fix-check HEAD:reviewer:MODEL:PASS|FAIL] [--net-value V] [--grant "#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT"]
@@ -4143,7 +4143,9 @@ def combine_hint(root, host, trigger=None, exclude=None):
     `trigger` None: the trigger is another lane lint of this clone, running. Or `trigger` is the caller's own words for why it asks (queue_hint's CI
     queue depth) and `exclude` is the info row of the pull request under merge: its head is read against every other ready PR, a clash is named, and a clash
     read git could not make adds one sentence saying the clash read is unknown. At the backlog only a batch runner gets the build command; any other
-    session is handed to the batch runner (decision session-tiers: only the batch runner owns a batch). Cost: read_measures' four host reads, and on a fold Host.batch_member_runs per ready member."""
+    session is handed to the batch runner (decision session-tiers: only the batch runner owns a batch). A member that can join no batch (combine_train.not_free: carried by an
+    open integration PR, a queued batch, or inside the queue's window) is left out by name, as a failed job's is. Cost: read_measures' reads but the open pull list, which is
+    the one reviewed_read gave (four host reads, the base's rules and, under a merge_queue rule, one GraphQL read), and on a fold Host.batch_member_runs per ready member."""
     if trigger is None:
         pids = other_lane_lint_pids(root)
         if not pids:
@@ -4171,10 +4173,21 @@ def combine_hint(root, host, trigger=None, exclude=None):
             if len(ready) < 2:  # one member is no batch: no host read is made for it (the build says the same, combine_train.build)
                 verdict = combine_train.BatchVerdict(False, f"{len(ready)} ready heads with no proof yet, fewer than two, so there is no train to build")
             else:
-                measures = combine_train.read_measures(host)
+                host.open_in_hand = pulls  # read_holds takes the list the names come from, so the hint adds no second read of it
+                try:
+                    measures = combine_train.read_measures(host)
+                finally:
+                    host.open_in_hand = None
                 verdict = combine_train.batch_verdict(proof_members(ready), measures)
+                if not combine_train.unread(measures):  # an unread input frees nothing: the verdict already sends every member alone
+                    held = [(n, combine_train.not_free(n, measures)) for n in ready]
+                    left_out = [(n, why, False) for n, why in held if why]
+                    if left_out:
+                        ready = [n for n, why in held if not why]
+                        verdict = combine_train.batch_verdict(proof_members(ready), measures)
             if verdict.fold:  # under a fold no run is read; the build drops a member by the same call
-                ready, left_out = host.batch_member_runs(ready, {d["number"]: d["head"]["sha"] for d in pulls})
+                ready, runs_left = host.batch_member_runs(ready, {d["number"]: d["head"]["sha"] for d in pulls})
+                left_out += runs_left
                 verdict = combine_train.batch_verdict(proof_members(ready), measures)
         clashes, unknown, why = clashing_members(root, pulls, [m for m in every if m != exclude["number"]], exclude["head"]) if exclude else ([], [], "")
     except Exception as e:  # a hint is never a verdict: an unreadable list is reported as unknown
