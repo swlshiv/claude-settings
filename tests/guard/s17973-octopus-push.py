@@ -193,6 +193,8 @@ oct_allow("a push of a range with no merge", VCS + " push", OCT_PLAIN)
 # range is the state where nothing is unpushed at all.
 oct_allow("a push of a clean commit, with a three-parent merge already on the remote", VCS + " push", OCT_REMOTE)
 oct_allow("a push with nothing unpushed, its three-parent merge already on the remote", VCS + " push", OCT_EMPTY)
+oct_allow("push redirect: a bare push with a merged-output redirect, 2>&1, of a clean commit, with a three-parent merge already on the remote",
+          VCS + " push 2>&1", OCT_REMOTE)
 
 # Main is out of scope. The force-push refusal is its own rule's, so this rule's deny must not replace it:
 # this case fails if a builder's rule forgets the main exemption. (Decision `guard-remedy-not-to-owner`:

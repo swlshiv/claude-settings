@@ -1364,12 +1364,13 @@ REDIRECTION = re.compile(
 )
 
 
-# The operator of a redirection, read at a word's start or after one: `&>`, `<`, `>`, `>>`, `>|`, `2>`, with the space before its target.
-_REDIRECT_OPERATOR = re.compile(r"&>>?\s*|<\s*|\d?(?:>\||>>?)\s*")
+# The operator of a redirection, read at a word's start or after one, with the space before its target: `&>`, `<`, `<<`, `<<<`,
+# `>`, `>>`, `>|`, `2>`. `>&` and `<&` count as one operator only before a space; glued (`2>&1`), the `&1` is the target.
+_REDIRECT_OPERATOR = re.compile(r"&>>?\s*|<<<\s*|<<-?\s*|(?:<&|\d?>&)\s+|<\s*|\d?(?:>\||>>?)\s*")
 
 
 def strip_redirections(segment: str) -> str:
-    """`segment` with each UNQUOTED redirection (REDIRECTION's shapes) cut to one space; a `>` or `<` inside quotes is text and stays.
+    """`segment` with each UNQUOTED redirection (_REDIRECT_OPERATOR and its target) cut to one space; a `>` or `<` inside quotes is text and stays.
     The target is one shell word: a quoted target (`> "run log"`) goes whole, an unquoted one up to the next space, as REDIRECTION
     reads it. Quote state comes from walk_quotes, the one quote walk. A quote left open stays open, so segment_tokens returns None
     for the result and its caller can refuse.
@@ -1398,12 +1399,8 @@ def strip_redirections(segment: str) -> str:
             index += 1
             continue
         end = operator.end()
-        fd = re.compile(r"&(?:\d+|-)").match(segment, end)
-        if fd:
-            end = fd.end()
-        else:
-            while end < size and not unquoted_space(end):
-                end += 1
+        while end < size and not unquoted_space(end):
+            end += 1
         out.append(" ")
         index = max(end, index + 1)
     return "".join(out)

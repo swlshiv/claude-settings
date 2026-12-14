@@ -8936,9 +8936,15 @@ class RestRoutes(Env):
         self.assertNotIsInstance(raised.exception, merge.NetStop)
         self.assertEqual((self.paused, self.gh_state("route_failed")), ([], {"pr": 1}))
 
-class GhStderrHint(GhHalf):
+class GhStderrHint(Env):
     """Host reads against the REST shim (FAKE_GH_PR) with STDERR_HINT on stderr for the route a case names (the shim's stderr_hint knob).
-    A read gives gh's stdout alone. A failed call keeps its stderr text (the shim's errors_on_stderr knob)."""
+    A read gives gh's stdout alone. A failed call keeps its stderr text (the shim's errors_on_stderr knob).
+    Not a GhHalf subclass: the GhHalf tests must not run twice."""
+    set, gh_host = GhHalf.set, GhHalf.gh_host
+
+    def setUp(self):  # the fake-gh setup of GhHalf.setUp, without its tests
+        Env.setUp(self)
+        gh_case_setup(self)
 
     def parsed(self, call, what):
         """The value of `call`. A reply that does not parse, or a read the Host refuses as unreadable, fails this case by name: the stderr text reached it."""
@@ -12181,7 +12187,6 @@ class SliceSelector(unittest.TestCase):
             "Flow.test_afterMerge_runs_in_git_bash_not_the_wsl_stub",
             "Flow.test_full_merge_claims_pushes_merges_syncs_cleans",
             "GhHalf.test_an_empty_required_list_is_refused",
-            "GhStderrHint.test_an_empty_required_list_is_refused",  # inherited from GhHalf: GhStderrHint(GhHalf) carries the windows mark with it
             "LockHolder.test_a_lock_with_no_platform_line_reads_cannot_tell_never_dead",
             "LockHolder.test_a_lock_on_this_host_whose_pid_is_gone_is_taken_over_with_one_line",
             "LockHolder.test_the_lock_records_the_holder_and_a_second_run_sees_it_alive",
@@ -25843,7 +25848,8 @@ class ReviewFixAfterMainMerge(ReviewEnv):
     """A fix check after a merge of main (decision pr-review-record). The newest earlier record holds a fix check, so the rule of ReviewFixBase
     refuses every fix check from its head. A lane that merges main into the fixed head has a new head: a merge commit whose second parent is on main,
     and whose first parent is the fixed head or a commit after it, as git's ancestry reads it. A merge with a commit off main is refused, unless
-    that commit is the head of another open pull request: a lane merged into this branch (the lane cases at the end of this class). A plain
+    that commit is the head of another open pull request: a lane merged into this branch (the lane cases at the end of this class), or it
+    descends from the reviewed head, as case p pins. A plain
     commit on the head is accepted after a PASS fix check. The newest record's fix check must have passed: a fix check after a FAIL one
     is refused, whatever the merge. The parents come from the commit read and the on-main test from the compare read, both scripted by PullsHost."""
 
@@ -26056,6 +26062,7 @@ class ReviewFixAfterMainMerge(ReviewEnv):
         fx = self.lane_commits(self.real_commits())
         host = self.lane_host(fx, fx.lane_merge, lane_pr=False)
         self.assertNotIn(fx.lane, [d["head"]["sha"] for d in host.pulls], "fixture: the lane is an open pull request's head, so the case tests nothing")
+        self.assertFalse(self.is_ancestor(fx.fixed, fx.lane), "fixture: the lane descends from the reviewed head, so the descent read accepts the case and it tests nothing")
         self.assertFalse(self.is_ancestor(fx.lane, "origin/main"), "fixture: the lane is on origin's main, so the base check accepts the case")
         rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.lane_merge)
         self.assertEqual(rc, 2, "a fix verifier after a conflicted merge of a commit that no open pull request heads was accepted:\n" + out + err)
@@ -26116,6 +26123,86 @@ class ReviewFixAfterMainMerge(ReviewEnv):
         self.assertEqual(rc, 1, "a fix verifier after a lane merge whose open pull request list cannot be read was not refused as a failed read:\n" + out + err)
         self.assertIn("the open pull requests could not be read", err, "the refusal does not name the failed open pull request read:\n" + err)
         self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
+        self.assertNotIn("Traceback", err)
+
+    def branch_cut_from_fixed(self, fx):
+        """-> the sha of a merge of the plain commit on the reviewed head and a test branch cut from the reviewed head, as a lane merges its test
+        author's branch back. The test branch is fx.test_branch. The merge is git's clean merge of its parents,
+        and no pull request heads it: its parents and trees go into fx."""
+        test_branch = self.git_commit(fx.fixed, {"t.txt": "t\n"})
+        merged = self.git_commit(fx.plain, {"t.txt": "t\n"}, test_branch)
+        self.facts(fx, [test_branch, merged])
+        fx.test_branch = test_branch
+        self.assertEqual(fx.parents[merged], [fx.plain, test_branch], "fixture: the merge is not a merge of the plain commit and the test branch")
+        self.assertTrue(self.is_ancestor(fx.fixed, test_branch), "fixture: the test branch is not cut from the reviewed head, so the case tests nothing")
+        self.assertFalse(self.is_ancestor(test_branch, "origin/main"), "fixture: the test branch is on main, so the base check accepts the case")
+        self.assertEqual(self.git_merged(fx.plain, test_branch), (0, fx.trees[merged]), "fixture: git's merge of the plain commit and the test branch is not the merge's tree")
+        return merged
+
+    def test_p_a_fix_verifier_after_a_merge_of_a_branch_cut_from_the_reviewed_head_is_accepted_and_reads_done(self):
+        # After a PASS fix check, a merge whose second parent descends from the reviewed head is accepted. The
+        # control is the same merge with the test branch as another open pull request's head, which is accepted today. The case has no such pull
+        # request, so only the descent read can accept it. The first parent is a plain commit, not the reviewed head, so the descent is read.
+        fx = self.real_commits()
+        merged = self.branch_cut_from_fixed(fx)
+        self.assertNotEqual(fx.parents[merged][0], fx.fixed, "fixture: the first parent is the reviewed head, so the descent is not read")
+        rc, out, err = self.fix_from_fixed_head(self.lane_host(fx, merged, pr8_head=fx.test_branch), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 0, "control: a fix check after the same merge, with the test branch as another open pull request's head, was refused:\n" + out + err)
+        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 0, "a fix check after a merge of a branch cut from the reviewed head was refused:\n" + out + err)
+        self.assertNotIn("Traceback", err)
+        body = posted_body(self, out)
+        self.assertEqual(parse_text(self, body)["head"], merged, "the printed record names the wrong head")
+        self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the fix check")
+        self.assertEqual(record_state(self, body, head=merged), "done", "the record printed after the fix check does not read done")
+
+    def test_r_a_fix_verifier_after_a_merge_of_an_unrelated_branch_and_a_test_branch_cut_from_the_reviewed_head_is_refused(self):
+        # The first parent is feat, a branch off the seed that does not descend from the reviewed head. The second parent is a test branch cut from
+        # the reviewed head, so the merge descends from the head through the second parent alone. The first parent must descend from it too.
+        fx = self.real_commits()
+        test_branch = self.git_commit(fx.fixed, {"t.txt": "t\n"})
+        self.facts(fx, [test_branch])
+        self.assertFalse(self.is_ancestor(fx.fixed, fx.feat), "fixture: feat descends from the reviewed head, so the case tests nothing")
+        self.assertTrue(self.is_ancestor(fx.fixed, test_branch), "fixture: the test branch is not cut from the reviewed head, so the case tests nothing")
+        rc, tree = self.git_merged(fx.feat, test_branch)
+        self.assertEqual(rc, 0, "fixture: git's merge of feat and the test branch is not clean")
+        merged = self.git_commit(fx.feat, {}, test_branch, tree=tree)
+        self.facts(fx, [merged])
+        self.assertEqual(fx.parents[merged], [fx.feat, test_branch], "fixture: the merge is not a merge of feat and the test branch")
+        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 2, "a fix check after a merge whose first parent does not descend from the reviewed head was accepted:\n" + out + err)
+        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
+        self.assertNotIn("Traceback", err)
+
+    def test_s_a_fix_verifier_after_a_merge_of_an_unrelated_branch_and_the_reviewed_head_itself_is_refused(self):
+        # The first parent is feat, which does not descend from the reviewed head. The second parent is the reviewed head itself, so the merge
+        # descends from it through the second parent alone. The first parent must descend from it too.
+        fx = self.real_commits()
+        self.assertFalse(self.is_ancestor(fx.fixed, fx.feat), "fixture: feat descends from the reviewed head, so the case tests nothing")
+        rc, tree = self.git_merged(fx.feat, fx.fixed)
+        self.assertEqual(rc, 0, "fixture: git's merge of feat and the reviewed head is not clean")
+        merged = self.git_commit(fx.feat, {}, fx.fixed, tree=tree)
+        self.facts(fx, [merged])
+        self.assertEqual(fx.parents[merged], [fx.feat, fx.fixed], "fixture: the merge is not a merge of feat and the reviewed head")
+        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 2, "a fix check after a merge whose first parent does not descend from the reviewed head was accepted:\n" + out + err)
+        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
+        self.assertNotIn("Traceback", err)
+
+    def test_q_a_fix_verifier_after_a_merge_of_a_branch_cut_from_the_reviewed_head_is_refused_when_git_cannot_read_the_descent(self):
+        # The merge of case p, with git's descent read unknown: merge.ancestor reads None for the reviewed head and the test branch, and every other
+        # read is git's own. An unknown descent is no descent, so the fix check is refused and prints no record.
+        fx = self.real_commits()
+        merged = self.branch_cut_from_fixed(fx)
+        real_ancestor = merge.ancestor
+        def ancestor_unknown(cwd, tip, base):
+            if {tip, base} == {fx.fixed, fx.test_branch}:  # git cannot tell whether the test branch descends from the reviewed head
+                return None
+            return real_ancestor(cwd, tip, base)
+        with unittest.mock.patch.object(merge, "ancestor", ancestor_unknown):
+            rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 2, "a fix check whose second parent's descent git cannot read was accepted:\n" + out + err)
+        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
         self.assertNotIn("Traceback", err)
 
 class ReviewCleanMainMerge(ReviewEnv):
