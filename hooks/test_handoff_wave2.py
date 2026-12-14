@@ -279,7 +279,10 @@ BAD_STDIN = (("empty", ""), ("JSON list", "[]"), ("JSON null", "null"), ("not JS
 GH_LOCAL_REPO = "example-owner/example-repo"
 GH_MERGED = {"state": "closed", "merged": True}   # a fixture answer: the PR is merged
 GH_CLOSED = {"state": "closed"}                  # closed, not merged
-GH_OPEN = {"state": "open"}
+# An open PR: the keys ci_wake.pr_fields reads of an open PR. The stub passes head and html_url through; without them an
+# open read is UNKNOWN, which keeps every PR required and so proves nothing about OPEN.
+GH_OPEN = {"state": "open", "head": {"ref": "feature", "sha": "1" * 40},
+           "html_url": "https://github.com/example-owner/example-repo/pull/1"}
 GH_FAILS = {"fail": "HTTP 500: server error"}    # a REST failure, not a 404
 GH_ENV_DROP = {"PATH", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GH_CONFIG_DIR"}
 GH_STUB_SRC = r'''
@@ -345,6 +348,7 @@ def main(argv):
         out = {"state": "MERGED" if merged else state.upper()}
     else:
         out = {"number": int(number), "state": state, "merged_at": "2026-11-26T17:19:00Z" if merged else None}
+        out.update({k: answer[k] for k in ("head", "html_url") if k in answer})
     sys.stdout.write(json.dumps(out) + "\n")
     return 0
 
@@ -3461,7 +3465,8 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
     window (the rewrite flag after the plain call), write (the guard's process result for the Write), and calls and
     calls_after (the gh calls before and after Stop). `owner` is a list of his typed messages, written before PreCompact.
     `opened` is a list of the PRs the session opened: a PR number in this repo, or a (repo, number) pair for one in
-    another repo. Each one's `gh pr create` call and its result are in the transcript before PreCompact (pr_create_lines)."""
+    another repo, or a list of those for the PRs one Bash call opened. Each one's `gh pr create` call and its result are in
+    the transcript before PreCompact (pr_create_lines)."""
     base_text = baseline_text if baseline_text is not None else (
         full_handoff(work=tok_lines(baseline)) if full else handoff_with(baseline))
     put(c.handoff(sid), base_text)
@@ -4551,13 +4556,16 @@ def opened_command(repo=None):
 
 
 def pr_create_lines(entry):
-    """A `gh pr create` call and its result, as the transcript holds them. `entry` is a PR number in this repo, or a
-    (repo, number) pair for a PR in another repo. The result is the PR's URL, which the create reader reads."""
-    repo, number = entry if isinstance(entry, tuple) else (GH_LOCAL_REPO, entry)
-    tu = "tu-open-%d" % number
-    command = opened_command(None if repo == GH_LOCAL_REPO else repo)
-    call = {"type": "tool_use", "id": tu, "name": "Bash", "input": {"command": command, "description": "open the PR"}}
-    result = {"type": "tool_result", "tool_use_id": tu, "content": "https://github.com/%s/pull/%d\n" % (repo, number)}
+    """A `gh pr create` call and its result, as the transcript holds them. `entry` is a PR number in this repo, a (repo,
+    number) pair for a PR in another repo, or a list of those: the PRs one Bash call opened, a `gh pr create` for each,
+    joined with `&&`, and a result with each PR's URL on its own line, as the shell prints them."""
+    entries = entry if isinstance(entry, list) else [entry]
+    pairs = [e if isinstance(e, tuple) else (GH_LOCAL_REPO, e) for e in entries]
+    tu = "tu-open-%d" % pairs[0][1]
+    command = " && ".join(opened_command(None if repo == GH_LOCAL_REPO else repo) for repo, _ in pairs)
+    call = {"type": "tool_use", "id": tu, "name": "Bash", "input": {"command": command, "description": "open the PRs"}}
+    result = {"type": "tool_result", "tool_use_id": tu,
+              "content": "".join("https://github.com/%s/pull/%d\n" % (repo, number) for repo, number in pairs)}
     return [rec("assistant", [call]), rec("user", [result])]
 
 
@@ -4572,6 +4580,21 @@ def opened_scope(number, repo=None):
         return "the reader takes the fixture's create of #%d as %r, not as a PR opened" % (number, kinds)
     got = events[0][3][1]
     return "" if got == repo else "the reader takes the fixture's create of #%d as made in %r, not in %r" % (number, got, repo)
+
+
+def opened_scope_many(entries):
+    """'' when stall_watch's create reader takes each PR of `entries` (pr_create_lines' forms) as one create, in order,
+    made in its repo: a bare create for this repo, a -R create for another. Run on the one command the entries make."""
+    pairs = [e if isinstance(e, tuple) else (GH_LOCAL_REPO, e) for e in entries]
+    command = " && ".join(opened_command(None if repo == GH_LOCAL_REPO else repo) for repo, _ in pairs)
+    stall = importlib.import_module("stall_watch")
+    events = [e for e in stall.track_events(command, "tu-open-%d" % pairs[0][1], "/work/checkout") if e[0] == "track"]
+    kinds = [e[2] for e in events]
+    if kinds != ["create"] * len(pairs):
+        return "the reader takes the fixtures' creates as %r, not as %d PRs opened" % (kinds, len(pairs))
+    got = [e[3][1] for e in events]
+    want = [None if repo == GH_LOCAL_REPO else repo for repo, _ in pairs]
+    return "" if got == want else "the reader takes the creates as made in %r, not in %r" % (got, want)
 
 
 def opened_rewrite(named=()):
@@ -4741,17 +4764,22 @@ def case_no_drop_costs_no_gh_call():
 
 
 def case_opened_open_pr_is_required():
-    """Fails on the old code. The session opened #3880 before the compaction, GitHub shows it open, and the handoff never
-    named it. The rewrite drops nothing, so only the opened-PR rule holds the id: Stop refuses the rewrite, naming #3880."""
+    """Fails on the old code. The session opened #3880, and in the same Bash call acme/widgets #3894. GitHub shows both
+    open, and the handoff never names either. The rewrite drops nothing, so only the opened-PR rule holds the ids: Stop
+    refuses the rewrite, naming each. The old reader keeps only the last URL of a call, so #3880 is let go."""
     c = Case("opened-open")
     try:
-        f = drop_flow(c, (), gh={"#3880": GH_OPEN}, opened=(3880,))
-        if not step("the reader takes the fixture's create of #3880 as a PR this session opened", opened_scope(3880)):
+        opened = [3880, ("acme/widgets", 3894)]
+        f = drop_flow(c, (), gh={"#3880": GH_OPEN, "acme/widgets#3894": GH_OPEN}, opened=(opened,))
+        if not step("the reader takes the two creates in one Bash call as PRs this session opened",
+                    opened_scope_many(opened)):
             return
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
         step("a rewrite that drops nothing is refused at Stop while #3880, an open PR the session opened, is not named",
              rewrite_block_why(f["stop"], "#3880"))
+        step("a rewrite that drops nothing is refused at Stop while acme/widgets #3894, open, is not named",
+             rewrite_block_why(f["stop"], "#3894"))
     finally:
         c.cleanup()
 
@@ -4773,17 +4801,25 @@ def case_opened_unknown_pr_is_required():
 
 
 def case_opened_named_pr_passes_with_no_read():
-    """GREEN control, the cost pin. The session opened #3882, open on GitHub, and the rewrite names it. Stop passes, and the
-    flow makes no gh call at all: a PR that the rewrite already names is not read."""
+    """GREEN control, the cost pin. The session opened four PRs, all open on GitHub: #3882 and #3890 in this repo, and
+    acme/widgets #3885 and #3891. The rewrite names each in a form the handoff may use: #3882 by its number, acme/widgets#3885
+    by owner/repo and number, and #3890 and #3891 by their full URLs. Stop passes, and the flow makes no gh call: a PR the
+    rewrite names is not read. The old code reads the two URLs, so the Stop step fails there."""
     c = Case("opened-named")
     try:
-        f = drop_flow(c, (), gh={"#3882": GH_OPEN}, opened=(3882,),
-                      rewrite_text=opened_rewrite(["- `#3882` open pull request, opened by this session"]))
-        if not step("the reader takes the fixture's create of #3882 as a PR this session opened", opened_scope(3882)):
+        opened = (3882, ("acme/widgets", 3885), 3890, ("acme/widgets", 3891))
+        names = ["- `#3882` open pull request, opened by this session",
+                 "- `acme/widgets#3885` open pull request in acme/widgets",
+                 "- https://github.com/example-owner/example-repo/pull/3890 open pull request",
+                 "- https://github.com/acme/widgets/pull/3891 open pull request in acme/widgets"]
+        gh = {"#3882": GH_OPEN, "acme/widgets#3885": GH_OPEN, "#3890": GH_OPEN, "acme/widgets#3891": GH_OPEN}
+        f = drop_flow(c, (), gh=gh, opened=opened, rewrite_text=opened_rewrite(names))
+        if not step("the reader takes each of the four creates as a PR this session opened", opened_scope_many(list(opened))):
             return
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
-        step("a rewrite that names the open PR #3882 passes Stop", rewrite_passes_why(f["stop"]))
+        step("a rewrite that names each open PR, by number, owner/repo number or full URL, passes Stop",
+             rewrite_passes_why(f["stop"]))
         step("the flow makes no gh call (%d)" % len(gh_calls(c)),
              "" if not gh_calls(c) else "gh calls: %r" % gh_calls(c))
     finally:
@@ -4809,18 +4845,21 @@ def case_opened_done_pr_may_go():
 
 def case_opened_other_repo_pr_is_required():
     """Fails on the old code. The session opened acme/widgets #3885 with `gh pr create -R acme/widgets`, and GitHub shows it
-    open there. This repo's #3885 is merged, so a read in the local repo would free the id: the PR is read in its own
-    repo. The rewrite drops nothing, so Stop refuses it and names #3885."""
+    open there. The rewrite names only the bare `#3885`, which is this repo's number, so it does not name acme's PR: Stop
+    refuses it, and the block names acme/widgets. The old code reads the bare token as naming the PR and lets it go. A read
+    in this repo would find this repo's #3885 merged, so the PR must be read in its own repo."""
     c = Case("opened-other-repo")
     try:
-        f = drop_flow(c, (), gh={"#3885": GH_MERGED, "acme/widgets#3885": GH_OPEN}, opened=(("acme/widgets", 3885),))
+        f = drop_flow(c, (), gh={"#3885": GH_MERGED, "acme/widgets#3885": GH_OPEN}, opened=(("acme/widgets", 3885),),
+                      rewrite_text=opened_rewrite(["- `#3885` pull request in this repo"]))
         if not step("the reader takes the fixture's create of acme/widgets #3885 as a PR this session opened",
                     opened_scope(3885, "acme/widgets")):
             return
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
-        step("a rewrite that drops nothing is refused at Stop while acme/widgets #3885, open there, is not named",
+        step("a rewrite that names only the bare #3885 is refused at Stop, since that is not acme/widgets #3885",
              rewrite_block_why(f["stop"], "#3885"))
+        step("the block names acme/widgets, the repo of the PR it refuses", rewrite_block_why(f["stop"], "acme/widgets"))
     finally:
         c.cleanup()
 
