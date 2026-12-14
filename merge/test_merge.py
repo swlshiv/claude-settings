@@ -68,6 +68,10 @@ def run_folder():
 
 os.environ.update(LC_ALL="C", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+# CI has no machine identity, and git's auto-detect of one fails there. useConfigOnly makes a local run refuse a commit with no identity
+# as CI does. The env identity above covers every fixture commit, so no fixture needs a flag of its own.
+_n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+os.environ.update(GIT_CONFIG_COUNT=str(_n + 1), **{"GIT_CONFIG_KEY_%d" % _n: "user.useConfigOnly", "GIT_CONFIG_VALUE_%d" % _n: "true"})
 # CI sets none of these and a cloud session sets all three. A cloud session's values would make every `--confirm` case below meet the
 # merge-role check and make a role writer write the live session's role file. A case that needs one sets it (CloudSession.cloud).
 for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
@@ -11103,6 +11107,19 @@ class UnknownOverride(Env):
         self.assertFalse(self.lock_ref())
 
 class Identity(Env):
+    def test_a_commit_with_no_identity_is_refused_in_the_fixture_env(self):
+        # CI has no machine identity, and git's auto-detect of one fails there. The fixture env must refuse the same commit, or a fixture
+        # that commits with no identity passes here and fails on CI. The control commits with the env identity and must go through.
+        repo = os.path.join(self.t, "no-identity")
+        sh(self.t, "git", "init", "-q", repo)
+        commit = "git commit -q --allow-empty -m x".split()
+        control = subprocess.run(commit, cwd=repo, capture_output=True, text=True)
+        self.assertEqual(control.returncode, 0, "control: a commit with the fixture's identity did not go through: %s" % control.stderr)
+        bare_env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
+        r = subprocess.run(commit, cwd=repo, env=bare_env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, "a commit with no identity went through in the fixture env")
+        self.assertIn("auto-detection is disabled", r.stderr, "the commit with no identity failed for another cause: %s" % r.stderr)
+
     def test_claim_commit_falls_back_when_only_the_email_is_set(self):
         info = self.host.pr(7)
         tmp, wt = merge.open_worktree(self.co, info, "main")
