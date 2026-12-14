@@ -4034,11 +4034,9 @@ class CloseBatch(FolderCase):
         self.assertTrue(any("reply" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
                         "the refusal does not name the empty reply: " + r.stdout)
 
-    # Owner, 22:05 CST Dec 13 ("keep that press"): a none pick with a note is refused as a close, with a reply too. That answers it (act close)
-    # closes it, and the reply passed with it is written with its time.
-    def test_a_close_of_a_none_answer_with_a_note_is_refused_even_with_a_reply_and_that_answers_it_writes_the_reply(self):
-        self.store(answer=answer_data(choice="none", note="Which shade?"))
-        self.assert_refused(self.close("--reply", "Red, not grey."), CLOSE_ID)
+    # Owner, 22:05 CST Dec 13 ("keep that press"): That answers it (act close) closes a none pick with a note, and the reply passed with it is
+    # written with its time. The refusal of the same close without That answers it is in the refusal loop above.
+    def test_a_close_of_a_none_answer_with_a_note_that_answers_it_writes_the_reply_and_its_time(self):
         self.store(answer=answer_data(choice="none", note="Which shade?", act="close"))
         writes = self.good_payload("--reply", "Red, not grey.")
         item = self.write_for(writes, "items")
