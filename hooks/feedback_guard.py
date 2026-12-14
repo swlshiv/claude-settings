@@ -102,7 +102,7 @@ a turn end in these cases:
     answer "143 b" never reached the page writer) and F43 ("99 a (done)", same shape), in the
     owner-feedback audit. Cost: one git rev-parse per such block, and a transcript read, inside the
     Stop process. No file written. The transcript is read only for such a block in a repo with a
-    waiting page, or for an open page item. The cost case proves it;
+    waiting page, or for an open page item or an open answered question. The cost case proves it;
   - chat-grant-needs-home. An owner block whose text, fenced text left out, holds a grant word
     (GRANT: approval, approve, approved, grant, granted, authorize, authorized, authorised, go ahead,
     go-ahead, "permission to", "permissions to"; whole words, any case; a bare "permission" is none)
@@ -143,7 +143,7 @@ a turn end in these cases:
     whether it answers. Limits: a payload with no transcript_path passes in silence, and a transcript that cannot be
     read, or with no owner record for the block, passes with a systemMessage. Risk kind: likely risk. A line marked
     answered with no answer sent (roadmap step answered-mark-needs-sent-reply, Dec 13 2026, relayed and not measured).
-    Cost: the transcript read that the page check shares, once per Stop that holds such an item. No process, file or timer;
+    Cost: one transcript read per Stop that holds such an item, shared with the page check's. No process, file or timer;
   - an open standing item has an id that is not a whole token in the handoff;
   - audit-hold-defer (decision owner-feedback-inbox; decision precompact-handoff, item 16). While the compaction-audit hold
     reads held (reread_check.audit_held), none of the cases above blocks: the reasons go out as a systemMessage that says the

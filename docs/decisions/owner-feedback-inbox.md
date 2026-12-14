@@ -209,7 +209,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   answer, and `1 y, 2 n` is none. Risk kind: named incident. F46 (the answer "143 b" never reached the
   page writer) and F43 ("99 a (done)", the same shape), same audit. Landed 2026-11-02. Cost: for each
   such block, one `git rev-parse` and one transcript read, inside the Stop process (unmeasured). The transcript is
-  read only for such a block in a repo with a waiting page, or for an open page item. No file written (a
+  read only for such a block in a repo with a waiting page, or for an open page item or an open answered question. No file written (a
   case proves it). Known gap: an answer
   to a page item inside a longer message, or in prose, is not caught: the guard cannot know which prose
   answers a page item.
@@ -324,7 +324,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   (a closed item with no step, record or answer behind it) is the related incident, not a measured one.
   Landed 2026-11-02. Cost: the home reads of the guard bullet above, inside the Stop process. No file written. When the folder is in no repo, the check
   passes and a systemMessage names the closed note homes.
-- **An answered question needs a reply.** An open `[question] -> answered` item blocks the Stop when the transcript shows no assistant text after the owner's message that holds it. Any text counts: no model judges whether it answers. The Stop payload's last reply counts too. A closed item is not checked. A missing or unreadable transcript passes. Mistake: a session marks a question answered and sends no answer, so the owner never gets it. Risk kind: likely risk (roadmap step `answered-mark-needs-sent-reply`, relayed and not measured). Cost: the transcript read that the page check shares, once per Stop that holds such an item, not pinned. No process, file or timer.
+- **An answered question needs a reply.** An open `[question] -> answered` item blocks the Stop when the transcript shows no assistant text after the owner's message that holds it. Any text counts: no model judges whether it answers. The Stop payload's last reply counts too. A closed item is not checked. A missing or unreadable transcript passes. Mistake: a session marks a question answered and sends no answer, so the owner never gets it. Risk kind: likely risk (roadmap step `answered-mark-needs-sent-reply`, relayed and not measured). Cost: one transcript read per Stop that holds such an item, shared with the page check's, not pinned. No process, file or timer.
 - **The audit hold defers the block.** While the compaction-audit hold reads held (`reread_check.audit_held`), the Stop prints the reasons as a systemMessage that says it defers them and blocks nothing, because the hold refuses the Edits and sends that would file the items (owner, 11:26 CST Dec 1, 2026, on "The better route: during the hold, the Stop check prints a reminder and does not block. No guard opens at all. The cost is that items get filed up to 20 minutes later.": "yes thats fine approved"). The burst set stays in the turns file, so the first Stop after the hold opens blocks. Cost: at most one flag-file read per Stop, and a transcript read only while the flag reads sent.
 - **No silent loss.** A malformed item line is a block reason, never a crash. If capture cannot write a
   message, the hook tells the session, so it jots the message by hand.
