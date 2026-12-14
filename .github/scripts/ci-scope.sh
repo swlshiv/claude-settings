@@ -320,10 +320,10 @@ fi
 # checks_guard: the checks-guard job runs the guard suite, which needs both flags (the old step if). The playwright-setup arm above also sets it directly.
 case "$on" in *" code "*) case "$on" in *" guard "*) on="$on checks_guard " ;; esac ;; esac
 # suites: the test suites this run runs, as a space-padded list (" a b "), or `all`. Each suite step of the split jobs reads it in its if:
-# (checks.yml: the term names the step's own suite). Only a push or a merge queue run with a proven base picks: the selector
-# (hooks/mutate_guard.py --lint-suites, found by this script's own path) lists the suites that test the changed paths, and the list adds
-# WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder readers). Every other case is `all`: a code run whose diff
-# holds a path that is not .py, a pull request, a schedule, a dispatch, SCOPE_FILES mode
+# (checks.yml: the term names the step's own suite). A push or a merge queue run with a proven base picks, and so does a draft pull request
+# (DRAFT=true, whose diff is BASE_SHA...HEAD): the selector (hooks/mutate_guard.py --lint-suites, found by this script's own path) lists the
+# suites that test the changed paths, and the list adds WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder
+# readers). Every other case is `all`: a code run whose diff holds a path that is not .py, a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
 # (bin/ci-job makes no picks of its own for this), a run with no readable range, a run whose every flag is on (a path the table does not name, a change to
 # this script or the workflow), a change to the selector or its imports, and a selector that exits non-zero or runs past
 # CI_SCOPE_SELECTOR_LIMIT seconds (60 by default). The wrapper's own python reads WHOLE_TREE_SUITES by `ast`, so it runs no code of the selector.
@@ -331,7 +331,7 @@ suites=all
 code_unmapped=0
 [ "$unmapped" = 0 ] || case "$on" in *" code "*) code_unmapped=1 ;; esac
 if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$files" ] && [ "$selector_changed" = 0 ] && [ "$code_unmapped" = 0 ] &&
-   { [ "${EVENT:-}" = push ] || [ "${EVENT:-}" = merge_group ]; }; then
+   { [ "${EVENT:-}" = push ] || [ "${EVENT:-}" = merge_group ] || { [ "${EVENT:-}" = pull_request ] && [ "${DRAFT:-}" = true ]; }; }; then
   all_on=1
   for n in $ALL; do case "$on" in *" $n "*) ;; *) all_on=0 ;; esac; done
   if [ "$all_on" = 0 ]; then
