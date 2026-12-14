@@ -56,7 +56,7 @@ Each selected test then lands in one of these places, each printed with its reas
                   class the change reaches (reached_test_classes in hooks/mutate_guard.py) and run `merge/test_merge.py <Class>`. A leading
                   MERGE_SHARD word on the job's line is dropped, since the class names are the narrowing.
                   An edited tests/guard section file: each leg runs GUARD_SUITE under GUARD_FAMILY, once per family the suite registers
-                  for the file's checks (section_families). hooks/test_guard.py itself keeps the skip.
+                  for the file's checks (families_of_sections). hooks/test_guard.py itself keeps the skip.
                   An edited janitor/test_sweep.py (PLAIN_HEAVY): listed whole on Linux and Windows.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
@@ -66,7 +66,7 @@ Each selected test then lands in one of these places, each printed with its reas
                   Linux and Windows only when the pull request edits it (GUARD_FUZZ_SUITE: see above); skipped on each other OS,
                   each skip with its reason
 An unreadable diff (no BASE_SHA, git fails) or a checks.yml it cannot read exits 1 and writes no output
-(decision ci-unknown-is-red). A `GUARD_SUITE --families-of` read that fails does the same (section_families). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
+(decision ci-unknown-is-red). A `GUARD_SUITE --families-of` read that fails does the same (families_of_sections). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
 an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
 The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
@@ -890,7 +890,7 @@ def linux_entries(files, commands):
             for n, shard in enumerate(shards, 1)]
 
 
-def section_families(paths):
+def families_of_sections(paths):
     """The GUARD_FAMILY values of the section files `paths`, read from the suite's own registry: `GUARD_SUITE --families-of`, run in the
     checkout, prints `<basename>\t<families>` for each. A file it names on stderr, on a non-zero exit, takes "misc", the runner's
     default family. Each other case exits 1, so no family list is empty or guessed (decision ci-unknown-is-red): a mode that cannot
@@ -968,7 +968,7 @@ def guard_family_entries(sections, texts, cmds):
         legs.append((word, runner, cmd))
     if not legs:
         return []
-    families = section_families(sections)
+    families = families_of_sections(sections)
     for family in families:
         print(f"run {GUARD_SUITE} with GUARD_FAMILY={family} on {' and '.join(word for word, _, _ in legs)}")
     return [family_entry(runner, family, cmd) for _, runner, cmd in legs for family in families]
