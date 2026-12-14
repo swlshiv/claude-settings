@@ -21,6 +21,7 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   reaches python, and the PostToolUse matcher covers that tool name. An MCP call with draft absent or
   true starts none, even when its body holds the ready words. The confirm row (`if` Bash(*confirm*) and
   PowerShell(*confirm*)) runs the same command: a merge with --confirm reaches python, and ci_wake.merge_calls reads it.
+  A backslash-newline continued `merge N --confirm` is read the same way.
   A `merge N --ready` reaches python on some row whose `if` runs for it (the head's CI watch needs python).
 - stall_watch --hook, a foreground call: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
   pythons report os.name "posix".
@@ -240,8 +241,11 @@ class CiWake(Quiet):
         reads = getattr(ci_wake, "merge_calls", None)
         self.assertTrue(callable(reads), "hooks/ci_wake.py has no merge_calls to read a merge --confirm with")
         got = bool(reads(command, tool, "/x"))
-        self.assertEqual(got, want, "ci_wake.merge_calls %s %r: re-point this case"
-                         % ("no longer reads a merge in" if want else "now reads a merge in", command))
+        if want:
+            msg = "ci_wake.merge_calls does not read a merge in %r" % command
+        else:
+            msg = "ci_wake.merge_calls reads a merge in %r: re-point this control" % command
+        self.assertEqual(got, want, msg)
 
     @staticmethod
     def payload(command, tool="Bash", response="", response_first=False, indent=None, description="d",
@@ -358,9 +362,10 @@ class CiWake(Quiet):
         # The confirm row (`if` Bash(*confirm*) / PowerShell(*confirm*)) carries the same command text as the ready row. So a
         # merge with --confirm reaches python there, with the same bytes, and ci_wake reads it as a merge. A quoted --confirm
         # reaches python too (the row is no parser, as for --undo), and ci_wake reads no merge in it. A merge without --confirm
-        # starts none.
+        # starts none. A --confirm continued onto a second line (a backslash-newline) is a merge too: it reaches python, and
+        # ci_wake reads it as one.
         for command, tool in (("merge 4399 --confirm", "Bash"), ("~/.claude/bin/merge 4399 --confirm", "Bash"),
-                              ("merge 4399 --confirm", "PowerShell")):
+                              ("merge 4399 --confirm", "PowerShell"), ("merge 4399 \\\n  --confirm", "Bash")):
             with self.subTest(command=command, tool=tool):
                 self.assert_merge_watch(command, tool, want=True)
                 payload = self.payload(command, tool)
