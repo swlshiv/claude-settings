@@ -90,6 +90,7 @@ class MintStub:
     def __init__(self, parties=1):
         self.posts = []  # (request path, Authorization header) of each POST, oldest first
         self.expires = FAR_FUTURE
+        self.status = 201  # the reply code of each POST: a case sets 500 to make every mint fail
         self.lock = threading.Lock()
         self.barrier = threading.Barrier(parties, timeout=10) if parties > 1 else None
         stub = self
@@ -105,7 +106,7 @@ class MintStub:
                     except threading.BrokenBarrierError:
                         pass
                 body = json.dumps({"token": "%s%d" % (APP_TOKEN, n), "expires_at": stub.expires}).encode()
-                self.send_response(201)
+                self.send_response(stub.status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -431,7 +432,8 @@ class GhPassThrough(GhCase):
 
 class GhAppTokenCache(GhCase):
     """token.json in the App folder: written 0600 through a temp file, reused while it has time left, minted again under the
-    floor, and dropped on a 401. Droppable with the cache: the owner has not yet granted it (see the report)."""
+    floor, and dropped on a 401. A failed mint is not tried again within a short window. Droppable with the cache: the owner
+    has not yet granted it (see the report)."""
 
     def token_file(self):
         return os.path.join(self.app, "token.json")
@@ -468,6 +470,13 @@ class GhAppTokenCache(GhCase):
         self.assertEqual(len(self.mint.posts), 2, "after a 401 the next App read did not mint: %d mints, want 2 (the 401 must drop the cached token)"
                          % len(self.mint.posts))
 
+    def test_a_failed_mint_is_not_tried_again_within_a_short_window(self):
+        self.mint.status = 500  # every POST is refused, so each mint fails
+        self.assertSent(READ, want=False)  # the failed mint sends the read with the owner's login
+        self.assertEqual(len(self.mint.posts), 1, "the first App read made %d mint attempts, want 1" % len(self.mint.posts))
+        self.assertSent(READ, want=False)
+        self.assertEqual(len(self.mint.posts), 1, "a second App read within a short window made another mint attempt: %d attempts, want 1"
+                         % len(self.mint.posts))
 
     def read_token_json(self, folder):
         """The text of folder's token.json, or "" when it is missing, so the assert names the miss and not a read error."""
