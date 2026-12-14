@@ -331,11 +331,13 @@ function readHash() {
   if (p.get("c") && OPTIONS.some((o) => o.key === p.get("c"))) VIEW.c = p.get("c");
   if (p.get("s") && STATES.some((s) => s[0] === p.get("s"))) VIEW.s = p.get("s");
   if (["light", "dark", "system"].includes(p.get("t"))) VIEW.t = p.get("t");
-  if (["phone", "laptop", "both"].includes(p.get("d"))) VIEW.d = p.get("d");
+  const d = ["phone", "laptop", "both"].find((v) => v === p.get("d"));
+  if (d) VIEW.d = d;
   else if (window.innerWidth < 1180) VIEW.d = "phone"; // the laptop frame would scroll sideways
   if (p.get("old") === "search") VIEW.old = "search";
   if (p.get("labels") === "0") VIEW.labels = false;
-  if (["replies", "questions", "sent"].includes(p.get("tab"))) M.tab = p.get("tab");
+  const tab = ["replies", "questions", "sent"].find((v) => v === p.get("tab"));
+  if (tab) M.tab = tab;
   (p.get("hide") || "").split(",").filter(Boolean).forEach((k) => VIEW.hidden.add(k));
 }
 function writeHash() {
