@@ -2048,7 +2048,8 @@ class WindowsSplit(unittest.TestCase):
 
         # Ruling (owner, 21:19 CST Nov 24 2026): the base job's full step is off on a ready pull_request, and its slice step runs
         # there (the R62 merge slice is back). The good doc has both steps in the owner's shape.
-        full_new = unwrap(BASE_IF_PIN["python merge/test_merge.py"])  # the base job's full step, which carries the queue clause
+        # Built from the literal text, not from BASE_IF_PIN, the pin this case is checked against: a wrong base pin must fail it.
+        full_new = full_e.replace("!cancelled() && ", "!cancelled() && github.event_name != 'pull_request' && ", 1).replace("checks_windows_merge == 'true' || github.event_name != 'pull_request'", "checks_windows_merge == 'true' || " + QUEUE_EVENT_CLAUSE)
 
         def doc(with_slice=False, env="windows-slice", full=full_e, slice_cond=slice_e):
             full_step = f"      - name: Full\n        if: ${{{{ ({scope_condition}) && {full} }}}}\n        run: python merge/test_merge.py\n"
