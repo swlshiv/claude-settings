@@ -31,6 +31,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 import search_claims  # noqa: E402  the one matcher of a none's backing searches (lint/search_claims.py)
 import shared_names  # noqa: E402  the one home of a brief's header fields, BRIEF_FIELDS (hooks/shared_names.py)
 import guard_core  # noqa: E402  the one list of roles that name no prior work, PRIOR_WORK_EXEMPT_ROLES (hooks/guard_core.py)
+import guard_agent_spawn  # noqa: E402  the one reader of agent frontmatter keys (hooks/guard_agent_spawn.py)
 from test_scaffold import NEGATION, has_sentence, sentences  # noqa: E402  the one home of sentence splitting
 
 MODULE = os.path.abspath(os.environ.get("BRIEF_FROM_STEP_UNDER_TEST")
@@ -106,12 +107,18 @@ DONE_TEXT = "run the brief suite and its lint"  # a step's done_check text
 CI_ONLY_TEXT = "the full checks job on the batch branch"  # a step's done_check text when ci_only is true
 MARKER_FORMS = ("Guard or check: yes", "Fix check", "Round 2 of 3", "Round 3 of 3", "Audit:")
 GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.abspath(os.path.join(HERE, "..", "..", "..", "hooks", "guard.py"))
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))  # the checkout; its agents/ folder holds one file per agent
+AGENTS = os.path.join(REPO, "agents")
 # The real decision record the guard reads for the role table and the round rows.
 DECISION_RECORD = os.path.abspath(os.path.join(HERE, "..", "..", "..", "docs", "decisions", "agent-model-cap.md"))
 # The --role flag (plan R2). Each role below prints a brief that the real guard passes on the model the printer names.
 # The refuter is left out: its brief takes two files, so the role loops below cannot run it bare.
-ROLES = ("builder", "test-author", "reviewer", "fix-verifier", "plan", "explore", "designer", "design-reviewer",
-         "record-writer")
+def printer_roles():
+    """The roles the printer prints a brief for: its ROLE_AGENT keys, read each time a loop asks, so a role added there
+    reaches every loop. A missing printer fails the case on this assert, never on an import error."""
+    if not os.path.exists(MODULE):
+        raise AssertionError("the brief module is missing: %s" % MODULE)
+    return tuple(load_module().ROLE_AGENT)
 # The refuter's two inputs, printed word for word (decision plan-refuter). Each carries a line the printer would change
 # in a brief of its own: a Grant line, a placeholder, role tags, a heading, a Prior work line, a fence and an indent.
 TASK_BRIEF = ("Grant: owner words, 10:00 CST\n"
@@ -713,7 +720,7 @@ class Cli(BriefCase):
         # A role off PRIOR_WORK_EXEMPT_ROLES prints a Prior work placeholder the guard refuses: exit 3 and the rule. A role
         # on the list prints no Prior work line, and its bare brief passes the guard. The list is read, never retyped.
         repo = self.make_repo(step=step_doc())
-        for role in ROLES:
+        for role in printer_roles():
             with self.subTest(role=role):
                 as_json = self.role_run(repo, role, "--prior-work", PRIOR, "--json")
                 self.assertEqual(as_json.returncode, 0, "control: --role %s with --prior-work did not exit 0 (exit %d)"
@@ -836,7 +843,7 @@ class FixedLayout(BriefCase):
     def test_each_role_brief_has_its_headings_in_brief_fields_order(self):
         fields = brief_fields(self)
         repo = self.make_repo(step=step_doc())
-        for role in ROLES:
+        for role in printer_roles():
             if role == "explore":
                 continue  # explore's brief has no Done-check: its headings are checked below the loop
             with self.subTest(role=role):
@@ -872,7 +879,7 @@ class FixedLayout(BriefCase):
         lane = cli(*role_args(repo, "lane"))
         self.assertEqual(lane.returncode, 0, "control: the lane brief did not exit 0 (exit %d)" % lane.returncode)
         self.assertIn(GRANT_WHY, lane.stdout, "control: the lane brief does not print the grant line from Why")
-        for role in ROLES:
+        for role in printer_roles():
             with self.subTest(role=role):
                 done = self.role_run(repo, role, "--prior-work", PRIOR)
                 self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
@@ -887,7 +894,7 @@ class FixedLayout(BriefCase):
         self.assertEqual(lane.returncode, 0, "control: the lane brief did not exit 0 (exit %d)" % lane.returncode)
         lane_report = section(lane.stdout, "Report cap") or ""
         self.assertIn("Port to other repos", lane_report, "control: the lane's Report cap does not name the port line")
-        for role in ROLES:
+        for role in printer_roles():
             with self.subTest(role=role):
                 done = self.role_run(repo, role, "--prior-work", PRIOR)
                 self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
@@ -904,7 +911,7 @@ class FixedLayout(BriefCase):
         plan = cli(*role_args(repo, "plan", "--prior-work", PRIOR))
         self.assertEqual(plan.returncode, 0, "control: the plan brief did not exit 0 (exit %d)" % plan.returncode)
         self.assertTrue(has_premise_line(plan.stdout), "control: the plan brief prints no premise-form line")
-        for role in ROLES:
+        for role in printer_roles():
             if role == "plan":
                 continue
             with self.subTest(role=role):
@@ -1107,7 +1114,7 @@ class SpawnBriefHead(BriefCase):
 
     def test_each_role_brief_passes_the_real_guard_on_its_printed_model(self):
         repo = self.make_repo(step=step_doc())
-        for role in ROLES:
+        for role in printer_roles():
             with self.subTest(role=role):
                 as_json = self.role_run(repo, role, "--prior-work", PRIOR, "--json")
                 self.assertEqual(as_json.returncode, 0, "--role %s --json did not exit 0 (exit %d)"
@@ -1209,6 +1216,47 @@ class DoneCheckFields(BriefCase):
         after = "\n".join(self.fix_verifier_lines())
         self.assertIsNotNone(re.search(r"^\s*\W*finding\b.*<[^<>]+>", after, re.I | re.M),
                              "the fix-verifier brief has no named-finding placeholder line after Fix check")
+
+
+class AgentBriefs(unittest.TestCase):
+    """Each agents/*.md file has a printed brief or an UNPRINTED_AGENTS entry in the printer. The agents come from the
+    agents folder by their `name:` key; the printed names and the skips come from the printer's own constants."""
+
+    def agent_names(self):
+        """The `name:` value of each agent file. The folder's file count is the scope, so a file with no frontmatter
+        cannot drop out of the claim."""
+        files = [f for f in os.listdir(AGENTS) if f.endswith(".md")]
+        self.assertTrue(files, "agents/ holds no .md file: %s" % AGENTS)
+        keys = list(guard_agent_spawn.role_agent_keys(REPO))
+        self.assertEqual(len(keys), len(files), "%d agent file(s) but %d read with frontmatter: a file with no frontmatter "
+                         "is not read" % (len(files), len(keys)))
+        names = {guard_agent_spawn.frontmatter_scalar(k.get("name", "")) for k in keys}
+        self.assertNotIn("", names, "an agent file has no name: key")
+        return names
+
+    def script_names(self):
+        """(printed, skipped): the names ROLE_AGENT's values and the refuter path print, and UNPRINTED_AGENTS, empty
+        when the printer has none."""
+        self.assertTrue(os.path.exists(MODULE), "the brief module is missing: %s" % MODULE)
+        module = load_module()
+        self.assertIn("refuter", module.ROLES, "the printer's ROLES holds no refuter path")
+        printed = set(module.ROLE_AGENT.values()) | {"refuter"}
+        skipped = set(getattr(module, "UNPRINTED_AGENTS", ()))
+        return printed, skipped
+
+    def test_every_agent_file_has_a_printed_brief_or_an_unprinted_skip(self):
+        names = self.agent_names()
+        printed, skipped = self.script_names()
+        unlisted = sorted(names - printed - skipped)
+        self.assertFalse(unlisted, "agent(s) with no printed brief and no UNPRINTED_AGENTS entry in the brief printer: %s"
+                         % ", ".join(unlisted))
+
+    def test_unprinted_agents_names_only_agent_files_that_exist(self):
+        names = self.agent_names()
+        _, skipped = self.script_names()
+        stale = sorted(skipped - names)
+        self.assertFalse(stale, "UNPRINTED_AGENTS names an agent with no agents/ file, so the skip is stale: %s"
+                         % ", ".join(stale))
 
 
 if __name__ == "__main__":
