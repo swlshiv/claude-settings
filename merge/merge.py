@@ -1981,7 +1981,7 @@ class Host:
         except (KeyError, TypeError, AttributeError):
             raise Stop(f"the queue branch list cannot be read {READ_CITE}: {refs}") from None
         if not names:
-            raise Stop("GitHub listed no gh-readonly-queue branch while a queue run is unfinished")
+            raise Stop("GitHub listed no gh-readonly-queue branch while a queue run is unfinished (decision run-cancel)")
         return names
 
     def cancel_run(self, run_id):
