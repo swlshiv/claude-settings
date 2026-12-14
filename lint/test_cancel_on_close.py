@@ -13,7 +13,8 @@ reader. ScriptMain also proves an open ready PR cancels nothing, and an open dra
 and no run on another PR's head, and reports unknown when its run list cannot be read. On the draft path, main cancels
 the checks runs created before the newest converted_to_draft event, keeps the ones created at or after it, reads the
 events once, and reports unknown when the events read fails or holds no converted_to_draft event. WorkflowShape proves
-the workflow fires on converted_to_draft as well as closed, and on delete, and never on merge_group. QueueSelects proves
+the workflow fires on converted_to_draft as well as closed, and on delete, and never on merge_group. Its job's if:
+starts a runner for a queue branch's delete and a pull_request, and for no other delete. QueueSelects proves
 cancel_deleted_queue_runs cancels the unfinished checks run of a deleted queue group and no other run: never a run the base
 already holds, never another pull request's, never a run of another event or workflow, never the run at a rebuilt live
 branch's head, never a run of a tag or of a branch outside the queue. QueueCancel proves the delete path reads with GET,
@@ -242,6 +243,123 @@ def concurrency_of(text, job):
     return mapping_at(job_lines, "concurrency", 4)
 
 
+IF_TOKEN = re.compile(r"\s*('(?:[^']|'')*'|==|!=|&&|\|\||[!(),]|[A-Za-z_][\w.]*)")
+
+
+def if_tokens(expr):
+    """The tokens of a job's if: expression. A character this reader does not know raises, so a new operator fails the case
+    rather than passing it."""
+    tokens, pos, expr = [], 0, expr.strip()
+    while pos < len(expr):
+        m = IF_TOKEN.match(expr, pos)
+        if not m:
+            raise AssertionError("the job's if: holds text this test does not read: %r" % expr[pos:])
+        tokens.append(m.group(1))
+        pos = m.end()
+    return tokens
+
+
+def _text(value):
+    if value is None:
+        return ""
+    return ("true" if value else "false") if isinstance(value, bool) else value
+
+
+def _truthy(value):
+    if value is None:
+        return False
+    return value if isinstance(value, bool) else value != ""
+
+
+class IfReader:
+    """Evaluates the part of GitHub's expression syntax that the job's if: uses, for one event context. Strings compare
+    without case, as GitHub's do. A missing property reads as null, which compares as the empty string."""
+
+    def __init__(self, tokens, context):
+        self.tokens, self.pos, self.context = tokens, 0, context
+
+    def peek(self):
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else None
+
+    def take(self, expected=None):
+        tok = self.peek()
+        if tok is None or (expected is not None and tok != expected):
+            raise AssertionError("the job's if: does not read as written: wanted %r, got %r" % (expected, tok))
+        self.pos += 1
+        return tok
+
+    def run(self):
+        value = self.or_expr()
+        if self.peek() is not None:
+            raise AssertionError("the job's if: has text after its expression: %r" % self.tokens[self.pos:])
+        return _truthy(value)
+
+    def or_expr(self):
+        value = self.and_expr()
+        while self.peek() == "||":
+            self.take()
+            right = self.and_expr()  # parsed before the test, so a short-circuit never leaves tokens unread
+            value = _truthy(value) or _truthy(right)
+        return value
+
+    def and_expr(self):
+        value = self.eq_expr()
+        while self.peek() == "&&":
+            self.take()
+            right = self.eq_expr()
+            value = _truthy(value) and _truthy(right)
+        return value
+
+    def eq_expr(self):
+        left = self.unary()
+        if self.peek() not in ("==", "!="):
+            return left
+        op = self.take()
+        same = _text(left).lower() == _text(self.unary()).lower()
+        return same if op == "==" else not same
+
+    def unary(self):
+        if self.peek() == "!":
+            self.take()
+            return not _truthy(self.unary())
+        return self.primary()
+
+    def primary(self):
+        tok = self.take()
+        if tok == "(":
+            value = self.or_expr()
+            self.take(")")
+            return value
+        if tok.startswith("'"):
+            return tok[1:-1].replace("''", "'")
+        if tok in ("true", "false"):
+            return tok == "true"
+        if self.peek() == "(":
+            return self.call(tok)
+        if tok.startswith("github."):
+            node = {"github": self.context}
+            for part in tok.split("."):
+                node = node.get(part) if isinstance(node, dict) else None
+            return node
+        raise AssertionError("the job's if: reads %r, which this test does not know" % tok)
+
+    def call(self, name):
+        self.take("(")
+        args = [self.or_expr()]
+        while self.peek() == ",":
+            self.take()
+            args.append(self.or_expr())
+        self.take(")")
+        if name == "startsWith" and len(args) == 2:
+            return _text(args[0]).lower().startswith(_text(args[1]).lower())
+        raise AssertionError("the job's if: calls %s, which this test does not know" % name)
+
+
+def evaluate_if(expr, context):
+    """Whether the job's if: expression starts the job for one event context: {"event_name": ..., "event": {...}}."""
+    return IfReader(if_tokens(expr), context).run()
+
+
 class WorkflowShape(unittest.TestCase):
     """The contract of .github/workflows/cancel-on-close.yml."""
 
@@ -351,6 +469,32 @@ class WorkflowShape(unittest.TestCase):
                          "the delete step does not pass the deleted ref in env")
         self.assertRegex(steps[0], r"DELETED_REF_TYPE:\s*\$\{\{\s*github\.event\.ref_type\s*\}\}",
                          "the delete step does not pass the ref type in env")
+
+    def test_the_job_starts_only_for_a_queue_branch_delete_and_a_pull_request(self):
+        # A job-level if: is what keeps a runner from starting. A step's if: skips the step after the runner has started.
+        expr = job_value(self.job(), "if")
+        self.assertIsNotNone(expr, "the job has no if:, so every delete starts a runner")
+        queue = f"gh-readonly-queue/{DEFAULT}/pr-{QUEUE_PR}-{group_base(OLD_SHA)}"
+
+        def delete(ref, ref_type):
+            return {"event_name": "delete", "event": {"ref": ref, "ref_type": ref_type}}
+
+        def pull_request(action):
+            return {"event_name": "pull_request", "event": {"action": action}}
+
+        cases = [
+            ("a delete of a tag", delete("v1.0", "tag"), False),
+            ("a delete of a branch outside the queue", delete(HEAD_REF, "branch"), False),
+            ("a delete of a tag named like a queue group", delete(queue, "tag"), False),
+            ("a delete of a queue group branch", delete(queue, "branch"), True),
+            ("a delete of a queue group branch under refs/heads/", delete(f"refs/heads/{queue}", "branch"), True),
+            ("a pull_request closed", pull_request("closed"), True),
+            ("a pull_request converted to draft", pull_request("converted_to_draft"), True),
+        ]
+        for label, event, want in cases:
+            with self.subTest(label=label):
+                got = evaluate_if(expr, event)
+                self.assertEqual(got, want, f"the job's if: gives {got} for {label}, want {want}")
 
 
 def failures_of_workflow_case(case, text):
@@ -527,10 +671,12 @@ class FakeGh:
         if path == REPO_ROUTE:
             return served(argv, {"default_branch": DEFAULT}, jq)
         if path == RUNS_ROUTE:
-            if self.runs_read_fails:
-                return done(argv, 1, "", "fake gh: the run list failed")
             status = params.get("status")
-            return served(argv, {"workflow_runs": [run for run in self.runs if status is None or run.get("status") == status]}, jq)
+            listed = served(argv, {"workflow_runs": [run for run in self.runs if status is None or run.get("status") == status]}, jq)
+            if self.runs_read_fails:
+                # The page still comes out, with exit 1: a reader that ignores the exit code would act on it.
+                return done(argv, 1, listed.stdout, "fake gh: the run list failed")
+            return listed
         if path == EVENTS_ROUTE:
             if self.events_read_fails:
                 return done(argv, 1, "", "fake gh: the events read failed")
