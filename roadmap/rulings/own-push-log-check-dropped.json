@@ -1,0 +1,11 @@
+{
+  "id": "own-push-log-check-dropped",
+  "at": "2026-12-13T18:54:00-06:00",
+  "title": "The review-log push check is dropped; only a line on posting an old log is added",
+  "ruling": "Owner, 18:54 CST Dec 13, typed (relayed by lane push-needs-review-log; the same words are in the pr-review-record decision on PR 4820): \"Drop it, add line\", answering \"Drop the guard and add only the line on how to post an old log?\". No push check makes a lane post a review log before it pushes. It drops the check he granted at 16:27 CST Dec 13 and the one step handed-in-push-needs-record named. The failed-read line of handed-in-push-fourth-way still holds for ready-pr-push.",
+  "quote": "Drop it, add line",
+  "source": "Lane push-needs-review-log message to triage, 21:07 CST Dec 13, quoting the owner (relayed); wording checked by triage against PR 4820 head 5a2161b62f, docs/decisions/pr-review-record.md.",
+  "status": "open",
+  "supersedes_none": "handed-in-push-fourth-way is dropped only in part: its failed-read line still holds, so it is not superseded as a whole.",
+  "step": "review-verdict-log-posted-before-push"
+}

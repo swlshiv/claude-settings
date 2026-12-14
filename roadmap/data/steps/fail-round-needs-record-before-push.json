@@ -1,7 +1,7 @@
 {
  "id": "fail-round-needs-record-before-push",
  "title": "No check refuses a push after a FAIL review round when no record for that head exists on the PR",
- "status": "todo",
+ "status": "dropped",
  "repo": "shivinate7/claude-settings",
  "phase": "next",
  "lane": "",
@@ -9,6 +9,6 @@
  "blockedBy": [],
  "why": "A lane can fix and push after a FAIL round that was never recorded, so the round count and the restart rule lose it.",
  "source": "Lane R67-drain 14:31 CST Nov 13 (mistake on #3222 and #1938).",
- "note": "Filed 14:33 CST Nov 13 as the lane's candidate debt; triage judges it a real gap (two lanes made the mistake today). Guard idea: refuse a push after a FAIL round when the PR holds no record for the head that failed. Home: hooks/guard_merge.py, near record-before-fix-push. Past rulings not checked; unread by triage.  Related 04:06 CST Nov 14: lesson 1 of 4 from lane priority-vs-merge-order (record after each passing round) is sorted to record-after-each-round; this step keeps its FAIL-round title. 17:09 CST Dec 13: same question as review-verdict-log-posted-before-push (lane push-needs-review-log, relayed); not folded.",
- "updatedAt": "2026-12-13T17:09:34-06:00"
+ "note": "DROPPED 21:08 CST Dec 13: he dropped the check at 18:54 CST (\"Drop it, add line\"), ruling own-push-log-check-dropped. Only the line on how to post a late log ships, in PR 4820 (open).\n\nFiled 14:33 CST Nov 13 as the lane's candidate debt; triage judges it a real gap (two lanes made the mistake today). Guard idea: refuse a push after a FAIL round when the PR holds no record for the head that failed. Home: hooks/guard_merge.py, near record-before-fix-push. Past rulings not checked; unread by triage.  Related 04:06 CST Nov 14: lesson 1 of 4 from lane priority-vs-merge-order (record after each passing round) is sorted to record-after-each-round; this step keeps its FAIL-round title. 17:09 CST Dec 13: same question as review-verdict-log-posted-before-push (lane push-needs-review-log, relayed); not folded.",
+ "updatedAt": "2026-12-13T21:08:09-06:00"
 }
