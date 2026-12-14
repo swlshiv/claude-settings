@@ -25400,6 +25400,17 @@ class MergeFlow(CloudSession):
         self.assertEqual(rc, 0, "the second --review-record --post was refused, not skipped:\n" + out + err)
         self.assertEqual(len(self.posts()), 1, "the second --review-record --post posted the identical record again")
 
+    def test_a_different_record_at_the_same_head_is_posted(self):
+        head = self.head()
+        earlier = record_text(head=head, rounds=("Round 1: reviewer, sonnet, FAIL",))
+        self.set(issue_comments=[lint_comment(501, head), review_comment(502, 7, earlier)])
+        rc, out, err = self.call("7", "--review-record", "--kind", "normal", "--guard", "no", "--head", head,
+                                 "--round", "1:reviewer:sonnet:FAIL", "--round", "2:reviewer:sonnet:PASS", "--post")
+        self.assertEqual(rc, 0, "--review-record --post exited nonzero for a record that adds a round:\n" + out + err)
+        posts = self.posts()
+        self.assertEqual(len(posts), 1, f"--review-record --post posted {len(posts)} comments for a record that differs from the one at the head, want 1:\n{out}{err}")
+        self.assertEqual(posts[0].rstrip("\n"), posted_body(self, out).rstrip("\n"), "the posted comment is not the printed record:\n" + out)
+
     def test_a_pull_request_with_no_record_is_not_done(self):
         head = self.head()
         rc, out, err = self.call("--reviewed")
