@@ -25,6 +25,7 @@ import test_checks_never_raise as suite  # noqa: E402  the suite whose --modules
 
 FIXTURE_CALLER = """import fx_callee
 import fx_target
+from fx_callee import helper
 
 
 def direct_user():
@@ -59,6 +60,13 @@ def loads_dynamic(name):
     return importlib.import_module(name)
 
 
+TABLE = {"k": helper}
+
+
+def reads_table(key):
+    return TABLE[key]()
+
+
 def loads_by_path():
     import importlib.util
     return importlib.util.spec_from_file_location("fx_target", "fx_target.py")
@@ -80,7 +88,7 @@ FIXTURE = {
 }
 FIXTURE_CHECKS = {("fx_caller", name) for name in (
     "direct_user", "calls_target", "by_value", "reads_constant", "imports_only", "loads_by_name", "loads_dynamic",
-    "loads_by_path", "loads_by_path_dynamic", "unrelated")}
+    "loads_by_path", "loads_by_path_dynamic", "reads_table", "unrelated")}
 # the five checks that reach an importlib load of feedback_guard (reread_check.inbox_closed); judge and
 # answered_claims.answered_claim_hit were already selected
 FEEDBACK_GUARD_LOADERS = (
@@ -120,9 +128,10 @@ def fixture_problems(stem, must=(), must_not=()):
 
 def case_value_use_selects_check():
     """A check that calls a module's function through a value is selected for that module, and for each module that
-    function reaches: fx_callee.helper loads fx_target, so by_value is selected for fx_target too."""
+    function reaches: fx_callee.helper loads fx_target, so by_value is selected for fx_target too. A check that reads a
+    module-level table of functions reaches each function the table holds, so reads_table is selected for fx_target."""
     return (fixture_problems("fx_callee", must=("by_value", "direct_user"))
-            + fixture_problems("fx_target", must=("by_value",)))
+            + fixture_problems("fx_target", must=("by_value", "reads_table")))
 
 
 def case_constant_use_selects_check():
@@ -170,6 +179,19 @@ def case_feedback_guard_selects_its_loaders():
     return ["feedback_guard does not select %s" % label for label in FEEDBACK_GUARD_LOADERS if label not in labels]
 
 
+def case_shared_names_selects_subject_state():
+    """A check that reads a module-level table of guard_core's functions is selected for the module one of them uses:
+    subject_state reads SUBJECT_READS, whose worktree-remove value reaches shared_names."""
+    every = suite.dispatch()[0] | {(suite.GUARD, "judge")}
+    key = ("guard_shared_tree", "subject_state")
+    if key not in every:
+        return ["guard_shared_tree.subject_state is no check in the dispatch, so the shared_names proof has no subject"]
+    chosen, why = suite.select_checks(every, ["hooks/shared_names.py"])
+    if why is not None:
+        return ["hooks/shared_names.py is taken as a whole run (%s)" % why]
+    return [] if key in chosen else ["hooks/shared_names.py does not select guard_shared_tree.subject_state"]
+
+
 CASES = (
     case_value_use_selects_check,
     case_constant_use_selects_check,
@@ -179,6 +201,7 @@ CASES = (
     case_unrelated_checks_not_selected,
     case_unreached_module_is_whole_run,
     case_feedback_guard_selects_its_loaders,
+    case_shared_names_selects_subject_state,
 )
 
 

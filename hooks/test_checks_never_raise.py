@@ -843,10 +843,11 @@ _REACH, _EDGES, _BODIES, _USES = {}, {}, {}, {}
 _FILE_LOADERS = ("spec_from_file_location", "SourceFileLoader", "run_path")   # a load by file path, not by module name
 
 
-def _refs(module, node):
+def _refs(module, node, seen=frozenset()):
     """The hook functions a body names without calling them: `fn = mod.f`, or a name imported from a hook module used as a
     value. Each is an edge of the reach, so a function reached through a value is reached. A constant is no edge: the
-    import that binds it is read by `_body_uses`."""
+    import that binds it is read by `_body_uses`. A module-level table a body reads (`TABLE[k]`, `mod.TABLE`) is followed
+    into its value, so the functions the table holds are reached too. `seen` holds the tables already followed."""
     imported = _symbols(module)[1]
     called = {id(call.func) for call in ast.walk(node) if isinstance(call, ast.Call)}
     found = []
@@ -859,11 +860,27 @@ def _refs(module, node):
                 hit = _resolved(source[0], ref.attr)
                 if hit:
                     found.append(hit)
+                else:
+                    found.extend(_table_refs(source[0], ref.attr, seen))
         elif isinstance(ref, ast.Name) and isinstance(ref.ctx, ast.Load):
             hit = _resolved(module, ref.id)
             if hit:
                 found.append(hit)
+            else:
+                found.extend(_table_refs(module, ref.id, seen))
     return found
+
+
+def _table_refs(module, name, seen):
+    """The hook functions the module-level table `name` names in `module` holds, each read the way `_refs` reads a body.
+    A name that is no table, or a table already followed, gives none."""
+    hit = _locate(module, name)
+    if hit is None or hit in seen:
+        return []
+    node = _symbols(hit[0])[0].get(hit[1])
+    if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+        return []
+    return _refs(hit[0], node, seen | {hit})
 
 
 def _node_edges(node):
