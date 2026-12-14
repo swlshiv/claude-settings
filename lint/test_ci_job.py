@@ -655,6 +655,30 @@ class HangExitsOne(Job):
         self.assertIn("FAIL - case name", step_line(lines, "hang-exit1"), "a HANG-shaped line with exit 1 reads another line as the verdict: " + out)
 
 
+class DiskStopStep(Job):
+    """A verdict disk stop ends its child and exits 28 with one DISK line on stdout (decision disk-stop). ci-job reads that line as the
+    step's reason, as it reads the HANG line: the step line carries the DISK text and the step reads unknown, never a FAIL. The stub
+    prints the line itself, as the HangExitsOne stub does, so this checks the reader and not the verdict."""
+
+    DISK_LINE = ("DISK home: 3.0 GB free of 100 GB, under the stop floor: sweep with "
+                 "python3 ~/.claude/janitor/sweep.py --root <repo> --attended --fast")
+    VERDICT_DISK = "import sys\nprint(%r)\nsys.exit(28)\n" % DISK_LINE  # a verdict its disk stop ended: the DISK line, then exit 28
+
+    def test_a_disk_stop_reads_as_unknown_with_its_disk_line_in_the_step_line(self):  # red on the old code: a rc 28 with no verdict line reads its own note
+        rc, lines, out = self.run_job(step("disk-stop", "true"), launch=self.verdict_stub(self.VERDICT_DISK))
+        self.assertTrue(self.stub_ran(), "the stub verdict did not run: " + out)
+        self.assertEqual(by_step(lines), {"disk-stop": "unknown"}, "a disk stop does not read unknown: " + out)
+        self.assertEqual(rc, 2, "a disk stop does not exit 2, the unknown code: " + out)
+        self.assertIn("DISK home: 3.0 GB free of 100 GB", step_line(lines, "disk-stop"),
+                      "the step line does not carry the DISK line of the stop: " + out)
+
+    def test_control_a_disk_shaped_line_with_exit_1_and_a_fail_line_reads_that_fail(self):  # the control: verdict's own FAIL line is still the verdict
+        body = "import sys\nprint(%r)\nprint('FAIL - case name')\nsys.exit(1)\n" % self.DISK_LINE
+        rc, lines, out = self.run_job(step("disk-fail", "true"), launch=self.verdict_stub(body))
+        self.assertEqual(by_step(lines), {"disk-fail": "FAIL"}, "a DISK-shaped line with exit 1 beside a FAIL line does not read FAIL: " + out)
+        self.assertEqual(rc, 1, "a DISK-shaped line with exit 1 beside a FAIL line does not exit 1: " + out)
+
+
 def checks_hooks_ifs():
     """The `if:` text of each step of the checks-hooks job, read from checks.yml: the one read the samplers below share."""
     with open(CHECKS, encoding="utf-8") as f:
