@@ -293,8 +293,8 @@ export function register(on) {
 }
 
 // At the wind-down row (88%) and over, one /safe-stop prompt per crossing, the same text /safe-stop sends. The marker
-// brake:<id> in the store keeps the crossing across a reload. It clears at the first reading under 88%, so the next
-// crossing sends again; a jump from 80% to 96% is one crossing and sends one prompt. Only a reading of this session's own
+// brake:<id> in the store keeps the crossing across a reload. It clears at the first reading under the lower of the line
+// it was set under and the line now, so the next crossing sends again; a jump from 80% to 96% is one crossing and sends one prompt. Only a reading of this session's own
 // sends it: a peer's reading wakes no idle session.
 async function windDown($) {
   if (winding) return
