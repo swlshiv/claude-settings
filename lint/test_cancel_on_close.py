@@ -311,11 +311,12 @@ class WorkflowShape(unittest.TestCase):
         self.assertTrue(checkout_steps(job), "the job calls the script but checks out nothing, so the file is not on the runner")
 
     def test_concurrency_group_is_the_workflow_name_and_pr_number(self):
-        # The exact group the workflow emits: one group per workflow and PR. A rename or an extra key fails it.
+        # The exact group the workflow emits: one group per workflow and PR, or per run id when a queue event has no PR
+        # number. A shared group for queue events, a rename or an extra key fails it.
         conc = concurrency_of(self.text(), self.job())
         self.assertIsNotNone(conc, "the workflow has no concurrency block")
-        self.assertEqual(conc.get("group"), "${{ github.workflow }}-${{ github.event.pull_request.number }}",
-                         "the concurrency group is not the workflow name and the PR number")
+        self.assertEqual(conc.get("group"), "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
+                         "the concurrency group is not the workflow name and the PR number or run id")
         self.assertEqual(sorted(conc), ["cancel-in-progress", "group"],
                          "the concurrency block has a key beyond group and cancel-in-progress, or lacks one")
 
