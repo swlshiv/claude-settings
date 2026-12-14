@@ -483,7 +483,8 @@ def mac_step_key(name, cond, run, env):
 
 def macos_conservation_problems(text):
     """Each old macOS job's steps land in the new jobs that split it (MAC_SPLIT_INTO): one new home each, and each install shard once.
-    Also each new job's runs-on and job-level if equal the old job's, it has a cap, its wake step names it, and ci-done needs it.
+    Also each new job's runs-on and job-level if equal the old job's, its wake step names it, and ci-done needs it. No job cap is read
+    here: owner ruling 22:08 CST Dec 13 2026 removes the 75-minute cap, and a job with none gets GitHub's own 360.
     One problem per cause; a problem names the old job or the new job it is about."""
     problems = []
     jobs = all_jobs(text)
@@ -501,8 +502,6 @@ def macos_conservation_problems(text):
                 problems.append(f"{job}: runs-on is {jobs[job]['os']}, {old} has {MAC_RUNS_ON}")
             if jobs[job]["if"] != old_if:
                 problems.append(f"{job}: job-level if is not {old}'s: {jobs[job]['if']!r}")
-            if not re.search(r"^    timeout-minutes: \d+", blk, re.M):
-                problems.append(f"{job}: no timeout-minutes")
             if (f"          job: {job}\n") not in blk:
                 problems.append(f"{job}: its wake step does not name {job}")
             if not re.search(rf"^      - {re.escape(job)}$", ci_done, re.M):
@@ -2277,7 +2276,7 @@ class StepConservation(unittest.TestCase):
         blk = job_block(self.text, "checks-macos-sweep")
         self.assertIsNotNone(blk, "checks.yml has no checks-macos-sweep job")
         self.assertEqual(self.text.count(blk), 1, "the fixture: checks-macos-sweep's block appears once")
-        empty = self.text.replace(blk, "    runs-on: macos-latest\n    needs: scope\n    timeout-minutes: 75\n    steps:\n", 1)
+        empty = self.text.replace(blk, "    runs-on: macos-latest\n    needs: scope\n    steps:\n", 1)
         problems = macos_conservation_problems(empty)
         for name in ("Janitor sweep fixture suite", "Janitor sweep mutation test"):
             with self.subTest(step=name):
@@ -3249,15 +3248,6 @@ class ReadyPullShards(unittest.TestCase):
         self.assertIn("checks-windows-merge", jobs, "no checks-windows-merge job")
         keys = [key(st) for st in jobs["checks-windows-merge"]["steps"]]
         self.assertEqual(keys.count(SLICE), 1, f"checks-windows-merge runs {SLICE!r} {keys.count(SLICE)} times, want 1")
-
-    def test_each_windows_slice_host_job_keeps_a_timeout_cap(self):
-        # Named failure: a base job that hosts a Windows slice has no timeout-minutes number, so a hung slice runs to the runner's limit.
-        # The value is not pinned: the stopgap cap moves under ci-job-caps.
-        jobs = windows_jobs(self.text)
-        for name in (GUARD_JOB, "checks-windows-merge"):
-            self.assertIn(name, jobs, f"no {name} job")
-            m = re.search(r"^    timeout-minutes:\s*(\d+)", job_block(self.text, name) or "", re.M)
-            self.assertIsNotNone(m, f"{name} hosts a Windows slice and has no timeout-minutes cap")
 
     def test_the_windows_slice_env_is_set_once_on_a_step_of_each_windows_base_job_and_nowhere_else(self):
         # Named failure: a windows-slice value is set on a job, on the workflow, on a shard, or on a second step, so a run carries it twice.
