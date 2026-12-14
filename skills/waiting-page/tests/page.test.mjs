@@ -7335,6 +7335,56 @@ for (const [width, height, count, order] of ASK_RCPT_CASES) {
     assert.ok(Math.max(...stops) >= 0.25, `with ${count === 1 ? "a send receipt" : count + " send receipts"} showing and ${when}, no scroll stop of the sheet shows 25% of the Ask box: ${stops.map((s) => Math.round(s * 100) + "%").join(", ")} from top to bottom`);
   });
 }
+// Add to list and Send ask never scroll (docs/design/page-sheet-bar-fixes-notes.md, item 8). With six long asks queued, or with an ask
+// receipt showing, both buttons stay in view at rest, and after the queued list scrolls to its end. The list is the part that scrolls.
+// The presses go through the element, not the pointer, so a row that covers a button fails by its share in view, not by a timeout.
+const LONG_ASK = (n) => `Queued ask ${n}: the owner wants each lane to say what it is waiting on, in full, before it moves on to the next item in the queue.`;
+async function queueAsk(page, text) {
+  await openAskSheet(page);
+  await mustHave(page, ASK.box, "Ask box");
+  await page.fill(ASK.box, text);
+  await mustHave(page, ASK.add, "Add to list button");
+  await page.locator(ASK.add).evaluate((b) => b.click());
+}
+async function sendAskText(page, text) {
+  await openAskSheet(page);
+  await mustHave(page, ASK.box, "Ask box");
+  await page.fill(ASK.box, text);
+  await mustHave(page, ASK.send, "Send ask button");
+  const before = (await askWrites(page)).length;
+  await page.locator(ASK.send).evaluate((b) => b.click());
+  await waitAskWrites(page, before + 1);
+}
+const buttonsInView = (page) => page.evaluate((s) => ({ add: window.__shown(s.add), send: window.__shown(s.send) }), { add: ASK.add, send: ASK.send });
+test("ask sheet: six long queued asks at 667 by 375: Add to list and Send ask stay in view, and the queued list is the part that scrolls", async (t) => {
+  const page = await open(t, { items: [mk("ask-queue", 1)], viewport: { width: 667, height: 375 } }); if (!page) return;
+  for (let n = 1; n <= 6; n++) await queueAsk(page, LONG_ASK(n));
+  assert.equal(await page.locator(ASK.rows).count(), 6, "six queued asks are not all in the list");
+  await installShown(page);
+  const rest = await buttonsInView(page);
+  assert.ok(rest.add >= 0.9, `at rest with six queued asks, Add to list is ${Math.round(rest.add * 100)}% in view at 667 by 375`);
+  assert.ok(rest.send >= 0.9, `at rest with six queued asks, Send ask is ${Math.round(rest.send * 100)}% in view at 667 by 375`);
+  // Every part that scrolls goes to its end: the form and the field box, as today's sheet scrolls, and the queued list in its own box.
+  await page.evaluate(() => { for (const el of document.querySelectorAll(".asksheet .askform, .asksheet .askfields, ol.stack")) el.scrollTop = el.scrollHeight; });
+  await waitFrames(page);
+  const end = await buttonsInView(page);
+  assert.ok(end.add >= 0.9, `with the sheet and the queued list at their ends, Add to list is ${Math.round(end.add * 100)}% in view at 667 by 375`);
+  assert.ok(end.send >= 0.9, `with the sheet and the queued list at their ends, Send ask is ${Math.round(end.send * 100)}% in view at 667 by 375`);
+  const l0 = await page.evaluate(() => { const l = document.querySelector("ol.stack"), cs = getComputedStyle(l); return { overflow: cs.overflowY, sh: l.scrollHeight, ch: l.clientHeight, top: l.scrollTop }; });
+  assert.match(l0.overflow, /^(auto|scroll)$/, `the queued list's overflow-y is ${l0.overflow}, not auto or scroll: the list does not scroll in its own box`);
+  assert.ok(l0.sh > l0.ch, `the queued list does not scroll: its scrollHeight ${l0.sh} is not above its clientHeight ${l0.ch}`);
+  assert.ok(l0.top > 0, "the queued list did not move when it was scrolled to its end");
+});
+test("ask sheet: with an ask receipt showing at 667 by 375, Add to list and Send ask stay in view at rest", async (t) => {
+  const page = await open(t, { items: [mk("ask-rcpt", 1)], viewport: { width: 667, height: 375 } }); if (!page) return;
+  await sendAskText(page, LONG_ASK(1));
+  assert.equal(await drawnCount(page.locator("#askRcpt")), 1, "no ask receipt is showing, so Add and Send are not tested beside one");
+  await installShown(page);
+  await openAskSheet(page);
+  const at = await buttonsInView(page);
+  assert.ok(at.add >= 0.9, `with an ask receipt showing, Add to list is ${Math.round(at.add * 100)}% in view at 667 by 375`);
+  assert.ok(at.send >= 0.9, `with an ask receipt showing, Send ask is ${Math.round(at.send * 100)}% in view at 667 by 375`);
+});
 // On a phone the hint spans the whole Ask row, so the buttons sit under it. A short screen (a phone on its side) keeps that: the hint is
 // at least 90% of the row's width. The control is the same phone width on a tall screen, which holds the layout today.
 for (const [h, what] of [[500, ""], [800, " (control)"]]) {
