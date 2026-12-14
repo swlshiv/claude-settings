@@ -3824,7 +3824,8 @@ class CloseBatch(FolderCase):
                          "the receipt write is not a set of read and filed to the given time: %r" % receipt)
 
     def test_the_close_batch_closes_the_item_and_copies_the_answer_into_last_answer(self):
-        self.store(answer=answer_data())  # a plain pick with a note: the note is copied, and a close with a note carries its reply
+        # A close of a note is That answers it (act close): the owner's 22:05 CST Dec 13 ruling ("keep that press") refuses any other close of a note.
+        self.store(answer=answer_data(act="close"))  # a plain pick with a note: the note is copied
         item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
         self.assertIsNotNone(item, "the close batch has no single items write")
         self.assertEqual((item.get("op"), item.get("doc_id")), ("update", CLOSE_ID), "the items write is not an update of the item: %r" % item)
@@ -3832,7 +3833,7 @@ class CloseBatch(FolderCase):
                                             "reply": "Red, not grey.", "replied": CLOSE_NOW},
                          "the item update does not close it with the answer copied into lastAnswer: %r" % item)
         # A comment answer's commentOnly mark and its message list are copied into lastAnswer too, as SKILL.md (Route and close) says.
-        self.store(answer=answer_data(choice="none", note="Which shade?", commentOnly=True, messages=[{"text": "Which shade?", "at": CLOSE_AT}]))
+        self.store(answer=answer_data(choice="none", note="Which shade?", commentOnly=True, messages=[{"text": "Which shade?", "at": CLOSE_AT}], act="close"))
         item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
         self.assertIsNotNone(item, "the close batch has no single items write")
         self.assertEqual(item.get("data", {}).get("lastAnswer"),
@@ -3840,7 +3841,7 @@ class CloseBatch(FolderCase):
                          "lastAnswer of a comment answer does not copy its commentOnly mark and its message list: %r" % item)
         # A pick with a note marked as a follow-up copies its followup mark into lastAnswer, as commentOnly is copied (owner, Dec 13 CST: any text
         # beside a pick is a follow-up).
-        self.store(answer=answer_data(choice="a", note="Kept it.", followup=True))
+        self.store(answer=answer_data(choice="a", note="Kept it.", followup=True, act="close"))
         item = self.write_for(self.good_payload("--reply", "Red, not grey."), "items")
         self.assertIsNotNone(item, "the close batch has no single items write")
         self.assertEqual(item.get("data", {}).get("lastAnswer"), {"choice": "a", "note": "Kept it.", "at": CLOSE_AT, "followup": True},
@@ -4303,7 +4304,8 @@ class CloseBatch(FolderCase):
         )
         item, thread = item_data(), []
         for step, (mode, note, at, text, now) in enumerate(runs, 1):
-            self.store(item=item, answer=answer_data(choice="b", note=note, at=at))
+            # A close of a note is That answers it (act close), the owner's 22:05 CST Dec 13 ruling; a reply batch keeps the answer as it is.
+            self.store(item=item, answer=answer_data(choice="b", note=note, at=at, **({"act": "close"} if mode == "--close-batch" else {})))
             item = apply_writes(item, self.good_payload("--reply", text, mode=mode, now=now))
             thread += ["answer " + note, "reply " + text]
             self.assertEqual(thread_of(item), thread,
@@ -4354,7 +4356,7 @@ class CloseBatch(FolderCase):
                     held = before["reply"] if isinstance(before.get("reply"), str) and before["reply"].strip() else None
                     found = None if held is None else (before.get("replied") is None or before["replied"] > answered)  # the strict test of reply_newer_than
                     self.assertEqual(found, newer, "run %d finds its thread's reply newer than the answer as %r, not as the scenario names: %r" % (step, found, before))
-                    answer = answer_data(choice="b", note="Pick %d" % step, at=answered)
+                    answer = answer_data(choice="b", note="Pick %d" % step, at=answered, **({"act": "close"} if mode == "--close-batch" and with_reply else {}))  # the owner's 22:05 CST Dec 13 ruling: a close of a note is That answers it
                     self.store(item=before, answer=answer if with_reply else dropped(answer, "note"))  # a close with no reply takes a plain pick with no note
                     writes = self.good_payload(*(["--reply", "Reply %d." % step] if with_reply else []), mode=mode, now=clock(now))
                     after = apply_writes(before, writes)
