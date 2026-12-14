@@ -169,7 +169,14 @@ def ll_override_check():
     config = ll_config("override", [LL_KEEP, LL_ASK])
     tool, tool_input, agent_id = ll_removal(config, "a Write")
     ll_set(verdicts={LL_PHRASE: "lost"})
-    note = ov_type(config, LL_SID, "override handoff-lost-ask")
+    # One refused write before any grant: the override must have something to lift.
+    before = ll_call(config, tool, tool_input, agent_id)
+    problem = ov_want(before[0], before[1], "deny", LL_RULE)
+    if problem:
+        return False, "the lost write before the override: %s" % problem
+    # The plain word, as the other override checks type it. The scoped form `override handoff-lost-ask` finds its refusal
+    # row by the log's stamp, which guard_core.log_line writes from the real clock, while the grant reads the synthetic one.
+    note = ov_type(config, LL_SID, "override")
     if note:
         return False, "the owner's override did not grant: %s" % note
     first = ll_call(config, tool, tool_input, agent_id)
