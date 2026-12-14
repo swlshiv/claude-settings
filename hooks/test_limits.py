@@ -298,6 +298,9 @@ MAIN_KINDS = {
     "compaction-default-window": "outside-code",
     "compaction-output-reserve": "outside-code",
     "compaction-summary-fraction": "outside-code",
+    "disk-full-gb": "owner-ruling",
+    "disk-full-share": "owner-ruling",
+    "disk-watch-seconds": "owner-ruling",  # the 1 s watch tick (owner, 23:49 CST Dec 13); its row is the builder's, so this case stays red until it lands
     "enqueue-lock-poll-seconds": "outside-measured",
     "enqueue-lock-wait-seconds": "outside-measured",
     "github-job-minutes": "outside-doc",
