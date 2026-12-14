@@ -1190,6 +1190,23 @@ class EventRefusal(LiveHead):
         self.assertEqual(value, "false", "a manual run must never skip: skip=false")
 
 
+def named_child(text):
+    """CHILD_GOOD with its jobs named as checks.yml names them: a `name:` line under each id, and a second mac job, so one family has
+    two shards. all-jobs-passed needs both mac shards. Each edit must find its one anchor, or the fixture would prove nothing."""
+    for job, label in (("lint", "Linux: lint (1 of 2)"), ("test-mac", "macOS: mac tests (1 of 2)")):
+        head = "  %s:\n" % job
+        assert text.count(head) == 1, "the child fixture has one %s job" % job
+        text = text.replace(head, '%s    name: "%s"\n' % (head, label))
+    need = "      - test-mac # the mac job\n"
+    assert text.count(need) == 1, "the child fixture needs test-mac once"
+    text = text.replace(need, need + "      - test-mac-2\n")
+    shard = ("  test-mac-2:\n    name: \"macOS: mac tests (2 of 2)\"\n    runs-on: macos-latest\n"
+             "    if: ${{ github.event_name == 'pull_request' }}\n    steps:\n      - name: Mac's step\n        run: echo mac\n")
+    head = "  publish:\n"
+    assert text.count(head) == 1, "the child fixture has one publish job"
+    return text.replace(head, shard + head)
+
+
 class CallerWorkflow(LiveHead):
     """The suite list comes from the calling checkout, GITHUB_WORKSPACE, as all-jobs-passed reads its own workflow. A child repo that pins
     the shared action has its own checks.yml, and the action's copy of this repo's is not that repo's."""
@@ -1204,6 +1221,19 @@ class CallerWorkflow(LiveHead):
         fake = FakeGitHub([check_run(name="lint"), check_run(name="test-mac"), check_run(name=ROLLUP_NAME)])
         value, text = self.skip_on(fake=fake, extra_env={"GITHUB_WORKSPACE": caller})
         self.assertEqual(value, "true", "every suite job of the caller's checks.yml passed, so the push skips: the suite list must come from the caller (%s)"
+                         % text.strip()[-200:])
+
+    def test_a_caller_that_names_its_suite_jobs_is_matched_by_each_name(self):
+        """checks.yml names each job "<OS>: <what it tests> (<i> of <n>)", and the check rows carry those names, not the ids. Two shards of one
+        family are two jobs, so each is matched by its own name; the push still skips when every suite job passed."""
+        caller = os.path.join(RUN_FOLDER, "named-%s" % uuid.uuid4().hex)
+        os.makedirs(os.path.join(caller, ".github", "workflows"))
+        with open(os.path.join(caller, ".github", "workflows", "checks.yml"), "w", encoding="utf-8") as handle:
+            handle.write(named_child(all_jobs_home.CHILD_GOOD))
+        fake = FakeGitHub([check_run(name="Linux: lint (1 of 2)"), check_run(name="macOS: mac tests (1 of 2)"),
+                           check_run(name="macOS: mac tests (2 of 2)"), check_run(name=ROLLUP_NAME)])
+        value, text = self.skip_on(fake=fake, extra_env={"GITHUB_WORKSPACE": caller})
+        self.assertEqual(value, "true", "every suite job of the named checks.yml passed, so the push skips: each job is matched by its name (%s)"
                          % text.strip()[-200:])
 
 
