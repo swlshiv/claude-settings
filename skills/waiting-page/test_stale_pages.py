@@ -4012,6 +4012,21 @@ class CloseBatch(FolderCase):
                 self.assertIsNotNone(closed, "the close of %s has no single items write" % case)
                 self.assertEqual(closed.get("data", {}).get("status"), "closed", "the close of %s does not close the item: %r" % (case, closed))
 
+    # A cleared box leaves no note, but a message he sent still waits for a reply. A close is refused while a message is newer than the item's reply;
+    # a reply at or after every message covers them. The card stays until That answers it (owner, 22:05 CST Dec 13).
+    def test_a_close_with_an_owner_message_no_reply_covers_is_refused_even_with_an_empty_note(self):
+        message = [{"text": "Blue too?", "at": CLOSE_AT}]
+        with self.subTest(case="no reply on the item"):
+            self.store(item=item_data(), answer=answer_data(note="", followup=True, messages=message))
+            self.assert_refused(self.close(), CLOSE_ID)
+        with self.subTest(case="a reply older than the message"):
+            self.store(item=item_data(reply="Blue is not ready.", replied=CLOSE_EARLIER), answer=answer_data(note="", followup=True, messages=message))
+            self.assert_refused(self.close(), CLOSE_ID)
+        with self.subTest(case="a reply newer than the message covers it"):
+            self.store(item=item_data(reply="Blue is not ready.", replied=REPLY_AFTER), answer=answer_data(note="", followup=True, messages=message))
+            self.assertIsNotNone(self.write_for(self.good_payload(), "items"),
+                                 "a close whose reply is newer than every message has no single items write")
+
     def test_a_close_of_a_question_none_answer_with_an_empty_reply_is_refused(self):
         self.store(answer=answer_data(choice="none", note="Which shade?"))
         r = self.close("--reply", "")
