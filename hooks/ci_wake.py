@@ -6,8 +6,8 @@ registered with `asyncRewake: true`. Three calls start a watch: `gh pr ready <N>
 with `draft` false (the cloud's ready route, since `gh pr ready` gets 403 in cloud; route pr-ready-gh-cli-cloud;
 decision ci-wait-reads-run-status, The CI wake-up). The MCP call names its PR by `owner`, `repo` and `pullNumber` in tool_input.
 A call with `draft` absent or true starts none. `merge <N> --ready` is the merge tool's ready route: the watch reads
-PR <N> in the checkout the call acts in (-C or --repo-dir, else the call's folder), and its green line ends with
-`run merge <N> --confirm`. A -C value that names no folder wakes unknown. Each ready call in a command gets its own watch, in this one
+PR <N> in the checkout the call acts in (a -C or --repo-dir value that names a folder, else the call's folder), and its
+green line ends with `run merge <N> --confirm`. Each ready call in a command gets its own watch, in this one
 process. A push command starts none; the merge that lands on main starts the merge watch below. Per PR it reads the head once. It lists that head's runs until a run settles the
 wait (`settled`), waits on it, lists once more at once for a late run, and prints one line. The checkout the hook runs
 in decides what settles: when its .github/workflows files define the rollup job (`all-jobs-passed`, merge.py ROLLUP_JOB;
@@ -292,7 +292,8 @@ def merge_ready_calls(command, cwd):
     """-> [(number, folder)], one per `merge <N> --ready` in the shell command: the merge tool marks PR <N> ready, as
     `gh pr ready <N>` does. The words are read as stall_watch `ci_events` reads a merge call, so quoted text, a heredoc
     body, a comment and a `command -v` lookup start nothing; that reader drops this call, since --ready merges nothing.
-    folder is the checkout the call acts in (-C or --repo-dir), else cwd; None when that value names no folder."""
+    folder is the -C or --repo-dir value that names a folder, else cwd: a value the hook cannot read (a shell variable)
+    names none, so the call's own folder is used, as exported_repo does for GH_REPO."""
     from guard_core import resolve_command
     import stall_watch
     found = {}
@@ -306,11 +307,9 @@ def merge_ready_calls(command, cwd):
         number = stall_watch.pr_ref(words[1:])
         if not number.isdigit():
             continue
-        folder, chosen = cwd, stall_watch.flag_value(words, ("-C", "--repo-dir"))
-        if chosen:
-            folder = os.path.join(cwd or os.getcwd(), os.path.expanduser(chosen))
-            folder = folder if os.path.isdir(folder) else None
-        found[number] = folder
+        chosen = stall_watch.flag_value(words, ("-C", "--repo-dir"))
+        folder = os.path.join(cwd or os.getcwd(), os.path.expanduser(chosen)) if chosen else ""
+        found[number] = folder if os.path.isdir(folder) else cwd
     return list(found.items())
 
 
@@ -740,8 +739,6 @@ def watch_pr(selector, repo, cwd, deadline, lock_dir):
 def watch_merge_ready(number, folder, deadline, lock_dir):
     """-> the one output line of the watch a `merge <number> --ready` starts, or None when it starts none. It is the ready
     watch (`watch_pr`), and a green line also says the next step."""
-    if folder is None:
-        return "CI unknown on PR%s: the -C value of this merge call names no folder" % number
     line = watch_pr(number, "", folder, deadline, lock_dir)
     if line and line.startswith("CI green "):
         line += "; run merge %s --confirm" % number
