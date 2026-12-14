@@ -115,6 +115,17 @@
       "note": "The share half of the full disk line: a drive is full when its free space is under the lesser of this share of the drive and the disk-full-gb row (hooks/guard_load_brake.py load_full)."
     },
     {
+      "id": "disk-watch-seconds",
+      "value": 1.0,
+      "unit": "seconds between two reads of the drives",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 23:49 CST Dec 13 2026: \"ok\" to \"every second, always\" (decision machine-load-brake, a running job stops on a full disk)",
+      "date": "2026-12-13",
+      "source_kind": "owner-ruling",
+      "note": "How often bin/verdict and compile-queue run read the home and temp drives while their child runs (hooks/_nowindow.py disk_tick_seconds)."
+    },
+    {
       "id": "enqueue-lock-poll-seconds",
       "value": 5,
       "unit": "s",
