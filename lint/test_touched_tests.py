@@ -28,7 +28,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import uuid
 from textwrap import dedent
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -148,11 +150,13 @@ class SelectorBase(unittest.TestCase):
     def tearDownClass(cls):
         tracked_tree.rm_tree(cls.run_dir)
 
-    def fixture(self, base, change=None, delete=(), steps=()):
+    def fixture(self, base, change=None, delete=(), steps=(), main_moves=None):
         """A scratch repo under the run folder. `base` ({path: text}) is committed first. Each dict of `steps` is then committed
         in turn: the earlier commits a green head may name. Then `change` is written and the paths in `delete` are removed, in one
         head commit. The commits after base are `git rev-list --reverse base..HEAD`. -> (repo, base sha, GITHUB_OUTPUT path).
-        The repo holds the real .github/scripts and .github/workflows, so a selector that reads them finds them."""
+        The repo holds the real .github/scripts and .github/workflows, so a selector that reads them finds them.
+        With `main_moves` ({path: text}), `change` is the pull request's one commit on its own branch, main gets `main_moves` as
+        one commit after base, and HEAD is the merge of the two: the checkout a pull request job makes. No `steps` or `delete`."""
         case = tempfile.mkdtemp(dir=self.run_dir)
         repo = os.path.join(case, "repo")
         os.makedirs(repo)
@@ -166,6 +170,21 @@ class SelectorBase(unittest.TestCase):
         git(repo, "add", "-A")
         git(repo, "commit", "-qm", "base")
         base_sha = git(repo, "rev-parse", "HEAD")
+        if main_moves is not None:
+            self.assertFalse(steps or delete, "a merged fixture takes no steps and no delete")
+            main = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+            git(repo, "switch", "-q", "-c", "pull-request")
+            for rel, text in (change or {}).items():
+                write(repo, rel, text)
+            git(repo, "add", "-A")
+            git(repo, "commit", "-qm", "pull request")
+            git(repo, "switch", "-q", main)
+            for rel, text in main_moves.items():
+                write(repo, rel, text)
+            git(repo, "add", "-A")
+            git(repo, "commit", "-qm", "main moves on")
+            git(repo, "merge", "-q", "--no-ff", "-m", "merge", "pull-request")
+            return repo, base_sha, os.path.join(case, "github-output.txt")
         for step in steps:
             for rel, text in step.items():
                 write(repo, rel, text)
@@ -2513,14 +2532,23 @@ class SectionFilter(unittest.TestCase):
 
     def test_a_section_file_whose_checks_all_skip_on_this_system_passes_with_os_forced_to_nt(self):
         """A section whose one check is a skip under os.name == 'nt', as the real sections write it. With os forced to nt, the
-        filter names the skip and exits 0, and runs no check. The forced name is set after the standard library loads (the
-        suite's own import reads ntpath then), and the section folder is a temp folder, so no real section loads."""
+        filter names the skip and exits 0, and runs no check. The child's temp root holds a run folder two hours old, named for
+        this live process, so its run-folder sweep asks the pid check whether that run is alive. The check reads the real
+        platform, not the forced name, so it answers from posix and the child exits 0. The section folder is a temp folder,
+        so no real section loads."""
         path = self.section_folder("if os.name == 'nt':\n    skip_case('fixture: a check that needs ps', 'Windows has no ps')\n"
                                    "else:\n    add('fixture: a check that runs on posix', 'allow')\n")
         code = ("import ast, atexit, contextlib, hashlib, io, json, math, os, pathlib, re, runpy, shutil, signal, stat, "
                 "subprocess, sys, tempfile, threading, time, uuid\nos.name = 'nt'\n"
                 "sys.argv = ['hooks/test_guard.py']\nrunpy.run_path('hooks/test_guard.py', run_name='__main__')\n")
-        env = self.child_env(GUARD_SECTION_DIR=os.path.dirname(path), GUARD_SECTIONS=path)
+        temp_root = tempfile.mkdtemp(dir=self.run_dir)  # tempfile reads TMPDIR first on every OS; TMP and TEMP cover Windows
+        stale = os.path.join(temp_root, os.path.basename(_test_temp.TEMP_ROOT), "%d-%s" % (os.getpid(), uuid.uuid4().hex))
+        os.makedirs(stale)
+        two_hours_ago = time.time() - 2 * 60 * 60  # over the sweep's one hour, so it asks the pid check; under its one day
+        os.utime(stale, (two_hours_ago, two_hours_ago))
+        self.assertTrue(os.path.isdir(stale), "the stale run folder is planted in the child's temp root")
+        env = self.child_env(GUARD_SECTION_DIR=os.path.dirname(path), GUARD_SECTIONS=path,
+                             TMPDIR=temp_root, TMP=temp_root, TEMP=temp_root)
         run = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=600)
         self.assertEqual(run.returncode, 0, f"the all-skip section exits {run.returncode} with os forced to nt: {run.stdout}{run.stderr}")
         self.assertIn("SKIP  fixture: a check that needs ps", run.stdout, run.stdout + run.stderr)
@@ -2581,6 +2609,89 @@ class JanitorSweepSelection(SelectorBase):
         self.assertEqual(len(entries), 1, f"an edited {self.TEST} has {len(entries)} Linux entries, not one: {outputs.get('matrix')}")
         self.assertEqual(self.json_value(entries[0].get("env", "{}"), "env"), {},
                          f"the Linux entry for {self.TEST} carries an env, so it is not a plain entry: {entries[0]}")
+
+
+class MutateEntrySelection(SelectorBase):
+    """A pull request that edits hooks/mutate_guard.py, or a file directly under hooks/mutants/, adds one Linux entry that runs
+    hooks/mutate_guard.py whole, with MUTATE_SINCE set to the merge base of the base and the head, so the draft run runs the
+    mutants the pull request adds or alters (owner, 15:20 CST Dec 13, 2026, and 20:17 CST: "can't it base atop of it?"). The entry
+    names no shard and sets no other env. Any other diff adds no such entry. The base is the merge base, not the base branch's tip,
+    because the base branch moves on after the pull request branches."""
+
+    MUTATE = "hooks/mutate_guard.py"
+    MUTANT = "hooks/mutants/example_rows.py"
+
+    def mutate_entries(self, outputs):
+        """The matrix entries that run hooks/mutate_guard.py, in matrix order."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        return [entry for entry in self.json_value(outputs["matrix"], "matrix")["include"]
+                if self.MUTATE in self.json_list(entry.get("files", "[]"), "files")]
+
+    def assert_one_mutate_entry(self, outputs, merge_base):
+        """Exactly one matrix entry runs hooks/mutate_guard.py: a Linux entry whose only file is that one, run as python3, with
+        env MUTATE_SINCE set to `merge_base` and nothing else (so no MUTATE_SHARD)."""
+        entries = self.mutate_entries(outputs)
+        self.assertEqual(len(entries), 1, f"{len(entries)} matrix entries run {self.MUTATE}, not one: {outputs.get('matrix')}")
+        entry = entries[0]
+        self.assertEqual(entry.get("os"), "ubuntu-latest", f"the entry that runs {self.MUTATE} is not on the Linux runner: {entry}")
+        self.assertTrue(str(entry.get("name", "")).startswith("ubuntu-latest"),
+                        f"the entry that runs {self.MUTATE} has a name that does not start with its runner, which the merge tool reads: {entry}")
+        self.assertEqual(self.json_list(entry["files"], "files"), [self.MUTATE],
+                         f"the entry that runs {self.MUTATE} lists other files as well: {entry}")
+        self.assertEqual(self.json_value(entry.get("commands", "{}"), "commands"), {self.MUTATE: "python3"},
+                         f"the entry that runs {self.MUTATE} does not run it as python3: {entry}")
+        self.assertEqual(self.json_value(entry.get("env", "{}"), "env"), {"MUTATE_SINCE": merge_base},
+                         f"the entry that runs {self.MUTATE} does not set env MUTATE_SINCE to the merge base alone (no MUTATE_SHARD): {entry}")
+
+    def advance_base(self, repo, base_sha):
+        """Moves the base branch past `base_sha` with one commit the pull request does not have. The checkout returns to the pull
+        request's head, detached. -> the new base tip."""
+        head = git(repo, "rev-parse", "HEAD")
+        git(repo, "checkout", "-q", "-b", "base-moves-on", base_sha)
+        write(repo, "lint/unrelated.py", "x = 1\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "base moves on")
+        tip = git(repo, "rev-parse", "HEAD")
+        git(repo, "checkout", "-q", "--detach", head)
+        return tip
+
+    def test_a_change_to_the_mutate_guard_adds_one_linux_entry_at_the_merge_base(self):
+        repo, base_sha, out = self.fixture({self.MUTATE: "old\n"}, {self.MUTATE: "new\n"})
+        r, outputs = self.select(repo, base_sha, out)
+        self.assertEqual(r.returncode, 0, f"the selector exited {r.returncode} on a readable diff:\n{r.stdout}{r.stderr}")
+        self.assert_one_mutate_entry(outputs, base_sha)
+
+    def test_a_change_to_a_file_under_hooks_mutants_adds_the_same_entry(self):
+        repo, base_sha, out = self.fixture({self.MUTANT: "ROWS = []\n"}, {self.MUTANT: "ROWS = [1]\n"})
+        r, outputs = self.select(repo, base_sha, out)
+        self.assertEqual(r.returncode, 0, f"the selector exited {r.returncode} on a readable diff:\n{r.stdout}{r.stderr}")
+        self.assert_one_mutate_entry(outputs, base_sha)
+
+    def test_the_mutate_since_sha_is_the_merge_base_not_the_base_tip(self):
+        repo, merge_base, out = self.fixture({self.MUTATE: "old\n"}, {self.MUTATE: "new\n"})
+        head = git(repo, "rev-parse", "HEAD")
+        tip = self.advance_base(repo, merge_base)
+        self.assertEqual(git(repo, "merge-base", tip, head), merge_base,
+                         "the fixture: the merge base of the moved base and the head is not the branch point, so this case probes nothing")
+        r, outputs = self.select(repo, tip, out)
+        self.assertEqual(r.returncode, 0, f"the selector exited {r.returncode} on a readable diff:\n{r.stdout}{r.stderr}")
+        self.assert_one_mutate_entry(outputs, merge_base)
+
+    def test_a_diff_that_touches_no_mutant_adds_no_mutate_entry(self):
+        other = "lint/test_other_thing.py"
+        repo, base_sha, out = self.fixture({other: "old\n"}, {other: "new\n"})
+        r, outputs = self.select(repo, base_sha, out)
+        self.assertEqual(r.returncode, 0, f"the selector exited {r.returncode} on a readable diff:\n{r.stdout}{r.stderr}")
+        self.assertEqual(self.mutate_entries(outputs), [], f"a diff that touches no mutant lists an entry that runs {self.MUTATE}: {outputs}")
+        self.assertNotIn("MUTATE_SINCE", outputs.get("matrix", ""), f"a diff that touches no mutant sets MUTATE_SINCE: {outputs}")
+
+    def test_an_unreadable_base_stops_the_selector_and_writes_no_list_for_a_mutant_change(self):
+        repo, base_sha, out = self.fixture({self.MUTATE: "old\n"}, {self.MUTATE: "new\n"})
+        missing = "1" * 40  # a full sha that names no commit in this checkout
+        self.assertEqual(git(repo, "cat-file", "-t", base_sha), "commit", "the fixture: the real base is not a commit")
+        r, outputs = self.select(repo, missing, out)
+        self.assertEqual(r.returncode, 1, f"the selector exited {r.returncode}, not 1, on a base it cannot read:\n{r.stdout}{r.stderr}")
+        self.assertEqual(outputs, {}, f"the selector wrote a list on a base it cannot read, not a stop: {outputs}")
 
 
 # The five paths the selector never skips for: a change to any of them keeps the whole-diff pick (decision ci-unknown-is-red).
@@ -2719,6 +2830,47 @@ class GreenHeadDelta(SelectorBase):
         repo, sha, out, commits = self.chain(self.BASE, [self.GREEN], self.DOC)
         outputs, stdout = self.run_selector(repo, sha, out, green=commits[0], pr_head="not-a-sha")
         self.assert_skip_outputs(outputs, stdout, commits[0], "docs/decisions/x.md")
+
+
+class MergedCheckoutBase(SelectorBase):
+    """The diff base of a checkout that merges the pull request with the current main. The job's HEAD is that merge: HEAD^1 is the
+    main tip it merged onto, HEAD^2 the pull request's head. BASE_SHA is the commit the pull request opened on, and main has moved
+    past it. A file or a line only main changed after BASE_SHA is no edit of the pull request, so each case builds the merge with
+    `main_moves` and expects the selector to diff from the first parent. Each case is red on a diff from BASE_SHA."""
+
+    PR_TEST = "lint/test_pr.py"
+    MAIN_TEST = "lint/test_main.py"
+
+    def merged_files(self, base, change, main_moves):
+        """-> (sorted files, stdout) for the merge of the pull request's `change` with main's `main_moves`. The run exits 0 and
+        writes a files= line."""
+        repo, sha, out = self.fixture(base, change, main_moves=main_moves)
+        r, outputs = self.select(repo, sha, out)
+        self.assertEqual(r.returncode, 0, f"the selector exited {r.returncode} on a readable merge:\n{r.stdout}{r.stderr}")
+        self.assertIn("files", outputs, f"no files= line in GITHUB_OUTPUT: {outputs}")
+        return sorted(self.json_list(outputs["files"], "files")), r.stdout
+
+    def test_a_file_only_main_changed_after_the_base_is_not_listed(self):
+        """The control: the pull request's own edit is listed. The case: a test only main changed after the base is not listed,
+        so the selector does not diff from BASE_SHA."""
+        base = with_ci({self.PR_TEST: "old\n", self.MAIN_TEST: "old\n"}, [self.PR_TEST, self.MAIN_TEST])
+        files, _ = self.merged_files(base, {self.PR_TEST: "new\n"}, {self.MAIN_TEST: "new\n"})
+        self.assertIn(self.PR_TEST, files, "the pull request's own edit is not listed")
+        self.assertNotIn(self.MAIN_TEST, files,
+                         "a test only main changed after the base is listed as the pull request's edit")
+
+    def test_a_posix_only_call_main_added_is_not_an_offence_of_the_pull_request(self):
+        """The control: the heavy suite the pull request edits is scanned, and its harmless edit passes. The case: a POSIX-only
+        call main added to that suite, on a line the pull request does not touch, does not fail the job. The job scans the lines
+        the pull request adds, from the first parent, so main's call is not one of them."""
+        self.assertTrue(covers(self.constant("HEAVY"), POSIX_PATH), "the selector's HEAVY constant does not name the suite")
+        text_base = HEAD + CLASS + DEF + "        pass\n"
+        text_pr = text_base.replace("import os\n", "import os  # the pull request's edit\n", 1)
+        text_main = text_base.replace("        pass\n", BODY, 1)
+        repo, sha, out = self.fixture({POSIX_PATH: text_base}, {POSIX_PATH: text_pr}, main_moves={POSIX_PATH: text_main})
+        r, outputs = self.select(repo, sha, out)
+        self.assertIn(f"touched {POSIX_PATH}", r.stdout, f"the selector did not read the edited suite {POSIX_PATH}, so this case probes nothing")
+        self.assertEqual(r.returncode, 0, f"the touched job exited {r.returncode}, not 0, on a call only main added:\n{r.stderr}")
 
 
 if __name__ == "__main__":

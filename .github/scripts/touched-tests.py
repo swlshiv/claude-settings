@@ -4,9 +4,11 @@
 The Linux and Windows lists hold only a test the pull request edits (owner, about 15:20 CST Dec 13, 2026). A test the change only
 reaches is named in the log and left to the merge queue's run, save one (owner, 17:45 CST Dec 13, 2026): a change that
 touches or deletes a guard module lists GUARD_FUZZ_SUITE on Linux. The macOS list holds each selected test that is a macOS
-subject, edited or reached: no other run before main is on macOS.
+subject, edited or reached: no other run before main is on macOS. A change to the mutation test's mutants also gets one Linux
+entry that runs the mutants the change adds or alters (owner, 15:20 CST Dec 13, 2026).
 
-Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD.
+Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD. When HEAD is a merge of two parents (the pull request merged with
+current main), every diff starts at HEAD^1, the main tip, and BASE_SHA is not read (diff_base).
 Optional (env): GREEN_HEAD, the head of the PR's newest earlier green draft run (green-head.sh), and PR_HEAD, the PR's own head. When the
 change GREEN_HEAD..PR_HEAD only modifies or deletes .md files that select no test (green_head_skip), the run selects none: any=false,
 an empty matrix. Any doubt keeps the whole-diff pick below.
@@ -19,7 +21,9 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
                                 (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
                                 run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). Edited tests/guard
                                 section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
-                                with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports
+                                with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports. A diff that
+                                holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR adds one Linux entry, `ubuntu-latest, added
+                                mutants`, for MUTATE_GUARD with "env" ({"MUTATE_SINCE": merge base} as JSON text) that the Linux run step reads
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
                                 `node` for a mods test, `node --test` for a map skill test). Each OS names its own, so a
@@ -65,7 +69,7 @@ Each selected test then lands in one of these places, each printed with its reas
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs), and on
                   Linux and Windows only when the pull request edits it (GUARD_FUZZ_SUITE: see above); skipped on each other OS,
                   each skip with its reason
-An unreadable diff (no BASE_SHA, git fails) or a checks.yml it cannot read exits 1 and writes no output
+An unreadable diff (no BASE_SHA on a HEAD with one parent, a base that names no commit, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
 an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
@@ -129,6 +133,11 @@ FULL_SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 # GUARD_TRIGGERS path, or one of GUARD_MODULES) lists it on the Linux leg.
 GUARD_FUZZ_SUITE = "hooks/test_checks_never_raise.py"
 GUARD_MODULES = "hooks/guard*.py"
+
+# The mutation test of the guard, and the folder whose .py files hold more of its mutant rows. A change to either adds the
+# entry of mutate_entries.
+MUTATE_GUARD = "hooks/mutate_guard.py"
+MUTANTS_DIR = "hooks/mutants"
 
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
@@ -938,6 +947,20 @@ def guard_section_entries(sections, texts, cmds):
     return entries
 
 
+def mutate_entries(paths, base, deleted):
+    """The Linux matrix entry that runs MUTATE_GUARD on the mutants a change adds or alters, as a list of one, when `paths` (the
+    diff, deleted paths included) holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR; else an empty list. A diff that
+    deletes MUTATE_GUARD has nothing to run. MUTATE_SINCE is the merge base of `base` and HEAD. A merge base that cannot be read
+    exits 1."""
+    if MUTATE_GUARD in deleted or not any(
+            p == MUTATE_GUARD or (os.path.dirname(p) == MUTANTS_DIR and p.endswith(".py")) for p in paths):
+        return []
+    since = git("merge-base", base, "HEAD").strip()
+    print(f"run {MUTATE_GUARD} with MUTATE_SINCE={since} on linux")
+    return [{"os": "ubuntu-latest", "name": "ubuntu-latest, added mutants", "files": json.dumps([MUTATE_GUARD]),
+             "commands": json.dumps({MUTATE_GUARD: "python3"}), "env": json.dumps({"MUTATE_SINCE": since})}]
+
+
 def flag(listed):
     return "true" if listed else "false"
 
@@ -1002,10 +1025,25 @@ def green_head_skip(tracked, cache):
     return True
 
 
+def diff_base():
+    """The commit every diff of this run starts from. The job's checkout is the pull request merged with the current main, so HEAD has
+    two parents: HEAD^1 is the main tip it merged onto, and HEAD^2 the pull request's head. BASE_SHA is the commit the pull request
+    opened on, and main has moved past it, so a diff from BASE_SHA lists what main changed since as the pull request's edit. A merge
+    HEAD diffs from its first parent. Any other HEAD diffs from BASE_SHA. A base that is unset or names no commit stops the job."""
+    parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+    if len(parents) == 2:
+        base = "HEAD^1"
+    else:
+        base = os.environ.get("BASE_SHA", "").strip()
+        if not base:
+            fail("BASE_SHA is not set: the diff is unknown, so no test list can be trusted")
+    if not quiet_git("cat-file", "-e", f"{base}^{{commit}}"):
+        fail(f"the diff base {base} names no commit in this checkout: the diff is unknown, so no test list can be trusted")
+    return base
+
+
 def main():
-    base = os.environ.get("BASE_SHA", "").strip()
-    if not base:
-        fail("BASE_SHA is not set: the diff is unknown, so no test list can be trusted")
+    base = diff_base()
     fields = git("diff", "--name-status", "--no-renames", "-z", f"{base}...HEAD").split("\0")  # status, path, status, path, ...
     status = {fields[i + 1]: fields[i] for i in range(0, len(fields) - 1, 2) if fields[i + 1]}
     tracked = set(git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0")) - {""}
@@ -1100,7 +1138,7 @@ def main():
         sys.exit(1)
     # After the offences: a section file that cannot be parsed stops the suite's load, and its offence line says why.
     guard = guard_section_entries(sections, texts, cmds) if sections else []
-    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard)
+    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard + mutate_entries(touched + deleted, base, deleted))
 
 
 if __name__ == "__main__":
