@@ -5,8 +5,9 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-13T15:00:00-06:00",
+  "updatedAt": "2026-12-13T22:02:53-06:00",
   "why": "Merge runs spend the owner's GitHub limit.",
-  "note": "Waits on the GitHub App pull request (session gh-app-merge-tool). Related: steps merge-reader-github-app and api-calls-per-merge-measure. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked).",
-  "source": "lane ready-stage-in-ci message, Dec 13 2026"
+  "note": "Waits on the GitHub App pull request (session gh-app-merge-tool). Related: steps merge-reader-github-app and api-calls-per-merge-measure. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked). 22:02 CST Dec 13: owned by the session \"GitHub App token for the merge tool\" (his words 22:02 CST, as lane ready-stage-in-ci quotes them: \"You can delegate the gh items to the session that messaged you though\").",
+  "source": "lane ready-stage-in-ci message, Dec 13 2026",
+  "owner": "GitHub App token session"
 }
