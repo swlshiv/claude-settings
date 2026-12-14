@@ -707,7 +707,7 @@ def case_settings_json():
     check("settings: autoCompactWindow is 675000",
           settings.get("autoCompactWindow") == 675000, "settings: %r" % settings)
     env = settings.get("env", {})
-    # Owner, 2026-12-13 21:17 CST: the trigger is 85.
+    # The owner's trigger percent (decision precompact-handoff, rule 1).
     check("settings: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE is \"85\"",
           env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") == "85",
           "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: %r" % env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"))
