@@ -34,7 +34,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 
 - Move main only by pull request. You may merge your own PR in any repo of mine, with the merge tool, under every merge check (decision `standing-merge-grant`). Any other merge needs a repo grant, or my words that name the act.<!-- rule:git-main-only-by-pr -->
 - Never merge a PR whose own run is red.<!-- rule:git-never-merge-failing-ci -->
-- Cloud `gh`: read-only. Write through the GitHub MCP tools or the merge tool.<!-- rule:gh-write-cloud -->
+- In a cloud session, a `gh` pr, issue or `gh api` write is refused (read hooks/guard.py): write through the GitHub MCP tools or the merge tool.<!-- rule:gh-write-cloud -->
 - A PR may merge onto a red main. When a merge first turns main red, rerun its failed jobs. If the rerun is red too, the red becomes the top lane: a revert of the breaking merge, or a fix. A failed read stays UNKNOWN and refuses. `stable` moves only on green (decision `no-merge-onto-red-main`).<!-- rule:git-red-main-reverts -->
 - The watcher wakes a session on red or green. Fallback: one-time check-in at the run's expected end and after each red job, never past 55 minutes. In the desktop app, enable Auto-fix, and set the check-in for green too: there it is required. A run with a red job sends no "all checks done" wake (decision `ci-wait-reads-run-status`).<!-- rule:git-ci-wait-checks-in -->
 - Keep git write output. Discarded output hides failures from the reader.<!-- rule:git-never-discard-output -->
