@@ -2461,6 +2461,55 @@ class SectionFamilySelection(SelectorBase):
         return json.loads(run.stdout)
 
 
+class FamiliesOfMode(unittest.TestCase):
+    """hooks/test_guard.py --families-of: one `<file>\\t<families>` stdout line per section file, a stderr line and exit 1 for a
+    file that cannot be read or registers no check, and no check run. The pinned families are what the suite registers for each
+    file. Eleven are the files the selector gives too few families (the F1 files), and one, the fixtureless section, is green."""
+
+    PINNED = (
+        ("s02747-shared-tree.py", "ask-alone,shared-tree"),
+        ("s04342-two-worktrees-one-branch.py", "push-delete,two-worktrees-one-branch"),
+        ("s05163-kill.py", "kill,rm-var"),
+        ("s12965-hook-bypass.py", "argv,hook-bypass"),
+        ("s21304-diff.py", "branch-worktree,diff,frozen,octopus-push,push-delete,records-page-ready,shared-tree,stream,"
+                           "two-worktrees-one-branch"),
+        ("s26433-press-link.py", "command-in-item,gh-login-switch,item-field-rendered,option-letter-keys,owner-judge,"
+                                 "press-link,question-departs,rework-off-page"),
+        ("s27664-owner-judge.py", "branch-worktree"),
+        ("s35192-mask-script.py", "mask-script,rm-var"),
+        ("s35555-mask-script.py", "mask-script"),
+        ("s36081-fail-closed.py", "session-log"),
+        ("s43727-ready-hook-budget.py", "ready-mcp-mark-guard,records-page-ready"),
+        ("s39498-fixtureless-fresh.py", "fixtureless"),
+    )
+
+    def run_mode(self, *names):
+        """The mode run over the section files `names`, from the repo root, with the guard's environment variables removed."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
+        paths = [os.path.join("tests", "guard", name) for name in names]
+        return subprocess.run([sys.executable, os.path.join("hooks", "test_guard.py"), "--families-of", *paths], cwd=REPO_ROOT,
+                              env=env, capture_output=True, text=True, timeout=300)
+
+    def test_the_mode_prints_each_pinned_file_with_its_families_and_exits_zero(self):
+        names = [name for name, _ in self.PINNED]
+        run = self.run_mode(*names)
+        self.assertEqual(run.returncode, 0, f"the mode exits {run.returncode} for files that all carry checks: {run.stderr}")
+        self.assertEqual(run.stdout.splitlines(), [f"{name}\t{families}" for name, families in self.PINNED],
+                         "the mode's lines differ from the families the suite registers for these files")
+
+    def test_the_mode_prints_no_line_and_exits_one_for_a_file_with_no_registered_check(self):
+        run = self.run_mode("s00442-misc.py", "s35555-mask-script.py")
+        self.assertEqual(run.returncode, 1, "the mode exits 0 for a file that registers no check")
+        self.assertEqual(run.stderr.splitlines(), ["s00442-misc.py: no registered check"])
+        self.assertEqual(run.stdout.splitlines(), ["s35555-mask-script.py\tmask-script"])
+
+    def test_the_mode_exits_one_and_prints_nothing_for_a_file_it_cannot_read(self):
+        run = self.run_mode("s99999-missing.py")
+        self.assertEqual(run.returncode, 1, "the mode exits 0 for a file it cannot read")
+        self.assertIn("s99999-missing.py: cannot be read", run.stderr)
+        self.assertEqual(run.stdout, "", "the mode prints a line for a file it cannot read")
+
+
 class JanitorSweepSelection(SelectorBase):
     """janitor/test_sweep.py is HEAVY, so macOS keeps its skip. An edit to it runs as a plain entry on Linux and on Windows (owner
     ruling, about 15:20 CST Dec 13, 2026): the Linux entry carries no env, so the file runs whole on that leg."""
