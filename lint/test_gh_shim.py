@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Fixture suite for the gh shim bin/gh (macOS and Linux). Run: python3 lint/test_gh_shim.py -v
 
-bin/gh sits ahead of the real gh on PATH. With CLAUDECODE set, a REST read of a repo that app.json lists
+bin/gh sits ahead of the real gh on PATH. With CLAUDECODE set, a REST read of a repo that an App lists
 (`gh api` GET, `gh run list|view`, `gh pr diff`) runs with a GitHub App installation token that the shim mints
-from the App folder (CLAUDE_MERGE_APP_DIR: key.pem, app.json, token.json). Every other call runs with the owner's
-login. A refused App read (HTTP 401, 403 or 429, or "Resource not accessible by integration") runs again as the
+from that App's folder under CLAUDE_GH_APPS_DIR (key.pem, app.json, token.json). The App is the one whose repos list
+the repo, else the App listing "*", else none. Every other call runs with the owner's login. The merge tool's
+CLAUDE_MERGE_APP_DIR is never read. A refused App read (HTTP 401, 403 or 429, or "Resource not accessible by integration") runs again as the
 owner, and a 401 also drops the cached token.
 
 Each case runs `gh` by name through sh, on a PATH the case builds: the shim (only when bin/gh exists), a fake gh
@@ -24,7 +25,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHIM = os.environ.get("GH_SHIM_UNDER_TEST") or os.path.join(ROOT, "bin", "gh")
 REPO = "swlshiv/claude-settings"  # the repo app.json lists
 OTHER = "someone/elsewhere"  # a repo app.json does not list
-APP_ID, INSTALLATION_ID = 4242, 77  # app.json's ids; the mint POSTs to this installation
+APP_ID, INSTALLATION_ID = 4242, 77  # the repo's own App: its app.json lists REPO; the mint POSTs to its installation
+SHARED_APP_ID, SHARED_INSTALLATION_ID = 5151, 88  # the shared App, whose app.json lists "*"
+DEGEN, QMAX = "someone/degen", "someone/q_max"  # repos that only other Apps list
+APPS_ENV = "CLAUDE_GH_APPS_DIR"  # the folder of App folders the shim reads
 APP_TOKEN = "ghs_test_"  # every App token the mint stub returns starts so
 APP_API_ENV = "CLAUDE_GH_APP_API"  # PROVISIONAL seam: the API base the mint POSTs to. The product needs it; see Input Needed
 FAR_FUTURE = "2099-01-01T00:00:00Z"  # expires_at of a token with time left
@@ -121,7 +125,7 @@ class MintStub:
 
 @unittest.skipIf(os.name == "nt", "posix shim; the install.ps1 half is a separate brief")
 class GhCase(ShimHarness, unittest.TestCase):
-    """One case's fixture: a fake HOME, a git checkout whose origin is REPO, an App folder whose app.json lists REPO, a mint
+    """One case's fixture: a fake HOME, a git checkout whose origin is REPO, an apps folder whose own App lists REPO, a mint
     stub, and the PATH the module docstring describes. The env is built from nothing, so no owner token, GH_REPO or
     CLAUDE_GH_OWNER leaks in; a case sets one with a keyword argument."""
 
@@ -132,14 +136,14 @@ class GhCase(ShimHarness, unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.home = self.path("home")
         os.makedirs(self.home)
-        self.app = self.path("app")
-        os.makedirs(self.app)
+        self.apps = self.path("apps")  # CLAUDE_GH_APPS_DIR: one folder per App
+        os.makedirs(self.apps)
         self.log = self.path("calls.log")  # FAKE_GH_LOG
         self.work = self.path("work")
         self.checkout(self.work, "https://github.com/%s.git" % REPO)
         self.mint = MintStub(self.parties)
         self.addCleanup(self.mint.close)
-        self.write_app()
+        self.app = self.write_app()  # the repo's own App: most cases read with it
         self.shimbin = self.bindir("shimbin")  # empty unless bin/gh exists, so `gh` resolves to the fake until the shim lands
         if os.path.exists(SHIM):
             os.symlink(SHIM, os.path.join(self.shimbin, "gh"))
@@ -155,17 +159,32 @@ class GhCase(ShimHarness, unittest.TestCase):
         subprocess.run(["git", "init", "-q", d], check=True, env=env, capture_output=True)
         subprocess.run(["git", "-C", d, "remote", "add", "origin", origin], check=True, env=env, capture_output=True)
 
-    def write_app(self, repos=(REPO,), app_json=True):
-        """The App folder: the throwaway key as key.pem, and app.json that lists repos (no app.json when app_json is False)."""
-        shutil.copyfile(throwaway_key(), os.path.join(self.app, "key.pem"))
+    def make_app(self, folder, repos=(REPO,), app_id=APP_ID, installation_id=INSTALLATION_ID, app_json=True):
+        """An App folder at folder: the throwaway key as key.pem, and app.json that lists repos. With app_json False there is
+        no app.json, even one written before. Returns folder."""
+        os.makedirs(folder, exist_ok=True)
+        shutil.copyfile(throwaway_key(), os.path.join(folder, "key.pem"))
+        path = os.path.join(folder, "app.json")
         if app_json:
-            with open(os.path.join(self.app, "app.json"), "w", encoding="utf-8") as f:
-                json.dump({"app_id": APP_ID, "installation_id": INSTALLATION_ID, "repos": list(repos)}, f)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"app_id": app_id, "installation_id": installation_id, "repos": list(repos)}, f)
+        elif os.path.exists(path):
+            os.remove(path)
+        return folder
+
+    def write_app(self, name="claude-settings", **kw):
+        """An App folder named name under CLAUDE_GH_APPS_DIR. Returns its path."""
+        return self.make_app(os.path.join(self.apps, name), **kw)
+
+    def add_shared(self):
+        """The shared App, whose app.json lists every repo. Named to sort before the repo's own App, so a pick by folder
+        order fails. Returns its folder."""
+        return self.write_app(name="aaa-shared", repos=("*",), app_id=SHARED_APP_ID, installation_id=SHARED_INSTALLATION_ID)
 
     def env(self, claude=True, **extra):
         """The child's whole environment. claude=False leaves CLAUDECODE unset. A keyword whose value is None is removed."""
         env = {"PATH": os.pathsep.join([self.shimbin, self.fakebin, self.toolsbin]), "HOME": self.home,
-               "CLAUDE_MERGE_APP_DIR": self.app, "FAKE_GH_LOG": self.log, APP_API_ENV: self.mint.url,
+               APPS_ENV: self.apps, "FAKE_GH_LOG": self.log, APP_API_ENV: self.mint.url,
                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         if claude:
             env["CLAUDECODE"] = "1"
@@ -286,6 +305,53 @@ class GhAppRoutes(GhCase):
                 self.assertSent(args, want=want, cwd=cwd, **extra)
 
 
+class GhAppPicks(GhCase):
+    """Which App reads a repo when several App folders exist: the App whose repos list it, else the App listing "*", else
+    the owner. An App is judged by the mint: the installation in its path and the App id in its JWT. The two owner cases
+    pass on the old tree too: they are the controls."""
+
+    def minted(self):
+        """(installation path, App id) of each mint this case made, oldest first."""
+        out = []
+        for path, auth in self.mint.posts:
+            claims = json.loads(b64url_decode(auth[len("Bearer "):].split(".")[1]))
+            out.append((path, str(claims.get("iss"))))
+        return out
+
+    def mint_path(self, installation):
+        return "/app/installations/%d/access_tokens" % installation
+
+    def test_the_apps_folder_defaults_to_home_config_claude_gh_apps(self):
+        self.make_app(os.path.join(self.home, ".config", "claude-gh-apps", "claude-settings"), app_id=6060, installation_id=99)
+        self.assertSent(READ, want=True, CLAUDE_GH_APPS_DIR=None)  # unset: the App is found under HOME
+        self.assertEqual(self.minted(), [(self.mint_path(99), "6060")],
+                         "with CLAUDE_GH_APPS_DIR unset the read minted %r, want the App in ~/.config/claude-gh-apps" % self.minted())
+
+    def test_the_repos_own_app_wins_over_the_shared_app(self):
+        self.add_shared()
+        self.assertSent(READ, want=True)
+        self.assertEqual(self.minted(), [(self.mint_path(INSTALLATION_ID), str(APP_ID))],
+                         "a read of the repo minted %r, want its own App only" % self.minted())
+
+    def test_an_unlisted_repo_goes_with_the_shared_app(self):
+        self.add_shared()
+        self.assertSent(["api", "-X", "GET", "repos/%s/pulls" % OTHER], want=True)
+        self.assertEqual(self.minted(), [(self.mint_path(SHARED_INSTALLATION_ID), str(SHARED_APP_ID))],
+                         "a read of an unlisted repo minted %r, want the shared App" % self.minted())
+
+    def test_with_no_shared_app_an_unlisted_repo_goes_with_the_owner(self):
+        self.write_app(name="degen", repos=(DEGEN,), app_id=7001, installation_id=71)
+        self.write_app(name="q_max", repos=(QMAX,), app_id=7002, installation_id=72)
+        self.assertSent(["api", "-X", "GET", "repos/%s/pulls" % OTHER], want=False)
+        self.assertEqual(self.minted(), [], "a read of an unlisted repo with no shared App minted %r, want the owner's login"
+                         % self.minted())
+
+    def test_the_merge_tool_app_dir_set_with_no_apps_folder_goes_with_the_owner(self):
+        merge_app = self.make_app(self.path("merge-app"))  # lists REPO: the merge tool's App, which the shim never reads
+        self.assertSent(READ, want=False, CLAUDE_GH_APPS_DIR=self.path("no-apps"), CLAUDE_MERGE_APP_DIR=merge_app)
+        self.assertEqual(self.minted(), [], "the merge tool's App minted %r: the shim reads CLAUDE_GH_APPS_DIR only" % self.minted())
+
+
 class GhOwnerCalls(GhCase):
     """Every call that is not an App read goes with the owner's login. These pass on the old tree too: they are the controls."""
 
@@ -382,6 +448,32 @@ class GhAppTokenCache(GhCase):
         self.assertSent(READ, want=False, FAKE_GH_APP_FAIL="401")
         self.assertEqual(len(self.mint.posts), 2, "after a 401 the next App read did not mint: %d mints, want 2 (the 401 must drop the cached token)"
                          % len(self.mint.posts))
+
+
+    def read_token_json(self, folder):
+        """The text of folder's token.json, or "" when it is missing, so the assert names the miss and not a read error."""
+        path = os.path.join(folder, "token.json")
+        if not os.path.isfile(path):
+            return ""
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_each_app_caches_its_own_token_json(self):
+        shared = self.add_shared()
+        self.mint.expires = FAR_FUTURE
+        self.assertSent(READ, want=True)
+        own_token = self.sent()[-1][0]
+        self.assertSent(["api", "-X", "GET", "repos/%s/pulls" % OTHER], want=True)
+        shared_token = self.sent()[-1][0]
+        self.assertNotEqual(own_token, shared_token, "the two Apps were sent one token: %r" % own_token)
+        own_text, shared_text = self.read_token_json(self.app), self.read_token_json(shared)
+        self.assertIn(own_token, own_text, "the repo's App did not cache its token in its own token.json: %r" % own_text[:80])
+        self.assertIn(shared_token, shared_text, "the shared App did not cache its token in its own token.json: %r" % shared_text[:80])
+        self.assertNotIn(shared_token, own_text, "the repo's App's token.json holds the shared App's token")
+        self.assertNotIn(own_token, shared_text, "the shared App's token.json holds the repo's App's token")
+        self.assertEqual(len(self.mint.posts), 2, "two Apps made %d mints, want 2" % len(self.mint.posts))
+        self.assertSent(READ, want=own_token)
+        self.assertEqual(len(self.mint.posts), 2, "the repo's App minted again though its own token.json had time left")
 
 
 class GhAppTokenRace(GhCase):
