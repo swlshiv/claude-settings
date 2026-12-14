@@ -52,6 +52,10 @@ case $tok in ghs_test_*)
     resource) echo 'gh: Resource not accessible by integration (HTTP 403)' >&2; exit 1 ;;
   esac ;;
 esac
+case ${FAKE_GH_ECHO-} in
+  out) echo "echoed $tok" ;;
+  err) echo "echoed $tok" >&2 ;;
+esac
 echo '[]'
 '''
 CALL_LINE = re.compile(r"^token (\S+) argv (.*)$")
@@ -236,7 +240,7 @@ class GhCase(ShimHarness, unittest.TestCase):
 
 
 class GhAppRoutes(GhCase):
-    """The calls the App may read go with its token. The mint is judged by app.json."""
+    """The calls the App may read go with its token, and nothing the shim prints of them holds that token. The mint is judged by app.json."""
 
     def test_a_read_of_a_listed_repo_is_sent_with_the_app_token(self):
         cases = (
@@ -304,6 +308,19 @@ class GhAppRoutes(GhCase):
         for label, args, cwd, extra, want in cases:
             with self.subTest(label):
                 self.assertSent(args, want=want, cwd=cwd, **extra)
+
+    def test_a_token_the_call_echoes_is_redacted_in_what_the_shim_prints(self):
+        for stream in ("out", "err"):
+            with self.subTest(stream=stream):
+                self.clear_log()
+                r = self.gh(*READ, FAKE_GH_ECHO=stream)
+                got = self.sent()
+                self.assertTrue(got and got[0][0].startswith(APP_TOKEN),
+                                "the read that echoes its token was sent with %r, want the App token" % (got[0][0] if got else None))
+                token = got[0][0]
+                printed = r.stdout if stream == "out" else r.stderr
+                self.assertIn("echoed", printed, "the fake gh's echo did not reach the shim's %s: %r" % (stream, printed))
+                self.assertNotIn(token, r.stdout + r.stderr, "the shim printed the App token on %s: %r" % (stream, r.stdout + r.stderr))
 
 
 class GhAppPicks(GhCase):
