@@ -27,7 +27,12 @@ The log's named reader is the owner at his review.
 
 Input Needed: a reply with an Input Needed item is judged on every Stop, besides the sample, so
 each handed-off step is checked for its reason and the check. It is also checked for a pick that can
-be undone, which the session takes and does not ask (rule questions-go-to-owner). The label is read in code, not by the
+be undone, which the session takes and does not ask (rule questions-go-to-owner), and for a pick a standing grant lets
+the session take, even a merge. The merge grant's first sentence rides the older rules' prompt, read at import from its
+one home, the "Merge in any repo" bullet under "Standing grants" in this repo's .claude/CLAUDE.md (`read_merge_grant`).
+It is the one grant carried: the Stop runs in every repo, and the other grants are about one repo or a measurement. A
+tree with no such file carries no grant and prints nothing. Cost: one small file read per process; no model call, new
+process or file. The label is read in code, not by the
 model, from lint/report_guard.py LABEL_ORDER (the one home; lint/ lands beside hooks/). If that
 import fails, the Stop is judged and one stderr line says so.
 
@@ -111,6 +116,28 @@ except Exception as exc:
           % (type(exc).__name__, exc), file=sys.stderr)
 WIDENS_LABEL_SENTENCE = ("Also flag an option that widens a shared tool offered without the owner's widening label"
                          + (", the words \"%s\". " % WIDENS_TEXT if WIDENS_TEXT else ". "))
+
+GRANTS_PATH = os.path.join(HERE, "..", ".claude", "CLAUDE.md")
+
+
+def read_merge_grant():
+    """The prompt's sentence that holds the merge standing grant, read from GRANTS_PATH, or "" when it cannot be read.
+    A missing file is silent: a copy of hooks/ and lint/ alone has no grants. A file that is there but does not give the
+    grant prints one stderr line."""
+    try:
+        with open(GRANTS_PATH, encoding="utf-8") as f:
+            section = f.read().partition("\n## Standing grants")[2].partition("\n## ")[0]
+        grant = re.search(r"\*\*Merge in any repo\*\*\s*\([^)]*\):\s*([^.]*\.)", section)
+        return "The owner's standing grant, as data: %s " % " ".join(grant.group(1).split())
+    except FileNotFoundError:
+        return ""
+    except Exception as exc:
+        print("reply judge: cannot read the merge standing grant (%s: %s); the prompt carries none"
+              % (type(exc).__name__, exc), file=sys.stderr)
+        return ""
+
+
+GRANT_SENTENCE = read_merge_grant()
 
 OK_SHAPE = {"ok": (True, False)}
 # The newer-rules-only prompt reads no `ok`, so an answer that leaves it out still counts: its `new_rules` items are
@@ -224,7 +251,11 @@ INSTRUCTIONS_OLDER = (
     "questions-go-to-owner: flag an Input Needed item whose pick can be undone, such as now or later, "
     "a branch, a draft, a file edit or a folder move; before the session takes that pick, it asks the consultant "
     "when one is reachable, else a refuter, then takes the pick and names it under Done. "
-    "Never flag a pick that cannot be undone, such as a merge, a deploy, a delete with no copy, spend or a message to a person. "
+    "Never flag a pick that cannot be undone, such as a merge, a deploy, a delete with no copy, spend or a message to a person, "
+    "unless a standing grant lets the session take it. "
+    "Also flag an Input Needed item whose pick a standing grant lets the session take, even a merge; "
+    "the fix is to take it under the grant and name it under Done. "
+    + GRANT_SENTENCE +
     "Never flag a pick that changes the owner's goal: what to build, a product's scope, or what the owner wants. "
     "Never flag work in another repo. "
     "Never flag a pick another rule keeps for the owner's grant, such as a model switch or a stale decision. "
