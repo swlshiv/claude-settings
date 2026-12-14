@@ -68,8 +68,8 @@ def step_blocks(block):
 
 
 # A `shell:` line that runs a step under bin/hang-shell (decision hang-stop): the shell it wraps is the word before the script argument `{0}`.
-# With no word, it is the runner's own default shell, and the line is a workflow's `defaults.run.shell`.
-HANG_SHELL = re.compile(r'python3 -I -c "[^"]*bin/hang-shell[^"]*"(?: (bash|pwsh|powershell))? \{0\}')
+# With no word, it is the runner's own default shell, and the line is a workflow's `defaults.run.shell`. A Windows job's line starts `python`, the launcher its jobs use; every other line starts `python3`.
+HANG_SHELL = re.compile(r'python3? -I -c "[^"]*bin/hang-shell[^"]*"(?: (bash|pwsh|powershell))? \{0\}')
 
 
 def shell_name(value):

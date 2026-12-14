@@ -344,24 +344,24 @@ def main(argv):
             say, beat_file = True, os.environ.get("STALL_WATCH_BEAT")
             tick = min(beat, max(1.0, hang / 4)) if hang else beat
             next_beat, watch = time.monotonic() + beat, {"seen": os.fstat(f.fileno()).st_size, "quiet": None, "base": None}
-            quiet = Quiet(proc, f, time.monotonic()) if hang else None
+            stretch = Quiet(proc, f, time.monotonic()) if hang else None
             step, due = min(tick, QUIET_TICK) if hang else tick, time.monotonic() + tick  # the hang check keeps its own ticks; the quiet record looks more often
             try:
               with _nowindow.forward_signals(proc):
                 while True:
                     try:
                         rc = proc.wait(timeout=step)
-                        if quiet: quiet.record(time.monotonic())
+                        if stretch: stretch.record(time.monotonic())
                         break
                     except subprocess.TimeoutExpired:
                         now = time.monotonic()  # silence and the beat run on a clock a wall-clock jump cannot move
                         if hang:
-                            quiet.look(now)
+                            stretch.look(now)
                             tree = None
                             if now >= due: due, tree = now + tick, hang_check(proc, f, watch, hang, now)
                             if tree is not None:
                                 if not hang_stop(proc, f, start, tree, full_log()): continue  # it finished first: the next wait gives its real rc
-                                quiet.record(time.monotonic())
+                                stretch.record(time.monotonic())
                                 hung, rc = True, _nowindow.HANG_EXIT; break
                         if hang and now < next_beat: continue
                         next_beat = now + beat
