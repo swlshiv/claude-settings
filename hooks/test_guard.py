@@ -952,7 +952,9 @@ class _OwnedFamilies(dict):
 if FAMILIES_OF is not None:
     CASES = _OwnedCases(CASES)
     LOG_FAMILY = _OwnedFamilies(LOG_FAMILY)
-load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
+# The mode's stdout holds only its own lines: a section's load chatter (a print, a warning) goes to stderr.
+with contextlib.redirect_stdout(sys.stderr) if FAMILIES_OF is not None else contextlib.nullcontext():
+    load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
 # A log check appended to LOG_CHECKS_EXTRA after its join is in no run. Refuse that, rather than drop it.
 UNJOINED = [label for label, check in LOG_CHECKS_EXTRA if (label, check) not in LOG_CHECKS]
 if UNJOINED:
