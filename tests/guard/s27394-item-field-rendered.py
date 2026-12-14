@@ -65,7 +65,7 @@ def ifr_replace(name, expected, field):
 
 def ifr_batch(name, expected, writes):
     add("item field: " + name, expected, "item-field-rendered" if expected == "deny" else None,
-        tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch", writes=writes)
+        tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch", writes=writes)
 
 
 def ifr_write(data, op="set", collection="items"):
@@ -142,7 +142,7 @@ ifr("a set to another artifact is not judged", "allow", if_item(**{IF_BOGUS: "x"
     url="https://claude.ai/artifact/other")
 add("item field: a repo with no waiting page is not judged", "allow", tool="ArtifactData", cwd=NOGIT, url=PQ_URL,
     action="set", collection="items", doc_id=IF_DOC, data=if_item(**{IF_BOGUS: "x"}))
-add("item field: a read is not judged", "allow", tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="get",
+add("item field: a read is not judged", "allow", tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="get",
     collection="items", doc_id=IF_DOC)
 
 # The guard reads the block of the page it is handed, so no copy of the list sits in the guard. The
@@ -171,7 +171,7 @@ ifr_seam("an empty itemFields block is not judged: an update with an unlisted fi
 ifr_seam("an empty itemFields block is not judged: a str_replace on an unlisted field is allowed", "allow",
          IF_EMPTY, None, action="str_replace", field=IF_BOGUS, old_str="blue", new_str="green")
 add("item field: an empty itemFields block is not judged: a batch with an unlisted field is allowed", "allow",
-    tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
+    tool="ArtifactData", cwd=PQ_REPO, session=PQ_HOLDER, url=PQ_URL, action="batch",
     writes=[ifr_write({IF_BOGUS: "x"}, "update"), ifr_write(if_item(**{IF_BOGUS: "x"}))])
 CASES[-1]["env"] = {IF_SEAM: IF_EMPTY}
 

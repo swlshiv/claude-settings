@@ -1480,6 +1480,8 @@ def item_hit(op, entry, cwd="", session_id=None):
 WAITING_ITEMS = "items"
 WAITING_ASKS = "asks"  # the owner's own questions, each answered by a session in its `reply`
 ITEM_OPS = ("set", "update", "str_replace")
+# The ops rule `page-writer-only` refuses a non-holder: every item write, and a delete. No form rule reads a delete, so ITEM_OPS stays without it.
+WRITER_OPS = ITEM_OPS + ("delete",)
 
 
 def _git_root_of(cwd):
@@ -1596,6 +1598,16 @@ def ask_writes(tool_input, cwd=""):
     form rule judges an ask."""
     writes = [(op, e) for op, e in _write_entries(tool_input)
               if op in ITEM_OPS and e.get("collection") == WAITING_ASKS]
+    return writes if writes and is_waiting_page(tool_input, cwd) else []  # glossary-ok: the name main already uses
+
+
+def writer_item_writes(tool_input, cwd=""):
+    """The (op, entry) item writes of this repo's waiting page that only the page writer may make (rule `page-writer-only`):
+    a WRITER_OPS op on collection `items`, whether it is a call, a batch op or a mapped claude-artifacts db tool. Empty for a
+    read, another collection or another page."""
+    if not isinstance(tool_input, dict):
+        return []
+    writes = [(op, e) for op, e in _write_entries(tool_input) if op in WRITER_OPS and e.get("collection") == WAITING_ITEMS]
     return writes if writes and is_waiting_page(tool_input, cwd) else []  # glossary-ok: the name main already uses
 
 

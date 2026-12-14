@@ -923,7 +923,92 @@ def _dispatch_run_shown(host, head: str):
     return bool(runs), ""
 
 
+# ---- a pull request body left empty or a placeholder (rule pr-body-empty-edit-guard)
+#
+# Mistake: a session sends an empty body, or the lone word PLACEHOLDER, to `gh pr create`, `gh pr edit`, or the MCP
+# create or update tool (a lane sent "PLACEHOLDER" as #1969's whole body, Nov 8). Harm: the lines the merge tool and CI
+# read from the body (`Drops-lines:`, the session link) are lost. Decision blank-pr-body-refused holds the limits.
+# Cost: a substring test per shell call; a call with `gh` and `pr` text is split and tokenized; a `--body-file` call
+# reads at most MESSAGE_FILE_MAX characters of one file; an MCP create or update call tests its body string. No process,
+# no log beyond a refusal's line, no timer.
+PR_BODY_PLACEHOLDER = "placeholder"
+PR_BODY_REASON = (
+    "Rule (Git): this call leaves the pull request body empty or a lone placeholder, so the lines the body holds are lost. "
+    "Remedy: pass the whole new body (read the live one first), or leave the body out of the call. "
+    "(decision blank-pr-body-refused, a pull request body is never blanked)"
+)
+
+
+def _blank_body(text: str) -> bool:
+    return text.strip().casefold() in ("", PR_BODY_PLACEHOLDER)
+
+
+def blank_pr_body(segment: str, where, earlier) -> str:
+    """"create" or "edit" when a `gh pr create|edit` segment (or a `sh -c` script holding one) leaves the body blank,
+    else "". The last body value wins. A body file is read from `where`, and passes when it cannot be read, when `where`
+    is unknown and the name is relative, or when an `earlier` segment of the call names it (that segment may write it)."""
+    tokens = segment_tokens(segment) or []
+    script = inline_script(tokens) if tokens else ""
+    if script:
+        parts = split_segments(script)
+        for number, part in enumerate(parts):
+            found = blank_pr_body(part, where, list(earlier) + parts[:number])
+            if found:
+                return found
+        return ""
+    rest = gh_call_of(segment)
+    if rest is None or rest[:1] != ["pr"] or rest[1:2] not in (["create"], ["edit"]) or "--help" in rest:
+        return ""
+    import guard_cite  # a later family, read at call time: the one reader of a call's body flags
+    import guard_env  # a later family, read at call time: the one home of what an environment file is
+    texts, files, _stdin = guard_cite.message_sources(rest[2:], rest[1])
+    if texts and _blank_body(texts[-1]):
+        return rest[1]
+    name = files[-1] if files else ""
+    if not name or guard_env.is_env(name) or any(name in part for part in earlier):
+        return ""
+    if where is None and not os.path.isabs(name):
+        return ""
+    path = os.path.normpath(_absolute(name, where))
+    try:
+        if not os.path.isfile(path):
+            return ""
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return rest[1] if _blank_body(handle.read(guard_cite.MESSAGE_FILE_MAX)) else ""
+    except OSError:
+        return ""
+
+
+def pr_body_hit(call):
+    """Refuse a shell call that leaves a pull request body blank (rule pr-body-empty-edit-guard)."""
+    stripped = getattr(call, "stripped", None)
+    if not stripped or "gh" not in stripped or "pr" not in stripped:
+        return
+    ends = []
+    segments = split_segments(stripped, ends)
+    for number, segment in enumerate(segments):
+        found = blank_pr_body(segment, dir_before_segment(segments, number, call.cwd, ends), segments[:number])
+        if found:
+            guard_core.refuse(call.tool, "deny", "pr-body-empty-edit-guard", PR_BODY_REASON, "gh pr %s" % found)
+
+
+def hit(call):
+    """Refuse an MCP create or update call whose body field is blank (rule pr-body-empty-edit-guard). A call with no body
+    field passes, as a gh call with no body flag does."""
+    if call.tool not in (CREATE_PR_MCP_TOOL, READY_PAGE_MCP_TOOL) or not isinstance(call.tool_input, dict):
+        return
+    body = call.tool_input.get("body")
+    if isinstance(body, str) and _blank_body(body):
+        guard_core.refuse(call.tool, "deny", "pr-body-empty-edit-guard", PR_BODY_REASON, "blank body field")
+
+
 def shell_hit(call):
+    """The family's shell rules, in order."""
+    pr_body_hit(call)
+    dispatch_hit(call)
+
+
+def dispatch_hit(call):
     """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head).
     A failed read, or a ref the guard cannot read, lets the call through with one stderr line."""
     stripped = getattr(call, "stripped", None)
@@ -3121,6 +3206,8 @@ READY_MARK_BG_NOTE = (
     "wait for its completion notice, or Read that output file once the run finishes, then repeat the call. "
 )
 READY_OUTPUT_READ_MAX = 4_000_000  # bytes read from the end of a counted run's output file: the pass line is printed last
+READY_FAST_FLAG = "--fast-checks"  # a run with it builds no records page, so a call naming it stands for nothing, wrapper script or not
+READY_LINE_LEAD = "merge: "  # every READY_*_FMT line opens with this; a result with no such text holds no ready line, so the patterns run only on a result that has it
 
 
 def _ready_stood_shas(text: str, merge) -> set:
@@ -3184,13 +3271,21 @@ def _read_output_file(path: str):
         return None
 
 
-def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, shas: set, spawned=None) -> None:
+def _ready_scan_ends() -> float:
+    """The elapsed seconds at which the budget left is the head read's reserve (ready_head_reserve): the scan counts nothing more from then on. The caller has read the budget."""
+    return (ready_hook_budget() or 0.0) - ready_head_reserve()  # compared on the elapsed clock, in the terms the clock counts
+
+
+def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, shas: set, spawned=None, scripts: bool = False) -> None:
     """Add to `shas` the shas that the records of one transcript stand for (see _ready_pass_shas). `tools` is (the _transcript module, the stall_watch
     module). `outputs` and `read_paths` hold the background-run bookkeeping of that transcript and are filled here. A dict passed as `spawned` is filled
-    with the agent ids that this transcript's own Agent results carry."""
+    with the agent ids that this transcript's own Agent results carry. With `scripts` true, a Bash or PowerShell call whose text holds no ready flag (a wrapper
+    script that runs `merge <pr> --ready`) stands too, for the lines its own result or its background output file holds, unless its text already holds a
+    ready line: a line the call itself carries is typed text, not the merge tool's output."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: guard_checkout imports this module
     _transcript, stall = tools
     ready_calls = {}  # ready call id -> its input: only a background start result names an output file
+    script_calls = set()  # ids of the ready calls that hold no ready flag in their text (`scripts` only): counted by their output, not by their text
     read_calls = set()
     spawn_calls = set()
     counted = set()  # output files that a completed notice already counted
@@ -3203,6 +3298,9 @@ def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, s
             shell = use.get("name") in ("Bash", "PowerShell") and isinstance(command, str)
             if shell and any(flag in command for flag in READY_RUN_FLAGS):
                 ready_calls[use["id"]] = tool_input
+            elif shell and scripts and READY_FAST_FLAG not in command and not any(path in command for path in outputs) and not _ready_stood_shas(command, merge):
+                ready_calls[use["id"]] = tool_input  # the output of any other shell call may hold a pass line
+                script_calls.add(use["id"])
             elif use.get("name") == "Read" and tool_input.get("file_path") in outputs:
                 read_calls.add(use["id"])
                 read_paths.add(tool_input["file_path"])
@@ -3216,7 +3314,8 @@ def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, s
             if result.get("tool_use_id") in read_calls:
                 shas |= _ready_stood_shas(text, merge)
             elif result.get("tool_use_id") in ready_calls:
-                shas |= _ready_stood_shas(text, merge)
+                if READY_LINE_LEAD in text or result.get("tool_use_id") not in script_calls:
+                    shas |= _ready_stood_shas(text, merge)
                 started = stall.RESULT_PATH.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
                 if started:
                     outputs[started.group(1)] = ready_calls[result["tool_use_id"]].get("command")
@@ -3229,6 +3328,9 @@ def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, s
             status, named = stall.TASK_STATUS.search(note), stall.NOTICE_OUTPUT.search(note)
             path = named.group(1).strip() if named else ""
             if not status or status.group(1).strip().lower() != "completed" or path not in outputs or path in counted:
+                continue
+            script = not any(flag in (outputs[path] or "") for flag in READY_RUN_FLAGS)
+            if script and ready_elapsed() >= _ready_scan_ends():  # a call with no ready flag may be any of the session's background calls: it never spends the head read's share
                 continue
             counted.add(path)  # one read per file, a missing file included
             body = _read_output_file(path)  # the notice names the file, and a ready start of this transcript named the same path
@@ -3249,8 +3351,8 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     Agent results carry, and the only file read for each is `agent-<id>.jsonl` in this session's folder (own_session.agent_transcript_path), from its last
     READY_OUTPUT_READ_MAX bytes only. The agent files are read newest first and only while the budget left (ready_budget_left()) is above ready_head_reserve(), so the head read
     that follows keeps its time: the scan stops and counts nothing more from agents, and the refusal stands.
-    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run of this transcript whose
-    file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
+    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background ready run of this transcript (its
+    start command holds a READY_RUN_FLAGS flag; a wrapper script's does not) whose file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
     from guard_core import lint_dir  # lazy: the one home of where lint/ is
     lint = lint_dir()
     if lint not in sys.path:
@@ -3266,11 +3368,12 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     read_paths = set()
     shas = set()
     spawned = {}
-    _scan_ready_records(records, merge, tools, outputs, read_paths, shas, spawned)
+    _scan_ready_records(records, merge, tools, outputs, read_paths, shas, spawned, scripts=True)
     if unread is not None:
-        unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
+        unread.update((path, command) for path, command in outputs.items()
+                      if path not in read_paths and any(flag in command for flag in READY_RUN_FLAGS))
     from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
-    scan_ends = (ready_hook_budget() or 0.0) - ready_head_reserve()  # elapsed seconds at which the budget left is the reserve: the stop is compared on the elapsed clock, in the terms the clock counts
+    scan_ends = _ready_scan_ends()
     for agent in reversed(list(spawned)):  # the newest agent first: it is the likeliest to hold the pass
         if ready_elapsed() >= scan_ends:  # keep back the head read's share: a call that runs past the hook's timeout is let through
             break
