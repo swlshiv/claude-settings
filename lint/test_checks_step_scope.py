@@ -2344,10 +2344,6 @@ class MergeGroupBases(unittest.TestCase):
     BASE_FROM_EVENT = ("github.event.pull_request.base.sha", "github.event.before", "github.base_ref")
     MERGE_GROUP_BASE = "github.event.merge_group.base"
     SCOPE = ("scope", "Detect which jobs and suites this change needs")
-    # Exempt: the scope step keeps its base empty on a merge group run, on purpose. ci-scope.sh (its pr_full comment) says the
-    # queue's merge_group run is the full run. A base there would scope the queue run down, and push-skip would then read a partial
-    # run as proof. test_the_scope_step_takes_no_merge_group_base_so_the_queue_run_stays_full pins that the base stays empty.
-    EXEMPT = {SCOPE: "the queue's merge_group run is the full run, so the scope step keeps its base empty (ci-scope.sh, pr_full)"}
 
     def test_each_step_on_a_merge_group_run_that_takes_an_event_base_takes_the_merge_group_base_too(self):
         text = read_repo(WORKFLOW)
@@ -2360,27 +2356,47 @@ class MergeGroupBases(unittest.TestCase):
                 if not (runs_on_merge_group(info["if"]) and runs_on_merge_group(if_of(st))):
                     continue
                 places.append((job, identity(st)))
-                if (job, identity(st)) in self.EXEMPT:
-                    continue
                 with self.subTest(job=job, step=identity(st)):
                     self.assertIn(self.MERGE_GROUP_BASE, code, "step %r of job %r runs on a merge group run and takes its base from the "
                                   "event, but not from %s: the base is empty there, so the check skips with no base to diff against"
                                   % (identity(st), job, self.MERGE_GROUP_BASE))
-        for key in self.EXEMPT:
-            self.assertIn(key, places, "exempt step %r is not a step on a merge group run that takes an event base, so its exemption "
-                          "is stale" % (key,))
         self.assertIn(("checks", "Code check"), places, "the scan does not reach the Code check step, so it proves nothing about it")
 
-    def test_the_scope_step_takes_no_merge_group_base_so_the_queue_run_stays_full(self):
-        # The opposite pin of the exemption: the scope step's BASE_SHA may read the pull request's base, or the push's proven base,
-        # and never the merge group's, so it stays empty on a merge_group event.
+    def test_the_scope_step_takes_the_merge_group_base_so_the_queue_run_scopes(self):
+        # Owner, 01:18 CST Dec 14: a merge queue run scopes from its queue base, as a pull request scopes from its base. The scope step's
+        # BASE_SHA reads github.event.merge_group.base_sha, so the queue run is diffed and not run whole.
         text = read_repo(WORKFLOW)
         st = next((s for s in ws.step_blocks(ws.job_block(text, self.SCOPE[0])) if identity(s) == self.SCOPE[1]), None)
-        self.assertIsNotNone(st, "the scope job has no step named %r, so the exemption and this pin read nothing" % (self.SCOPE[1],))
+        self.assertIsNotNone(st, "the scope job has no step named %r, so this pin reads nothing" % (self.SCOPE[1],))
         base = ws.step_env(st).get("BASE_SHA")
         self.assertIsNotNone(base, "the scope step has no BASE_SHA env, so the base it takes is unknown")
-        self.assertNotIn("github.event.merge_group", base, "the scope step's BASE_SHA takes the merge group's base, so the queue's "
-                         "merge_group run would be scoped down and push-skip would read a partial run as proof: %r" % base)
+        self.assertIn("github.event.merge_group.base_sha", base, "the scope step's BASE_SHA does not take the merge group's base, so a "
+                      "merge queue run has no base to scope from and runs every flag: %r" % base)
+
+
+class FlagStepsOnAMergeGroup(ChecksStepBase):
+    # A step gated on a scope flag or on a non-pull-request event reads `flag == 'true' || github.event_name != 'pull_request'`. On a
+    # merge group run such a step must follow its flag, so a merge queue run whose diff turns the flag off does not still run the step.
+    # Named failure: a docs-only merge queue run runs the heavy steps, since a merge group is not a pull request.
+    FLAG_OR_EVENT = re.compile(r"needs\.scope\.outputs\.\w+ == 'true' \|\| github\.event_name != 'pull_request'")
+
+    def test_each_flag_or_event_step_on_a_merge_group_stays_off_when_its_flag_is_false(self):
+        text = read_repo(WORKFLOW)
+        gated = []
+        for job, info in all_jobs(text).items():
+            if not runs_on_merge_group(info["if"]):
+                continue
+            for st in ws.step_blocks(ws.job_block(text, job)):
+                cond = if_of(st)
+                if cond is not None and self.FLAG_OR_EVENT.search(cond) and runs_on_merge_group(cond):
+                    gated.append((job, identity(st), cond))
+        self.assertTrue(any(job == "pointer-windows" for job, _, _ in gated),
+                        "no step of pointer-windows is gated on a flag or a non-pull-request event, so this case reads nothing: %r"
+                        % ([job for job, _, _ in gated],))
+        for job, name, cond in gated:
+            with self.subTest(job=job, step=name):
+                self.assertFalse(bool(eval_value(cond, "merge_group", "false", action="checks_requested")),
+                                 "step %r of job %r turns on for a merge group whose scope flags are false: %r" % (name, job, cond))
 
 
 def runs_on_merge_group(expr):
