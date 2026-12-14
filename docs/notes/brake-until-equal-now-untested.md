@@ -1,0 +1,1 @@
+- brake-until-equal-now-untested: No case in the mod suite sets a mode's `until` equal to now. Both readers end the mode at that instant (Python `<=`, the mod `end > now`), so that case is unpinned.
