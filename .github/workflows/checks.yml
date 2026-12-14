@@ -677,7 +677,6 @@ jobs:
 
       # The pinned tsc on PATH for the zero-case suite below (lint/test_zero_case_runs.py), as checks' Code-check tools step puts it. Unnamed: a step name is the key of a ready check.
       - if: ${{ !cancelled() }}
-        timeout-minutes: 5
         run: |
           npm ci --ignore-scripts --prefix actions/code-check/tools
           echo "$PWD/actions/code-check/tools/node_modules/.bin" >> "$GITHUB_PATH"
