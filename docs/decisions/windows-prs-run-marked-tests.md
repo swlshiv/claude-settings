@@ -12,15 +12,15 @@ Consultant's pick, not owner-typed, no time recorded; the owner may reverse it: 
 
 ## Reading of the ruling
 
-The owner's words (21:19 CST Nov 24 2026) are "a ready PR runs only Windows-marked tests". This cut applies them to the guard and merge shards, where the measured time is. Five of the six flag-gated Windows jobs keep their full suite when a PR touches the files they test. In the sixth, `checks-windows-merge`, only its two launcher steps run whole; its git-half suite runs as the slice. That narrower reading is the consultant's pick (23:35 CST Nov 24 2026, undoable). It departs from the plain words. The owner has not confirmed it.
+The owner's words (21:19 CST Nov 24 2026) are "a ready PR runs only Windows-marked tests". This cut applies them to the guard and merge shards, where the measured time is. Nine of the ten flag-gated Windows jobs keep their full suite when a PR touches the files they test. In the tenth, `checks-windows-merge`, only its two launcher steps run whole; its git-half suite runs as the slice. That narrower reading is the consultant's pick (23:35 CST Nov 24 2026, undoable). It departs from the plain words. The owner has not confirmed it.
 
 ## What runs now
 
-- A ready pull request starts 8 Windows jobs. It started 20 before this cut. The 8 are `checks-windows`, `pointer-windows`, `checks-windows-guard`, `checks-windows-merge`, `checks-windows-rest`, `checks-windows-rest-2`, `checks-windows-rest-3` and `checks-windows-sweep`.
+- A ready pull request starts 11 Windows jobs. It started 20 before this cut. The 11 are `checks-windows`, `pointer-windows`, `checks-windows-guard`, `checks-windows-merge`, `checks-windows-rest`, `checks-windows-rest-2` to `checks-windows-rest-5`, `checks-windows-sweep` and `checks-windows-sweep-2`. On a base with a merge queue rule, a ready pull request starts none of them and the queue's run starts them (`pr_full` in `.github/scripts/ci-scope.sh`).
 - On a ready pull request, base job `checks-windows-guard` runs the step "Guard fixture suite (Windows slice)", with `GUARD_TESTS=windows-slice`. It needs the scope flag `windows_guard`.
 - On a ready pull request, base job `checks-windows-merge` runs the step "Merge tool git-half fixture suite (Windows slice)", with `MERGE_TESTS=windows-slice`. It needs the scope flag `checks_windows_merge`.
 - The slice runs only the tests marked for Windows. On a schedule or a dispatch, those two jobs run their shard 1 step instead: "Guard fixture suite (shard 1 of 5)" and "Merge tool git-half fixture suite (shard 1 of 10)".
-- Seven flag-gated Windows jobs run their full suite on a ready pull request when their scope flag is set, that is, when the pull request touches files they test: `pointer-windows`, `checks-windows`, `checks-windows-sweep`, `checks-windows-rest`, `checks-windows-rest-2`, `checks-windows-rest-3`, and `checks-windows-merge` for its two launcher steps, "Merge launcher fixture suite" and "Merge launcher fixture suite (merge.cmd)".
+- Ten flag-gated Windows jobs run their full suite on a ready pull request when their scope flag is set, that is, when the pull request touches files they test: `pointer-windows`, `checks-windows`, `checks-windows-sweep`, `checks-windows-sweep-2`, `checks-windows-rest` and `checks-windows-rest-2` to `checks-windows-rest-5`, and `checks-windows-merge` for its two launcher steps, "Merge launcher fixture suite" and "Merge launcher fixture suite (merge.cmd)".
 - The 13 full shard jobs, `checks-windows-guard-2` to `-5` and `checks-windows-merge-2` to `-10`, run on the daily schedule and on manual dispatch only. They are not in the `needs` of `all-jobs-passed`. `ci-done` still needs them.
 
 ## The cost removed
@@ -45,7 +45,7 @@ A Windows-only break in an unmarked guard or merge test now reaches main. A read
 
 ## Departs from
 
-- The plain words of the 21:19 CST Nov 24 ruling. Five flag-gated Windows jobs still run whole on a ready PR that touches their files. The merge job's two launcher steps also run whole.
+- The plain words of the 21:19 CST Nov 24 ruling. Nine flag-gated Windows jobs still run whole on a ready PR that touches their files. The merge job's two launcher steps also run whole.
 - Decision `ci-cut-in-steps`, rule R4a, as it stood on main: Windows shards on a pull request ran under their scope flag. Now the 13 shard jobs do not run on a pull request.
 - The full Windows shards on a ready pull request, from roadmap step R62. Its record lives on the roadmap branch, not on main.
 

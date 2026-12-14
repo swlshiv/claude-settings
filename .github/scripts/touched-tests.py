@@ -147,7 +147,7 @@ HEAVY = {
     GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     SECTION_GLOB: "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
-    "janitor/test_sweep.py": "heavy: runs in the batch's checks-windows-sweep job",
+    "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep and checks-windows-sweep-2 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
 # The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them.
