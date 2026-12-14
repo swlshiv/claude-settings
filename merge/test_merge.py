@@ -14609,10 +14609,12 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(rc, 0, out)
         shape = ["concepts" if "--concepts" in args else "records-only" if RECORDS_ONLY in args else "catalog" for args in self.generator_calls()]
         self.assertEqual(shape, ["catalog", "concepts", "records-only"], "the draft ready pass did not run the three generated-page writes in order: %s" % shape)
+        rc, out = self.run_merge("7", "--confirm")  # marks the draft ready on the head phase one pushed; merges nothing
+        self.assertEqual(rc, 0, out)
         before = self.generator_runs()
         runs = []
         DraftReady.spy_rebuilds(self, [], runs)  # the one spy of the rebuild and generator runs, reused here
-        rc, out = self.run_merge("7", "--confirm")
+        rc, out = self.run_merge("7", "--confirm")  # the merge path, on that ready head
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), "the merge path did not merge the head the ready pass pushed: %s" % out)
         ran = self.generator_calls()[before:]
