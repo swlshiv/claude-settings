@@ -6,7 +6,8 @@ reaches is named in the log and left to the merge queue's full run, save one (ow
 touches or deletes a guard module lists GUARD_FUZZ_SUITE on Linux. The macOS list holds each selected test that is a macOS
 subject, edited or reached: no other run before main is on macOS.
 
-Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD.
+Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD. When HEAD is a merge of two parents (the pull request merged with
+current main), every diff starts at HEAD^1, the main tip, and BASE_SHA is not read (diff_base).
 Optional (env): GREEN_HEAD, the head of the PR's newest earlier green draft run (green-head.sh), and PR_HEAD, the PR's own head. When the
 change GREEN_HEAD..PR_HEAD only modifies or deletes .md files that select no test (green_head_skip), the run selects none: any=false,
 an empty matrix. Any doubt keeps the whole-diff pick below.
@@ -65,7 +66,7 @@ Each selected test then lands in one of these places, each printed with its reas
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs), and on
                   Linux and Windows only when the pull request edits it (GUARD_FUZZ_SUITE: see above); skipped on each other OS,
                   each skip with its reason
-An unreadable diff (no BASE_SHA, git fails) or a checks.yml it cannot read exits 1 and writes no output
+An unreadable diff (no BASE_SHA on a HEAD with one parent, a base that names no commit, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
 an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
@@ -1002,10 +1003,25 @@ def green_head_skip(tracked, cache):
     return True
 
 
+def diff_base():
+    """The commit every diff of this run starts from. The job's checkout is the pull request merged with the current main, so HEAD has
+    two parents: HEAD^1 is the main tip it merged onto, and HEAD^2 the pull request's head. BASE_SHA is the commit the pull request
+    opened on, and main has moved past it, so a diff from BASE_SHA lists what main changed since as the pull request's edit. A merge
+    HEAD diffs from its first parent. Any other HEAD diffs from BASE_SHA. A base that is unset or names no commit stops the job."""
+    parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+    if len(parents) == 2:
+        base = "HEAD^1"
+    else:
+        base = os.environ.get("BASE_SHA", "").strip()
+        if not base:
+            fail("BASE_SHA is not set: the diff is unknown, so no test list can be trusted")
+    if not quiet_git("cat-file", "-e", f"{base}^{{commit}}"):
+        fail(f"the diff base {base} names no commit in this checkout: the diff is unknown, so no test list can be trusted")
+    return base
+
+
 def main():
-    base = os.environ.get("BASE_SHA", "").strip()
-    if not base:
-        fail("BASE_SHA is not set: the diff is unknown, so no test list can be trusted")
+    base = diff_base()
     fields = git("diff", "--name-status", "--no-renames", "-z", f"{base}...HEAD").split("\0")  # status, path, status, path, ...
     status = {fields[i + 1]: fields[i] for i in range(0, len(fields) - 1, 2) if fields[i + 1]}
     tracked = set(git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0")) - {""}
