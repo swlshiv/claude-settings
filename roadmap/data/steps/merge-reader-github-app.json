@@ -1,12 +1,13 @@
 {
   "id": "merge-reader-github-app",
   "title": "Create and install the read-only GitHub App shiv-merge-reader, so merge-tool reads stop using the owner's GitHub limit",
-  "status": "todo",
+  "status": "doing",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-13T14:22:21-06:00",
+  "updatedAt": "2026-12-13T20:39:06-06:00",
   "why": "Merge-tool reads count against the owner's 5,000-an-hour GitHub limit.",
-  "note": "14:22 CST Dec 13 (GitHub App token lane, relayed, not checked). Waits on the owner; the lane waits for his 'done'. Not on the waiting page. Steps: 1) create the app: https://github.com/organizations/swlshiv/settings/apps/new?name=shiv-merge-reader&url=https://github.com/swlshiv/claude-settings&public=false&webhook_active=false&contents=read&pull_requests=read&issues=read&checks=read&statuses=read&actions=read&administration=read&members=read 2) generate a private key at https://github.com/organizations/swlshiv/settings/apps/shiv-merge-reader 3) install on only claude-settings: https://github.com/organizations/swlshiv/settings/apps/shiv-merge-reader/installations 4) on the Mac: cd ~/Downloads && mkdir -p ~/.config/claude-merge-app && mv shiv-merge-reader.*.private-key.pem ~/.config/claude-merge-app/key.pem && chmod 600 ~/.config/claude-merge-app/key.pem . The key is never pasted anywhere. Related: step gh-quota-budget.",
-  "source": "GitHub App token lane's message, Dec 13 2026"
+  "note": "20:39 CST Dec 13 triage: the App shiv-merge-reader exists (PR 4785 body: its limit read 15,000 at 12:58 CST). PR 4785, which makes the merge tool read with it, is in the merge queue; not live. The GitHub App session asks him, in its chat, whether Claude sessions get their own read-only App (its pick: measure an hour after 4785 lands). Related: step gh-quota-budget.",
+  "source": "GitHub App token lane's message, Dec 13 2026",
+  "pr": 4785
 }
