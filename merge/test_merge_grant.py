@@ -41,6 +41,7 @@ def body_with_grant(test, rounds, net, grant):
 def ruled_entry(rid, **fields):
     """The entry of ruling `rid` as the ruled store reads it: an open entry that check_entry passes. `fields` replace its keys. This file is the one
     home of the fixture: test_merge.py holds no caller of a ruling file."""
+    # copy-of: lint/test_report_guard_review.py: a ruling entry's key names, which the ruled store reads; that suite writes one as a file and imports nothing from this one
     return {"id": rid, "at": "2026-11-15T01:43:00-06:00", "ruling": "fixture: the owner's ruling", "source": "fixture",
             "status": "open", "supersedes_none": "fixture: the ruling names no guard rule", **fields}
 

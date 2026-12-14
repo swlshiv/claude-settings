@@ -40,7 +40,6 @@ import fnmatch  # noqa: E402  the temp-file cases match merge-live names
 from datetime import datetime as _datetime, timedelta as _timedelta, timezone as _timezone  # noqa: E402  the live file's readAt against the merge commit's time
 import test_rule_audit as audit  # noqa: E402  the cite pattern and the exempt list, one home (lint/test_rule_audit.py)
 import test_compliance_probes as aligned  # noqa: E402  the aligned group's record and citing-unit fixture text, one home (lint/test_compliance_probes.py)
-import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: no hook module shadows one this suite imports
 import guard as hook_guard  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard.py)
 import guard_merge as merge_guard  # noqa: E402  _ready_stood_shas, the merge guard's reader of a ready line (hooks/guard_merge.py)
@@ -26856,6 +26855,26 @@ class ReviewNoRestart(ReviewEnv):
         self.assertGreaterEqual(fix, 0, "the restart refusal does not offer a fix verifier on the delta when the trees differ:\n" + err)
         self.assertLess(fix, recut, "the restart refusal names the new branch before the fix verifier:\n" + err)
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
+
+        # The newest earlier record holds round 3 alone, so a fix form that reposts it is refused: the refusal prints the full form after a
+        # passed round 3, and that no round is left after a failed one.
+        head_b = "3c" * 20
+        two = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE[:2])
+        trees = {REVIEW_OLD_HEAD: SOURCE_TREE, head_b: SOURCE_TREE, self.head(): OTHER_TREE}
+        for verdict in ("PASS", "FAIL"):
+            with self.subTest(f"round 3 alone, {verdict}"):
+                alone = record_text(head=head_b, rounds=(f"Round 3: reviewer, sonnet, {verdict}",))
+                host = self.host_with_trees(trees, two, alone)
+                rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
+                self.assertEqual((rc, out), (2, ""), "the restarting record was not refused:\n" + out + err)
+                self.assertEqual(self.at(err, self.REMEDY_FIX), -1, "the restart refusal prints a fix form it would refuse:\n" + err)
+                if verdict == "FAIL":
+                    self.assertIn("no round is left", err, "the refusal after a failed round 3 does not say no round is left:\n" + err)
+                    continue
+                self.assertRegex(err, r"rounds 1-3 in one record with no Fix check line", "the refusal does not print the full form:\n" + err)
+                full = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:PASS")
+                rc, out, err = self.run_args(*self.review_argv(*full), host=self.host_with_trees(trees, two, alone))
+                self.assert_accepted(rc, out, err)
 
     def test_replacement_8c_after_a_failed_fix_verifier_the_restart_refusal_names_the_next_round_before_a_new_branch(self):
         # the earlier record's fix verifier failed, so no fix verifier can start from it, and the trees differ: the next round comes before the new branch
