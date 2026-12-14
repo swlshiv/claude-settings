@@ -28,11 +28,12 @@ The log's named reader is the owner at his review.
 Input Needed: a reply with an Input Needed item is judged on every Stop, besides the sample, so
 each handed-off step is checked for its reason and the check. It is also checked for a pick that can
 be undone, which the session takes and does not ask (rule questions-go-to-owner), and for a pick a standing grant lets
-the session take, even a merge. The merge grant's first sentence rides the older rules' prompt, read at import from its
+the session take, even a merge. The merge grant's first sentence rides the older rules' prompt, read from its
 one home, the "Merge in any repo" bullet under "Standing grants" in this repo's .claude/CLAUDE.md (`read_merge_grant`).
+The judge's own run reads it as the module loads; an import by the name reply_judge (the report guard) reads nothing.
 It is the one grant carried; the prompt holds no other grant. With no grant read, the prompt has no grant sentence, no
 flag for a grant-covered pick and no "unless a standing grant" exception; a tree with no such file prints nothing. Cost:
-one small file read per process; no model call, new process or file. The label is read in code, not by the
+one small file read per judge run; no model call, new process or file. The label is read in code, not by the
 model, from lint/report_guard.py LABEL_ORDER (the one home; lint/ lands beside hooks/). If that
 import fails, the Stop is judged and one stderr line says so.
 
@@ -137,7 +138,9 @@ def read_merge_grant():
         return ""
 
 
-GRANT_SENTENCE = read_merge_grant()
+# An import by the name reply_judge is lint/report_guard.py taking the Input Needed reader, on most Stops. It builds no
+# prompt, so it reads no grant file.
+GRANT_SENTENCE = "" if __name__ == "reply_judge" else read_merge_grant()
 # The grant wording rides only with the grant itself: with none read, the judge is told of no grant.
 UNDOABLE_GRANT_EXCEPTION = ", unless a standing grant lets the session take it" if GRANT_SENTENCE else ""
 GRANT_FLAG_SENTENCE = ("Also flag an Input Needed item whose pick a standing grant lets the session take, even a merge; "
