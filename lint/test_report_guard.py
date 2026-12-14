@@ -5259,6 +5259,119 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                 out = self.stop([human("decide"), *send, assistant_text(self.reply(self.PICK))])
                 self.assert_blocked(out, "Pick guard")
 
+    # Relayed question: a peer's "?" sentence that the reply's Input Needed item quotes, word for word with the
+    # spacing collapsed and the case folded. It owes the same send to the page writer as a question the reply asks itself.
+    RELAYED = "Should we merge it?"
+    RELAY_MAIL = "Windows lane status: green. " + RELAYED + " Reply by 5pm."
+    QUOTED_ASK = 'The Windows lane asks "%s"' % RELAYED
+
+    def test_rq_red_quoted_peer_question_blocks_with_no_send(self):
+        # Catches: a "?" sentence quoted in Input Needed read as no question, so a peer's question that the reply relays
+        # never reaches the page writer. A nested blockquote of the same sentence, and a differently cased and spaced quote, owe the send too.
+        for label, body in (("quoted", [self.QUOTED_ASK]),
+                            ("nested blockquote", ["The Windows lane asks:", "> " + self.RELAYED]),
+                            ("case and spacing", ['The Windows lane asks "should  we MERGE it?"'])):
+            with self.subTest(form=label):
+                out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL), assistant_text(self.reply(body))])
+                self.assert_blocked(out, "Pick guard")
+
+    def test_rq_green_quoted_peer_question_with_a_delivered_send_passes(self):
+        # Catches: the green control of the block above. A delivered send to the page writer after the peer mail passes it.
+        out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL), *self.writer_read(self.WRITER),
+                         *self.send(session_id=self.WRITER, result=self.DELIVERED),
+                         assistant_text(self.reply([self.QUOTED_ASK]))])
+        self.assertIsNone(out)
+
+    def test_rq_green_quoted_owner_question_is_no_relay(self):
+        # Catches: a "?" sentence the owner typed, quoted back in Input Needed, read as a peer's relayed question.
+        out = self.stop([human(self.RELAYED), assistant_text(self.reply([self.QUOTED_ASK]))])
+        self.assertIsNone(out)
+
+    def test_rq_green_quoted_question_in_no_peer_mail_is_no_relay(self):
+        # Catches: a quoted "?" sentence matched to a peer mail that holds some other question, not the quoted one.
+        out = self.stop([human("decide"), peer_msg("Is the Linux lane green?"),
+                         assistant_text(self.reply([self.QUOTED_ASK]))])
+        self.assertIsNone(out)
+
+    def test_rq_red_lane_quoted_peer_question_blocks_with_no_parent_send(self):
+        # Catches: a lane's relayed question passing with no send to its parent. A lane's chat never reaches the owner.
+        out = self.lane(peer_msg(self.RELAY_MAIL), assistant_text(self.reply([self.QUOTED_ASK])))
+        self.assert_blocked(out, "Lane pick guard", "its parent")
+
+    def test_rq_green_lane_quoted_peer_question_passes_with_a_parent_send(self):
+        # Catches: a lane's send to its parent not read as the send for a relayed question, in either parent form.
+        forms = (("@parent", self.send(session_id="@parent")), ("parent id", self.send(session_id=self.PARENT)))
+        for label, send in forms:
+            with self.subTest(form=label):
+                out = self.lane(peer_msg(self.RELAY_MAIL), *send, assistant_text(self.reply([self.QUOTED_ASK])))
+                self.assertIsNone(out)
+
+    def test_rq_green_peer_question_not_quoted_in_input_needed_is_no_relay(self):
+        # Catches: a peer's "?" sentence that the reply's Input Needed does not quote read as a question owed a send.
+        out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL),
+                         assistant_text(self.reply(["The Windows lane is green; nothing is needed from you."]))])
+        self.assertIsNone(out)
+
+    def test_rq_red_marked_up_quote_of_a_peer_question_blocks_with_no_send(self):
+        # Catches: a quote wrapped in bold markup never matched its peer sentence, so a relayed question passed with no send.
+        out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL),
+                         assistant_text(self.reply(['The lane asks "**Should we merge it?**"']))])
+        self.assert_blocked(out, "Pick guard")
+
+    def test_rq_red_labelled_quote_of_a_peer_question_blocks_with_no_send(self):
+        # Catches: a quote with a label before the peer's sentence ("Q: ...") failed to match it, so the relay passed with no send.
+        out = self.stop([human("decide"), peer_msg(self.RELAY_MAIL),
+                         assistant_text(self.reply(['"Q: Should we merge it?"']))])
+        self.assert_blocked(out, "Pick guard")
+
+    def test_rq_green_short_quote_inside_a_longer_peer_question_passes(self):
+        # Catches: a one-word quote ("ok?") matched inside a longer peer question by substring, which blocked a reply that relays nothing.
+        out = self.stop([human("decide"), peer_msg("Lane 3 is ok? Yes."),
+                         assistant_text(self.reply(['Reply "ok?" to approve']))])
+        self.assertIsNone(out)
+
+    def test_rq_green_short_quote_inside_a_peer_word_passes(self):
+        # Catches: a quote ("Ready?") that is the end of a peer word ("Already?") matched by substring, which blocked a reply that relays nothing.
+        out = self.stop([human("decide"), peer_msg("Already? yes"),
+                         assistant_text(self.reply(['The lane asks "Ready?"']))])
+        self.assertIsNone(out)
+
+    def test_rq_red_quote_of_a_peer_question_the_mail_also_quotes_blocks_with_no_send(self):
+        # Catches: a peer question that the mail itself quotes read as no relay, so the reply's quote of it passed with no send.
+        mail = 'Windows lane status: green. The lane asks "Should we merge it?" Reply by 5pm.'
+        out = self.stop([human("decide"), peer_msg(mail),
+                         assistant_text(self.reply(['The Windows lane asks "Should we merge it?"']))])
+        self.assert_blocked(out, "Pick guard")
+
+    def test_rq_red_curly_quoted_peer_question_blocks_with_no_send(self):
+        # Catches: a curly-quoted question failed to match its peer sentence, in the reply's quote or in the mail, so the relay passed with no send.
+        mail_curly = "Windows lane status: green. The lane asks “Should we merge it?” Reply by 5pm."
+        for label, mail, body in (("curly in Input Needed", self.RELAY_MAIL,
+                                   ["The Windows lane asks “Should we merge it?”"]),
+                                  ("curly in the mail", mail_curly, ['The Windows lane asks "Should we merge it?"'])):
+            with self.subTest(form=label):
+                out = self.stop([human("decide"), peer_msg(mail), assistant_text(self.reply(body))])
+                self.assert_blocked(out, "Pick guard")
+
+    def test_rq_red_peer_question_in_parentheses_blocks_with_no_send(self):
+        # Catches: a bracket before a peer's question kept it from matching its quote, so the relay passed with no send.
+        mail = "Windows lane status: green. (Should we merge it?) Reply by 5pm."
+        out = self.stop([human("decide"), peer_msg(mail),
+                         assistant_text(self.reply(['The Windows lane asks "Should we merge it?"']))])
+        self.assert_blocked(out, "Pick guard")
+
+    def test_rq_green_version_question_about_another_version_is_no_relay(self):
+        # Catches: a quote split at the dot of "v2.0" matched a peer question about v3.0 by its tail "0 ready to ship today?".
+        out = self.stop([human("decide"), peer_msg("Is v3.0 ready to ship today?"),
+                         assistant_text(self.reply(['The lane asks "Is v2.0 ready to ship today?"']))])
+        self.assertIsNone(out)
+
+    def test_rq_green_non_boundary_suffix_of_a_peer_question_is_no_relay(self):
+        # Catches: a quote that is only the tail of a peer word ("should" inside "Whoshould") matched as a suffix.
+        out = self.stop([human("decide"), peer_msg("Whoshould we merge it now?"),
+                         assistant_text(self.reply(['The lane asks "should we merge it now?"']))])
+        self.assertIsNone(out)
+
     # Owner-facing turn with no meta/page read: the layout's "page-writer" key is the writer.
 
     def test_qm_layout_writer_green_send_to_the_key_id_passes(self):
@@ -7571,11 +7684,12 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertIn("Unvetted guard", self.reason(out), out)
         self.assertEqual(len(self.model_calls()), 1)
 
-    # Two git starts: the one this claim already counted, and the ruled store's ls-tree (one start when the roadmap ref is absent).
-    def test_a_relayed_question_costs_two_git_processes_and_one_model_call(self):
+    # Three git starts: the roadmap read, the ruled store's ls-tree (one start when the roadmap ref is absent), and the key
+    # path's one git for-each-ref for the live lease row. The stub counts starts only, so the argv is not checked here.
+    def test_a_relayed_question_costs_three_git_processes_and_one_model_call(self):
         self.stop(self.ci, RELAY, answer=tcj.ALLOW)
         self.assertEqual(len(self.model_calls()), 1)
-        self.assertEqual(self.git_starts(), 2)
+        self.assertEqual(self.git_starts(), 3)
 
     def test_a_prose_question_costs_two_git_processes_and_one_model_call(self):
         self.stop(self.ci, PROSE_Q, answer=tcj.ALLOW)
@@ -9108,7 +9222,8 @@ class MistakeNamesGuardTests(unittest.TestCase):
 
 # The cost of one Stop (the past-ruling check, which reads the ruled store and the roadmap through git and makes one model
 # call). A reply that relays questions makes one past-ruling model call for all of them, and two git processes: the
-# ruled-store ls-tree and the roadmap cat-file. A reply with no question starts nothing. Each judged call, an allow or a
+# ruled-store ls-tree and the roadmap cat-file. On the key path (no meta/page read) a pick also starts one git for-each-ref
+# for the live lease/triage row, so three. A reply with no question starts nothing. Each judged call, an allow or a
 # refusal, appends its judge-call line to guard.log under the config dir (a refusal its deny line too), and writes no
 # other file (ruling 107a, owner 23:12 CST Dec 4, 2026).
 
@@ -9143,18 +9258,25 @@ class CostTests(unittest.TestCase):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])
         self.assertEqual((run["models"], run["children"], run["files"]), ([], [], []))
 
-    def test_a_reply_with_one_question_costs_one_model_call_and_two_git_reads(self):
+    def assert_three_git_reads(self, run):
+        """The key path reads the live lease/triage row once, with one git for-each-ref start (report_guard's
+        _triage_send_id, through own_session._lease_rows). With the ruled-store ls-tree and the roadmap cat-file, three."""
+        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
+                         "three children, the ruled-store ls-tree, the roadmap cat-file and the lease row's for-each-ref; "
+                         "got %r" % run["children"])
+        self.assertEqual(sum("for-each-ref" in argv for argv in run["children"]), 1,
+                         "the lease row is read by one git for-each-ref start; got %r" % run["children"])
+
+    def test_a_reply_with_one_question_costs_one_model_call_and_three_git_reads(self):
         run = self.stop(self.ci, RELAY, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "one question, one past-ruling call; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assert_three_git_reads(run)
         self.assert_one_judge_call_line(run)
 
-    def test_two_relayed_questions_cost_one_model_call_and_two_git_reads(self):
+    def test_two_relayed_questions_cost_one_model_call_and_three_git_reads(self):
         run = self.stop(self.ci, TWO_QUESTIONS, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "both questions share one past-ruling call; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assert_three_git_reads(run)
         self.assert_one_judge_call_line(run)
 
     def test_a_refused_relayed_question_blocks_once_and_appends_one_guard_log_line(self):
