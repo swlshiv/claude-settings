@@ -14,7 +14,7 @@ Question: may a session send an empty body, or a lone placeholder, to a pull req
 
 Mistake: a session sends the lone word `PLACEHOLDER`, or nothing, as the whole body. Incident: a lane sent `PLACEHOLDER` as the whole body of pull request #1969 and restored it within a minute (08:23 CST Nov 8). Harm: the review record and the `Merge-after` lines that the merge tool and the lane lint read are lost. Risk kind: named incident, one.
 
-Cost: a substring test per shell call. A call whose text holds `gh` and `pr` is split and tokenized. A call with a body file reads at most 64 KiB of that one file. No process, timer or file written. A refusal appends one line to the guard log, which `lint/guard_log_report.py` reads. Not pinned.
+Cost: a substring test per shell call, not pinned. A call whose text holds `gh` and `pr` is split and tokenized, not pinned. A call with a body file reads at most 64 KiB of that one file, not pinned. No process, timer or file written. A refusal appends one line to the guard log, which `lint/guard_log_report.py` reads, not pinned.
 
 ## Unguarded
 

@@ -14,7 +14,7 @@ Question: may a session re-run a CI run after it edits the pull request body, wi
 
 Mistake: a session fixes a red check by editing the body, then re-runs the run. Harm: the re-run is red again, and its run time is lost. Source: lane ready-stage-in-ci's message, Dec 13 2026, relayed and not measured. Risk kind: likely risk.
 
-Cost: a substring test per shell call. Only a call that re-runs reads the transcript, once. No GitHub read, process, timer or file written. Not pinned.
+Cost: a substring test per shell call, not pinned. Only a call that re-runs reads the transcript, once, not pinned. No GitHub read, process, timer or file written.
 
 ## Unguarded
 

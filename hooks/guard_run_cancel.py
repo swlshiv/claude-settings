@@ -24,8 +24,8 @@ import sys
 from guard_core import (SHELL_TOOLS, cap_safe, inline_script, lint_dir, resolve_default_base, segment_tokens,
                         split_segments, strip_heredoc_bodies)
 import guard_core  # attribute call keeps `refuse` readable by rule_audit
-from guard_merge import (DISPATCH_REPO_NAME, READY_PUSH_LIST_SECONDS, _gh_root_repo_flag, gh_api_parts, gh_call_of,
-                         gh_root_repo_value, git_call_of, merge_module)
+from guard_merge import (DISPATCH_REPO_NAME, READY_PAGE_MCP_TOOL, READY_PUSH_LIST_SECONDS, _gh_root_repo_flag, gh_api_parts,
+                         gh_call_of, gh_root_repo_value, git_call_of, merge_module)
 from guard_push_delete import DEFAULT_BRANCH_FALLBACK, push_target
 from _nowindow import HANG_SECONDS_DEFAULT  # the one hang definition: a job whose step ended inside it is not hung
 
@@ -185,7 +185,6 @@ RERUN_ROUTE = re.compile(r"^(?:https?://[^/\s]+)?/?(?:repos/[^/\s]+/[^/\s]+/)?"
                          r"actions/(?:runs/[^/\s]+/rerun(?:-failed-jobs)?|jobs/[^/\s]+/rerun)/?$")
 PULL_ROUTE = re.compile(r"(?:^|/)pulls/[^/\s]+/?$")
 MCP_RERUN_METHODS = ("rerun_workflow_run", "rerun_failed_jobs")
-MCP_BODY_TOOL = "mcp__github__update_pull_request"
 MCP_PUSH_TOOLS = ("mcp__github__push_files", "mcp__github__create_or_update_file", "mcp__github__delete_file",
                   "mcp__github__update_pull_request_branch")
 RERUN_REASON = (
@@ -248,7 +247,7 @@ def _use_acts(use) -> list:
         if not isinstance(command, str) or not any(word in command for word in ("push", "edit", "pulls")):
             return []
         return shell_acts(command)
-    if name == MCP_BODY_TOOL:
+    if name == READY_PAGE_MCP_TOOL:  # the one home of the MCP update tool's name
         return ["edit"] if "body" in given else []
     return ["push"] if name in MCP_PUSH_TOOLS else []
 
