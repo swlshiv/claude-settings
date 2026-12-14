@@ -42,7 +42,8 @@ from shared_names import LANE_TAG
 START_TOOLS = SPAWN_TOOLS + ("Workflow", SESSION_TOOL)
 MEMORY_BUSY_ROW, MEMORY_FULL_ROW = "memory-busy", "memory-full"   # the rows of hooks/limits.json that hold the two memory points (owner, 16:41 CST Dec 10 2026)
 LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB = 10.0, 15.0   # busy: free under the smaller of the two
-LOAD_FULL_DISK_SHARE, LOAD_FULL_DISK_GB = 15.0, 5.0   # full: free under the smaller of the two; also the floor a running job stops at
+FULL_DISK_SHARE_ROW, FULL_DISK_GB_ROW = "disk-full-share", "disk-full-gb"   # the rows of hooks/limits.json that hold the full disk line (owner, 19:34 CST Dec 13 2026)
+LOAD_FULL_DISK_SHARE, LOAD_FULL_DISK_GB = 15.0, 5.0   # full: free under the smaller of the two; also the floor a running job stops at. The shipped values of those two rows (row_point)
 GIB = 2 ** 30
 LOAD_CITE = "(decision machine-load-brake, a busy or full machine starts no new lane or agent)"
 LOAD_LANE_CITE = "(decision machine-load-brake, a full machine stops a running agent at its next shell or file write)"
@@ -158,13 +159,19 @@ def cpu_full_limit(platform=None, mode=None):
 MEMORY_FALLBACK_POINTS = {MEMORY_BUSY_ROW: 80.0, MEMORY_FULL_ROW: 90.0}
 
 
-def memory_point(row_id):
-    """The memory percent a row of hooks/limits.json holds (MEMORY_BUSY_ROW, MEMORY_FULL_ROW). When the file or the row cannot be
-    read, the shipped point of that row (MEMORY_FALLBACK_POINTS): an unread point never counts as absent."""
+def row_point(row_id, shipped):
+    """The number a row of hooks/limits.json holds, or `shipped` when the file or the row cannot be read: an unread point never
+    counts as absent."""
     try:
         return float(limits.limit(row_id))
     except Exception:
-        return MEMORY_FALLBACK_POINTS.get(row_id)
+        return shipped
+
+
+def memory_point(row_id):
+    """The memory percent a row of hooks/limits.json holds (MEMORY_BUSY_ROW, MEMORY_FULL_ROW), or its shipped point
+    (MEMORY_FALLBACK_POINTS) when it cannot be read."""
+    return row_point(row_id, MEMORY_FALLBACK_POINTS.get(row_id))
 
 
 def _judge(per_cpu, limit, caller, mode=MODE_NORMAL) -> dict:
@@ -595,8 +602,9 @@ def load_full(reading, disk_only=False) -> list:
         return []
     memory = _load_value(reading, "memory_pct")
     disk, disk_total = _load_value(reading, "disk_free_gb"), _load_value(reading, "disk_total_gb")
-    disk_full = (disk is not None and disk_total is not None
-                 and disk < min(disk_total * LOAD_FULL_DISK_SHARE / 100.0, LOAD_FULL_DISK_GB))
+    disk_full = (disk is not None and disk_total is not None   # the disk rows are read only when a drive was read
+                 and disk < min(disk_total * row_point(FULL_DISK_SHARE_ROW, LOAD_FULL_DISK_SHARE) / 100.0,
+                                row_point(FULL_DISK_GB_ROW, LOAD_FULL_DISK_GB)))
     full_point = None if disk_only else memory_point(MEMORY_FULL_ROW)   # the memory row is read only when memory is judged
     return [t for t in (not disk_only and memory is not None and full_point is not None and memory > full_point
                         and "memory %.1f%% in use" % memory,
