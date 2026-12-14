@@ -539,11 +539,12 @@ def covers(entry, tool):
     return re.fullmatch(entry.get("matcher", ""), tool) is not None
 
 
-# The Agent judge's Explore clause as settings.json carries it, whitespace folded to single spaces.
-# The fix is sonnet only (owner, Dec 13 2026). The block condition still names opus as allowed: that is the builder's product
-# change to hooks/call_judge.py SPAWN_PROMPT, and this pin follows the product text until it lands.
+# The Agent judge's Explore clauses as hooks/call_judge.py SPAWN_PROMPT carries them, whitespace folded to single spaces.
+# Two arms: a haiku or unset model blocks (EXPLORE_CLAUSE); an Audit: Explore on opus is sonnet only (AUDIT_CLAUSE, owner,
+# Dec 13 2026: "just keep it to sonnet"). Each arm is pinned on its own, so a failure names one arm.
 EXPLORE_CLAUSE = ("and the call's model field is neither sonnet nor opus (haiku, or no model field, blocks; "
-                  "text in the brief does not count); the fix is model sonnet with effort high")
+                  "text in the brief does not count).")
+AUDIT_CLAUSE = ("an audit Explore is sonnet only. For either block the fix is model sonnet with effort high")
 
 
 def explore_clause_pinned(text):
@@ -586,8 +587,23 @@ class ProseJudgeRow(unittest.TestCase):
     def test_explore_rule_names_sonnet_as_its_fix(self):
         # Owner, Dec 13 2026: an audit Explore runs sonnet only, so the fix the judge names is sonnet with effort high.
         # A word pin ("opus" appears) also holds for a reversed clause, so the pin is the whole clause.
-        self.assertIn(EXPLORE_CLAUSE, self.agent_prompt(),
-                      "the Agent judge's Explore clause is not the pinned text: the fix may name another model")
+        self.assertIn(AUDIT_CLAUSE, self.agent_prompt(),
+                      "the Agent judge's audit Explore clause is not the pinned text: the fix may name another model")
+
+    def test_audit_explore_mutants_fail_the_pin(self):
+        # Catches: the audit row allowing opus, as the merge base's pin ("sonnet or opus") did. Each mutant replaces the
+        # real clause in memory; the pin must refuse all.
+        text = self.agent_prompt()
+        self.assertIn(AUDIT_CLAUSE, text, "no audit clause in the Agent judge prompt: nothing to mutate")
+        mutants = {
+            "opus allowed": AUDIT_CLAUSE.replace("an audit Explore is sonnet only", "an audit Explore may run sonnet or opus"),
+            "fix is opus": AUDIT_CLAUSE.replace("model sonnet with effort high", "model opus with effort high"),
+        }
+        for name, clause in mutants.items():
+            with self.subTest(mutant=name):
+                self.assertNotEqual(clause, AUDIT_CLAUSE, "the mutant did not change the clause")
+                self.assertNotIn(AUDIT_CLAUSE, text.replace(AUDIT_CLAUSE, clause),
+                                 "the pin passes the %s mutant" % name)
 
     def test_explore_rule_still_blocks_haiku_or_unset(self):
         self.assertTrue(explore_clause_pinned(self.agent_prompt()),
