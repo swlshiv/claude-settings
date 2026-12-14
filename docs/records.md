@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 9abd2cc148104acdc2e4189e5b0d58a600f0d504
+Built from commit a864a18df4d2f02e6be58fdf909ddff06887cf85
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -417,6 +417,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `agents-get-standing-rules` | Owner, 2026-10-12: a SubagentStart hook injects the standing rules, so a brief need not retype them. | [`docs/decisions/agents-get-standing-rules.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/agents-get-standing-rules.md) |
 | `an-agent-outside-its-home-tree-must-stop` | Each session writes only inside its own checkout. | [`docs/decisions/an-agent-outside-its-home-tree-must-stop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/an-agent-outside-its-home-tree-must-stop.md) |
 | `bare-merge-asks` | Orchestrator call (lane bare-gh-merge-ask), changed by the owner's sort of 2026-11-23 11:07 CST (decision `guards-never-ask`). | [`docs/decisions/bare-merge-asks.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/bare-merge-asks.md) |
+| `blank-pr-body-refused` | Question: may a session send an empty body, or a lone placeholder, to a pull request? | [`docs/decisions/blank-pr-body-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/blank-pr-body-refused.md) |
 | `catalog-cells-never-cut` | The cell cap in `docs/catalog.md` sits above the longest cell, so no cell is cut. | [`docs/decisions/catalog-cells-never-cut.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/catalog-cells-never-cut.md) |
 | `ci-wait-reads-run-status` | Owner, 2026-10-16 01:47 CDT ("Status read only") and 03:00 CDT ("Change them too"): no program and no agent runs `gh run watch`, in the foreground or the background. | [`docs/decisions/ci-wait-reads-run-status.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ci-wait-reads-run-status.md) |
 | `claims-carry-backing` | Owner goal, 2026-11-06 11:36 CST: every definitive prose claim is backed and verifiable. | [`docs/decisions/claims-carry-backing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/claims-carry-backing.md) |
@@ -452,6 +453,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ready-mcp-mark-guard` | Question: may a session mark a pull request ready by the GitHub MCP update tool (draft false) when `merge <pr> --ready` has not passed its ready checks on that pull request's current head? | [`docs/decisions/ready-mcp-mark-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ready-mcp-mark-guard.md) |
 | `record-cites-live-code` | Owner ruling, waiting-page item 386, titled "Make merges keep pace with reviews: which parts do you want?", answered 2026-11-08T04:25:43Z, which is 2026-11-07 22:25 CST. | [`docs/decisions/record-cites-live-code.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/record-cites-live-code.md) |
 | `records-index-at-merge` | Each repo that keeps records has one generated index page, `docs/records.md`. | [`docs/decisions/records-index-at-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/records-index-at-merge.md) |
+| `rerun-after-body-edit-guard` | Question: may a session re-run a CI run after it edits the pull request body, with no push between? | [`docs/decisions/rerun-after-body-edit-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/rerun-after-body-edit-guard.md) |
 | `rm-path-wrapper` | `bin/rm` sits ahead of the real `rm` on PATH, for Claude sessions only. | [`docs/decisions/rm-path-wrapper.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/rm-path-wrapper.md) |
 | `ruled-store-one-home` | The owner's rulings that main has not taken in sit in one store: `roadmap/rulings/<slug>.json` on `origin/roadmap`, one file per ruling. | [`docs/decisions/ruled-store-one-home.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ruled-store-one-home.md) |
 | `run-cancel` | Question: who may cancel a CI run? | [`docs/decisions/run-cancel.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/run-cancel.md) |
