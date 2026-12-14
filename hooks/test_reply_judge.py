@@ -1779,6 +1779,15 @@ def case_prompt_carries_the_standing_grants():
     check("prompt: the cannot-be-undone rule yields to a standing grant",
           has_pin(sentences, ("never flag",), ("cannot be undone",), ("unless",), ("grant",)), sentences)
 
+    # A caller that imports this module under the name reply_judge (hooks/test_question_form.py does) must still get
+    # the grant from build_prompt. The check reads that text, not a constant, so the grant may move to build time.
+    spec = importlib.util.spec_from_file_location("reply_judge", MODULE_PATH)
+    by_name = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(by_name)
+    built = by_name.build_prompt(MERGE_PICK)
+    check("import by name: build_prompt carries the grant as the judge reads it",
+          GRANT_LEAD + MERGE_GRANT in built, built[:300])
+
     # No grant file. Scope first (P7): one call whose prompt holds the ask rule and the cannot-be-undone rule, so the
     # absence checks cannot pass on an empty or a new-rules-only prompt.
     root = os.path.join(ROOT, "no-grant")
