@@ -26,9 +26,9 @@ Reports covers the report shape, the labels, and the pace numbers. It holds each
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit eca8fd9c7cef87fee18ba1d9322befc6d35e0df6
+Built from store commit fa2ef03210722089383669a137b1f508a1230dd2
 
-Built from records commit dfe3291aa2f521df9135e551c95f42005f91effe
+Built from records commit 2a46e7b56622edad1e8a29599049578e0bab2f70
 
 - owner, 2026-11-13T22:28:32-06:00: `"A: Sign the six changes; a new lane edits the style file, with a red test first where a check cites a rule (recommended)"` — store own-807-a-stylisms-sign, step stylisms-rules-table
 - owner, 2026-11-13T22:25:52-06:00: `"dont drop that - i always prefer claude to do everything that it can for me , for me, i wanna always be lazy | i disagree on: CHANGE style-press-has-link: move to the waiting-page skill; the guard stays too, i prefer links/images in line where possible"` — store own-800-stylisms-two-keeps, step stylisms-rules-table
@@ -43,7 +43,7 @@ Built from records commit dfe3291aa2f521df9135e551c95f42005f91effe
 - record, 2026-10-12: The reply judge reads every reply and never refuses, ruling text: `` The Stop reply judge is `hooks/reply_judge.py`, a command hook (owner ruling 2026-10-12), because a prompt hook cannot exit on a field in code. `` — reply-judge-samples-never-refuses, no step
 - record, 2026-11-01: A reply never says a record was rewritten for a ruling it predates, ruling text: `` The report guard (`lint/report_guard.py`) checks each landed turn's reply. `` — rewrite-cite-predates-ruling, no step
 - record, 2026-11-06: A mistake Claude made means a guard is missing, ruling text: `Owner, 2026-11-06 11:38 CST: AI sometimes assumes it broke something by accident.` — mistake-means-missing-guard, no step
-- record, 2026-11-24: Checkpoints keep the handoff current, ruling text: `Auto-compact drops detail.` — precompact-handoff, no step
+- record, 2026-12-13: Checkpoints keep the handoff current, ruling text: `Auto-compact drops detail.` — precompact-handoff, no step
 - record, no date: The Central clock fill builds only the fill mark, ruling text: `The owner ruled 40a on question 40.` — clock-fill-mark-only, no step
 - record, no date: Keep-going check: one concept, ruling text: `The keep-going check is one concept: a Stop check that reads a session's report and acts when the report leaves queued work unstarted.` — keep-going-check-one-concept, no step
 - record, no date: A list cut for a reader ends with its total, ruling text: `Owner, 14:10 CST Dec 12, 2026: one helper cuts a list and ends it with its total, a check fails a list cut by hand, and the old places are fixed in place.` — cut-lists-end-with-total, no step
