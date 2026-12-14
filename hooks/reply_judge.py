@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
+"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. Each finding comes back as a note on the next turn, one note per Stop, and writes one guard.log line.
 
 It is a command hook, not a `type: prompt` hook, because a prompt hook cannot exit on a field
 in code. This hook does: `stop_hook_active` true means this Stop is already a rewrite, so it
@@ -8,21 +8,22 @@ exits 0 at once and never calls the model.
 The model call is `decision_watch.invoke_model`, the one home for it: the model and effort of this judge's row in the model table (decision agent-model-cap),
 `--safe-mode`, no tools, and an empty config dir and scratch cwd, so the child cannot fire this
 hook again. This file passes its own accepted answer, `{"ok": true|false}`; any other key rides along unchecked. A Stop that sends only the two newer rules accepts an answer with no `ok`, since
-it reads none; the prompt with the older rules still needs `ok`.
+only its bare-claim check can set it; the prompt with the older rules still needs `ok`.
 
-The answer has two fields. `ok` and `reason` judge the older rules, and only that `reason` is ever printed in the note.
+The answer has two fields. `ok` and `reason` judge the older rules.
 `new_rules` is a list of {"rule": <id>, "reason": <text>}, one item per finding on a newer rule (roles-findings-are-debts-or-notes,
-parallelism-keep-going, both CLAUDE.md anchors). Each valid item is one guard.log line and is never printed. An item that is
+parallelism-keep-going, both CLAUDE.md anchors). Each valid item is one guard.log line and one line of the note,
+`<rule id>: <reason>`, after the older `reason`. An item that is
 not a dict, or whose rule is not a newer rule's id, is ignored, and a `new_rules` that is not a list is ignored; neither
 changes the older verdict.
 
 Sampling: the older rules run on Stop n of a session (counting only Stops that carry a reply) when (n - 1) % 5 == 0, or when
 a trigger below holds. Every other Stop with a reply still makes its one model call, with a prompt that holds only the two
-newer rules (roles-findings-are-debts-or-notes, parallelism-keep-going), and its `ok` and `reason` are not read. A Stop makes one call whichever prompt it sends,
+newer rules (roles-findings-are-debts-or-notes, parallelism-keep-going), and its `ok` and `reason` count only for the bare-claim check of the read list below. A Stop makes one call whichever prompt it sends,
 never two. An empty reply makes no call. The count is a file per session under the state folder.
 
-Log only: a finding on a newer rule appends one guard.log line and prints no note, whichever prompt the Stop sent, so the owner reads the log before the
-rules interrupt a turn. Cost: one model call per Stop, one log append per finding, no new process beyond that call, no timer.
+Notes: each finding, on an older or a newer rule, is one guard.log line and part of the Stop's one note, whichever prompt
+the Stop sent. Cost: one model call per Stop, one log append per finding, no new process beyond that call, no timer.
 The log's named reader is the owner at his review.
 
 Input Needed: a reply with an Input Needed item is judged on every Stop, besides the sample, so
@@ -84,10 +85,9 @@ sentence (READS_SENTENCE, about 720 characters, and 160 more when the list is pa
 list (unmeasured; the durations on each guard.log line show it); no new process, file or timer.
 
 Fail open. Any model error, timeout or odd answer prints one line on stderr, exits 0, and
-refuses nothing. A finding never refuses: the hook runs async, and a finding on an older rule prints
-`{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": NOTE}}` on stdout, which the
-session reads as a note on the next turn. A finding on a newer rule prints nothing. An older `reason` that names a newer
-rule's id is logged and not printed, so no newer rule's text reaches the note.
+refuses nothing. A finding never refuses: the hook runs async, and a Stop with any finding prints one
+`{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": NOTE}}` object on stdout, which the
+session reads as a note on the next turn.
 """
 import hashlib
 import json
@@ -177,7 +177,7 @@ JUDGED_RULES = ("output-start-with-point", "style-cut-narration",
                 "verification-counts-from-rest", "style-measure-before-priority",
                 "verification-report-unknown-reads",
                 "roles-findings-are-debts-or-notes", "parallelism-keep-going")
-NEW_RULES = JUDGED_RULES[-2:]  # CLAUDE.md anchors, judged on every Stop; a finding is a log line and no note
+NEW_RULES = JUDGED_RULES[-2:]  # CLAUDE.md anchors, judged on every Stop; a finding is a log line and a note
 OLDER_RULES = JUDGED_RULES[:-2]
 JUDGE_RULE = "reply-judge"  # the guard.log rule when the reason names none of JUDGED_RULES
 REPLY_MAX = 12000  # the prompt rides stdin, so no argv cap; the clip bounds cost and latency only (unmeasured)
@@ -750,20 +750,21 @@ def main():
     reason = verdict.get("reason")
     if not isinstance(reason, str) or not reason.strip():
         reason = "reply judge: the reply breaks a style rule."
+    # One note per Stop: the older reason, then each newer finding led by its rule id. Each finding is also one log line.
+    parts = []
     # A Stop of the newer prompt asks for `ok` only for the bare-claim check, so only that rule's finding counts there.
     if verdict.get("ok") is False and (older or (reads is not None and rule_in(reason) == CORRECTION_RULE)):
         log_finding(session_id, stop_n, rule_in(reason), reason, verdict)
-        # The note carries the older reason alone. A reason that names a newer rule is logged and not printed,
-        # so no newer rule's text reaches the session.
-        if not any(r in reason for r in NEW_RULES):
-            note = reason
-            # Only a bare-claim finding asks for the correction line; a main-claim finding on the same rule does not.
-            if reads is not None and rule_in(reason) == CORRECTION_RULE and BARE_CLAIM_MARK in reason.casefold():
-                note += CORRECTION_NOTE_PARTIAL if reads[1] else CORRECTION_NOTE
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": note}}))
-    # Each newer-rule item is one log line and is never printed, on a Stop of either prompt.
-    for rule, reason in new_rule_items(verdict):
-        log_finding(session_id, stop_n, rule, reason, verdict)
+        note = reason
+        # Only a bare-claim finding asks for the correction line; a main-claim finding on the same rule does not.
+        if reads is not None and rule_in(reason) == CORRECTION_RULE and BARE_CLAIM_MARK in reason.casefold():
+            note += CORRECTION_NOTE_PARTIAL if reads[1] else CORRECTION_NOTE
+        parts.append(note)
+    for rule, new_reason in new_rule_items(verdict):
+        log_finding(session_id, stop_n, rule, new_reason, verdict)
+        parts.append("%s: %s" % (rule, new_reason))
+    if parts:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "\n".join(parts)}}))
     return 0
 
 
