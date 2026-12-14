@@ -1,0 +1,1 @@
+- guard-test-regex-reads-comments: PR 4809 (draft runs edited tests, merged): the regex `REGISTRATION_TEXT` in `hooks/test_guard.py` reads comments and strings as code. A false match can only fail a run. It cannot pass one. Seen: 2026-12-14 x1

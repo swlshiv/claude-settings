@@ -240,7 +240,8 @@ MISSING_ROWS = object()  # the rows file is absent: GUARD_ROUTE_ROWS names a pat
 
 
 def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, session=REPLY_SESSION,
-             fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local", transcript=None):
+             fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local", transcript=None,
+             hook_path=None):
     """One Stop, one new process. With no `config`, the config dir is fresh and empty, so the
     Stop is the session's first. A shared `config` carries the counter from Stop to Stop.
     `text` may be ABSENT: the payload then has no last_assistant_message key at all.
@@ -251,7 +252,7 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
     `doable` is the id the "doable_if_shown" stub looks for in the prompt.
     `surface` is "local" (the default: CLAUDE_CODE_REMOTE is unset) or "cloud" (CLAUDE_CODE_REMOTE is "true").
     `transcript` is the Stop's transcript_path: a list of records, written to the run folder, or a path sent as it is
-    (an unreadable one). None sends no transcript_path key."""
+    (an unreadable one). None sends no transcript_path key. `hook_path` is the script to run; None runs MODULE_PATH."""
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     os.makedirs(base, exist_ok=True)
@@ -303,7 +304,7 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
     if text is ABSENT:
         del payload["last_assistant_message"]
     proc = subprocess.run(
-        [sys.executable, MODULE_PATH],
+        [sys.executable, hook_path or MODULE_PATH],
         input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=60, env=env, cwd=base,
     )
@@ -1746,6 +1747,8 @@ def case_prompt_notes_an_undoable_pick():
           run.prompt()[:300])
     check("prompt: a sentence flags an Input Needed pick that can be undone",
           has_pin(sentences, ("input needed",), ("undo",), ("flag",)), sentences)
+    check("prompt: a sentence flags an Input Needed pick that a standing grant lets the session take, even a merge",
+          has_pin(sentences, ("input needed",), ("flag",), ("grant",), ("merge",)), sentences)
     check("prompt: a sentence has the session ask the consultant when one is reachable, else a refuter",
           has_pin(sentences, (ASK_RULE,), ("consult",), ("reachable",), ("refuter",)), sentences)
     check("prompt: that sentence has the consultant asked before the session takes the pick",
@@ -1759,8 +1762,8 @@ def case_prompt_notes_an_undoable_pick():
 def case_prompt_spares_irreversible_and_goal_picks():
     run = run_hook(UNDOABLE_ASK, answer=OK_ANSWER)
     sentences = rule_sentences(run, UNDOABLE_ASK)
-    check("prompt: never flag a pick that cannot be undone",
-          has_pin(sentences, ("never flag",), ("cannot be undone",)), sentences)
+    check("prompt: never flag a pick that cannot be undone, unless a standing grant covers it",
+          has_pin(sentences, ("never flag",), ("cannot be undone",), ("grant",)), sentences)
     check("prompt: never flag a pick that changes the owner's goal",
           has_pin(sentences, ("never flag",), ("goal",)), sentences)
     check("prompt: never flag work in another repo",
@@ -1779,6 +1782,69 @@ def case_undoable_pick_finding_logs_its_rule():
           run.code == 0 and isinstance(out, dict) and "decision" not in out
           and out.get("hookSpecificOutput", {}).get("additionalContext") == UNDOABLE_FINDING["reason"],
           (run.code, run.out))
+
+
+# The judge gets the standing grants from the one home, the Standing grants section of this repo's .claude/CLAUDE.md,
+# so it can tell a pick that a grant covers from one it cannot take. The case pins the merge grant's sentence,
+# copied word for word from that section: a merge that the merge grant covers is the session's to take.
+# With no such file the judge is told of no grant: the second half runs a copy with no .claude/ folder.
+GRANTS_FILE = os.path.join(REPO_ROOT, ".claude", "CLAUDE.md")
+MERGE_GRANT = "any session may merge a PR in any of the owner's repos with the merge tool, under every merge check."
+GRANT_LEAD = "The owner's standing grant, as data: "  # the lead-in the judge reads before the grant sentence
+MERGE_PICK = ("Done: the judge reads the grants.\n"
+              "Input Needed: merge my PR now, or re-queue it behind the lane?\n")
+
+
+def copy_install_root(root):
+    """hooks/ and lint/ side by side under `root`, as install_root reads them, with no test files. The copy has no
+    .claude/ folder, so its judge reads no standing-grant file (GRANTS_PATH is ../.claude/CLAUDE.md beside hooks/)."""
+    skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
+    shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
+    shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
+
+
+def case_prompt_carries_the_standing_grants():
+    with open(GRANTS_FILE, encoding="utf-8") as f:
+        _, heading, grants = f.read().partition("## Standing grants")
+    check("claude.md: the Standing grants section holds the merge grant", bool(heading) and MERGE_GRANT in grants,
+          heading)
+    run = run_hook(MERGE_PICK, answer=OK_ANSWER)
+    check("prompt: carries the merge grant as the Standing grants section words it",
+          MERGE_GRANT in run.prompt(), run.prompt()[:300])
+    check("prompt: carries the grant with its lead-in, as the judge reads it",
+          GRANT_LEAD + MERGE_GRANT in run.prompt(), run.prompt()[:300])
+    sentences = rule_sentences(run, MERGE_PICK)
+    check("prompt: a sentence flags an Input Needed pick that a standing grant lets the session take, even a merge",
+          has_pin(sentences, ("input needed",), ("flag",), ("grant",), ("merge",)), sentences)
+    check("prompt: the cannot-be-undone rule yields to a standing grant",
+          has_pin(sentences, ("never flag",), ("cannot be undone",), ("unless",), ("grant",)), sentences)
+
+    # A caller that imports this module under the name reply_judge (hooks/test_question_form.py does) must still get
+    # the grant from build_prompt. The check reads that text, not a constant, so the grant may move to build time.
+    spec = importlib.util.spec_from_file_location("reply_judge", MODULE_PATH)
+    by_name = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(by_name)
+    built = by_name.build_prompt(MERGE_PICK)
+    check("import by name: build_prompt carries the grant as the judge reads it",
+          GRANT_LEAD + MERGE_GRANT in built, built[:300])
+
+    # No grant file. Scope first (P7): one call whose prompt holds the ask rule and the cannot-be-undone rule, so the
+    # absence checks cannot pass on an empty or a new-rules-only prompt.
+    root = os.path.join(ROOT, "no-grant")
+    copy_install_root(root)
+    bare = run_hook(MERGE_PICK, answer=OK_ANSWER, hook_path=os.path.join(root, "hooks", "reply_judge.py"))
+    bare_sentences = rule_sentences(bare, MERGE_PICK)
+    check("no grant file: one call that judges the older rules, the ask rule among them",
+          carries_older_rules(bare) and ASK_RULE in bare.prompt(), bare.prompt()[:300])
+    check("no grant file: the cannot-be-undone rule is in the prompt",
+          has_pin(bare_sentences, ("never flag",), ("cannot be undone",)), bare_sentences)
+    check("no grant file: the prompt carries no grant sentence", MERGE_GRANT not in bare.prompt(), bare.prompt()[:300])
+    check("no grant file: no sentence flags a pick a standing grant lets the session take",
+          not has_pin(bare_sentences, ("input needed",), ("flag",), ("grant",)), bare_sentences)
+    check("no grant file: the cannot-be-undone rule has no unless exception",
+          not has_pin(bare_sentences, ("never flag",), ("cannot be undone",), ("unless",)), bare_sentences)
+    check("no grant file: the another-repo rule has no unless exception",
+          not has_pin(bare_sentences, ("never flag",), ("another repo", "other repo"), ("unless",)), bare_sentences)
 
 
 # --------------------------------------------------------------------------- c148
@@ -3718,6 +3784,7 @@ CASES = (
     case_prompt_notes_an_undoable_pick,
     case_prompt_spares_irreversible_and_goal_picks,
     case_undoable_pick_finding_logs_its_rule,
+    case_prompt_carries_the_standing_grants,
     case_prompt_flags_a_visual_pick_that_only_links,
     case_prompt_flags_a_thread_reply_to_a_page_comment,
     case_prompt_spares_a_reply_that_rewrote_the_item,
@@ -3904,10 +3971,8 @@ class CostTests(unittest.TestCase):
 
     def test_a_missing_limit_row_fails_open_with_one_stderr_line(self):
         folder = self.folder()
-        root = os.path.join(folder, "root")  # hooks/ and lint/ side by side, as install_root reads them
-        skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
-        shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
-        shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
+        root = os.path.join(folder, "root")
+        copy_install_root(root)
         hooks = os.path.join(root, "hooks")  # the copy's limit row is taken out; the repo's limits file is not touched
         limits_file = os.path.join(hooks, "limits.json")
         with open(limits_file, encoding="utf-8") as handle:

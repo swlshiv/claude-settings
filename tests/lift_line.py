@@ -42,6 +42,14 @@ def names_service(text, name):
     return block is not None and bool(name) and ("in service: " + name) in block["additionalContext"]
 
 
+def note_of(text):
+    """The additionalContext of the one line a guard prints when it allows a call and leaves a note for the session (decision
+    rerun-after-body-edit-guard). It has the lift line's shape with no override in it, so decide() reads it as "unparsable"
+    too. None when `text` is no such line."""
+    block = context_block(text)
+    return block["additionalContext"] if block else None
+
+
 def lift_of(got, reason, rule):
     """True when a guard verdict is a lift of `rule`. decide() in tests/guard reads a line with no permissionDecision
     as "unparsable", so only that verdict with the one line that names `rule` counts as a lift: an owner override's

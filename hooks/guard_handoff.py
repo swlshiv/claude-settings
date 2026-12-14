@@ -892,7 +892,8 @@ def audit_flag_clear_after_allow(payload) -> None:
     an ask or an override lift all end judge() in sys.exit). When the call was the Audit: spawn, mark the audit flag
     sent: the hold keeps the session until the audit agent ends (audit_hold_judge). A bare `git show` of a
     pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
-    print the write's warnings (HANDOFF_WARNINGS) as one systemMessage.
+    print the write's warnings (HANDOFF_WARNINGS) as one systemMessage, with the rules' context lines
+    (guard_core.CALL_CONTEXT) in the same JSON object.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
@@ -900,12 +901,18 @@ def audit_flag_clear_after_allow(payload) -> None:
         reread_check.note_plan_show(payload)
     except Exception:
         pass
+    out = {}
     if HANDOFF_WARNINGS:
+        out["systemMessage"] = "Handoff: " + " ".join(HANDOFF_WARNINGS)
+        del HANDOFF_WARNINGS[:]
+    if guard_core.CALL_CONTEXT:
+        out["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "additionalContext": " ".join(guard_core.CALL_CONTEXT)}
+        del guard_core.CALL_CONTEXT[:]
+    if out:
         try:
-            print(json.dumps({"systemMessage": "Handoff: " + " ".join(HANDOFF_WARNINGS)}))
+            print(json.dumps(out))
         except Exception:
             pass
-        del HANDOFF_WARNINGS[:]
 
 
 # The refusal for a call while the audit agent runs. It names no clock hour: the hold has no release by time (decision
