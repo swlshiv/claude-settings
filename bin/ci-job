@@ -377,7 +377,7 @@ def scope_flags(top, base_sha, head_ref, head_sha, files=None):
         if done.returncode != 0:
             return None, ((done.stderr + done.stdout).strip().splitlines() or ["exit %d with no message" % done.returncode])[-1]
         with open(out, encoding="utf-8") as f:
-            return dict(ln.strip().split("=", 1) for ln in f if "=" in ln), None
+            return dict(ln.rstrip("\r\n").split("=", 1) for ln in f if "=" in ln), None  # only the line end goes: the suites value is padded (" a b ") and contains(suites, ' x ') reads the spaces
     except subprocess.TimeoutExpired:
         return None, "the script ran past %d s and was stopped" % SELECTOR_LIMIT
     except (OSError, ValueError) as e:
