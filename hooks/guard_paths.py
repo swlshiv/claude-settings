@@ -1398,8 +1398,8 @@ def _edit_dropped(first, second, base, result, union=()) -> bool:
     its version. Both parents changed it from the base: the result keeps one version at most, so one parent's edit
     is dropped, even when the edits only rename a case or flip its verdict. One changed it: the result must keep
     that version, since the base version drops that parent's edit. A key in `union` is one the result built from
-    both parents' entries (`_union_keys`), or a case whose body the result rewrote to a version that neither parent nor the base holds
-    (`merge_test_issue` refuses that one as a body): it drops no edit."""
+    both parents' entries (`_union_keys`), or a case whose body the result rewrote to a version that neither parent
+    nor the base holds (`merge_test_issue` refuses that one as a body): it drops no edit."""
     for key in set(first) & set(second) - set(union):
         mine, theirs, origin = first[key], second[key], base.get(key)
         if mine != theirs and (origin not in (mine, theirs) or result.get(key) == origin):
