@@ -25392,6 +25392,14 @@ class MergeFlow(CloudSession):
         self.assertIn(head, (merged[0], self.rev(merged[0] + "^")), "the merge carried neither the logged head nor a claim commit on it: " + out + err)
         self.assertEqual(self.claims("main"), 1, "the merge did not claim exactly one record number: " + out + err)
 
+    def test_a_second_post_of_the_same_record_skips_the_post(self):
+        head = self.head()
+        rc, record, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head, "--post")
+        self.assertEqual(len(self.posts()), 1, f"precondition: the first --post did not post the record once (rc {rc}):\n{record}{err}")
+        rc, out, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head, "--post")
+        self.assertEqual(rc, 0, "the second --review-record --post was refused, not skipped:\n" + out + err)
+        self.assertEqual(len(self.posts()), 1, "the second --review-record --post posted the identical record again")
+
     def test_a_pull_request_with_no_record_is_not_done(self):
         head = self.head()
         rc, out, err = self.call("--reviewed")
