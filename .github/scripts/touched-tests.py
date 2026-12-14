@@ -132,7 +132,6 @@ GUARD_MODULES = "hooks/guard*.py"
 
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
-FAMILIES_TIMEOUT = 180  # seconds for GUARD_SUITE --families-of, under the touched job's 5-minute cap
 
 # The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
 HEAVY = {
@@ -898,11 +897,9 @@ def section_families(paths):
     run or end, or a file it gives neither a line nor a stderr name."""
     mode = f"{GUARD_SUITE} --families-of"
     env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
-    try:
-        run = subprocess.run([sys.executable, GUARD_SUITE, "--families-of", *paths], env=env, capture_output=True, encoding="utf-8",
-                             errors="replace", timeout=FAMILIES_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired) as err:
-        fail(f"{mode} did not run to its end: {err}")
+    # No timeout of its own: a mode that hangs ends at the touched job's timeout-minutes, red, with no list written.
+    run = subprocess.run([sys.executable, GUARD_SUITE, "--families-of", *paths], env=env, capture_output=True, encoding="utf-8",
+                         errors="replace")
     errors = run.stderr.splitlines()
     for line in errors:
         print(f"{mode}: {line}")
