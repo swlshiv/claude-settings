@@ -1,0 +1,12 @@
+{
+  "id": "handoff-background-writer",
+  "title": "A background Sonnet agent does the handoff rewrites (pointer to step handoff-written-by-hook)",
+  "status": "folded",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-13T21:59:57-06:00",
+  "why": "The compaction sizing chat asked for this slug for his 21:57 CST Dec 13 approval; the job already had a step.",
+  "note": "FOLDED 21:59 CST Dec 13 into handoff-written-by-hook, which holds the job, the approval (ruling own-handoff-nudge-background) and the wait on PRs 4801 and 4805.",
+  "source": "message from session Size compaction per lane and role with Shivam, 21:59 CST Dec 13 2026"
+}
