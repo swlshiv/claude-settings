@@ -18,7 +18,8 @@ reads as free.
 take    one force-with-lease push that names the sha it expects (empty when the ref is absent), so one of two takes at once
         loses. The holder taking again is `own` and pushes nothing. Another holder's live lease is `held`.
         `--topic` records a `topic:` line. The holder taking again under a different topic is refused and nothing changes; with no topic, or onto a
-        record that has none, it is `own`.
+        record that has none, it is `own`. One retake writes: a plain take by the holder of a live act lease (a record with `pid:`) that records no
+        other topic rewrites it as a standing lease and is `taken`; the new record has the topic given, else the one recorded.
         A take of a hat (`coordinator`, `triage`, `consultant`, `batch-runner`) that ends `taken` or `own` also prints the paths of the hat's
         role text (the operating model's bullet for it) and its brief template, so the session that took the hat reads them. It reads no file and starts no process.
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
