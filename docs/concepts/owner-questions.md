@@ -13,6 +13,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 - record: option-keys-are-letters
 - record: item-field-rendered
 - record: page-item-design
+- record: page-ask-sheet-bar
 - record: page-check-at-export
 - record: page-never-preselects
 - record: page-stale-publish
@@ -75,9 +76,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit e946b35122c25c579b5a063ac3b2be2ee887c948
+Built from store commit 49e54d4a5c444b45c7f8f0213151ba795afe6781
 
-Built from records commit 6577b3410ade3a6815a8151a0bb72ea46d3d51bf
+Built from records commit ce002980e8c045abca464d1fe257f4968ec5f80e
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -149,6 +150,7 @@ Built from records commit 6577b3410ade3a6815a8151a0bb72ea46d3d51bf
 - record, 2026-10-30: A waiting-page option's key is the letter the page shows, ruling text: `` The waiting page shows an option by its position, as a letter: the first option is A, the second B (`skills/waiting-page/page.html`, symbol `letterOf`). `` — option-keys-are-letters, no step
 - record, 2026-10-30: A waiting item names only fields the page renders, ruling text: `A field on a waiting item is for the owner to read.` — item-field-rendered, no step
 - record, 2026-11-01: A design picture is checked when the item is written, ruling text: `An item write whose picture the page would refuse, or would draw as a thin strip, is refused at write, with the page's own sentence.` — page-item-design, no step
+- record, 2026-12-13: The waiting page's Ask sheet and send bar, ruling text: `Owner, 2026-12-13 21:49 CST, "ya agreed": three fixes on the waiting page.` — page-ask-sheet-bar, no step
 - record, 2026-11-08: A waiting item's picture is checked at export and before a republish, ruling text: `` Owner ruling, item 298 (14:17 CST Nov 6 2026): build both the check at export and the `--check` mode. `` — page-check-at-export, no step
 - record, 2026-11-13: The waiting page never preselects an answer, ruling text: `Owner, 2026-11-13 13:04 CST, typed to triage: the waiting page never preselects an answer, and nothing is sent unless the owner presses.` — page-never-preselects, no step
 - record, 2026-11-15: A waiting page behind main is not published, ruling text: `` Every republish of a waiting page is main's `skills/waiting-page/page.html` with the live `designData` and roadmap blocks kept, never the live page's own code (… `` — page-stale-publish, no step
