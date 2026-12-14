@@ -35365,7 +35365,10 @@ class TouchesRead(Env):
     def test_an_os_error_from_a_read_is_unknown_with_no_traceback(self):
         no_gh = os.path.join(self.t, "no-gh")  # a PATH with no gh on it: the read's program cannot start
         os.makedirs(no_gh)
-        with unittest.mock.patch.dict(os.environ, {"PATH": no_gh}):
+        home = os.path.join(self.t, "home")  # an empty HOME: a machine with the gh shim at ~/.claude/bin/gh starts that shim instead, and it exits 127, not with an OSError
+        os.makedirs(home)
+        with unittest.mock.patch.dict(os.environ, {"PATH": no_gh, "HOME": home}):
+            self.assertEqual(merge.resolve_program("gh"), "gh", "the case needs a gh that nothing finds: the lookup found a program, so the read would not fail to start")
             try:
                 rc, out, err = self.run_args("--touches", "--file", TOUCH_GUARD, host=merge.Host(pause=lambda s: None))
             except OSError as e:
