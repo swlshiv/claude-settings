@@ -84,8 +84,8 @@ def names_the_wrapper(node, names):
 
 
 def runs_the_wrapper(snippet):
-    """True when a `-c` snippet hands bin/hang-shell to runpy.run_path, in a statement of its own or as the last part of an `and`.
-    Read as Python, so a string that only mentions the path or the call is no run."""
+    """True when a `-c` snippet hands bin/hang-shell to runpy.run_path with run_name='__main__', in a statement of its own or as the last part of an `and`.
+    With no such run_name the wrapper's main never runs. Read as Python, so a string that only mentions the path or the call is no run."""
     try:
         tree = ast.parse(snippet)
     except (SyntaxError, ValueError):
@@ -99,7 +99,8 @@ def runs_the_wrapper(snippet):
             if isinstance(call, ast.BoolOp) and isinstance(call.op, ast.And):
                 call = call.values[-1]
             if (isinstance(call, ast.Call) and ast.unparse(call.func) == "runpy.run_path" and call.args
-                    and names_the_wrapper(call.args[0], paths)):
+                    and names_the_wrapper(call.args[0], paths)
+                    and any(k.arg == "run_name" and isinstance(k.value, ast.Constant) and k.value.value == "__main__" for k in call.keywords)):
                 return True
     return False
 
