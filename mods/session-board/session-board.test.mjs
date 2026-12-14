@@ -1975,6 +1975,215 @@ await test('usage brake saved lines: moving the wind-down line mid-crossing send
   same(h.submitted.length, 2, 'a new crossing sends once more')
 })
 
+// ---- stopping and resuming: the stop mark, the board's Resume buttons, the resume request read on the heartbeat, and the
+// usage reading a session takes from a peer. Sessions on one machine share one store: a peer host is started on the same Map.
+const iso = ms => new Date(NOW + ms).toISOString()
+const seven = (percentUsed, resetsAt = iso(3_600_000)) => ({ kind: 'seven_day', percentUsed, resetsAt })
+const THIRD = 'eeeeeeee-1111-2222-3333-444444444444'
+const handoffOf = id => '/home/u/.claude/handoffs/' + id + '.md'
+const keysNow = h => new Set(h.store.keys())
+const added = (h, before) => [...h.store.keys()].filter(k => !before.has(k)) // the keys written since `before` was taken
+const buttons = tree => kids(tree).filter(n => n.name === 'Button')
+const resumeButton = (tree, id) => buttons(tree).find(n => n.props.label === 'Resume' && String(n.props.key).includes(id))
+const resumeAll = tree => buttons(tree).find(n => n.props.label === 'Resume all stopped')
+const openBoard = h => fire(h, 'command.run', { command: 'board', args: '' })
+
+await test('safe-stop: a sent safe stop marks the session stopped, and a plan marks nothing', async () => {
+  const h = await start({ python: pyOk(), env: { HOME: '/home/u' } })
+  const planned = keysNow(h)
+  await safe(h, 'plan')
+  same(added(h, planned), [], 'keys written by a plan')
+  const sent = keysNow(h)
+  await safe(h, '')
+  assert.ok(added(h, sent).length > 0, 'a sent safe stop wrote no stop mark')
+})
+
+await test('stopped mark: a usage drop and a reload keep it, so the board still shows Resume on that row', async () => {
+  const store = new Map()
+  const h = await brakeHost({ python: pyOk(), store })
+  await measure(h, [seven(93)]) // the wind-down sends the stop
+  await measure(h, [seven(10)]) // the usage drops
+  const r = await brakeHost({ python: pyOk(), store }) // a reload: a fresh copy of the module on the same store
+  await openBoard(r)
+  assert.ok(resumeButton(await pane(r), ID), 'no Resume button on the stopped row after a usage drop and a reload')
+})
+
+await test('stopped mark: session end clears it, and so does an end for a resume', async () => {
+  for (const reason of ['other', 'resume']) {
+    const h = await start({ python: pyOk(), env: { HOME: '/home/u' } })
+    await fire(h, 'session.start', {})
+    const before = keysNow(h)
+    await safe(h, '')
+    const mark = added(h, before)
+    assert.ok(mark.length > 0, `${reason}: no stop mark before the end`)
+    await fire(h, 'session.end', { sessionId: ID, reason })
+    same(mark.filter(k => h.store.has(k)), [], `${reason}: stop mark left after the end`)
+  }
+})
+
+await test('usage brake: a session whose own reading is older uses a peer\'s newer reading of its account; another account, an older peer reading and no reading of its own change nothing', async () => {
+  // (a) Same account: the peer's 96% is newer than this session's 40%, so this session's call is refused.
+  let store = new Map()
+  const own = await brakeHost({ store })
+  await measure(own, [seven(40)])
+  const peer = await brakeHost({ sid: OTHER, store })
+  peer.now = NOW + 1000
+  await measure(peer, [seven(96)])
+  expectRefused(await attempt(own, 'Workflow', { script: 'x' }), 'a 40% session while a newer peer reading of its account is 96%')
+  // (b) Another account: the peer's reading is not used.
+  store = new Map()
+  const own2 = await brakeHost({ store })
+  await measure(own2, [seven(40)])
+  const other = await brakeHost({ sid: OTHER, store })
+  other.now = NOW + 1000
+  await measure(other, [seven(96, iso(7_200_000))])
+  expectRuns(await attempt(own2, 'Workflow', { script: 'x' }), 'a 40% session while a peer on another account reads 96%')
+  // (c) An older peer reading never lowers this session's newer 96%.
+  store = new Map()
+  const older = await brakeHost({ sid: OTHER, store })
+  await measure(older, [seven(10)])
+  const own3 = await brakeHost({ store })
+  own3.now = NOW + 1000
+  await measure(own3, [seven(96)])
+  expectRefused(await attempt(own3, 'Workflow', { script: 'x' }), 'a 96% session while an older peer reading of its account is 10%')
+  // (d) A session with no reading of its own uses none.
+  store = new Map()
+  const reader = await brakeHost({ sid: OTHER, store })
+  reader.now = NOW + 1000
+  await measure(reader, [seven(96)])
+  const none = await brakeHost({ store })
+  expectRuns(await attempt(none, 'Workflow', { script: 'x' }), 'a session with no reading of its own while a peer reads 96%')
+})
+
+await test('usage brake: a peer reading sets no level once its seven-day window has reset', async () => {
+  const store = new Map()
+  const own = await brakeHost({ store })
+  await measure(own, [seven(40)])
+  const peer = await brakeHost({ sid: OTHER, store })
+  peer.now = NOW + 1000
+  await measure(peer, [seven(96)])
+  expectRefused(await attempt(own, 'Workflow', { script: 'x' }), 'a 40% session while a peer reads 96% in a window that runs')
+  own.now = NOW + 4_000_000 // past the reset at NOW + 3600000, with no new reading from either session
+  expectRuns(await attempt(own, 'Workflow', { script: 'x' }), 'a 40% session after the peer window reset')
+})
+
+await test('board: a stopped row has a Resume button, the pane has Resume all stopped, and a row not stopped has no Resume button', async () => {
+  const store = new Map()
+  const stopped = await brakeHost({ python: pyOk(), store })
+  await safe(stopped, '')
+  const other = await brakeHost({ sid: OTHER, store })
+  await openBoard(other)
+  const tree = await pane(other)
+  assert.ok(resumeButton(tree, ID), 'no Resume button on the stopped row')
+  assert.ok(resumeAll(tree), 'the pane has no Resume all stopped button')
+  assert.ok(!resumeButton(tree, OTHER), 'a row that is not stopped has a Resume button')
+})
+
+// The pane's texts, its button labels included, that say a session was not told to stop.
+async function notToldCount(h) {
+  await openBoard(h)
+  const tree = await pane(h)
+  return [...paneTexts(tree), ...buttons(tree).map(b => b.props.label)].filter(t => /not told/i.test(String(t))).length
+}
+
+await test('board: a session not marked stopped says it was not told while the newest reading of its account is at or over 92%', async () => {
+  // A peer on the same account reads `peerPct`; the peer's own row is stopped at 92% and up, so only this session can say "not told".
+  const told = async (peerPct, peerResets) => {
+    const store = new Map()
+    const c = await brakeHost({ store, python: pyOk() })
+    await measure(c, [seven(40)])
+    const p = await brakeHost({ sid: OTHER, store, python: pyOk() })
+    p.now = NOW + 1000
+    await measure(p, [seven(peerPct, peerResets)])
+    return notToldCount(c)
+  }
+  same(await told(96), 1, 'rows that say not told, with the peer on the same account at 96%')
+  same(await told(91), 0, 'rows that say not told, with the peer on the same account at 91%')
+  same(await told(96, iso(7_200_000)), 0, 'rows that say not told, with the peer on another account at 96%')
+})
+
+await test('resume: a press saves a request; the stopped session reads it on its next beat, deletes it, and submits one resume prompt to itself', async () => {
+  const store = new Map()
+  const s = await brakeHost({ python: pyOk(), store })
+  const beforeStop = keysNow(s)
+  await safe(s, '')
+  const mark = added(s, beforeStop)
+  assert.ok(mark.length > 0, 'no stop mark to resume from')
+  const sent = s.submitted.length
+  await tickBeat(s)
+  same(s.submitted.length, sent, 'prompts from a beat alone, with no press')
+  const c = await brakeHost({ sid: OTHER, store })
+  await openBoard(c)
+  const button = resumeButton(await pane(c), ID)
+  assert.ok(button, 'no Resume button on the stopped row')
+  const beforePress = keysNow(c)
+  await button.props.onPress()
+  await settle()
+  const request = added(c, beforePress)
+  assert.ok(request.length > 0, 'the press saved no request')
+  await tickBeat(c)
+  same(c.submitted.length, 0, 'prompts to the session that pressed')
+  await tickBeat(s)
+  same(s.submitted.length, sent + 1, 'prompts to the stopped session on its beat')
+  const text = s.submitted[sent]
+  assert.match(text, /resume/i, `the prompt does not say resume: ${text}`)
+  assert.ok(text.includes(HANDOFF), `the prompt does not name its own handoff: ${text}`)
+  assert.match(text, /next steps/i, `the prompt does not say go on from its next steps: ${text}`)
+  assert.ok(!text.includes(OTHER), `the prompt names another session: ${text}`)
+  same(mark.concat(request).filter(k => s.store.has(k)), [], 'the stop mark or the request is still there after the resume')
+  await tickBeat(s)
+  same(s.submitted.length, sent + 1, 'prompts on a second beat')
+  same(s.beats.filter(b => b.live).map(b => b.ms), [lib.HEARTBEAT_MS], 'live beats after the resume')
+})
+
+await test('resume: a request waits while the live level is at or over 92%, and goes on the first beat under it', async () => {
+  const store = new Map()
+  const s = await brakeHost({ python: pyOk(), store })
+  await measure(s, [seven(93)]) // the wind-down sends the stop prompt once
+  const stops = s.submitted.length
+  const c = await brakeHost({ sid: OTHER, store })
+  await openBoard(c)
+  const button = resumeButton(await pane(c), ID)
+  assert.ok(button, 'no Resume button on the stopped row')
+  const beforePress = keysNow(s)
+  await button.props.onPress()
+  await settle()
+  const request = added(s, beforePress)
+  assert.ok(request.length > 0, 'the press saved no request')
+  await tickBeat(s)
+  await tickBeat(s)
+  same(s.submitted.length, stops, 'resume prompts at 93%')
+  assert.ok(request.every(k => s.store.has(k)), 'the request was taken at 93%')
+  await measure(s, [seven(50)])
+  await tickBeat(s)
+  same(s.submitted.length, stops + 1, 'resume prompts on the first beat under 92%')
+  assert.match(s.submitted[stops], /resume/i, `the prompt does not say resume: ${s.submitted[stops]}`)
+  same(request.filter(k => s.store.has(k)), [], 'the request left after it was read')
+})
+
+await test('resume all stopped: each stopped session gets its own resume prompt on its beat; a session that is not stopped gets none', async () => {
+  const store = new Map()
+  const a = await brakeHost({ python: pyOk(handoffOf(ID)), store })
+  await safe(a, '')
+  const b = await brakeHost({ sid: OTHER, python: pyOk(handoffOf(OTHER)), store })
+  await safe(b, '')
+  const n = await brakeHost({ sid: THIRD, python: pyOk(handoffOf(THIRD)), store })
+  const sent = [a.submitted.length, b.submitted.length, n.submitted.length]
+  await openBoard(n)
+  const all = resumeAll(await pane(n))
+  assert.ok(all, 'the pane has no Resume all stopped button')
+  await all.props.onPress()
+  await settle()
+  await tickBeat(a)
+  await tickBeat(b)
+  await tickBeat(n)
+  same(a.submitted.length, sent[0] + 1, 'resume prompts to the first stopped session')
+  same(b.submitted.length, sent[1] + 1, 'resume prompts to the second stopped session')
+  same(n.submitted.length, sent[2], 'resume prompts to a session that is not stopped')
+  assert.ok(a.submitted[sent[0]].includes(handoffOf(ID)) && !a.submitted[sent[0]].includes(OTHER), `first prompt names the wrong session: ${a.submitted[sent[0]]}`)
+  assert.ok(b.submitted[sent[1]].includes(handoffOf(OTHER)) && !b.submitted[sent[1]].includes(ID), `second prompt names the wrong session: ${b.submitted[sent[1]]}`)
+})
+
 const fails = results.filter(r => r.startsWith('FAIL')).length
 console.log(results.join('\n'))
 console.log(`session-board pins: ${results.length - fails} pass, ${fails} fail of ${results.length}`)
