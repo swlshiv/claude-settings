@@ -4347,17 +4347,29 @@ test("reopen: a reply that lands on the open page while the question waits on tr
 // Ruling 11 sends a None of these with a note to Waiting on triage, not to Answered, so the question is in the group. The last word of a kept pick is
 // its latest message: a later follow-up message makes the writer's reply older than it, so the item waits again (owner, Dec 13 CST, the kept-pick design).
 test("reopen: a reply older than the owner's last word leaves the question in Waiting on triage, not in Answered", async (t) => {
-  const LATER_MESSAGE = "2026-10-29T09:00:00Z";
-  for (const [label, choice, over, replied] of [
-    ["a None of these with a note, its reply older than the answer", "none", { note: "Which shade?" }, "2026-10-25T09:00:00Z"],
-    ["a kept pick, its reply older than a later message", "a", { note: "Kept it.", followup: true, messages: [{ text: "Kept it.", at: ANSWERED_AT }, { text: "Blue too?", at: LATER_MESSAGE }] }, REPLIED_AT],
+  const LATER_MESSAGE = "2026-10-29T09:00:00Z", REPLY_AFTER_LATER = "2026-10-29T12:00:00Z";
+  const KEPT = { text: "Kept it.", at: ANSWERED_AT }, LATER = { text: "Blue too?", at: LATER_MESSAGE };
+  // The third row is the writer's own record: its lastAnswer holds the messages it read (KEPT only), and the later message came after that read.
+  // The reply is newer than every message in the answer, but it answers only what the writer read, so the question still waits on triage.
+  for (const [label, choice, over, replied, lastAnswer] of [
+    ["a None of these with a note, its reply older than the answer", "none", { note: "Which shade?" }, "2026-10-25T09:00:00Z", null],
+    ["a kept pick, its reply older than a later message", "a", { note: "Kept it.", followup: true, messages: [KEPT, LATER] }, REPLIED_AT, null],
+    ["a kept pick, its reply newer than a later message the writer did not read", "a", { note: "Kept it.", followup: true, messages: [KEPT, LATER] }, REPLY_AFTER_LATER,
+      { choice: "a", note: "Kept it.", at: ANSWERED_AT, followup: true, messages: [KEPT] }],
   ]) {
     await t.test(label, async (st) => {
-      const it = mk("reopen-asked-old", 1, { added: at(5), reply: "Red, not grey.", replied }), other = mk("reopen-asked-old-o", 2, { added: NEW_ADDED });
+      const it = mk("reopen-asked-old", 1, { added: at(5), reply: "Red, not grey.", replied, ...(lastAnswer ? { lastAnswer } : {}) }), other = mk("reopen-asked-old-o", 2, { added: NEW_ADDED });
       const page = await open(st, { items: [other, it], answers: answerOf(it, choice, over), clock: LOAD_AT }); if (!page) return;
       assert.equal(await sectionOf(page, it), "tier-wait", `No. ${it.n}, ${label}, is not in Waiting on triage (rulings 6 and 11, Dec 9; the kept-pick design, Dec 13)`);
     });
   }
+  // Control, green on today's page: the writer read both messages, so its reply answers the last word and the kept pick returns to its tier.
+  await t.test("control: a kept pick whose writer read every message, its reply newer than them all, is out of Waiting on triage", async (st) => {
+    const read = { choice: "a", note: "Kept it.", at: ANSWERED_AT, followup: true, messages: [KEPT, LATER] };
+    const it = mk("reopen-asked-read", 1, { added: at(5), reply: "Red, not grey.", replied: REPLY_AFTER_LATER, lastAnswer: read }), other = mk("reopen-asked-read-o", 2, { added: NEW_ADDED });
+    const page = await open(st, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true, messages: [KEPT, LATER] }), clock: LOAD_AT }); if (!page) return;
+    assert.notEqual(await sectionOf(page, it), "tier-wait", `No. ${it.n}, a kept pick whose reply is newer than every message the writer read, is still in Waiting on triage`);
+  });
 });
 
 // An item that waits on a CI run keeps its answer's place: its wait, not its reply, decides what it shows.
