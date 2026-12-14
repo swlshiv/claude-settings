@@ -250,7 +250,6 @@ jobs:
       # The pinned tsc and astro-check on PATH for the fixture suites below that run them (code-check, comment scan).
       - name: Code-check tools
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
         run: |
           npm ci --ignore-scripts --prefix actions/code-check/tools
           echo "$PWD/actions/code-check/tools/node_modules/.bin" >> "$GITHUB_PATH"
@@ -2251,7 +2250,6 @@ jobs:
       - name: Install bin eol test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
         shell: powershell
-        timeout-minutes: 3
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-bin-eol.test.ps1
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -2602,10 +2600,9 @@ jobs:
       # tree killed. A process the suite started and left running reads red too, killed and named with its
       # pid and command line, even on a normal finish; so does a sweep that could not read. Worst case,
       # with every bounded call counted: 180 s cap + 30 s hard stop + 35 s longest blocking call + 10 s
-      # kills + 2 s output drain = 257 s. The CI step's timeout-minutes (300 s) is the backstop.
+      # kills + 2 s output drain = 257 s. The job's timeout-minutes is the backstop.
       - name: Record stamp engine fixture suite
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() }}
-        timeout-minutes: 5
         run: node actions/stamp/test_stamp.mjs
 
       - name: Record stamp action fixture suite
@@ -2851,12 +2848,11 @@ jobs:
         run: sh hooks/test_install_windows.sh
 
       # F1 and G1 run session_start.sh, which runs at each Windows session startup and resume. They run with a 30 s
-      # fetch bound (the CLAUDE_SETTINGS_FETCH_TIMEOUT export in hooks/test_install_src.sh). A hang fails this CI step in 3 min,
-      # by name, not the job's 10.
+      # fetch bound (the CLAUDE_SETTINGS_FETCH_TIMEOUT export in hooks/test_install_src.sh). The step has no cap of its own; the
+      # job's timeout-minutes is the backstop.
       - name: Session start freshness cases (caseF1, caseG1) suite
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
         shell: bash
-        timeout-minutes: 3
         run: sh hooks/test_install_src.sh caseF1 caseG1
 
       - name: Mod and map-skill tests
@@ -2938,12 +2934,11 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # The progress beat of hooks/test_guard.py (decision stall-watch). Runs in this job, not in the guard suite, which runs in the
-      # sibling shards (checks-guard is split in four, decision ci-job-caps). Measured in CI over 10 runs: 69 tests, 188-306 s per run;
-      # the largest clean run took 285 s (run 46239822223) and the slowest, 306 s (run 46241395599), hit the old 5 min cap.
-      # Same `guard` scope flag as the guard mutation test above. Own 8 min cap (1.5x the largest CI run), so a hang reads red here.
+      # sibling shards (checks-guard is split in four, decision ci-job-caps). Measured in CI over 10 runs: 69 tests, 188-306 s per run.
+      # Same `guard` scope flag as the guard mutation test above. No step cap: the job's timeout-minutes is the net (decision
+      # time-limits-end-hangs-only).
       - name: Guard progress beat suite
         if: ${{ needs.scope.outputs.guard == 'true' }}
-        timeout-minutes: 8 # 10 CI runs, 188-306 s each; max 306 s on run 46241395599, which hit the old 5 min cap. 1.5x max is 7.7 min, rounded up.
         run: python3 hooks/test_guard_beat.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -3960,10 +3955,9 @@ jobs:
       # pid and command line, even on a normal finish; so does a sweep that could not read. It runs the
       # tests in a Job Object, and a run that cannot get one fails with "FAIL - no job object". Worst
       # case, with every bounded call counted: 180 s cap + 30 s hard stop + 35 s longest blocking call
-      # + 10 s kills + 2 s output drain = 257 s. The CI step's timeout-minutes (300 s) is the backstop.
+      # + 10 s kills + 2 s output drain = 257 s. The job's timeout-minutes is the backstop.
       - name: Record stamp engine fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        timeout-minutes: 5
         run: node actions/stamp/test_stamp.mjs
 
       - name: Record stamp action fixture suite
