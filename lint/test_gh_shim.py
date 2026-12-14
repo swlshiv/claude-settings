@@ -354,12 +354,13 @@ class GhAppPicks(GhCase):
 
 
 class GhOwnerCalls(GhCase):
-    """Every call that is not an App read goes with the owner's login. These pass on the old tree too: they are the controls."""
+    """Every call that is not an App read goes with the owner's login."""
 
     def test_a_write_or_graphql_call_goes_with_the_owner_login(self):
         cases = (
             ("api POST by fields, on a listed repo", ["api", "repos/%s/issues" % REPO, "-f", "title=x"]),
             ("api PATCH", ["api", "-X", "PATCH", "repos/%s/pulls/12" % REPO, "-f", "state=closed"]),
+            ("api POST by combined short flags -iXPOST, on a listed repo", ["api", "repos/%s/issues" % REPO, "-iXPOST"]),
             ("api graphql by fields", ["api", "graphql", "-f", "query=query{viewer{login}}"]),
             ("api -X GET graphql", ["api", "-X", "GET", "graphql", "-f", "query=query{viewer{login}}"]),
         )
