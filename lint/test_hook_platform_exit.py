@@ -498,6 +498,7 @@ class CiWake(Quiet):
         # Its matcher must cover the create tool, and some ci_wake row must reach python with the same bytes.
         self.assertTrue(any(re.fullmatch(m, MCP_CREATE) for m in self.post_matchers()),
                         "no ci_wake matcher covers %s" % MCP_CREATE)
+        # copy-of: hooks/test_ci_wake.py: the MCP create arguments, held there in mcp_create(); a pointer would import that module, whose import makes a temp folder and loads the merge fixture
         tool_input = {"owner": "swlshiv", "repo": "claude-settings", "title": "Lane", "head": "hook-wave-2",
                       "base": "main", "draft": True}
         response = {"number": 12, "html_url": "https://github.com/swlshiv/claude-settings/pull/12", "draft": True,
