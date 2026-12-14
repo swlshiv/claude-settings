@@ -476,8 +476,10 @@ export const brakeLowest = rows => rows[0].at
 // The row that sends the wind-down prompt.
 export const brakeWindDown = rows => rows.find(r => r.windDown).at
 
-// The load brake's mode file, <config dir>/state/brake-mode.json (decision machine-load-brake, the modes). The modes mirror
-// BRAKE_MODES and the typed form mirrors BRAKE_LINE of hooks/override.py; guard_load_brake.brake_mode reads the file.
+// The load brake's mode file, <config dir>/state/brake-mode.json (decision machine-load-brake, the modes). The mod starts no
+// child process and adds no Python entry a session could call, so it cannot ask the Python homes and copies them: the modes
+// (BRAKE_MODES) and the typed form (BRAKE_LINE) of hooks/override.py, and the reader (brake_mode) and the factor rows
+// (_mode_limit) of hooks/guard_load_brake.py. A change there is made here too.
 const BRAKE_MODES = ['light', 'normal', 'turbo']
 const BRAKE_LOAD = new RegExp(`^(${BRAKE_MODES.join('|')})(?:\\s+([1-9]\\d*)([mh]))?$`, 'i')
 // `<mode> [<n>h|<n>m]` as { mode, ms, said }, else null. ms is 0 for no length; normal takes none, as the typed line.
