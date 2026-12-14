@@ -14946,7 +14946,6 @@ class RecordsRebuild(RecordsEnv):
         # A PR that turns draft once the lock is held: confirm releases the lock before the draft step, so the draft step's ready call runs
         # with no lock held and no before_wait. The CPU wait has no time cap, so none may run under the lock.
         self.kinds_off()
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
         lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
         self.turn_draft_once_locked(lock)
         real_ready, seen, held = self.host.ready, [], []
