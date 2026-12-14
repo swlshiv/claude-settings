@@ -2617,5 +2617,81 @@ class GreenHeadDelta(SelectorBase):
         self.assert_skip_outputs(outputs, stdout, commits[0], "docs/decisions/x.md")
 
 
+def modules_named(command):
+    """The words after `--modules` in a suite's command line, or None when the line has no such word or is no text."""
+    if not isinstance(command, str) or "--modules" not in command.split():
+        return None
+    words = command.split()
+    return words[words.index("--modules") + 1:]
+
+
+class ReachedSuiteList(SelectorBase):
+    """The selector's REACHED_SUITES: a tuple of (suite, product paths) pairs, one per suite that builds its cases from product code,
+    with the product paths it is built from (each a path or a glob). A touched or deleted product path gives that suite a Linux entry.
+    The never-raise suite's Linux command carries `--modules` with the changed modules, so the draft run passes them to it. Each case
+    reads the list from the selector, so a changed entry needs no edit here. Each case extends Selector's never-raise case."""
+
+    SUITE = "hooks/test_checks_never_raise.py"
+
+    def linux_commands(self, outputs, suite):
+        """The command that each ubuntu-latest matrix entry listing `suite` holds for it. Fails by name when no entry lists it."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        commands = []
+        for entry in self.json_value(outputs["matrix"], "matrix")["include"]:
+            if entry.get("os") == "ubuntu-latest" and suite in self.json_list(entry.get("files", "[]"), "files"):
+                commands.append(self.json_value(entry.get("commands", "{}"), "commands").get(suite))
+        self.assertTrue(commands, f"no Linux matrix entry lists {suite}: {outputs.get('matrix')}")
+        return commands
+
+    def assert_modules(self, outputs, suite, changed):
+        """Each Linux command of `suite` names exactly the `changed` modules after its `--modules` word."""
+        for command in self.linux_commands(outputs, suite):
+            named = modules_named(command)
+            self.assertIsNotNone(named, f"the Linux command of {suite} has no --modules argument: {command!r}")
+            self.assertEqual(sorted(named), sorted(changed),
+                             f"the --modules argument of {suite} is not the changed modules {sorted(changed)}: {command!r}")
+
+    def test_a_changed_guard_module_names_each_changed_module_in_the_suite_command(self):
+        """A touched or deleted guard module gives the never-raise suite a Linux entry whose command carries `--modules` with exactly the
+        changed modules. The suite is reached, not edited, so it runs on Linux only."""
+        changed = ["hooks/guard_core.py", "hooks/guard_stream.py"]
+        base = with_checks({**{module: "old\n" for module in changed}, self.SUITE: GUARD_SUITE_TEXT}, linux_checks([self.SUITE]))
+        with self.subTest(arm="touched"):
+            outputs, stdout = self.run_outputs(base, {module: "new\n" for module in changed})
+            for module in changed:
+                self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+            self.assert_modules(outputs, self.SUITE, changed)
+        with self.subTest(arm="deleted"):
+            outputs, stdout = self.run_outputs(base, delete=["hooks/guard_stream.py"])
+            self.assertIn("deleted hooks/guard_stream.py", stdout, "the selector did not read the delete of hooks/guard_stream.py")
+            self.assert_modules(outputs, self.SUITE, ["hooks/guard_stream.py"])
+
+    def test_each_listed_suite_gets_a_linux_entry_for_a_touched_product_path_it_is_built_from(self):
+        """The list drives the Linux entries. For each suite it names, a touched product path (a glob read as one file name) gives that
+        suite a Linux entry. The never-raise entry also carries `--modules` with that path."""
+        entries = self.constant("REACHED_SUITES")
+        self.assertIn(self.SUITE, [suite for suite, _ in entries], f"the reached-suite list names no entry for {self.SUITE}: {entries}")
+        for suite, paths in entries:
+            for pattern in paths:
+                path = pattern.replace("*", "fixture")
+                with self.subTest(suite=suite, path=path):
+                    base = with_checks({suite: GUARD_SUITE_TEXT, path: "old\n"}, linux_checks([suite]))
+                    outputs, stdout = self.run_outputs(base, {path: "new\n"})
+                    self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
+                    if suite == self.SUITE:
+                        self.assert_modules(outputs, suite, [path])
+                    else:
+                        self.linux_commands(outputs, suite)
+
+    def test_an_edited_suite_file_keeps_the_command_its_checks_yml_job_runs(self):  # control: green on the old code
+        """An edit to the suite file alone keeps today's edited-test behaviour: the suite is listed on Linux with the interpreter its
+        checks.yml job runs, and that command has no `--modules` word, since no guard module changed."""
+        base = with_checks({self.SUITE: GUARD_SUITE_TEXT}, linux_checks([self.SUITE]))
+        outputs, stdout = self.run_outputs(base, {self.SUITE: "new\n"})
+        self.assertIn(f"touched {self.SUITE}", stdout, f"the selector did not read the change to {self.SUITE}, so this case probes nothing")
+        self.assertEqual(self.linux_commands(outputs, self.SUITE), ["python3"],
+                         f"an edited {self.SUITE} does not keep the interpreter of its checks.yml job: {outputs.get('matrix')}")
+
+
 if __name__ == "__main__":
     unittest.main()
