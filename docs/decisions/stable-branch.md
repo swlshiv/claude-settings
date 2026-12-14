@@ -14,7 +14,7 @@ Today differs from the design on one count. It is a gap being fixed, not the rul
 
 - Any green run on main moves stable: a push run or a schedule run. The move job reads both (`.github/workflows/stable.yml`, job `move`).
 
-A merge queue run follows the scope flags of its own diff, and the nightly run skips no job on a queue run's pass (owner, 2026-12-14 01:18 CST). The comment in `.github/workflows/stable.yml` that names that skip is stale.
+A merge queue run follows the scope flags of its own diff, and the nightly run skips no job on a queue run's pass (owner, 2026-12-14 01:18 CST).
 
 Sessions and installers run from a branch named `stable` on origin. Restart plan entry R42 part 2 (the stable branch design) sets this. The owner approved that design 2026-11-12 09:48 CST, relayed by the coordinator at 09:50 CST.
 
