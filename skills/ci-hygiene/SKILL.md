@@ -154,7 +154,7 @@ any, bumps them is set per repo.
       `Guard or check:` value. The brief names the read: for each conflicted path, `git diff <merge head>^1
       <merge head> -- <path>` and the same with `^2`. `git show --cc` prints nothing for a conflict that
       took one side whole, and `git diff origin/main...<merge head>` holds the lane's whole diff.
-   3. Post the log with `merge <pr> --review-record --head <merge head> --kind K --guard G`, then the
+   3. Post the log with `~/.claude/bin/merge <pr> --review-record --head <merge head> --kind K --guard G`, then the
       earlier `--round` lines, and `--net-value` and `--grant` when the earlier log has them, copied in,
       then `--fix-check <reviewed head>:reviewer:sonnet:<PASS|FAIL>`, then `--post`. The tool posts the
       log as a PR comment. The tool refuses a chain it cannot prove (record
