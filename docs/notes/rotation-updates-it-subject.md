@@ -1,0 +1,1 @@
+- rotation-updates-it-subject: "A rotation updates it" lost its subject, the key, in the waiting-page skill and decision `questions-go-to-owner`. Seen: 2026-12-13 x1
