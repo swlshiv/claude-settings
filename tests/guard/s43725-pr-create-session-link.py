@@ -1,8 +1,9 @@
 # section 43725
 FAMILY = "pr-create-session-link"
 #
-# `pr-create-session-link`. An MCP create call for a pull request, in a repo that uses the merge tool and from a cloud
-# session with a known id, is refused unless its body holds this session's `Session: https://claude.ai/code/<id>` line.
+# `pr-create-session-link`. An MCP create call for a pull request, in any repo and from a session with a known id, is refused
+# unless its body holds this session's line: `Session: https://claude.ai/code/<id>` from a cloud session, `Session: <local id>`
+# from a desktop session (its CLAUDE_CODE_HOST_SESSION_ID). Ruling of 20:48 CST Dec 13 2026: every pull request names its session.
 # The merge tool reads that line at `--confirm` (merge/merge.py own_session_link), so a body without it fails only after
 # review and CI. The refusal names the line to add, so the fix costs one retry at creation.
 #
@@ -78,7 +79,7 @@ pcsl_create("pr-create-session-link: a body that names this session's link insid
             body="Opened from " + PCSL_LINK + "session_x, the session that wrote it.")
 pcsl_create("pr-create-session-link: a create from a local session with no session id is allowed", expected="allow",
             env=PCSL_LOCAL)
-pcsl_create("pr-create-session-link: a create in a repo with no merge tool is allowed", expected="allow", cwd=STAMPNOBLOCK)
+pcsl_create("pr-create-session-link: a create in a repo with no merge tool is refused", cwd=STAMPNOBLOCK, **PCSL_REFUSED)
 add("pr-create-session-link: an MCP update of a pull request is allowed, the rule judges only a create", "allow",
     tool=PCSL_UPDATE, cwd=STAMPREPO, env=PCSL_ENV, config=MERGECFG, owner="y", repo="x", pullNumber=12,
     body="Updated the description only.")
