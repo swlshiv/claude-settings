@@ -2513,14 +2513,17 @@ class SectionFilter(unittest.TestCase):
 
     def test_a_section_file_whose_checks_all_skip_on_this_system_passes_with_os_forced_to_nt(self):
         """A section whose one check is a skip under os.name == 'nt', as the real sections write it. With os forced to nt, the
-        filter names the skip and exits 0, and runs no check. The forced name is set after the standard library loads (the
-        suite's own import reads ntpath then), and the section folder is a temp folder, so no real section loads."""
+        filter names the skip and exits 0, and runs no check. The child gets a temp root of its own, empty, so its run-folder
+        sweep finds no sibling and makes no pid check: that check imports ctypes, and off Windows a forced nt name breaks
+        ctypes' Windows-only names. The section folder is a temp folder, so no real section loads."""
         path = self.section_folder("if os.name == 'nt':\n    skip_case('fixture: a check that needs ps', 'Windows has no ps')\n"
                                    "else:\n    add('fixture: a check that runs on posix', 'allow')\n")
         code = ("import ast, atexit, contextlib, hashlib, io, json, math, os, pathlib, re, runpy, shutil, signal, stat, "
                 "subprocess, sys, tempfile, threading, time, uuid\nos.name = 'nt'\n"
                 "sys.argv = ['hooks/test_guard.py']\nrunpy.run_path('hooks/test_guard.py', run_name='__main__')\n")
-        env = self.child_env(GUARD_SECTION_DIR=os.path.dirname(path), GUARD_SECTIONS=path)
+        temp_root = tempfile.mkdtemp(dir=self.run_dir)  # tempfile reads TMPDIR first on every OS; TMP and TEMP cover Windows
+        env = self.child_env(GUARD_SECTION_DIR=os.path.dirname(path), GUARD_SECTIONS=path,
+                             TMPDIR=temp_root, TMP=temp_root, TEMP=temp_root)
         run = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=600)
         self.assertEqual(run.returncode, 0, f"the all-skip section exits {run.returncode} with os forced to nt: {run.stdout}{run.stderr}")
         self.assertIn("SKIP  fixture: a check that needs ps", run.stdout, run.stdout + run.stderr)
