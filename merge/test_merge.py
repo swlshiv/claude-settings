@@ -36213,8 +36213,10 @@ class AppTokenReads(Env):
             calls.append((list(args), k))
             return real_sh(args, *a, **k)
         out = io.StringIO()
-        with unittest.mock.patch("urllib.request.urlopen", fake_urlopen), unittest.mock.patch.object(merge, "sh", spy_sh), \
-                unittest.mock.patch("time.time", lambda: fixed), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        with unittest.mock.patch.dict(os.environ), unittest.mock.patch("urllib.request.urlopen", fake_urlopen), \
+                unittest.mock.patch.object(merge, "sh", spy_sh), unittest.mock.patch("time.time", lambda: fixed), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            os.environ.pop(merge.gh_app.APP_API_ENV, None)  # the file pins the mint seam to a closed port; this case asserts the real host, and urlopen is faked, so no request leaves
             token, _expires = merge.mint_app_token(4242, 77, key)
 
         def finite(t):
