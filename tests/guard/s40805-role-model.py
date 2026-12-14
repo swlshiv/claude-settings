@@ -286,6 +286,47 @@ for _near in (REFUTER + "s", REFUTER.title()):
     role_opus_refuse("role-model: a near-miss of the refuter role, %s, on opus is denied (no standing grant)" % _near,
                      _near, "opus", "Refute the plan.")
 
+# ---- I: the guard sets the call's effort from its row of the model table (decision agent-model-cap), as updatedInput:
+# the input the guard judged, with `effort` set to the level. The level is the role's row, or the round row a brief marks
+# (a reviewer's round or fix check line, or the builder's third try), read by the marker scan. The levels are the Dec 13
+# 2026 table's effort cells, copied as literals on purpose. A call that sets its own effort, a role whose effort cell
+# names no level, and a refused call keep their input: no updatedInput. Failure classes: a false allow (a call reaches
+# its agent with no effort level it should have); a false rewrite (a call's own effort, a role with no level, or a
+# refused call is rewritten).
+def role_fill_allow(name, role, model, prompt, level, **extra):
+    """An allowed spawn whose reply sets effort `level` on the call (`fills` in test_guard.add)."""
+    add(name, "allow", tool="Agent", config=ROLE_REAL_CFG, fills=level, **dict(role_input(role, model, prompt), **extra))
+
+
+role_fill_allow("role-model effort fill: an Explore on haiku with no marker is set to xhigh (its row)",
+                "Explore", "haiku", "Find where X is defined.", "xhigh")
+role_fill_allow("role-model effort fill: an Audit: Explore on sonnet is set to high (its audit row)",
+                "Explore", "sonnet", "Audit: check the glossary for meaning drift.", "high")
+role_fill_allow("role-model effort fill: a test-author on sonnet is set to low (its row)",
+                "test-author", "sonnet", "Write the failing cases.", "low")
+role_fill_allow("role-model effort fill: a builder on sonnet is set to medium (its row)",
+                "builder", "sonnet", "Build the settings screen. Keep the change small.", "medium")
+role_fill_allow("role-model effort fill: a builder's Round 3 of 3 try is set to high (its round row)",
+                "builder", "sonnet", "Round 3 of 3. Finish the fix.", "high")
+role_fill_allow("role-model effort fill: a reviewer's Round 2 of 3 is set to medium (its round row)",
+                "reviewer", "sonnet", "Round 2 of 3. Re-check the diff.", "medium")
+role_fill_allow("role-model effort fill: a reviewer's Round 3 of 3 is set to high (its round row)",
+                "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", "high")
+role_fill_allow("role-model effort fill: a reviewer's fix check is set to xhigh (the fix verifier row)",
+                "reviewer", "sonnet", "Fix check: confirm the one-line fix.", "xhigh")
+role_fill_allow("role-model effort fill: Plan on opus is set to medium (its row, standing grant)",
+                "Plan", "opus", "Plan the change.", "medium")
+# Controls, green on the old code too: a call that sets its own effort keeps it, a role whose effort cell names no level is
+# not rewritten, and a refused call is not rewritten.
+add("role-model effort kept: a builder that sets its own effort low is not rewritten", "allow", tool="Agent",
+    config=ROLE_REAL_CFG, fills=NO_FILL,
+    **dict(role_input("builder", "sonnet", "Build the settings screen. Keep the change small."), effort="low"))
+add("role-model effort kept: general-purpose, whose effort cell names no level, is not rewritten", "allow", tool="Agent",
+    config=ROLE_REAL_CFG, fills=NO_FILL, **role_input("general-purpose", "sonnet", "Sort the list."))
+add("role-model effort kept: a builder refused on opus is not rewritten (agent-model-cap)", "deny", "agent-model-cap",
+    tool="Agent", config=ROLE_REAL_CFG, fills=NO_FILL, lacks=(ROLE_MODEL_RULE,),
+    **role_input("builder", "opus", "Build the settings screen. Keep the change small."))
+
 # ---- H: a Workflow agent() call faces the role row and the Opus ceiling, as an Agent spawn does (decision agent-model-cap).
 # The guard reads each agent() call in the script and judges its agentType and model as an Agent spawn is judged: the
 # Opus ceiling (agent-model-cap) and the role row (agent-role-model). The Audit: marker counts on the brief's first line
