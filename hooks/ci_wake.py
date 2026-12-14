@@ -288,7 +288,7 @@ def triggers(command, powershell):
     return found
 
 
-def merge_ready_calls(command, cwd):
+def merge_ready_calls(command, cwd, tool_name="Bash"):
     """-> [(number, folder)], one per `merge <N> --ready` in the shell command: the merge tool marks PR <N> ready, as
     `gh pr ready <N>` does. The words are read as stall_watch `ci_events` reads a merge call, so quoted text, a heredoc
     body, a comment and a `command -v` lookup start nothing; that reader drops this call, since --ready merges nothing.
@@ -297,7 +297,8 @@ def merge_ready_calls(command, cwd):
     from guard_core import resolve_command
     import stall_watch
     found = {}
-    for shell_words in stall_watch.shell_calls(command, keep_quoted=True):   # keep_quoted: a quoted -C value stays
+    powershell = tool_name == "PowerShell"
+    for shell_words in stall_watch.shell_calls(command, keep_quoted=True, powershell=powershell):   # keep_quoted: a quoted -C value stays
         start = resolve_command(shell_words)   # `verdict merge 5 --ready` runs merge
         if start is None:
             continue
@@ -873,7 +874,7 @@ def main():
         if READY_WORD not in command and CONFIRM_WORD not in command:
             return 0   # no ready call or `merge --confirm` can hide here: no import, so a broken install wakes no `ls`
         calls = triggers(command, data["tool_name"] == "PowerShell") if READY_WORD in command else []
-        ready_merges = merge_ready_calls(command, cwd) if READY_FLAG in command else []
+        ready_merges = merge_ready_calls(command, cwd, data["tool_name"]) if READY_FLAG in command else []
         merges = merge_calls(command, data["tool_name"], cwd) if CONFIRM_WORD in command else []
     if not calls and not merges and not ready_merges:
         return 0
