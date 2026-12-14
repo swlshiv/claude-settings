@@ -17267,10 +17267,29 @@ class RedMainBrake(Env):
         self.merged_onto_red(rc, out, "checks")
 
     def test_a_green_dispatch_run_with_every_job_of_a_red_schedule_run_clears_it(self):
-        # schedule is its own group, so a newer dispatch run of the same one job clears a red schedule run
-        rc, out, _ = self.go([main_run(931, "success", name="links", event="workflow_dispatch", path=LINKS_PATH),
-                              main_run(930, "failure", name="links", event="schedule", path=LINKS_PATH)],
-                             {930: [main_job("readme-links", "failure", 20)], 931: [main_job("readme-links", "success", 20)]})
+        # schedule is its own group, so a newer dispatch run of the same one job clears a red schedule run. Behind a full page of pages.yml push
+        # runs (F12) the dispatch run (931) is off the page, and the trim keeps it, since it clears the kept schedule run (930).
+        runs = [*self.unjudged_push_page(1100),
+                main_run(931, "success", name="links", event="workflow_dispatch", path=LINKS_PATH, created_at=ago(240)),
+                main_run(930, "failure", name="links", event="schedule", path=LINKS_PATH, created_at=ago(264))]
+        jobs = {930: [main_job("readme-links", "failure", 20)], 931: [main_job("readme-links", "success", 20)]}
+        verdict, detail = self.base_verdict_of(runs, jobs)
+        self.assert_push_page_full_below(931)
+        self.assertEqual(verdict, "green", f"the dispatch run that clears the red schedule run was trimmed off the page, so the schedule run counts again: {detail}")
+        rc, out, _ = self.go(runs, jobs)
+        self.merged(rc, out)
+
+    def test_a_green_dispatch_run_that_clears_a_cancelled_schedule_run_stays_behind_a_full_push_page(self):
+        # F12, the cancelled shape: the schedule run (940) was cancelled at 2 minutes, under its 15-minute cap, so it has no red job. The dispatch
+        # run (941) passed its one job on another head. Behind a full page the trim must keep 941, or 940 reads unknown and refuses the merge.
+        runs = [*self.unjudged_push_page(1100),
+                main_run(941, "success", name="links", event="workflow_dispatch", path=LINKS_PATH, created_at=ago(240)),
+                main_run(940, "cancelled", name="links", event="schedule", path=LINKS_PATH, created_at=ago(264))]
+        jobs = {940: [main_job("readme-links", "cancelled", 2)], 941: [main_job("readme-links", "success", 20)]}
+        verdict, detail = self.base_verdict_of(runs, jobs)
+        self.assert_push_page_full_below(941)
+        self.assertEqual(verdict, "green", f"the dispatch run that clears the cancelled schedule run was trimmed off the page, so the cancel reads unknown: {detail}")
+        rc, out, _ = self.go(runs, jobs)
         self.merged(rc, out)
 
     # No event has an age cut: a red scheduled run is judged at any age, so a weekly schedule's red stays on main's verdict. The push run beside
