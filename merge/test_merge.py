@@ -34098,7 +34098,7 @@ class DraftReady(CloudSession):
     def test_a_failing_debt_close_still_refuses_a_draft_confirm_and_marks_nothing(self):  # control: green on the old code
         self.assert_failing_close_still_refused("--confirm")
 
-    def test_a_draft_that_deletes_no_debt_pushes_and_leaves_the_mark_to_the_next_run(self):  # control: green on the old code
+    def test_a_draft_that_deletes_no_debt_pushes_and_leaves_the_mark_to_the_next_run(self):
         """A draft that adds a debt and deletes none. Its head has no row for the debt, so the rebuild changes the page. The run is today's:
         the rebuild, then the debt-close lint (it passes: nothing closes), then the push, then the ready mark."""
         self.ready_checks_on_main()
@@ -37487,7 +37487,7 @@ class ReadyMarkHost(unittest.TestCase):
         sent = []
         with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": ""}):
             ok, why = self.host(sent).ready(7)
-        self.assertEqual([c[:3] for c in sent], [["pr", "ready", "7"]], "the local ready mark sent no `gh pr ready 7`: %r" % sent)
+        self.assertEqual(sent, [["pr", "ready", "7", "-R", FAKE_REPO]], "the local ready mark sent no `gh pr ready 7 -R <repo>`: %r" % sent)
         self.assertTrue(ok, why)
 
     def test_a_refused_ready_mark_returns_the_refusal_output(self):
