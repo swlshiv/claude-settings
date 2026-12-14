@@ -57,6 +57,7 @@ from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disju
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the six steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
+from test_windows_split import drop_suites_term  # noqa: E402  the one home of the suites term's reading (the readers take it off)
 from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
 from test_ci_scope import suite_paths  # noqa: E402  the suite path of a step (the suites term itself is read by SUITES_TERM_READ)
 
@@ -1694,19 +1695,17 @@ SUITES_TERM_READ = re.compile(r"contains\(needs\.scope\.outputs\.suites, ' ([^']
 
 
 def without_suites_term(expr):
-    """`expr` with each suites term taken off, with the `&&` that joined it, so a check of the other reads sees only those."""
-    rest = re.sub(r"\(needs\.scope\.outputs\.suites == 'all' \|\| contains\(needs\.scope\.outputs\.suites, ' [^']* '\)\)", "TERM", expr or "")
-    rest = re.sub(r"\s*&&\s*TERM|TERM\s*&&\s*|TERM", "", rest)
-    return rest.strip()
+    """`expr` with its suites term taken off (drop_suites_term, the one home of that read), so a check of the other reads sees only those."""
+    return drop_suites_term(expr) or ""
 
 
-# The suite steps no suites term reaches, each with its reason. The selector reads Python test files only (mutate_guard.py --lint-suites),
-# so a Node or shell suite cannot be picked, and it stays on every run. Each name must be a suite step of a split job that runs a
-# non-Python file; a stale name fails (SuiteStepsNameTheirOwnSuite.test_each_always_on_step_is_a_real_non_python_suite_step).
+# The suite steps no suites term reaches, each with its reason. Each step's if: names no suites term: it runs on every run that is not
+# records-only, or on its own scope flag, as its reason says. Each name must be a suite step of a split job that runs a non-Python
+# file; a stale name fails (SuiteStepsNameTheirOwnSuite.test_each_always_on_step_is_a_real_non_python_suite_step).
 ALWAYS_ON_SUITE_STEPS = {
-    "Record stamp engine fixture suite": "a Node suite (actions/stamp/test_stamp.mjs): the selector reads Python files only",
-    "Scanner trap lint": "a Node suite (lint/test_scanner_traps.mjs): the selector reads Python files only",
-    "Record stamp action fixture suite": "a shell suite (actions/stamp/test_action.sh): the selector reads Python files only",
+    "Record stamp engine fixture suite": "a Node suite (actions/stamp/test_stamp.mjs), on every run that is not records-only",
+    "Scanner trap lint": "a Node suite (lint/test_scanner_traps.mjs), on every run that is not records-only",
+    "Record stamp action fixture suite": "a shell suite (actions/stamp/test_action.sh), on every run that is not records-only",
 }
 
 
@@ -2104,7 +2103,8 @@ def is_install(st):
 def pr_can_start(expr):
     """True when a job's if: (unwrapped) can be true on a pull request: some setting of the scope flags it names (each "true" or
     "false") makes it true, with event pull_request. An if: this reader cannot read counts as started."""
-    flags = sorted(set(re.findall(r"needs\.scope\.outputs\.(\w+)", expr)))
+    # The suites output is left out: a pull request reads it as all (eval_value's default), so it never sets a job's if:.
+    flags = sorted(set(re.findall(r"needs\.scope\.outputs\.(\w+)", expr)) - {"suites"})
     for combo in itertools.product(("true", "false"), repeat=len(flags)):
         try:
             if eval_value(expr, "pull_request", "true", results={}, values=dict(zip(flags, combo))):

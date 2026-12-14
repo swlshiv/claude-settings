@@ -828,9 +828,26 @@ def spec_conditioned(name, st, suites):
     return name in CONDITIONED_JOBS or (name in SUITE_CONDITIONED_JOBS and st.get("name") in suites)
 
 
+# The suites term a suite step ends in (decision scope-queue-steps; test_ci_scope.suites_term): `(suites == 'all' || contains(suites, ' P '))`,
+# one contains per suite the step runs. The one home of its reading: the readers below take it off before they read the records-only skip.
+SUITES_TERM = r"\(needs\.scope\.outputs\.suites == 'all'(?: \|\| contains\(needs\.scope\.outputs\.suites, '[^']*'\))*\)"
+
+
+def drop_suites_term(expr):
+    """`expr` without the suites term it ends in: `E && (suites term)` gives E. A term with nothing before it gives None, the no-if: default.
+    Any other expression, or None, comes back as it is. The term is read only at the end, where the builder writes it."""
+    if expr is None:
+        return None
+    m = re.fullmatch(rf"(.+?) && {SUITES_TERM}", expr)
+    if m:
+        return m.group(1)
+    return None if re.fullmatch(SUITES_TERM, expr) else expr
+
+
 def drop_condition(expr):
     """An `if:` expression without the records-only condition: `(E) && RECORDS_ONLY_CONDITION` gives E, and `success() && RECORDS_ONLY_CONDITION` gives None, the
-    no-if: default. Any other expression, or None, comes back as it is."""
+    no-if: default. A suites term after the records-only condition is taken off first (drop_suites_term). Any other expression, or None, comes back as it is."""
+    expr = drop_suites_term(expr)
     if expr == f"success() && {RECORDS_ONLY_CONDITION}":
         return None
     m = re.fullmatch(rf"\((.+)\) && {re.escape(RECORDS_ONLY_CONDITION)}", expr or "")
@@ -895,7 +912,7 @@ def job_if_without_records(raw):
     """A job-level `if:` (raw, with its `${{ }}`) with the records-only condition taken off, unwrapped. The condition alone gives None,
     the job has no if. `(E) && RECORDS_ONLY_CONDITION` gives E, which a shard reads as its draft guard. Any other if comes back as it
     is, so a wider one still fails the job-level rules. runs_with_condition pins the skip's value instead of taking it off."""
-    e = unwrap(raw)
+    e = drop_suites_term(unwrap(raw))  # a suite step's suites term is no part of the job's if:
     if e == RECORDS_ONLY_CONDITION:
         return None
     return drop_condition(e)
@@ -921,7 +938,7 @@ def condition_problem(name, st):
     """None when run step `st` of job `name` ends in the condition: `(E) && RECORDS_ONLY_CONDITION`, `success() && RECORDS_ONLY_CONDITION`
     (no if:), or RECORDS_ONLY_CONDITION alone (a step that reads no scope flag). checks' keep-running guard comes off first
     (keep_running_off), since a checks step carries it. Else the problem, named."""
-    raw = unwrap(keep_running_off(st.get("if")) if name == CHECKS_JOB else st.get("if"))
+    raw = drop_suites_term(unwrap(keep_running_off(st.get("if")) if name == CHECKS_JOB else st.get("if")))  # a suite step's term is last
     if raw in (RECORDS_ONLY_CONDITION, f"success() && {RECORDS_ONLY_CONDITION}") or re.fullmatch(rf"\(.+\) && {re.escape(RECORDS_ONLY_CONDITION)}", raw or ""):
         return None
     return f"{name} / {st.get('name') or st.get('run')}: the if: does not end in the records-only condition: {raw!r}"
@@ -2381,9 +2398,11 @@ class SplitJobs(unittest.TestCase):
         # Named failure: the guard outcome suite has no LINUX_SUITES row, so the `if:` of its checks.yml step is not pinned.
         self.assertTrue("python3 lint/test_guard_outcome.py" in LINUX_SUITES,
                         "the guard outcome suite has no LINUX_SUITES row, so its if: in checks.yml is not pinned")
+        from test_ci_scope import suites_term  # lazy: test_ci_scope imports this module (the one home of the suites term)
         scope = f"(needs.scope.outputs.code == 'true') && {RECORDS_ONLY_CONDITION}"  # the scope condition, then the records-only skip
+        term = suites_term("lint/test_guard_outcome.py")  # the suite step's own term, last
         step = ("      - name: Guard outcome claims fixture suite\n"
-                f"        if: ${{{{ !cancelled() && {scope} }}}}\n"
+                f"        if: ${{{{ !cancelled() && {scope} && {term} }}}}\n"
                 "        run: python3 lint/test_guard_outcome.py\n")
         self.assertIn(step, self.text, "the fixture: checks.yml runs the guard outcome suite with this if:")
         drifted = self.text.replace(step, step.replace(f" && {scope}", f" && {RECORDS_ONLY_CONDITION}", 1), 1)
