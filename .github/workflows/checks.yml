@@ -1701,6 +1701,10 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_launch.py
 
+      - name: Merge tool job-name reader fixture suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_job_names.py
+
       - name: Merge tool grant review-record fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_grant.py
