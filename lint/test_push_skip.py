@@ -1360,10 +1360,10 @@ class PushSkipWiring(unittest.TestCase):
         self.assertIn("skip: ${{ steps.decide.outputs.skip }}", block, f"{JOB} does not output skip from steps.decide")
 
     def test_push_skip_has_no_time_cap_and_read_only_permissions(self):
-        # Named failure: the push-skip job sets timeout-minutes, a time cap the owner ruling of 23:30 CST Dec 13 2026 removes, or it
+        # Named failure: the push-skip job sets timeout-minutes, a time cap decision time-limits-end-hangs-only removes, or it
         # does not restate contents: read. The job ends at GitHub's own limit, and its hang is stopped by the hang shell.
         block = job_block(self.text, JOB) or ""
-        self.assertNotRegex(block, r"(?m)^    timeout-minutes:", f"{JOB} sets a time cap, which the owner ruling removes")
+        self.assertNotRegex(block, r"(?m)^    timeout-minutes:", f"{JOB} sets a time cap, which decision time-limits-end-hangs-only removes")
         self.assertIn("contents: read", block, f"{JOB} does not restate contents: read")
 
     def test_scope_needs_push_skip_so_a_skipped_push_skips_every_job_through_needs(self):

@@ -522,7 +522,7 @@ def macos_conservation_problems(text):
             if jobs[job]["if"] != old_if:
                 problems.append(f"{job}: job-level if is not {old}'s: {jobs[job]['if']!r}")
             if re.search(r"^    timeout-minutes:", blk, re.M):
-                problems.append(f"{job}: sets a time cap, which the owner ruling removes")
+                problems.append(f"{job}: sets a time cap, which decision time-limits-end-hangs-only removes")
             if (f"          job: {job}\n") not in blk:
                 problems.append(f"{job}: its wake step does not name {job}")
             if not re.search(rf"^      - {re.escape(job)}$", ci_done, re.M):
@@ -2777,7 +2777,7 @@ def skip_block_problems(text):
     block = job_block(text, NIGHTLY_SKIP_JOB) or ""
     problems = []
     if re.search(r"^    timeout-minutes:", block, re.M):
-        problems.append(f"{NIGHTLY_SKIP_JOB} sets a time cap, which the owner ruling removes")
+        problems.append(f"{NIGHTLY_SKIP_JOB} sets a time cap, which decision time-limits-end-hangs-only removes")
     perms = re.search(r"^    permissions:[ \t]*(?:#[^\n]*)?\n((?:      \S[^\n]*\n)+)", block, re.M)
     got = dict(re.findall(r"^      (\w+):[ \t]*(\S+)", perms.group(1), re.M)) if perms else {}
     if got != {"actions": "read", "contents": "read"}:
@@ -2928,7 +2928,7 @@ class MacOnceByBatch(unittest.TestCase):
         self.assertEqual(skip_job_problems(self.text), [])
 
     def test_the_nightly_skip_holds_no_time_cap_read_only_permissions_and_a_skip_output(self):
-        # Named failure: the skip job can write, sets a time cap the owner ruling removes, or has no skip output for scope to read.
+        # Named failure: the skip job can write, sets a time cap decision time-limits-end-hangs-only removes, or has no skip output for scope to read.
         self.assertEqual(skip_block_problems(self.text), [])
 
     def test_scope_waits_on_the_skip_and_skips_a_scheduled_run_only_when_the_skip_says_skip(self):
@@ -3301,14 +3301,14 @@ class ReadyPullShards(unittest.TestCase):
         self.assertEqual(keys.count(SLICE), 1, f"checks-windows-merge runs {SLICE!r} {keys.count(SLICE)} times, want 1")
 
     def test_each_windows_slice_host_job_carries_no_time_cap_and_keeps_its_slice_step(self):
-        # Named failure: a base job that hosts a Windows slice still sets timeout-minutes, a time cap the owner ruling of 23:30 CST
-        # Dec 13 2026 removes, or it no longer runs its slice step. The job's net is then GitHub's own limit, and the slice step still runs.
+        # Named failure: a base job that hosts a Windows slice still sets timeout-minutes, a time cap that decision
+        # time-limits-end-hangs-only removes, or it no longer runs its slice step. The job's net is then GitHub's own limit, and the slice step still runs.
         jobs = windows_jobs(self.text)
         for name, slice_step in SLICE_OF.items():
             with self.subTest(job=name):
                 self.assertIn(name, jobs, f"no {name} job")
                 self.assertIsNone(re.search(r"^    timeout-minutes:", job_block(self.text, name) or "", re.M),
-                                  f"{name} hosts a Windows slice and still sets timeout-minutes, a time cap the owner ruling removes")
+                                  f"{name} hosts a Windows slice and still sets timeout-minutes, a time cap decision time-limits-end-hangs-only removes")
                 keys = [key(st) for st in jobs[name]["steps"]]
                 self.assertEqual(keys.count(slice_step), 1, f"{name} runs {slice_step!r} {keys.count(slice_step)} times, want 1")
 

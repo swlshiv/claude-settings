@@ -1874,7 +1874,7 @@ class LaneLint(LaneFixture):
         self.assert_one_mutation_test_run(head)
 
     def test_mutation_test_shard_jobs_each_start_in_turn_with_no_time_cap(self):
-        """Why: the mutation test runs in eight shard jobs. The owner ruling of 23:30 CST Dec 13 2026 removes every job time cap, so no shard
+        """Why: the mutation test runs in eight shard jobs. Decision time-limits-end-hangs-only removes every job time cap, so no shard
         job names a cap, and the lint starts each shard's run in turn, with that shard's MUTATE_SHARD and no time cap of its own."""
         jobs = {job: with_edit(text, r"^    timeout-minutes: \d+\n", "") for job, text in shard_jobs().items()}
         for i, job in enumerate(SHARD_JOBS, 1):
@@ -1886,7 +1886,7 @@ class LaneLint(LaneFixture):
         self.assertEqual([c["shard"] for c in self.mutation_test_calls()], ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"],
                          "the lint did not start the eight shard runs in shard order, one each: " + text)
         self.assertEqual([k.get("timeout") for k in self.mutation_test_kwargs], [None] * 8,
-                         "a shard run was started under a time cap, which the owner ruling removes: " + text)
+                         "a shard run was started under a time cap, which decision time-limits-end-hangs-only removes: " + text)
         self.assert_mutation_test_runs_at(head, 8)
 
     def test_mutation_test_one_job_head_with_the_old_step_name_still_runs_once(self):  # the control: the one-job head the lint read before the split still runs once
@@ -1914,7 +1914,7 @@ class LaneLint(LaneFixture):
         self.use_ci_job(PASSING, 0)
         self.push_sharded_lane(jobs)
         rc, text = self.timed_lint(60, "--lane-lint", "7")
-        self.assertEqual(rc, 0, "the lint stopped on a shard job with no time cap, which the owner ruling removes: " + text)
+        self.assertEqual(rc, 0, "the lint stopped on a shard job with no time cap, which decision time-limits-end-hangs-only removes: " + text)
         self.assertIsNone(self.mutation_test_kwargs[1].get("timeout"), "the second shard run was started under a time cap: " + text)
 
     def test_mutation_test_shard_that_fails_fails_the_lint_names_its_job_and_starts_no_later_shard(self):

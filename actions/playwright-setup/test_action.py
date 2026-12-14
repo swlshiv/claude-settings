@@ -220,10 +220,10 @@ check("the step runs only when system-deps is non-empty",
 check("the step hands the input to the script as DEPS and the CLI from the pin step",
       "DEPS: ${{ inputs.system-deps }}" in block and "CLI: ${{ steps.pin.outputs.cli }}" in block, block)
 
-# Re-pointed from the 300 s time cap (owner ruling 23:30 CST Dec 13 2026: remove every time cap). A hang in the apt step is stopped by
+# No time cap: a hang in the apt step is stopped by
 # the hang shell of the calling workflow's step, not by a timeout around the install-deps call.
 cap = env_value(block, "CAP")
-check("the step sets no time cap: no CAP variable, which the owner ruling removes",
+check("the step sets no time cap: no CAP variable, which decision time-limits-end-hangs-only removes",
       cap is None, block)
 check("the install-deps call runs with no `timeout` wrapper, so no time cap ends it",
       re.search(r'timeout -k 30 "\$CAP"', script) is None and re.search(r'node "\$CLI" install-deps \$DEPS', script) is not None, script)
@@ -251,7 +251,7 @@ if BASH is not None and script:
         check("blank system-deps %r: fails with one line, no install-deps (it would install every browser)" % deps,
               rc != 0 and calls == [] and len(out.splitlines()) == 1 and "::error" in out,
               "%s %r %s" % (rc, out, calls))
-    # Re-pointed from the cap case: a run past the old cap is no longer cut by a time cap, so the install-deps call finishes.
+    # No time cap ends the install-deps call, so a run past any old cap still finishes.
     rc, out, calls = fake_run(script, "webkit", cap="1", node_sleep=5)
     check("a run past the old 1 s cap is not cut: no time cap ends the install-deps call",
           rc == 0 and "::error" not in out and calls == ["install-deps webkit"], "%s %r %s" % (rc, out, calls))

@@ -1,5 +1,5 @@
 """Pins for the hang shell: a run step's script runs under bin/verdict's hang stop, with its output live (decision hang-stop;
-owner ruling 23:30 CST Dec 13 2026: remove all time caps and use the same hang detection on every job).
+decision time-limits-end-hangs-only: remove all time caps and use the same hang detection on every job).
 
 Wiring (HangShellWiring): each workflow file declares one top-level defaults.run.shell that calls bin/hang-shell through
 os.environ['GITHUB_WORKSPACE']. No job overrides it. A step with its own shell: names its shell and calls the wrapper. Each run
@@ -217,11 +217,11 @@ class HangShellBehaviour(unittest.TestCase):
             self.assertNotIn(b"two", out, "the script ran on after its failed command: %r" % out)
 
     def test_output_is_live_before_the_script_ends(self):
-        # The script prints a line, then waits for a gate file this case creates only after it reads that line. A buffered
+        # The script prints a line, then waits for a release file this case creates only after it reads that line. A buffered
         # wrapper never shows the line, so the case fails at its cap, not at the end.
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
-            gate = os.path.join(d, "gate")
-            proc = self.start(d, "echo first-line\nwhile [ ! -e \"$GATE\" ]; do sleep 0.05; done\necho second-line\n", {"GATE": gate})
+            release = os.path.join(d, "release")
+            proc = self.start(d, "echo first-line\nwhile [ ! -e \"$RELEASE\" ]; do sleep 0.05; done\necho second-line\n", {"RELEASE": release})
             lines = queue.Queue()
 
             def pump():
@@ -243,7 +243,7 @@ class HangShellBehaviour(unittest.TestCase):
                     seen.append(raw)
                     if raw.strip() == b"first-line":
                         break
-                open(gate, "w").close()
+                open(release, "w").close()
                 while True:
                     raw = lines.get(timeout=HANG_CAP)
                     if raw is None:
@@ -253,8 +253,8 @@ class HangShellBehaviour(unittest.TestCase):
             finally:
                 if proc.poll() is None:
                     self.kill(proc)
-            self.assertEqual(proc.returncode, 0, "the step exited %r after its gate: %r" % (proc.returncode, seen))
-            self.assertIn(b"second-line", b"".join(seen), "the line after the gate is missing: %r" % seen)
+            self.assertEqual(proc.returncode, 0, "the step exited %r after its release: %r" % (proc.returncode, seen))
+            self.assertIn(b"second-line", b"".join(seen), "the line after the release is missing: %r" % seen)
 
     def test_a_github_env_write_reaches_the_next_step(self):
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:

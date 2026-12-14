@@ -1258,7 +1258,7 @@ class VerdictWrapLegs(unittest.TestCase):
                                  % (leg, got, want))
 
 
-# Each job's job-level timeout-minutes, written out here as the expected set. None is no cap. The owner ruling of 23:30 CST Dec 13 2026
+# Each job's job-level timeout-minutes, written out here as the expected set. None is no cap. Decision time-limits-end-hangs-only
 # removes every time cap: GitHub's own job limit is the net, and the hang shell stops a hang (decision time-limits-end-hangs-only).
 EXPECTED_JOB_CAPS = {"touched": None, "run": None}
 
@@ -1285,7 +1285,7 @@ class RunJobCap(unittest.TestCase):
         for name, want in sorted(EXPECTED_JOB_CAPS.items()):
             with self.subTest(job=name):
                 got = job_cap(text, name)
-                self.assertEqual(got, want, "the %s job sets timeout-minutes %s, a time cap the owner ruling removes; want %s"
+                self.assertEqual(got, want, "the %s job sets timeout-minutes %s, a time cap decision time-limits-end-hangs-only removes; want %s"
                                  % (name, got or "none", want or "none"))
 
 

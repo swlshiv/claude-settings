@@ -1668,9 +1668,9 @@ HANG_WRAP = (
     ("shell-macos-2", "install.sh checkout-detection suite (shard 2 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/2"}),
     ("checks-macos", "Guard fixture suite (macOS slice)", MACOS_GUARD, MACOS_SLICE_ENV),
 )
-# The idle stop is 600 s on every job (owner ruling 23:30 CST Dec 13 2026; decision hang-stop): a step sets it to 600, or leaves it to the default.
+# The idle stop is 600 s on every job (decision hang-stop): a step sets it to 600, or leaves it to the default.
 IDLE_STOP_SECONDS = "600"
-# The six short step caps the hang stop replaced (owner ruling 23:30 CST Dec 13 2026): job, step name, the timeout-minutes each held.
+# The six short step caps the hang stop replaced (decision time-limits-end-hangs-only): job, step name, the timeout-minutes each held.
 HANG_SHORT_CAP_STEPS = (
     ("checks", "Code-check tools", "5"),
     ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
@@ -1718,7 +1718,7 @@ def workflow_job_caps():
 
 class HangStopWrap(unittest.TestCase):
     """The six long CI steps run under the hang shell (test_hang_shell.py): each keeps its command and env, its idle stop is the 600 s
-    default, and no step or job carries a time cap. GitHub's own job limit is a job's net (owner ruling 23:30 CST Dec 13 2026; decision hang-stop).
+    default, and no step or job carries a time cap. GitHub's own job limit is a job's net (decision hang-stop).
     The step parser reads the step keys. A job-level key is read by the one-line match lint/test_windows_split.py uses for a job's
     timeout-minutes, since the step parser has no job-level reader."""
 
@@ -1783,8 +1783,8 @@ class HangStopWrap(unittest.TestCase):
                                   % (job, name, got))
 
     def test_no_workflow_job_step_or_action_step_carries_a_timeout(self):
-        # Named failure: a workflow job or step, or a composite action's step, still sets timeout-minutes. The owner ruling of
-        # 23:30 CST Dec 13 2026 removes every time cap. A job with none ends at GitHub's own 360 minutes, and the hang stop ends a hang first.
+        # Named failure: a workflow job or step, or a composite action's step, still sets timeout-minutes. Decision
+        # time-limits-end-hangs-only removes every time cap. A job with none ends at GitHub's own 360 minutes, and the hang stop ends a hang first.
         # Scope first: the scan reads checks.yml's jobs, and each of the 28 jobs that held the 75 cap is among them.
         jobs = workflow_job_caps()
         self.assertIn((os.path.basename(WORKFLOW), "checks-install-checkout"), jobs, "the scan read no checks.yml job, so it proves nothing")
@@ -1792,10 +1792,10 @@ class HangStopWrap(unittest.TestCase):
             with self.subTest(job=job):
                 self.assertIn((os.path.basename(WORKFLOW), job), jobs, "checks.yml has no %s job" % job)
         found = timeout_lines()
-        self.assertEqual(found, [], "these lines still set a time cap, which the owner ruling removes: %s" % ", ".join(found))
+        self.assertEqual(found, [], "these lines still set a time cap, which decision time-limits-end-hangs-only removes: %s" % ", ".join(found))
 
     def test_exactly_the_six_steps_run_through_verdict(self):
-        # Re-pointed from the six-step verdict list: the six long steps run under the workflow's hang shell (test_hang_shell.py),
+        # The six long steps run under the workflow's hang shell (test_hang_shell.py),
         # so each inherits the default shell, which calls the wrapper, and none names a shell of its own.
         self.assertIn(WRAPPER, top_default_shell(self.text) or "", "checks.yml's top-level defaults.run.shell does not call %s, "
                       "so the six long steps have no hang stop" % WRAPPER)
@@ -1807,11 +1807,11 @@ class HangStopWrap(unittest.TestCase):
                 self.assertTrue(own is None or WRAPPER in own, "%s sets its own defaults.run.shell %r, which skips the hang shell" % (job, own))
 
     def test_six_short_steps_carry_no_timeout(self):
-        # Named failure: a short step still sets the cap it held before the owner ruling of 23:30 CST Dec 13 2026: the hang stop is the limit.
+        # Named failure: a short step still sets the cap it held before decision time-limits-end-hangs-only: the hang stop is the limit.
         for job, name, _was in HANG_SHORT_CAP_STEPS:
             with self.subTest(step=name):
                 got = value(self.step(job, name), "timeout-minutes")
-                self.assertIsNone(got, "%s: step %r still sets timeout-minutes %s, a cap the owner ruling removes" % (job, name, got))
+                self.assertIsNone(got, "%s: step %r still sets timeout-minutes %s, a cap decision time-limits-end-hangs-only removes" % (job, name, got))
 
     def test_no_windows_job_step_sets_a_time_cap_or_a_stop_other_than_the_idle_stop(self):
         # The Windows steps get the same idle stop as the rest: none sets it, or sets it to 600 (the stop works on Windows through the job object).

@@ -69,12 +69,12 @@ class WindowsRestSplit(unittest.TestCase):
         self.assertEqual(len(self.rest), 5, f"the Windows rest suites run in {self.rest}, want five parallel jobs")
 
     def test_each_windows_rest_job_has_no_time_cap(self):
-        # Named failure: a Windows rest job sets timeout-minutes, the provisional 60 the owner ruling of 23:30 CST Dec 13 2026 removes.
+        # Named failure: a Windows rest job sets timeout-minutes, the provisional 60 decision time-limits-end-hangs-only removes.
         # Its net is GitHub's own 360, and its hang is stopped by the hang shell (test_hang_shell.py).
         for name in self.rest:
             block = job_block(self.text, name)
             m = re.search(r"^    timeout-minutes:\s*(\d+)", block, re.M)
-            self.assertIsNone(m, f"{name} still sets timeout-minutes {m.group(1) if m else ''}, a time cap the owner ruling removes")
+            self.assertIsNone(m, f"{name} still sets timeout-minutes {m.group(1) if m else ''}, a time cap decision time-limits-end-hangs-only removes")
 
     def test_each_rest_command_runs_in_one_windows_rest_job(self):
         runs = [st["run"] for name in self.rest for st in self.jobs[name]["steps"] if "run" in st]
