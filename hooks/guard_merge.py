@@ -3228,36 +3228,72 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
     return None
 
 
-# ---- a pull request opened by MCP with no closing link of this session (rule pr-create-session-link, decision pr-create-session-link)
-# The merge tool refuses `--confirm` for a body with no link to the merging session (merge/merge.py own_session_link, the one reader of the link). The agent that opens the
-# pull request is the one that can add it, so the refusal comes at creation. Only the MCP create tool is judged: in a cloud session, the only place the session id is
-# known, a `gh pr create` is already refused (rule gh-write-cloud). Cost: one env read, and the merge tool load only in a cloud session.
-# A local session (no session id), a repo with no merge tool and an unloadable merge tool pass.
+# ---- a pull request created with no line that names its session (rule pr-create-session-link, decision pr-create-session-link)
+# Every pull request names the session that opened it, in any repo and folder, and the agent that opens it is the one that can add the line, so the
+# refusal comes at creation. The line and its reader live in hooks/own_session.py, which merge.py shares. Judged: the MCP create tool from any
+# session with a known id, and a shell `gh pr create` from a desktop session (a cloud one is refused by gh-write-cloud). A session with no id
+# passes. Cost: env reads, and for a shell create a parse of the call and a read of its body file. No gh call.
 CREATE_PR_MCP_TOOL = "mcp__github__create_pull_request"
-PR_SESSION_LINK_FMT = "Session: https://claude.ai/code/%s"
 PR_SESSION_LINK_REASON = (
-    "Rule (Git, pr-create-session-link): this pull request's body has no link to this session. The merge tool reads that link to know who may merge, "
-    "and it refuses the merge without it. Remedy: add this line to the body, on its own line, then retry: `%(line)s`. "
-    "(decision pr-create-session-link, a pull request body carries its session's link)"
+    "Rule (Git, pr-create-session-link): this pull request's body has no line that names this session. Every pull request names its session, "
+    "so the session can be found from any machine. Remedy: add this line to the body, on its own line, then retry: `%(line)s`. "
+    "The body is read from text in the call, or from a file that exists before the call runs. "
+    "(decision pr-create-session-link, a pull request body names its session)"
 )
 
 
+def _shell_create_lacks_line(segment: str, raw: str, where: str, before: int) -> bool:
+    """True for a `gh pr create` segment (or a `sh -c` script holding one) whose body, as far as the guard reads it, does not name
+    this session. A body that cannot be read holds no line."""
+    from guard_cite import heredoc_offsets, message_texts  # here: guard_cite imports this module
+    tokens = segment_tokens(segment) or []
+    script = inline_script(tokens) if tokens else ""
+    if script:
+        ends = []
+        parts = split_segments(script, ends)
+        return any(_shell_create_lacks_line(part, script, where, ahead)
+                   for part, ahead in zip(parts, heredoc_offsets(parts, ends)) if part.strip())
+    rest = gh_call_of(segment)
+    if rest is None or rest[:2] != ["pr", "create"] or "-h" in rest or "--help" in rest:
+        return False
+    _, texts, unread = message_texts(segment, raw, where, before)
+    return bool(unread) or not any(own_session.own_session_link(text) for text in texts)
+
+
+def _shell_create_hit(command: str, where: str) -> bool:
+    """True when the command, or a text its `$( )` or backticks run, holds a create that lacks the line."""
+    if "create" not in command:  # most shell calls: no parse
+        return False
+    from guard_cite import heredoc_offsets  # here: guard_cite imports this module
+    from guard_env import substitution_commands
+    stripped = strip_heredoc_bodies(command)
+    for text in (stripped, *substitution_commands(command, stripped)):
+        ends = []
+        segments = split_segments(text, ends)
+        offsets = heredoc_offsets(segments, ends, stripped == command)
+        if any(_shell_create_lacks_line(segment, command, where, before)
+               for segment, before in zip(segments, offsets) if segment.strip()):
+            return True
+    return False
+
+
 def create_pr_link_hit(tool: str, tool_input, where: str):
-    """(reason, matched) when an MCP create call's body lacks this session's closing link, else None. The link is judged by the merge tool's own_session_link,
-    and the line to add is built from the session id that override.remote_session_id reads, so neither reader is copied here."""
-    if tool != CREATE_PR_MCP_TOOL or not isinstance(tool_input, dict):
+    """(reason, matched) when a pull request create's body does not name this session, else None. `tool_input` is the MCP create
+    tool's input, or `{"command": ...}` of a shell call, whose body files are read from the folder `where`."""
+    if not isinstance(tool_input, dict) or (tool != CREATE_PR_MCP_TOOL and tool not in SHELL_TOOLS):
         return None
-    from override import remote_session_id
-    own = remote_session_id()
-    if not own or not where or not uses_merge_tool(where):
+    line = own_session.own_session_line()
+    if not line:
         return None
-    module = merge_module()
-    if module is None:
-        return None
-    body = tool_input.get("body")
-    if module.own_session_link(body if isinstance(body, str) else ""):
-        return None
-    return PR_SESSION_LINK_REASON % {"line": PR_SESSION_LINK_FMT % own}, "create_pull_request body without session link"
+    if tool == CREATE_PR_MCP_TOOL:
+        if own_session.own_session_link(tool_input.get("body")):
+            return None
+        matched = "create_pull_request body without session line"
+    else:
+        if not own_session.own_body_id().startswith("local_") or not _shell_create_hit(tool_input.get("command") or "", where):
+            return None
+        matched = "gh pr create body without session line"
+    return PR_SESSION_LINK_REASON % {"line": line}, matched
 
 
 # ---- the record branch's one writer: only the triage session pushes to it (rule roadmap-one-writer)
