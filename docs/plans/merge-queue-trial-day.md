@@ -18,7 +18,7 @@ Five merges are on main:
 
 - Ruleset id `29362865`, name `main-merge-queue-trial`. The name still says trial.
 - Created 06:56 CST Dec 12, 2026, with method MERGE and grouping ALLGREEN.
-- Read back 17:29 CST Dec 13, 2026: build 5, merge at most 100, check timeout 360 minutes (GitHub's maximum; see decision `merge-needs-current-base`).
+- Current values are the ruleset's own. The rulings that set them are in decision `merge-needs-current-base`. The check timeout of 360 minutes is GitHub's maximum.
 - Required check `all-jobs-passed`, app id (integration_id) 15368.
 - No bypass actors.
 - Classic branch protection on main stays as it is (as at creation).
