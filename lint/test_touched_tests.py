@@ -333,8 +333,14 @@ class SelectorBase(unittest.TestCase):
 GUARD_CORE = "hooks/guard_core.py"
 # The owner approved this trigger at 10:03 CST Dec 10, 2026. Its row is explicit, so a list that lacks it fails by name.
 QUESTION_FORM = "hooks/question_form.py"
-# The suite imports guard_core, so the selector reads it as a candidate of that module and logs its HEAVY skip.
-GUARD_SUITE_TEXT = "import guard_core  # noqa: E402\n\n\ndef test_guard_core():\n    assert guard_core\n"
+# The suite imports guard_core, so the selector reads it as a candidate of that module and logs its HEAVY skip. Its
+# `--families-of` answer comes first and names each file on stderr, so the selector's read never reaches the import.
+GUARD_SUITE_TEXT = ("import sys\n"
+                    "if sys.argv[1:2] == ['--families-of']:  # this suite registers no check\n"
+                    "    for path in sys.argv[2:]:\n"
+                    "        print(path + ': no registered check', file=sys.stderr)\n"
+                    "    sys.exit(1)\n"
+                    "import guard_core  # noqa: E402\n\n\ndef test_guard_core():\n    assert guard_core\n")
 
 
 def guard_checks():
@@ -433,7 +439,7 @@ class Selector(SelectorBase):
         # A section file is a part of hooks/test_guard.py. Its change runs in that suite's shard jobs, so the
         # selector lists no file of the section folder and names hooks/test_guard.py with its HEAVY reason.
         section = "tests/guard/s00442-misc.py"
-        files, stdout = self.listed({section: "old\n"}, {section: "new\n"})
+        files, stdout = self.listed({section: "old\n", self.guard_suite(): GUARD_SUITE_TEXT}, {section: "new\n"})
         self.assertNotIn(section, files, "a section file was listed for a lane push")
         self.assertTrue(named(stdout, "hooks/test_guard.py", HEAVY_KEY),
                         "the log does not name hooks/test_guard.py with its HEAVY reason for a section file change")
