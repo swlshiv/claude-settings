@@ -425,15 +425,17 @@ const isNewWorkSpawn = (tool, input) => SPAWN_TOOLS.has(tool) && !(
 // the highest such row. windDown marks the row where the session gets one /safe-stop prompt per crossing.
 // call: { tool, input, sessionId, agentId }
 export const BRAKE_LEVELS = [
-  { at: 88, name: 'no Workflow', text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
-  { at: 90, name: 'no new session', text: 'Start no new session.', refuses: c => startsSession(c.tool) },
+  { at: 88, word: 'workflows', name: 'no Workflow', what: 'Workflow is refused', text: 'Start no Workflow.', refuses: c => c.tool === 'Workflow' },
+  { at: 90, word: 'sessions', name: 'no new session', what: 'session starts are refused too', text: 'Start no new session.', refuses: c => startsSession(c.tool) },
   {
-    at: 92, windDown: true, name: 'wind-down',
+    at: 92, windDown: true, word: 'winddown', name: 'wind-down',
+    what: 'new-work Agent and Task spawns are refused too, and one /safe-stop prompt is sent',
     text: 'Start no new-work Agent or Task spawn: only a reviewer, a refuter, Explore, or a brief that opens with Round 2 of 3, Round 3 of 3 or Fix check may start. Land the work that is open.',
     refuses: c => isNewWorkSpawn(c.tool, c.input),
   },
   {
-    at: 95, name: 'hard stop',
+    at: 95, word: 'hardstop', name: 'hard stop',
+    what: "every call is refused, but the main session's git push, status, add or commit and its handoff write",
     text: "Hard stop: every call is refused, an agent's too, except in the main session one git push, status, add or commit line and the write of your own handoff. Commit and push your work, write the handoff, and stop.",
     refuses: c => {
       const git = c.tool === 'Bash' && c.input && typeof c.input.command === 'string' && BRAKE_GIT.test(c.input.command) && !chainsCommands(c.input.command)
@@ -454,6 +456,15 @@ export function parseLines(list) {
 }
 // The text of /brake's four numbers, or null when it is not four ascending numbers.
 export const parseLinesText = text => parseLines(String(text ?? '').trim().split(/[\s,]+/).map(w => (/^\d+(?:\.\d+)?$/.test(w) ? Number(w) : NaN)))
+// `<word> <n>`, one line by its row's word; `wind down` and `hard stop` may be two words, and a % may follow the number.
+// { row, n }, or null for any other text.
+export function parseLineEdit(text) {
+  const m = /^(.+?)\s+(\d+(?:\.\d+)?)%?$/.exec(String(text ?? '').trim())
+  if (!m) return null
+  const word = m[1].toLowerCase().replace(/^(wind|hard)[ -]+(down|stop)$/, '$1$2')
+  const row = BRAKE_LEVELS.findIndex(r => r.word === word)
+  return row < 0 ? null : { row, n: Number(m[2]) }
+}
 // What a store value holds: { lines, custom }. A missing, bad or out-of-order value gives the defaults, never no brake.
 export function brakeLines(raw) {
   const lines = raw && typeof raw === 'object' ? parseLines(raw.levels) : null
@@ -465,15 +476,59 @@ export const brakeLowest = rows => rows[0].at
 // The row that sends the wind-down prompt.
 export const brakeWindDown = rows => rows.find(r => r.windDown).at
 
-// The read-out: each window's last reading and reset time, the level in force at `now`, the next line and the lines in force.
+// The load brake's mode file, <config dir>/state/brake-mode.json (decision machine-load-brake, the modes). The mod starts no
+// child process and adds no Python entry a session could call, so it cannot ask the Python homes and copies them: the modes
+// (BRAKE_MODES) and the typed form (BRAKE_LINE) of hooks/override.py, and the reader (brake_mode) and the factor rows
+// (_mode_limit) of hooks/guard_load_brake.py. A change there is made here too.
+export const BRAKE_MODES = ['light', 'normal', 'turbo']
+const BRAKE_LOAD = new RegExp(`^(${BRAKE_MODES.join('|')})(?:\\s+([1-9]\\d*)([mh]))?$`, 'i')
+// `<mode> [<n>h|<n>m]` as { mode, ms, said }, else null. ms is 0 for no length; normal takes none, as the typed line.
+export function parseLoad(text) {
+  const m = BRAKE_LOAD.exec(String(text ?? '').trim())
+  if (!m) return null
+  const mode = m[1].toLowerCase()
+  const ms = m[2] && mode !== 'normal' ? Number(m[2]) * (m[3].toLowerCase() === 'h' ? 3_600_000 : 60_000) : 0
+  return { mode, ms, said: m[0].toLowerCase() }
+}
+// { mode, until } the reader takes from the file's text at `now`: a text, mode or end it cannot trust reads normal.
+export function modeInForce(text, now) {
+  const normal = { mode: 'normal', until: null }
+  try {
+    const { mode, until = null } = JSON.parse(text)
+    if (!BRAKE_MODES.includes(mode)) return normal
+    if (until === null) return { mode, until }
+    const end = typeof until === 'string' ? Date.parse(until) : NaN
+    return end > now ? { mode, until: end } : normal
+  } catch { return normal }
+}
+// The Mac CPU rows of hooks/limits.json under `mode`, the only platform with any. '' when the text does not hold them.
+export function cpuLines(text, mode) {
+  try {
+    const rows = JSON.parse(text).rows
+    const value = base => rows.find(r => r.id === `${base}-darwin` && r.platform === 'darwin')?.value
+    const busy = value('load-per-cpu')
+    const full = value('load-per-cpu-full')
+    if (typeof busy !== 'number' || typeof full !== 'number') return ''
+    const factor = mode === 'normal' ? 1 : value(`load-per-cpu-${mode}-factor`) ?? 1
+    const at = v => Number((v * factor).toFixed(2))
+    return ` CPU lines on a Mac: busy at ${at(busy)}, full at ${at(full)} load per CPU.`
+  } catch { return '' }
+}
+
+export const shortTime = ms => new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'short' })
+
+// The read-out: each line with its word, each window's last reading and reset time, the level in force at `now`, the next
+// line and the lines in force.
 export function brakeReadout(windows, now, lines, custom) {
   const rows = brakeRows(lines)
   const shown = `${lines.join(' ')} (${custom ? 'saved with /brake' : 'default'})`
-  if (!windows.length) return 'Usage brake: no reading yet, so nothing is refused. The saved lines are read at each reading.'
+  const table = rows.map(r => `  ${r.at} ${r.word}: ${r.what}.`)
+  const set = `Lines in force: ${shown}. Change them with /brake usage 88 90 92 95 (four ascending numbers), or one with /brake usage <word> <n>; a save reaches every session at its next reading.`
+  if (!windows.length) return ['Usage brake: no reading yet, so nothing is refused. The saved lines are read at each reading.', ...table, set].join('\n')
   const { level } = brakeLevelAt(windows, now)
   const read = windows.map(w => {
     const ms = typeof w.resetsAt === 'string' ? Date.parse(w.resetsAt) : NaN
-    const reset = Number.isFinite(ms) ? new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'short' }) : ''
+    const reset = Number.isFinite(ms) ? shortTime(ms) : ''
     const gone = hasReset(w, now) ? ' That window has reset, so it sets no level.' : ''
     return `Usage brake: ${Number(w.percentUsed.toFixed(1))}% of the ${BRAKE_WINDOWS.get(w.kind)} limit${reset ? `, resets ${reset}` : ''}.${gone}`
   })
@@ -483,7 +538,8 @@ export function brakeReadout(windows, now, lines, custom) {
     ...read,
     row ? `In force: the ${row.at}% line, ${row.name}.` : `In force: nothing (under the ${rows[0].at}% line).`,
     next ? `Next: the ${next.at}% line, ${next.name}.` : 'Next: none, this is the last line.',
-    `Lines in force: ${shown}. Change them with /brake 88 90 92 95 (four ascending numbers); it reaches every session at its next reading.`,
+    ...table,
+    set,
   ].join('\n')
 }
 

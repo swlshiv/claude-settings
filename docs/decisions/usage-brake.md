@@ -20,7 +20,16 @@ The numbers in this table are the defaults, not the live numbers. The person can
 
 ## Saved lines
 
-The four lines are the defaults. The person can save others with `/brake 88 90 92 95` (owner, three Dec 10 2026 box answers, filed as ruling `own-usage-brake-slash-command-picks`, roadmap commit f1d5edfcd6). The mod keeps them in its store under the key `brake-levels` and reads that key at each `session.measure` reading, so a save reaches every session on the machine at its next reading, and nothing is read on a tool call. The same reading is shown by `/brake` and `/board text`: each window's percent and reset time, the level in force, the next line and the lines in force. Input that is not four ascending numbers from 1 to 100 saves nothing. A stored value that is missing, bad, out of order or unreadable gives the defaults, never no brake. The wind-down prompt marker `brake:<id>` records the line it was set under, and a crossing ends under the lower of that line and the line now, so moving the line mid-crossing sends no second prompt.
+The four lines are the defaults. The person can save others with `/brake 88 90 92 95` (owner, three Dec 10 2026 box answers, filed as ruling `own-usage-brake-slash-command-picks`, roadmap commit f1d5edfcd6). The mod keeps them in its store under the key `brake-levels` and reads that key at each `session.measure` reading, so a save reaches every session on the machine at its next reading, and nothing is read on a tool call. A save reads it too, as does a `/brake` or `/brake usage` read-out before the first reading. The forms of the one command (owner, typed 2026-12-13 14:14 CST: "One /brake command"):
+
+- `/brake` shows both brakes: each usage line with its number, its word and what happens there, and the load brake's mode (decision `machine-load-brake`, the modes).
+- `/brake usage` shows the usage lines.
+- `/brake usage 88 90 92 95`, and the older `/brake 88 90 92 95`, set all four.
+- `/brake usage <word> <n>` sets one line, from the saved lines. The words are `workflows` (88), `sessions` (90), `winddown` (92) and `hardstop` (95). `wind down`, `hard stop` and `93%` are read too. The usage-brake lane relayed this form as the owner's; he approved sending it, not each word.
+
+Any other words are refused, and a refused input saves nothing and says why.
+
+The same reading is shown by `/brake`, `/brake usage` and `/board text`: each window's percent and reset time, the level in force, the next line and the lines in force. Lines that are not ascending numbers from 1 to 100 save nothing. A stored value that is missing, bad, out of order or unreadable gives the defaults, never no brake. The wind-down prompt marker `brake:<id>` records the line it was set under, and a crossing ends under the lower of that line and the line now, so moving the line mid-crossing sends no second prompt.
 
 Gap, accepted (ruling `own-usage-brake-slash-command-picks`, the self-edit pick): the store file is plain JSON at `~/.claude/plugins/store/session-board_<install>.json` with no guard on it. A session at 88% to 92% can still edit that file, and so move or loosen the lines. The owner chose to add no guard. The person wakes sessions by hand, and the mod never messages or wakes another session.
 
