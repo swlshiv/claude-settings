@@ -1882,21 +1882,30 @@ class PermissionRequestMatchers(unittest.TestCase):
 
 
 # The app's own limit for a command hook on the events that do not use command-hook-timeout: a UserPromptSubmit hook
-# with none is cut at 30 s, and SessionEnd hooks share 1.5 s unless one sets its own, up to 60 s
+# with none is cut at 30 s, and SessionEnd hooks share 1.5 s unless one sets its own
 # (https://code.claude.com/docs/en/hooks.md, Timeouts).
 EVENT_DEFAULTS = {"UserPromptSubmit": 30, "SessionEnd": 1.5}
-EVENT_MOST = {"SessionEnd": 60}
+SESSION_END_MOST_ROW = "session-end-hook-timeout-most"  # the most a SessionEnd hook's own timeout may reach: one row of hooks/limits.json
+
+
+def session_end_most():
+    """The value of row SESSION_END_MOST_ROW. A missing row fails the test as an assert, not as a KeyError."""
+    limits = hooks_module("limits")
+    if SESSION_END_MOST_ROW not in [row["id"] for row in limits.rows()]:
+        raise AssertionError("limits.json has no row %s" % SESSION_END_MOST_ROW)
+    return limits.limit(SESSION_END_MOST_ROW)
 
 
 def cut_short(settings):
     """(event, limit) for each command hook that the app cuts before the most it allows that event."""
     most = hooks_module("limits").limit(COMMAND_HOOK_ROW)
+    most_by_event = {"SessionEnd": session_end_most()}
     found = []
     for event, groups in settings.get("hooks", {}).items():
         for group in groups:
             for hook in group.get("hooks", []):
                 limit = hook.get("timeout", EVENT_DEFAULTS.get(event, most))
-                if limit < EVENT_MOST.get(event, most):
+                if limit < most_by_event.get(event, most):
                     found.append((event, limit))
     return found
 
