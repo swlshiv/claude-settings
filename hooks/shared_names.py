@@ -8,6 +8,13 @@ import os
 import re
 from typing import Any, Optional
 
+# The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
+# first nine characters of the merge commit), and the after-merge run on a pull request the queue merged. merge/merge.py
+# prints them; lint/report_guard.py reads them in a tool result as the turn's landing (rule output-landing-turn-ends-with-report).
+MERGE_DEV_FLAG = "--dev"  # the launcher's own flag (merge/launch.py): it runs the checkout's tree and strips the flag before merge.py parses the rest
+MERGED_AS_LINE = "merge: #{n} merged as {commit}."
+MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running the after-merge steps only."
+
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
 
@@ -34,7 +41,7 @@ REMOTE_OUTWARD_TOOLS = tuple(REMOTE_SERVER + "__" + short for short in (
     "request_computer_folder"))
 
 # The tools that set a check-in: a scheduled wake the session sets for itself. The one home: hooks/stall_watch.py reads
-# a CI-wait check-in from it, and lint/report_guard.py reads the check-in that confirms a queued desktop send.
+# a CI-wait check-in from it, and lint/_transcript.py reads the check-in that clears a queued desktop send.
 CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
 # The desktop app's green check-in, in the order the remedy offers it: CronCreate (with recurring false) first, and
 # ScheduleWakeup where CronCreate is not there. The app has no send_later, and no create_trigger on macOS (measured).
@@ -48,7 +55,7 @@ def checkin_tool(name: str) -> Optional[str]:
     """The short check-in tool name (a CI_CHECKIN_TOOLS entry) that the tool call name `name` is, or None. A check-in is
     a bare name, or a name on the remote server (REMOTE_SERVER + "__" + short). A tool of any other MCP server is no
     check-in, though its short name matches (Neon's database create_trigger). The one reader of a call name for a
-    check-in: hooks/stall_watch.py and lint/report_guard.py call it."""
+    check-in: hooks/stall_watch.py and lint/_transcript.py (`one_time_checkin`) call it."""
     prefix = REMOTE_SERVER + "__"
     short = name[len(prefix):] if name.startswith(prefix) else name
     return short if short in CI_CHECKIN_TOOLS else None
@@ -82,6 +89,14 @@ MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + 
 NOTICE_FRAMES = tuple(tag + end
                       for tag in ("<webhook-payload", "<wake", "<teammate-message", "<side-sessions-event", "<ci-monitor-event")
                       for end in "> \t\n\r") + ("[SYSTEM NOTIFICATION",)
+
+# The first line of the brief a host writes as the first prompt of a session that another session started: one of these
+# two heads. It is that session's words, not the owner's.
+SPAWN_SEED_HEADS = ("Background (from the session that started this one):",
+                    "Task (from the session that started this one):")
+# What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
+# started session's seed. Read only behind an app block, so a prompt with no block is judged by MACHINE_TAGS alone.
+BEHIND_BLOCK_HEADS = MACHINE_TAGS + NOTICE_FRAMES + ("<system-reminder",) + SPAWN_SEED_HEADS
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
 # (rule agent-role-model). Here, not in the guard, so the spawn judge names it without importing the guard.

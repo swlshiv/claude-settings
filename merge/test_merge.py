@@ -18,6 +18,7 @@ import merge  # noqa: E402
 import combine_train  # noqa: E402  the build's member set, batch_rows (one home: merge/combine_train.py); the batch hint's set is checked against it
 sys.path.append(os.path.join(HERE, "..", "janitor"))  # noqa: E402  janitor/sweep.py: the one sweep a confirm runs after a merge
 import sweep  # noqa: E402
+import agent_end_reap  # noqa: E402  janitor/agent_end_reap.py: _log_lock, the flock the after-merge lock is taken with (the test holds it as another run would)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import decision_watch  # noqa: E402  the one model caller (hooks/decision_watch.py); merge.py puts hooks on sys.path
 import merge_options  # noqa: E402  the one home of the long option names the guard reads (hooks/merge_options.py)
@@ -44,6 +45,7 @@ import layout  # noqa: E402  where each kind of record lives, one home (lint/lay
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: no hook module shadows one this suite imports
 import guard as hook_guard  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard.py)
+import guard_merge as merge_guard  # noqa: E402  _ready_stood_shas, the merge guard's reader of a ready line (hooks/guard_merge.py)
 CITE_HOMES = audit.cite_homes()  # read live from the repo when this run starts
 
 def printed(out, marker):
@@ -149,6 +151,11 @@ def complete_config(**fields):
     return json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks=["checks"], **fields)))
 
 FAKE_REPO = "owner/repo"  # the repository a FakeHost pull request's head and base both live in, as the info dict names them (owner/name)
+# GitHub's merge_queue rule as `rules/branches/<base>` lists it (a ruleset's rule entry), for a case that puts the base on a queue
+QUEUE_RULES = [{"type": "merge_queue", "parameters": {"merge_method": "MERGE", "grouping_strategy": "ALLGREEN", "max_entries_to_build": 5,
+                "max_entries_to_merge": 5, "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0, "check_response_timeout_minutes": 90}}]
+QUEUE_RULE = QUEUE_RULES[0]
+AUTO_MERGE_CALL = "mcp__github__enable_pr_auto_merge"  # the MCP call a cloud confirm under a merge_queue rule prints (no GraphQL there, c53)
 
 class FakeHost:
     """The GitHub half, scripted. `other` is a second clone that plays a competing pusher and the merger."""
@@ -183,6 +190,10 @@ class FakeHost:
         self.draft_rows, self.draft_reads = None, []  # draft_rows: {sha: check-run rows} a case scripts for the draft's touched-tests read; None reads a pass. draft_reads: each read path
         self.named_checks = []  # (name, state, head) rows of the check runs a head holds, state a gh bucket (pass, fail, pending); check_state reads them
         self.labels, self.label_writes = {}, []  # labels: {PR number: [label names]} pr() reports; label_writes: each ("add", n, names) or ("remove", n, name) a sync made
+        self.queue, self.enqueued, self.on_enqueue = None, [], None  # queue: the base's merge_queue rule a case sets (QUEUE_RULE), None for no queue; enqueued: each (n, sha) enqueue call; on_enqueue: a hook that runs inside the call, with the lock held
+        self.fast_only_on = False  # a case sets True: the head's suite jobs were skipped by the fast-PR flag (build D), so the green proof is fast-only
+        self.merge_commit = None  # the merge commit of the pull request once a queue merged it (pr() reports it as merge_commit); None while it is open
+        self.state_reads = []  # the sha of each head_state read, in order: a case proves a read named the sha it waited on
 
     def pr_files(self, n, changed=None):  # the (path, status, additions) triples of the pull request, as Host.pr_files reports them
         if self.files_error:
@@ -214,7 +225,8 @@ class FakeHost:
         return {"head": self.head_override or head, "branch": self.branch, "base": base, "state": self.pr_state,
                 "mergeable": self.mergeable, "merge_state": "CLEAN", "draft": self.draft, "body": self.body,
                 "changed_files": len(self.changed) if self.changed_files is None else self.changed_files,
-                "labels": list(self.labels.get(n, [])), "head_repo": self.head_repo, "base_repo": self.base_repo}
+                "labels": list(self.labels.get(n, [])), "head_repo": self.head_repo, "base_repo": self.base_repo,
+                "merge_commit": self.merge_commit}
 
     def open_pulls(self):
         """-> the open pull requests as `GET pulls` lists them: the own PR, then each scripted row that is open. Each call is one list read."""
@@ -233,7 +245,20 @@ class FakeHost:
         self.label_writes.append(("remove", n, name))
 
     def head_state(self, n, sha=None):  # the real Host.head_state takes the head's sha too
+        self.state_reads.append(sha)
         return self.state
+
+    def queue_rule(self):  # the fake of Host.queue_rule: the base's merge_queue rule, or None when the base has no queue
+        return self.queue
+
+    def enqueue(self, n, sha):  # the fake of Host.enqueue (GitHub's enqueuePullRequest at expectedHeadOid sha) -> (ok, why); on_enqueue runs inside the call
+        self.enqueued.append((n, sha))
+        if self.on_enqueue:
+            self.on_enqueue()
+        return True, ""
+
+    def fast_only(self, sha):  # the fake of Host.fast_only: True when the head's suite jobs were skipped by the fast-PR flag (build D)
+        return self.fast_only_on
 
     def check_state(self, n, sha, name):  # the fake of the per-check read: the state of check `name` on head `sha`, or None when that check has no row there
         rows = [state for row_name, state, head in self.named_checks if row_name == name and head == sha]
@@ -343,6 +368,30 @@ class DraftRunReads(merge.Host):
 def check_run_reads(reads):
     """The shas whose check runs were read, in the order read. A read of any other path is not in it."""
     return [m.group(1) for r in reads if (m := re.fullmatch(r"commits/([0-9a-f]+)/check-runs", r))]
+
+class FastOnlyHost(DraftRunReads):
+    """The real Host with its check-run pages scripted, as DraftRunReads does, and no workflow run: head_state then reads the head's check rows
+    alone, and Host.fast_only reads the QUEUE_DEFERRED_JOB marker among them."""
+
+    def runs(self, sha):
+        return []
+
+class FastOnlyRead(unittest.TestCase):
+    """Host.fast_only, on the real Host. Its marker is the QUEUE_DEFERRED_JOB row of the head's check runs: a passing row
+    makes the head fast-only, and no such row leaves it not fast-only. Each case reads the head through head_state, which fills the rows fast_only reads."""
+
+    SHA = "d" * 40
+
+    def fast_only(self, rows):
+        host = FastOnlyHost({self.SHA: rows}, [])
+        host.head_state(7, self.SHA)  # the read that fills the head's check rows
+        return host.fast_only(self.SHA)
+
+    def test_a_head_whose_queue_deferred_job_passed_is_fast_only(self):
+        self.assertTrue(self.fast_only([draft_row(merge.QUEUE_DEFERRED_JOB, "success")]), "a passing queue-deferred row did not read the head as fast-only")
+
+    def test_a_head_with_no_queue_deferred_row_is_not_fast_only(self):
+        self.assertFalse(self.fast_only([draft_row("checks", "success")]), "a head with no queue-deferred row read as fast-only")
 
 MAILAUDIT_CHECK = "mailaudit-check"  # the required check a second checkout's stamp config names: a read of that config shows which checkout it came from
 
@@ -774,6 +823,20 @@ class Env(unittest.TestCase):
         sh(self.other, "git", "rm", "-q", "docs/decisions/second.md")
         sh(self.other, "git", "commit", "-qm", "no pending record left"); sh(self.other, "git", "push", "-q", "origin", "feat")
 
+    def land_queue_merge(self, after="echo ran >> after.txt"):
+        """Under a merge_queue rule the queue merges pull request 7: its head lands on origin/main as a merge commit, and the local main
+        stays behind it. The base's afterMerge is `after`. -> the merge commit's sha."""
+        self.host.queue = QUEUE_RULE
+        put_base_config(self, complete_config(afterMerge=[after]))
+        self.leave_no_pending_record()
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "checkout", "-q", "-B", "main", "origin/main")
+        sh(self.other, "git", "merge", "-q", "--no-ff", "-m", "merge #7", "origin/feat")  # the queue's merge: GitHub's group lands the head on main
+        sh(self.other, "git", "push", "-q", "origin", "main")
+        merged_as = sh(self.other, "git", "rev-parse", "HEAD")
+        self.host.pr_state, self.host.merge_commit = "MERGED", merged_as
+        return merged_as
+
     def run_args(self, *argv, host=None, hosts=None):
         """-> (rc, stdout, stderr) of merge with argv. A usage error's SystemExit is read as its code."""
         out, err = io.StringIO(), io.StringIO()
@@ -1017,6 +1080,29 @@ class Flow(Env):
             self.assertEqual(self.head(), before)
             self.assertFalse(self.lock_ref())
 
+    def test_a_pr_the_queue_merged_runs_the_after_merge_tail_once(self):
+        # build C item 6: under a merge_queue rule the queue merges the pull request. A confirm on that merged pull request runs only the
+        # after-merge tail, once: the local base moves to the merge commit, the branch is cut, afterMerge runs once, and nothing is enqueued.
+        # Rows: the merge lock is free, or another run holds it. The tail takes no merge lock, so the held row finishes too and leaves that lock as it was.
+        for rival_holds in (False, True):
+            with self.subTest(another_run_holds_the_merge_lock=rival_holds):
+                if rival_holds:
+                    self.new_repos()  # a fresh origin and clones: the first row merged the pull request
+                merged_as = self.land_queue_merge()
+                if rival_holds:
+                    merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+                    rival_ref = self.head("merge-lock/main")
+                    self.assertTrue(rival_ref, "scope: the rival run's merge lock is not on origin before the confirm")
+                rc, out, err = self.run_args("7", "--confirm")
+                self.assertEqual(rc, 0, "a confirm on a queue-merged pull request was refused:\n" + out + err)
+                self.assertNotIn("is MERGED", out + err, "the refusal of a MERGED pull request was printed:\n" + out + err)
+                self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the afterMerge tail did not run exactly once")
+                self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move to the merge commit")
+                self.assertFalse(self.head(), "the after-merge tail did not cut the pull request's branch")
+                self.assertEqual(self.host.enqueued, [], "a queue-merged pull request was enqueued again")
+                if rival_holds:
+                    self.assertEqual(self.head("merge-lock/main"), rival_ref, "the after-merge tail moved the rival run's merge lock")
+
     def test_ff_main_refuses_a_commit_origin_main_does_not_hold(self):
         feat = self.head("feat")  # on origin, but never merged into origin/main
         main_before = sh(self.co, "git", "rev-parse", "refs/heads/main")
@@ -1024,6 +1110,30 @@ class Flow(Env):
             merge.ff_main(self.co, "main", feat)
         self.assertIn("is not on origin/main", str(cm.exception))
         self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), main_before)
+
+    def test_ff_main_names_the_state_it_finds_and_never_moves_the_base_back(self):
+        # Rows, in order: the local main is behind the commit, so ff_main moves it and says "is at"; then the commit is one the local main
+        # is already past, so ff_main says "already holds" and leaves the base where it is.
+        behind = sh(self.co, "git", "rev-parse", "refs/heads/main")
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "checkout", "-q", "-B", "main", "origin/main")
+        sh(self.other, "git", "merge", "-q", "--no-ff", "-m", "merge #7", "origin/feat")
+        sh(self.other, "git", "push", "-q", "origin", "main")
+        merged = sh(self.other, "git", "rev-parse", "HEAD")
+        self.assertNotEqual(behind, merged, "scope: origin's main did not move past the local main")
+
+        def ff(commit):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                merge.ff_main(self.co, "main", commit)
+            return buf.getvalue()
+
+        out = ff(merged)
+        self.assertIn(f"is at {merged[:9]}", out, "a behind local main did not say it moved onto the commit")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "the behind local main did not move")
+        out = ff(behind)
+        self.assertIn(f"already holds {behind[:9]}", out, "a local main past the commit did not say it already holds it")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "the local main moved back to an older commit")
 
     def test_config_without_merge_method_takes_the_default_and_says_so(self):
         put_base_config(self, json.dumps(dict(CONFIG, merge={"deadlineMinutes": 5})))  # the base leaves out method
@@ -1036,6 +1146,121 @@ class Flow(Env):
         filled = [[l for l in t.splitlines() if ".github/stamp.json" in l and "method" in l] for t in self.run_texts]
         self.assertEqual([len(f) for f in filled], [1, 1], out)  # one line per run names the filled field
 
+
+class MovingClock:
+    """A stand-in for the time module whose monotonic() moves only as this clock's pauses move it: a pause adds `scale` times its seconds
+    (scale 0 keeps the clock still). Each pause is recorded in `pauses`, and the first one runs `on_first_pause` when given. Every other
+    attribute is the real time module's. A test patches it in for a module's `time`, so a wait that polls a lock sleeps nothing."""
+
+    def __init__(self, scale=1.0, on_first_pause=None):
+        self.scale, self.on_first_pause, self.pauses, self.added = scale, on_first_pause, [], 0.0
+
+    def monotonic(self):
+        return time.monotonic() + self.added
+
+    def pause(self, seconds):
+        self.pauses.append(seconds)
+        self.added += self.scale * seconds
+        if len(self.pauses) == 1 and self.on_first_pause:
+            self.on_first_pause()
+
+    sleep = pause
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+def hold_after_merge_lock(test):
+    """Hold this clone's after-merge lock from the test, as a run in progress does. -> the ExitStack that lets it go (closing it twice is harmless)."""
+    common = sh(test.co, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+    stack = contextlib.ExitStack()
+    test.addCleanup(stack.close)
+    stack.enter_context(agent_end_reap._log_lock(os.path.join(common, "merge-after-merge"), time.monotonic()))
+    return stack
+
+class AfterMergeLock(Env):
+    """The after-merge steps of a queue-merged pull request (after_landed: the local base, then afterMerge) run under this clone's after-merge
+    lock, the file `merge-after-merge` in the git common dir (decision merge-lock). A run that finds it held waits up to
+    AFTER_MERGE_LOCK_WAIT_SECONDS. A lock that cannot be opened, or a git dir that cannot be read, runs the steps with no lock and says so.
+    Each case holds the lock the way another run does: agent_end_reap._log_lock, the flock the after-merge lock itself takes."""
+
+    def assert_steps_ran_unlocked(self, rc, text, merged_as):
+        """The steps ran with no lock: the local base moved to the merge commit and afterMerge ran, and the run exits 0."""
+        self.assertEqual(rc, 0, "the steps should run unlocked and the merge stays landed, but the run was refused:\n" + text)
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move with the steps run unlocked")
+        self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "afterMerge did not run with the steps run unlocked")
+
+    def test_a_second_after_merge_run_waits_for_the_first_then_finds_the_base_moved(self):
+        # The second run waits for real: its wait is AFTER_MERGE_LOCK_WAIT_SECONDS, above 0. Its first pause is the first run's turn: the first
+        # run's body (the local base, then afterMerge) runs there and lets go, so the second run's next try gets the lock. The clock is a
+        # stand-in, so nothing sleeps. The second run then finds the base already holding the commit (ff_main says so) and runs its own
+        # afterMerge after the first's.
+        merged_as = self.land_queue_merge(after="echo ran >> after.txt")
+        hold = hold_after_merge_lock(self)
+
+        def first_run_turn():
+            merge.ff_main(self.co, "main", merged_as)
+            merge.after_merge(self.co, ["echo first >> after.txt"])
+            hold.close()
+
+        clock = MovingClock(on_first_pause=first_run_turn)
+        with unittest.mock.patch.object(agent_end_reap, "time", clock):
+            rc, out, err = self.run_args("7", "--confirm")
+        self.assertGreater(merge.AFTER_MERGE_LOCK_WAIT_SECONDS, 0, "the wait is 0 s, so the second run never waits for the lock")
+        self.assertIn("Waiting up to", out + err, "the second run did not say that it waits for the lock:\n" + out + err)
+        self.assertTrue(clock.pauses, "the second run never paused: its wait ended at once, so it did not wait for the first run:\n" + out + err)
+        self.assertEqual(rc, 0, "the second run was refused:\n" + out + err)
+        self.assertIn("already holds", out, "the second run did not find the local base already moved")
+        self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["first", "ran"],
+                         "the first run's afterMerge did not come before the second run's")
+
+    def test_a_timed_out_after_merge_lock_skips_both_steps_and_the_merge_stays_landed(self):
+        # The lock stays held past its wait: the run skips the local base and afterMerge, exits 1 and says so on one line. The merge has landed.
+        merged_as = self.land_queue_merge(after="echo ran >> after.txt")
+        main_before = sh(self.co, "git", "rev-parse", "refs/heads/main")
+        hold_after_merge_lock(self)
+        with unittest.mock.patch.object(merge, "AFTER_MERGE_LOCK_WAIT_SECONDS", 0, create=True):
+            rc, out, err = self.run_args("7", "--confirm")
+        self.assertEqual(rc, 1, "a run that timed out on the after-merge lock did not exit 1:\n" + out + err)
+        self.assertEqual(len([l for l in (out + err).splitlines() if "so this run did neither" in l]), 1,
+                         "the timed-out run did not say, on one line, that it skipped its steps:\n" + out + err)
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), main_before, "the timed-out run moved the local base")
+        self.assertFalse(os.path.exists(os.path.join(self.co, "after.txt")), "the timed-out run ran afterMerge")
+        self.assertEqual(self.head("main"), merged_as, "the merge did not stay landed on origin/main")
+
+    def test_a_skipped_run_names_the_bash_install_command_that_finishes_it(self):
+        # The repo's own afterMerge is `bash merge/install_from_main.sh` (.github/stamp.json). A run that skips its steps says so on one line,
+        # and that line names the command, with bash, that finishes them. The lock stays held, so afterMerge never runs here.
+        self.land_queue_merge(after="bash merge/install_from_main.sh")
+        hold_after_merge_lock(self)
+        with unittest.mock.patch.object(merge, "AFTER_MERGE_LOCK_WAIT_SECONDS", 0, create=True):
+            rc, out, err = self.run_args("7", "--confirm")
+        lines = [l for l in (out + err).splitlines() if "so this run did neither" in l]
+        self.assertEqual(len(lines), 1, "the skipped run did not say, on one line, that it skipped its steps:\n" + out + err)
+        self.assertIn("&& bash merge/install_from_main.sh` to finish it", lines[0],
+                      "the line of the skipped run does not name the bash install command that finishes it:\n" + lines[0])
+
+    def test_an_after_merge_lock_that_cannot_be_opened_runs_the_steps_unlocked_and_says_so(self):
+        merged_as = self.land_queue_merge(after="echo ran >> after.txt")
+        common = sh(self.co, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+        os.mkdir(os.path.join(common, "merge-after-merge.lock"))  # a lock file that cannot be opened: a directory holds its name
+        rc, out, err = self.run_args("7", "--confirm")
+        self.assertIn("the after-merge lock cannot be opened", out + err, "the run did not say it ran the steps with no lock:\n" + out + err)
+        self.assert_steps_ran_unlocked(rc, out + err, merged_as)
+
+    def test_an_unreadable_git_dir_runs_the_steps_unlocked_and_says_so(self):
+        merged_as = self.land_queue_merge(after="echo ran >> after.txt")
+        real = merge.git
+
+        def git(cwd, *args, **kwargs):
+            if args == ("rev-parse", "--path-format=absolute", "--git-common-dir"):  # only the after-merge lock reads the git dir this way
+                return 128, "fatal: unable to read the git dir"
+            return real(cwd, *args, **kwargs)
+
+        with unittest.mock.patch.object(merge, "git", git):
+            rc, out, err = self.run_args("7", "--confirm")
+        self.assertIn("cannot be read, so the after-merge steps run with no lock", out + err,
+                      "the run did not say it ran the steps with no lock:\n" + out + err)
+        self.assert_steps_ran_unlocked(rc, out + err, merged_as)
 
 def without_usage(text):
     """The text with argparse's usage block left out. The block lists every flag by design, so it is no remedy."""
@@ -1068,6 +1293,67 @@ class ConfirmHead(Env):
         rc, out, err = self.run_args("7", "--confirm", "--head", head)
         self.assertEqual(rc, 0, out + err)
         self.assertEqual(sent, [head], "the merge call did not carry the relayed head as its sha")
+        self.assertEqual(self.host.enqueued, [], "an enqueue with no merge_queue rule on the base")
+
+    def test_a_queue_rule_enqueues_the_relayed_head_and_sends_no_put(self):
+        # build C: under a merge_queue rule the confirm enqueues the head the relay named and returns. It sends no PUT, holds the merge lock
+        # through the enqueue and releases it, and leaves the after-merge tail to the queued merge's own confirm.
+        # Rows: the merge lock is free; another run holds it and lets go after two pauses, inside the bound, so the enqueue waits and then
+        # enqueues; another run holds it past the bound, so the enqueue refuses with Held after the last pause. The bound is set here
+        # (15 s in 5 s pauses, three tries), so no row sleeps. The last row's clock moves 10 s per pause (each try costs its reads as much
+        # as its pause), so the 15 s deadline ends the wait after two pauses, before the third try: the deadline ends it, not the count.
+        bound, poll = 15, 5
+        rows = (("the merge lock is free", False, None, 0, []),
+                ("another run holds it and frees it within the bound", True, 2, 0, [poll] * 2),
+                ("another run holds it past the bound", True, None, 0, [poll] * 3),
+                ("another run holds it past the deadline, before the third try", True, None, 2, [poll] * 2))
+        for i, (name, rival_holds, release_after, clock_scale, want) in enumerate(rows):
+            with self.subTest(lock=name), unittest.mock.patch.object(merge, "ENQUEUE_LOCK_WAIT_SECONDS", bound, create=True), \
+                    unittest.mock.patch.object(merge, "ENQUEUE_LOCK_POLL_SECONDS", poll, create=True):
+                if i:
+                    self.new_repos()  # a fresh origin and clones: the first row enqueued the head
+                self.host.queue = QUEUE_RULE
+                put_base_config(self, complete_config(afterMerge=["echo ran > after.txt"]))
+                self.leave_no_pending_record()  # no claim in this run, so the sha the enqueue gets is the head the relay named
+                head = self.head()
+                lock_seen = []
+                self.host.on_enqueue = lambda: lock_seen.append(self.lock_ref())  # read from origin inside the call, while the confirm holds the lock
+                rival, rival_ref, clock = merge.GitLock(self.other, now=lambda: self.now), None, MovingClock(scale=clock_scale)
+                if rival_holds:
+                    rival_ref = rival.acquire("main", 600)
+                def pause(seconds):  # the take's pause, counted and moved by the clock; the rival run lets go after `release_after` pauses
+                    clock.pause(seconds)
+                    if release_after is not None and len(clock.pauses) == release_after:
+                        rival.release("main", rival_ref)
+                self.lock.pause = pause
+                with unittest.mock.patch.object(merge, "time", clock):
+                    rc, out, err = self.run_args("7", "--confirm", "--head", head)
+                self.assertFalse(getattr(self.host, "merged", False), "the PUT was sent under a merge_queue rule:\n" + out + err)
+                if rival_holds and release_after is None:
+                    self.assertEqual(rc, 1, "the enqueue met a lock held past the bound and was not refused:\n" + out + err)
+                    self.assertIn("is held by", out + err, "the refusal does not carry the Held text:\n" + out + err)
+                    self.assertEqual(self.host.enqueued, [], "a refused enqueue still enqueued the head")
+                    self.assertEqual(self.head("merge-lock/main"), rival_ref, "the refused enqueue moved the rival run's merge lock")
+                else:
+                    self.assertEqual(rc, 0, "the queued confirm was refused:\n" + out + err)
+                    self.assertEqual(self.host.enqueued, [(7, head)], "the relayed head was not enqueued under a merge_queue rule")
+                    self.assertEqual(lock_seen, [True], "the enqueue did not run under the merge lock")
+                    self.assertFalse(self.lock_ref(), "the merge lock was left held after the enqueue")
+                    line = getattr(merge, "QUEUED_LINE", "")
+                    self.assertTrue(line, "merge.QUEUED_LINE is not defined")
+                    self.assertIn(line, out + err, "the queued confirm did not print QUEUED_LINE")
+                    self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
+                    self.assertFalse(os.path.exists(os.path.join(self.co, "after.txt")), "the afterMerge tail ran on the enqueue run")
+                self.assertEqual(clock.pauses, want, "the enqueue waited the wrong number of pauses for the merge lock")
+
+    def test_a_fast_only_green_proof_is_refused_on_the_put_path(self):
+        # build D's fast PR run skips the suite jobs, so the rollup is green over a fast-only proof. With no queue the PUT path is the one that
+        # would merge it: it must refuse, and name the fast-only proof.
+        self.host.fast_only_on = True
+        rc, out, err = self.run_args("7", "--confirm", "--head", self.head())
+        self.assertFalse(getattr(self.host, "merged", False), "the PUT merged a fast-only green proof:\n" + out + err)
+        self.assertNotEqual(rc, 0, out + err)
+        self.assertIn("fast-only", out + err, "the refusal does not name the fast-only proof:\n" + out + err)
 
     def test_a_claim_push_merges_the_claim_commit_on_the_relayed_head(self):
         relayed = self.head()  # the pending record makes this run push a claim, so the head moves to the claim commit
@@ -2384,13 +2670,18 @@ class Race(Env):
         self.assertIn(self.PUSH_REFUSAL, str(got.exception), "the re-read's error replaced the push output")
 
     def test_a_held_lock_stops_a_full_run_and_touches_nothing(self):
+        # A PUT merge (no queue rule) meets a live lock and refuses at once: the take pauses for no other try. The enqueue's bounded wait is
+        # ENQUEUE_LOCK_WAIT_SECONDS, and a PUT merge has none.
         merge.GitLock(self.other, now=lambda: self.now).acquire("main", 600)
+        pauses = []
+        self.lock.pause = pauses.append
         before = self.refs()
         rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 1)
         self.assertIn("held", out)
         assert_cites(self, "lock-held", printed(out, "is held by"))
         self.assertEqual(self.refs(), before)
+        self.assertEqual(pauses, [], "a PUT merge waited on a live merge lock before it refused")
 
     def test_a_lock_that_is_not_ours_never_expires(self):
         sha = sh(self.co, "git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "not ours")
@@ -2799,8 +3090,9 @@ class ScopedRepo:
     def turned_on(flags):
         """The job and suite flags that are on. Not mutation_report (it is set only for a batch branch), not the lint_* flags: merge
         counts no lint as a job, since every merge runs the lints anyway (ci-job checks --lint), and not the doc_* flags, which a prose
-        change sets and the express check lets through."""
-        return sorted(k for k, v in flags.items() if k != "mutation_report" and not k.startswith(("lint_", "doc_")) and v != "false")
+        change sets and the express check lets through. Not pr_full either."""
+        # pr_full is inverse: true means a full run, so it reads on for every normal PR. It is not a scope a PR turns on.
+        return sorted(k for k, v in flags.items() if k not in ("mutation_report", "pr_full") and not k.startswith(("lint_", "doc_")) and v != "false")
 
     @staticmethod
     def lints_on(flags):
@@ -3093,11 +3385,27 @@ class CutBranch(Env):
         self.assertNotIn("refs/heads/feat", self.refs())
 
     def test_a_gone_remote_ref_counts_as_deleted(self):
-        self.local_branch(False)
-        sh(self.co, "git", "push", "-q", "origin", "--delete", "feat")
-        out = self.cut(self.head())
-        self.assertIn("origin/feat: already deleted.", out)
-        self.assertNotIn("not deleted", out.split("feat here")[0])
+        # A delete that says the remote ref is gone prints "already deleted". So does a delete that fails with another text while origin lacks
+        # the branch: a race lost to another run, so origin is the one read that tells. The control: the same failure while origin still has
+        # the branch prints "not deleted" with the failure's text. Each row starts from fresh clones, so one row's delete is not the next's origin.
+        real_git, gone_text = merge.git, "unable to delete: the connection reset"
+        rows = (("the delete says the remote ref does not exist, and origin lacks the branch", None, False, "already deleted."),
+                ("the delete fails with another text, and origin lacks the branch", gone_text, False, "already deleted."),
+                ("the delete fails with another text, and origin still has the branch", gone_text, True, "not deleted: " + gone_text))
+        for i, (name, failure, origin_has, want) in enumerate(rows):
+            with self.subTest(delete=name):
+                if i:
+                    self.new_repos()
+                self.local_branch(False)
+                if not origin_has:
+                    sh(self.co, "git", "push", "-q", "origin", "--delete", "feat")
+                def git(cwd, *args, **kwargs):  # only the delete's push is stood in: the reads of origin stay real
+                    if failure and args == ("push", "-q", "origin", "--delete", "feat"):
+                        return 1, failure
+                    return real_git(cwd, *args, **kwargs)
+                with unittest.mock.patch.object(merge, "git", git):
+                    out = self.cut(self.head())
+                self.assertIn("merge: origin/feat: " + want, out.splitlines(), "the delete's line is wrong:\n" + out)
 
     def test_local_only_commits_keep_the_branch(self):
         out = self.cut(self.local_branch(True))
@@ -5206,7 +5514,7 @@ class GhHalf(Env):
         rc, out = self.go()
         self.assertEqual(rc, 0, out)
         self.assertIn("checks", out)
-        self.assertIn("GET actions/runs branch=main per_page=50", self.calls())
+        self.assertIn("GET actions/runs branch=main per_page=100", self.calls())  # one page of 100, the most a page gives (MAIN_RUNS_READ)
         self.assertIn("PUT pulls/7/merge", self.calls(), "the red main refused the merge call (ruling Q5 v)")
 
     def red_main_then_merge(self, *flags, unreadable=False):
@@ -6922,6 +7230,26 @@ class GhHalf(Env):
         rc, out = self.run_merge("7", "--confirm", host=host)
         self.assertEqual(rc, 1, "a lane-lint PASS on an older head let the live head merge:\n" + out)
         self.assertNotIn(MERGE_CALL, self.calls(), "the merge call was sent for the live head on an older head's PASS")
+
+    def lint_pass_under_a_queue_refuses(self, run_status):
+        # build C item 2: under a merge_queue rule a lane-lint PASS does not lift a pending run. The queue takes only a green head, so the
+        # confirm refuses before anything is enqueued or PUT.
+        head = self.pending_head(checks=[("checks", "pending", "")], runs=[("checks", run_status, "")])
+        self.set(issue_comments=[lint_comment(501, head)], main_rules=QUEUE_RULES)
+        host = self.gh_host()
+        # scope first: a lane-lint PASS names the live head, and the head's own run has not finished
+        self.assertEqual(merge.lint_state(host.issue_comments("1970-01-01T00:00:00Z")[1].get(7, []), head), "pass", "scope: no lane-lint PASS names the live head")
+        self.assertTrue(host.head_state(7).startswith("pending: "), "scope: the head is not pending: " + host.head_state(7))
+        rc, out = self.run_merge("7", "--confirm", host=host)
+        self.assertNotIn(MERGE_CALL, self.calls(), "a lane-lint PASS lifted a pending run under a merge_queue rule, and the PUT went out:\n" + out)
+        self.assertEqual(rc, 1, "a pending head under a merge_queue rule was not refused:\n" + out)
+        self.assertIn("pending", out, "the refusal does not say the head is pending:\n" + out)
+
+    def test_a_lint_pass_does_not_lift_a_pending_head_under_a_queue_rule_in_progress(self):
+        self.lint_pass_under_a_queue_refuses("in_progress")
+
+    def test_a_lint_pass_does_not_lift_a_pending_head_under_a_queue_rule_queued(self):
+        self.lint_pass_under_a_queue_refuses("queued")
 
     def test_a_lint_pass_lifts_a_pending_head_on_a_red_main_and_the_merge_goes_through(self):
         """A lane-lint PASS lifts a pending head on a red main, and the merge goes through (owner 12:44 CST Dec 1, 2026, ruling 26a). The red line still prints."""
@@ -9419,6 +9747,21 @@ class HeadConfigOnConfirm(Env):
         self.assertTrue(seen, "the workflow listing at the head never ran, so the stub probed nothing: " + out + err)
         self.assert_unknown_and_nothing_claimed(rc, out, err, claims_before)
 
+def stamp(ready_checks):
+    """A head's .github/stamp.json whose merge.readyChecks is `ready_checks` (any JSON value, so a case can hand in a wrong type)."""
+    return json.dumps({"merge": {"readyChecks": ready_checks}})
+
+def ready_workflow(job, *steps):
+    """One workflow file that holds `job` with a step per name in `steps`, in the layout checks.yml keeps: the job at 2 spaces, each step at 6."""
+    lines = [f"name: {job}", "on: pull_request", "jobs:", f"  {job}:", "    runs-on: ubuntu-latest", "    steps:"]
+    for s in steps:
+        lines += [f"      - name: {s}", '        run: "true"']
+    return "\n".join(lines) + "\n"
+
+def run_steps(calls):
+    """-> [(job, step)] that the ci-job calls run: each call's job (argv[2]) with each step its --step names, in argv order."""
+    return [(c[2], c[i + 1]) for c in calls for i, a in enumerate(c) if a == "--step"]
+
 class ReadyChecksRun(unittest.TestCase):
     """The draft step's ready checks run through ci-job with --pinned: a child's pin names a claude-settings commit, so the
     check runs that commit's harness, never the local copy's. The argv keeps its step names and base as before."""
@@ -9429,27 +9772,105 @@ class ReadyChecksRun(unittest.TestCase):
         cls.run_dir = _test_temp.run_folder()  # test-temp-standard: the plain repo below is made in this run's folder
         cls.addClassCleanup(shutil.rmtree, cls.run_dir, True)
 
-    def ci_job_calls(self, checks, events=None):
+    def ci_job_calls(self, checks, events=None, head=None, workflows=None, covered=None):
         """Runs run_ready_checks on a plain repo, with ci-job stubbed to a pass. -> the argv of each ci-job call. `events`, when given,
-        takes "ci-job" at each ci-job call and ("wait", caller) at each CPU wait, in the order they happen."""
+        takes "ci-job" at each ci-job call and ("wait", caller) at each CPU wait, in the order they happen. `head` is the head's
+        .github/stamp.json (text, or a dict to dump), and `workflows` maps each file name under .github/workflows to its text or bytes;
+        None writes none. `covered` is checks_run's. A refusal fails the case. What run_ready_checks prints is kept in self.printed."""
+        calls, stop = self.checks_run(checks, events, head, workflows, covered)
+        if stop is not None:
+            self.fail("run_ready_checks refused before its checks ran: %s" % stop)
+        return calls
+
+    def checks_run(self, checks, events=None, head=None, workflows=None, covered=None, part=None):
+        """Runs run_ready_checks as ci_job_calls does, with `covered` as its draft-run rows (draft_ready_covered's shape).
+        -> (the argv of each ci-job call, the text of a refusal or None). A refusal is the answer, never an error with a traceback.
+        What run_ready_checks prints is kept in self.printed."""
         events = [] if events is None else events
         wt = tempfile.mkdtemp(dir=self.run_dir)
         sh(wt, "git", "init", "-q")
         sh(wt, "git", "checkout", "-q", "-B", "main")
-        put(os.path.join(wt, "a.txt"), "a\n"); sh(wt, "git", "add", "-A"); sh(wt, "git", "commit", "-qm", "a")
-        calls, real = [], merge.sh
+        put(os.path.join(wt, "a.txt"), "a\n")
+        if head is not None:
+            put(os.path.join(wt, ".github", "stamp.json"), head if isinstance(head, str) else json.dumps(head))
+        for name, text in (workflows or {}).items():
+            put(os.path.join(wt, ".github", "workflows", name), text)
+        sh(wt, "git", "add", "-A"); sh(wt, "git", "commit", "-qm", "a")
+        calls, real, stop = [], merge.sh, None
         def stub(args, *a, **k):
             if args[1:2] == [merge.CI_JOB]:
                 calls.append(list(args))
                 events.append("ci-job")
-                return 0, "\n".join("PASS " + c for c in checks)  # a step with no line reads unknown (step_verdicts)
+                steps = [args[i + 1] for i, a in enumerate(args) if a == "--step"]  # ci-job reports each step it was asked for, by its bare name
+                return 0, "\n".join("PASS " + s for s in steps)  # a step with no line reads unknown (step_verdicts)
             return real(args, *a, **k)
-        with unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
             try:
-                merge.run_ready_checks(wt, 7, "main", checks)
-            except merge.Stop as e:  # a refusal fails the case with its text, as an assert, never as an error with a traceback
-                self.fail("run_ready_checks refused before its checks ran: %s" % e)
-        return calls
+                merge.run_ready_checks(wt, 7, "main", checks, covered=covered, **({"part": part} if part else {}))  # part only when given
+            except merge.Stop as e:  # a refusal is the answer, never an error with a traceback
+                stop = str(e)
+        self.printed = out.getvalue()
+        return calls, stop
+
+    def test_a_retired_name_is_not_passed_as_a_step(self):
+        """A name the head's merge.readyChecks drops, when no workflow of the head holds a step of that name, is not run (ready_list_at_head)."""
+        calls = self.ci_job_calls(["check invariants", "retired step"], head=stamp(["check invariants"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants")})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants")], "the retired step was passed to ci-job as --step: %s" % (calls,))
+
+    def test_a_retired_name_prints_one_left_out_line(self):
+        """The retired name prints one `left out ready check NAME` line (ready_list_at_head)."""
+        self.ci_job_calls(["check invariants", "retired step"], head=stamp(["check invariants"]),
+                          workflows={"checks.yml": ready_workflow("checks", "check invariants")})
+        left = [line for line in self.printed.splitlines() if "left out ready check" in line]
+        self.assertEqual(len(left), 1, "the left-out lines are not one for the one retired name: %r" % (left,))
+        self.assertTrue(left[0].startswith("merge: left out ready check retired step: "), "the left-out line does not name the retired step: %r" % (left[0],))
+
+    def test_a_dropped_name_whose_step_still_stands_is_passed(self):
+        """A name the head's merge.readyChecks drops still runs while a workflow of the head holds its step: in checks.yml, or in
+        another workflow file, where a `<job>:<step>` entry runs on its own job. The step may quote its name, end it with a comment, write
+        a flow mapping or space out its dash; its job may end with a comment or sit at 4 spaces; a name may hold a `#` or a lone quote
+        (ready_list_at_head)."""
+        job_top = ready_workflow("checks")  # the file up to its first step: the job line and its `steps:` key
+        rows = (
+            ("in checks.yml", ["check invariants", "records page"],
+             {"checks.yml": ready_workflow("checks", "check invariants", "records page")},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("in another workflow file", ["check invariants", "docs:debt retire"],
+             {"checks.yml": ready_workflow("checks", "check invariants"), "docs.yml": ready_workflow("docs", "debt retire")},
+             [("checks", "check invariants"), ("docs", "debt retire")]),
+            ("a quoted name", ["check invariants", "records page"],
+             {"checks.yml": job_top + '      - name: "records page"\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a comment after the name", ["check invariants", "records page"],
+             {"checks.yml": job_top + '      - name: records page  # note\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a flow mapping", ["check invariants", "records page"],
+             {"checks.yml": job_top + "      - {name: records page, run: true}\n"},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a dash with spaces after it", ["check invariants", "records page"],
+             {"checks.yml": job_top + '      -   name: records page\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a job key with a comment", ["check invariants", "records page"],
+             {"checks.yml": "name: checks\non: pull_request\njobs:\n  checks:  # note\n    runs-on: ubuntu-latest\n    steps:\n"
+                            '      - name: records page\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("jobs indented by 4", ["check invariants", "records page"],
+             {"checks.yml": "name: checks\non: pull_request\njobs:\n    checks:\n        runs-on: ubuntu-latest\n        steps:\n"
+                            '            - name: records page\n              run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records page")]),
+            ("a name with a #", ["check invariants", "records # page"],
+             {"checks.yml": job_top + '      - name: "records # page"\n        run: "true"\n'},
+             [("checks", "check invariants"), ("checks", "records # page")]),
+            ("a name with a lone quote", ["check invariants", "Don't merge check"],
+             {"checks.yml": job_top + "      - name: Don't merge check\n        run: \"true\"\n"},
+             [("checks", "check invariants"), ("checks", "Don't merge check")]),
+        )
+        for where, checks, workflows, want in rows:
+            with self.subTest(where=where):
+                calls = self.ci_job_calls(checks, head=stamp(["check invariants"]), workflows=workflows)
+                self.assertEqual(run_steps(calls), want, "a dropped name whose step still stands was not run (%s): %s" % (where, calls))
 
     def test_the_ready_checks_run_ci_job_with_pinned(self):
         calls = self.ci_job_calls(["check invariants"])
@@ -9471,6 +9892,65 @@ class ReadyChecksRun(unittest.TestCase):
         self.assertEqual(len(calls), 1, calls)
         argv = [a for a in calls[0][2:] if a != "--pinned"]
         self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main", "--scoped"], calls[0])
+
+    def test_a_row_the_draft_run_failed_refuses_before_any_ci_job_run(self):
+        calls, stop = self.checks_run(["check invariants", "records page"], covered={"check invariants": ("fail", job_link(7, 3))})
+        self.assertIsNotNone(stop, "a row the draft run failed did not refuse the ready checks: the ci-job calls were %r" % (calls,))
+        self.assertIn("FAIL in the draft run on GitHub", stop, "the refusal does not name the draft run: %s" % stop)
+        self.assertEqual(calls, [], "a ready check ran locally though the draft run failed another row: %r" % (calls,))
+
+    def test_a_row_the_draft_run_passed_is_not_rerun_and_the_rest_still_run(self):
+        calls, stop = self.checks_run(["check invariants", "records page"], covered={"check invariants": ("pass", job_link(7, 3))})
+        self.assertIsNone(stop, "a row the draft run passed refused the ready checks: %s" % stop)
+        self.assertEqual(len(calls), 1, "the ci-job calls were %r, not one for the row the draft run did not run" % (calls,))
+        argv = [a for a in calls[0][2:] if a != "--pinned"]
+        self.assertEqual(argv, ["checks", "--step", "records page", "--base", "origin/main", "--scoped"],
+                         "the row the draft run passed was rerun here, or the other row was lost: %r" % (calls,))
+        with self.subTest(case="every row covered"):
+            calls, stop = self.checks_run(["check invariants"], covered={"check invariants": ("pass", job_link(7, 3))})
+            self.assertIsNone(stop, "every row covered refused the ready checks: %s" % stop)
+            self.assertEqual(calls, [], "every row covered still ran ci-job: %r" % (calls,))
+
+    def test_a_head_that_cannot_say_what_it_retires_drops_nothing(self):
+        """A head whose stamp has no readyChecks, a readyChecks of the wrong type, or a workflow it cannot read drops no name:
+        every name of main's list still runs (ready_list_at_head)."""
+        checks = ["check invariants", "records page"]
+        rows = (
+            ("no readyChecks", json.dumps({"merge": {}}), {"checks.yml": ready_workflow("checks", "check invariants")}),
+            ("a readyChecks of the wrong type", stamp("check invariants"), {"checks.yml": ready_workflow("checks", "check invariants")}),
+            ("an unreadable workflow", stamp(["check invariants"]),
+             {"checks.yml": ready_workflow("checks", "check invariants", "records page").encode() + b"\xff\xfe\n"}),
+        )
+        for where, head, workflows in rows:
+            with self.subTest(where=where):
+                calls = self.ci_job_calls(checks, head=head, workflows=workflows)
+                self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("checks", "records page")],
+                                 "a name was dropped (%s): %s" % (where, calls))
+
+    def test_a_list_where_every_name_is_retired_drops_none(self):
+        """A head that retires every name of main's list drops none, so the run keeps them all and is never empty (ready_list_at_head)."""
+        calls = self.ci_job_calls(["records page", "debt retire"], head=stamp(["check invariants"]),
+                                  workflows={"checks.yml": ready_workflow("checks", "check invariants")})
+        self.assertEqual(run_steps(calls), [("checks", "records page"), ("checks", "debt retire")],
+                         "a list that retires every name ran fewer names than it holds: %s" % (calls,))
+
+    def test_the_debt_part_ignores_covered_rows_and_runs_no_ci_job(self):
+        """run_ready_checks with part "debt" runs the debt-close lint alone: a covered fail row does not refuse it, no ci-job step runs,
+        and it takes no CPU wait, since the checks part met the disk floor and the wait (pre_ready_rows)."""
+        events = []
+        calls, stop = self.checks_run(["check invariants"], events=events, covered={"check invariants": ("fail", job_link(7, 3))}, part="debt")
+        self.assertIsNone(stop, "the debt part refused on a covered fail row: %s" % (stop,))
+        self.assertEqual(calls, [], "the debt part ran a ci-job step: %r" % (calls,))
+        self.assertEqual(events, [], "the debt part waited for the CPU or ran a job: %r" % (events,))
+
+    def test_a_covered_fail_on_a_name_the_head_retires_refuses_nothing(self):
+        """A draft-run fail on a row the head's merge.readyChecks retires is dropped before the covered-fail refusal (ready_list_at_head):
+        the refusal names no retired row, and the row that stands still runs once."""
+        calls, stop = self.checks_run(["check invariants", "retired step"], head=stamp(["check invariants"]),
+                                      workflows={"checks.yml": ready_workflow("checks", "check invariants")},
+                                      covered={"retired step": ("fail", job_link(7, 3))})
+        self.assertIsNone(stop, "a covered fail on a retired name refused the ready checks: %s" % (stop,))
+        self.assertEqual(run_steps(calls), [("checks", "check invariants")], "the row that stands did not run once: %s" % (calls,))
 
 class ReadyRecordCites(Env):
     """`merge <pr> --ready` runs the records-and-rules check before the ready mark: the cites action's checks.yml step, named in the base's
@@ -10133,6 +10613,39 @@ class DebtRetire(Env):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("AttributeError", out, "a lock with no extend_for crashed confirm")
         self.assertTrue(getattr(self.host, "merged", False), out)
+
+    def test_a_refused_extension_after_the_put_merge_tries_the_after_merge_lock_once_and_the_merge_stays_landed(self):
+        # The PUT path extends the merge lock before its after-merge wait. The merge has landed when the extension is refused, so the wait is 0 s:
+        # the run tries the after-merge lock once and does not wait. A rival holds that lock, so the run does neither, exits 1, and the merge
+        # stays on origin/main. The clock is a stand-in, so a wait that did happen would show as a pause.
+        events = []
+        lock = self.recording_lock(events, stop_when=lambda: getattr(self.host, "merged", False))
+        hold_after_merge_lock(self)
+        main_before = sh(self.co, "git", "rev-parse", "refs/heads/main")
+        clock = MovingClock()
+        with unittest.mock.patch.object(agent_end_reap, "time", clock):
+            rc, out = self.run_merge("7", "--confirm", lock=lock)
+        self.assertEqual(clock.pauses, [], f"the run waited for the after-merge lock after its extension was refused (run order: {events}):\n{out}")
+        self.assertIn(("extend", merge.AFTER_MERGE_LOCK_WAIT_SECONDS), events, f"the merge lock was never asked to cover the after-merge wait (run order: {events})")
+        self.assertIn(self.LOCK_REFUSAL, out, "the refusal does not name the lock's stop")
+        self.assertIn("tries the after-merge lock once and does not wait for it", out, "the run did not say that it makes one try:\n" + out)
+        self.assertIn("for 0 s, so this run did neither", out, "the run did not say that its wait was 0 s:\n" + out)
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(getattr(self.host, "merged", False), out)
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), main_before, "the local base moved although the run did neither")
+
+    def test_a_refused_extension_after_the_put_merge_with_the_after_merge_lock_free_runs_the_steps(self):  # control: the one try gets the lock
+        events = []
+        lock = self.recording_lock(events, stop_when=lambda: getattr(self.host, "merged", False))
+        clock = MovingClock()
+        with unittest.mock.patch.object(agent_end_reap, "time", clock):
+            rc, out = self.run_merge("7", "--confirm", lock=lock)
+        self.assertEqual(clock.pauses, [], f"the run waited for a free after-merge lock (run order: {events}):\n{out}")
+        self.assertIn(self.LOCK_REFUSAL, out, "the refusal does not name the lock's stop")
+        self.assertNotIn("did neither", out, "the run with a free after-merge lock skipped its steps:\n" + out)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(getattr(self.host, "merged", False), out)
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), self.head("main"), "the one try did not move the local base to the merge")
 
     def test_confirm_stops_before_the_undo_check_when_the_lock_cannot_be_extended(self):
         """confirm extends the lock before the undo check, its first call under the lock. The extension is refused: no check runs, no claim is pushed, nothing merges."""
@@ -12727,13 +13240,32 @@ class RecordsRebuild(RecordsEnv):
         if isinstance(required, list):
             self.host.required_names = lambda: list(required)
 
-    def rollup_reads(self, head, state="green", states=None):
+    def rollup_reads(self, head, state="green", states=None, others=None):
         """The fake host reads `state` on `head` only, and pending on any other head: a head with no run of its own yet. A case that merges on a
         proof names the head the proof is on, so a read of any other head is a pending read here. `states`: {sha: state} for the other heads a
-        case reads apart, such as a merge's own run above the green head it sits on."""
+        case reads apart, such as a merge's own run above the green head it sits on. `others`: the state of every other head in place of pending,
+        for a case whose run pushes a head it cannot name before the push (a heal's page commit). Each read lands in host.state_reads, as FakeHost's does."""
         reads = dict(states or {})
         reads[head] = state
-        self.host.head_state = lambda n, sha=None: reads.get(sha, f"pending: all-jobs-passed has no run on {(sha or '')[:9]}")
+        def read(n, sha=None, **proof):
+            self.host.state_reads.append(sha)
+            return reads.get(sha, others or f"pending: all-jobs-passed has no run on {(sha or '')[:9]}")
+        self.host.head_state = read
+
+    def lock_reads_in_pauses(self, stale):
+        """Observe a wait's pauses: GitHub reads `stale` until the first pause, and that pause clears it, so the wait for the pushed head ends
+        there. FakeHost has no pause, so the case's host takes Host.pause and Host.minute here. Each pause records whether the merge lock
+        is held. -> the list of those reads, one per pause."""
+        seen = []
+        self.host.minute = 60
+        self.host.head_override = stale
+
+        def pause(seconds):
+            seen.append(self.lock_ref())
+            self.host.head_override = None
+            assert len(seen) <= 50, "fixture: the wait paused more than 50 times and never ended"
+        self.host.pause = pause
+        return seen
 
     def drop_pending_record(self):
         """The head holds no pending record, so a confirm claims no number and the page is its only change to make."""
@@ -12914,6 +13446,54 @@ class RecordsRebuild(RecordsEnv):
         self.assertNotIn("ghost", self.show("main", merge.RECORDS_PAGE), "the merge took the stale page, not the rebuilt one")
         self.assertEqual(self.claims(), 0, "claimed a number for a page heal")
         self.assertEqual(self.host.waits, [], "the one confirm waited on a check")
+        self.assertEqual(self.host.enqueued, [], "an enqueue with no merge_queue rule on the base")
+
+    def test_a_named_list_heal_under_a_queue_rule_enqueues_the_healed_sha(self):
+        # build C item 4: the heal pushes its page commit, waits for that head's run, and enqueues that sha. No PUT is sent.
+        self.host.queue = QUEUE_RULE
+        self.set_required(["checks"])
+        self.drop_pending_record()
+        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
+        self.rollup_reads(self.head(), others="green")  # the heal's page commit has no run yet: its own run reads green, which the queue waits for
+        rc, out = self.run_merge_once("7", "--confirm")
+        healed = self.head()  # the page commit the heal pushed
+        self.assertFalse(getattr(self.host, "merged", False), "the PUT was sent under a merge_queue rule:\n" + out)
+        self.assertEqual(rc, 0, "the healed head under a merge_queue rule was refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [(7, healed)], "the healed head was not enqueued at the sha its page commit pushed")
+        self.assertIn(healed, self.host.state_reads, "no check read named the healed sha the enqueue waited on")
+
+    def test_a_queue_heal_waits_for_its_pushed_head_with_the_lock_released(self):
+        # wait_healed_head waits for GitHub to show the pushed heal, up to five minutes, and the lock is still held
+        # then. Under a queue rule the lock is released for that wait and taken again for the enqueue.
+        self.host.queue = QUEUE_RULE
+        self.set_required(["checks"])
+        self.drop_pending_record()
+        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
+        stale = self.head()  # the head before the heal: GitHub shows it until the wait's first pause
+        self.rollup_reads(stale, others="green")
+        seen = self.lock_reads_in_pauses(stale)
+        held_at_enqueue = []
+        self.host.on_enqueue = lambda: held_at_enqueue.append(self.lock_ref())
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertTrue(seen, "scope: no wait paused, so the lock was never read inside one:\n" + out)
+        self.assertEqual(seen, [False] * len(seen), "the merge lock was held while the pushed heal was waited for:\n" + out)
+        self.assertEqual(rc, 0, "the healed head under a merge_queue rule was refused:\n" + out)
+        self.assertEqual(held_at_enqueue, [True], "the merge lock was not held at the enqueue of the healed head")
+
+    def test_a_queue_claim_under_none_waits_for_its_pushed_head_with_the_lock_released(self):
+        # The no_ci claim path: the pending record makes the confirm push a claim, and under none nothing runs on it,
+        # so the wait for the pushed claim is the whole wait. The lock is released for it and taken again for the enqueue.
+        self.host.queue = QUEUE_RULE
+        self.set_required("none")
+        stale = self.head()  # the head before the claim: GitHub shows it until the wait's first pause
+        seen = self.lock_reads_in_pauses(stale)
+        held_at_enqueue = []
+        self.host.on_enqueue = lambda: held_at_enqueue.append(self.lock_ref())
+        rc, out = self.run_merge_once("7", "--confirm")  # one run: pushes the claim, waits for it, enqueues the claimed head
+        self.assertTrue(seen, "scope: no wait paused, so the lock was never read inside one:\n" + out)
+        self.assertEqual(seen, [False] * len(seen), "the merge lock was held while the pushed claim was waited for:\n" + out)
+        self.assertEqual(rc, 0, "the claimed head under a merge_queue rule was refused:\n" + out)
+        self.assertEqual(held_at_enqueue, [True], "the merge lock was not held at the enqueue of the claimed head")
 
     def test_a_named_protection_heals_a_stale_page_on_a_green_proven_head(self):
         # Ruling R1 (owner, 10:49 CST Nov 23, 2026): "protection" heals a stale page the tool rebuilds on a green proven head, as a named list does.
@@ -14271,6 +14851,102 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.host.readies, [7])
         self.assertNotIn("could not", out)
 
+    # A base that lists a generated page in its .gitignore and holds none (origin/main after the page left the tree). The head's edit
+    # of that page conflicts with the base (a modify/delete): the base has no page to take, so the repair removes the page.
+    def drop_repo(self, name, edited, ignore=True):
+        """A repository of its own in this run's folder, named `name`: main holds both generated pages and src/app.py, and feat edits each
+        page of `edited`. Then main removes both pages, and lists them in .gitignore when `ignore`. -> (the repo, feat's sha, main's sha)."""
+        repo = os.path.join(self.t, name)
+        sh(self.t, "git", "init", "-q", "-b", "main", repo)
+        put(os.path.join(repo, *merge.RECORDS_PAGE.split("/")), "# Records index\nv0\n")
+        put(os.path.join(repo, *merge.CATALOG_PAGE.split("/")), "# Hook catalog\nv0\n")
+        put(os.path.join(repo, "src", "app.py"), "x = 1\n")
+        sh(repo, "git", "add", "-A"); sh(repo, "git", "commit", "-qm", "base")
+        sh(repo, "git", "checkout", "-q", "-b", "feat")
+        for rel in edited:
+            put(os.path.join(repo, *rel.split("/")), "# edited by the lane\n")
+        sh(repo, "git", "add", "-A"); sh(repo, "git", "commit", "-qm", "feat edits the pages")
+        head = sh(repo, "git", "rev-parse", "HEAD")
+        sh(repo, "git", "checkout", "-q", "main")
+        sh(repo, "git", "rm", "-q", merge.RECORDS_PAGE, merge.CATALOG_PAGE)
+        if ignore:
+            put(os.path.join(repo, ".gitignore"), f"{merge.RECORDS_PAGE}\n{merge.CATALOG_PAGE}\n")
+        sh(repo, "git", "add", "-A"); sh(repo, "git", "commit", "-qm", "main drops the pages")
+        return repo, head, sh(repo, "git", "rev-parse", "HEAD")
+
+    def test_page_conflict_only_counts_a_conflict_on_a_page_the_base_lists_and_drops(self):
+        """page_conflict_only reads a conflict on a page the base's .gitignore lists and the base lacks as the records-page repair, for each
+        page and for both. A page the base does not list is no such repair."""
+        for name, edited, ignore, want in (("records, listed", [merge.RECORDS_PAGE], True, True),
+                                           ("catalog, listed", [merge.CATALOG_PAGE], True, True),
+                                           ("both, listed", [merge.RECORDS_PAGE, merge.CATALOG_PAGE], True, True),
+                                           ("catalog, not listed", [merge.CATALOG_PAGE], False, False)):
+            with self.subTest(name):
+                repo, head, main = self.drop_repo(name.replace(", ", "-"), edited, ignore)
+                state, files = merge.merge_read(repo, main, head)
+                self.assertEqual((state, sorted(files)), ("conflict", sorted(edited)), "fixture: the conflict is not on the edited pages")
+                self.assertEqual(merge.page_conflict_only(repo, "main", head), want, name)
+
+    def test_a_conflict_on_a_page_the_base_drops_is_repaired_by_removing_it_and_stops_after_the_push(self):
+        self.page_base()
+        head = self.head_adds_gap_b()
+        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n"}, "untooled push: main drops the page")
+        main_tip = self.head("main")
+        self.assertEqual(self.clean_merge_tree(main_tip, head, names=True, cwd=self.bare), [merge.RECORDS_PAGE],
+                         "fixture: the head and main do not conflict on the records page alone")
+        self.rollup_reads(head)
+        self.flag_follows_branch()
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 1, "the repair of a page the base drops did not stop after its push:\n" + out)
+        self.assertIn("dropped docs/records.md from feat", out, out)
+        self.assertIn("Run --confirm again", out, out)
+        self.assertFalse(getattr(self.host, "merged", False), "merged on the push that removed the page:\n" + out)
+        self.assertEqual(self.host.waits, [], "the repair waited on a check before it stopped")
+        healed = self.rev("origin/feat")
+        self.assertEqual(self.parents_of(healed), [head, main_tip], "the pushed head is not one merge of the base onto the head")
+        self.assertNotIn(merge.RECORDS_PAGE, self.tree_names(healed), "the pushed head still tracks the page the base drops")
+        self.assertNotEqual(self.subject(healed), merge.PAGE_SUBJECT, "a page commit sits above the merge that removed the page")
+        self.assertEqual(self.claims(), 0, "claimed a number for a page the repair removed")
+
+    def test_a_draft_names_the_git_rm_that_settles_a_conflict_on_a_page_the_base_drops(self):
+        self.page_base()
+        head = self.head_adds_gap_b()
+        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n"}, "untooled push: main drops the page")
+        rc, out = self.draft_confirm()
+        self.assertEqual(rc, 1, "the draft step did not refuse a head that conflicts with a page the base drops:\n" + out)
+        self.assertIn("`git rm docs/records.md`", out, "the draft step does not name the git rm that settles the conflict:\n" + out)
+        self.assertEqual(self.head(), head, "a refused draft step pushed")
+
+    def test_a_conflict_on_a_page_the_base_drops_is_previewed_as_a_removal_and_not_a_repair(self):
+        self.page_base()
+        head = self.head_adds_gap_b()
+        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n"}, "untooled push: main drops the page")
+        self.rollup_reads(head)
+        self.flag_follows_branch()
+        rc, out = self.run_merge("7")
+        self.assertEqual(rc, 0, out)
+        base, records = self.preview_line(out, "base"), self.preview_line(out, "records")
+        self.assertIn("removes it from the branch", base, "the base line does not say the merge removes the page from the branch:\n" + out)
+        self.assertIn("drop docs/records.md from the branch", records, "the records line does not say the page leaves the branch:\n" + out)
+        for line in (base, records):
+            self.assertNotIn("repairs it", line, "a line of a dropped page says the merge repairs it:\n" + out)
+            self.assertNotIn("rebuilt", line, "a line of a dropped page says the page is rebuilt:\n" + out)
+        self.assertEqual(self.head(), head, "the preview pushed")
+
+    def test_a_conflict_on_a_page_the_base_drops_beside_a_conflict_on_another_file_is_still_named_and_refused(self):
+        self.page_base()
+        self.head_adds_gap_b()
+        self.on("feat", {"src/app.py": "x = 2\n"}, "feat: edits src/app.py")
+        head = self.head()
+        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n", "src/app.py": "x = 3\n"},
+                "untooled push: main drops the page and edits src/app.py")
+        self.rollup_reads(head)
+        self.flag_follows_branch()
+        rc, out = self.run_merge("7")
+        self.assertEqual(rc, 1, "the preview let a conflict on another file pass as a repair of the dropped page:\n" + out)
+        self.assertIn("CONFLICTING", out, "the preview does not report the conflict beside the dropped page:\n" + out)
+        self.assertNotIn("removes it from the branch", out, "the preview calls a conflict on another file a removal of the page:\n" + out)
+
 class RecordsRebuildReal(RecordsEnv):
     """The same seam with the real generator, lint/hook_catalog.py, as merge.RECORDS defaults to it."""
     def test_the_default_generator_is_the_one_in_this_checkout(self):
@@ -14525,7 +15201,7 @@ class RecordsHeal(RecordsEnv):
 
 class ReadyPageState(RecordsEnv):
     """ready_page_state(root, n, host): the state of the records page on a pull request's head, read before the pull request
-    is marked ready (decision records-index-at-merge: only the merge tool rebuilds the page, before the branch goes ready).
+    is marked ready (decision records-index-at-merge: where the page is tracked, the merge tool rebuilds it before the branch goes ready).
     -> "current", "stale" or "skip". A read that cannot run raises Stop. Nothing is pushed, claimed or locked.
     The real generator runs here, not the fake of RecordsRebuild, so each page is what lint/hook_catalog.py writes.
     Skip: the base is not the default branch, the head holds a Record-claim, or the head lacks the base tip (a False answer).
@@ -14662,6 +15338,18 @@ class ReadyPageState(RecordsEnv):
             self.assertNotIn("cannot make the worktree", text, "the Stop is a failed worktree, not the unknown ancestry: " + text)
             return
         self.fail("ready_page_state read an unknown ancestry as %r, want Stop" % (got,))
+
+
+    def test_a_page_the_base_dropped_is_never_stale_on_a_head_that_lacks_the_base_tip(self):  # control: green on the old code, the read skips a head without the tip
+        """A head cut while main tracked the records page, then main dropped it. The head lacks main's tip, so the read skips the head and never says stale."""
+        self.on("main", {merge.RECORDS_PAGE: "old page\n"})
+        self.cut("feat-dropped", "main", {"debts/gap-one.md": DEBT_TEXT})
+        DraftReady.main_drops_pages(self, (merge.RECORDS_PAGE,))
+        self.host.branch = "feat-dropped"
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertIn(merge.RECORDS_PAGE, self.tree_names("origin/feat-dropped"), "scope: the head does not track the records page the base dropped")
+        self.assertNotIn(merge.RECORDS_PAGE, self.tree_names("origin/main"), "scope: origin/main still tracks the records page it dropped")
+        self.assertNotEqual(self.ready_state(), "stale", "a page the base no longer tracks reads as stale on a head that lacks the base tip")
 
 
 class MergeImport(unittest.TestCase):
@@ -16295,7 +16983,8 @@ class MainRunsHost(FakeHost, merge.Host):
         if self.runs_fail:
             return 1, self.runs_fail
         runs = [r for r in self.main_runs if fields.get("event") in (None, r["event"])]  # GitHub's event filter, when one is sent
-        return 0, json.dumps({"total_count": len(runs), "workflow_runs": runs})
+        page = runs[:min(int(fields.get("per_page", 30)), 100)]  # GitHub's page: per_page runs at most, 100 the most a page gives; total_count counts all
+        return 0, json.dumps({"total_count": len(runs), "workflow_runs": page})
 
     def pages(self, rel, key=None, fields=None):
         self.reads.append(rel)
@@ -18695,12 +19384,99 @@ class MainRunVerdict(Env):
         jobs = {self.NOW: [main_job("scope", "success"), self.red_job("checks", 9102)]}
         self.judged(self.UNKNOWN, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG})
 
+    def test_a_red_checks_run_stays_red_after_25_pushes_of_three_runs_each(self):
+        """The read holds 100 runs (MAIN_RUNS_READ). 25 pushes of three runs each (checks, pages, links) after a red checks run are 75 runs,
+        so the red run is still on the page and reads first red. A page of 50 would cut it off, and the verdict would read unknown."""
+        pushes = [main_run(3000 + 3 * i + k, "success", name=name, sha="%040x" % (7000 + i))
+                  for i in range(25) for k, name in enumerate(("checks", "pages", "links"))]  # newest first, three runs per push
+        runs = pushes + [main_run(self.NOW, "failure", sha=self.NEW_SHA), main_run(self.PREV, "success", sha=self.GREEN_SHA)]
+        jobs = {self.NOW: [main_job("scope", "success"), self.red_job("checks", 9102)],
+                self.PREV: [main_job("scope", "success"), main_job("checks", "success", 20)]}
+        self.judged(self.FIRST_RED, self.NEW_SHA, runs, jobs, job_logs={9102: self.NEW_LOG})
+
     def test_a_green_run_with_no_earlier_run_to_compare_reads_green(self):
         """A green run is green whatever came before. The earlier run only tells a red run apart (carried, first red, new break), so a green
         run with no earlier run on the page reads green. Ruling: consultant's pick, 14:11 CST Nov 24 2026."""
         runs = [main_run(self.NOW, "success", sha=self.NEW_SHA)]
         jobs = {self.NOW: [main_job("scope", "success"), main_job("checks", "success", 20)]}
         self.judged(self.GREEN, self.NEW_SHA, runs, jobs)
+
+
+class MainRunCallerIgnores(Env):
+    """merge.ignoreChecks reaches `merge --main-run <sha>`. The CLI builds its host with `merge.Host(cwd=...)`, which starts with no ignore list, so the
+    caller must read the config's list onto that host, or a run named there still decides the verdict. Each case drives the CLI with no host of its own:
+    `caller_verdict` stands a MainRunsHost in for merge.Host (the one stand-in; the Host's default ignore list is the one the caller sees) and counts the
+    hosts the CLI built. The checks run of the judged commit is red, a newer pages run of the same commit is green, and the config is on origin main."""
+    PREV, NOW, PAGES = 1001, 1002, 1003  # PAGES is a newer push run of the judged commit, so it is listed first
+    GREEN_SHA, NEW_SHA = MainRunVerdict.GREEN_SHA, MainRunVerdict.NEW_SHA
+    NEW_LOG = MainRunVerdict.NEW_LOG
+    PAGES_IGNORED = {"name": "pages", "reason": "the pages site is written by its own workflow, not judged here"}
+
+    def set_config(self, ignore=None, raw=None):
+        """Put the merge config on origin main, pushed by `origin` as the other cases do: CONFIG with merge.ignoreChecks set to `ignore`, or `raw` as the file's text."""
+        cfg = dict(CONFIG, merge=dict(CONFIG["merge"], ignoreChecks=ignore or []))
+        text = raw if raw is not None else json.dumps(cfg)
+        sh(self.other, "git", "checkout", "-q", "main"); put(os.path.join(self.other, ".github/stamp.json"), text)
+        sh(self.other, "git", "commit", "-qam", "cfg"); sh(self.other, "git", "push", "-q", "origin", "main")
+        sh(self.co, "git", "pull", "-q", "--ff-only")
+
+    def caller_verdict(self, runs, jobs, **reads):
+        """-> (exit code, output, outcome word) of `merge --main-run <NEW_SHA>` run with no host, so the CLI builds its own. Asserts the CLI built one merge.Host."""
+        jobs = {run: [{"id": 70000 + run * 10 + i, **row} for i, row in enumerate(rows)] for run, rows in jobs.items()}  # every job row has an id, as GitHub gives it
+        built = []
+
+        def caller_host(**kw):
+            built.append(kw)
+            return MainRunsHost(self.co, self.other, runs, jobs, **reads)
+        self.host = None  # run_once takes its host from self.host when none is given
+        out, err = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.object(merge, "Host", caller_host):
+            try:
+                rc, _ = self.run_merge_once("--main-run", self.NEW_SHA, stdout=out, stderr=err)
+            except SystemExit as e:
+                rc = e.code
+        text = out.getvalue() + err.getvalue()
+        self.assertEqual(len(built), 1, f"the CLI built {len(built)} merge.Host for its verdict, not one:\n{text}")
+        prefix = f"main run {self.NEW_SHA[:9]}: "
+        lines = [line for line in text.splitlines() if line.startswith(prefix)]
+        self.assertEqual(len(lines), 1, f"the output holds no one `{prefix}<outcome>.` line, so no outcome:\n{text}")
+        return rc, text, lines[0][len(prefix):].split(".", 1)[0]
+
+    def checks_red_beside_pages(self):
+        """The judged commit's checks run is red on its first attempt, its parent is green, and its pages run is green and newer."""
+        runs = [main_run(self.PAGES, "success", name="pages", path=".github/workflows/pages.yml", sha=self.NEW_SHA),
+                main_run(self.NOW, "failure", sha=self.NEW_SHA), main_run(self.PREV, "success", sha=self.GREEN_SHA)]
+        jobs = {self.PAGES: [main_job("pages", "success")],
+                self.NOW: [main_job("scope", "success"), {**main_job("checks", "failure", 20), "id": 9102}],
+                self.PREV: [main_job("scope", "success"), main_job("checks", "success", 20)]}
+        return runs, jobs
+
+    def test_a_pages_run_named_in_ignore_checks_does_not_decide_the_verdict_the_checks_run_does(self):
+        """ignoreChecks names pages. The pages run of the commit is newer and green, so without the ignore list it decides main green. With it, the
+        checks run decides: a first red whose re-run the line names."""
+        self.set_config(ignore=[self.PAGES_IGNORED])
+        runs, jobs = self.checks_red_beside_pages()
+        rc, text, word = self.caller_verdict(runs, jobs, job_logs={9102: self.NEW_LOG})
+        self.assertEqual(word, MainRunVerdict.FIRST_RED, text)
+        self.assertEqual(rc, 0, text)
+        self.assertIn(f"gh run rerun {self.NOW} --failed", text, "the verdict does not name the checks run's re-run:\n" + text)
+
+    def test_control_a_red_checks_run_with_no_run_named_in_ignore_checks_is_first_red(self):
+        """Control, passes on the code as it is: with the same ignore list and no pages run, the checks run is the one judged, first red."""
+        self.set_config(ignore=[self.PAGES_IGNORED])
+        runs, jobs = self.checks_red_beside_pages()
+        runs, jobs = runs[1:], {run: rows for run, rows in jobs.items() if run != self.PAGES}
+        rc, text, word = self.caller_verdict(runs, jobs, job_logs={9102: self.NEW_LOG})
+        self.assertEqual(word, MainRunVerdict.FIRST_RED, text)
+        self.assertEqual(rc, 0, text)
+
+    def test_an_unreadable_merge_config_on_main_is_unknown_and_never_green(self):
+        """The config on origin main is not JSON, so the ignore list cannot be read. The verdict is unknown (exit 1), never the pages run's green."""
+        self.set_config(raw="{ this is not json")
+        runs, jobs = self.checks_red_beside_pages()
+        rc, text, word = self.caller_verdict(runs, jobs, job_logs={9102: self.NEW_LOG})
+        self.assertEqual(word, MainRunVerdict.UNKNOWN, text)
+        self.assertEqual(rc, 1, text)
 
 
 class ProtectionHost(merge.Host):
@@ -18965,11 +19741,13 @@ class PullsHost(merge.Host):
     and the open list give it (a replacement names its source pull request in that body)."""
     def __init__(self, pulls, check_rows, pulls_error=None, required=("checks",), workflow_runs=None, ignore=None, compares=None, compare_error=None,
                  base_compare_error=None, comments=(), comments_error=None, count_gh=False, files=None, files_error=None, changed_files=None, repo=None,
-                 commits=None, trees=None, bodies=None, per_issue=None, per_issue_error=None):
+                 commits=None, trees=None, bodies=None, per_issue=None, per_issue_error=None, events=None, filter_since=False):
         super().__init__(list(required), base="main", minute=60, pause=lambda s: None, ignore=ignore, repo=repo)
         self.bodies = dict(bodies or {})  # pull request number -> its body
         self.per_issue = {int(k): list(v) for k, v in (per_issue or {}).items()}  # issue number -> its comments, served by issues/<n>/comments in the order given
         self.per_issue_error = {int(k): v for k, v in (per_issue_error or {}).items()}  # issue number -> the message of a failed read of its comments
+        self.events = None if events is None else {int(k): list(v) for k, v in events.items()}  # issue number -> its events; None: the events read is unscripted
+        self.filter_since = filter_since  # True: the repo-wide read answers only the comments updated at or after its `since`, as GitHub does
         self.pulls = [{**d, "body": self.bodies[d["number"]]} if d["number"] in self.bodies else d for d in pulls]
         self.check_rows, self.pulls_error = check_rows, pulls_error
         self.comments, self.comments_error = list(comments), comments_error  # the repo-wide issue comments, oldest first
@@ -19084,7 +19862,11 @@ class PullsHost(merge.Host):
         if rel == "issues/comments":
             if self.comments_error:
                 raise merge.Stop(self.comments_error)
-            return self.comments
+            since = (fields or {}).get("since", "")
+            return [c for c in self.comments if c["updated_at"] >= since] if self.filter_since else self.comments
+        m = re.fullmatch(r"issues/(\d+)/events", rel)
+        if m and self.events is not None:
+            return self.events.get(int(m.group(1)), [])
         m = re.fullmatch(r"commits/([^/]+)/check-runs", rel)
         if m:
             return self.check_rows.get(m.group(1), [])
@@ -19783,17 +20565,21 @@ class ReadyBatchReadsLint(Env):
     served by a PullsHost, so they hold whatever row the reader gives: the set is ready_batch_numbers on its rows, and the --build member set is
     combine_train.batch_rows on the same reader. Every head here is ready: a passing review record, with the lint `verdicts` gives it."""
 
-    def host_for(self, verdicts, drafts=(), batch=None):
+    def host_for(self, verdicts, drafts=(), batch=None, created=None, posted=None, labels=None, unrecorded=(), events=None, filter_since=False):
         """-> a PullsHost of ready heads: `verdicts` maps a pull request number to its lint, a verdict word (PASS, FAIL), "unknown" (a comment that names the
         head with no Result line), "stale" (a PASS that names the head the pull request had before its live one) or None (no lint comment). The head is
         head_of(number). `drafts` holds the numbers of reviewed drafts (batch_pull's draft flag); each carries the same passing review record. `batch`, when
         given, is (number, name, lanes): an open integration PR `number` on the integration branch of batch `name`, whose freeze block carries `lanes`
-        (their heads are head_of). It has no review record, so it reads `no record` and is no member of the set."""
+        (their heads are head_of). It has no review record, so it reads `no record` and is no member of the set.
+        The options, each a map from a pull request number unless said: `created` gives its created_at, `posted` the created_at of its record comment,
+        `labels` its label names; `unrecorded` lists open pull requests with no record (created_at and labels apply); `events` gives its events; `filter_since`
+        makes the repo-wide comment read honour `since` (PullsHost)."""
+        created, posted, labels = created or {}, posted or {}, labels or {}
         pulls, comments = [], []
         for n, verdict in sorted(verdicts.items()):
             head = head_of(n)
-            pulls.append(batch_pull(n, head, draft=n in drafts))
-            comments.append(review_comment(900 + n, n, record_text(rounds=REVIEW_PASS, head=head, n=n)))
+            pulls.append(batch_pull(n, head, draft=n in drafts, created_at=created.get(n, "2026-10-01T00:00:00Z")))
+            comments.append(review_comment(900 + n, n, record_text(rounds=REVIEW_PASS, head=head, n=n), created=posted.get(n, "2026-10-02T00:00:00Z")))
             if verdict == "unknown":
                 body = "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}"]) + "\n"  # no Result line: lint_state reads it unknown
                 comments.append({**lint_comment(700 + n, head, n=n), "body": body})
@@ -19801,11 +20587,16 @@ class ReadyBatchReadsLint(Env):
                 comments.append(lint_comment(500 + n, stale_head_of(n), "PASS", n=n))
             elif verdict:
                 comments.append(lint_comment(500 + n, head, verdict, n=n))
+        for n in unrecorded:
+            pulls.append(batch_pull(n, head_of(n), created_at=created.get(n, "2026-10-01T00:00:00Z")))
+        for d in pulls:
+            if d["number"] in labels:
+                d["labels"] = [{"name": name} for name in labels[d["number"]]]
         if batch:
             number, name, lanes = batch
             pulls.append(batch_pull(number, head_of(number), head_ref=merge.integration_branch(name),
                                     body="\n".join(merge.freeze_lines(name, {n: head_of(n) for n in lanes}))))
-        host = PullsHost(pulls, {}, comments=comments)
+        host = PullsHost(pulls, {}, comments=comments, events=events, filter_since=filter_since)
         host.cwd = self.co  # the clone the reader's git reads would use, never the checkout the test runs in
         return host
 
@@ -19983,8 +20774,8 @@ class ReadyBatchReadsLint(Env):
 
 
 class ConfirmBatchHint(CloudSession):
-    """The batch hint that `merge <pr> --confirm` and `merge <pr> --ready` print on a ready pull request: one read of the CI queue depth
-    (Host.queued_runs), then one line. The queue depth gates only empty against not empty: an empty queue says the pull request goes alone and
+    """The batch hint that `merge <pr> --confirm` prints on a ready pull request, and `--ready` does not (owner, 00:28 CST Dec 13, "good ya fix that"):
+    one read of the CI queue depth (Host.queued_runs), then one line. The queue depth gates only empty against not empty: an empty queue says the pull request goes alone and
     reads no ready list. A queue that is not empty reads the ready, reviewed pull requests (merge.reviewed_read) and names the set the build takes:
     combine_train.batch_rows, the lane lint rows (heads with no proof yet) but the front PR (the lowest number), which merges alone. #7 is named when it is a lane lint row. The count
     of that set is judged by the verdict (combine_train.batch_verdict) on the measures of the integration history: a fold gives a batch runner the build command, and a lane is
@@ -20318,6 +21109,7 @@ class ConfirmBatchHint(CloudSession):
         self.assertEqual(self.host.queue_reads, 0, "a batch integration PR's confirm read the queue %d times, want none" % self.host.queue_reads)
 
     def test_ready_flag_hint_after_mark(self):
+        """--ready marks #7 ready and prints no queue hint: the hint is --confirm's alone (owner, 00:28 CST Dec 13, "good ya fix that")."""
         self.host.draft = True
         events = []  # the order the mark and the queue read happen in
         mark = self.host.ready
@@ -20327,15 +21119,15 @@ class ConfirmBatchHint(CloudSession):
         rc, text, reads = self.hint_run("7", "--ready", depth=3, ready=(8,))
         self.assertEqual(events.count("ready"), 1, "scope: --ready did not mark #7 ready once: " + text)
         self.assertEqual(rc, 0, text)
-        self.assertIn("queued", events, "the queue was not read after --ready marked #7 ready: " + text)
-        self.assertLess(events.index("ready"), events.index("queued"), "the queue was read before #7 was marked ready: " + text)
-        self.assertEqual(len(batch_hint_lines(text)), 1, "--ready after the mark printed no one queue hint line: " + text)
+        self.assertNotIn("queued", events, "--ready read the CI queue after it marked #7 ready, and the hint is --confirm's alone: " + text)
+        self.assertEqual(batch_hint_lines(text), [], "--ready after the mark printed a queue hint line, and the hint is --confirm's alone: " + text)
 
     def test_ready_flag_on_a_ready_pr_prints_the_hint(self):
-        rc, text, reads = self.hint_run("7", "--ready", depth=3, ready=(8,))  # #7 is ready already: the mark is skipped, the hint is not
-        self.assertEqual(self.host.queue_reads, 1, "scope: --ready on a ready pull request read the queue %d times, want once: %s" % (self.host.queue_reads, text))
+        """#7 is ready already, and --ready reads no queue and prints no hint (owner, 00:28 CST Dec 13, "good ya fix that")."""
+        rc, text, reads = self.hint_run("7", "--ready", depth=3, ready=(8,))  # #7 is ready already: the mark is skipped, and the hint is --confirm's alone
+        self.assertEqual(self.host.queue_reads, 0, "--ready on a ready pull request read the queue %d times, want none: %s" % (self.host.queue_reads, text))
         self.assertEqual(rc, 0, text)
-        self.assertEqual(len(batch_hint_lines(text)), 1, "--ready on a ready pull request printed no one queue hint line: " + text)
+        self.assertEqual(batch_hint_lines(text), [], "--ready on a ready pull request printed a queue hint line, and the hint is --confirm's alone: " + text)
 
     def test_queued_runs_reads_the_queued_run_count_in_one_get(self):
         """Host.queued_runs, the real read: one GET of actions/runs with status queued and one run a page, reading total_count."""
@@ -20356,6 +21148,127 @@ class ConfirmBatchHint(CloudSession):
         joined = " ".join(h.calls[0])
         for want in ("actions/runs", "status=queued", "per_page=1"):
             self.assertIn(want, joined, "the queued read has no %r: %s" % (want, joined))
+
+DAY_SECONDS = 86400
+
+def iso_at(epoch):
+    """-> the UTC time `epoch` as a GitHub timestamp: the form the comment window's cut and the comments' times are compared in."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
+
+class QueueHintReads(Env):
+    """What the queue hint reads, through combine_hint (its own call), on the real reader: merge.reviewed_read served by a PullsHost whose clock is
+    FAKE_NOW. The repo-wide comment read starts at the newer of the oldest open pull request's creation and seven days back (comment_floor, hint_read).
+    The hint reads no CI column (head_state) and no label event (reviewed_read's hint_days branches). The controls run reviewed_read with no hint: the
+    window and those reads are the hint's alone. The asserts name what the reader sent or read, so the red runs on the old code are asserts."""
+
+    def hint(self, host):
+        """-> what combine_hint prints for `host`. A trigger is given, as queue_hint gives one, so the comment window applies."""
+        host.now = lambda: FAKE_NOW  # comment_floor reads the host's clock: pinned, so the cut is one value on every run
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            merge.combine_hint(self.co, host, trigger="the CI queue holds 3 queued runs")
+        return out.getvalue()
+
+    def reviewed(self, host):
+        """Control: the reviewed list with no hint, its own call."""
+        host.now = lambda: FAKE_NOW
+        merge.reviewed_read(host, None, ledger=[])
+
+    @staticmethod
+    def comment_reads(host):
+        """-> the `since` of each repo-wide comment read the host made, in order."""
+        return [fields.get("since") for rel, fields in host.list_calls if rel == "issues/comments"]
+
+    def test_the_hint_reads_comments_from_seven_days_back_when_the_oldest_pull_request_is_older(self):
+        old = iso_at(FAKE_NOW - 30 * DAY_SECONDS)
+        cut = iso_at(FAKE_NOW - 7 * DAY_SECONDS)
+        host = ReadyBatchReadsLint.host_for(self, {7: "PASS", 8: "PASS"}, created={7: old, 8: iso_at(FAKE_NOW - DAY_SECONDS)})
+        self.hint(host)
+        sent = self.comment_reads(host)
+        self.assertEqual(len(sent), 1, "scope: the hint made %d repo-wide comment reads, want one: %r" % (len(sent), host.list_calls))
+        self.assertLess(old, cut, "scope: the oldest pull request is not older than the window, so the floor is not in play")
+        self.assertEqual(sent[0], cut, "the hint's comment read starts at %s, the oldest pull request's creation, not seven days back (%s)" % (sent[0], cut))
+
+    def test_the_reviewed_list_reads_comments_from_the_oldest_pull_request_control(self):
+        """Control, green on the old code and the new: the window is the hint's alone, so the reviewed list reads from the oldest creation."""
+        old = iso_at(FAKE_NOW - 30 * DAY_SECONDS)
+        host = ReadyBatchReadsLint.host_for(self, {7: "PASS", 8: "PASS"}, created={7: old, 8: iso_at(FAKE_NOW - DAY_SECONDS)})
+        self.reviewed(host)
+        self.assertEqual(self.comment_reads(host), [old], "the reviewed list's comment read did not start at the oldest pull request's creation %s: %r" % (old, host.list_calls))
+
+    def test_the_hint_reads_from_the_oldest_creation_when_that_is_inside_the_window_control(self):
+        """Control, green on both: an oldest pull request opened two days back is the newer bound, so the read starts at its creation."""
+        young = iso_at(FAKE_NOW - 2 * DAY_SECONDS)
+        host = ReadyBatchReadsLint.host_for(self, {7: "PASS"}, created={7: young})
+        self.hint(host)
+        self.assertEqual(self.comment_reads(host), [young], "the hint's comment read did not start at the oldest creation %s inside the window: %r" % (young, host.list_calls))
+
+    def hint_fixture(self):
+        """A ready head with a record and a lint PASS (#7: a CI column the reviewed list reads), and an open pull request with the batch label and no
+        record (#9: a label event the reviewed list reads, since no record gives it a state the label rule skips)."""
+        event = {"event": "labeled", "label": {"name": "batch"}, "created_at": iso_at(FAKE_NOW - DAY_SECONDS)}
+        return ReadyBatchReadsLint.host_for(self, {7: "PASS"}, unrecorded=(9,), labels={9: ["batch"]}, events={9: [event]})
+
+    def test_the_hint_reads_no_ci_column_and_no_label_event(self):
+        host = self.hint_fixture()
+        self.hint(host)
+        self.assertIn("issues/comments", host.reads, "scope: the hint never reached the reader's comment read: %r" % (host.list_calls,))
+        self.assertNotIn("commits/%s/check-runs" % head_of(7), host.reads, "the hint read the CI column of #7 (its check runs): %r" % (host.reads,))
+        self.assertNotIn("issues/9/events", host.reads, "the hint read the label events of #9, which the hint judges no age by: %r" % (host.reads,))
+
+    def test_the_reviewed_list_reads_the_ci_column_and_the_label_event_control(self):
+        """Control, green on the old code and the new: the same fixture with no hint reads both."""
+        host = self.hint_fixture()
+        self.reviewed(host)
+        self.assertIn("commits/%s/check-runs" % head_of(7), host.reads, "the reviewed list did not read the CI column of #7: %r" % (host.reads,))
+        self.assertIn("issues/9/events", host.reads, "the reviewed list did not read the label events of #9: %r" % (host.reads,))
+
+    def test_a_record_posted_today_puts_its_pull_request_in_the_hint_set(self):
+        """#7 was opened forty days back and its record was posted two hours before the read, a lane lint still to run: it is in the set. #8 was opened an
+        hour before the read, after the record, so a comment read that starts at the newest creation would hide the record."""
+        host = ReadyBatchReadsLint.host_for(self, {7: None}, unrecorded=(8,), created={7: iso_at(FAKE_NOW - 40 * DAY_SECONDS), 8: iso_at(FAKE_NOW - 3600)},
+                                            posted={7: iso_at(FAKE_NOW - 2 * 3600)}, filter_since=True)
+        seen = []
+        real = merge.ready_batch_numbers
+        def watch(rows, pulls):
+            seen.append(real(rows, pulls))
+            return seen[-1]
+        with unittest.mock.patch.object(merge, "ready_batch_numbers", watch):
+            self.hint(host)
+        self.assertEqual(len(seen), 1, "scope: the hint sorted its ready rows %d times, want once: %r" % (len(seen), host.list_calls))
+        self.assertEqual(seen[0], [7], "the hint's set is %r, want [7]: the comment read dropped the record #7 posted today" % (seen[0],))
+
+class RouteCostLine(Env):
+    """The one stderr line a run ends with, `merge: gh calls N: <method> <route>: <count>, ...` (merge.route_cost_line), from a run that builds its own
+    real Host, so the Host's route counts reach it: the gh shim answers, and the line counts the calls by route, biggest first. Not a GhHalf subclass:
+    the GhHalf tests must not run twice."""
+    set, calls = GhHalf.set, GhHalf.calls
+
+    def setUp(self):
+        super().setUp()
+        gh_case_setup(self)
+
+    def test_a_run_ends_with_one_stderr_line_of_gh_calls_by_route(self):
+        self.set(checks_seq=[[("checks", "pass", "")]])
+        out, err = io.StringIO(), io.StringIO()
+        prior = os.getcwd()
+        os.chdir(self.co)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = merge.main(["--reviewed"])  # no host argument: main builds its own Host, and the line counts that Host's calls
+        finally:
+            os.chdir(prior)
+        self.assertEqual(rc, 0, out.getvalue() + err.getvalue())
+        lines = [x for x in err.getvalue().splitlines() if x.startswith("merge: gh calls ")]
+        self.assertEqual(len(lines), 1, "a run that made gh calls printed %d gh-call lines on stderr, want one: %s" % (len(lines), err.getvalue()))
+        self.assertEqual(err.getvalue().splitlines()[-1], lines[0], "the gh-call line is not the run's last stderr line: %s" % err.getvalue())
+        m = re.fullmatch(r"merge: gh calls (\d+): ([A-Z]+ \S+: \d+(?:, [A-Z]+ \S+: \d+)*)", lines[0])
+        self.assertIsNotNone(m, "the gh-call line is not `merge: gh calls N: <method> <route>: <count>, ...`: " + lines[0])
+        total = int(m.group(1))
+        routes = [(method, route, int(count)) for method, route, count in re.findall(r"([A-Z]+) (\S+?): (\d+)", m.group(2))]
+        self.assertEqual(sum(c for _m, _r, c in routes), total, "the per-route counts do not add up to the total %d: %s" % (total, lines[0]))
+        self.assertEqual([c for _m, _r, c in routes], sorted((c for _m, _r, c in routes), reverse=True), "the routes are not biggest first: " + lines[0])
+        self.assertEqual(total, len(self.calls().splitlines()), "the line counts %d gh calls, the shim logged %d: %s" % (total, len(self.calls().splitlines()), lines[0]))
 
 class MergeRoleCheck(CloudSession):
     """A cloud session's `merge <pr> --confirm` runs only when the session's merge role is one the merge tool accepts: a lane's role record, or a batch runner's or a coordinator's hat lease (merge/merge.py MERGE_ROLES; decision session-tiers).
@@ -21299,6 +22212,18 @@ class LaneOwnMerge(CloudSession):
         self.assertEqual(rc, 0, "a lane's confirm on its own ready pull request in swlshiv/claude-settings was refused: " + out + err)
         self.assertTrue(self.host.merged, "a lane's confirm in swlshiv/claude-settings did not merge: " + out + err)
         self.assertNotIn("Traceback", err)
+
+    def test_a_lane_confirm_under_a_queue_rule_prints_the_auto_merge_call_and_sends_no_put(self):
+        # c53 and build C item 9: a cloud session has no GraphQL, so under a merge_queue rule its confirm finishes the checks and prints the MCP
+        # auto-merge call for pull request 7. It sends no PUT and enqueues nothing through the host.
+        self.assert_role_file()
+        self.host.queue = QUEUE_RULE
+        rc, out, err = self.run_main("7", "--confirm", "--head", self.head())
+        self.assertFalse(getattr(self.host, "merged", False), "a cloud confirm under a merge_queue rule sent the PUT:\n" + out + err)
+        self.assertEqual(self.host.enqueued, [], "a cloud confirm enqueued through the host, which has no GraphQL in a cloud session")
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn(AUTO_MERGE_CALL, out + err, "the cloud confirm did not print the auto-merge call:\n" + out + err)
+        self.assertRegex(out + err, AUTO_MERGE_CALL + r"[^\n]*\b7\b", "the auto-merge call does not name pull request 7")
 
     def test_a_lane_merges_a_pull_request_whose_head_is_its_lane_branch(self):
         self.assert_role_file()
@@ -30009,6 +30934,7 @@ BACKING = "src/widget.py"
 BACKING_TEXT = "a = 1\nb = 2\nc = 3\nd = 4\n"
 CAP_NAME = "PROSE_JUDGE_MAX_CALLS"
 PROSE_CAP = 2
+GONE_DOC = "# Cloud notes\n\nCloud sessions cannot push to main (read src/gone.py:4).\n"  # the cite is on line 3, and src/gone.py is not at head
 
 
 class ReviewFixSonnet(ReviewEnv):
@@ -30267,6 +31193,20 @@ def prose_unknown_lines(out):
     return [line for line in out.splitlines() if "prose judge" in line and "UNKNOWN" in line]
 
 
+TOTAL_PREFIX = "merge: #7 prose judge total"  # opens the judge's last report line, which prints only when a line is stale, unbacked or unknown
+TOTAL_LINE = re.compile(r"^merge: #7 prose judge total: (\d+) stale, (\d+) unbacked, (\d+) unknown, (\d+) not judged$")
+
+
+def prose_report(out):
+    """The prose judge's report lines, in print order: each line that opens `merge: #7 prose judge`. Other steps print no such line."""
+    return [line for line in out.splitlines() if line.startswith("merge: #7 prose judge")]
+
+
+def judged_row(out, path, number):
+    """The report lines of line `number` of `path`: its finding row or its unknown row. The trailing space keeps line 3 from matching line 30."""
+    return [line for line in out.splitlines() if line.startswith("merge: #7 prose judge, %s:%d " % (path, number))]
+
+
 def timed_out(prompt):
     return None, "model subprocess timed out"
 
@@ -30333,11 +31273,12 @@ def setUpModule():
 class ProseJudgeFixture(Env):
     """The prose judge's fixtures: the merge run with a faked judge call, and the UNKNOWN count assertions. No test lives here: ProseJudge and
     ProseJudgeVerdicts each take this one home."""
-    def setup_range(self, main_files, feat_files, links=None, later=None, renames=None):
+    def setup_range(self, main_files, feat_files, links=None, later=None, renames=None, removes=()):
         """main gains `main_files` ({path: text}), so their lines are in no added line. Then feat removes the pending record
         (second.md, governed prose with no cite) and changes `feat_files`, and makes each `links` ({path: target}) a symlink to
-        target. Feat then takes main's base, and `later` ({path: text}) is one more feat commit after that: the lines it adds to
-        a prose file are selected through the diff base, and a cited line through the backing file it cites. `renames` ({old: new})
+        target. `removes` is a tuple of paths feat deletes too, each one main keeps, so the change deletes it. Feat then takes main's
+        base, and `later` ({path: text}) is one more feat commit after that: the lines it adds to a prose file are selected through
+        the diff base, and a cited line through the backing file it cites. `renames` ({old: new})
         is one more feat commit after the base too: a git mv of each old path to its new one."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
@@ -30347,6 +31288,8 @@ class ProseJudgeFixture(Env):
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "prose on main"); sh(o, "git", "push", "-q", "origin", "main")
         sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
         sh(o, "git", "rm", "-q", "docs/decisions/second.md")
+        for path in removes:
+            sh(o, "git", "rm", "-q", path)
         for path, text in feat_files.items():
             put(os.path.join(o, path), text)
         for path, target in (links or {}).items():
@@ -30364,6 +31307,30 @@ class ProseJudgeFixture(Env):
                 put(os.path.join(o, path), text)
             sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "feat: move the prose file" if renames and not later else "feat: add lines to the prose")
             sh(o, "git", "push", "-q", "origin", "feat")
+
+    def skip_unless_symlinks(self, target):
+        """Skip the case when this host cannot make a symlink to `target` (a Windows host with no symlink right). setup_range makes one."""
+        try:
+            os.symlink(target, os.path.join(self.t, "probe-link"))
+        except (OSError, NotImplementedError) as e:
+            self.skipTest("this host cannot make a symlink: %s" % e)
+
+    def plain_link_clone(self, files, links):
+        """A clone under this case's folder whose checkout holds each `links` path ({path: target}) as a plain file of its target text, as Git for
+        Windows with core.symlinks off writes a link. The index still holds each one as a symlink (mode 120000). `files` ({path: text}) are regular
+        files committed beside them. -> the clone's path. A caller that makes a link skips first on a host that cannot make one."""
+        src, dst = os.path.join(self.t, "linked-src"), os.path.join(self.t, "linked-clone")
+        os.makedirs(src, exist_ok=True)
+        sh(src, "git", "init", "-q")
+        for path, text in files.items():
+            put(os.path.join(src, path), text)
+        for path, target in links.items():
+            os.makedirs(os.path.dirname(os.path.join(src, path)), exist_ok=True)
+            os.symlink(target, os.path.join(src, path))
+        sh(src, "git", "add", "-A")
+        sh(src, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "linked files")
+        sh(self.t, "git", "clone", "-q", "-c", "core.symlinks=false", src, dst)
+        return dst
 
     def run_capped(self, cap=PROSE_CAP):
         """The merge with the cap at `cap`, or at the default PROSE_JUDGE_MAX_CALLS when `cap` is None. -> (rc, out)."""
@@ -30402,6 +31369,18 @@ class ProseJudgeFixture(Env):
         self.assertEqual(int(found_k.group(1)), k, "lines not judged: %s, want %d: %r" % (found_k.group(1), k, lines[0]))
         buckets = [int(n) for n, _ in re.findall(r"(\d+) (%s)\b" % "|".join(UNKNOWN_CAUSES), lines[0])]
         self.assertEqual(sum(buckets), k, "the causes in the UNKNOWN line add to %d, want %d: %r" % (sum(buckets), k, lines[0]))
+
+    def assert_total(self, out, stale=None, unbacked=None, unknown=None, not_judged=None):
+        """The judge's last report line is the total, `merge: #7 prose judge total: S stale, U unbacked, K unknown, N not judged`: the counts over
+        every line the judge selected, past the finding cap too. A count given as None is not pinned."""
+        lines = prose_report(out)
+        self.assertTrue(lines, "the merge printed no prose-judge line\n" + out)
+        found = TOTAL_LINE.match(lines[-1])
+        self.assertIsNotNone(found, "the judge's report does not end with the total line; its last line is %r\n%s" % (lines[-1], out))
+        names = ("stale", "unbacked", "unknown", "not judged")
+        for name, have, want in zip(names, map(int, found.groups()), (stale, unbacked, unknown, not_judged)):
+            if want is not None:
+                self.assertEqual(have, want, "the total line counts %d %s, want %d: %r\n%s" % (have, name, want, lines[-1], out))
 
     def real_judge(self, reply=None, claude=None, isolation=None):
         """The merge through the real invoke_model and its parse. Each `claude` start is answered in this process: by `claude(args)` when
@@ -30500,14 +31479,16 @@ class ProseJudge(ProseJudgeFixture):
         self.assertEqual(rc, 0, out)
 
     def test_two_files_with_the_same_line_number_each_get_their_own_verdict(self):
-        # Packed: line 3 of LANE_A and line 3 of LANE_B share one call. Each verdict reads for its own file: A's line 3 is stale, B's is unbacked.
-        self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: CITE_DOC, LANE_B: CITE_DOC, BACKING: BACKING_TEXT})
+        # Packed: line 3 of LANE_A and line 3 of LANE_B share one call. Each verdict reads for its own file: A's line 3 is stale. B's line 3 cites
+        # src/gone.py, which is not at head: a dead cite, not a source the tool left out, so B's unbacked verdict stays unbacked.
+        self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: CITE_DOC, LANE_B: GONE_DOC, BACKING: BACKING_TEXT})
         by_file = {LANE_A: ("stale", "the cited file says otherwise"), LANE_B: ("unbacked", "no cited file backs it")}
         stub, rc, out = self.judge(answering(lambda path, number: by_file[path] if number == 3 else None), cap=None)
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two files share one call (%s)" % (len(stub.prompts), PACK_PICK))
         lines = out.splitlines()
         self.assertIn("merge: #7 prose judge, %s:3 stale: the cited file says otherwise" % LANE_A, lines, "A's line 3 does not carry its own verdict\n" + out)
-        self.assertIn("merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_B, lines, "B's line 3 does not carry its own verdict\n" + out)
+        self.assertEqual(judged_row(out, LANE_B, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_B],
+                         "B's line 3 does not stay unbacked for the cited file that is not at head\n" + out)
         self.assertEqual(rc, 0, out)
 
     def test_a_file_past_one_call_budget_splits_across_two_calls_with_each_line_once(self):
@@ -30725,10 +31706,13 @@ class ProseJudge(ProseJudgeFixture):
         self.assertTrue(judge_lines(out, "%s:3" % PROSE, "stale"), "the report names no stale line at %s:3" % PROSE)
 
     def test_an_unbacked_verdict_names_the_file_and_line(self):
+        # Control: the cited src/widget.py is shown, so the tool left nothing out and the verdict reads unbacked. The model's why says a file was
+        # skipped for size. The tool decides from what it left out, never from the why, so the line still reads unbacked.
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
-        stub, rc, out = self.judge(verdict_for(3, "unbacked"))
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "merge/merge.py was skipped for size"))
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
-        self.assertTrue(judge_lines(out, "%s:3" % PROSE, "unbacked"), "the report names no unbacked line at %s:3" % PROSE)
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unbacked: merge/merge.py was skipped for size" % PROSE],
+                         "the report does not name %s:3 as unbacked, or reads it some other way\n%s" % (PROSE, out))
 
     def test_a_holds_verdict_is_not_named(self):
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
@@ -30736,6 +31720,7 @@ class ProseJudge(ProseJudgeFixture):
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
         self.assertFalse([line for line in out.splitlines() if "%s:3" % PROSE in line], "the report names %s:3, which the model held" % PROSE)
         self.assertEqual(prose_unknown_lines(out), [], "a held line added an UNKNOWN line: the merge has no unjudged line")
+        self.assertEqual([line for line in out.splitlines() if line.startswith(TOTAL_PREFIX)], [], "a merge with no stale, unbacked or unknown line printed a total line")
 
     def test_a_stale_verdict_never_refuses_the_merge(self):
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
@@ -30743,6 +31728,50 @@ class ProseJudge(ProseJudgeFixture):
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), "the merge did not land after a stale verdict")
+
+    def test_an_unbacked_line_naming_a_file_skipped_for_size_reads_unknown(self):
+        # Two lines name hooks/x.py, a file over 256 KB, so the tool skips its excerpt. The model says unbacked for each. Neither reads unbacked:
+        # each reads unknown, with the reason the tool recorded. The second line's prompt piece is a note that the same lines are shown under the
+        # first line, not the skip text, so both lines must read the tool's record of what it left out.
+        same = "The runner is `%s` `run_all` and returns 3.\n" % NAMED
+        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: "# Named notes\n\n" + same + same, NAMED: "run_all " + "y" * (256 * 1024)})
+        stub, rc, out = self.judge(answering(lambda path, number: ("unbacked", "no cited file backs the line") if number in (3, 4) else None))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the two lines of one file are one call" % len(stub.prompts))
+        self.assertIn("named path: %s skipped for size" % NAMED, stub.prompts[0], "scope: the prompt does not say %s was skipped for size" % NAMED)
+        reason = "the named file %s skipped for size (over 256 KB)" % NAMED
+        for number in (3, 4):
+            self.assertEqual(judged_row(out, PROSE, number), ["merge: #7 prose judge, %s:%d unknown: %s" % (PROSE, number, reason)],
+                             "line %d of %s does not read unknown for the skipped file\n%s" % (number, PROSE, out))
+        self.assert_total(out, stale=0, unbacked=0, unknown=2)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_stale_verdict_stays_stale_when_a_named_file_was_skipped_for_size(self):
+        # Control: the line cites src/widget.py, which is shown, and names hooks/x.py, which the tool skips for size. A stale verdict is not made
+        # unknown by a source the tool left out. Only an unbacked verdict is.
+        line = "Cloud sessions cannot push to main (read %s:4), and `%s` `run_all` returns 3." % (BACKING, NAMED)
+        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: "# Cloud notes\n\n" + line + "\n", BACKING: BACKING_TEXT, NAMED: "run_all " + "y" * (256 * 1024)})
+        stub, rc, out = self.judge(verdict_for(3, "stale"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1 for one selected file" % len(stub.prompts))
+        self.assertIn("named path: %s skipped for size" % NAMED, stub.prompts[0], "scope: the prompt does not say %s was skipped for size" % NAMED)
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 stale: the cited file says otherwise" % PROSE],
+                         "the stale line does not stay stale when a named file was skipped\n" + out)
+        self.assertEqual(prose_unknown_lines(out), [], "a line that names a skipped file added an UNKNOWN line\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_an_unbacked_line_whose_fourth_cited_file_is_over_the_call_budget_reads_unknown(self):
+        # One line cites four changed files, each excerpt 40 rows of 300-character lines. Together they are over one call's budget, so the line is
+        # cut to fit and the fourth cited file is left out of the call. The model says unbacked. The line reads unknown, with the reason the tool recorded.
+        backs = {"src/b%d.py" % n: "".join("b%d-r%02d %s\n" % (n, r, "x" * 300) for r in range(1, 61)) for n in range(1, 5)}
+        cites = " ".join("(read src/b%d.py:1-40)" % n for n in range(1, 5))
+        self.setup_range({SIDE_PROSE: PLAIN_DOC}, {PROSE: "# Cloud notes\n\nCloud sessions cannot push to main %s.\n" % cites, **backs})
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the one line is one call" % len(stub.prompts))
+        self.assertIn("row cut at", stub.prompts[0], "scope: the line was not cut to fit one call's budget")
+        self.assertNotIn("cited text of src/b4.py", stub.prompts[0], "scope: the call holds the fourth cited file, so nothing was left out of the call")
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file src/b4.py is over the call budget" % PROSE],
+                         "the line does not read unknown for the cited file the budget left out\n" + out)
+        self.assert_total(out, stale=0, unbacked=0, unknown=1)
+        self.assertEqual(rc, 0, out)
 
     def test_a_raised_error_reads_unknown(self):
         self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
@@ -30907,12 +31936,15 @@ class ProseJudge(ProseJudgeFixture):
         # and feat adds line 5. The old line on main is in no added line, so the call must not carry it.
         old = "# Cloud notes\n\nAn old line on main.\n"
         self.setup_range({PROSE: old}, {}, later={PROSE: old + "\nCloud sessions run in a container.\n"})
-        stub, rc, out = self.judge(verdict_for(5, "unbacked", "no cited file backs the line"))
+        # Control: the line names no source at all, so the tool leaves nothing out. Its why says a file was skipped for size, which the tool
+        # never reads: the line reads unbacked.
+        stub, rc, out = self.judge(verdict_for(5, "unbacked", "merge/merge.py was skipped for size"))
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the range adds one prose line with no cite" % len(stub.prompts))
         self.assertIn(PROSE, stub.prompts[0], "the call does not name %s" % PROSE)
         self.assertIn("Line 5: Cloud sessions run in a container.", stub.prompts[0], "the call does not carry the line the range adds, at line 5")
         self.assertNotIn("An old line on main", stub.prompts[0], "the call carries a line that main holds, not one the range adds")
-        self.assertTrue(judge_lines(out, "%s:5" % PROSE, "unbacked"), "the report names no unbacked line at %s:5" % PROSE)
+        self.assertEqual(judged_row(out, PROSE, 5), ["merge: #7 prose judge, %s:5 unbacked: merge/merge.py was skipped for size" % PROSE],
+                         "the report does not name %s:5 as unbacked\n%s" % (PROSE, out))
         self.assertEqual(rc, 0, out)
 
     def test_an_unreadable_base_reads_unknown_and_never_holds_the_merge(self):
@@ -31019,8 +32051,9 @@ class ProseJudge(ProseJudgeFixture):
         calls, rc, out = self.malformed_reply(bad)
         self.assertEqual(calls, 1, "model calls: %d for two files, want 1: the files share one call (%s)" % (calls, PACK_PICK))
         self.assert_unknown_count(out, 3, [(3, "no readable verdict")])
-        self.assertFalse([line for line in out.splitlines() if "prose judge" in line and "UNKNOWN" not in line],
+        self.assertFalse([line for line in out.splitlines() if "prose judge" in line and "UNKNOWN" not in line and not line.startswith(TOTAL_PREFIX)],
                          "a verdict printed from a malformed reply\n" + out)
+        self.assert_total(out, stale=0, unbacked=0, unknown=0, not_judged=3)  # the three unjudged lines count in the total
         self.assertEqual(rc, 0, out)
 
     def test_a_reply_whose_verdicts_are_not_a_list_reads_unknown(self):
@@ -31040,15 +32073,41 @@ class ProseJudge(ProseJudgeFixture):
         marker = "OUTSIDE-MARKER-4c1e"
         outside = os.path.join(self.t, "outside.txt")
         put(outside, "".join("%s line %d\n" % (marker, n) for n in range(1, 8)))  # long enough that the cited line 4 exists
-        try:
-            os.symlink(outside, os.path.join(self.t, "probe-link"))
-        except (OSError, NotImplementedError) as e:
-            self.skipTest("this host cannot make a symlink: %s" % e)
+        self.skip_unless_symlinks(outside)
         self.setup_range({PROSE: CITE_DOC}, {}, links={BACKING: outside})
-        stub, rc, out = self.judge(verdict_for(3, "holds"))
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
         self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the changed %s" % (len(stub.prompts), BACKING))
         self.assertIn("cited text of %s" % BACKING, stub.prompts[0], "scope: the prompt has no cited-text section for %s" % BACKING)
         self.assertNotIn(marker, stub.prompts[0], "the prompt carries text read through the symlink %s to a file outside the repo" % BACKING)
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
+                         "the unbacked line over the symlinked %s does not read unknown with the reason the tool recorded\n%s" % (BACKING, out))
+
+    def test_a_symlink_checked_out_as_a_plain_file_reads_unknown(self):
+        # Windows with core.symlinks off: git writes a tracked symlink (index mode 120000) as a plain file that holds the target path. The disk
+        # alone reads that as a file, so read_backing asks the index too: the cited line reads unknown, and the target path is never judged as text.
+        outside = os.path.join(self.t, "outside.txt")
+        self.skip_unless_symlinks(outside)
+        self.setup_range({PROSE: CITE_DOC}, {}, links={BACKING: outside})
+        self.assertTrue(sh(self.other, "git", "ls-files", "-s", "--", BACKING).startswith("120000 "),
+                        "the fixture did not commit %s as a symlink (index mode 120000)" % BACKING)
+        sh(self.co, "git", "config", "core.symlinks", "false")  # the merge's worktree is checked out from this clone, so its checkout writes the link as a plain file
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the changed %s" % (len(stub.prompts), BACKING))
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
+                         "the line that cites a tracked symlink checked out as a plain file is judged, not read unknown\n" + out)
+
+    def test_a_cite_to_a_file_this_change_deletes_stays_unbacked(self):
+        # The change deletes docs/decisions/first.md, which main keeps, and this line cites it: a dead cite, not a source the prompt left out. Its
+        # unbacked verdict stays unbacked, where the symlinked file above, which is there but unread, reads unknown.
+        deleted = "docs/decisions/first.md"
+        self.setup_range({PROSE: "# Cloud notes\n\nCloud sessions cannot push to main (read %s:3).\n" % deleted}, {BACKING: BACKING_TEXT}, removes=(deleted,))
+        stub, rc, out = self.judge(verdict_for(3, "unbacked", "no cited file backs the line"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line cites the file this change deletes" % len(stub.prompts))
+        self.assertIn("cited text of %s" % deleted, stub.prompts[0], "scope: the prompt has no cited-text section for the deleted file")
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs the line" % PROSE],
+                         "the unbacked line that cites a deleted file does not stay unbacked\n" + out)
+        self.assertEqual(prose_unknown_lines(out), [], "a dead cite added an UNKNOWN line\n" + out)
+        self.assertEqual(rc, 0, out)
 
     def test_a_control_character_in_the_prose_line_is_not_sent(self):
         prose = "# Cloud notes\n\nCloud sessions\x1b[31m cannot push to main (read src/widget.py:4).\n"
@@ -31134,6 +32193,7 @@ class ProseJudge(ProseJudgeFixture):
         for finding in findings:
             self.assertIn(finding, lines, "the finding is not printed in full: %r\n%s" % (finding, out))
         self.assert_unknown_count(out, timed + past + 1, [(timed, "timed out"), (past, "past the call cap"), (1, "skipped by the reply")])
+        self.assert_total(out, stale=1, unbacked=1, unknown=0, not_judged=timed + past + 1)  # the total counts the unjudged lines too: N is the UNKNOWN count
         self.assertLess(max(lines.index(f) for f in findings), lines.index(prose_unknown_lines(out)[0]), "a finding prints after the UNKNOWN line\n" + out)
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), "the merge did not land")
@@ -31154,9 +32214,37 @@ class ProseJudge(ProseJudgeFixture):
         unknown = prose_unknown_lines(out)[0]
         self.assertLess(lines.index(findings[-1]), lines.index(counts[0]), "the count line does not follow the last finding\n" + out)
         self.assertLess(lines.index(counts[0]), lines.index(unknown), "the count line does not come before the UNKNOWN line\n" + out)
+        self.assert_total(out, stale=21, unbacked=0, unknown=0, not_judged=1)  # the 21 stale lines all count, the 20 printed and the one past the cap; the skipped line is not judged
         self.assertEqual(rc, 0, out)
 
-    def test_unknown_lines_never_take_a_finding_slot(self):
+    def test_past_the_cap_the_unknown_row_drops_and_the_unbacked_row_stays(self):
+        # The cap drops an unknown row before an unbacked one. LANE_A's line names hooks/x.py, which is over 256 KB, so the tool leaves that file
+        # out, and the line's unbacked verdict reads unknown. LANE_A sorts first. LANE_C's line cites the shown src/widget.py, so its unbacked
+        # verdict stays unbacked, and LANE_C sorts last. The 19 stale lines of LANE_B fill 19 of the 20 finding slots: 21 rows, one over the cap.
+        same = "The runner is `%s` `run_all` and returns 3.\n" % NAMED
+        self.setup_range({"docs/notes/base.md": PLAIN_DOC},
+                         {LANE_A: "# Named notes\n\n" + same, LANE_B: cited_lines(19), LANE_C: CITE_DOC, BACKING: BACKING_TEXT,
+                          NAMED: "run_all " + "y" * (256 * 1024)})
+
+        def reply(path, number):
+            if path == LANE_B:
+                return ("stale", "the cited file says otherwise")
+            return ("unbacked", "no cited file backs it")
+        stub, rc, out = self.judge(answering(reply), cap=None)
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the three files pack into one call (%s)" % (len(stub.prompts), PACK_PICK))
+        self.assertIn("named path: %s skipped for size" % NAMED, stub.prompts[0], "scope: the prompt does not say %s was skipped for size" % NAMED)
+        lines = out.splitlines()
+        stale = [line for line in lines if line.startswith("merge: #7 prose judge, %s:" % LANE_B)]
+        self.assertEqual(len(stale), 19, "stale finding lines: %d, want all 19: a row past the cap took a slot ahead of a stale line\n%s" % (len(stale), out))
+        self.assertEqual(judged_row(out, LANE_C, 3), ["merge: #7 prose judge, %s:3 unbacked: no cited file backs it" % LANE_C],
+                         "the unbacked row is cut, so the cap did not drop the unknown row first, or the row reads some other way\n" + out)
+        self.assertEqual(judged_row(out, LANE_A, 3), [], "the unknown row is printed beside an unbacked row the cap should keep\n" + out)
+        counts = [line for line in lines if re.match(r"^merge: #7 prose judge: \d+ more lines not shown$", line)]
+        self.assertEqual(counts, ["merge: #7 prose judge: 1 more lines not shown"], "the cap does not cut exactly one row\n" + out)
+        self.assert_total(out, stale=19, unbacked=1, unknown=1, not_judged=0)  # the cut unknown row still counts
+        self.assertEqual(rc, 0, out)
+
+    def test_a_line_not_judged_never_takes_a_finding_slot(self):
         # Re-pointed by the packing pick (PACK_PICK): 20 stale lines of LANE_A and one line of LANE_B share one call, and LANE_B's line is left
         # out of the reply. All 20 findings print, no count line for findings appears, and the UNKNOWN line prints.
         self.setup_range({"docs/notes/base.md": PLAIN_DOC}, {LANE_A: cited_lines(20), LANE_B: CITE_DOC, BACKING: BACKING_TEXT})
@@ -31543,6 +32631,82 @@ class ProseJudge(ProseJudgeFixture):
         where = where_else_calls(stub)
         self.assertEqual(len(where), 1, "where-else calls: %d, want 1: the code counts the moved record's lines as changed\n%s" % (len(where), out))
         self.assertIn("renamed-first.md", where[0], "the where-else prompt does not carry the moved record")
+
+    def test_a_backing_cited_in_the_wrong_case_reads_unknown(self):
+        # Windows with core.symlinks off on a case-folding disk: BACKING is a tracked symlink, checked out as a plain file of its target text. A cite
+        # in the wrong case names that plain file. The index matches the name case-insensitively and finds the link, so the cite reads unknown
+        # rather than as the target text, which is a path outside the repo.
+        marker = "OUTSIDE-LINK-6e0b.py"
+        self.skip_unless_symlinks(marker)
+        wrong = "src/widget.PY"
+        wt = self.plain_link_clone({}, {BACKING: marker})
+        if not os.path.lexists(os.path.join(wt, wrong)):  # a case-sensitive disk: the wrong-case name is made, as a case-folding disk already holds it
+            put(os.path.join(wt, wrong), marker)
+        self.assertTrue(os.path.isfile(os.path.join(wt, wrong)), "scope: the disk does not hold the wrong-case name %s" % wrong)
+        self.assertTrue(sh(wt, "git", "ls-files", "-s", "--", BACKING).startswith("120000 "), "scope: the index does not hold %s as a symlink" % BACKING)
+        self.assertIsNone(merge.read_backing(wt, wrong), "read_backing read the wrong-case cite %s as the link's target text" % wrong)
+
+    def test_a_backing_cited_in_the_wrong_case_as_a_regular_file_is_read(self):
+        # The same wrong-case cite to a tracked regular file names the same file on a case-folding disk, so its text is read.
+        wrong = "src/widget.PY"
+        wt = self.plain_link_clone({BACKING: BACKING_TEXT}, {})
+        if not os.path.lexists(os.path.join(wt, wrong)):  # a case-sensitive disk: the wrong-case name is made, as a case-folding disk already holds it
+            put(os.path.join(wt, wrong), BACKING_TEXT)
+        self.assertTrue(os.path.isfile(os.path.join(wt, wrong)), "scope: the disk does not hold the wrong-case name %s" % wrong)
+        self.assertTrue(sh(wt, "git", "ls-files", "-s", "--", BACKING).startswith("100644 "), "scope: the index does not hold %s as a regular file" % BACKING)
+        self.assertEqual(merge.read_backing(wt, wrong), BACKING_TEXT, "read_backing did not read the wrong-case cite %s to the regular file %s" % (wrong, BACKING))
+
+    def test_a_failed_index_lookup_of_a_cited_file_reads_unknown(self):
+        # git cannot list the index entry of the cited file. The file is then not read from the disk: its cited line reads unknown, with the cause
+        # the tool records. The fault covers only the lookups of the cited path, so the prose listing still runs.
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        real, reached = merge.git, []
+
+        def failing_lookup(cwd, *args, **kwargs):
+            if "ls-files" in args and any(BACKING in a for a in args):
+                reached.append(args)
+                return 1, "git ls-files failed (simulated)"
+            return real(cwd, *args, **kwargs)
+        stub = JudgeStub(verdict_for(3, "unbacked", "no cited file backs the line"))
+        with unittest.mock.patch.object(merge, "git", failing_lookup), unittest.mock.patch.object(decision_watch, "invoke_model", stub):
+            rc, out = self.run_capped()
+        self.assertTrue(reached, "the index lookup of %s never ran: the case did not reach its seam" % BACKING)
+        self.assertEqual(judged_row(out, PROSE, 3), ["merge: #7 prose judge, %s:3 unknown: the cited file %s cannot be read" % (PROSE, BACKING)],
+                         "the line that cites %s is judged from the disk when git cannot list its index entry\n%s" % (BACKING, out))
+
+    def test_a_governed_link_checked_out_as_a_plain_file_stays_out_of_the_judged_text(self):
+        # AGENTS.md is a committed link, and Windows with core.symlinks off checks it out as a plain file of its target text. The prose listing
+        # must not read that text as prose: it adds no judged line, so its text never reaches the model.
+        marker = "OUTSIDE-LINK-6e0b.md"
+        self.skip_unless_symlinks(marker)
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT}, links={"AGENTS.md": marker})
+        sh(self.co, "git", "config", "core.symlinks", "false")  # the merge's worktree is checked out from this clone, so its checkout writes the link as a plain file
+        stub, rc, out = self.judge(verdict_for(3, "holds"))
+        self.assertEqual(len(stub.prompts), 1, "model calls: %d, want 1: the line that cites %s is the only judged line\n%s" % (len(stub.prompts), BACKING, out))
+        self.assertIn(PROSE, stub.prompts[0], "scope: the one call does not name %s" % PROSE)
+        self.assertNotIn(marker, "".join(stub.prompts), "the link text of AGENTS.md reached the model prompt\n" + out)
+
+    def test_where_else_read_gives_no_text_for_a_link_checked_out_as_a_plain_file(self):
+        # The where-else judge reads a rule file's text through where_else_read. A link checked out as a plain file holds its target text on disk,
+        # and that text is not the rule file's text.
+        marker = "OUTSIDE-LINK-6e0b.md"
+        self.skip_unless_symlinks(marker)
+        wt = self.plain_link_clone({}, {RULING_PATH: marker})
+        self.assertEqual(sh(wt, "git", "ls-files", "-s", "--", RULING_PATH).split()[0], "120000", "scope: the index does not hold %s as a symlink" % RULING_PATH)
+        self.assertTrue(os.path.isfile(os.path.join(wt, RULING_PATH)), "scope: the disk does not hold %s as a plain file" % RULING_PATH)
+        self.assertIsNone(merge.where_else_read(wt, RULING_PATH), "where_else_read gave the link's target text as the text of %s" % RULING_PATH)
+
+    def test_where_else_evidence_skips_a_section_link_checked_out_as_a_plain_file(self):
+        # The where-else prompt names each guard section file by its first line. A section that is a link on a core.symlinks-off checkout holds its
+        # target text on disk, and that text is not a section's first line.
+        marker = "OUTSIDE-LINK-6e0b.py"
+        plain = os.path.dirname(SECTION_PATH) + "/s00443-plain.py"
+        self.skip_unless_symlinks(marker)
+        wt = self.plain_link_clone({plain: "# section 443\n"}, {SECTION_PATH: marker})
+        self.assertEqual(sh(wt, "git", "ls-files", "-s", "--", SECTION_PATH).split()[0], "120000", "scope: the index does not hold %s as a symlink" % SECTION_PATH)
+        rows = merge.where_else_evidence(wt)
+        self.assertIn("%s: # section 443" % plain, rows, "scope: where_else_evidence does not list the regular section file %s: %r" % (plain, rows))
+        self.assertEqual([row for row in rows if SECTION_PATH in row], [], "where_else_evidence listed the link %s with its target text: %r" % (SECTION_PATH, rows))
 
 
 # A reply may repeat a line's verdict. Entries that agree count the line once; entries that conflict read the line as no readable verdict.
@@ -31956,16 +33120,26 @@ class DraftReady(CloudSession):
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], readyChecks=["check invariants"]))))
 
     @contextlib.contextmanager
-    def ready_check_answers(self, checks_state, generator=False):
+    def ready_check_answers(self, checks_state, generator=False, events=None, keys=None):
         """merge.ci_job_run answers a ready check (its --pinned run) with LINT_STATES[checks_state]. The temp tree lives in this run's folder.
         generator: the Hook catalog check step answers with the generator's own --check, run in the ready tree (generator_check), not with
-        checks_state. Yields the --pinned calls the run made, so a case reads whether a ready check ran."""
+        checks_state. events: a list that each ready check's answer appends to, as ("ready", its step name), in the order the checks ran.
+        keys: a list that each ready check's answer appends to, as the inputs of the rerun cache key that bin/ci-job cache_key reads for
+        the run: the head it keys on (CI_JOB_HEAD_SHA, else HEAD of the tree), HEAD's parents and message, HEAD's tree, and the sha of the
+        base the run names (--base, resolved). The worktree's path and the environment are not in the key, so neither is recorded.
+        Yields the --pinned calls the run made, so a case reads whether a ready check ran."""
         ran = []
 
         def answer(wt, *args, **kw):
             if "--pinned" in args:
                 ran.append(args)
+                if events is not None and "--step" in args:
+                    events.append(("ready", args[args.index("--step") + 1]))
                 self.check_reads.append((sh(wt, "git", "rev-parse", "HEAD^{tree}"), self.lane_pushes()))  # the tree the check reads, and the lane's pushes before it
+                if keys is not None and "--base" in args:
+                    base = args[args.index("--base") + 1]
+                    keys.append((kw.get("head_sha") or sh(wt, "git", "rev-parse", "HEAD"), sh(wt, "git", "show", "-s", "--format=%P%n%B", "HEAD"),
+                                 sh(wt, "git", "rev-parse", "HEAD^{tree}"), sh(wt, "git", "rev-parse", base)))
                 state = LINT_STATES[checks_state]
                 if generator and "--step" in args and args[args.index("--step") + 1] == "Hook catalog check":
                     state = self.generator_check(wt)
@@ -32032,6 +33206,54 @@ class DraftReady(CloudSession):
         self.assertTrue(self.host.batch_pulls[101]["draft"], "the draft went ready though the host refused it: %s" % out)
         self.assertFalse(getattr(self.host, "merged", False), "a draft confirm merged #101: %s" % out)
 
+    def covered_by_draft_run(self, verdict):
+        """The host reads `verdict` for the one ready row, check invariants, as Host.draft_ready_rows does for a head whose draft run ran it."""
+        self.host.draft_ready_rows = lambda sha, groups: {"check invariants": (verdict, job_link(4300, 1))}
+
+    def test_a_row_the_draft_run_passed_marks_the_draft_ready_with_no_local_run(self):
+        self.ready_checks_on_main()
+        self.lane(101)
+        self.host.batch_pulls[101]["draft"] = True
+        self.covered_by_draft_run("pass")
+        with self.ready_check_answers("fail") as ran:  # a local run would fail: the mark ready proves none ran
+            rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(ran, [], "the draft confirm ran a ready check here though the draft run passed it: %s" % out)
+        self.assertEqual(self.host.readies, [101], "a row the draft run passed did not let the draft confirm mark #101 ready once: %s" % out)
+        self.assertEqual(rc, 0, "exit %s, not 0, for a draft whose ready row the draft run passed: %s" % (rc, out))
+
+    def test_a_row_the_draft_run_failed_refuses_the_ready_mark_with_no_local_run(self):
+        self.ready_checks_on_main()
+        self.lane(101)
+        self.host.batch_pulls[101]["draft"] = True
+        self.covered_by_draft_run("fail")
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(ran, [], "the draft confirm ran a ready check here though the draft run failed it: %s" % out)
+        self.assertIn("FAIL in the draft run on GitHub", out, "the refusal does not name the draft run: %s" % out)
+        self.assertEqual(self.host.readies, [], "a row the draft run failed marked #101 ready: %s" % out)
+        self.assertTrue(self.host.batch_pulls[101]["draft"], "a row the draft run failed took the draft out of draft: %s" % out)
+        self.assertEqual(rc, 1, "exit %s, not 1, for a row the draft run failed: %s" % (rc, out))
+
+    def test_a_rebuilt_page_runs_every_row_here_though_the_draft_run_passed_it(self):
+        self.ready_checks_on_main()
+        self.lane(101, debt=True)  # the commit adds a debt, so the rebuilt page changes after the draft run
+        self.host.batch_pulls[101]["draft"] = True
+        self.covered_by_draft_run("pass")
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.run_merge("101", "--confirm")
+        self.assertTrue(ran, "a rebuilt page took the draft run's pass for its row, though the page changed after that run: %s" % out)
+        self.assertEqual(self.host.readies, [101], "the rebuilt page's draft confirm did not mark #101 ready once: %s" % out)
+
+    def test_a_debt_close_is_refused_though_the_draft_run_passed_the_ready_rows(self):
+        """A covered pass skips the ready row, never the debt-close lint: the rebuilt page deletes a debt, and the lint refuses the close."""
+        self.page_citing_close()
+        self.covered_by_draft_run("pass")
+        rc, out, ran = self.run_draft_on_close("--confirm", [])
+        self.assertIn("fail debt retire", out, "the debt-close lint did not refuse a close whose draft run passed the ready rows: %s" % out)
+        self.assertEqual(rc, 1, "the draft exited %s, not 1, with a red debt close the draft run did not see: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a draft with a refused debt close was marked ready: %s" % out)
+        self.assertTrue(self.host.draft, "a draft with a refused debt close left draft: %s" % out)
+
     def test_a_lane_draft_with_a_failing_ready_check_is_not_marked_ready(self):  # re-pointed from the batch's --ready (act 4)
         self.ready_checks_on_main()
         self.lane(101)
@@ -32056,10 +33278,10 @@ class DraftReady(CloudSession):
 
     # The ready pass refuses unless the draft run passed on the head. The draft run is the rows the judge reads on info["head"]:
     # the touched job and the test jobs, the Linux leg's `run (ubuntu-latest)` among them.
-    def draft_run_rows_on_lane_draft(self, rows, n=101, workflow=False):
+    def draft_run_rows_on_lane_draft(self, rows, n=101, workflow=False, files=None):
         """Lane draft n, a draft, with the draft-run rows of its head set to `rows` (the real judge reads them). `workflow` puts the draft
-        workflow in the head's tree (lane()). -> the head's sha."""
-        head = self.lane(n, workflow=workflow)
+        workflow in the head's tree, and `files` adds {path: text} to it (lane()). -> the head's sha."""
+        head = self.lane(n, workflow=workflow, files=files)
         self.host.batch_pulls[n]["draft"] = True
         self.host.draft_rows = {head: rows}
         return head
@@ -32103,6 +33325,137 @@ class DraftReady(CloudSession):
         self.assertEqual(check_run_reads(self.host.draft_reads), [], "under requiredChecks none the ready pass read the head's check runs for a draft run: %s" % out)
         self.assertEqual(self.host.readies, [101], "under requiredChecks none a head with no draft run was not marked ready: %s" % out)
         self.assertEqual(rc, 0, "a ready pass under requiredChecks none exited %s, not 0: %s" % (rc, out))
+
+    # The draft run is judged on the head the pull request keeps, but only this tool's own page commits sit above a head: a records page the
+    # generator writes under the page subject, and a clean merge of the base (proven_head, the one reader of which head a PR's checks prove).
+    # A green run on the lane commit stands under the tool's own page, so a retry that finds the page pushed asks for no second draft run.
+
+    def green_rows(self):
+        return [draft_row("touched"), draft_row("run (ubuntu-latest)", job=3)]
+
+    def page_over_lane(self, n, changes=None, generate=True, message=merge.PAGE_SUBJECT):
+        """Lane n's branch gets one commit more, pushed to origin. generate: the commit is the tool's own records page, the commit
+        RecordsEnv.tool_page writes over the head (`changes` join it before the rebuild). Otherwise it is a commit by hand: `changes` as
+        written, under `message`. -> the new head."""
+        sh(self.co, "git", "fetch", "-q", "origin")  # the lane commit was made in the other clone: this clone reads it from origin
+        if generate:
+            page = RecordsEnv.tool_page(self, self.head(f"lane-{n}"), changes=changes)
+            sh(self.co, "git", "push", "-q", "origin", f"{page}:refs/heads/lane-{n}")
+            return page
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        sh(o, "git", "checkout", "-q", "-B", f"lane-{n}", "origin/" + f"lane-{n}")
+        for rel, text in (changes or {}).items():
+            put_lf(os.path.join(o, *rel.split("/")), text)
+        sh(o, "git", "add", "-A")
+        sh(o, "git", "commit", "-q", "-m", message)
+        sh(o, "git", "push", "-q", "origin", f"lane-{n}")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        return self.head(f"lane-{n}")
+
+    def draft_on_top(self, n, lane_rows=None, page_rows=None, changes=None, generate=True, message=merge.PAGE_SUBJECT, debt=True):
+        """Lane n: a draft with the draft workflow, its lane commit (with a debt, so the generator has a row to write), and one commit more on
+        top (page_over_lane). The draft run rows are scripted per head; None leaves a head with no rows. -> (lane head, top head)."""
+        lane = self.lane(n, workflow=True, debt=debt)
+        top = self.page_over_lane(n, changes=changes, generate=generate, message=message)
+        self.host.batch_pulls[n]["draft"] = True
+        self.host.draft_rows = {sha: rows for sha, rows in ((lane, lane_rows), (top, page_rows)) if rows is not None}
+        self.assertEqual(self.host.pr_info(n)["head"], top, "scope: the pull request's head is not the commit on top")
+        return lane, top
+
+    def assert_page_scope_on(self, top, parent):
+        """Scope before subject: `top` is one commit over `parent`, its subject is PAGE_SUBJECT and the records page alone changed (RecordsEnv's
+        assert_page_scope, the one home of that read)."""
+        sh(self.co, "git", "fetch", "-q", "origin")
+        RecordsEnv.assert_page_scope(self, top, parent)
+
+    def ready_text(self):
+        """`merge 101 --ready` with stdout and stderr in one stream, so the lines read in the order they printed. -> (rc, text)."""
+        buf = io.StringIO()
+        try:
+            rc = self.run_merge("101", "--ready", stdout=buf, stderr=buf)[0]
+        except SystemExit as e:
+            rc = e.code
+        return rc, buf.getvalue()
+
+    def assert_refused_ready(self, rc, out, what):
+        self.assertEqual(self.host.readies, [], f"{what}: the draft was marked ready: {out}")
+        self.assertEqual(rc, 1, f"{what}: exited {rc}, not 1: {out}")
+        self.assertTrue(self.host.batch_pulls[101]["draft"], f"{what}: the draft left draft: {out}")
+
+    def test_a_green_draft_run_on_the_lane_stands_over_the_tools_page_commit(self):  # red on the old code: the run is read on the page commit
+        lane, page = self.draft_on_top(101, lane_rows=self.green_rows())
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assertEqual(self.host.readies, [101], f"a green draft run on the lane commit did not stand under the tool's page commit, so #101 was not marked ready once: {out}")
+        self.assertEqual(rc, 0, f"a green draft run under the tool's page commit exited {rc}, not 0: {out}")
+
+    def test_a_green_draft_run_on_the_lane_stands_over_a_page_commit_whose_own_run_is_unfinished(self):  # red on the old code: the page's run holds it
+        lane, page = self.draft_on_top(101, lane_rows=self.green_rows(), page_rows=[draft_row("touched", status="in_progress")])
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assertEqual(self.host.readies, [101], f"a green draft run on the lane commit did not stand while the page commit's own run was unfinished, so #101 was not marked ready once: {out}")
+        self.assertEqual(rc, 0, f"the draft exited {rc}, not 0, over a page commit whose run is unfinished: {out}")
+
+    def test_an_unfinished_draft_run_on_the_lane_commit_still_refuses_under_the_tools_page(self):  # control: green on the old code, which reads the page's (no) run
+        lane, page = self.draft_on_top(101, lane_rows=[draft_row("touched", status="in_progress")])
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "an unfinished run on the proven commit")
+
+    def test_a_red_draft_run_on_the_tools_page_commit_still_refuses_over_a_green_lane_run(self):  # control: green on the old code, which reads the red page
+        lane, page = self.draft_on_top(101, lane_rows=self.green_rows(), page_rows=[draft_row("touched", "failure", job=1)])
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a red run on the live page commit")
+
+    def test_a_red_draft_run_on_the_lane_commit_still_refuses_under_the_tools_page(self):  # control: green on the old code, which refuses the unread page
+        lane, page = self.draft_on_top(101, lane_rows=[draft_row("touched", "failure")])
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a red run on the proven commit")
+
+    def test_an_unread_draft_run_on_the_lane_commit_still_refuses_under_the_tools_page(self):  # control: green on the old code, which refuses the unread page
+        lane, page = self.draft_on_top(101, lane_rows=None)
+        self.assert_page_scope_on(page, lane)
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "an unread run on the proven commit")
+
+    # The safety side: a commit that is not the tool's own page commit, on top of a green lane run, keeps the refusal. The mutants of these
+    # cases read the head below the top commit (the first parent, or the second), and must go red.
+
+    def test_a_lane_commit_on_top_of_a_green_lane_run_still_refuses_the_ready_mark(self):  # control: green on the old code
+        lane, top = self.draft_on_top(101, lane_rows=self.green_rows(), changes={"lanes/101-again.txt": "more\n"}, generate=False, message="lane 101 again")
+        self.assertEqual(sh(self.co, "git", "log", "-1", "--format=%s", top), "lane 101 again", "scope: the top commit is not the lane commit")
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a lane commit on top of a green run")
+
+    def test_a_hand_edited_records_page_under_the_page_subject_still_refuses_the_ready_mark(self):  # control: green on the old code
+        lane, top = self.draft_on_top(101, lane_rows=self.green_rows(), changes={merge.RECORDS_PAGE: "hand edit\n"}, generate=False, debt=False)
+        self.assert_page_scope_on(top, lane)  # the hand page has the page's shape; only its content is not the generator's
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a hand-edited records page under the page subject")
+
+    def test_a_hand_commit_under_the_page_subject_still_refuses_the_ready_mark(self):  # control: green on the old code
+        lane, top = self.draft_on_top(101, lane_rows=self.green_rows(), changes={"lanes/101-hand.txt": "hand\n"}, generate=False, debt=False)
+        self.assertEqual(sh(self.co, "git", "log", "-1", "--format=%s", top), merge.PAGE_SUBJECT, "scope: the hand commit does not carry the page subject")
+        self.assertEqual(sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", top), "lanes/101-hand.txt", "scope: the hand commit changes another file than the lane file")
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a hand commit under the page subject")
+
+    def test_a_hand_edited_catalog_under_the_page_subject_still_refuses_the_ready_mark(self):  # control: green on the old code
+        lane, top = self.draft_on_top(101, lane_rows=self.green_rows(), changes={"docs/catalog.md": "hand edit\n"}, generate=False, debt=False)
+        self.assertEqual(sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", top), "docs/catalog.md", "scope: the catalog commit changes another file")
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a hand-edited catalog under the page subject")
+
+    def test_a_page_commit_over_a_lane_commit_over_a_green_lane_run_still_refuses_the_ready_mark(self):  # control: green on the old code
+        lane, middle = self.draft_on_top(101, lane_rows=self.green_rows(), changes={"lanes/101-again.txt": "more\n"}, generate=False, message="lane 101 again")
+        top = self.page_over_lane(101)  # the tool's page, generated over the lane commit above it
+        self.assertEqual(self.host.pr_info(101)["head"], top, "scope: the pull request's head is not the page commit")
+        self.assert_page_scope_on(top, middle)
+        rc, out = self.ready_text()
+        self.assert_refused_ready(rc, out, "a page commit over a lane commit over a green run")
 
     def debt_close_on_green_head(self, test_exit):
         """DebtRetire's close fixture, run on PR 7 of this class: feat deletes a debt whose Retire test exits with `test_exit`, and the host reads green CI."""
@@ -32172,11 +33525,13 @@ class DraftReady(CloudSession):
         DebtRetire.spy_checks(self, events)
         DebtRetire.spy_pushes(self, events)
         self.spy_rebuilds(events)
-        with self.ready_check_answers("pass") as ran:
+        with self.ready_check_answers("pass", events=events) as ran:
             rc, out = self.run_merge("7", route)
         return rc, out, ran
 
     def assert_page_pushed_before_the_debt_refusal(self, route):
+        """The page goes out before the debt-close lint, and every ready check that needs no pushed page runs before the page goes out
+        (run_ready_checks before the push, the debt row after it). Only the debt retire row needs the pushed page."""
         self.page_citing_close()
         events = []
         rc, out, ran = self.run_draft_on_close(route, events)
@@ -32190,6 +33545,324 @@ class DraftReady(CloudSession):
         pushes = [i for i, e in enumerate(events) if e == ("push", "feat")]
         self.assertTrue(pushes, f"the rebuilt records page was not pushed before the debt-close lint refused, so the head keeps its cite of the deleted debt (run order: {events})")
         self.assertLess(pushes[0], checks[0], f"the rebuilt records page was pushed after the debt-close check refused (run order: {events})")
+        ready = [i for i, e in enumerate(events) if e == ("ready", "check invariants")]
+        self.assertTrue(ready, f"scope: the ready check of main did not run in the run (run order: {events})")
+        self.assertLess(ready[0], pushes[0], f"a ready check that needs no pushed page ran after the records page was pushed (run order: {events})")
+
+    def test_a_failing_ready_check_on_a_debt_close_pushes_nothing(self):  # red on the old code: the page goes out before the check that fails
+        self.page_citing_close()
+        events = []
+        DebtRetire.spy_checks(self, events)
+        DebtRetire.spy_pushes(self, events)
+        self.spy_rebuilds(events)
+        buf = io.StringIO()
+        with self.ready_check_answers("fail", events=events) as ran:
+            rc = self.run_merge("7", "--ready", stdout=buf, stderr=buf)[0]
+        out = buf.getvalue()
+        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
+        self.assertEqual([e for e in events if e[0] == "push"], [], f"a failing ready check came after the records page was pushed (run order: {events})")
+        self.assertEqual(rc, 1, "a failing ready check exited %s, not 1: %s" % (rc, out))
+        self.assertIn("nothing was pushed", out, "the refusal of a failing ready check does not say nothing was pushed: " + out)
+        self.assertNotIn("before the checks ran", out, "the refusal says the page was pushed before the checks ran: " + out)
+        self.assertEqual(self.host.readies, [], "a failing ready check marked #7 ready: " + out)
+
+    def wait_with_quick_checks(self, checks_state):
+        """Lane 101, a draft whose draft run is not finished, and readyChecks on main. `merge 101 --ready` runs with the ready checks answering
+        `checks_state`. -> (rc, text in print order, the ready checks' ci-job calls, the events of the run)."""
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True)
+        events = []
+        with self.ready_check_answers(checks_state, events=events) as ran:
+            rc, out = self.ready_text()
+        return rc, out, ran, events
+
+    def test_a_draft_run_not_finished_prints_the_quick_checks_before_it_refuses(self):  # red on the old code: the refused run prints a ready pass line the guard reads
+        rc, out, ran, events = self.wait_with_quick_checks("pass")
+        self.assertTrue(ran, "the quick checks made no ci-job call while the draft run was not finished: " + out)
+        refusal = out.find("is not finished, not a pass")
+        self.assertNotEqual(refusal, -1, "scope: the draft run was not refused as not finished: " + out)
+        before = out[:refusal].splitlines()
+        self.assertTrue(any("check invariants" in line and "pass" in line for line in before), "the quick checks' result, a pass, was not printed before the refusal: " + out)
+        self.assertEqual(merge_guard._ready_stood_shas(out, merge), set(), "the refused draft run prints a line the ready-mark guard reads as a pass for the head: " + out)
+        self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a draft run not finished marked #101 ready: " + out)
+        self.assertEqual(self.lane_pushes(), [], "a draft run not finished pushed to the lane: " + out)
+
+    def test_a_failing_quick_check_while_the_draft_run_is_not_finished_prints_it_and_pushes_nothing(self):  # red on the old code: no check line
+        rc, out, ran, events = self.wait_with_quick_checks("fail")
+        self.assertTrue(ran, "the quick checks made no ci-job call while the draft run was not finished: " + out)
+        failure, refusal = out.find("FAIL: lint-marker"), out.find("is not finished, not a pass")
+        self.assertNotEqual(failure, -1, "a failing quick check was not printed while the draft run was not finished: " + out)
+        self.assertNotEqual(refusal, -1, "scope: the draft run was not refused as not finished: " + out)
+        self.assertLess(failure, refusal, "the failing quick check came after the refusal for the draft run: " + out)
+        self.assertEqual(rc, 1, "a failing quick check on a draft run not finished exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a failing quick check marked #101 ready: " + out)
+        self.assertEqual(self.lane_pushes(), [], "a failing quick check pushed to the lane: " + out)
+
+    def test_a_waiting_draft_checks_the_tree_it_would_push_so_its_stale_catalog_passes(self):  # red on the old code: the waiting check reads the stale catalog as it stands
+        self.use_fake_generator()
+        self.hook_catalog_check_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True,
+                                          files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
+        with self.ready_check_answers("pass", generator=True) as ran:
+            rc, out = self.ready_text()
+        self.assertTrue(ran, "scope: the quick checks made no ci-job call while the draft run was not finished: " + out)
+        refusal = out.find("is not finished, not a pass")
+        self.assertNotEqual(refusal, -1, "scope: the draft run was not refused as not finished: " + out)
+        self.assertEqual(self.checked_page(merge.CATALOG_PAGE), "catalog\n- hooks/guard.sh",
+                         "the waiting check read a catalog other than the page the tool would push: " + out)
+        self.assertIn("pass Hook catalog check", out[:refusal], "the catalog check did not pass before the refusal: " + out)
+        self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a draft run not finished marked #101 ready: " + out)
+        self.assertEqual(self.lane_pushes(), [], "the waiting checks pushed to the lane: " + out)
+
+    def stale_waiting_lane(self):
+        """Lane 101, a draft whose draft run is not finished, with a stale catalog on its head and the Hook catalog check on main. -> the head."""
+        self.use_fake_generator()
+        self.hook_catalog_check_on_main()
+        return self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True,
+                                                 files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
+
+    def waiting_run_keys(self, when, keys):
+        """One `merge 101 --ready` while the draft run is not finished. The commit clock is the synthetic epoch second `when`, so two runs
+        that differ only in `when` make commits that differ only in their dates. The ready checks' cache keys are appended to `keys`. -> the run's text."""
+        date = f"@{when} +0000"
+        with unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}):
+            with self.ready_check_answers("pass", generator=True, keys=keys) as ran:
+                rc, out = self.ready_text()
+        self.assertTrue(ran, "scope: the waiting ready checks made no ci-job call: " + out)
+        self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
+        self.assertIn("is not finished, not a pass", out, "scope: the draft run was not refused as not finished: " + out)
+        return out
+
+    def test_a_second_ready_on_the_same_head_and_main_hands_ci_job_the_same_cache_key(self):  # red on the old code: the scratch page commit takes the clock, and ci-job keys on its sha
+        head = self.stale_waiting_lane()
+        keys = []
+        self.waiting_run_keys(1800000000, keys)
+        self.waiting_run_keys(1800000060, keys)
+        self.assertEqual(len(keys), 2, "scope: the two runs made %d ready-check calls, not 2" % len(keys))
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertNotEqual(self.check_reads[0][0], sh(self.co, "git", "rev-parse", f"{head}^{{tree}}"),
+                            "scope: the first run's check read the head's own tree, so no page commit was made for the waiting pass")
+        self.assertEqual(keys[0][0], keys[1][0], "the second --ready hands ci-job another head to key on than the first: %s, then %s"
+                         % (keys[0][0][:9], keys[1][0][:9]))
+        self.assertEqual(keys[0][1:], keys[1][1:], "the second --ready hands ci-job another parents, message, tree or base than the first")
+
+    def test_a_moved_main_gives_the_waiting_ready_checks_another_cache_key(self):  # control: green on the old code, which keys on the base's sha
+        self.stale_waiting_lane()
+        keys = []
+        self.waiting_run_keys(1800000000, keys)
+        self.main_moves()
+        self.waiting_run_keys(1800000000, keys)
+        self.assertEqual(len(keys), 2, "scope: the two runs made %d ready-check calls, not 2" % len(keys))
+        self.assertEqual(keys[0][0], keys[1][0], "scope: the head the waiting checks key on moved between two runs on one clock: %s, then %s"
+                         % (keys[0][0][:9], keys[1][0][:9]))
+        self.assertNotEqual(keys[0][3], keys[1][3], "a moved main left the base sha the cache key reads the same, so main is not in the key")
+
+    def waiting_stale_catalog_refusal(self, head):
+        """`merge 101 --ready` on a draft whose draft run is not finished, with the ready checks answering pass. The check reads the tree the
+        waiting pass leaves, which holds the catalog as it stood unless the pass rebuilt it. -> (rc, out): the case reads the page from it."""
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: [draft_row("touched", status="in_progress")]}
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.ready_text()
+        self.assertTrue(ran, "scope: the waiting ready checks made no ci-job call: " + out)
+        self.assertIn("is not finished, not a pass", out, "scope: the draft run was not refused as not finished: " + out)
+        self.assertEqual(rc, 1, "a draft run not finished exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.lane_pushes(), [], "the waiting pass pushed to the lane: " + out)
+        return rc, out
+
+    def test_a_waiting_draft_on_another_base_rebuilds_no_page_and_checks_the_head_as_it_stands(self):  # red on the old code: the waiting pass rebuilds the stale catalog for a base that is not the default
+        self.use_fake_generator()
+        self.ready_checks_on_main()
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "push", "-q", "origin", "origin/main:refs/heads/other-base")  # a base other than the default, at main's tip
+        head = self.lane(101, workflow=True, files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
+        self.host.batch_pulls[101]["base"] = "other-base"
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(self.page_at(head, merge.CATALOG_PAGE), "stale catalog", "scope: the head does not carry the stale catalog")
+        rc, out = self.waiting_stale_catalog_refusal(head)
+        self.assertEqual(self.checked_page(merge.CATALOG_PAGE), "stale catalog",
+                         "the waiting pass rebuilt the stale catalog for base feat, which is not the default branch: " + out)
+
+    def test_a_waiting_draft_on_a_record_claim_head_rebuilds_no_page(self):  # red on the old code: the waiting pass rebuilds the stale catalog on a head the draft step stops as a claim
+        self.use_fake_generator()
+        self.ready_checks_on_main()
+        head = self.lane(101, claim=True, workflow=True, files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
+        self.assertIn("Record-claim: D-002", self.commit_message(head), "scope: the head is not a Record-claim head")
+        self.assertEqual(self.page_at(head, merge.CATALOG_PAGE), "stale catalog", "scope: the head does not carry the stale catalog")
+        rc, out = self.waiting_stale_catalog_refusal(head)
+        self.assertEqual(self.checked_page(merge.CATALOG_PAGE), "stale catalog",
+                         "the waiting pass rebuilt the stale catalog on a Record-claim head: " + out)
+
+    def test_a_waiting_draft_rebuilds_no_page_the_default_base_dropped(self):  # red on the old code: the waiting pass rebuilds the catalog main dropped, since it names no base
+        self.use_fake_generator()
+        self.ready_checks_on_main()
+        self.main_keeps_pages((merge.CATALOG_PAGE,), text="stale catalog\n")
+        head = self.lane(101, workflow=True, files={"hooks/guard.sh": "echo guard\n", merge.CATALOG_PAGE: "stale catalog\n"})
+        self.main_drops_pages((merge.CATALOG_PAGE,))
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", head, "--", merge.CATALOG_PAGE), merge.CATALOG_PAGE,
+                         "scope: the lane head does not track the catalog main dropped")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", merge.CATALOG_PAGE), "",
+                         "scope: origin/main still tracks the catalog it dropped")
+        rc, out = self.waiting_stale_catalog_refusal(head)
+        self.assertEqual(self.checked_page(merge.CATALOG_PAGE), "stale catalog",
+                         "the waiting pass rebuilt the catalog the default base dropped: " + out)
+
+    def test_a_failing_check_while_the_draft_run_is_not_finished_names_the_lanes_head_not_the_scratch_commit(self):  # red on the old code: the refusal names the scratch page commit the check ran on
+        head = self.stale_waiting_lane()  # the stale catalog makes the waiting pass commit a scratch page commit, so its head differs from the lane's
+        with self.ready_check_answers("fail") as ran:
+            rc, out = self.ready_text()
+        self.assertTrue(ran, "scope: the waiting ready checks made no ci-job call: " + out)
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertNotEqual(self.check_reads[0][0], sh(self.co, "git", "rev-parse", f"{head}^{{tree}}"),
+                            "scope: the failed check read the head's own tree, so the waiting pass made no scratch commit")
+        self.assertIn("the ready checks of %s against main FAIL" % head[:9], out,
+                      "the failed check of the waiting run does not name the lane's head %s: %s" % (head[:9], out))
+        self.assertIn("is not finished, not a pass", out, "scope: the draft run was not refused as not finished: " + out)
+        self.assertEqual(rc, 1, "a failing check while the draft run is not finished exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a failing check while the draft run is not finished marked #101 ready: " + out)
+        self.assertEqual(self.lane_pushes(), [], "a failing check while the draft run is not finished pushed to the lane: " + out)
+
+    def test_a_finished_green_ready_run_reads_as_a_pass_for_its_head(self):  # control: the reader finds the head a passing ready run stood for
+        self.ready_checks_on_main()
+        head = self.lane(101, workflow=True)  # no debt: the page is current, so the head is the one the pass line names
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: self.green_rows()}
+        with self.ready_check_answers("pass"):
+            rc, out = self.ready_text()
+        self.assertEqual(rc, 0, "a finished green ready run exited %s, not 0: %s" % (rc, out))
+        self.assertIn(head[:9], merge_guard._ready_stood_shas(out, merge), "the ready-mark guard finds no pass for the head of a finished green ready run: " + out)
+
+    # A lane cut before main dropped a generated page still tracks it. The page main no longer tracks is not rebuilt: nothing is committed for it,
+    # one line says so, and the pass goes on. A page main still tracks is rebuilt as today. A base tree that cannot be read stops the pass.
+
+    def main_keeps_pages(self, rels, text="old page\n"):
+        """origin/main tracks each page in `rels`, so a lane cut now tracks them too: one commit on main, pushed to origin. Each page holds `text`."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
+        for rel in rels:
+            put(os.path.join(o, *rel.split("/")), text)
+        sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "main keeps the generated pages"); sh(o, "git", "push", "-q", "origin", "main")
+
+    def main_drops_pages(self, rels, start="origin/main"):
+        """origin/main deletes each page in `rels`, as a base that no longer tracks them does: one commit, pushed to origin. `start`: the commit
+        main's new commit sits on (a lane's head, when the lane edits a page main drops: a merge of the two would conflict)."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "main", start)
+        sh(o, "git", "rm", "-q", *rels); sh(o, "git", "commit", "-qm", "main drops the generated pages"); sh(o, "git", "push", "-q", "origin", "main")
+
+    def page_pushes(self, rel):
+        """The shas pushed to lane 101 that change `rel`. A branch delete (merge's deleteBranch) is a push of the zero sha, which holds no commit to read."""
+        return [s for s in self.lane_pushes() if s.strip("0") and rel in sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", s).split()]
+
+    def assert_lane_tracks_and_main_does_not(self, head, rels, tracks=False):
+        """Scope before subject: the lane head tracks each page of `rels` and origin/main does not (`tracks`: origin/main tracks them too)."""
+        sh(self.co, "git", "fetch", "-q", "origin")
+        for rel in rels:
+            self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", head, "--", rel), rel, f"scope: the lane head does not track {rel}")
+            self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", rel), rel if tracks else "", f"scope: origin/main tracks {rel} = {tracks} is not the fixture")
+
+    def untracked_lane(self, rels=(merge.RECORDS_PAGE, hook_catalog.PAGE)):
+        """Lane 101 on a stale debt, a green draft run, cut while main tracks `rels`; then main drops them. -> the lane head."""
+        self.main_keeps_pages(rels)
+        head = self.lane(101, debt=True, workflow=True)
+        self.main_drops_pages(rels)
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: self.green_rows()}
+        self.assert_lane_tracks_and_main_does_not(head, rels)
+        return head
+
+    def test_a_ready_pass_does_not_rebuild_a_page_main_no_longer_tracks(self):  # red on the old code: the rebuild commits the pages main dropped
+        self.untracked_lane()
+        rc, out = self.ready_text()
+        self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a page main no longer tracks: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready over a page main no longer tracks: " + out)
+        for rel in (merge.RECORDS_PAGE, hook_catalog.PAGE):
+            self.assertEqual(self.page_pushes(rel), [], f"the ready pass committed a rebuild of {rel}, which main no longer tracks: {out}")
+            self.assertEqual(len([line for line in out.splitlines() if rel in line]), 1, f"the ready pass does not say in one line that it skips {rel}: {out}")
+
+    def test_a_ready_pass_does_not_bring_back_a_records_page_main_dropped_while_main_keeps_the_catalog(self):  # red on the old code: the catalog run writes the records page back
+        rels = (merge.RECORDS_PAGE, hook_catalog.PAGE)
+        self.main_keeps_pages(rels)
+        head = self.lane(101, debt=True, workflow=True)
+        self.main_drops_pages((merge.RECORDS_PAGE,))
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: self.green_rows()}
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", hook_catalog.PAGE), hook_catalog.PAGE, "scope: origin/main does not track the catalog it kept")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", merge.RECORDS_PAGE), "", "scope: origin/main still tracks the records page it dropped")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", head, "--", merge.RECORDS_PAGE), merge.RECORDS_PAGE, "scope: the lane head does not track the records page")
+        rc, out = self.ready_text()
+        self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a records page main dropped beside the catalog it kept: %s" % (rc, out))
+        self.assertEqual(self.page_pushes(merge.RECORDS_PAGE), [], "the ready pass committed the records page main dropped, while main keeps the catalog: " + out)
+        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready over a records page main dropped: " + out)
+
+    def test_a_ready_pass_still_rebuilds_a_page_main_tracks(self):  # control: the rebuild commits the page as today
+        rels = (merge.RECORDS_PAGE,)
+        self.main_keeps_pages(rels)
+        head = self.lane(101, debt=True, workflow=True)
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: self.green_rows()}
+        self.assert_lane_tracks_and_main_does_not(head, rels, tracks=True)
+        rc, out = self.ready_text()
+        self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a page main tracks: %s" % (rc, out))
+        self.assertTrue(self.page_pushes(merge.RECORDS_PAGE), "the records page main still tracks was not rebuilt and pushed: " + out)
+        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: " + out)
+
+    def test_a_ready_pass_does_not_commit_a_concept_page_main_dropped_beside_one_it_rebuilds(self):  # red on the old code: the concept write commits the page main dropped
+        kept = "docs/concepts/second-pilot.md"
+        concept_store(self, "Keep the merge pilot small.")
+        self.main_keeps_pages((CONCEPT_PAGE, kept), text=concept_page_text())
+        head = self.lane(101, workflow=True, files={CONCEPT_PAGE: concept_page_text(block="LANE EDIT\n"), kept: concept_page_text(block="STALE TWO\n")})  # the lane's own edit to the page main drops
+        self.main_drops_pages((CONCEPT_PAGE,), start=head)  # main's drop sits on the lane's head: a merge of a lane edit with the drop would conflict
+        self.host.batch_pulls[101]["draft"] = True
+        self.host.draft_rows = {head: self.green_rows()}
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertNotEqual(self.page_at(head, CONCEPT_PAGE), self.page_at(self.parents(head)[0], CONCEPT_PAGE),
+                            "scope: the lane head's concept page is the copy at the cut, so the lane made no edit to it")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", head, "--", CONCEPT_PAGE), CONCEPT_PAGE, "scope: the lane head does not track the concept page main dropped")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", CONCEPT_PAGE), "", "scope: origin/main still tracks the concept page it dropped")
+        self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", kept), kept, "scope: origin/main does not track the concept page it kept")
+        rc, out = self.ready_text()
+        self.assertEqual(self.page_pushes(CONCEPT_PAGE), [], "the ready pass committed a rebuild of the concept page main dropped: " + out)
+        self.assertTrue(self.page_pushes(kept), "the concept page main keeps was not rebuilt and pushed beside the dropped one: " + out)
+        self.assertEqual(self.page_at(self.lane_pushes()[-1], CONCEPT_PAGE), self.page_at(head, CONCEPT_PAGE),
+                         "the dropped concept page in the pushed commit is not the head's copy: " + out)
+        self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a concept page main dropped: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: " + out)
+
+    def test_a_base_tree_that_cannot_be_read_stops_the_ready_pass_and_never_reads_as_untracked(self):  # red on the old code: the base is never read
+        self.untracked_lane(rels=(merge.RECORDS_PAGE,))  # the base's read of the page fails below, so it must not read as "main dropped it"
+        real = merge.git
+
+        def unreadable(cwd, *a, input=None):
+            if a[:1] == ("ls-tree",) and merge.RECORDS_PAGE in a and any(x.startswith("origin/") for x in a):
+                return 128, "fatal: origin/main cannot be read"
+            return real(cwd, *a, input=input)
+        with unittest.mock.patch.object(merge, "git", unreadable):
+            rc, out = self.ready_text()
+        self.assertNotEqual(rc, 0, "a base tree that cannot be read did not stop the ready pass: " + out)
+        self.assertEqual(self.lane_pushes(), [], "a base tree that cannot be read still pushed to the lane: " + out)
+        self.assertEqual(self.host.readies, [], "a base tree that cannot be read still marked #101 ready: " + out)
+        self.assertNotRegex(out, r"was dropped by origin/", "a base tree that cannot be read reads as a page the base dropped: " + out)
+
+    def test_a_confirm_on_a_base_that_dropped_the_page_repairs_nothing_and_stops_nothing(self):  # red on the old code: the heal rebuilds the page
+        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))
+        rels = (merge.RECORDS_PAGE,)
+        self.main_keeps_pages(rels)
+        head = self.lane(101, debt=True)
+        self.main_drops_pages(rels)
+        self.assert_lane_tracks_and_main_does_not(head, rels)
+        self.host.branch = "lane-101"  # the fake host merges the branch the pull request names; `feat` is the default and no lane's branch
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(self.page_pushes(merge.RECORDS_PAGE), [], "the confirm healed a records page the base no longer tracks: " + out)
+        self.assertNotIn("modify/delete", out, "the confirm rebuilt the records page the base dropped, so the merge of the base conflicts on that page: " + out)
+        self.assertEqual(rc, 0, "the confirm exited %s, not 0, for a page the head did not change and the base dropped: %s" % (rc, out))
+        sh(self.co, "git", "fetch", "-q", "origin")
+        self.assertEqual(subprocess.run(["git", "merge-base", "--is-ancestor", head, "origin/main"], cwd=self.co).returncode, 0,
+                         "the confirm did not merge the lane head into origin/main, which still exists after the merge: " + out)
 
     def test_ready_pushes_the_rebuilt_page_before_the_debt_retire_refusal(self):
         self.assert_page_pushed_before_the_debt_refusal("--ready")
@@ -32587,6 +34260,23 @@ class DraftReady(CloudSession):
         self.assertTrue(self.host.batch_pulls[101]["draft"], "the draft left draft after its rebuild diff failed: " + out)
         self.assertNotEqual(rc, 0, "the ready pass exited 0 after its rebuild diff failed: " + out)
 
+    def test_a_ready_pass_that_git_cannot_put_back_a_page_the_base_dropped_stops_and_pushes_nothing(self):  # red on the old code: the restore's return code is never read
+        self.untracked_lane(rels=(merge.RECORDS_PAGE,))  # main dropped the records page, which the lane still tracks
+        real_git, reached = merge.git, []
+
+        def unrestorable(cwd, *a, input=None):
+            if a[:3] == ("checkout", "HEAD", "--") and merge.RECORDS_PAGE in a:
+                reached.append(a)
+                return 128, "fatal: cannot restore the page"
+            return real_git(cwd, *a, input=input)
+        with unittest.mock.patch.object(merge, "git", side_effect=unrestorable):
+            rc, out = self.ready_text()
+        self.assertTrue(reached, "fixture: the restore of the dropped records page never ran, so the stop below tests nothing: " + out)
+        self.assertIn("cannot put back " + merge.RECORDS_PAGE, out, "the ready pass does not name the page git could not put back: " + out)
+        self.assertEqual(self.lane_pushes(), [], "the ready pass pushed after git could not put back a page the base dropped: " + out)
+        self.assertEqual(self.host.readies, [], "the ready pass marked #101 ready after git could not put back a page the base dropped: " + out)
+        self.assertNotEqual(rc, 0, "the ready pass exited 0 after git could not put back a page the base dropped: " + out)
+
     def test_a_ready_pass_whose_concept_page_the_rebuild_leaves_stale_refuses_on_the_hook_catalog_check(self):  # control: green on the old code
         concept_store(self, "Keep the merge pilot small.")
         self.hook_catalog_check_on_main()
@@ -32783,13 +34473,26 @@ class DraftReady(CloudSession):
         self.assertEqual(self.head("lane-101"), old, "a draft on another base was pushed to:\n" + text)
         self.assertEqual(self.lane_pushes(), [])
 
-    def other_base_lane(self, checks):
+    def test_a_conflicting_head_on_another_base_prints_the_conflict_before_the_unfinished_run_refusal(self):  # red on the old code: the conflict stop replaces the refusal
+        old = self.other_base_lane(checks=True, main_files={"lanes/101.txt": "main side\n"}, workflow=True)  # main adds the lane's own file with other text: an add-add conflict on release
+        self.host.draft_rows = {old: [draft_row("touched", status="in_progress")]}
+        rc, out = self.ready_text()
+        conflict, refusal = out.find("fail merge with release"), out.find("is not finished, not a pass")
+        self.assertNotEqual(conflict, -1, "the head's conflict with release was not printed: " + out)
+        self.assertNotEqual(refusal, -1, "the draft run that is not finished was not refused: the conflict stop replaced the refusal: " + out)
+        self.assertLess(conflict, refusal, "the conflict came after the unfinished-run refusal: " + out)
+        self.assertEqual(rc, 1, "a conflicting draft on release exited %s, not 1: %s" % (rc, out))
+        self.assertEqual(self.lane_pushes(), [], "a conflicting draft pushed to the lane: " + out)
+        self.assertEqual(self.host.readies, [], "a conflicting draft was marked ready: " + out)
+
+    def other_base_lane(self, checks, main_files=None, workflow=False):
         """Lane 101 cut before main moves, and a release branch at main's new tip, which the lane lacks: the lane's draft names release.
-        checks: main declares the ready check first, so release carries it too. -> the lane's head."""
+        checks: main declares the ready check first, so release carries it too. main_files: what main's new commit sets (None: main_moves' own
+        path). workflow: the lane owes a draft run. -> the lane's head."""
         if checks:
             self.ready_checks_on_main()
-        old = self.lane(101)
-        self.main_moves()
+        old = self.lane(101, workflow=workflow)
+        self.main_moves(main_files)
         sh(self.other, "git", "push", "-q", "origin", "main:refs/heads/release")
         self.host.batch_pulls[101].update(base="release", draft=True)
         return old
@@ -33045,6 +34748,108 @@ def unit_failed_line(name):
     """A failing unittest case's line in a run's log, in the form unittest prints: FAIL, the test's name, then its dotted id in merge/test_merge.py."""
     return f"FAIL: {name} (merge.test_merge.TouchesRead.{name})"
 
+
+READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_covered cases read
+
+class ReadyRunsHost(merge.Host):
+    """The real Host with the two reads draft_ready_rows makes scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),
+    and `pages` answers the jobs of a run (`jobs_of`: run id -> jobs). Every other read answers []. The judge is merge.Host.draft_ready_rows itself."""
+
+    def __init__(self, runs_of, jobs_of):
+        super().__init__(required=["checks"], base="main", minute=60, now=lambda: 0.0, pause=lambda s: None)
+        self.runs_of, self.jobs_of = runs_of, jobs_of
+
+    def runs(self, sha):
+        return list(self.runs_of.get(sha, []))
+
+    def pages(self, rel, key=None, fields=None):
+        m = re.fullmatch(r"actions/runs/(\d+)/jobs", rel)
+        return list(self.jobs_of.get(int(m.group(1)), [])) if m else []
+
+def ready_run(rid, status="completed", name=merge.Host.READY_FLOW, event="pull_request"):
+    """One workflow run of a head, as Host.runs lists it: the ready flow's own pull request run unless a case names another."""
+    return {"databaseId": rid, "name": name, "event": event, "status": status, "url": "https://github.com/o/r/actions/runs/%d" % rid}
+
+def ready_job(rid, jid, conclusion, steps, name="checks"):
+    """One job of run `rid`: `steps` is {step name: conclusion}, the steps of that job as the jobs read lists them."""
+    return {"id": jid, "name": name, "conclusion": conclusion, "html_url": job_link(rid, jid),
+            "steps": [{"name": st, "conclusion": c} for st, c in steps.items()]}
+
+class DraftReadyRowsJudge(unittest.TestCase):
+    """merge.Host.draft_ready_rows reads each ready row from the newest checks run of the head: a row whose step passed or failed, or was
+    skipped in a job that succeeded, is read. Any other row is left out, so the ready pass runs it here. Each case scripts its runs and
+    jobs through ReadyRunsHost and reads the rows through the real judge."""
+
+    ROW = "check invariants"
+
+    def read(self, runs, jobs, rows=(ROW,)):
+        return ReadyRunsHost({READY_SHA: runs}, jobs).draft_ready_rows(READY_SHA, merge.ready_job_groups(list(rows)))
+
+    def test_a_passed_step_of_a_finished_job_reads_as_pass_with_its_job_link(self):
+        got = self.read([ready_run(7)], {7: [ready_job(7, 70, "success", {self.ROW: "success"})]})
+        self.assertEqual(got, {self.ROW: ("pass", job_link(7, 70))}, "a passed step of a succeeded job read as %r" % (got,))
+
+    def test_a_failed_step_of_a_finished_job_reads_as_fail_with_its_job_link(self):
+        got = self.read([ready_run(7)], {7: [ready_job(7, 70, "failure", {self.ROW: "failure"})]})
+        self.assertEqual(got, {self.ROW: ("fail", job_link(7, 70))}, "a failed step of a failed job read as %r" % (got,))
+
+    def test_a_skipped_step_of_a_succeeded_job_reads_as_skip(self):  # control: CI's scope job skipped the step for the diff
+        got = self.read([ready_run(7)], {7: [ready_job(7, 70, "success", {self.ROW: "skipped"})]})
+        self.assertEqual(got, {self.ROW: ("skip", job_link(7, 70))}, "a skipped step of a succeeded job read as %r" % (got,))
+
+    def test_a_skipped_step_of_a_failed_job_is_left_out_for_the_ready_pass(self):
+        got = self.read([ready_run(7)], {7: [ready_job(7, 70, "failure", {self.ROW: "skipped"})]})
+        self.assertEqual(got, {}, "a skipped step of a failed job was read as %r, not left out for the ready pass to run" % (got,))
+
+    def test_a_cancelled_job_a_run_not_finished_a_missing_step_and_a_cancelled_step_read_nothing(self):
+        with self.subTest(case="a cancelled job"):
+            got = self.read([ready_run(7)], {7: [ready_job(7, 70, "cancelled", {self.ROW: "success"})]})
+            self.assertEqual(got, {}, "a passed step of a cancelled job was read as %r" % (got,))
+        with self.subTest(case="a run not finished"):
+            got = self.read([ready_run(7, status="in_progress")], {7: [ready_job(7, 70, "success", {self.ROW: "success"})]})
+            self.assertEqual(got, {}, "a run still in progress was read as %r" % (got,))
+        with self.subTest(case="a step missing from a finished job"):
+            got = self.read([ready_run(7)], {7: [ready_job(7, 70, "success", {"some other step": "success"})]})
+            self.assertEqual(got, {}, "a finished job with no step of the row's name was read as %r, not left out for the ready pass to run" % (got,))
+        with self.subTest(case="a step cancelled in a finished job"):
+            got = self.read([ready_run(7)], {7: [ready_job(7, 70, "success", {self.ROW: "cancelled"})]})
+            self.assertEqual(got, {}, "a cancelled step of a finished job was read as %r, not left out for the ready pass to run" % (got,))
+
+    def test_no_run_of_the_head_reads_nothing(self):  # control: the empty answer the ready pass runs every row for
+        self.assertEqual(self.read([], {}), {}, "a head with no run read a row")
+
+    def test_the_newest_run_decides_and_another_workflow_or_a_push_run_is_ignored(self):
+        with self.subTest(case="the newest run decides"):
+            runs = [ready_run(7), ready_run(9)]
+            jobs = {7: [ready_job(7, 70, "success", {self.ROW: "success"})], 9: [ready_job(9, 90, "failure", {self.ROW: "failure"})]}
+            self.assertEqual(self.read(runs, jobs), {self.ROW: ("fail", job_link(9, 90))}, "the older passed run decided over the newer failed one")
+        with self.subTest(case="another workflow or a push run"):
+            runs = [ready_run(8, name="other"), ready_run(9, event="push")]
+            jobs = {8: [ready_job(8, 80, "success", {self.ROW: "success"})], 9: [ready_job(9, 90, "success", {self.ROW: "success"})]}
+            self.assertEqual(self.read(runs, jobs), {}, "a run of another workflow or a push run was read as a ready row")
+
+class DraftReadyCovered(unittest.TestCase):
+    """merge.draft_ready_covered asks the host for the ready rows of the head, never for the records row (DRAFT_READY_NOT_READ). A read that
+    stops gives no row, and the run says that each row runs here."""
+
+    def test_the_records_row_is_never_asked_of_the_draft_run(self):
+        asked = []
+
+        def read(sha, groups):
+            asked.extend(bare for group in groups.values() for _, bare in group)
+            return {declared: ("pass", "https://x/2") for group in groups.values() for declared, _ in group}  # a host answers only the rows it is asked
+        got = merge.draft_ready_covered(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, [merge.RECORDS_STEP, "check invariants"])
+        self.assertNotIn(merge.RECORDS_STEP, asked, "the draft run was asked for the records row, which reads the PR body: %r" % (asked,))
+        self.assertEqual(got, {"check invariants": ("pass", "https://x/2")}, "the covered rows named the records row or lost the other: %r" % (got,))
+
+    def test_a_read_that_stops_gives_no_row_and_says_each_row_runs_here(self):
+        def read(sha, groups):
+            raise merge.Stop("the workflow runs of the head could not be read")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            got = merge.draft_ready_covered(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, ["check invariants"])
+        self.assertEqual(got, {}, "a read that stopped left rows covered: %r" % (got,))
+        self.assertIn("were not read from the draft run", out.getvalue(), "the stopped read was not named: %r" % out.getvalue())
 
 class DraftRunJudge(unittest.TestCase):
     """merge.Host.draft_run_state judges one head's draft rows (decision lanes-run-no-full-ci-job; workflow lane-touched-tests.yml). A touched job
@@ -34695,6 +36500,46 @@ class HostInfoLabels(unittest.TestCase):
 
     def test_a_pull_request_with_no_label_reads_an_empty_list(self):
         self.assertEqual(merge.Host.info(REST.pull(7, "a" * 40, "feat", "main")).get("labels"), [], "Host.info gives no empty label list for a pull request with no label")
+
+class HostOpenPrOfHead(unittest.TestCase):
+    """Host.open_pr_of_head, the REST read of the open pull request whose head is HEAD. No caller reads it now: bin/cheap-lints reads the body with
+    open_pr_body (one `gh pr list`), and `--diff` reads no GitHub at all. It is one
+    `commits/<sha>/pulls` read, matched on the open state and on the head's own sha, never on a branch name. A failed or unreadable reply
+    is a Stop, so the caller reads the description as not read, never as empty."""
+    HEAD = "c" * 40
+
+    def read_head(self, reply, sha=HEAD):
+        host = merge.Host(required=["checks"], base="main", minute=60, now=lambda: 1000.0, pause=lambda s: None)
+        with unittest.mock.patch.object(host, "api", return_value=reply) as api:
+            found = host.open_pr_of_head(sha)
+        return found, api
+
+    def test_an_open_pull_request_whose_head_is_the_sha_is_found(self):
+        rows = [REST.pull(8, "d" * 40, "moved", "main"), REST.pull(7, self.HEAD, "feat", "main", body="Rules checked: x - no change")]
+        found, api = self.read_head((0, json.dumps(rows)))
+        api.assert_called_once_with("commits/%s/pulls" % self.HEAD, memo=False)  # one fresh read of the commit's pull requests
+        self.assertIsNotNone(found, "an open pull request whose head is HEAD is not found")
+        self.assertEqual((found["head"], found["branch"], found["body"]), (self.HEAD, "feat", "Rules checked: x - no change"),
+                         "the found pull request is not the one whose head is HEAD: %r" % found)
+
+    def test_a_closed_pull_request_whose_head_is_the_sha_is_not_found(self):
+        found, _api = self.read_head((0, json.dumps([REST.pull(7, self.HEAD, "feat", "main", state="closed")])))
+        self.assertIsNone(found, "a closed pull request with head HEAD is found: %r" % found)
+
+    def test_an_open_pull_request_whose_head_moved_past_the_sha_is_not_found(self):
+        found, _api = self.read_head((0, json.dumps([REST.pull(7, "d" * 40, "feat", "main")])))
+        self.assertIsNone(found, "an open pull request whose head moved off HEAD is found: %r" % found)
+
+    def test_no_pull_request_holds_the_sha_reads_none(self):
+        found, _api = self.read_head((0, "[]"))
+        self.assertIsNone(found, "an empty reply gives a pull request: %r" % found)
+
+    def test_a_failed_or_unreadable_read_is_a_stop(self):
+        for reply in ((1, 'HTTP/2 500\n\n{"message":"Server Error"}'), (0, "not json"), (0, json.dumps({"message": "Not Found"}))):
+            with self.subTest(reply=reply):
+                with self.assertRaises(merge.Stop):
+                    self.read_head(reply)
+
 
 def local_checkout_env(test):
     """The case runs as a local checkout: CLAUDE_CODE_REMOTE is stripped for the case (a cloud session answers the ready mark and the draft route
