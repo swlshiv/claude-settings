@@ -5665,10 +5665,10 @@ def lint_suites_main(argv) -> int:
     if added:
         # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
         names |= scope_readers(tracked, os.curdir, cache)
-    # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite. A shell or Node suite counts too.
+    # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
     on_disk = set(tracked)
     names.update(item for item in changed if item in on_disk
-                 and os.path.basename(item).startswith("test_") and item.endswith((".py", ".sh", ".mjs")))
+                 and os.path.basename(item).startswith("test_") and item.endswith(".py"))
     for name in sorted(names):
         print(name)
     return 0

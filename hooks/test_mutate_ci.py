@@ -2174,10 +2174,9 @@ def lint_suites_picks(repo, base):
 
 
 class ChangedNonPySuites(unittest.TestCase):
-    """The lint selector (`--lint-suites BASE`) picks a changed suite itself, whatever its kind: a `test_*.py` file, and a
-    `test_*.sh` or `test_*.mjs` file, which the CI steps run as suites (the mixed step "Opt-in CI template fixture suites" runs
-    `.sh` and `.py`). An edit that breaks such a suite is caught only if the suite is picked. The control: a shell helper
-    that no suite name is not a suite, so it is not picked."""
+    """The lint selector (`--lint-suites BASE`) picks test_*.py suites only. A `.sh` or `.mjs` file is not picked, even when a
+    suite step runs it: such a step has no suites term and runs on every run that is not records-only. The control: a shell
+    helper that no suite name is not a suite, so it is not picked."""
 
     SHELL_SUITE = "actions/all-jobs-passed/test_action.sh"
     MJS_SUITE = "actions/stamp/test_stamp.mjs"
@@ -2187,23 +2186,6 @@ class ChangedNonPySuites(unittest.TestCase):
         repo = new_repo()
         put(repo, {self.SHELL_SUITE: "exit 0\n", self.MJS_SUITE: "export {};\n", self.SHELL_HELPER: "exit 0\n"})
         return repo, commit(repo, "base").strip()
-
-    def test_a_changed_shell_suite_is_picked_itself(self):
-        # Named failure: the selector reads test_*.py only, so an edit to a .sh suite that a mixed step runs picks no suite, and the
-        # edit is not run on the queue.
-        repo, base = self.base_repo()
-        put(repo, {self.SHELL_SUITE: "exit 1\n"})
-        commit(repo, "head")
-        self.assertIn(self.SHELL_SUITE, lint_suites_picks(repo, base),
-                      "--lint-suites does not pick the changed shell suite %s, so no run of it follows the edit" % self.SHELL_SUITE)
-
-    def test_a_changed_mjs_suite_is_picked_itself(self):
-        # Named failure: the same gap for a Node suite (a test_*.mjs file), which no step's suites term names.
-        repo, base = self.base_repo()
-        put(repo, {self.MJS_SUITE: "throw new Error('edited');\n"})
-        commit(repo, "head")
-        self.assertIn(self.MJS_SUITE, lint_suites_picks(repo, base),
-                      "--lint-suites does not pick the changed Node suite %s, so no run of it follows the edit" % self.MJS_SUITE)
 
     def test_a_changed_shell_helper_that_no_suite_is_named_by_is_not_picked(self):  # the control
         repo, base = self.base_repo()
@@ -2235,7 +2217,10 @@ class AddedFileSuites(unittest.TestCase):
         return repo, commit(repo, "base").strip()
 
     def diff_picks(self, repo, base):
-        return lint_suites_picks(repo, base)
+        """The suites `--lint-suites base` prints for the diff base...HEAD of the fixture repo."""
+        done = subprocess.run([sys.executable, self.MUTATE, "--lint-suites", base], cwd=repo, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, "--lint-suites exits %d: %s" % (done.returncode, done.stderr))
+        return set(done.stdout.split())
 
     def test_lint_suites_picks_the_suite_that_reads_the_scope_script_for_an_added_file(self):
         repo, base = self.base_repo()
