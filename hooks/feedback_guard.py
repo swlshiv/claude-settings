@@ -136,6 +136,14 @@ a turn end in these cases:
     one. Cost: the shared reads of Homes.prefetch, inside the Stop process: per repo at most 3 git
     starts, plus one rev-parse per distinct folder an absolute home names, however many closed notes. When the cwd is in no git repo, the check passes and a systemMessage
     says so;
+  - answered-mark-needs-sent-reply. An open `[question] -> answered` item (checked in every block that holds one, burst
+    or not; a `[closed]` one is never checked) needs one assistant text record after the owner record that anchors its
+    block, anchored as a page item's is. The Stop payload's `last_assistant_message` counts too, when it is not the last
+    text before that record: at Stop the last reply may not be in the transcript yet. Any text counts: no model judges
+    whether it answers. Limits: a payload with no transcript_path passes in silence, and a transcript that cannot be
+    read, or with no owner record for the block, passes with a systemMessage. Risk kind: likely risk. A line marked
+    answered with no answer sent (roadmap step answered-mark-needs-sent-reply, Dec 13 2026, relayed and not measured).
+    Cost: the transcript read that the page check shares, once per Stop that holds such an item. No process, file or timer;
   - an open standing item has an id that is not a whole token in the handoff;
   - audit-hold-defer (decision owner-feedback-inbox; decision precompact-handoff, item 16). While the compaction-audit hold
     reads held (reread_check.audit_held), none of the cases above blocks: the reasons go out as a systemMessage that says the
@@ -290,6 +298,8 @@ OLD_NOTES_KEY = "debt-notes"  # the frozen notes file: read for backlog lines an
 NOTES_README = "README.md"  # the notes folder's own file, never a note
 FAIL_OPEN = "Feedback guard: ruling and task homes not checked (%s)."
 FAIL_OPEN_SENDS = "Feedback guard: %s sends not checked (%s)."  # label: page or repo
+ANSWERED_LABEL = "answered"  # the Pages.skip label of an answered question whose reply could not be read
+FAIL_OPEN_ANSWERED = "Feedback guard: answered questions not checked (%s)."
 FAIL_OPEN_CLOSED = "Feedback guard: closed note homes not checked (%s)."
 FAIL_OPEN_FILING = "Feedback guard: page filing not checked (%s)."
 FAIL_OPEN_FORM = "Feedback guard: page form not checked (%s)."
@@ -1029,8 +1039,9 @@ class Pages:
     for the systemMessage line. An unreadable transcript stands down every block; a block with no
     owner record stands down alone."""
 
-    def __init__(self, path):
+    def __init__(self, path, last_message=None):
         self.path, self.records, self.owners, self.unread, self.skip = path, None, None, None, {}
+        self.last_message = last_message if isinstance(last_message, str) else ""
         self.failed, self.queued, self.delivered, self.cleared = set(), set(), set(), {}
 
     def _load(self):
@@ -1054,6 +1065,19 @@ class Pages:
                 if text is not None:
                     self.owners.append((i, norm(text)))
         return not self.unread
+
+    def replied(self, text, k, stamp):
+        """False only when an assistant text follows nowhere after the owner record that anchors the k-th block with
+        this text: not in the transcript, and not as the hook's last_assistant_message, which the transcript may not
+        hold yet. That message counts only when it differs from the last text before the record. True too when there
+        is no transcript_path, or the check stands down."""
+        if not self.path:
+            return True
+        start = self._start(text, k, stamp, ANSWERED_LABEL)
+        if start is None or _last_text(self.records[start:]):
+            return True
+        last = norm(self.last_message)
+        return bool(last) and last != norm(_last_text(self.records[:start]))
 
     def is_writer(self, session_id):
         """True when the transcript's newest meta/page get names `session_id` as the page writer. False when it
@@ -1547,6 +1571,12 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
                 found = None if it[3] else repo_problem(it[0], it[1], text, seen[text], b["stamp"], pages)
                 if found:
                     out.append(found)
+            elif it[1].startswith("[question]"):
+                if (pages is not None and not it[3] and home_word(it[1]).rstrip(".,;:").lower() == KIND_WORDS["question"]
+                        and not pages.replied(text, seen[text], b["stamp"])):
+                    out.append("%s is marked %s, and the transcript shows no reply after the owner's message at %s:"
+                               " write the answer in the reply, then end the turn again"
+                               % (it[0], KIND_WORDS["question"], b["stamp"]))
             elif homes is not None and it[1].startswith(("[ruling]", "[task]")):
                 found = homes.problem(it[0], it[1][1:it[1].index("]")], it[1], grant)
                 if found:
@@ -2229,11 +2259,12 @@ def inbox_stop(hook):
                     handoff = f.read()
             except OSError:
                 handoff = ""
-            pages = Pages(hook.get("transcript_path"))
+            pages = Pages(hook.get("transcript_path"), hook.get("last_assistant_message"))
             found = problems(blocks, handoff, homes, burst, pages, inbox, hook.get("session_id"))
             reasons = found  # a mark never blocks: it goes in systemMessage, ahead of the notes
             notes = flags + ([FAIL_OPEN % homes.skip] if homes.skip else []) + ([note] if note else []) + (
-                [FAIL_OPEN_SENDS % (label, "; ".join(why)) for label, why in sorted(
+                [FAIL_OPEN_ANSWERED % "; ".join(why) if label == ANSWERED_LABEL
+                 else FAIL_OPEN_SENDS % (label, "; ".join(why)) for label, why in sorted(
                     pages.skip.items(), key=lambda kv: kv[0] != "page")])
             if homes.skip_closed:
                 notes.append(FAIL_OPEN_CLOSED % homes.skip_closed)

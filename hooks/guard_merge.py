@@ -923,7 +923,81 @@ def _dispatch_run_shown(host, head: str):
     return bool(runs), ""
 
 
+# ---- a pull request body left empty or a placeholder (rule pr-body-empty-edit-guard)
+#
+# Mistake: a session sends an empty body, or the lone word PLACEHOLDER, to `gh pr create` or `gh pr edit` (a lane sent
+# "PLACEHOLDER" as #1969's whole body, Nov 8). Harm: the review record and Merge-after lines the body held are lost, and
+# the merge tool and the lane lint read them there. Decision blank-pr-body-refused holds the limits.
+# Cost: a substring test per shell call; a call with `gh` and `pr` text is split and tokenized; a `--body-file` call
+# reads at most MESSAGE_FILE_MAX characters of one file. No process, no log beyond a refusal's line, no timer.
+PR_BODY_PLACEHOLDER = "placeholder"
+PR_BODY_REASON = (
+    "Rule (Git): this call leaves the pull request body empty or a lone placeholder, so the lines the body holds are lost. "
+    "Remedy: pass the whole new body (read the live one first with gh pr view), or leave the body flag off. "
+    "(decision blank-pr-body-refused, a pull request body is never blanked)"
+)
+
+
+def _blank_body(text: str) -> bool:
+    return text.strip().casefold() in ("", PR_BODY_PLACEHOLDER)
+
+
+def blank_pr_body(segment: str, where, earlier) -> str:
+    """"create" or "edit" when a `gh pr create|edit` segment (or a `sh -c` script holding one) leaves the body blank,
+    else "". The last body value wins. A body file is read from `where`, and passes when it cannot be read, when `where`
+    is unknown and the name is relative, or when an `earlier` segment of the call names it (that segment may write it)."""
+    tokens = segment_tokens(segment) or []
+    script = inline_script(tokens) if tokens else ""
+    if script:
+        parts = split_segments(script)
+        for number, part in enumerate(parts):
+            found = blank_pr_body(part, where, list(earlier) + parts[:number])
+            if found:
+                return found
+        return ""
+    rest = gh_call_of(segment)
+    if rest is None or rest[:1] != ["pr"] or rest[1:2] not in (["create"], ["edit"]) or "--help" in rest:
+        return ""
+    import guard_cite  # a later family, read at call time: the one reader of a call's body flags
+    import guard_env  # a later family, read at call time: the one home of what an environment file is
+    texts, files, _stdin = guard_cite.message_sources(rest[2:], rest[1])
+    if texts and _blank_body(texts[-1]):
+        return rest[1]
+    name = files[-1] if files else ""
+    if not name or guard_env.is_env(name) or any(name in part for part in earlier):
+        return ""
+    if where is None and not os.path.isabs(name):
+        return ""
+    path = os.path.normpath(_absolute(name, where))
+    try:
+        if not os.path.isfile(path):
+            return ""
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return rest[1] if _blank_body(handle.read(guard_cite.MESSAGE_FILE_MAX)) else ""
+    except OSError:
+        return ""
+
+
+def pr_body_hit(call):
+    """Refuse a shell call that leaves a pull request body blank (rule pr-body-empty-edit-guard)."""
+    stripped = getattr(call, "stripped", None)
+    if not stripped or "gh" not in stripped or "pr" not in stripped:
+        return
+    ends = []
+    segments = split_segments(stripped, ends)
+    for number, segment in enumerate(segments):
+        found = blank_pr_body(segment, dir_before_segment(segments, number, call.cwd, ends), segments[:number])
+        if found:
+            guard_core.refuse(call.tool, "deny", "pr-body-empty-edit-guard", PR_BODY_REASON, "gh pr %s" % found)
+
+
 def shell_hit(call):
+    """The family's shell rules, in order."""
+    pr_body_hit(call)
+    dispatch_hit(call)
+
+
+def dispatch_hit(call):
     """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head).
     A failed read, or a ref the guard cannot read, lets the call through with one stderr line."""
     stripped = getattr(call, "stripped", None)
