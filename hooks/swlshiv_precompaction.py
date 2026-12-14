@@ -79,9 +79,10 @@ the desktop app has none.
   one pointer file, ~/.claude/state/handoff/pointers/<session_id>.json, holding the old
   session id and the project dir. Any other reason writes nothing.
 
-  SessionStart --reorient with source `clear` or `fork` -- names the handoff of the
+  SessionStart --reorient with source `clear` or `fork` -- clear: names the handoff of the
   newest pointer for the same project dir (none when that session has no handoff); with no
-  pointer, the newest handoff whose PreCompact state `repo` is that dir; with none, says
+  pointer, the newest handoff recorded for that dir. fork: names the handoff of the parent session, read
+  by fork_parent() from the starting process's `--resume` flag; no folder guess. With nothing to name, says
   "no handoff". It copies that handoff to the new session's own path with inherit_handoff (the command
   `bin/handoff-inherit <old_session_id>` does the same by hand, item 19) and names both; with no session id
   it prints that command instead. Every reorient then sweeps
@@ -983,7 +984,7 @@ def plan_note(session_id, cwd):
 
 
 def record_dir(session_id, cwd):
-    """Record the session's project dir in <sid>.dir, so the fork fallback finds a session
+    """Record the session's project dir in <sid>.dir, so the clear fallback finds a session
     that never compacted. Every handoff hook that runs for a session calls this."""
     if not session_id or not cwd:
         return
@@ -1223,12 +1224,54 @@ def find_newest_handoff(cwd, usable):
                     if usable(s) and same_dir(recorded_dir(s), cwd)])
 
 
+_PARENT_FLAG_RX = re.compile(r"(?:^|\s)(--resume|-r|--session-id)[ =]([A-Za-z0-9_-]+)(?=\s|$)")
+
+
+def _ps(column, pid):
+    """One `ps` column of one process, or "" when `ps` cannot run or has no such process."""
+    import subprocess
+    try:
+        import _nowindow  # the one home of a no-window child start
+    except ImportError:  # a hook never dies for a missing helper
+        _nowindow = subprocess
+    try:
+        return _nowindow.run(["ps", "-ww", "-o", "%s=" % column, "-p", str(pid)], stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, errors="replace",
+                             timeout=GOAL_READ_TIMEOUT).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def fork_parent(session_id):
+    """The session this fork came from, read from the flags of the process that started this hook:
+    `--resume <parent>` (or `-r`) with `--fork-session`, and `--session-id <this session>` when the app sets one. "" when
+    unknown. The payload names no parent and the fork's transcript does not exist yet at SessionStart.
+    The walk up stops at the first process with the flags, or at a claude process without them, so an
+    outer claude's flags are never read. The arguments are never printed (decision process-args-guard).
+    No `ps` (Windows) gives "". Cost: at most 3 `ps` starts per level, 5 levels, on a fork start only."""
+    pid = os.getppid()
+    for _ in range(5):
+        args = _ps("command", pid)
+        if "--fork-session" in args.split():
+            flags = dict(_PARENT_FLAG_RX.findall(args))
+            if flags.get("--session-id", session_id) != session_id:
+                return ""
+            return flags.get("--resume") or flags.get("-r", "")
+        if not args or os.path.basename(_ps("comm", pid)) == "claude":
+            return ""
+        up = _ps("ppid", pid)
+        if not up.isdigit() or int(up) <= 1:
+            return ""
+        pid = int(up)
+    return ""
+
+
 def run_reorient_cleared(payload):
     """clear: the newest pointer for this dir, which is used up and deleted. Its session's
-    handoff is named, or none when it has none: never another session's. fork: no pointer
-    (it can name an older cleared session), only the newest handoff for the dir. Either way,
-    with no pointer the newest handoff for the dir. ponytail: matches by dir only, so two
-    sessions clearing in one dir at once can swap pointers (docs/decisions/precompact-handoff.md, item 8).
+    handoff is named, or none when it has none: never another session's. With no pointer, the newest
+    handoff for the dir. ponytail: matches by dir only, so two sessions clearing in one dir at once
+    can swap pointers (docs/decisions/precompact-handoff.md, item 8). fork: no pointer and no folder
+    guess, only the handoff of the parent fork_parent() reads, or none.
     With a handoff named and this session's id known, it copies that handoff to this session's path
     (inherit_handoff); a refused copy leaves the old wording, which asks for a rewrite from the old file."""
     session_id = payload.get("session_id", "")
@@ -1240,15 +1283,24 @@ def run_reorient_cleared(payload):
         return bool(sid) and sid != session_id and os.path.isfile(handoff_path(sid))
 
     ptr = None
-    if payload.get("source") == "clear":
+    forked = payload.get("source") == "fork"
+    if not forked:
         found = {p: sid for p, (sid, pcwd) in pointers().items() if sid and same_dir(pcwd, cwd)}
         ptr = _newest(found)
     if ptr:
         _remove(ptr)
         old = handoff_path(found[ptr]) if usable(found[ptr]) else None
+    elif forked:
+        parent = fork_parent(session_id)
+        old = handoff_path(parent) if usable(parent) else None
     else:
         old = find_newest_handoff(cwd, usable)
     if not old:
+        if forked:
+            print("This session started after a fork. There is no handoff to name: the session it "
+                  "came from is unknown or has none. Your handoff is %s. Write it as you work; never "
+                  "append." % mine)
+            return 0
         print("This session started after /clear or a fork. There is no handoff for this "
               "project dir. Your handoff is %s. Write it as you work; never append." % mine)
         return 0
@@ -1470,19 +1522,21 @@ def _lint_transcript():
     return _transcript
 
 
-def read_call_texts(records, skip=None):
+def read_call_texts(records, skip=None, agents=False):
     """The text of each evidence call in `records` (a transcript's records), in order: a read-type tool_use
     (`_is_read`; a shell call must not write) of the main session after the newest `compact_boundary` record (none: the
     whole transcript). The text of a call is the strings of its input, one per line. The one reader of what this
     session read: `backed_premises` (a handoff's Checked stamp) and lint/report_guard.py (a question's Based on line)
     both call it. Not evidence: a record of an agent (isSidechain, or an agent_id), a Write or Edit, a send
     (`_transcript.SEND_TOOLS`), a Read of the path `skip`, and a call whose result failed
-    (`_transcript.failed_tool_use_ids`, over all of `records`). Reads no file."""
+    (`_transcript.failed_tool_use_ids`, over all of `records`). `agents` True counts the reads of an agent's records
+    too (the reply judge: a reply may relay what an agent read); the default keeps them out, as the handoff stamp and
+    the question's Based on line need. Reads no file."""
     _transcript = _lint_transcript()
     failed = _transcript.failed_tool_use_ids(records)
     texts = []
     for rec in records:
-        if rec.get("isSidechain") or rec.get("agent_id"):
+        if not agents and (rec.get("isSidechain") or rec.get("agent_id")):
             continue
         if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
             texts.clear()
