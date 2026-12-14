@@ -7515,7 +7515,7 @@ def take_out(n, host, lock, info, session="", repo_dir=None):
     if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
         raise Stop(f"a cloud session has no GraphQL, so it can neither read the merge queue nor take #{n} out of it. Run it on a computer. Nothing was taken out {QUEUE_CITE}")
     if info["state"] != "OPEN":
-        raise Stop(f"the pull request is {info['state']}")
+        raise Stop(f"the pull request is {info['state']}. Nothing was taken out {QUEUE_CITE}")
     why = take_out_refusal(info, host, repo_dir)
     if why:
         raise Stop(f"{why} {ROLE_CITE}")
