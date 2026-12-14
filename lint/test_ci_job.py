@@ -792,6 +792,13 @@ class Conditions(Job):
         self.assertEqual(by_step(lines).get("hooks gate"), "PASS",
                          "--lint did not run the checks-hooks || step (%s) with only its second arm true\n%s" % (cond, out))
 
+    def test_a_padded_suites_list_from_the_scope_script_takes_each_listed_suite_step(self):  # the pin of scope_flags: the padding stays
+        script = 'echo "suites= lint/test_x.py lint/test_y.py " >> "$GITHUB_OUTPUT"\n'
+        rc, lines, out = self.scope_lint(script, step("suite gate", "python3 %s sample" % ScopeLint.PROBE, **{"if": "${{ %s }}" % suites_term("lint/test_y.py")}))
+        self.assertNotIn("UNKNOWN scope", out, "scope: the scope script gave no suites value\n" + out)
+        self.assertEqual(by_step(lines).get("suite gate"), "PASS",
+                         "--lint skipped the step of a listed suite: the reader cut the padding off the suites value\n" + out)
+
 
 class Usage(Job):
     def test_a_job_level_env_is_unknown(self):
