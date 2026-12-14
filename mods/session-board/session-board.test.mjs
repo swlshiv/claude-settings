@@ -1451,7 +1451,7 @@ await test('question box: an earlier deny stands and costs no read', async () =>
 
 // One tool call through the tool.call hook; `answer` is what the rest of the chain returns, or throws.
 async function callTool(h, tool, answer, input = {}) {
-  try { await chain(h, 'tool.call', { tool, input, tool_use_id: 'u-' + tool }, async () => { if (answer instanceof Error) throw answer; return answer }) } catch { /* the call failed */ }
+  try { await chain(h, 'tool.call', { ...input, tool, tool_use_id: 'u-' + tool }, async () => { if (answer instanceof Error) throw answer; return answer }) } catch { /* the call failed */ }
 }
 const STARTED = { result: { content: [{ type: 'text', text: 'session_x started' }] } }
 
@@ -1623,8 +1623,9 @@ async function measure(h, rateLimits) {
 // One tool call as the host runs it: the check, then the call. A brake may stop the call at either step.
 // refused: the check denied it, or the call never reached the tool. why: what the refusal carries.
 async function attempt(h, tool, input = {}, agentId) {
-  const e = { tool, input, tool_use_id: 'u' + ++callN, ...(agentId ? { agentId } : {}) }
-  const verdict = await chain(h, 'tool.check', e, async () => ({ decision: 'allow' }))
+  // The real host puts a tool's arguments beside `tool` on tool.call (`e.command`, `e.file_path`); tool.check carries `input`.
+  const e = { ...input, tool, tool_use_id: 'u' + ++callN, ...(agentId ? { agentId } : {}) }
+  const verdict = await chain(h, 'tool.check', { tool, input, tool_use_id: e.tool_use_id, ...(agentId ? { agentId } : {}) }, async () => ({ decision: 'allow' }))
   if (verdict && verdict.decision === 'deny') return { refused: true, why: JSON.stringify(verdict) }
   let reached = false
   const toolRuns = async () => { reached = true; return { result: { stdout: '', stderr: '', interrupted: false } } }
