@@ -742,4 +742,7 @@ def opus_without_grant(tool_input) -> bool:
         return True
     if "opus" not in str(tool_input.get("model") or "").lower():
         return False
-    return tool_input.get("subagent_type") not in OPUS_STANDING_ROLES
+    role, brief = tool_input.get("subagent_type"), tool_input.get("prompt")  # the builder mutants of this clause read brief
+    if role in OPUS_STANDING_ROLES:
+        return False
+    return True
