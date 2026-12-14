@@ -534,6 +534,20 @@
             "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *false'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='[gG][hH].{0,16}pr.{0,16}ready|--confirm';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
             "timeout": 3600,
             "asyncRewake": true
+          },
+          {
+            "type": "command",
+            "if": "Bash(*push*)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *true'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
+            "timeout": 3600,
+            "asyncRewake": true
+          },
+          {
+            "type": "command",
+            "if": "Bash(*create*)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *true'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
+            "timeout": 3600,
+            "asyncRewake": true
           }
         ]
       },
@@ -553,6 +567,20 @@
             "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *false'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='[gG][hH].{0,16}pr.{0,16}ready|--confirm';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
             "timeout": 3600,
             "asyncRewake": true
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(*push*)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *true'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
+            "timeout": 3600,
+            "asyncRewake": true
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(*create*)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *true'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
+            "timeout": 3600,
+            "asyncRewake": true
           }
         ]
       },
@@ -562,6 +590,17 @@
           {
             "type": "command",
             "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *false'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='[gG][hH].{0,16}pr.{0,16}ready|--confirm';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
+            "timeout": 3600,
+            "asyncRewake": true
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__github__create_pull_request",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *true'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
             "timeout": 3600,
             "asyncRewake": true
           }
