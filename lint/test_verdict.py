@@ -68,6 +68,7 @@ def run(code=None, log=None, extra=None, timeout=None, launcher=None, shell=None
     env.pop("VERDICT_HEARTBEAT", None)
     env.pop("STALL_WATCH_BEAT", None)  # an inherited beat file would take the beat lines of these runs
     env.pop("VERDICT_HANG_SECONDS", None)  # the hang stop is off unless a case sets it (decision hang-stop)
+    env.pop("VERDICT_SILENT_SECONDS", None)  # the silent limit is off unless a case sets it (decision hang-stop)
     env.pop("VERDICT_FULL_LOG", None)  # the full log is off unless a case sets it (decision hang-stop)
     if log: env["VERDICT_LOG"] = log
     env.update(extra or {})
@@ -538,14 +539,71 @@ class T(unittest.TestCase):
             self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
 
     def test_hang_stop_is_off_without_the_env_var(self):
-        """Control. With VERDICT_HANG_SECONDS unset, an idle silent child is never stopped: it runs its 3 s and reads
-        PASS. Session use never stops (decision hang-stop)."""
+        """Control. With VERDICT_HANG_SECONDS and VERDICT_SILENT_SECONDS unset, an idle silent child is never stopped: it runs its
+        3 s and reads PASS, and a busy child silent for 3 s runs to its end too. Session use never stops (decision hang-stop)."""
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             log = os.path.join(d, "v.log")
             r = run("import time\ntime.sleep(3)\nprint('END-MARK')", log, timeout=60)  # run() strips the variable from the caller's environment
             self.assertFalse(any(l.startswith("HANG ") for l in r.stdout.splitlines()), r.stdout)
             with open(log, encoding="utf-8") as h: full = h.read()
             self.assertIn("END-MARK", full, "the idle child was stopped with the env var unset")
+            self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:  # the silent limit is off too: a busy child with no output is not stopped
+            log = os.path.join(d, "v.log")
+            r = run("import time\nend = time.time() + 3\nwhile time.time() < end: pass\nprint('END-MARK')", log, timeout=60)
+            self.assertFalse(any(l.startswith("HANG ") for l in r.stdout.splitlines()), r.stdout)
+            with open(log, encoding="utf-8") as h: full = h.read()
+            self.assertIn("END-MARK", full, "the busy silent child was stopped with both env vars unset")
+            self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+
+    def test_silent_limit_stops_a_busy_loop_with_no_output(self):
+        """VERDICT_SILENT_SECONDS=2 stops a child that writes no output byte for 2 s, whatever its CPU does. The child prints once,
+        then spins on CPU with no output for 6 s, so verdict must stop it before its end mark. The one HANG line names the silent
+        rule by its variable and matches `_nowindow.HANG_LINE`, the pattern bin/ci-job reads (decision hang-stop)."""
+        code = ("import time\n"
+                "print('LAST-LINE-BEFORE-SILENCE', flush=True)\n"
+                "end = time.time() + 6\n"
+                "while time.time() < end: pass\n"
+                "print('END-MARK', flush=True)\n")
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            log = os.path.join(d, "v.log")
+            r = self.run_bounded(code, log, {"VERDICT_SILENT_SECONDS": "2"})
+            hang = [l for l in r.stdout.splitlines() if l.startswith("HANG ")]
+            self.assertEqual(len(hang), 1, "a silent busy loop was not stopped: " + r.stdout)
+            self.assertEqual(r.returncode, _nowindow.HANG_EXIT, r.stdout)
+            self.assertRegex(hang[0], _nowindow.HANG_LINE, "the HANG line is not the one bin/ci-job reads: " + hang[0])
+            self.assertIn("VERDICT_SILENT_SECONDS", hang[0], "the HANG line does not name the silent rule: " + hang[0])
+            with open(log, encoding="utf-8") as h: full = h.read()
+            self.assertNotIn("END-MARK", full, "the busy loop ran to its end before the stop")
+
+    def test_silent_limit_bad_value_turns_it_off_with_one_line(self):
+        """A VERDICT_SILENT_SECONDS that is no whole number (10m, 1.5) turns the silent limit off and says so once on stderr. The
+        step still runs: it reads PASS, with no HANG line. Mirrors test_hang_stop_bad_env_value_says_off_and_the_step_runs
+        (decision hang-stop)."""
+        code = "print('END-MARK', flush=True)"
+        for value in ("10m", "1.5"):
+            with self.subTest(VERDICT_SILENT_SECONDS=value), tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+                r = self.run_bounded(code, os.path.join(d, "v.log"), {"VERDICT_SILENT_SECONDS": value})
+                self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+                self.assertFalse(any(l.startswith("HANG ") for l in r.stdout.splitlines()), r.stdout)
+                self.assertEqual(sum("VERDICT_SILENT_SECONDS" in l for l in r.stderr.splitlines()), 1,
+                                 "want one stop-off line naming the variable on stderr: " + r.stderr)
+
+    def test_silent_limit_never_stops_a_busy_child_that_keeps_printing(self):
+        """Control. A busy child that prints a byte every 0.5 s for 4 s writes output more often than its 2 s limit, so it is
+        never stopped, however long it runs: it runs to its end mark and reads PASS (decision hang-stop)."""
+        code = ("import time\n"
+                "for _ in range(8):\n"
+                "    end = time.time() + 0.5\n"
+                "    while time.time() < end: pass\n"
+                "    print('.', flush=True)\n"
+                "print('END-MARK', flush=True)\n")
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            log = os.path.join(d, "v.log")
+            r = self.run_bounded(code, log, {"VERDICT_SILENT_SECONDS": "2"})
+            self.assertFalse(any(l.startswith("HANG ") for l in r.stdout.splitlines()), r.stdout)
+            with open(log, encoding="utf-8") as h: full = h.read()
+            self.assertIn("END-MARK", full, "the printing child was stopped before its end")
             self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
 
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
