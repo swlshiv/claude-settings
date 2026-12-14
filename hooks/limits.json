@@ -53,6 +53,16 @@
       "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it (ruling 58b), and so does each command hook that makes a model-judge call (ruling 86e, owner, 01:38 CST Dec 4 2026: \"86e approved and we follow up later\"), and local_time on UserPromptSubmit carries it too, through its own row, local-time-hook-timeout (600 s for now; the same number by the owner's page save of 20:12 CST Dec 7 2026). The reply judge waits it whole. The question and page reviewer, the prose judge, the Agent spawn check, the past-ruling vetter and the feedback repeat check wait it less their judge-margin row and the time since their hook started (limits.judge_seconds_left). The SendMessage judges wait until a deadline of it less judge-margin-send-busy, the wording call ending judge-margin-send-wording earlier. Each refusal so prints before the app's cut (owner, 09:26 CST Dec 4, 2026, ruling 92: \"just ensure they're not timing out as in bandaid for now and then we measure and cut as we can\"; the flat 600 s is pick 92b, not an owner ruling). The stale-install hook on UserPromptSubmit carries it too, above its installer bound and its git reads (row `stale-install-run-seconds`). A stuck judge call can hold one Stop or one tool call for up to this many seconds."
     },
     {
+      "id": "session-end-hook-timeout-most",
+      "value": 60,
+      "unit": "s",
+      "imposer": "Claude Code hooks",
+      "source": "https://code.claude.com/docs/en/hooks.md, SessionEnd: \"The overall budget rises automatically to match the highest per-hook `timeout` in your settings files, up to 60 seconds.\"",
+      "date": "2026-12-14",
+      "source_kind": "outside-doc",
+      "note": "The most a hook's own timeout field can raise the SessionEnd budget to; the default is 1.5 s. The doc also names the environment variable CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS, which sets the budget with no stated cap."
+    },
+    {
       "id": "compaction-blocking-margin",
       "value": 13000,
       "unit": "tokens",
