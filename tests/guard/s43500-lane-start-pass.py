@@ -14,6 +14,7 @@ FAMILY = "rule9"  # Change 1: the lane start rules, judged in one refusal
 LSP_TOKEN = "lane-start-pass"  # every label carries it, so MUTATE_ONLY=lane-start-pass runs these cases alone
 # The judge order of the six rules a create_session that tags a lane can break (guard.judge: brief_hit, brief_roster_hit,
 # floor_hit, lane_effort_hit, lane_repo_tag_hit, lane_start_settings_hit).
+# copy-of: hooks/guard_lane_start.py: the case states the expected judge order itself, and the all-six case goes red if they differ
 LSP_ORDER = ("lane-one-topic", "brief-ids-in-roster", "agent-model-floor", "lane-effort-pin", "lane-repo-tag",
              "lane-start-settings")
 # One fragment per rule, taken from that rule's own remedy. Each fragment is in that remedy alone, so a one-rule case
