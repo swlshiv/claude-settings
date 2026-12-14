@@ -10,7 +10,7 @@ A run stops or waits on time in three cases only:
 - **A named event.** The run waits for one named outside event, such as a CI run or a reply. A check-in that a session sets for that event spaces its checks and limits no run (decision `ci-wait-reads-run-status`, bullet "The fallback").
 - **A fixed limit.** An outsider imposes the number, or the owner picked it. Each one is a row in `hooks/limits.json`, read through `hooks/limits.py`. Decision `outsider-fixed-numbers` (the outsider fixed numbers) holds this rule.
 
-Decision `outsider-fixed-numbers` says a number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the owner picked it. A number that no outsider imposes and the owner did not pick does not stop a run. In that decision, a fixed number is a time or size number set in code outside the home, and a fixed limit is one in the home. A number the repo picks for itself is not a fixed limit. The table under "Surviving time limits" holds the time numbers the author sorted. The grep matched more names than that table holds. Those names are not sorted and not listed there.
+Decision `outsider-fixed-numbers` sets the bar for a number that may stop or alter a run. In that decision, a fixed number is a time or size number set in code outside the home, and a fixed limit is one in the home. A number the repo picks for itself is not a fixed limit. The table under "Surviving time limits" holds the time numbers the author sorted. The grep matched more names than that table holds. Those names are not sorted and not listed there.
 
 Scope: this record answers the question for every run. It sets no number, changes no code, and changes no row of `hooks/limits.json`. It adds no limit and removes none.
 
