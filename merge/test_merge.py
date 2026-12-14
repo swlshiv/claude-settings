@@ -78,6 +78,10 @@ os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(run_folder(), "config")
 # The App folder (key.pem, app.json) is one that does not exist, under this run's folder: no App key is read and no App token is minted, and no
 # child run reads the owner's key. A case that needs the App sets its own folder (AppFixture).
 os.environ["CLAUDE_MERGE_APP_DIR"] = os.path.join(run_folder(), "app-none")
+# The gh shim's App folder and mint seam, pinned the same way: bin/gh is found through ~/.claude/bin whatever PATH says (hooks/_nowindow.py),
+# so a merge child that runs a gh read could reach a real App without these. The folder is missing and the port is closed.
+os.environ["CLAUDE_GH_APPS_DIR"] = os.path.join(HERE, "claude-gh-apps-none")
+os.environ["CLAUDE_GH_APP_API"] = "http://127.0.0.1:9"
 
 def windows_slice(x):
     """Mark a test or a leaf class as Windows-specific. MERGE_TESTS=windows-slice runs only these.
