@@ -8,7 +8,7 @@ Owner, 2026-12-13 21:27 CST: "And ya build them": the report that answers a safe
 
 Owner, 2026-12-13 21:38 CST: "Yes, add it": the check for idle sessions.
 
-Owner, 2026-12-06 16:09 CST, typed in the usage-brake lane: "stop at 95% and override lfits probably fits right?" The typed override still lifts a refusal; the lines above replace the number. On 2026-12-13 13:34 CST, typed in the usage-brake lane, he said: "funnily enough, this specific account does have the 5 hour limit i said none of my accounts would have, are u able to see it // fix it so that even these kinds of accounts will dynamically work?"
+Owner, 2026-12-06 16:09 CST, typed in the usage-brake lane: "stop at 95% and override lfits probably fits right?" The typed override still lifts a refusal; the lines above replace the number. At the same time he picked "Sessions only" for the session-start line, then 90% and now 85%: every Agent and Task spawn still passes there. On 2026-12-13 13:34 CST, typed in the usage-brake lane, he said: "funnily enough, this specific account does have the 5 hour limit i said none of my accounts would have, are u able to see it // fix it so that even these kinds of accounts will dynamically work?"
 
 ## The rule
 
