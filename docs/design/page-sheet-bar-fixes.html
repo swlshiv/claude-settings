@@ -1469,10 +1469,10 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 :root #bar:not(#n) { max-height: 40vh; max-height: 40dvh; }
 .o-third #bar:not(#n) { max-height: 33.4vh; max-height: 33.4dvh; }
 /* A short screen (a phone on its side, the page's own 500px line): the Send row is tighter, and the receipts take their short form there whatever else shows.
-   The floor, 8.5rem, holds the Send row and the newest receipt's headline and Undo at 568 by 320. It replaces today's max(40dvh, 14rem) beside an ask receipt (line 547). */
+   The floor, 9.5rem, holds the Send row and the newest receipt's headline and Undo at 568 by 320 (measured in the 568x320 frames). It replaces today's max(40dvh, 14rem) beside an ask receipt (line 547). */
 @media (max-height: 500px) {
-  :root #bar:not(#n) { max-height: max(40vh, 8.5rem); max-height: max(40dvh, 8.5rem); }
-  .o-third #bar:not(#n) { max-height: max(33.4vh, 8.5rem); max-height: max(33.4dvh, 8.5rem); }
+  :root #bar:not(#n) { max-height: max(40vh, 9.5rem); max-height: max(40dvh, 9.5rem); }
+  .o-third #bar:not(#n) { max-height: max(33.4vh, 9.5rem); max-height: max(33.4dvh, 9.5rem); }
   #bar > .in { padding-block: 8px; }
   #bar .btn.send { min-height: 44px; }
   /* Today's short receipt form (lines 559 to 568), with the ask receipt condition removed. */
@@ -1490,19 +1490,19 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 /* Fix 3. Add and Send never scroll. The form no longer scrolls as one: the About choices, the label and the box scroll in their own part (.askfields, a new wrapper),
    the button row sits under it in no scroll box, and the list under the buttons scrolls in its own box. Today's sticky row (line 1139) and its short-screen release (line 1155) go. */
 .asksheet .askform { display: flex; flex-direction: column; gap: 8px; flex: 0 1 auto; min-height: 0; overflow: hidden; scroll-padding-bottom: 0; }
-/* 7.75rem holds the label and the whole box (88px); the About choices scroll above them. */
-.askfields { flex: 0 1 auto; min-height: 7.75rem; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 8px; align-content: start; }
+/* What gives way, in order: the list down to its floor (its head and about one ask), then the About choices, the label and the box. The button row never gives way.
+   The tray's large shrink weight makes it give way first. .askfields has no floor, so on a very short sheet the box is cut, never the buttons. */
+.askfields { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 8px; align-content: start; }
 .asksheet .askrow, .bar:has(> #askRcpt:not([hidden])) .asksheet .askrow { position: static; flex: none; }
-.asksheet .tray { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.asksheet .tray { flex: 0 1000 auto; min-height: 9.5rem; display: flex; flex-direction: column; overflow: hidden; }
 .asksheet .tray > #askStack { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 /* The list's head names how many asks sit above the box's top, in the send receipts' own words and type (.sent-earlier): "3 earlier". The newest ask lands in view at the box's foot. */
 .asksheet .stackh { flex: none; display: flex; justify-content: space-between; gap: 8px; }
 .asksheet .stackh .earlier { font: 500 12px/21px var(--mono); color: var(--muted); }
 .asksheet .stack { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-/* On a short screen the box part may shrink to the box alone, two lines high (66px, the height the page already gives a list ask's edit box), so the buttons and the list both keep room.
-   The About choices and the label scroll above it. */
+/* On a short screen the list's floor is lower, and the box is two lines high (66px, the height the page already gives a list ask's edit box). */
 @media (max-height: 500px) {
-  .askfields { min-height: 66px; }
+  .asksheet .tray { min-height: 6rem; }
   .asksheet .askform textarea { min-height: 66px; }
 }
 /* A short screen wider than the page's phone layout: the hint goes back beside the buttons, so the row is one button high (48px, not 76px). Copy ask, when it shows, takes a row under them. */
@@ -1541,7 +1541,7 @@ const h = (tag, attrs, ...kids) => { const e = document.createElement(tag); for 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const PAGE = $("pagecss").textContent, NEW = $("newcss").textContent, LAB = $("labcss").textContent;
 
-const SIZES = [["390x700", "phone, short"], ["390x844", "phone"], ["667x375", "phone on its side"], ["1280x800", "desktop, drawn at half size"]];
+const SIZES = [["390x700", "phone, short"], ["390x844", "phone"], ["667x375", "phone on its side"], ["1280x800", "desktop, drawn at half size"], ["568x320", "smallest phone on its side: the floor's own check, not one of the brief's sizes"]];
 const VARIANTS = {
   today: { name: "Today", css: false },
   head: { name: "New: Undo in the sheet's head", opt: "head", css: true },
@@ -1557,6 +1557,7 @@ const STATES = {
   undone: { label: "Undo pressed in the sheet", fix: 1, sheet: true, about: true, rc: 1, undone: true, variants: ["head", "foot"] },
   bar3: { label: "Three receipts, sheet closed", fix: 2, rc: 3, variants: ["today", "cap40", "cap33"] },
   bar3ask: { label: "Three receipts and an ask receipt", fix: 2, rc: 3, askr: true, variants: ["today", "cap40", "cap33"] },
+  askonly: { label: "An ask receipt alone", fix: 2, askr: true, variants: ["today", "cap40", "cap33"] },
   queue: { label: "Six asks in the list", fix: 3, sheet: true, about: true, stack: 6, variants: ["today", "fresh"] },
   askrcpt: { label: "Sheet open beside an ask receipt", fix: 3, sheet: true, about: true, askr: true, text: "Can the brake wait until the Windows machine is back?", variants: ["today", "fresh"] },
 };
@@ -1601,7 +1602,7 @@ function pageHTML(st, vk, size) {
       <div class="tray" id="askTray"${st.stack ? "" : " hidden"}>${stack}</div>
     </form>${footLine}
   </div>` : "";
-  const askr = st.askr ? `<div class="askrcpt" id="askRcpt"><div class="in" id="askLine" role="status"><p class="sline"><span class="g done" aria-hidden="true"></span><span><b>Sent.</b> Triage has your ask about <span class="nobr">No. 32</span>. The reply shows at the top of the page.</span><button class="btn alt" type="button" id="askUndo"><span>Undo</span><span aria-hidden="true"> (5)</span></button></p></div></div>` : `<div class="askrcpt" id="askRcpt" hidden><div class="in" id="askLine"></div></div>`;
+  const askr = st.askr ? `<div class="askrcpt" id="askRcpt"><div class="in" id="askLine" role="status"><p class="sline"><span class="g done" aria-hidden="true"></span><span><b>Sent.</b> Triage has your ask about <span class="nobr">No. 30</span>. The reply shows at the top of the page.</span><button class="btn alt" type="button" id="askUndo"><span>Undo</span><span aria-hidden="true"> (5)</span></button></p></div></div>` : `<div class="askrcpt" id="askRcpt" hidden><div class="in" id="askLine"></div></div>`;
   const rc = st.rc || 0;
   const sent = `<div class="sent" id="sent"${rc ? "" : " hidden"}><div class="sent-earlier" data-earlier${rc < 2 ? " hidden" : ""}></div><div class="in" id="sentIn">${Array.from({ length: rc }, (_, i) => receiptHTML(i, rc, i === rc - 1)).join("")}</div></div>`;
   const barTag = st.fix === 2 ? tag("New: one cap, receipts and Send row", "Today: receipts 40%, plus the Send row") : st.fix === 1 && !isNew ? lab("today", "Today: the receipt hides under the sheet") : "";
@@ -1609,7 +1610,7 @@ function pageHTML(st, vk, size) {
 <div class="in"><nav class="tabs"><a href="#" aria-selected="true">Questions <span class="cnt">8</span></a><a href="#">Status</a></nav></div>
 <div class="in" style="padding-block: 18px 40px; display: grid; gap: 16px;">${cards}</div>
 <div class="bar" id="bar"${barTag}>
-  <button class="fab" type="button" id="askFab" aria-expanded="${!!st.sheet}"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Ask <span class="fab-t">about No. 32</span></span></button>
+  <button class="fab" type="button" id="askFab" aria-expanded="${!!st.sheet}"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Ask <span class="fab-t">about No. 30</span></span></button>
   ${sheet}
   ${askr}
   ${sent}
@@ -1675,7 +1676,8 @@ function inSight(win, el) {
 }
 function measure(win, st, vk) {
   const d = win.document, g = (id) => d.getElementById(id), out = [];
-  const pct = (g("bar").offsetHeight / win.innerHeight) * 100, cap = vk === "cap33" ? 34 : 40.5;
+  // The cap, or on a short screen (500px high or less) the new floor of 9.5rem where that is more.
+  const pct = (g("bar").offsetHeight / win.innerHeight) * 100, floor = win.innerHeight <= 500 && vk !== "today" ? (152 / win.innerHeight) * 100 + 0.5 : 0, cap = Math.max(vk === "cap33" ? 34 : 40.5, floor);
   out.push({ t: "bar " + pct.toFixed(1) + "% of screen", ok: st.sheet ? null : pct <= cap });
   if (st.sheet) {
     const both = inSight(win, g("askAdd")) && inSight(win, g("askSend"));
@@ -1687,6 +1689,12 @@ function measure(win, st, vk) {
     const bar = g("undoBtn" + (st.rc > 1 ? "-" + st.rc : "")), mine = g("askSentUndoBtn");
     const seen = inSight(win, bar) || inSight(win, mine);
     out.push({ t: "send Undo " + (seen ? "in sight" : "hidden"), ok: seen });
+  }
+  const sendSeen = inSight(win, g("send")); out.push({ t: "bar Send " + (sendSeen ? "in sight" : "cut (" + cutBy + ")"), ok: sendSeen });
+  if (st.askr) {
+    const au = inSight(win, g("askUndo")), al = g("askLine"), whole = al.scrollHeight <= al.clientHeight + 1;
+    out.push({ t: "ask Undo " + (au ? "in sight" : "cut (" + cutBy + ")"), ok: au });
+    out.push({ t: "ask receipt words " + (whole ? "whole" : "scroll (" + (al.scrollHeight - al.clientHeight) + "px)"), ok: null });
   }
   if (g("sent").classList.contains("behind")) out.push({ t: "receipts behind the sheet", ok: null });
   return out;

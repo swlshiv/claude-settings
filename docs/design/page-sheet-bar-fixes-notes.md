@@ -11,9 +11,10 @@ they do on a phone. Under each frame, checks measure that frame: the bar's share
 box in sight, the send Undo in sight. The mockup's script copies the page's after-render steps in short (`syncBarH`,
 `fitSheet`, `landSent`, `updateEarlier`), so the Today frames show today's faults.
 
-Deep links: `#s=sheet|undone|bar3|bar3ask|queue|askrcpt`, `&v=both|new|today`, `&t=light|dark|both`,
-`&w=390x700|390x844|667x375|1280x800`, `&lab=off`, `&hide=head,foot,cap40,cap33`.
-Sizes: 390x700, 390x844, 667x375 and 1280x800, as the brief names. `layout.py devices` prints `unknown` for this repo.
+Deep links: `#s=sheet|undone|bar3|bar3ask|askonly|queue|askrcpt`, `&v=both|new|today`, `&t=light|dark|both`,
+`&w=390x700|390x844|667x375|1280x800|568x320`, `&lab=off`, `&hide=head,foot,cap40,cap33`.
+Sizes: 390x700, 390x844, 667x375 and 1280x800, as the brief names. 568x320 is drawn too, as the check for the bar's
+floor (item 7); it is not one of the brief's sizes. `layout.py devices` prints `unknown` for this repo.
 Themes: light and dark.
 
 Measured, three send receipts, sheet closed (state `bar3`). Today: 50.4% at 390x700, 48.7% at 390x844, 59.5% at
@@ -63,8 +64,11 @@ Measured, three send receipts, sheet closed (state `bar3`). Today: 50.4% at 390x
   scroll inside the cap. The Send row keeps its height.
 - 40% is the receipts' own share today (line 570, an earlier designer's pick), so a bar with receipts is never taller
   than today's receipts alone.
-- Other option, "Cap a third" (33.4%): at 667x375 the floor lifts it to 36.3% and the newest receipt's Undo is cut. With
-  an ask receipt at 390x700 the Undo is cut too. Hide it with "Hide Cap a third".
+- Loss: with three send receipts and an ask receipt at 667x375, the ask receipt's words scroll inside it (16px hidden:
+  "The reply shows at the top of the page" is cut). Today they show whole there, because today's bar is 45.9% tall. Its
+  Undo stays in sight. With an ask receipt alone (state `askonly`) the words show whole at every size.
+- Other option, "Cap a third" (33.4%): with an ask receipt and three send receipts at 390x700, the newest send
+  receipt's Undo is cut. Hide it with "Hide Cap a third".
 - Pick: 40%.
 
 ## 6. The cap holds at every size, not only on short screens
@@ -80,8 +84,11 @@ Measured, three send receipts, sheet closed (state `bar3`). Today: 50.4% at 390x
 - There: the Send row takes 8px of padding (today 12px) and Send is 44px high (today 48px), as beside an ask receipt
   today (line 548). The receipts take their short form (no stamp, items beside Undo) with any receipt, not only beside an
   ask receipt (lines 558 to 569).
-- The cap's floor, 8.5rem, replaces today's `max(40dvh, 14rem)` beside an ask receipt (line 547). It holds the Send row
-  and the newest receipt's headline and Undo at 568 by 320.
+- The cap's floor, 9.5rem (152px), replaces today's `max(40dvh, 14rem)` beside an ask receipt (line 547). At 667x375
+  the bar is 40.5%. At 568x320 it is 47.5% (today 62.8%), and the newest send receipt's headline and Undo are in sight.
+  8.5rem cut that Undo at 568x320, so 9.5rem is the measured value.
+- With an ask receipt and three send receipts at 568x320, the newest send receipt's Undo is cut. Today it is cut there too.
+  The bar's Send and the ask's Undo stay in sight.
 - Departs from: the stamp shows at 667x375 today whenever no ask receipt shows. Not blocking.
 
 ## 8. Add and Send never scroll
@@ -92,13 +99,16 @@ Measured, three send receipts, sheet closed (state `bar3`). Today: 50.4% at 390x
   box (`.stack`).
 - Today's sticky row (line 1139) cannot stop the row leaving at the top when the list is scrolled to. Its short-screen
   release beside an ask receipt (lines 1153 to 1157) put the row below the visible part. Both go.
-- What gives way, in order: the list first, then the About choices and the label. The box stays: `.askfields` keeps at
-  least 7.75rem (the label and the whole box). On a short screen it keeps 66px, and the box is 66px high there (two
-  lines, the height the page gives a list ask's edit box). When the list grows, `.askfields` scrolls to its end, so the
-  box stays in sight.
-- Checks: Add and Send in sight, and the box in sight, at all four sizes in both states. Today fails Add and Send in
-  `queue` at every size, and in `askrcpt` at 667x375.
-- Loss: at 667x375 the list box is about one ask high. At 390x700 it shows one ask whole.
+- What gives way, in order: the list, down to its floor (9.5rem, or 6rem on a short screen: its head and about one ask),
+  then the About choices, the label and the box. The row never gives way. The tray's large shrink weight
+  (`flex: 0 1000 auto`) makes it give way first. `.askfields` has no floor, so on a very short sheet the box is cut, never
+  the buttons. On a short screen the box is 66px high (two lines, the height the page gives a list ask's edit box).
+  When the list grows, `.askfields` scrolls to its end, so the box stays in sight.
+- Checks: Add and Send in sight in every New frame, at five sizes, both themes, every state. The box is in sight at the
+  brief's four sizes. At 568x320 the box is cut by up to 49px (six asks) and 24px (beside an ask receipt). Today fails
+  Add and Send in `queue` at every size, and in `askrcpt` at 667x375 and 568x320.
+- Loss: the list shows little. Asks whole in sight, of six: 1 at 390x700, 1 at 390x844, 2 at 1280x800. At 667x375 none
+  is whole: the box shows the newest ask's first line with its Edit and Remove. Item 10 says how many sit above.
 
 ## 9. On a short, wide screen the hint sits beside the buttons
 
@@ -132,3 +142,5 @@ Measured, three send receipts, sheet closed (state `bar3`). Today: 50.4% at 390x
 ## Input Needed
 
 - Item 6: Owner grant: yes. The cap holds at every size, not only on short screens.
+- Item 8: at 667x375 the list box shows one line of one ask. Is that enough, or should the open sheet on a short screen
+  also cover the bar's Send row, to give the list about 60px more? Not drawn.
