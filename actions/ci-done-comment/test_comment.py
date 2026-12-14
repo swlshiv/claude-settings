@@ -96,7 +96,7 @@ def per_job_problems(text):
         for part in ("failure()", "github.event_name == 'pull_request'"):
             if part not in step.group(1):
                 out.append(name + " step if lacks " + part)
-        # A draft run runs no job, so the draft term adds nothing, and the lane lint cannot read it (a repo changes to fit the tool).
+        # The step if has no draft term: the lane lint cannot read one (a repo changes to fit the tool).
         if "github.event.pull_request.draft" in step.group(1):
             out.append(name + " step if carries the draft term the lane lint cannot read")
         if step.group(2) != name:
@@ -156,7 +156,9 @@ def ci_done_problems(text):
     if sorted(set(got) - scheduled) != sorted(k for k in jobs if k != "ci-done" and k not in scheduled):
         out.append("ci-done must need every other job, as a block list")
     cond = (re.search(r"^    if:\s*(.*)$", job, re.M) or [None, ""])[1]
-    for part in ("!cancelled()", "github.event_name == 'pull_request'", "!github.event.pull_request.draft"):
+    # A draft run runs ci-done only while the base has a merge queue, since that draft run is the one run before the queue (owner,
+    # 18:49 CST Dec 13 2026). The if must read draft_unqueued for that draft; a bare draft exclusion skips the queued draft run.
+    for part in ("!cancelled()", "github.event_name == 'pull_request'", "draft_unqueued == 'false'"):
         if part not in cond:
             out.append("ci-done if lacks " + part)
     if not re.search(r"^      pull-requests:\s*write\s*$", job, re.M):
@@ -172,7 +174,7 @@ GOOD = """jobs:
   ci-done:
     needs:
       - a
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && ((!github.event.pull_request.draft && needs.scope.outputs.pr_full != 'false') || (github.event.pull_request.draft && needs.scope.outputs.draft_unqueued == 'false')) }}
     permissions:
       pull-requests: write
     steps:
@@ -193,7 +195,8 @@ class ChecksCaller(unittest.TestCase):
             "missing job": GOOD.replace("  ci-done:", "  other:"),
             "missed need": GOOD.replace("  a:\n", "  a:\n    runs-on: x\n  b:\n"),
             "no !cancelled": GOOD.replace("!cancelled() && ", ""),
-            "runs on drafts": GOOD.replace(" && !github.event.pull_request.draft", ""),
+            "runs on an unqueued draft": GOOD.replace("needs.scope.outputs.draft_unqueued == 'false'", "true"),
+            "skips a queued draft": GOOD.replace(" || (github.event.pull_request.draft && needs.scope.outputs.draft_unqueued == 'false')", ""),
             "read-only token": GOOD.replace("pull-requests: write", "pull-requests: read"),
             "no needs passed": GOOD.replace("needs: ${{ toJSON(needs) }}", "needs: '{}'"),
             "step commented out": GOOD.replace("      - uses:", "      # - uses:"),
