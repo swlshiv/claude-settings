@@ -506,7 +506,7 @@ def gh_write_of(segment: str) -> str:
 
 # ---- a ready mark on a head whose records page is stale (rule records-page-ready, decision records-index-at-merge)
 # The merge tool rebuilds the page on a draft, before the branch goes ready. Marking it ready first (MCP update_pull_request
-# draft:false, or the gh ready command) skips that step, so the run on the head is not the merge run. The read is merge.ready_page_state.
+# draft:false, or the gh ready command) skips that step, so the ready run is not the merge run. The read is merge.ready_page_state.
 # Cost: only a call that marks a pull request ready starts anything. Per such call: the pull request's REST reads, one git fetch of the
 # base and one of the head, a temporary worktree, one run of the generator and the worktree's removal. No file stays and no
 # process outlives the call. One call's ready reads (the transcript read and agent scan and the head read of rule ready-mcp-mark-guard,
@@ -581,7 +581,7 @@ def ready_read_cause(error: Exception, seconds: float) -> str:
 READY_PAGE_MCP_TOOL = "mcp__github__update_pull_request"
 READY_PAGE_STALE_REASON = (
     "Rule (Git, records-index-at-merge): the records page on the head of #%s is stale, and a pull request marked ready "
-    "skips the step that rebuilds it, so the run on this head would not be the merge run. Remedy: %s "
+    "skips the step that rebuilds it, so the ready run would not be the merge run. Remedy: %s "
     "(decision records-index-at-merge, only the merge tool rebuilds the records page, before the branch goes ready)"
 )
 READY_PAGE_UNKNOWN_REASON = (
