@@ -21,6 +21,7 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   reaches python, and the PostToolUse matcher covers that tool name. An MCP call with draft absent or
   true starts none, even when its body holds the ready words. The confirm row (`if` Bash(*confirm*) and
   PowerShell(*confirm*)) runs the same command: a merge with --confirm reaches python, and ci_wake.merge_calls reads it.
+  A `merge N --ready` reaches python on some row whose `if` runs for it (the head's CI watch needs python).
 - stall_watch --hook, a foreground call: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
   pythons report os.name "posix".
 Override the settings file with HOOK_PLATFORM_EXIT_SETTINGS.
@@ -192,8 +193,24 @@ class SimBootRecord(Quiet):
                                            self.script)
 
 
+def if_admits(rule, tool, command):
+    """True when a settings `if` rule (`Bash(*ready*)`) runs its hook for a call of `tool` with `command`. The reading is
+    the one lint/test_settings_matcher.py `if_matches` gives: a glob over the text, case-sensitive for Bash and not for
+    PowerShell. A copy here, not an import: that file is a test module, and importing it runs its own setup."""
+    m = re.fullmatch(r"(\w+)\((.*)\)", rule or "")
+    if not m or m.group(1) != tool:
+        return False
+    flags = re.S | (re.I if tool == "PowerShell" else 0)
+    return re.fullmatch(".*".join(re.escape(part) for part in m.group(2).split("*")), command, flags) is not None
+
+
 class CiWake(Quiet):
     script = "ci_wake.py"
+
+    def admitting_rows(self, tool, command):
+        """The ci_wake rows whose `if` runs for this call. A row with no `if` runs for each call its matcher covers."""
+        return [cmd for ev, matcher, cond, cmd in script_hooks(self.script)
+                if ev == "PostToolUse" and re.fullmatch(matcher, tool) and (cond is None or if_admits(cond, tool, command))]
 
     def command(self, tool="Bash", word="ready"):
         """The ci_wake row the harness runs for this tool and word: the PostToolUse row whose matcher covers the tool and
@@ -351,6 +368,25 @@ class CiWake(Quiet):
         plain = "merge 4399 --fast-checks"
         self.assert_merge_watch(plain, "Bash", want=False)
         self.assert_does_nothing(run_row(self.command("Bash", "confirm"), self.script, self.payload(plain)))
+
+    def test_merge_ready_reaches_python_on_a_row_whose_if_admits_it(self):
+        # A `merge N --ready` starts the CI watch of the head's run, and that watch runs in python. So some ci_wake row whose
+        # `if` runs for the call must reach python with the same bytes. Today the ready row's `if` (Bash(*ready*)) runs for it,
+        # and the shell prefilter exits before python, since the prefilter reads only `gh ... ready` and `--confirm`. Which row
+        # admits it is the builder's choice, so this asks only that one that does reaches python. Control: merge --confirm
+        # reaches python on the confirm row, as it does today.
+        self.assert_reaches_python(run_row(self.command("Bash", "confirm"), self.script, self.payload("merge 4399 --confirm")),
+                                   self.script)
+        for command, tool in (("merge 4399 --ready", "Bash"), ("~/.claude/bin/merge 4399 --ready", "Bash"),
+                              ("merge 4399 --ready", "PowerShell")):
+            with self.subTest(command=command, tool=tool):
+                payload = self.payload(command, tool)
+                rows = self.admitting_rows(tool, command)
+                self.assertTrue(rows, "no ci_wake row's if runs for %r" % command)
+                reached = [r for r in (run_row(row, self.script, payload) for row in rows) if r[1]]
+                self.assertTrue(reached, "no ci_wake row whose if runs for %r starts python" % command)
+                self.assert_reaches_python(reached[0], self.script)
+                self.assertEqual(reached[0][2], payload.encode("utf-8"))
 
     def test_multi_line_payload_reaches_python_unchanged(self):
         # `i=$(cat)` drops trailing newlines only; every other byte must arrive.
