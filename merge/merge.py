@@ -1958,12 +1958,12 @@ class Host:
         flag = "-f" if self.repo else "-F"
         c, out = self.gh(["api", "graphql", "-f", f"query={query}", flag, f"owner={owner_name[0]}", flag, f"name={owner_name[1]}", "-f", f"branch={self.base}"], self.cwd)
         if c:
-            raise Stop(f"cannot read the merge queue of {self.base}: {out}")
+            raise Stop(f"cannot read the merge queue of {self.base} {QUEUE_CITE}: {out}")
         try:
             nodes = json.loads(out)["data"]["repository"]["mergeQueue"]["entries"]["nodes"]
             return [n["pullRequest"]["number"] for n in sorted(nodes, key=lambda n: n["position"])]
         except (ValueError, KeyError, TypeError):
-            raise Stop(f"cannot read the merge queue of {self.base}: the reply holds no entries ({out[:200]})")
+            raise Stop(f"cannot read the merge queue of {self.base} {QUEUE_CITE}: the reply holds no entries ({out[:200]})")
 
     def enqueue(self, n, sha):
         """Put pull request n in the base's merge queue at head `sha` (GraphQL enqueuePullRequest, expectedHeadOid: GitHub refuses a head that moved). -> (True, "") or (False, why).
