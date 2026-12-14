@@ -14840,8 +14840,8 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
     def test_prepare_then_confirm_merges_the_head_prepare_pushed(self):
-        # The one CI run of a batch: the draft confirm pushes the page and marks the pull request ready. The ready confirm
-        # finds the page current, pushes nothing, and merges the sha the draft step pushed.
+        # The one CI run of a batch: the draft confirm pushes the page and stays a draft. The next confirm finds the page current,
+        # pushes nothing and marks the pull request ready. The confirm after that merges the sha the draft step pushed.
         self.kinds_off()
         self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
         rc, out = self.draft_confirm()
@@ -14850,7 +14850,12 @@ class RecordsRebuild(RecordsEnv):
         self.assertTrue(self.host.draft, "the draft confirm marked the pull request ready after it pushed the page")
         rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.host.readies, [7], "the ready confirm marked it ready again")
+        self.assertEqual(self.head(), prepared, "the mark run pushed a commit")
+        self.assertEqual(self.host.readies, [7], "the mark run did not mark it ready once")
+        self.assertFalse(getattr(self.host, "merged", False), "the mark run merged the pull request: " + out)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.host.readies, [7], "the merge run marked it ready again")
         # deleteBranch removes `feat` after the merge, so read the merge commit instead. Its second parent is the sha
         # the draft step pushed. The ready confirm pushed no commit after it, and waited on none.
         self.assertEqual(self.rev("origin/main^2"), prepared, "the ready confirm pushed a commit after the draft step")
