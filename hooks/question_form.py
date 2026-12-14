@@ -81,6 +81,7 @@ def install_path(*parts):
 
 
 from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
+import cut_list  # noqa: E402  the one home of a cut list's total line
 from own_session import _SESSION_ID as SESSION_ID  # noqa: E402  cloud shape only: a local writer has no own id, so a local checked-with proves nothing
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the gh logins
 
@@ -1410,6 +1411,10 @@ def item_hit(op, entry, cwd="", session_id=None):
         hit = form_str_replace_hit(entry)
         if hit[0]:
             return hit
+        if _judged_fragment(entry.get("field")):
+            hit = pointer_miss([entry.get("new_str") or ""])
+            if hit:
+                return FORM_RULE, hit
         # The stored item is unseen, so the two text rules judge the text this edit adds, in any field.
         new = [str(entry.get("new_str") or "")]
         hit = key_named_hit(new)
@@ -1453,6 +1458,9 @@ def item_hit(op, entry, cwd="", session_id=None):
     hit = decision_form_hit(op, data)
     if hit[0]:
         return hit
+    hit = page_pointer_hit(op, data)
+    if hit:
+        return FORM_RULE, hit
     hit = option_letter_hit(op, data)
     if hit:
         return "option-letter-keys", hit
@@ -1470,6 +1478,7 @@ def item_hit(op, entry, cwd="", session_id=None):
 # The one home of "which ArtifactData writes are waiting-page item writes". hooks/guard.py (the form
 # check) and hooks/call_judge.py (the model review) both read it, so the two never disagree on a write.
 WAITING_ITEMS = "items"
+WAITING_ASKS = "asks"  # the owner's own questions, each answered by a session in its `reply`
 ITEM_OPS = ("set", "update", "str_replace")
 
 
@@ -1575,6 +1584,21 @@ def park_id_hit(op, data) -> str:
     return ""
 
 
+def _write_entries(tool_input):
+    """The (op, entry) of each write of one ArtifactData call, a batch's writes or the call itself."""
+    if tool_input.get("action") == "batch":
+        return [(w.get("op"), w) for w in tool_input.get("writes") or [] if isinstance(w, dict)]
+    return [(tool_input.get("action"), tool_input)]
+
+
+def ask_writes(tool_input, cwd=""):
+    """The (op, entry) writes of collection `asks` on this repo's waiting page. Only the reply judge reads them: no
+    form rule judges an ask."""
+    writes = [(op, e) for op, e in _write_entries(tool_input)
+              if op in ITEM_OPS and e.get("collection") == WAITING_ASKS]
+    return writes if writes and is_waiting_page(tool_input, cwd) else []  # glossary-ok: the name main already uses
+
+
 def page_item_hit(tool_input, cwd="", session_id=None):
     """((rule, matched), writes) for one ArtifactData call. `writes` are the (op, entry) item writes of
     this repo's waiting page, empty for a read, another collection or another page (such a write still gets the check for an option keyed none). The hit is the first
@@ -1582,10 +1606,7 @@ def page_item_hit(tool_input, cwd="", session_id=None):
     item write, so it is never in `writes`."""
     if not isinstance(tool_input, dict):
         return PASS, []
-    if tool_input.get("action") == "batch":
-        entries = [(w.get("op"), w) for w in tool_input.get("writes") or [] if isinstance(w, dict)]
-    else:
-        entries = [(tool_input.get("action"), tool_input)]
+    entries = _write_entries(tool_input)
     writes = [(op, e) for op, e in entries if op in ITEM_OPS and e.get("collection") == WAITING_ITEMS]
     metas = [(op, e) for op, e in entries
              if op in ("set", "update") and e.get("collection") == "meta" and e.get("doc_id") == "page"]
@@ -1670,6 +1691,29 @@ def judged_item_writes(writes, cwd=""):
             continue
         judged.append({"op": op, "doc_id": entry.get("doc_id"), "data": data})
     return judged
+
+
+def reply_item_writes(writes, cwd=""):
+    """The writes of a page item or ask that the reply judge reads (decision page-reply-in-proportion). An update
+    whose data carries a non-blank `reply` is read as {"op", "doc_id", "data"}, the data cut to `reply` and `lastAnswer`
+    (the owner's words on an item), closed or not: an answer closes its item in the same write as its reply. A str_replace on `reply`
+    is read as {"op", "doc_id", "field", "new_str"}: its new_str alone. `cwd` reads a `file_path`, as
+    judged_item_writes does. A set is not read: it writes a whole document, a new item or a restore of the repo copy
+    (republish.md), whose reply is no new reply and whose ask the live page does not hold yet. A session replies with
+    update."""
+    found = []
+    for op, entry in writes:
+        if op == "str_replace":
+            if entry.get("field") == "reply" and isinstance(entry.get("new_str"), str) and entry["new_str"].strip():
+                found.append({"op": op, "doc_id": entry.get("doc_id"), "field": "reply", "new_str": entry["new_str"]})
+            continue
+        data = _write_data(entry, cwd)
+        if op != "update" or not isinstance(data, dict):
+            continue
+        if isinstance(data.get("reply"), str) and data["reply"].strip():
+            found.append({"op": op, "doc_id": entry.get("doc_id"),
+                          "data": {key: data[key] for key in ("reply", "lastAnswer") if key in data}})
+    return found
 
 
 # ------------------------------------------------------------------ an option's key is its position's letter
@@ -2293,7 +2337,92 @@ def _chat_question_hit(question, options):
     if miss:
         return DEPARTS_RULE, miss
     miss = _chat_sentence_miss(text, options)
+    if miss:
+        return FORM_RULE, miss
+    miss = pointer_miss(_all_strings(question)) or chat_recommendation_miss(question, options)
     return (FORM_RULE, miss) if miss else PASS
+
+
+# ------------------------------------------------------------------ two items code reads before the question judge's model call
+#
+# Owner, 23:58 CST Dec 12, 2026 (decision question-reviewer-agent-hook): of the question judge's refusals, the bare "item N"
+# or "feature N" pointer (judge item 6) and the missing recommendation (item 7) are plain words in the text, so code refuses
+# them with no model call. Each returns a miss that the form rule (question-form) carries. The model still reads any other
+# pointer outside the box, such as "my earlier message". A page decision already needs a valid `recommended` and `why`
+# (recommendation_miss), so only a chat box needs the recommendation check.
+POINTER_FROM = "2026-12-13T00:00:00-06:00"  # a set of an item added before this is not judged, so a rebuild of old items passes
+# "item 12", "items 3", "feature 4", "item #7". A gloss starts right after the number: a bracket, a comma, a colon, a dash or a quote.
+BARE_POINTER = re.compile(r"\b(?:items?|features?)[ \t]*#?[ \t]*\d+\b(?![ \t]*[(,:\u2014\u2013\"\u201c]|[ \t]+-[ \t])", re.I)
+# A source line cites its source by id in the form the owner's rulings use ("Based on (ruling): owner, item 1122 pick c"), and the
+# box's "Page item:" line names the item it moved to: neither is a pointer the reader must open.
+POINTER_EXEMPT_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?(?:Based on|Page item)\b", re.I)
+POINTER_MISS = ("%s points outside the question: the owner reads the question alone, so say what it is in plain words, or "
+                "follow it with a bracket or a comma and what it names")
+RECOMMEND_WORD = re.compile(r"recommend", re.I)
+NO_RECOMMENDATION_MISS = ("no option is recommended: end the label of the one option you recommend with (Recommended)")
+
+
+# Words that say nothing about what a pointer names: the rest of the sentence after "item 12" holds no word of 4+ letters
+# outside this list, so the owner still has to open the item ("see item 12 for details", "item 12 is still open").
+POINTER_FILLER = frozenset("""still open closed answered done settled ruled decided pending waiting there here above below
+    details detail more this that same also already with from about what when then says said pick picks picked reply answer
+    answers please thanks next first last have been were will would should could before after again just only""".split())
+SENTENCE_END = re.compile(r"[.;!?](?:\s|$)")
+
+
+# A pointer that opens its sentence (after a bullet, a form label or "and"/"but") is the sentence's subject, so the words
+# after it can say what it is. A pointer in the middle of a sentence ("See item 92 for the ruling") is an object, and still points.
+SENTENCE_LEAD = re.compile(r"^[\s>*+-]*(?:[\w ()]{1,20}:\s*)?(?:(?:and|but|also|so|now|then)\s+)?$", re.I)
+
+
+def _glossed(before, rest) -> bool:
+    """True when the pointer opens its sentence (`before` is the text ahead of it on its line) and the rest of that
+    sentence holds a word of 4+ letters that is no POINTER_FILLER word, such as "Item 12 covers the spawn judge": the
+    plain words say what it is."""
+    ends = list(SENTENCE_END.finditer(before))
+    if not SENTENCE_LEAD.match(before[ends[-1].end():] if ends else before):
+        return False
+    end = SENTENCE_END.search(rest)
+    words = re.findall(r"[A-Za-z]{4,}", rest[:end.start()] if end else rest)
+    return any(word.lower() not in POINTER_FILLER for word in words)
+
+
+def bare_pointer(text) -> str:
+    """The first bare pointer ("item 12", "feature 3" with no gloss right after it, and no plain words after it that say
+    what it is as the subject of its sentence) in `text`, else "". Code spans, and the lines POINTER_EXEMPT_LINE names,
+    are not read."""
+    for line in _masked(str(text)).split("\n"):
+        if POINTER_EXEMPT_LINE.match(line):
+            continue
+        for found in BARE_POINTER.finditer(line):
+            if not _glossed(line[:found.start()], line[found.end():]):
+                return found.group(0)
+    return ""
+
+
+def pointer_miss(texts) -> str:
+    """The POINTER_MISS text for the first of `texts` that holds a bare pointer, else ""."""
+    for text in texts:
+        found = bare_pointer(text)
+        if found:
+            return POINTER_MISS % ("`%s`" % found)
+    return ""
+
+
+def page_pointer_hit(op: str, data) -> str:
+    """The pointer miss for a page write of a decision or task, over the fields the owner reads (`context`, `why`, `steps`,
+    `options`); never his `lastAnswer`. A closed item passes, and so does a `set` added before POINTER_FROM."""
+    if not _open_decision(data, ("decision", "task")):
+        return ""
+    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"], POINTER_FROM):
+        return ""
+    return pointer_miss(_all_strings([data.get(field) for field in ("context", "why", "steps", "options")]))
+
+
+def chat_recommendation_miss(question, options) -> str:
+    """NO_RECOMMENDATION_MISS when no option label or description, and not the question text, holds the word recommend, else ""."""
+    texts = [str(question.get("question") or "")] + [_option_text(o, key) for o in options for key in ("label", "description")]
+    return "" if any(RECOMMEND_WORD.search(text) for text in texts) else NO_RECOMMENDATION_MISS
 
 
 # ------------------------------------------------------------------ a decision on another repo is checked with that repo
@@ -2827,15 +2956,36 @@ def _read_steps(root):
                 pass
 
 
+# A step note's bookkeeping about who holds a step: it names no ruling.
+BOOKKEEPING_PHRASE = re.compile(r"\b(?:lane:\s*|waiting\s+on\s+(?:the\s+)?)owner(?![\w-])", re.I)
+SLUG_OR_PATH = re.compile(r"[\w.~/\\-]+")  # a token; it is a slug or a path when it holds "-", "/" or "\"
+NOT_SLUGS = frozenset(("owner-typed", "owner-approved", "owner-ruled", "owner-picked"))
+OWN_RULING_ID = re.compile(r"(?<![\w-])own-\w", re.I)  # an `own-` id, alone or in a file path: it cites a ruling
+
+
+def _drop_slug_or_path(match) -> str:
+    token = match.group()
+    name = token.lstrip(".-").rstrip("./\\-")  # without the sentence's own punctuation
+    if not set(name) & set("-/\\") or name.lower() in NOT_SLUGS or OWN_RULING_ID.search(name):
+        return token
+    return " "
+
+
+def _ruling_test_text(sentence) -> str:
+    """`sentence` as _step_rulings tests it for a ruling word: with no bookkeeping phrase, slug or path, since a
+    word inside one names no ruling."""
+    return SLUG_OR_PATH.sub(_drop_slug_or_path, BOOKKEEPING_PHRASE.sub(" ", sentence))
+
+
 def _step_rulings(steps, words):
     """The top STEP_TOP ruling units of the step notes by word overlap with `words`, as `<step id>: <text>`
-    lines. A unit is a sentence holding Ruling, owner or shiv, plus the sentence after it (a ruling's detail
-    often sits there). Overlap 0 never counts."""
+    lines. A unit is a sentence holding Ruling, owner or shiv (as _ruling_test_text reads it), plus the sentence
+    after it (a ruling's detail often sits there). Overlap 0 never counts."""
     scored = []
     for step_id, fields in sorted(steps.items()):
         sentences = [s for f in fields if isinstance(f, str) for s in SENTENCE_SPLIT.split(f.strip()) if s]
         for i, sentence in enumerate(sentences):
-            if not RULING_WORDS.search(sentence):
+            if not RULING_WORDS.search(_ruling_test_text(sentence)):
                 continue
             tail = sentences[i + 1] if i + 1 < len(sentences) and not RULING_WORDS.search(sentences[i + 1]) else ""
             unit = (sentence + " " + tail).strip()
@@ -3198,17 +3348,25 @@ def is_based_line(line) -> bool:
 _NO_BULLET_MARK = re.compile(r"^[ \t>]*(?:\d{1,9}[.)][ \t]*)?")
 
 
-# A reply may write the Goal label in bold. The page draws only the plain `Goal:`, so the bold forms are read here, in
-# the reply reader alone, and the shared GOAL_LINE stays plain.
-_BOLD_GOAL = re.compile(r"^(?:\*\*Goal:\*\*|\*\*Goal\*\*:)", re.I)
+# A reply may write each form label in bold: `**Goal:**`, `**Goal**:`, `**Problem (rule):**`, `**Problem (rule)**:`,
+# `**Problem** (rule):`. The page draws only the plain labels, so the bold forms are read here, in the reply reader
+# alone, and the shared patterns stay plain.
+_BOLD_LABEL = re.compile(r"^\*\*(Goal|Problem|Based on|Departs from)((?:[ \t]*\([^()\n]*\))?)(?::\*\*|\*\*:)"
+                         r"|^\*\*(Goal|Problem|Based on|Departs from)\*\*([ \t]*\([^()\n]*\)):", re.I)
+
+
+def _plain_label(match) -> str:
+    """The plain form of a bold form label that _BOLD_LABEL matched."""
+    return "%s%s:" % (match.group(1) or match.group(3), match.group(2) or match.group(4) or "")
 
 
 def reply_lines(section, keep_bullet=False) -> str:
-    """`section` with each line's leading quote mark, bullet or number taken off, and a bold Goal label made plain:
-    the text the form patterns read. With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from
+    """`section` with each line's leading quote mark, bullet or number taken off, and a bold form label made plain
+    (Goal, Problem, Based on, Departs from): the text the form patterns read. With `keep_bullet` the bullet stays, so OPTION_KEY can tell a bulleted `a:` from
     a key."""
     mark = _NO_BULLET_MARK if keep_bullet else _LIST_MARK
-    return "\n".join(_BOLD_GOAL.sub("Goal:", mark.sub("", line, count=1), count=1) for line in str(section).splitlines())
+    return "\n".join(_BOLD_LABEL.sub(_plain_label, mark.sub("", line, count=1), count=1)
+                     for line in str(section).splitlines())
 
 
 def offers_options(section) -> bool:
@@ -3225,7 +3383,7 @@ def offers_options(section) -> bool:
 def reply_questions(section) -> list:
     """The questions of a reply's Input Needed item, each as its own text, in order. A Goal line starts a new question
     when the one before it already holds a Goal line; an option line starts one when its digit prefix differs from the
-    last option's (1a, 1b, then 2a). Lines before the first start stay with the first question, so a single question is
+    last option's (1a, 1b, then 2a; with a colon only `2a:` counts). Lines before the first start stay with the first question, so a single question is
     one text. Repeated plain keys (a, b, then a, b) start none: the key check refuses those."""
     plain = reply_lines(section).splitlines()
     kept = reply_lines(section, keep_bullet=True).splitlines()
@@ -3233,8 +3391,9 @@ def reply_questions(section) -> list:
     for text, line in zip(plain, kept):
         match = OPTION_KEY.match(line)
         key = match.group("key").lower() if match and not (match.group("bullet") and match.group("close") == ":") else ""
-        # A colon after a digit key (`2x: slow`) is an evidence line, not a key that starts a question.
-        prefix = "" if match and match.group("close") == ":" else re.match(r"\d*", key).group(0)
+        # A colon after a digit key starts a question only for `a` (`2a:`, the first option, like `2a)`). `2x: slow`
+        # is an evidence line.
+        prefix = "" if match and match.group("close") == ":" and not key.endswith("a") else re.match(r"\d*", key).group(0)
         goal = bool(GOAL_LINE.match(text))
         if now and ((goal and has_goal) or (prefix and digits and prefix != digits)):
             questions.append("\n".join(now))
@@ -3282,7 +3441,7 @@ def based_source_hit(section, read_texts) -> str:
             return "%r names no source: a path, a command in backticks, a run id or a URL" % line
         if read_texts is not None and not any(t in text for text in read_texts for t in tokens):
             return "%r names a source this session has not read since its last compaction (%s)" % (
-                line, ", ".join(tokens[:3]))
+                line, cut_list.joined(tokens, 3))
     return ""
 
 

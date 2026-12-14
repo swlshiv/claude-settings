@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""At Stop, a model (Haiku) reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking or a claim about main, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
+"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. A finding on one of the eleven older rules comes back as a note on the next turn and writes one guard.log line; a finding on one of the two newer rules writes one line per finding and prints nothing.
 
 It is a command hook, not a `type: prompt` hook, because a prompt hook cannot exit on a field
 in code. This hook does: `stop_hook_active` true means this Stop is already a rewrite, so it
 exits 0 at once and never calls the model.
 
-The model call is `decision_watch.invoke_model`, the one home for it: Haiku at effort xhigh,
+The model call is `decision_watch.invoke_model`, the one home for it: the model and effort of this judge's row in the model table (decision agent-model-cap),
 `--safe-mode`, no tools, and an empty config dir and scratch cwd, so the child cannot fire this
 hook again. This file passes its own accepted answer, `{"ok": true|false}`; any other key rides along unchecked. A Stop that sends only the two newer rules accepts an answer with no `ok`, since
 it reads none; the prompt with the older rules still needs `ok`.
@@ -52,6 +52,12 @@ count with no REST confirmation is flagged. Cost: no new process start, no new f
 over the reply and runs before the model module loads; a Stop that holds the trigger words sends the older
 rules' prompt, and every other Stop sends the two newer rules' prompt.
 
+State claim: a reply that, outside quoted text, matches STATE_CLAIM ("no stored <word>", "cannot say anything true",
+"says nothing true"; `has_state_claim`) is judged on every Stop too, so the model can check that the reply cites a read
+that backs a claim of tool, check or store state (rule verification-report-unknown-reads). Code finds the phrase; the
+model decides. Cost: no new model call and no new process; the match is one regex over the reply, outside quoted text, and
+on a hit the Stop sends the older rules' prompt instead of the two newer rules' prompt. Hit rate: unmeasured.
+
 A finding writes one line to guard.log through `guard_core.record` (decision `noted`; for the older reason, rule =
 the first older rule id it names, else the first newer rule id it names, else `reply-judge`; for a `new_rules` item, rule = its id; matched = `duration_ms=<n> duration_api_ms=<n> stop=<n> <reason>`, the two durations being the model call's own, in milliseconds, at the front so the log's cut at its end keeps them). The
 advisor reads the older rules' lines at each cull; the owner reads the two newer rules' lines at his review.
@@ -65,14 +71,15 @@ prompt it sends, so rule verification-report-unknown-reads flags a bare claim ab
 ruleset requires no checks", that names no source and that no read backs. A Stop the sample skips sends the newer-two
 prompt with this one check added, and its answer may then set `ok` false for a finding on that rule alone; any other `ok`
 false there is ignored. The reader is swlshiv_precompaction.read_call_texts (agents=True), the one home of what a session
-read. The list is bounded by size (READS_MAX characters, each entry cut to READ_ITEM_MAX), not by a count: the reads that
-share a token with the reply come first, then the newest. A list with a read left out, or with a transcript line that did
+read, over the main transcript and the agents' files in its subagents/ folder (Claude Code keeps an agent's records there,
+not in the main transcript; at most AGENT_FILES_BYTES_MAX bytes of them, and a file left out makes the list partial). The main transcript is read from its end back to its last compaction, at most MAIN_TRANSCRIPT_BYTES_MAX bytes, and a cut by that cap makes the list partial. The list is bounded by size (READS_MAX characters, each entry cut to READ_ITEM_MAX), not by a count: the reads that
+share a token with the reply come first, then the reads that share content words with it (most shared first), then the newest. A list with a read left out, or with a transcript line that did
 not parse, is partial; the prompt then bars the judge from saying that no read backs a claim, and the correction line says
 the reply named no source. A transcript that cannot be read, or that holds no record that parses, reads unknown: the prompt
 carries no list and no instruction to flag a bare claim, so no note comes of it. When the judge flags a bare claim, the note
 also tells the session to open its next reply with a visible correction line to the owner, not to fix the claim quietly
 (owner, 23:29 CST Dec 12, 2026); a main-claim finding gets no such line. It stays a note and never refuses. Cost: one read
-of the transcript on each Stop with a reply; still one model call per Stop, never two; the prompt grows by the Reads
+of the transcript's tail (at most MAIN_TRANSCRIPT_BYTES_MAX bytes), and of up to AGENT_FILES_BYTES_MAX bytes of the agents' files, on each Stop with a reply; still one model call per Stop, never two; the prompt grows by the Reads
 sentence (READS_SENTENCE, about 720 characters, and 160 more when the list is partial) and at most READS_MAX characters of
 list (unmeasured; the durations on each guard.log line show it); no new process, file or timer.
 
@@ -135,6 +142,11 @@ QUOTED_TEXT = re.compile(r'"[^"\n]*"|“[^”\n]*”')
 # reply cites a read of origin/main. A hit only runs the judge.
 MAIN_CLAIM = re.compile(r"\bmain['’]s\s+own\b|\bsame\s+as\s+main\b|\bmatch(?:es|ed)?\s+main\b"
                         r"|\b(?:no|not)\s+worse\s+than\s+main\b|\bno\s+regression\b", re.I)
+# A claim that tool, check or store state is a fact (rule verification-report-unknown-reads): code finds the shape, the
+# model judges whether the reply itself cites a read that backs it. "no stored" needs the "no", so a
+# "stored login check" result never matches.
+STATE_CLAIM = re.compile(r"\bno\s+stored\s+\w+|\bcan(?:['’]?t|not)\s+say\s+anything\s+true\b"
+                         r"|\bsays?\s+nothing\s+true\b", re.I)
 # Markdown bold, italics, code and a closing bracket or quote may follow the end mark of a sentence.
 CLOSERS = "*_~`)]}\"' "
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])[*_~`)\]}\"']*\s+|\n")
@@ -153,6 +165,11 @@ def has_main_claim(reply):
     return bool(MAIN_CLAIM.search(QUOTED_TEXT.sub("", reply)))
 
 
+def has_state_claim(reply):
+    """True when the reply, outside quoted text, states tool, check or store state as fact by a known phrase."""
+    return bool(STATE_CLAIM.search(QUOTED_TEXT.sub("", reply)))
+
+
 JUDGED_RULES = ("output-start-with-point", "style-cut-narration",
                 "output-never-paste-passing-output", "output-never-hand-off-doable-step",
                 "style-table-gold-column", "questions-go-to-owner",
@@ -166,8 +183,20 @@ JUDGE_RULE = "reply-judge"  # the guard.log rule when the reason names none of J
 REPLY_MAX = 12000  # the prompt rides stdin, so no argv cap; the clip bounds cost and latency only (unmeasured)
 # The read list bounds the prompt by size, not by a count of entries: the newest entries that fit READS_MAX characters
 # ride, each cut to READ_ITEM_MAX. Both are unmeasured guesses; the guard.log durations show whether the prompt grew.
-READS_MAX = 3000
-READ_ITEM_MAX = 200
+READS_MAX = 3000  # time-pinned-ok: a size cap in characters, not an item count, the form decision outsider-fixed-numbers allows; it bounds cost and latency only, and a cut list only makes the note less likely
+READ_ITEM_MAX = 200  # time-pinned-ok: a size cap in characters on one entry, not an item count, the form decision outsider-fixed-numbers allows; it bounds cost and latency only
+# Claude Code keeps each agent's records in <session>/subagents/agent-*.jsonl beside the main transcript, not in it. The
+# newest files are read until AGENT_FILES_BYTES_MAX bytes are taken; a file left out makes the list partial (unmeasured guess).
+AGENT_FILES_BYTES_MAX = 20 * 1024 * 1024  # time-pinned-ok: a size cap in bytes, the form decision outsider-fixed-numbers allows; a cut makes the list partial, never a refusal
+# The main transcript is read from its end back to the last compaction, but never more than this many bytes; a cut makes the
+# list partial (unmeasured guess; sessions of 87-224 MB read in 0.8 s and 490 MB whole).
+MAIN_TRANSCRIPT_BYTES_MAX = 8 * 1024 * 1024  # time-pinned-ok: a size cap in bytes, the form decision outsider-fixed-numbers allows; a cut makes the list partial, never a refusal
+# Words that say nothing about a claim; the keyword pass of read_list drops them from the reply and from each read.
+STOPWORDS = frozenset(
+    "a about all also an and any are as at be been being but by can could did do does done each for from had has have how "
+    "if in into is it its just may more most no not of on one only or other our out over same should so some such than "
+    "that the their them then there these they this those to too up use used was we were what when where which while who "
+    "will with would you your yes git file files run runs ran".split())
 
 # The gh login clause of output-never-hand-off-doable-step (decision act-in-place): a gh command runs as
 # whichever login is active on the owner's computer.
@@ -245,6 +274,12 @@ INSTRUCTIONS_OLDER = (
     "verification-report-unknown-reads: flag a reply that says a change matches main, is main's own, or is no worse than main "
     "(no regression) without citing a read of origin/main, a path:line on main or a main screenshot. "
     "Never flag such a claim that cites such a read: a path:line on main, a main screenshot or a read of origin/main. "
+    "Also flag a reply that states tool, check or store state as fact, such as GCM has no stored login here or a Case: "
+    "line can't say anything true, with no read of it cited in the reply itself: a command, a path:line or a tool result "
+    "named in it. "
+    "Never flag such a state claim that cites such a read in the reply: a command, a path:line or a tool result. "
+    "Never flag such a state claim that sits in quoted text, since quoted text states no fact of the reply's own. "
+    "Never flag such a state claim that is a question rather than a fact. "
 )
 
 INSTRUCTIONS_NEW = (
@@ -386,17 +421,98 @@ def route_rows_block(reply):
         return ""
 
 
+def agent_file_records(transcript_path, reader, since=""):
+    """(records, partial): the records of the session's agents (read through `reader`, _transcript.read_transcript_counted), from <transcript without .jsonl>/subagents/agent-*.jsonl,
+    newest file first, until AGENT_FILES_BYTES_MAX bytes are taken. A record stamped before `since` (an ISO time: the main
+    session's last compaction) is left out. partial is true when a file was left out for size, did not open, or held a
+    line that did not parse. No folder is no agents: ([], False)."""
+    import glob
+    folder = transcript_path[:-6] if transcript_path.endswith(".jsonl") else transcript_path
+    files = []
+    for path in glob.glob(os.path.join(glob.escape(folder), "subagents", "agent-*.jsonl")):
+        try:
+            files.append((os.path.getmtime(path), os.path.getsize(path), path))
+        except OSError:
+            pass
+    records, partial, taken = [], False, 0
+    for _, size, path in sorted(files, reverse=True):
+        if taken + size > AGENT_FILES_BYTES_MAX:
+            partial = True
+            continue
+        try:
+            recs, bad = reader(path)
+        except (OSError, ValueError):
+            partial = True
+            continue
+        taken += size
+        partial = partial or bool(bad)
+        # An agent's own compaction must not clear the main session's reads, so its boundary records are dropped.
+        records += [r for r in recs if r.get("subtype") != "compact_boundary"
+                    and not (since and isinstance(r.get("timestamp"), str) and r["timestamp"] < since)]
+    return records, partial
+
+
+def merge_by_time(records):
+    """`records` in time order: a stable sort on each record's timestamp, a record with none taking the one before it, so
+    the main session's order is kept and an agent's reads fall where they happened."""
+    keyed, last = [], ""
+    for rec in records:
+        stamp = rec.get("timestamp")
+        last = stamp if isinstance(stamp, str) else last
+        keyed.append((last, rec))
+    return [rec for _, rec in sorted(keyed, key=lambda pair: pair[0])]
+
+
+def last_compaction_time(records):
+    """The timestamp of the newest compact_boundary record of `records`, or "" when none carries one."""
+    for rec in reversed(records):
+        if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+            return rec["timestamp"] if isinstance(rec.get("timestamp"), str) else ""
+    return ""
+
+
+def content_words(text):
+    """The set of lowercase words of `text` (runs of letters and digits, so a path or a hyphenated slug splits into its
+    parts) that are at least three characters, no stopword, with a trailing plural `s` dropped."""
+    words = set()
+    for word in re.findall(r"[a-z0-9]+", text.casefold()):
+        if len(word) >= 3 and word not in STOPWORDS:
+            words.add(word[:-1] if len(word) > 3 and word.endswith("s") else word)
+    return words
+
+
+def rank_reads(entries, reply):
+    """The indexes of `entries` (newest first) in the order the list fills: first the reads that share a source token with
+    `reply` (swlshiv_precompaction.source_tokens: a path, URL, command, hash or record slug), newest first; then the reads
+    that share content words with it (content_words), the most shared first, newest first among equals, so a bare claim
+    that names no source still keeps its read; then the rest, newest first."""
+    import swlshiv_precompaction
+    tokens = swlshiv_precompaction.source_tokens(reply)
+    reply_words = content_words(reply)
+    keyed = []
+    for i, line in enumerate(entries):
+        if any(t in line for t in tokens):
+            keyed.append((0, 0, i))
+        else:
+            shared = len(reply_words & content_words(line))
+            keyed.append((1, -shared, i) if shared else (2, 0, i))
+    return [i for _, _, i in sorted(keyed)]
+
+
 def read_list(transcript_path, reply=""):
     """What the session and its agents read since the last compaction, as short lines (a path, a command, a URL, a
     pattern), oldest first, with whether the list is partial: (lines, partial). None when that cannot be read (no path,
     no file, an unreadable file, no record that parses, any error). None is unknown: the prompt then carries no list and
     no instruction to flag a bare claim. The reader is swlshiv_precompaction.read_call_texts (agents=True), the one
-    home of what a session read, over lint/_transcript.read_transcript_counted.
-    The list is bounded by size: each entry is cut to READ_ITEM_MAX and a repeat keeps its newest place. The entries that
-    share a token with the reply (swlshiv_precompaction.source_tokens: a path, URL, command, hash or record slug) are
-    taken first, newest first, then the rest newest first, until READS_MAX characters are full. The list is partial
-    when an entry was left out or a transcript line did not parse. Cost: one read of the transcript on each Stop with a
-    reply. Never raises."""
+    home of what a session read, over lint/_transcript.read_transcript_tail_counted and read_transcript_counted, on the main transcript and on the agents'
+    files in its subagents/ folder (agent_file_records).
+    The main transcript is read from its end back to its last compaction (_transcript.read_transcript_tail_counted), at
+    most MAIN_TRANSCRIPT_BYTES_MAX bytes; a cut by that cap makes the list partial.
+    The list is bounded by size: each entry is cut to READ_ITEM_MAX and a repeat keeps its newest place. The entries fill
+    in the order of rank_reads (a shared source token, then shared content words, then newest) until READS_MAX characters
+    are full. The list is partial when an entry was left out, the byte cap cut the transcript, or a transcript line did
+    not parse. Cost: one read of the transcript's tail (at most MAIN_TRANSCRIPT_BYTES_MAX bytes), and of up to
+    AGENT_FILES_BYTES_MAX bytes of the agents' files, on each Stop with a reply. Never raises."""
     try:
         if not isinstance(transcript_path, str) or not os.path.isfile(transcript_path):
             return None
@@ -405,9 +521,13 @@ def read_list(transcript_path, reply=""):
         if lint not in sys.path:
             sys.path.append(lint)
         import _transcript
-        records, bad = _transcript.read_transcript_counted(transcript_path)
+        records, bad, cut = _transcript.read_transcript_tail_counted(transcript_path, MAIN_TRANSCRIPT_BYTES_MAX)
         if not records:
             return None  # no record parsed at all is unknown, not zero reads
+        agent_records, agents_partial = agent_file_records(
+            transcript_path, _transcript.read_transcript_counted, last_compaction_time(records))
+        records = merge_by_time(records + agent_records)
+        bad = bad or agents_partial or cut
         entries, seen = [], set()
         for text in reversed(swlshiv_precompaction.read_call_texts(records, agents=True)):
             line = " ".join(text.split())
@@ -415,17 +535,15 @@ def read_list(transcript_path, reply=""):
                 continue
             seen.add(line)
             entries.append(line)  # newest first
-        tokens = swlshiv_precompaction.source_tokens(reply)
-        related = [any(t in line for t in tokens) for line in entries]
-        order = [i for i in range(len(entries)) if related[i]] + [i for i in range(len(entries)) if not related[i]]
+        order = rank_reads(entries, reply)
         kept, size = set(), 0
         for i in order:
-            cut = entries[i] if len(entries[i]) <= READ_ITEM_MAX else entries[i][:READ_ITEM_MAX - 3] + "..."
-            if size + len(cut) + 1 > READS_MAX:
+            cut_line = entries[i] if len(entries[i]) <= READ_ITEM_MAX else entries[i][:READ_ITEM_MAX - 3] + "..."
+            if size + len(cut_line) + 1 > READS_MAX:
                 break
             kept.add(i)
-            size += len(cut) + 1
-            entries[i] = cut
+            size += len(cut_line) + 1
+            entries[i] = cut_line
         lines = [entries[i] for i in sorted(kept, reverse=True)]
         return lines, bool(bad) or len(kept) < len(entries)
     except Exception as exc:
@@ -607,7 +725,8 @@ def main():
         stop_n = count_this_stop(hook.get("session_id"))
         older = not (stop_n - 1) % SAMPLE_EVERY or bool(
             TABLE_SEPARATOR.search(reply) or BLOCKED_ON.search(reply) or SEARCH_TOTAL.search(reply)
-            or has_cost_rank(reply) or has_main_claim(reply) or has_input_needed(reply))
+            or has_cost_rank(reply) or has_main_claim(reply) or has_state_claim(reply)
+            or has_input_needed(reply))
         import decision_watch
         # Cost of this call: one model call per Stop, whichever prompt it sends and never a second one; one
         # guard.log append for the call's own judge-call line (written by invoke_model), plus one per finding; no
@@ -621,7 +740,7 @@ def main():
         reads = read_list(hook.get("transcript_path"), reply)
         verdict, error = decision_watch.invoke_model(
             build_prompt(reply, older, reads), timeout=model_timeout,
-            shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY, log_as=("Stop", hook.get("session_id")))
+            shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY, row="reply judge", log_as=("Stop", hook.get("session_id")))
     except Exception as exc:
         error, verdict = "%s: %s" % (type(exc).__name__, exc), None
     if error:
