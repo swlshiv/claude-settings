@@ -5836,6 +5836,144 @@ class AgentEndReapTests(unittest.TestCase):
         self.assertEqual(len(denied), 1, "the injected PermissionError was never reached")
         self.assertIn("payload 3", raws)
 
+    # The token log (decision agent-end-reap-stops-what-a-finished-agent-left, "The token log"). Each case runs one
+    # SubagentStop payload through main(), as the hook does. The agent id names no worktree, so the reap stays out.
+    USAGE_A = {"input_tokens": 10, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 100, "output_tokens": 7}
+    USAGE_B = {"input_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 300, "output_tokens": 9}
+
+    def token_folder(self):
+        """A fresh folder under this run's temp root. It holds the config dir the case sets for main()."""
+        folder = tempfile.mkdtemp(prefix="tokens_", dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, folder, True)
+        return folder
+
+    def end_agent(self, folder, transcript):
+        """Runs one SubagentStop payload through main() with CLAUDE_CONFIG_DIR at FOLDER. A None TRANSCRIPT leaves
+        agent_transcript_path out of the payload. Returns main()'s exit code."""
+        payload = {"hook_event_name": "SubagentStop", "agent_id": "tokagent01", "agent_type": "general-purpose",
+                   "cwd": self.repo}
+        if transcript is not None:
+            payload["agent_transcript_path"] = transcript
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": folder}), \
+                mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))):
+            return self.reap.main()
+
+    def token_lines(self, folder):
+        """The token log's lines as written, or [] when no log exists, so a missing log fails a count, not a read."""
+        path = os.path.join(folder, "state", "agent-end-tokens.jsonl")
+        if not os.path.exists(path):
+            return []
+        with io.open(path, encoding="utf-8") as handle:
+            return handle.read().splitlines()
+
+    def write_transcript(self, folder, entries):
+        """An agent transcript under FOLDER, one JSON line per entry. Returns its path."""
+        path = os.path.join(folder, "agent-transcripts", "agent-tok-%s.jsonl" % uuid.uuid4().hex[:10])
+        write(path, "".join(json.dumps(entry) + "\n" for entry in entries))
+        return path
+
+    @staticmethod
+    def brief_entry(text):
+        return {"type": "user", "message": {"role": "user", "content": text}}
+
+    @staticmethod
+    def reply_entry(message_id, usage=None):
+        message = {"id": message_id, "role": "assistant", "model": "claude-haiku-5-5",
+                   "content": [{"type": "text", "text": "done"}]}
+        if usage is not None:
+            message["usage"] = usage
+        return {"type": "assistant", "message": message}
+
+    @contextlib.contextmanager
+    def counted_opens(self, names):
+        """Yields a list that gets (basename, mode) for each open() the reaper makes on a file whose basename is in
+        NAMES. Each open goes on to the real one."""
+        real_open = io.open
+        opened = []
+
+        def counting_open(file, mode="r", *args, **kwargs):
+            name = os.path.basename(str(file))
+            if name in names:
+                opened.append((name, mode))
+            return real_open(file, mode, *args, **kwargs)
+
+        with mock.patch.object(self.reap, "open", new=counting_open, create=True):
+            yield opened
+
+    def test_an_agent_end_reads_its_transcript_once_and_appends_one_token_line(self):
+        """One agent end reads its transcript once and appends one token line."""
+        folder = self.token_folder()
+        transcript = self.write_transcript(folder, [self.brief_entry("review the diff"),
+                                                    self.reply_entry("msg-1", self.USAGE_A)])
+        with self.counted_opens({os.path.basename(transcript), "agent-end-tokens.jsonl"}) as opened:
+            self.assertEqual(self.end_agent(folder, transcript), 0)
+        reads = [mode for name, mode in opened if name == os.path.basename(transcript)]
+        appends = [mode for name, mode in opened if name == "agent-end-tokens.jsonl" and "a" in mode]
+        with self.subTest(arm="transcript reads"):
+            self.assertEqual(len(reads), 1, "one agent end read its transcript %d times, want 1" % len(reads))
+        with self.subTest(arm="token log appends"):
+            self.assertEqual(len(appends), 1, "one agent end made %d appends to the token log, want 1" % len(appends))
+        lines = self.token_lines(folder)
+        with self.subTest(arm="token log lines"):
+            self.assertEqual(len(lines), 1, "one agent end wrote %d token lines, want 1" % len(lines))
+
+    def test_a_message_that_repeats_its_usage_counts_once(self):
+        """A message whose usage repeats on two lines counts once in the token line."""
+        folder = self.token_folder()
+        transcript = self.write_transcript(folder, [
+            self.brief_entry("review the diff"),
+            self.reply_entry("msg-1", self.USAGE_A),
+            self.reply_entry("msg-1", self.USAGE_A),  # a second line of the same message, with the same usage
+            self.reply_entry("msg-2", self.USAGE_B)])
+        self.assertEqual(self.end_agent(folder, transcript), 0)
+        lines = self.token_lines(folder)
+        self.assertEqual(len(lines), 1, "one agent end wrote %d token lines, want 1" % len(lines))
+        line = json.loads(lines[0])
+        # msg-1 counts 10 + 5 + 7 = 22 once, msg-2 counts 20 + 0 + 9 = 29: 51. Its peak is msg-2's 20 + 0 + 300.
+        with self.subTest(arm="new_tokens"):
+            self.assertEqual(line["new_tokens"], 51,
+                             "new_tokens is %r, want 51: each message counts once" % line["new_tokens"])
+        with self.subTest(arm="peak_context"):
+            self.assertEqual(line["peak_context"], 320, "peak_context is %r, want 320" % line["peak_context"])
+
+    def test_an_agent_end_whose_transcript_holds_no_usage_writes_no_token_line(self):
+        """An agent end whose transcript holds no usage writes no token line."""
+        folder = self.token_folder()
+        transcript = self.write_transcript(folder, [self.brief_entry("review the diff"), self.reply_entry("msg-1")])
+        self.assertEqual(self.end_agent(folder, transcript), 0)
+        self.assertEqual(self.token_lines(folder), [],
+                         "an agent end whose transcript holds no usage wrote a token line")
+
+    def test_an_agent_end_with_no_transcript_writes_no_token_line(self):
+        """An agent end with no transcript writes no token line and exits 0."""
+        for arm in ("the payload has no agent_transcript_path", "the transcript file does not exist"):
+            with self.subTest(arm=arm):
+                folder = self.token_folder()
+                transcript = None if arm.startswith("the payload") else os.path.join(folder, "gone.jsonl")
+                self.assertEqual(self.end_agent(folder, transcript), 0,
+                                 "an agent end with %s did not exit 0" % arm)
+                self.assertEqual(self.token_lines(folder), [], "an agent end with %s wrote a token line" % arm)
+
+    def test_a_token_line_holds_no_brief_text_and_no_path(self):
+        """The token line holds no brief text and no transcript path."""
+        folder = self.token_folder()
+        brief_mark = "BRIEF-MARK-%s" % uuid.uuid4().hex[:12]
+        transcript = self.write_transcript(folder, [self.brief_entry("review the diff. %s" % brief_mark),
+                                                    self.reply_entry("msg-1", self.USAGE_A)])
+        self.assertEqual(self.end_agent(folder, transcript), 0)
+        lines = self.token_lines(folder)
+        self.assertEqual(len(lines), 1, "one agent end wrote %d token lines, want 1" % len(lines))
+        line = lines[0]
+        for arm, leaked in (("brief text", brief_mark), ("transcript path", transcript),
+                            ("transcript file name", os.path.basename(transcript))):
+            with self.subTest(arm=arm):
+                self.assertNotIn(leaked, line, "the token line holds the %s: %s" % (arm, line))
+        with self.subTest(arm="keys"):
+            # copy-of: janitor/agent_end_reap.py: the product builds the token line inline, so no constant can be read; the decision names these seven fields
+            self.assertEqual(sorted(json.loads(line)), sorted(["at", "agent", "type", "round", "model",
+                                                               "new_tokens", "peak_context"]),
+                             "the token line's keys are %r" % sorted(json.loads(line)))
+
 
 MISSING = object()  # payload_extra's value for a payload with no background_tasks field
 
