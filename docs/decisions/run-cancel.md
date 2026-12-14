@@ -7,7 +7,7 @@ Question: who may cancel a CI run? Two answers.
 - A session: not in three cases. The cancel guard (rule `run-cancel`) judges a session's own commands. It refuses a cancel of a run on the default branch, a run whose jobs are all completed, or a run with a job in progress whose latest finished CI step ended within `HANG_SECONDS_DEFAULT` seconds of the cancel. Every other cancel the guard sees passes.
 - The merge tool: it cancels a merge queue run whose group branch is gone (section "The replaced queue run", below). The guard does not judge that cancel, and no guard code changed for it.
 
-Pick: the Mac lane's and the Sim Manager's pick after a refuter consult, not an owner ruling; the owner was told at 02:57 CST Dec 4, 2026 and may overrule.
+Pick, for a session's cancel: the Mac lane's and the Sim Manager's pick after a refuter consult, not an owner ruling; the owner was told at 02:57 CST Dec 4, 2026 and may overrule.
 
 - The guard refuses a session's cancel when one of these holds (hooks/guard_run_cancel.py verdict_of):
   - Every job of the run is completed. Nothing is left to cancel.
