@@ -725,6 +725,7 @@ class MergedPullRequest(LiveHead):
 QUEUE_RUN = 987654321  # a merge group run's id, far from the small ids of the other fixtures, so a reason line that names it is unambiguous
 QUEUE_BRANCH = "gh-readonly-queue/main/pr-1-ccccccc"  # a merge group run's head branch, as the merge queue names it
 SUITE_NAME = "checks"  # a suite job of checks.yml that the scope-skips map does not name, so a push always runs it and a skip of it is a gap
+PROOF_NAME = "checks-hooks"  # a job the strict queue proof judges: its if ends in the fast-PR clause, so the daily skips on it only on a queue proof
 
 
 def merge_group_run(id_=QUEUE_RUN, conclusion="success", status="completed", head=SHA, path=RUN_PATH, created_at=EARLY):
@@ -812,6 +813,165 @@ class MergeGroupRunProof(LiveHead):
         _, text = self.skip_on(fake=fake)
         self.assertTrue(reason_lines(text, "unknown"), "a failed read of the merge group runs must print that the state is unknown (%s)"
                         % text.strip()[-200:])
+
+
+class StrictQueueProof(LiveHead):
+    """The daily's reader, queue_run_proves, judges the push commit's merge queue run strictly (proof_run_gap with strict=True): a
+    records-only run and a suite job that scope skipped are gaps, since the daily skips a suite job only when a run of the head ran
+    it in full. The push path reads the same run leniently, so each strict case has a lenient control on the same fixture
+    (MergeGroupRunProof, RecordsOnlyRun). Every read is answered by FakeGitHub; no stand-in."""
+
+    def env(self, caller=None):
+        """The reader's env: the push commit and its repo, and the calling checkout when a case names one."""
+        env = {"GH_TOKEN": "t", "REPO": REPO, "HEAD_SHA": SHA}
+        if caller is not None:
+            env["GITHUB_WORKSPACE"] = caller
+        return env
+
+    def mapped_caller(self):
+        """A calling checkout whose checks.yml scope-skips map names PROOF_NAME with a flag push-skip reads, so a scope skip of it is proven by
+        the run's own scope job on the push path. The real entry is pr_full, which push-skip never reads, so this copy swaps that flag for
+        code in place (a second entry for the same name would win as the last one, and push-skip would read pr_full again). The map is read
+        back before any verdict is read from it."""
+        self.assertEqual(CHECKS_TEXT.count("scope-skips: '{"), 1, "checks.yml must hold one scope-skips map, or the case cannot name a job in it")
+        pr_full_entry = '"%s":["pr_full"]' % PROOF_NAME
+        self.assertEqual(CHECKS_TEXT.count(pr_full_entry), 1, "checks.yml must hold one pr_full scope-skips entry for %s, or the case cannot re-map it" % PROOF_NAME)
+        caller = os.path.join(RUN_FOLDER, "caller-%s" % uuid.uuid4().hex)
+        os.makedirs(os.path.join(caller, ".github", "workflows"))
+        text = CHECKS_TEXT.replace(pr_full_entry, '"%s":["code"]' % PROOF_NAME, 1)
+        with open(os.path.join(caller, RUN_PATH), "w", encoding="utf-8") as handle:
+            handle.write(text)
+        self.assertIn(PROOF_NAME, load_script()._scope_skips(os.path.join(caller, RUN_PATH)),
+                      "the mapped checkout's scope-skips map must name %s, or the case proves nothing" % PROOF_NAME)
+        return caller
+
+    def gap(self, fake, caller=None, strict=True):
+        """proof_run_gap on the push commit's merge group run, its reads answered by `fake`: (run, gap)."""
+        module = load_script()
+        with mock.patch.object(module._nightly_skip(), "api_get", side_effect=fake):
+            result = module.proof_run_gap(self.env(caller), SHA, "merge_group", strict=strict)
+        self.assertEqual(fake.unexpected, [], "the gap read asked a path no case expects, so the case cannot judge it")
+        return result
+
+    def daily(self, fake, caller=None):
+        """queue_run_proves, the daily's answer: (proven, reason), its reads answered by `fake`."""
+        module = load_script()
+        with mock.patch.object(module._nightly_skip(), "api_get", side_effect=fake):
+            result = module.queue_run_proves(self.env(caller))
+        self.assertEqual(fake.unexpected, [], "the daily's read asked a path no case expects, so the case cannot judge it")
+        return result
+
+    def test_a_records_only_queue_run_is_a_gap_for_the_daily_and_no_gap_for_the_push(self):
+        jobs = full_run_jobs(records_only_changes())
+        got = {row["name"]: row["conclusion"] for row in jobs}
+        self.assertEqual({name: got.get(name) for name in SUITE_JOBS}, {name: "skipped" for name in SUITE_JOBS},
+                         "the queue run must skip every suite job, or it is no records-only run")
+        self.assertEqual((got.get(SCOPE_JOB), got.get(ROLLUP_NAME)), ("success", "success"),
+                         "the queue run's scope and all-jobs-passed must succeed, or it is no records-only run")
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
+        self.assertIsNotNone(strict_gap, "a records-only merge queue run is no proof for the daily: its suite jobs never ran")
+        _, lenient_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=False)
+        self.assertIsNone(lenient_gap, "the push path takes a records-only queue run as proof, so this is the control (%s)" % lenient_gap)
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}))
+        self.assertFalse(proven, "the daily must not read a records-only queue run as proof (%s)" % reason)
+
+    def test_a_scope_skipped_suite_job_on_the_queue_run_is_a_gap_for_the_daily_and_no_gap_for_the_push(self):
+        caller = self.mapped_caller()
+        skipped = {PROOF_NAME: {"conclusion": "skipped", "steps": []}}
+        got = {row["name"]: row["conclusion"] for row in full_run_jobs(skipped)}
+        self.assertEqual((got.get(PROOF_NAME), got.get(SCOPE_JOB)), ("skipped", "success"),
+                         "the queue run must skip %s and its scope job must succeed, or it proves nothing about the scope skip" % PROOF_NAME)
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs(skipped)}), caller, strict=True)
+        self.assertIsNotNone(strict_gap, "%s was scope-skipped on the queue run, so the daily cannot skip on it: a skip is no proof for the daily"
+                             % PROOF_NAME)
+        self.assertIn("did not succeed", strict_gap, "the daily's gap for a scope-skipped %s must be that it did not succeed, not a steps gap (%s)"
+                      % (PROOF_NAME, strict_gap))
+        _, lenient_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs(skipped)}), caller, strict=False)
+        self.assertIsNone(lenient_gap, "the push path proves a scope-skipped %s from the map and the run's scope job (%s)" % (PROOF_NAME, lenient_gap))
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs(skipped)}), caller)
+        self.assertFalse(proven, "the daily must not read a scope-skipped suite job of the queue run as proof (%s)" % reason)
+
+    def test_a_green_queue_run_of_the_head_proves_the_daily_and_the_reason_names_it(self):
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs()}))
+        self.assertTrue(proven, "a merge queue run of the head that passed in full proves the daily (%s)" % reason)
+        self.assertIn(str(QUEUE_RUN), reason, "the reason must name the queue run by id %s (%s)" % (QUEUE_RUN, reason))
+
+    def test_a_cancelled_queue_run_proves_nothing_for_the_daily(self):
+        fake = queue_fake([merge_group_run(conclusion="cancelled")], {QUEUE_RUN: full_run_jobs()})
+        self.assertEqual(fake.workflow_runs[0]["conclusion"], "cancelled", "the fixture's run must be cancelled, or it proves nothing")
+        proven, reason = self.daily(fake)
+        self.assertFalse(proven, "a merge queue run that was cancelled proves nothing, so the daily runs its suites (%s)" % reason)
+
+    def test_a_suite_job_that_ended_success_with_every_step_skipped_is_a_gap_for_the_daily_and_no_gap_for_the_push(self):
+        # Named failure: a job ends success when every one of its steps skipped, so a success alone proves nothing about what ran.
+        jobs = full_run_jobs({PROOF_NAME: {"conclusion": "success", "steps": [step("Run", "skipped")]}})
+        got = {row["name"]: (row["conclusion"], [s["conclusion"] for s in row["steps"]]) for row in jobs}
+        self.assertEqual(got.get(PROOF_NAME), ("success", ["skipped"]),
+                         "the fixture's %s must end success with its one step skipped, or it proves nothing" % PROOF_NAME)
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
+        self.assertIsNotNone(strict_gap, "%s ended success with every step skipped, so it ran nothing: the daily cannot skip on it" % PROOF_NAME)
+        _, lenient_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=False)
+        self.assertIsNone(lenient_gap, "the push path reads the job's conclusion, so a success with every step skipped is no gap (%s)" % lenient_gap)
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}))
+        self.assertFalse(proven, "the daily must not read a suite job that ran no step as proof (%s)" % reason)
+
+    # Control, green on the old reader: the queue never runs mutation-report's steps, so a success there with every step skipped is the
+    # queue's own shape, and the queue run still proves the daily.
+    def test_mutation_report_with_every_step_skipped_is_no_gap_for_the_daily(self):
+        self.assertIn("mutation-report", SUITE_JOBS, "mutation-report is no suite job of checks.yml, so this case probes nothing")
+        jobs = full_run_jobs({"mutation-report": {"conclusion": "success", "steps": [step("Run", "skipped")]}})
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
+        self.assertIsNone(strict_gap, "mutation-report ran no step on the queue, which it never does, so it is no gap (%s)" % strict_gap)
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}))
+        self.assertTrue(proven, "a queue run whose only empty job is mutation-report proves the daily (%s)" % reason)
+
+    # Named failure: a judged job whose steps list is missing or null shows no step ran, so the daily cannot skip on it. The push path reads
+    # only the job's conclusion, so each shape is no gap there (the control).
+    def test_a_judged_job_whose_steps_list_is_missing_or_null_is_a_gap_for_the_daily_and_no_gap_for_the_push(self):
+        words = {"missing": "no steps list", "null": "a null steps list"}
+        for shape in ("missing", "null"):
+            with self.subTest(steps=shape):
+                rows = full_run_jobs()
+                for row in rows:
+                    if row["name"] == PROOF_NAME:
+                        if shape == "missing":
+                            del row["steps"]
+                        else:
+                            row["steps"] = None
+                got = {row["name"]: row["conclusion"] for row in rows}
+                self.assertEqual(got.get(PROOF_NAME), "success", "the fixture's %s must end success, or it proves nothing about its steps" % PROOF_NAME)
+                _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: rows}), strict=True)
+                self.assertIsNotNone(strict_gap, "%s has %s, so no step of it is proven to have run: the daily cannot skip on it" % (PROOF_NAME, words[shape]))
+                _, lenient_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: rows}), strict=False)
+                self.assertIsNone(lenient_gap, "the push path reads the conclusion only, so %s is no gap there (%s)" % (words[shape], lenient_gap))
+                proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: rows}))
+                self.assertFalse(proven, "the daily must not read a judged job with %s as proof (%s)" % (words[shape], reason))
+
+    # Named failure: the daily judges no lint job, so a lint job that ran only the runner's steps is no gap. The real shape of a queue run
+    # (checks-debt-retire on the runner's steps, mutation-report with every step skipped) still proves the daily.
+    def test_a_lint_job_with_only_runner_steps_and_mutation_report_skipped_still_proves_the_daily(self):
+        self.assertIn("checks-debt-retire", ALL_RUN_JOBS, "checks-debt-retire is no job of checks.yml, so this case probes nothing")
+        jobs = full_run_jobs({"checks-debt-retire": {"conclusion": "success", "steps": [step("Set up job"), step("Complete job")]},
+                              "mutation-report": {"conclusion": "success", "steps": [step("Run", "skipped")]}})
+        got = {row["name"]: (row["conclusion"], [s["name"] for s in row["steps"]]) for row in jobs}
+        self.assertEqual(got.get("checks-debt-retire"), ("success", ["Set up job", "Complete job"]),
+                         "the fixture's checks-debt-retire must end success with only the runner's steps, or it proves nothing")
+        _, strict_gap = self.gap(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}), strict=True)
+        self.assertIsNone(strict_gap, "checks-debt-retire is a lint job the daily does not judge, so its runner-only steps are no gap (%s)" % strict_gap)
+        proven, reason = self.daily(queue_fake([merge_group_run()], {QUEUE_RUN: jobs}))
+        self.assertTrue(proven, "a queue run with checks-debt-retire on the runner's steps and mutation-report all skipped proves the daily (%s)" % reason)
+
+    def test_a_head_with_no_queue_run_gives_the_daily_no_proof(self):
+        proven, reason = self.daily(queue_fake([], {}))
+        self.assertFalse(proven, "a head with no merge queue run has no proof for the daily (%s)" % reason)
+        self.assertIn("merge_group", reason, "the reason must name the missing merge queue run (%s)" % reason)
+
+    def test_a_failed_queue_run_read_raises_unknown_for_the_daily(self):
+        module = load_script()
+        fake = queue_fake([merge_group_run()], {QUEUE_RUN: full_run_jobs()}, runs_fail=http.client.IncompleteRead(b"partial"))
+        with mock.patch.object(module._nightly_skip(), "api_get", side_effect=fake):
+            with self.assertRaises(module.Unknown, msg="a failed read of the queue runs must be unknown, so the daily says false"):
+                module.queue_run_proves(self.env())
 
 
 class MacosJobsOffBatchHead(LiveHead):
