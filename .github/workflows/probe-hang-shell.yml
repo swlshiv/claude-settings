@@ -83,11 +83,16 @@ jobs:
         run: |
           for i in $(seq 1 20000); do echo "big-row $i"; done
           echo BIG-END
-      - name: "background"
-        id: "background"
+      - name: "late-output"
+        id: "late_output"
         run: |
-          sleep 60 &
-          echo left-a-background-process
+          ( sleep 20; echo LATE-from-background ) &
+          echo main-done
+      - name: "after-late"
+        id: "after_late"
+        run: |
+          sleep 25
+          echo after-late-done
       - name: "silent-sleep"
         id: "silent_sleep"
         run: |
@@ -123,7 +128,8 @@ jobs:
           echo "OUTCOME workdir=${{ steps.workdir.outcome }}"
           echo "OUTCOME stream=${{ steps.stream.outcome }}"
           echo "OUTCOME big=${{ steps.big.outcome }}"
-          echo "OUTCOME background=${{ steps.background.outcome }}"
+          echo "OUTCOME late_output=${{ steps.late_output.outcome }}"
+          echo "OUTCOME after_late=${{ steps.after_late.outcome }}"
           echo "OUTCOME silent_sleep=${{ steps.silent_sleep.outcome }}"
           echo "OUTCOME busy_loop=${{ steps.busy_loop.outcome }}"
           echo "OUTCOME bash_pipefail=${{ steps.bash_pipefail.outcome }}"
@@ -161,6 +167,16 @@ jobs:
           echo leaving
           exit 7
         continue-on-error: true
+      - name: "late-output"
+        id: "late_output"
+        run: |
+          ( sleep 20; echo LATE-from-background ) &
+          echo main-done
+      - name: "after-late"
+        id: "after_late"
+        run: |
+          sleep 25
+          echo after-late-done
       - name: "which"
         id: "which"
         run: |
@@ -173,6 +189,8 @@ jobs:
           echo "OUTCOME fail_mid=${{ steps.fail_mid.outcome }}"
           echo "OUTCOME pipe_default=${{ steps.pipe_default.outcome }}"
           echo "OUTCOME exit_seven=${{ steps.exit_seven.outcome }}"
+          echo "OUTCOME late_output=${{ steps.late_output.outcome }}"
+          echo "OUTCOME after_late=${{ steps.after_late.outcome }}"
           echo "OUTCOME which=${{ steps.which.outcome }}"
   wrapped-macos:
     runs-on: "macos-latest"
@@ -250,11 +268,16 @@ jobs:
         run: |
           for i in $(seq 1 20000); do echo "big-row $i"; done
           echo BIG-END
-      - name: "background"
-        id: "background"
+      - name: "late-output"
+        id: "late_output"
         run: |
-          sleep 60 &
-          echo left-a-background-process
+          ( sleep 20; echo LATE-from-background ) &
+          echo main-done
+      - name: "after-late"
+        id: "after_late"
+        run: |
+          sleep 25
+          echo after-late-done
       - name: "silent-sleep"
         id: "silent_sleep"
         run: |
@@ -290,7 +313,8 @@ jobs:
           echo "OUTCOME workdir=${{ steps.workdir.outcome }}"
           echo "OUTCOME stream=${{ steps.stream.outcome }}"
           echo "OUTCOME big=${{ steps.big.outcome }}"
-          echo "OUTCOME background=${{ steps.background.outcome }}"
+          echo "OUTCOME late_output=${{ steps.late_output.outcome }}"
+          echo "OUTCOME after_late=${{ steps.after_late.outcome }}"
           echo "OUTCOME silent_sleep=${{ steps.silent_sleep.outcome }}"
           echo "OUTCOME busy_loop=${{ steps.busy_loop.outcome }}"
           echo "OUTCOME bash_pipefail=${{ steps.bash_pipefail.outcome }}"
@@ -328,6 +352,16 @@ jobs:
           echo leaving
           exit 7
         continue-on-error: true
+      - name: "late-output"
+        id: "late_output"
+        run: |
+          ( sleep 20; echo LATE-from-background ) &
+          echo main-done
+      - name: "after-late"
+        id: "after_late"
+        run: |
+          sleep 25
+          echo after-late-done
       - name: "which"
         id: "which"
         run: |
@@ -340,6 +374,8 @@ jobs:
           echo "OUTCOME fail_mid=${{ steps.fail_mid.outcome }}"
           echo "OUTCOME pipe_default=${{ steps.pipe_default.outcome }}"
           echo "OUTCOME exit_seven=${{ steps.exit_seven.outcome }}"
+          echo "OUTCOME late_output=${{ steps.late_output.outcome }}"
+          echo "OUTCOME after_late=${{ steps.after_late.outcome }}"
           echo "OUTCOME which=${{ steps.which.outcome }}"
   wrapped-windows:
     runs-on: "windows-latest"
@@ -437,7 +473,14 @@ jobs:
         run: |
           a=one
           echo "$a wrapped=$HANG_SHELL"
-          echo to-stderr > /dev/stderr
+          echo to-stderr >&2
+        shell: |-
+          python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" bash {0}
+      - name: "bash-devstderr"
+        id: "bash_devstderr"
+        run: |
+          echo to-devstderr > /dev/stderr
+        continue-on-error: true
         shell: |-
           python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/probe/hang_shell.py'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); s=sys.argv[-1]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','-e',s]))" bash {0}
       - name: "bash-pipefail"
@@ -475,6 +518,7 @@ jobs:
           echo "OUTCOME silent_sleep=${{ steps.silent_sleep.outcome }}"
           echo "OUTCOME busy_loop=${{ steps.busy_loop.outcome }}"
           echo "OUTCOME bash_multi=${{ steps.bash_multi.outcome }}"
+          echo "OUTCOME bash_devstderr=${{ steps.bash_devstderr.outcome }}"
           echo "OUTCOME bash_pipefail=${{ steps.bash_pipefail.outcome }}"
           echo "OUTCOME bash_silent=${{ steps.bash_silent.outcome }}"
   stock-windows:
@@ -515,6 +559,13 @@ jobs:
           Write-Output 'leaving'
           exit 7
         continue-on-error: true
+      - name: "bash-devstderr"
+        id: "bash_devstderr"
+        run: |
+          echo to-devstderr > /dev/stderr
+        continue-on-error: true
+        shell: |-
+          bash
       - name: "which"
         id: "which"
         run: |
@@ -528,4 +579,5 @@ jobs:
           echo "OUTCOME native_then_cmdlet=${{ steps.native_then_cmdlet.outcome }}"
           echo "OUTCOME native_then_native=${{ steps.native_then_native.outcome }}"
           echo "OUTCOME exit_seven=${{ steps.exit_seven.outcome }}"
+          echo "OUTCOME bash_devstderr=${{ steps.bash_devstderr.outcome }}"
           echo "OUTCOME which=${{ steps.which.outcome }}"
