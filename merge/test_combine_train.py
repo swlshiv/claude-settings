@@ -170,8 +170,13 @@ def check_run(i, j):
 
 
 route = args[1] if args[:1] == ["api"] and len(args) > 1 else ""
-if route.endswith("/rules/branches/main") or (route.endswith("/pulls") and "state=open" in args):
-    reply([])  # the base's rules and the open pull list: none, so no merge queue and no open integration PR (served_history serves a case's own)
+if route.endswith("/rules/branches/main"):
+    reply(table.get("rules", []))  # the base's rules: none by default, so no merge queue; a queue case serves its merge_queue rule (served_queue)
+if route.endswith("/pulls") and "state=open" in args:
+    reply(table.get("open", []))  # the open pull list: none by default, so no open integration PR (served_history serves a case's own)
+if route == "graphql" and table.get("graphql"):
+    sys.stdout.write(table["graphql"][1])  # a case's GraphQL reply, [exit code, text] (queue_reply, QUEUE_FAILED)
+    sys.exit(table["graphql"][0])
 m = re.search(r"/commits/([0-9a-f]{40})/(check-runs|status)$", route)
 if m:
     rows = heads.get(m.group(1), [])
@@ -204,15 +209,37 @@ sys.exit(1)
 '''
 
 
-def write_shims(refuse=("push",), heads=None, unreadable=(), names=("git", "gh")):
+def queue_reply(nodes):
+    """The GraphQL reply of the merge queue read (Host.queue_order), as the shim serves it. `nodes` is [(position, PR number)] in the reply's own
+    order, so a case can send them out of position order. -> (exit code, text)."""
+    body = {"data": {"repository": {"mergeQueue": {"entries": {"nodes": [{"position": p, "pullRequest": {"number": n}} for p, n in nodes]}}}}}
+    return 0, json.dumps(body)
+
+
+def queue_in_order(order):
+    """queue_reply for PR numbers `order`, the front first: position 1 is order[0]."""
+    return queue_reply([(i + 1, n) for i, n in enumerate(order)])
+
+
+QUEUE_FAILED = (1, "gh: could not read the merge queue\n")  # a failed read: exit 1 and a text no network check reads as one (merge.is_net)
+
+
+def served_queue(order=None, failed=False):
+    """write_shims kwargs for a base with a merge queue: its merge_queue rule (MERGE_QUEUE), and the queue read's reply: `order` (PR numbers,
+    front first), or a failed read when `failed`."""
+    return {"rules": [MERGE_QUEUE], "graphql": QUEUE_FAILED if failed else queue_in_order(order or [])}
+
+
+def write_shims(refuse=("push",), heads=None, unreadable=(), names=("git", "gh"), rules=None, open_pulls=None, graphql=None):
     """A folder with a `git` and a `gh`. Each logs its call as a JSON list in calls.jsonl. git forwards every call but those naming a word of
     `refuse` (default `push`), which it refuses. gh answers the reads of a head's own runs (GH_SHIM) from `heads` ({sha: [job]}; a head it does
-    not list has no runs), answers the base's rules and the open pull list with [], fails every call naming a sha in `unreadable`, and refuses any
-    other call. -> (folder, log path)."""
+    not list has no runs), answers the base's rules with `rules` and the open pull list with `open_pulls` (both [] by default: no merge queue, no
+    open integration PR), answers a GraphQL call with `graphql` ([exit code, text]) when one is given, fails every call naming a sha in
+    `unreadable`, and refuses any other call. -> (folder, log path)."""
     folder = scratch("shims-")
     log = os.path.join(folder, "calls.jsonl")
     with open(os.path.join(folder, "runs.json"), "w", encoding="utf-8") as f:
-        json.dump({"heads": heads or {}, "unreadable": list(unreadable)}, f)
+        json.dump({"heads": heads or {}, "unreadable": list(unreadable), "rules": rules or [], "open": open_pulls or [], "graphql": graphql}, f)
     body = SHIM % {"log": log, "real": shutil.which("git") or "/usr/bin/git", "refuse": tuple(refuse)}
     for name in names:
         path = os.path.join(folder, name)
@@ -429,16 +456,16 @@ def run_reviewed_build(root, stub, shims=None):
     return run_tool(None, root, clock=ticking_clock(), shims=shims, reviewed=stub, extra=BUILD_ARGS)
 
 
-def reviewed_fixture(rows, bases=None, no_pull=(), jobs=None, unreadable=(), files=None):
+def reviewed_fixture(rows, bases=None, no_pull=(), jobs=None, unreadable=(), files=None, served=None):
     """A repo whose origin serves a head for each (number, act) of `rows`, and the stub of merge.reviewed_read over them. `jobs` is
     {number: [job]}: the runs of that member's head, which the gh shim serves. `unreadable` numbers whose runs the shim fails. `files`
-    replace main's files (the stamp). -> {root, heads, stub, shims, log}."""
+    replace main's files (the stamp). `served` is more write_shims kwargs (served_queue: a merge queue). -> {root, heads, stub, shims, log}."""
     root = make_repo({"README.md": "x\n", **(files or {})}, checks=READY)
     numbers = [n for n, _act in rows]
     heads = dict(add_members(root, numbers))
     publish_pull(root, numbers)
     stub = reviewed_stub(rows, heads, bases, no_pull=no_pull)
-    shims, log = write_shims(heads={heads[n]: list(js) for n, js in (jobs or {}).items()}, unreadable=[heads[n] for n in unreadable])
+    shims, log = write_shims(heads={heads[n]: list(js) for n, js in (jobs or {}).items()}, unreadable=[heads[n] for n in unreadable], **(served or {}))
     return {"root": root, "heads": heads, "stub": stub, "shims": shims, "log": log}
 
 
