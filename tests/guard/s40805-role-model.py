@@ -66,7 +66,7 @@ def refuter_name_check():
 # The owner's real decision file: each role, with the first word of its Model cell.
 ROLE_REAL_WANT = {"Explore": "haiku", "claude-code-guide": "haiku", "test-author": "haiku",
                   "reviewer": "haiku", "record-writer": "haiku", "builder": "sonnet", "Plan": "opus",
-                  "designer": "opus", "design-reviewer": "opus", REFUTER: "opus", "general-purpose": "sonnet",
+                  "designer": "opus", "design-reviewer": "sonnet", REFUTER: "opus", "general-purpose": "sonnet",
                   "claude": "sonnet"}
 # Bytes that are not text, so no reader can take the decision file as a table.
 ROLE_TABLE_UNREADABLE = b"# Agent model cap\n\xff\xfe\x80 not text\n"
@@ -259,11 +259,13 @@ role_opus_refuse("role-model: a role with no row on opus is denied under agent-m
                "scout", "opus", "Look around.")
 role_opus_refuse("role-model: reviewer on opus with Round 3 of 3 is denied under agent-model-cap (item 127)",
                "reviewer", "opus", "Round 3 of 3. Re-check the diff.")
-# Standing grants stay allowed on Opus (rule 9d): Plan and the design reviewer. A builder's third round has no grant,
-# so its Opus spawn is refused like any builder's.
+# Standing grants stay allowed on Opus (rule 9d): Plan. The design reviewer has none, and it runs Sonnet at high effort.
+# A builder's third round has no grant, so its Opus spawn is refused like any builder's.
 role_model_allow("role-model: Plan on opus is allowed (standing grant)", "Plan", "opus", "Plan the change.")
-role_model_allow("role-model: design-reviewer on opus is allowed (standing grant)", "design-reviewer", "opus",
-                 "Review the mockup.")
+role_opus_refuse("role-model: design-reviewer on opus is refused (no standing grant, ruling 15:49 CST Dec 12, 2026)",
+                 "design-reviewer", "opus", "Review the mockup.")
+role_model_allow("role-model: design-reviewer on sonnet is allowed (its row, the control beside the refusal)", "design-reviewer",
+                 "sonnet", "Review the mockup.")
 role_opus_refuse("role-model: builder on opus with Round 3 of 3 is denied under agent-model-cap (no builder grant)",
                  "builder", "opus", "Round 3 of 3. Finish the fix.")
 # The refuter's grant (page item 279, pick d): an Agent or Task spawn on Opus is allowed. Failure class: a false deny,
@@ -417,9 +419,47 @@ workflow_refuse("role-model: Workflow Explore on sonnet with a variable brief is
                 rule=ROLE_MODEL_RULE, carries=BRIEF_LITERAL_REMEDY, lacks=ROLE_LACKS)
 
 # H4: a call whose agentType the scan cannot read is skipped, not judged as general-purpose (guard.py spawn_inputs).
-# A shorthand agentType is unread, so the designer and design-reviewer rows pass on opus.
-workflow_allow("role-model: Workflow designer and design-reviewer on opus, a shorthand agentType in a loop, are allowed",
-               "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# A shorthand agentType in a `for (const agentType of [...])` loop of string literals is read from the loop, one spawn per role, and
+# each spawn is judged as a plain spawn is (decision agent-model-cap). The design reviewer runs Sonnet and has no Opus grant (ruling
+# 15:49 CST Dec 12, 2026), so the loop's design-reviewer spawn is refused on opus, while its designer spawn is not. The refusal names
+# the loop's line and the role. The loop starts on line 3, below a two-line template literal, so a count that drops the lines a
+# string holds names line 1 and fails here.
+workflow_refuse("role-model: Workflow designer and design-reviewer on opus in a shorthand agentType loop is denied for the design reviewer",
+                "const note = `one\ntwo`;\n"
+                "for (const agentType of ['designer', 'design-reviewer']) agent(`Review the screen.`, {agentType, model: 'opus'});",
+                carries="The loop at line 3 of the script binds the role design-reviewer.")
+# The `agentType: role` form binds the key to the loop's variable, so the loop's literal roles are read the same way: refused.
+workflow_refuse("role-model: Workflow agentType: role loop over a literal design-reviewer on opus is denied",
+                "for (const role of ['design-reviewer']) agent(`Review the screen.`, {agentType: role, model: 'opus'});")
+# The designer's row is opus, so a loop of the designer alone is allowed: each spawn is judged on its own row.
+workflow_allow("role-model: Workflow designer-only loop on opus, a shorthand agentType, is allowed (the designer's row is opus)",
+               "for (const agentType of ['designer']) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# Two loops that bind one name, each over its own role: the designer on opus, then the design reviewer on sonnet. Each call is judged
+# by its own loop's role, so both are allowed. Read as one set of roles, the designer's call would be judged as a design reviewer on
+# opus, and refused.
+workflow_allow("role-model: Workflow designer on opus, then design-reviewer on sonnet, in two loops over one agentType, is allowed",
+               "for (const agentType of ['designer']) agent(`Review the screen.`, {agentType, model: 'opus'});\n"
+               "for (const agentType of ['design-reviewer']) agent(`Review the screen.`, {agentType, model: 'sonnet'});")
+# A role list held in a variable is not a literal, so the loop is unread and its call is allowed (pinned to main, as the variable
+# agentType case below it is).
+workflow_allow("role-model: Workflow loop over a variable role list on opus, a shorthand agentType, is allowed (pinned to main)",
+               "const roles = ['designer', 'design-reviewer'];\n"
+               "for (const agentType of roles) agent(`Review the screen.`, {agentType, model: 'opus'});")
+# The `.map` and `.forEach` forms of a literal role list bind the name to each role, as the for-of loop does: the designer-only
+# map is allowed on opus, and a design reviewer in a forEach is refused on opus.
+workflow_allow("role-model: Workflow designer-only map on opus, a shorthand agentType, is allowed (the designer's row is opus)",
+               "['designer'].map((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+workflow_refuse("role-model: Workflow design-reviewer in a forEach on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].forEach((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+# The same literal role list through `.map` binds the name as the forEach does, so the map callback is refused too, in both
+# its parenthesised and its bare-parameter shapes. Without `map` in the loop read, each one is allowed.
+workflow_refuse("role-model: Workflow design-reviewer in a map on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].map((agentType) => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+workflow_refuse("role-model: Workflow design-reviewer in a map with a bare arrow parameter on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].map(agentType => agent(`Review the screen.`, {agentType, model: 'opus'}));")
+# The `.flatMap` callback is read with the same loop shapes: an async function parameter binds the name, so the design reviewer is refused.
+workflow_refuse("role-model: Workflow design-reviewer in a flatMap with an async function on opus, a shorthand agentType, is denied",
+                "['design-reviewer'].flatMap(async function (agentType) { return agent(`Review the screen.`, {agentType, model: 'opus'}); });")
 # A spread of an object the scan cannot read hides the agentType, so the call is skipped and not judged as general-purpose.
 workflow_allow("role-model: Workflow opus agent() with a spread and no literal agentType is skipped, and allowed",
                "const base = {};\n"
@@ -1653,6 +1693,11 @@ def pw_bash(tool_id, command, result=""):
     return [role_use(tool_id, "Bash", {"command": command}), role_result(tool_id, result)]
 
 
+def pw_powershell(tool_id, command, result=""):
+    """One PowerShell call and its result."""
+    return [role_use(tool_id, "PowerShell", {"command": command}), role_result(tool_id, result)]
+
+
 def pw_mcp(tool_id, name, tool_input, result="[]"):
     """One call to the MCP tool `name` and its result."""
     return [role_use(tool_id, name, tool_input), role_result(tool_id, result)]
@@ -1709,6 +1754,18 @@ PW_OUT_PRUNE_MERGE = "sources searched: 9/9\n1 hits in docs/decisions for prune 
 PW_OUT_STOP_ROOT = "sources searched: 9/9\n0 hits in docs/decisions for and the prune"  # stop words and one root the brief shares
 PW_NONE_THREE = "Prior work: none found for prune stale feed, merge queue lane"  # two terms of three roots each
 PW_BUILD_STOP = "Round 1 of 3. Prune and feed the stale queue."  # a brief whose stop words are no root
+
+
+# A --prior-work run piped into a filter (decision spawn-searches-existing-builds). PW_OUT_LONG is a run of 24 hit lines: its
+# sources line comes first and again just before its last line. A filter that cuts before that last line leaves the run unbacked.
+PW_OUT_LONG_HITS = ["docs/decisions/feed-%d.md:1: Prune the stale feed %d." % (n, n) for n in range(1, 25)]
+PW_OUT_LONG_LINES = (["sources searched: 9/9"] + PW_OUT_LONG_HITS
+                     + ["sources searched: 9/9", "24 hits in docs/decisions for prune stale"])
+PW_OUT_HEAD12 = "\n".join(PW_OUT_LONG_LINES[:12])  # `| head -12`: the first 12 lines, the last one cut off
+PW_OUT_HEAD14 = "\n".join(PW_OUT_LONG_LINES[:14])  # `| cut -c1-300 | head -14`
+PW_OUT_SELECT20 = "".join(line + "\r\n" for line in PW_OUT_LONG_LINES[:20])  # `| Select-Object -First 20`, CRLF ends
+PW_OUT_LAST_LINE = PW_OUT_LONG_LINES[-1]  # `| tail -1`: the last line alone, no sources line
+PW_OUT_TAIL_TWO = "\n".join(PW_OUT_LONG_LINES[-2:])  # `| tail -2`: the second sources line, then the last line
 
 
 PW_LINES = {
@@ -1807,6 +1864,18 @@ PW_LINES = {
     "stop-root-run": pw_session(pw_bash("pw90", "bin/item-search --prior-work and the prune", PW_OUT_STOP_ROOT)),
     # Exists, and cannot be opened: the writer makes it unreadable after it is written.
     "unreadable-file": pw_session(pw_bash("pw91", "bin/item-search --prior-work prune stale", PW_OUT_STALE)),
+    # The --prior-work run piped into a filter: a filter that keeps its sources line and last line backs it; one that cuts either
+    # refuses the spawn, and the refusal quotes the filter.
+    "pipe-kept-head": pw_session(pw_bash("pw92", "bin/item-search --prior-work prune stale 2>&1 | head -20", PW_OUT_STALE)),
+    "pipe-kept-select": pw_session(pw_powershell("pw93", "bin/item-search --prior-work prune stale | Select-Object -First 20",
+                                                 PW_OUT_CRLF)),
+    "pipe-kept-tail-2": pw_session(pw_bash("pw94", "bin/item-search --prior-work prune stale | tail -2", PW_OUT_TAIL_TWO)),
+    "pipe-cut-head": pw_session(pw_bash("pw95", "bin/item-search --prior-work prune stale | head -12", PW_OUT_HEAD12)),
+    "pipe-cut-head-cut": pw_session(pw_bash("pw96", "bin/item-search --prior-work prune stale | cut -c1-300 | head -14",
+                                            PW_OUT_HEAD14)),
+    "pipe-cut-select": pw_session(pw_powershell("pw97", "bin/item-search --prior-work prune stale | Select-Object -First 20",
+                                                PW_OUT_SELECT20)),
+    "pipe-cut-tail-1": pw_session(pw_bash("pw98", "bin/item-search --prior-work prune stale | tail -1", PW_OUT_LAST_LINE)),
 }
 
 
@@ -1895,7 +1964,7 @@ add("prior-work: a designer spawn whose none found for its words is allowed when
 add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(REFUTER, "opus", "Refute the plan."))
 add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "opus", "Review the mockup."))
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "sonnet", "Review the mockup."))
 # Only a reader's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
 # judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
 add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
@@ -2213,6 +2282,29 @@ add("prior-work: a test-author spawn whose none found for foo is refused when th
 add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -f",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-f"),
     **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+# The --prior-work run piped into a filter (the rows above are the no-`--prior-work` tail rule, unchanged). A filter that keeps the
+# run's sources line and last line backs the Prior work line; a filter that cuts either refuses it, and the refusal names the pipe.
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into head -20 keeps both lines",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-head"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into PowerShell's Select-Object keeps both CRLF lines",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-select"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run piped into tail -2 keeps both lines",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-kept-tail-2"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into head -12 cut its last line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("head -12",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-head"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into cut and head -14 cut its last line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("head -14",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-head-cut"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into PowerShell's Select-Object cut its last line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("Select-Object -First 20",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-select"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run piped into tail -1 lost its sources line, and the refusal names that pipe",
+    "deny", PW_RULE, carries=("tail -1",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("pipe-cut-tail-1"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
 
 # ---- the --prior-work run (decision shared-savings-every-surface, Read A): a Prior work line passes only after that run in the
 # session, with words that share a root with the brief and with every source run. A named line needs the run as well. A line
