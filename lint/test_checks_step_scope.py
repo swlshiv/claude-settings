@@ -18,8 +18,8 @@ Pinned here:
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
   8. a docs-only change runs exactly the doc steps that list its group, or `any`, with no other step's change.
   9. the six long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, sets its hang seconds and its
-     full-log switch to 1, drops its step cap and keeps its job cap; the six short caps, the Windows jobs and the mutation jobs stay as
-     they are.
+     full-log switch to 1, drops its step cap and keeps its job cap; the six short steps drop their step caps too, and the Windows jobs
+     and the mutation jobs stay as they are.
   10. each mutation shard job (MutateVerdictCache) keeps its saved verdicts across a rerun of the same run: a restore step before
      its shard step and a save step after it, on the folder the shard step names under runner.temp.
 
@@ -1669,15 +1669,18 @@ HANG_WRAP = (
 )
 # The three Linux push steps set the hang stop to 600 s (decision hang-stop, N); the two macOS steps to a floor of 300 s.
 HANG_LINUX_JOBS = ("checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3")
-# The six short step caps the hang stop does not cover (decision hang-stop, the first build's scope): job, step name, timeout-minutes.
-HANG_SHORT_CAPS = (
-    ("checks", "Code-check tools", "5"),
-    ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
-    ("checks-macos", "Record stamp engine fixture suite", "5"),
-    ("checks-windows", "Session start freshness cases (caseF1, caseG1) suite", "3"),
-    ("checks-mutate-guard", "Guard progress beat suite", "8"),
-    ("checks-windows-rest-2", "Record stamp engine fixture suite", "5"),
+# The six short steps that had a step cap of their own (decision hang-stop, the first build's scope): job, step name. None has a step cap
+# now: a step cap ends a green run at its limit, and its job cap is the net (decision time-limits-end-hangs-only).
+HANG_SHORT_STEPS = (
+    ("checks", "Code-check tools"),
+    ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1"),
+    ("checks-macos", "Record stamp engine fixture suite"),
+    ("checks-windows", "Session start freshness cases (caseF1, caseG1) suite"),
+    ("checks-mutate-guard", "Guard progress beat suite"),
+    ("checks-windows-rest-2", "Record stamp engine fixture suite"),
 )
+# A job's own cap, at 4 spaces: the net under the steps that have no cap of their own (decision ci-job-caps).
+JOB_NET_LINE = r"(?m)^    timeout-minutes:[ \t]*\d+"
 MUTATION_JOBS = ("checks-mutate-guard", "checks-mutate-guard-b", "checks-mutate-guard-c", "mutation-report")
 
 
@@ -1756,7 +1759,7 @@ class HangStopWrap(unittest.TestCase):
     def test_each_wrapped_job_keeps_its_job_timeout_as_the_net(self):
         for job in sorted({job for job, _, _, _ in HANG_WRAP}):
             with self.subTest(job=job):
-                self.assertRegex(ws.job_block(self.text, job) or "", r"(?m)^    timeout-minutes:[ \t]*\d+",
+                self.assertRegex(ws.job_block(self.text, job) or "", JOB_NET_LINE,
                                  "%s has no job-level timeout-minutes, the net under the hang stop (decision ci-job-caps)" % job)
 
     def test_exactly_the_six_steps_run_through_verdict(self):
@@ -1768,12 +1771,16 @@ class HangStopWrap(unittest.TestCase):
         self.assertEqual(routed, {(job, name) for job, name, _, _ in HANG_WRAP},
                          "the steps that run through bin/verdict are not the six (decision hang-stop)")
 
-    def test_six_short_step_caps_keep_their_timeouts(self):
-        for job, name, want in HANG_SHORT_CAPS:
+    def test_six_short_steps_have_no_step_timeout_and_their_jobs_keep_the_net(self):
+        for job, name in HANG_SHORT_STEPS:
             with self.subTest(step=name):
                 got = value(self.step(job, name), "timeout-minutes")
-                self.assertEqual(got, want, "%s: step %r timeout-minutes is %r, want %s (a short cap the hang stop does not cover)"
-                                 % (job, name, got, want))
+                self.assertIsNone(got, "%s: step %r has timeout-minutes %s, a step cap that ends a green run at its limit "
+                                  "(decision time-limits-end-hangs-only)" % (job, name, got))
+        for job in sorted({job for job, _ in HANG_SHORT_STEPS}):
+            with self.subTest(job=job):
+                self.assertRegex(ws.job_block(self.text, job) or "", JOB_NET_LINE,
+                                 "%s has no job-level timeout-minutes, the net under its steps (decision ci-job-caps)" % job)
 
     def test_no_windows_job_step_sets_the_hang_stop(self):
         for job in sorted(windows_jobs(self.text)):
