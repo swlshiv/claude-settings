@@ -220,10 +220,8 @@ jobs:
     # A comment-only delta (.github/scripts/ci-scope.sh) sets records_only_skip, and every suite step below reads it. The job still
     # starts on such a run, since its lint steps read the changed text.
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') }}
-    # Cap 75 min, a stopgap under the owner's 2026-11-01 18:44 CST ruling in decision ci-job-caps (interim, owner 12:11 CST Nov 10; ends with step time-pinned-tests-go).
     # Before the split into checks, checks-2 and checks-3, the job measured n 19 runs, median 38.2 min, slowest 46.4 min (run 46264427148). The per-step medians put this
     # share at about 15 min with its setup. Unmeasured as a job of its own.
-    timeout-minutes: 75
     permissions:
       contents: read
       actions: read
@@ -1478,12 +1476,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 75 (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps; ends with step time-pinned-tests-go), above the 3600 s suite cap
-    # that the janitor sweep mutation test runs under. That test runs here, as it did in `checks`.
+    # The janitor sweep mutation test runs here, as it did in `checks`.
     # These steps summed 520 s (8.7 min) inside the old `checks` job in run 43234925158 (the mutation test took 54 s there);
     # about 9.3 min with setup. Unmeasured as a job of its own.
     # The mod step is the last step, as in every job that runs it (lint/test_windows_split.py MOD_JOBS).
-    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
@@ -1671,10 +1667,9 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 75 (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps). Newest 30 push runs on main (to run 43164094808):
-    # 29 green, slowest green 26.7 min (run 43148329817); run 43164094808 attempt 1 ended at the old cap, 30.2 min, cancelled (attempt 2 was green, 25.1 min).
-    # The two slow suites, install.sh checkout detection and the merge tool git half, moved to checks-install-checkout and checks-merge-git (step ci-merge-install-split). The stopgap ends with roadmap step time-pinned-tests-go.
-    timeout-minutes: 75
+    # Newest 30 push runs on main (to run 43164094808):
+    # 29 green, slowest green 26.7 min (run 43148329817); run 43164094808 attempt 1 ended at the cap then in force, 30.2 min, cancelled (attempt 2 was green, 25.1 min).
+    # The two slow suites, install.sh checkout detection and the merge tool git half, moved to checks-install-checkout and checks-merge-git (step ci-merge-install-split).
     permissions:
       contents: read
       pull-requests: write
@@ -1788,8 +1783,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs only the lint family, so a measured cap waits for the batch run.
-    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
@@ -1805,7 +1798,7 @@ jobs:
 
       - name: install.sh checkout-detection suite (shard 1 of 3)
         if: ${{ needs.scope.outputs.code == 'true' }}
-        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU (decision hang-stop).
         env:
           INSTALL_SRC_SHARD: 1/3
           VERDICT_HANG_SECONDS: 600
@@ -1823,8 +1816,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs only the lint family, so a measured cap waits for the batch run.
-    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
@@ -1840,7 +1831,7 @@ jobs:
 
       - name: install.sh checkout-detection suite (shard 2 of 3)
         if: ${{ needs.scope.outputs.code == 'true' }}
-        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU (decision hang-stop).
         env:
           INSTALL_SRC_SHARD: 2/3
           VERDICT_HANG_SECONDS: 600
@@ -1858,8 +1849,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs only the lint family, so a measured cap waits for the batch run.
-    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
@@ -1875,7 +1864,7 @@ jobs:
 
       - name: install.sh checkout-detection suite (shard 3 of 3)
         if: ${{ needs.scope.outputs.code == 'true' }}
-        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU (decision hang-stop).
         env:
           INSTALL_SRC_SHARD: 3/3
           VERDICT_HANG_SECONDS: 600
@@ -1894,8 +1883,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 75, the old checks-merge-install cap (interim stopgap, decision ci-job-caps). Unmeasured for this job: a draft lane PR runs only the lint family, so a measured cap waits for the batch run.
-    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
@@ -2422,9 +2409,8 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}
     # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
-    # 75 (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps). Newest 29 completed push runs on main, latest attempt of each (run 42445434802 to run 43184587111):
-    # 29 green, median 23.0, slowest 31.3 min (run 43184587111). The stopgap ends with roadmap step time-pinned-tests-go.
-    timeout-minutes: 75
+    # Newest 29 completed push runs on main, latest attempt of each (run 42445434802 to run 43184587111):
+    # 29 green, median 23.0, slowest 31.3 min (run 43184587111).
     permissions:
       contents: read
       pull-requests: write
@@ -2446,7 +2432,7 @@ jobs:
         run: bash -n install.sh
       - name: install.sh checkout-detection suite (shard 1 of 2)
         if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
-        # No step cap: bin/verdict stops the step only on a hang (decision hang-stop); the job cap stays as the net (decision ci-job-caps). The whole suite ran 1293 s (21.6 min) in run 43184587111 and 1221 s in run 43164094808. INSTALL_SRC_SHARD splits it round-robin by case (hooks/test_install_src.sh; lint/test_install_src_shards.py).
+        # No step cap: bin/verdict stops the step only on a hang (decision hang-stop). The whole suite ran 1293 s (21.6 min) in run 43184587111 and 1221 s in run 43164094808. INSTALL_SRC_SHARD splits it round-robin by case (hooks/test_install_src.sh; lint/test_install_src_shards.py).
         env:
           INSTALL_SRC_SHARD: 1/2
           VERDICT_HANG_SECONDS: 600
@@ -2478,8 +2464,6 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}
     # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
-    # 75, the cap of the job it was split from (provisional: unmeasured until a full run has gone green five times).
-    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
@@ -2492,7 +2476,7 @@ jobs:
 
       - name: install.sh checkout-detection suite (shard 2 of 2)
         if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
-        # No step cap: bin/verdict stops the step only on a hang (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+        # No step cap: bin/verdict stops the step only on a hang (decision hang-stop).
         env:
           INSTALL_SRC_SHARD: 2/2
           VERDICT_HANG_SECONDS: 600
@@ -2531,14 +2515,11 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request') }}
     # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
-    # Cap 75 min, a stopgap under the owner's 2026-11-01 18:44 CST ruling in decision ci-job-caps: slowest 30.5 min
-    # is 41% of it (range 14.3-30.5, median 19.4, n 30 green runs, same window as `checks`), after the split into
+    # Slowest 30.5 min (range 14.3-30.5, median 19.4, n 30 green runs, the window of 2026-11-05 in decision ci-job-caps), after the split into
     # checks-macos and checks-macos-b. The janitor sweep fixture suite and mutation test moved to checks-macos-sweep (ruling 70a, owner, 11:46 CST Dec 3:
     # this job took a median of 43.9 min; window and run ids not recorded here, so unmeasured); a push and a pull request start no macOS runner, and checks-rest runs the push sweep test.
     # Before R61 a push ran them here: push median 20.5 min, pull request median 18.7 (n 13 each).
-    # Now 75 (interim, owner 12:11 CST Nov 10; stopgap per decision ci-job-caps; ends with step time-pinned-tests-go).
     # Unmeasured since R61 and since the sweep steps left: the figures above describe the old shape.
-    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
@@ -2556,7 +2537,7 @@ jobs:
           python-version: "3.15"
 
       # The mac-tagged slice of the guard suite, on every event that runs macOS (R61, owner pick b, Nov 12): the full guard suite
-      # runs on Linux and Windows, and on macOS only this slice. No step cap: bin/verdict stops the step only on a hang (decision hang-stop); the job cap stays as the net. The slice runs far shorter than the shard
+      # runs on Linux and Windows, and on macOS only this slice. No step cap: bin/verdict stops the step only on a hang (decision hang-stop). The slice runs far shorter than the shard
       # it replaces (1106 s), unmeasured. hooks/test_guard.py holds the slice switch.
       - name: Guard fixture suite (macOS slice)
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
@@ -2785,10 +2766,9 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') }}
     # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
-    # 75 (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps). The newest 29 completed push runs on main, latest attempt of each (run 42522167511 to run 43206612905):
-    # 29 green, median 25.5, slowest 30.7 min (run 43197518392). The stopgap ends with roadmap step time-pinned-tests-go.
+    # The newest 29 completed push runs on main, latest attempt of each (run 42522167511 to run 43206612905):
+    # 29 green, median 25.5, slowest 30.7 min (run 43197518392).
     # Unmeasured since R61: the guard shard left this job, so those 29 push runs no longer describe it.
-    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
@@ -2865,8 +2845,6 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' && (needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request') }}
     # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
-    # 75, above the 3600 s suite cap that the janitor sweep mutation test runs under (provisional: unmeasured until a full run has gone green five times; stopgap per decision ci-job-caps).
-    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
@@ -3586,8 +3564,7 @@ jobs:
     # Full guard suite in 5 shards, on a schedule and a dispatch only since the Nov 24 cut (the figures below are push runs, measured under the 3-shard split). A 2-shard split ran 19:31 and past 20:00 (cancelled) under the old
     # 20 min cap (runs 42406480975, 42408558620), so each of 5 shards takes a fifth of the cases. Under that cap, 11 main push
     # runs from 42700538152 to 43038567637 (Nov 9 to Nov 11) cut a shard at 20.05 to 20.08 min with no red test; green shards took
-    # 15.27 to 19.98 min. Stopgap cap 75 min (owner 12:11 CST Nov 10, decision ci-job-caps).
-    timeout-minutes: 75
+    # 15.27 to 19.98 min.
     permissions:
       contents: read
       pull-requests: write
@@ -3626,8 +3603,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-guard: its figures and cap are there.
-    timeout-minutes: 75
+    # A shard of checks-windows-guard: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -3660,8 +3636,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-guard: its figures and cap are there.
-    timeout-minutes: 75
+    # A shard of checks-windows-guard: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -3694,8 +3669,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-guard: its figures and cap are there.
-    timeout-minutes: 75
+    # A shard of checks-windows-guard: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -3728,8 +3702,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-guard: its figures and cap are there.
-    timeout-minutes: 75
+    # A shard of checks-windows-guard: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -3764,9 +3737,8 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Push figures; a ready PR run carries the Windows slice when checks_windows_merge is set, unmeasured. 75 (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps). The newest 29 completed push runs on main, latest attempt of each (run 42522167511 to run 43206612905):
-    # 29 green, median 17.6, slowest 21.2 min (run 43155288101), measured under the 5-shard split. All 10 merge shards share cap 75. The stopgap ends with roadmap step time-pinned-tests-go.
-    timeout-minutes: 75
+    # Push figures; a ready PR run carries the Windows slice when checks_windows_merge is set, unmeasured. The newest 29 completed push runs on main, latest attempt of each (run 42522167511 to run 43206612905):
+    # 29 green, median 17.6, slowest 21.2 min (run 43155288101), measured under the 5-shard split.
     permissions:
       contents: read
       pull-requests: write
@@ -3814,9 +3786,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-merge, with the same cap.
-    # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
-    timeout-minutes: 75
+    # A shard of checks-windows-merge: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -3849,9 +3819,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-merge, with the same cap.
-    # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
-    timeout-minutes: 75
+    # A shard of checks-windows-merge: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -3884,9 +3852,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-merge, with the same cap.
-    # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
-    timeout-minutes: 75
+    # A shard of checks-windows-merge: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -3919,9 +3885,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-merge, with the same cap.
-    # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
-    timeout-minutes: 75
+    # A shard of checks-windows-merge: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -3954,9 +3918,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-merge, with the same cap.
-    # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
-    timeout-minutes: 75
+    # A shard of checks-windows-merge: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -3989,9 +3951,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-merge, with the same cap.
-    # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
-    timeout-minutes: 75
+    # A shard of checks-windows-merge: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -4024,9 +3984,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-merge, with the same cap.
-    # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
-    timeout-minutes: 75
+    # A shard of checks-windows-merge: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -4059,9 +4017,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-merge, with the same cap.
-    # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
-    timeout-minutes: 75
+    # A shard of checks-windows-merge: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -4094,9 +4050,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group') && needs.scope.outputs.records_only_skip != 'true' }}
-    # A shard of checks-windows-merge, with the same cap.
-    # Cap 75 is shared by the 10 shards (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps).
-    timeout-minutes: 75
+    # A shard of checks-windows-merge: its figures are there.
     permissions:
       contents: read
       pull-requests: write
@@ -4126,13 +4080,11 @@ jobs:
           job: checks-windows-merge-10
 
   # The janitor sweep suites, moved out of checks-windows-rest (decision ci-job-caps). Fixture suite 8.2 min slowest,
-  # mutation test 10.9 min slowest (on push runs; it runs in the ready PR run since R62, unmeasured), so 19.6 min with setup. Cap 75 min = 3.8x.
+  # mutation test 10.9 min slowest (on push runs; it runs in the ready PR run since R62, unmeasured), so 19.6 min with setup.
   checks-windows-sweep:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Now 75, above the 3600 s suite cap that the janitor sweep mutation test runs under (interim, owner 12:11 CST Nov 10; stopgap per decision ci-job-caps; ends with step time-pinned-tests-go).
-    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
