@@ -72,6 +72,9 @@ for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_COD
 # The config folder is one that does not exist, under this run's folder: no session record is read, as on CI, and the real
 # ~/.claude is never read. A case that needs a record sets its own folder.
 os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(run_folder(), "config")
+# The App folder (key.pem, app.json) is one that does not exist, under this run's folder: no App key is read and no App token is minted, and no
+# child run reads the owner's key. A case that needs the App sets its own folder (AppFixture).
+os.environ["CLAUDE_MERGE_APP_DIR"] = os.path.join(run_folder(), "app-none")
 
 def windows_slice(x):
     """Mark a test or a leaf class as Windows-specific. MERGE_TESTS=windows-slice runs only these.
@@ -620,6 +623,9 @@ class Env(unittest.TestCase):
         self.addCleanup(sweep_patch.stop)
         self.claim_fired = [False]  # one claim per run: reset by run_merge
         self.claim_push_fires_on_claim()
+        app_flag = unittest.mock.patch.object(merge, "APP_READS", False, create=True)  # main turns App reads on for its run; a case starts with them off, and the flag goes back at cleanup
+        app_flag.start()
+        self.addCleanup(app_flag.stop)
 
     def new_repos(self):
         """A new origin and two clones in a new folder of this run, with the host and the lock on them. setUp makes the first; a case
@@ -5475,7 +5481,7 @@ class GhHalf(Env):
         p = pathlib.Path(self.state, "calls.log")
         return p.read_text() if p.exists() else ""  # a case that makes no gh call leaves no log
 
-    def gh_host(self, required=("checks",), pause=None, ignore=None, minute=60):
+    def gh_host(self, required=("checks",), pause=None, ignore=None, minute=60, repo=None):
         def tick(s):
             self.ticks += 1
             self.paused.append(s)
@@ -5486,7 +5492,7 @@ class GhHalf(Env):
                 self.at_pause.append((s, self.now, cur[1] if cur else None))
             if pause:
                 pause()
-        return merge.Host(required if required in ("protection", "none", "first-proof") else list(required), "main", minute=minute, now=lambda: self.now, pause=tick, ignore=ignore)
+        return merge.Host(required if required in ("protection", "none", "first-proof") else list(required), "main", minute=minute, now=lambda: self.now, pause=tick, ignore=ignore, repo=repo)
 
     def go(self, **kw):
         return self.run_merge("7", "--confirm", host=self.gh_host(**kw))
@@ -8933,9 +8939,15 @@ class RestRoutes(Env):
         self.assertNotIsInstance(raised.exception, merge.NetStop)
         self.assertEqual((self.paused, self.gh_state("route_failed")), ([], {"pr": 1}))
 
-class GhStderrHint(GhHalf):
+class GhStderrHint(Env):
     """Host reads against the REST shim (FAKE_GH_PR) with STDERR_HINT on stderr for the route a case names (the shim's stderr_hint knob).
-    A read gives gh's stdout alone. A failed call keeps its stderr text (the shim's errors_on_stderr knob)."""
+    A read gives gh's stdout alone. A failed call keeps its stderr text (the shim's errors_on_stderr knob).
+    Not a GhHalf subclass: the GhHalf tests must not run twice."""
+    set, gh_host = GhHalf.set, GhHalf.gh_host
+
+    def setUp(self):  # the fake-gh setup of GhHalf.setUp, without its tests
+        Env.setUp(self)
+        gh_case_setup(self)
 
     def parsed(self, call, what):
         """The value of `call`. A reply that does not parse, or a read the Host refuses as unreadable, fails this case by name: the stderr text reached it."""
@@ -12178,7 +12190,6 @@ class SliceSelector(unittest.TestCase):
             "Flow.test_afterMerge_runs_in_git_bash_not_the_wsl_stub",
             "Flow.test_full_merge_claims_pushes_merges_syncs_cleans",
             "GhHalf.test_an_empty_required_list_is_refused",
-            "GhStderrHint.test_an_empty_required_list_is_refused",  # inherited from GhHalf: GhStderrHint(GhHalf) carries the windows mark with it
             "LockHolder.test_a_lock_with_no_platform_line_reads_cannot_tell_never_dead",
             "LockHolder.test_a_lock_on_this_host_whose_pid_is_gone_is_taken_over_with_one_line",
             "LockHolder.test_the_lock_records_the_holder_and_a_second_run_sees_it_alive",
@@ -25426,7 +25437,8 @@ class ReviewFixAfterMainMerge(ReviewEnv):
     """A fix check after a merge of main (decision pr-review-record). The newest earlier record holds a fix check, so the rule of ReviewFixBase
     refuses every fix check from its head. A lane that merges main into the fixed head has a new head: a merge commit whose second parent is on main,
     and whose first parent is the fixed head or a commit after it, as git's ancestry reads it. A merge with a commit off main is refused, unless
-    that commit is the head of another open pull request: a lane merged into this branch (the lane cases at the end of this class). A plain
+    that commit is the head of another open pull request: a lane merged into this branch (the lane cases at the end of this class), or it
+    descends from the reviewed head, as case p pins. A plain
     commit on the head is accepted after a PASS fix check. The newest record's fix check must have passed: a fix check after a FAIL one
     is refused, whatever the merge. The parents come from the commit read and the on-main test from the compare read, both scripted by PullsHost."""
 
@@ -25639,6 +25651,7 @@ class ReviewFixAfterMainMerge(ReviewEnv):
         fx = self.lane_commits(self.real_commits())
         host = self.lane_host(fx, fx.lane_merge, lane_pr=False)
         self.assertNotIn(fx.lane, [d["head"]["sha"] for d in host.pulls], "fixture: the lane is an open pull request's head, so the case tests nothing")
+        self.assertFalse(self.is_ancestor(fx.fixed, fx.lane), "fixture: the lane descends from the reviewed head, so the descent read accepts the case and it tests nothing")
         self.assertFalse(self.is_ancestor(fx.lane, "origin/main"), "fixture: the lane is on origin's main, so the base check accepts the case")
         rc, out, err = self.fix_from_fixed_head(host, fixed=fx.fixed, live=fx.lane_merge)
         self.assertEqual(rc, 2, "a fix verifier after a conflicted merge of a commit that no open pull request heads was accepted:\n" + out + err)
@@ -25699,6 +25712,86 @@ class ReviewFixAfterMainMerge(ReviewEnv):
         self.assertEqual(rc, 1, "a fix verifier after a lane merge whose open pull request list cannot be read was not refused as a failed read:\n" + out + err)
         self.assertIn("the open pull requests could not be read", err, "the refusal does not name the failed open pull request read:\n" + err)
         self.assertNotIn(REVIEW_MARKER, out, "a refused fix verifier still printed a record")
+        self.assertNotIn("Traceback", err)
+
+    def branch_cut_from_fixed(self, fx):
+        """-> the sha of a merge of the plain commit on the reviewed head and a test branch cut from the reviewed head, as a lane merges its test
+        author's branch back. The test branch is fx.test_branch. The merge is git's clean merge of its parents,
+        and no pull request heads it: its parents and trees go into fx."""
+        test_branch = self.git_commit(fx.fixed, {"t.txt": "t\n"})
+        merged = self.git_commit(fx.plain, {"t.txt": "t\n"}, test_branch)
+        self.facts(fx, [test_branch, merged])
+        fx.test_branch = test_branch
+        self.assertEqual(fx.parents[merged], [fx.plain, test_branch], "fixture: the merge is not a merge of the plain commit and the test branch")
+        self.assertTrue(self.is_ancestor(fx.fixed, test_branch), "fixture: the test branch is not cut from the reviewed head, so the case tests nothing")
+        self.assertFalse(self.is_ancestor(test_branch, "origin/main"), "fixture: the test branch is on main, so the base check accepts the case")
+        self.assertEqual(self.git_merged(fx.plain, test_branch), (0, fx.trees[merged]), "fixture: git's merge of the plain commit and the test branch is not the merge's tree")
+        return merged
+
+    def test_p_a_fix_verifier_after_a_merge_of_a_branch_cut_from_the_reviewed_head_is_accepted_and_reads_done(self):
+        # After a PASS fix check, a merge whose second parent descends from the reviewed head is accepted. The
+        # control is the same merge with the test branch as another open pull request's head, which is accepted today. The case has no such pull
+        # request, so only the descent read can accept it. The first parent is a plain commit, not the reviewed head, so the descent is read.
+        fx = self.real_commits()
+        merged = self.branch_cut_from_fixed(fx)
+        self.assertNotEqual(fx.parents[merged][0], fx.fixed, "fixture: the first parent is the reviewed head, so the descent is not read")
+        rc, out, err = self.fix_from_fixed_head(self.lane_host(fx, merged, pr8_head=fx.test_branch), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 0, "control: a fix check after the same merge, with the test branch as another open pull request's head, was refused:\n" + out + err)
+        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 0, "a fix check after a merge of a branch cut from the reviewed head was refused:\n" + out + err)
+        self.assertNotIn("Traceback", err)
+        body = posted_body(self, out)
+        self.assertEqual(parse_text(self, body)["head"], merged, "the printed record names the wrong head")
+        self.assertEqual(parse_text(self, body)["fix"], (fx.fixed, *REVIEW_FIX_PASS[1:]), "the printed record lacks the fix check")
+        self.assertEqual(record_state(self, body, head=merged), "done", "the record printed after the fix check does not read done")
+
+    def test_r_a_fix_verifier_after_a_merge_of_an_unrelated_branch_and_a_test_branch_cut_from_the_reviewed_head_is_refused(self):
+        # The first parent is feat, a branch off the seed that does not descend from the reviewed head. The second parent is a test branch cut from
+        # the reviewed head, so the merge descends from the head through the second parent alone. The first parent must descend from it too.
+        fx = self.real_commits()
+        test_branch = self.git_commit(fx.fixed, {"t.txt": "t\n"})
+        self.facts(fx, [test_branch])
+        self.assertFalse(self.is_ancestor(fx.fixed, fx.feat), "fixture: feat descends from the reviewed head, so the case tests nothing")
+        self.assertTrue(self.is_ancestor(fx.fixed, test_branch), "fixture: the test branch is not cut from the reviewed head, so the case tests nothing")
+        rc, tree = self.git_merged(fx.feat, test_branch)
+        self.assertEqual(rc, 0, "fixture: git's merge of feat and the test branch is not clean")
+        merged = self.git_commit(fx.feat, {}, test_branch, tree=tree)
+        self.facts(fx, [merged])
+        self.assertEqual(fx.parents[merged], [fx.feat, test_branch], "fixture: the merge is not a merge of feat and the test branch")
+        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 2, "a fix check after a merge whose first parent does not descend from the reviewed head was accepted:\n" + out + err)
+        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
+        self.assertNotIn("Traceback", err)
+
+    def test_s_a_fix_verifier_after_a_merge_of_an_unrelated_branch_and_the_reviewed_head_itself_is_refused(self):
+        # The first parent is feat, which does not descend from the reviewed head. The second parent is the reviewed head itself, so the merge
+        # descends from it through the second parent alone. The first parent must descend from it too.
+        fx = self.real_commits()
+        self.assertFalse(self.is_ancestor(fx.fixed, fx.feat), "fixture: feat descends from the reviewed head, so the case tests nothing")
+        rc, tree = self.git_merged(fx.feat, fx.fixed)
+        self.assertEqual(rc, 0, "fixture: git's merge of feat and the reviewed head is not clean")
+        merged = self.git_commit(fx.feat, {}, fx.fixed, tree=tree)
+        self.facts(fx, [merged])
+        self.assertEqual(fx.parents[merged], [fx.feat, fx.fixed], "fixture: the merge is not a merge of feat and the reviewed head")
+        rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 2, "a fix check after a merge whose first parent does not descend from the reviewed head was accepted:\n" + out + err)
+        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
+        self.assertNotIn("Traceback", err)
+
+    def test_q_a_fix_verifier_after_a_merge_of_a_branch_cut_from_the_reviewed_head_is_refused_when_git_cannot_read_the_descent(self):
+        # The merge of case p, with git's descent read unknown: merge.ancestor reads None for the reviewed head and the test branch, and every other
+        # read is git's own. An unknown descent is no descent, so the fix check is refused and prints no record.
+        fx = self.real_commits()
+        merged = self.branch_cut_from_fixed(fx)
+        real_ancestor = merge.ancestor
+        def ancestor_unknown(cwd, tip, base):
+            if {tip, base} == {fx.fixed, fx.test_branch}:  # git cannot tell whether the test branch descends from the reviewed head
+                return None
+            return real_ancestor(cwd, tip, base)
+        with unittest.mock.patch.object(merge, "ancestor", ancestor_unknown):
+            rc, out, err = self.fix_from_fixed_head(self.real_fixed_host(fx, merged), fixed=fx.fixed, live=merged)
+        self.assertEqual(rc, 2, "a fix check whose second parent's descent git cannot read was accepted:\n" + out + err)
+        self.assertNotIn(REVIEW_MARKER, out, "a refused fix check still printed a record")
         self.assertNotIn("Traceback", err)
 
 class ReviewCleanMainMerge(ReviewEnv):
@@ -35036,13 +35129,19 @@ class GhApiBudget(Env):
     def call_count(self):
         return len([l for l in self.calls().splitlines() if l.strip()])
 
-    def gh_api_argv(self):
-        """Spies on merge.sh, the seam every gh call passes through. -> the argv of each `gh api` call, in order."""
+    def gh_api_argv(self, app=None):
+        """Spies on merge.sh, the seam every gh call passes through. -> the argv of each `gh api` call, in order. Each argv is a CallArgv: its `token`
+        is the GH_TOKEN the call was sent with, None for the owner's login. With `app` (an AppFixture), a call that carries an App token is answered by
+        the fixture, and never reaches the fake gh."""
         seen, real = [], merge.sh
 
         def spy(args, *a, **k):
             if list(args[:2]) == ["gh", "api"]:
-                seen.append(list(args))
+                argv = CallArgv(args)
+                argv.token = (k.get("env") or {}).get("GH_TOKEN")
+                seen.append(argv)
+                if app is not None and is_app_token(argv.token):
+                    return app.answer(argv)
             return real(args, *a, **k)
         patch = unittest.mock.patch.object(merge, "sh", spy)
         patch.start()
@@ -35230,6 +35329,429 @@ class GhApiBudget(Env):
         refusal = refusal_of(lambda: h.pages("pulls", fields={"state": "open"}, **bulk_kw()))
         self.assertIsNone(refusal, "a bulk read was refused after a reply with no budget header, so the old budget was kept: " + str(refusal))
         self.assertEqual(self.call_count(), before + 1, "the bulk read after a reply with no budget header was not sent")
+
+
+# ---- The App token on allowlisted reads: a GET through Host.api, on the routes the App may read, sent with a token minted from the App's key. A case
+# turns the App on with an AppFixture (its own folder, the fake mint, a synthetic clock, the replies GitHub gives an App call). The owner's calls go to the
+# fake gh as before, and the spy in GhApiBudget.gh_api_argv records which token each call carried.
+APP_TOKEN_PREFIX = "ghs_test_"  # every token the fake mint returns starts so: the spy reads an App call by it
+APP_CLOCK = [1900000000]  # the synthetic clock's base. Each AppFixture takes a base 100000 s on, so a token an earlier case cached has expired by then
+APP_REPO = "o/r"  # the repo the App cases name; app.json lists it
+BAD_CREDENTIALS = '{"message":"Bad credentials","documentation_url":"https://docs.github.com/rest","status":"401"}gh: Bad credentials (HTTP 401)'
+
+RATE_LIMITED = ('{"message":"API rate limit exceeded for installation ID 77.","documentation_url":"https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting"}'
+                "\ngh: API rate limit exceeded for installation ID 77. (HTTP 429)")  # what the App's 429 reply says, gh's last line included
+
+def is_app_token(token):
+    return bool(token) and token.startswith(APP_TOKEN_PREFIX)
+
+class CallArgv(list):
+    """One gh api call's argv. `token` is the GH_TOKEN the call was sent with, None for the owner's login."""
+    token = None
+
+def route_rel(argv):
+    """The route under repos/<owner>/<name>/ of one gh api call, '' for the repo itself."""
+    parts = argv[2].split("/", 3)
+    return parts[3] if len(parts) > 3 else ""
+
+def printed_lines(buf):
+    return [l for l in buf.getvalue().splitlines() if l.strip()]
+
+class AppFixture:
+    """One case's App. It owns a folder of its own (key.pem and app.json), fakes the mint and the clock every App call reads (time.time), and gives the
+    replies GitHub gives an App call (`answer`). `start` patches the seams, and clears the owner's token variables, so the owner's calls run as they do on
+    a machine with no App. Every patch stops at cleanup."""
+
+    def __init__(self, test, repos=(APP_REPO,)):
+        self.test, self.repos = test, repos
+        self.dir = os.path.join(test.t, "app")
+        self.minted = []  # (app_id, installation_id, key_path) of each mint call
+        self.tokens = []  # the token each successful mint returned, in order
+        self.mint_error = None  # an exception the mint raises, when set
+        self.headers = {"X_Ratelimit_Remaining": 4999, "X_Ratelimit_Limit": 5000, "X_Ratelimit_Reset": RESET_EPOCH}  # the budget each App reply names
+        self.status = {}  # route -> the HTTP status an App GET of it answers; 200 unless set
+        self.pages = {}  # route -> the JSON text of each page of a list read, page 1 first
+        APP_CLOCK[0] += 100000
+        self.clock = [APP_CLOCK[0]]
+
+    def write(self, key=True, app_json=True):
+        os.makedirs(self.dir, exist_ok=True)
+        if key:
+            with open(os.path.join(self.dir, "key.pem"), "w", encoding="utf-8") as f:
+                f.write("not a key: the mint is faked, so no case reads this file as one\n")
+        if app_json:
+            with open(os.path.join(self.dir, "app.json"), "w", encoding="utf-8") as f:
+                json.dump({"app_id": 4242, "installation_id": 77, "repos": list(self.repos)}, f)
+
+    def mint(self, app_id, installation_id, key_path):
+        self.minted.append((app_id, installation_id, key_path))
+        if self.mint_error is not None:
+            raise self.mint_error
+        token = f"{APP_TOKEN_PREFIX}{self.clock[0]}_{len(self.tokens) + 1}"
+        self.tokens.append(token)
+        return token, self.clock[0] + 3600  # good for an hour from the clock now
+
+    def answer(self, argv):
+        """-> (rc, out) of one App call, as `gh api -i` prints it: the header block, the body, and gh's own error line on a failure."""
+        rel = route_rel(argv)
+        code = self.status.get(rel, 200)
+        if code >= 400:
+            text = {401: BAD_CREDENTIALS, 403: PLAIN_403_API, 404: NOT_FOUND, 429: RATE_LIMITED}[code]
+            return 1, gh_i(code, text, **({"retry_after": 60} if code == 429 else {}))
+        headers = dict(self.headers)
+        pages = self.pages.get(rel)
+        page = next((int(a.split("=", 1)[1]) for a in argv if a.startswith("page=")), 1)
+        body = pages[page - 1] if pages and page <= len(pages) else "[]"
+        if pages and page < len(pages):
+            headers["Link"] = f'<https://api.github.com/repositories/1/{rel}?page={page + 1}>; rel="next"'
+        return 0, gh_i(200, body, **headers)
+
+    def start(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "GH_REPO")}
+        env["CLAUDE_MERGE_APP_DIR"] = self.dir
+        for p in (unittest.mock.patch.dict(os.environ, env, clear=True),
+                  unittest.mock.patch.object(merge, "mint_app_token", self.mint, create=True),
+                  unittest.mock.patch.object(merge, "APP_READS", True, create=True),
+                  unittest.mock.patch("time.time", lambda: self.clock[0])):
+            p.start()
+            self.test.addCleanup(p.stop)
+        merge.reset_app_state()  # the token cache and any failed mint of an earlier case go; the order of the cases is alphabetical, not a choice
+
+class AppTokenReads(Env):
+    """The App token on the reads the App may send, and what the App does not carry: a refused App read sent again as the owner, the mint's failure,
+    the token's life in the process, and the budget each identity's reads are judged by. The owner's calls run through the fake gh; the App's calls are
+    answered by the case's AppFixture."""
+    set, calls, gh_host, gh_state = GhHalf.set, GhHalf.calls, GhHalf.gh_host, GhHalf.gh_state
+    gh_api_argv = GhApiBudget.gh_api_argv
+
+    def setUp(self):
+        super().setUp()
+        gh_case_setup(self)
+        self.set(list_all_states=True)  # the closed and all pulls reads are opt-in in the fake gh, and two cases read them
+
+    def app(self, repos=(APP_REPO,)):
+        app = AppFixture(self, repos)
+        app.write()
+        app.start()
+        return app
+
+    def new_host(self, repo=APP_REPO):
+        return self.gh_host(repo=repo)
+
+    def test_an_allowlisted_get_carries_the_app_token_minted_from_app_json(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        c, out = h.api("pulls/7/files")
+        self.assertEqual(len(app.minted), 1, f"the read of pulls/7/files made {len(app.minted)} mint calls, want 1")
+        self.assertEqual(app.minted[0][:2], (4242, 77), "the mint did not get the app_id and installation_id of app.json: " + repr(app.minted[0]))
+        self.assertEqual(os.path.dirname(app.minted[0][2]), app.dir, "the mint did not get a key path in the App folder: " + repr(app.minted[0][2]))
+        self.assertEqual(os.path.basename(app.minted[0][2]), "key.pem", "the mint did not get the key.pem path: " + repr(app.minted[0][2]))
+        self.assertEqual(c, 0, out)
+        self.assertEqual(sent[-1].token, app.tokens[0], "the read of pulls/7/files was not sent with the App token it minted: sent with " + repr(sent[-1].token))
+
+    def test_every_allowlisted_route_carries_the_app_token(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        sha = sha_of(7)
+        routes = ("pulls/7/files", "issues/comments", "issues/7/events", f"commits/{sha}", f"commits/{sha}/check-runs",
+                  f"commits/{sha}/status", f"commits/{sha}/pulls", "compare/main...feat")
+        for rel in routes:
+            with self.subTest(route=rel):
+                h.api(rel)
+                self.assertTrue(is_app_token(sent[-1].token), f"the read of {rel} was sent with {sent[-1].token!r}, not an App token")
+
+    def test_a_pages_list_read_carries_the_app_token_on_every_page(self):
+        app = self.app()
+        app.pages["pulls"] = [json.dumps([{"number": 1}]), json.dumps([{"number": 2}])]
+        sent = self.gh_api_argv(app=app)
+        rows = self.new_host().pages("pulls", fields={"state": "open"})
+        reads = [a for a in sent if route_rel(a) == "pulls"]
+        self.assertEqual(len(reads), 2, f"the list read made {len(reads)} calls, want one per page of the App's two pages")
+        self.assertEqual([is_app_token(a.token) for a in reads], [True, True], f"a page of the list read was sent without the App token: {[a.token for a in reads]}")
+        self.assertEqual([r["number"] for r in rows], [1, 2], "the list read did not return every page: " + repr(rows))
+
+    def test_a_route_outside_the_allowlist_never_carries_the_app_token(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        h.api("pulls/7/files")  # the App is on: an allowlisted read carries its token, so the refusals below are not for want of the App
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read of pulls/7/files was sent with " + repr(sent[-1].token))
+        refused = (("GET", "pulls/7", {}), ("GET", "pulls/7/commits", {}), ("GET", "", {}), ("GET", "rules/branches/main", {}),
+                   ("GET", "branches/main/protection", {}), ("PATCH", "pulls/7", {"fields": {"state": "open"}}),
+                   ("POST", "issues/7/comments", {"body": {"body": "x"}}))
+        for method, rel, kw in refused:
+            with self.subTest(method=method, route=rel):
+                h.api(rel, method=method, **kw)
+                self.assertIsNone(sent[-1].token, f"{method} {rel or '(repo)'} was sent with an App token, and it is not on the App's allowlist")
+
+    def test_a_read_inside_shared_deadline_carries_no_app_token(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        h.api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read of pulls/7/files was sent with " + repr(sent[-1].token))
+        with merge.shared_deadline(120):
+            h.api("issues/comments")
+        self.assertIsNone(sent[-1].token, "a read inside shared_deadline was sent with an App token: " + repr(sent[-1].token))
+
+    def test_a_read_given_its_own_token_keeps_that_token_and_mints_nothing(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        h.api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read of pulls/7/files was sent with " + repr(sent[-1].token))
+        h.api("issues/comments", token="ghp_given_by_caller")
+        self.assertEqual(sent[-1].token, "ghp_given_by_caller", "a read given its own token was sent with " + repr(sent[-1].token))
+        self.assertEqual(len(app.minted), 1, f"a read given its own token minted an App token: {len(app.minted)} mints in all, want 1")
+
+    def test_a_repo_outside_app_json_gets_no_app_token(self):
+        app = self.app(repos=("o/r",))
+        sent = self.gh_api_argv(app=app)
+        self.new_host(repo="o/r").api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "scope: a read of o/r, which app.json lists, was sent with " + repr(sent[-1].token))
+        self.new_host(repo="o/other").api("pulls/7/files")
+        self.assertIsNone(sent[-1].token, "a read of o/other, which app.json does not list, was sent with an App token")
+
+    def test_the_repo_comes_from_the_origin_remote_when_the_host_names_none(self):
+        app = self.app(repos=("o/r",))
+        sent = self.gh_api_argv(app=app)
+        listed, elsewhere = os.path.join(self.t, "listed-clone"), os.path.join(self.t, "elsewhere-clone")
+        for path, url in ((listed, "https://github.com/o/r.git"), (elsewhere, "https://github.com/o/other.git")):
+            os.makedirs(path)
+            sh(path, "git", "init", "-q")
+            sh(path, "git", "remote", "add", "origin", url)
+        merge.Host(cwd=listed).api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "a Host with no repo, in a clone whose origin is o/r, was not sent the App token: " + repr(sent[-1].token))
+        merge.Host(cwd=elsewhere).api("pulls/7/files")
+        self.assertIsNone(sent[-1].token, "a clone whose origin is o/other was sent an App token, and app.json lists o/r only")
+
+    def test_no_app_folder_key_or_app_json_means_no_token_and_no_line(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        self.new_host().api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read was sent with " + repr(sent[-1].token))
+        losses = (("no App folder", lambda: shutil.rmtree(app.dir)),
+                  ("no key.pem", lambda: os.remove(os.path.join(app.dir, "key.pem"))),
+                  ("no app.json", lambda: os.remove(os.path.join(app.dir, "app.json"))))
+        for label, lose in losses:
+            with self.subTest(case=label):
+                app.write()
+                lose()
+                app.clock[0] += 2 * 3600  # the token minted above has expired: only a mint could give the next read an App token
+                minted, buf = len(app.minted), io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                    self.new_host().api("pulls/7/files")
+                self.assertIsNone(sent[-1].token, f"{label}: the read was sent with {sent[-1].token!r}")
+                self.assertEqual(len(app.minted), minted, f"{label}: the read minted a token")
+                self.assertEqual(printed_lines(buf), [], f"{label}: the read printed a line")
+
+    def test_a_bare_host_with_app_reads_off_never_mints(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        self.new_host().api("pulls/7/files")
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read was sent with " + repr(sent[-1].token))
+        app.clock[0] += 2 * 3600  # the token has expired, so only a mint could give the next read an App token
+        with unittest.mock.patch.object(merge, "APP_READS", False):
+            self.new_host().api("pulls/7/files")
+        self.assertEqual(len(app.minted), 1, f"a Host with App reads off minted a token: {len(app.minted)} mints in all, want 1")
+        self.assertIsNone(sent[-1].token, "a Host with App reads off was sent an App token: " + repr(sent[-1].token))
+
+    def test_main_turns_app_reads_on_for_its_run(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        with unittest.mock.patch.object(merge, "APP_READS", False):  # the flag is off: main, not the case, must turn it on
+            rc, out, err = self.run_args("--audit-prs", host=self.new_host())
+        reads = [a for a in sent if route_rel(a) == "pulls"]
+        self.assertTrue(reads, "the audit read no pull request list, so it shows nothing about the flag: " + out + err)
+        self.assertTrue(is_app_token(reads[0].token), "the audit's pull request list was sent with " + repr(reads[0].token) + ": main did not turn App reads on")
+
+    def test_one_mint_serves_every_read_until_25_minutes_remain(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h, other = self.new_host(), self.new_host()
+        h.api("pulls/7/files")
+        self.assertEqual(len(app.minted), 1, f"the first App read made {len(app.minted)} mint calls, want 1")
+        other.api("issues/comments")  # a second Host in the same process
+        self.assertEqual(len(app.minted), 1, "a second Host in the same process minted again, with an hour left on the token")
+        self.assertEqual(sent[-1].token, app.tokens[0], "the second Host was not sent the token the first minted")
+        app.clock[0] += 20 * 60  # 40 minutes remain
+        other.api("issues/7/events")
+        self.assertEqual(len(app.minted), 1, "the token was minted again with 40 minutes left, and the rule is under 25 minutes")
+        app.clock[0] += 25 * 60  # 15 minutes remain
+        other.api("compare/main...feat")
+        self.assertEqual(len(app.minted), 2, f"the token was not minted again with 15 minutes left: {len(app.minted)} mints in all, want 2")
+        self.assertEqual(sent[-1].token, app.tokens[1], "the read after the re-mint was not sent with the new token")
+
+    def test_a_mint_failure_prints_one_line_and_the_reads_go_on_as_the_owner(self):
+        app = self.app()
+        app.mint_error = RuntimeError("the App key was refused")
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        results, buf = [], io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            for state in ("open", "closed", "all"):
+                results.append(h.api("pulls", fields={"state": state}))
+        self.assertEqual(len(app.minted), 1, f"the failed mint was tried {len(app.minted)} times in one run, want once")
+        self.assertEqual([c for c, _ in results], [0, 0, 0], "a read failed or stopped after the mint failed: " + repr([o[:80] for _, o in results]))
+        self.assertEqual([a.token for a in sent], [None, None, None], "a read after the failed mint was sent with a token: " + repr([a.token for a in sent]))
+        lines = printed_lines(buf)
+        self.assertEqual(len(lines), 1, f"the failed mint printed {len(lines)} lines, want one: {lines}")
+
+    def test_an_app_401_403_or_429_is_sent_again_with_no_token_and_a_401_drops_the_token(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        for code, state in ((403, "open"), (401, "closed"), (429, "all")):
+            with self.subTest(status=code):
+                app.status = {"pulls": code}
+                before, buf, waits = len(sent), io.StringIO(), len(self.paused)
+                try:
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        c, out = h.api("pulls", fields={"state": state})
+                except Exception as e:  # a read the App's refusal stops is a failed case, with its cause
+                    self.fail(f"the App's {code} stopped the read instead of sending it to the owner, after {len(self.paused) - waits} waits: "
+                              f"{type(e).__name__}: {' '.join(str(e).split())[:160]}")
+                if code == 429:
+                    self.assertEqual(self.paused[waits:], [], f"an App 429 waited before the owner's read went out: {self.paused[waits:]}")
+                again = sent[before:]
+                self.assertEqual([is_app_token(a.token) for a in again], [True, False],
+                                 f"an App {code} was not sent again with no token: {[a.token for a in again]}")
+                self.assertEqual(c, 0, f"the owner's read of pulls, sent again after an App {code}, failed: {out[:120]}")
+                lines = printed_lines(buf)
+                self.assertEqual(len(lines), 1, f"an App {code} printed {len(lines)} lines, want one naming the route: {lines}")
+                self.assertIn("pulls", lines[0], f"the line does not name the route: {lines[0]}")
+                # the token after the refusal: a 403 keeps the cached token, a 401 drops it, so the next App read mints again
+                app.status = {}
+                minted = len(app.minted)
+                h.api("issues/comments", memo=False)
+                if code == 403:
+                    self.assertEqual(len(app.minted), minted, "an App 403 dropped the cached token: the next App read minted again")
+                    self.assertEqual(sent[-1].token, app.tokens[-1], "the App read after an App 403 was not sent with the kept token")
+                if code == 401:
+                    self.assertEqual(len(app.minted), minted + 1,
+                                     f"after an App 401 the next App read minted {len(app.minted) - minted} times, want one: the revoked token was reused")
+                    self.assertEqual(sent[-1].token, app.tokens[-1], "the App read after an App 401 was not sent with the token minted in its place")
+
+    def test_an_app_404_is_not_sent_again(self):
+        app = self.app()
+        sha = sha_of(7)
+        app.status = {f"commits/{sha}/status": 404}
+        sent = self.gh_api_argv(app=app)
+        c, out = self.new_host().api(f"commits/{sha}/status")
+        reads = [a for a in sent if route_rel(a) == f"commits/{sha}/status"]
+        self.assertTrue(reads and is_app_token(reads[0].token), "the App read of the status was not sent with the App token: " + repr([a.token for a in reads]))
+        self.assertEqual(len(reads), 1, f"an App read answered 404 was sent {len(reads)} times, want once")
+        self.assertNotEqual(c, 0, "a 404 was answered as a success: " + out[:120])
+
+    def test_a_bulk_read_is_refused_only_by_the_budget_of_the_identity_that_sends_it(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        self.set(ratelimit={"remaining": 4999, "limit": 5000, "reset": RESET_EPOCH})  # the owner's replies name 4999 of 5000
+        h = self.new_host()
+        h.api("pulls/7")  # the owner's reply: 4999 of 5000
+        app.headers = dict(app.headers, X_Ratelimit_Remaining=100)  # the App's replies name 100 of 5000
+        h.api("pulls/7/files")  # an App read, not bulk: sent, and its reply names the App's budget
+        refusal = refusal_of(lambda: h.pages("pulls", fields={"state": "open"}, **bulk_kw()))
+        self.assertIsNotNone(refusal, "a bulk read sent as the App, at 100 of 5000, went out: it was judged by the owner's budget of 4999")
+        self.assertIn("100", refusal, "the refusal does not name the App's 100 calls left: " + str(refusal))
+        before = len(sent)
+        owner_refusal = refusal_of(lambda: h.api("", bulk=True))  # control: green on the old code. The owner's bulk read is judged by the owner's 4999
+        self.assertIsNone(owner_refusal, "an owner bulk read at 4999 of 5000 was refused on the App's budget: " + str(owner_refusal))
+        self.assertEqual(len(sent) - before, 1, "the owner's bulk read was not sent")
+
+    def test_a_write_below_the_floor_never_refuses_an_app_bulk_read(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host()
+        h.api("pulls/7/files")  # the App's reply names 4999 of 5000
+        self.set(ratelimit={"remaining": 5, "limit": 5000, "reset": RESET_EPOCH})  # from here the owner's replies name 5 of 5000
+        h.api("issues/7/comments", method="POST", body={"body": "x"})  # a write, sent as the owner: its reply names 5 of 5000
+        before = len(sent)
+        refusal = refusal_of(lambda: h.pages("pulls", fields={"state": "open"}, **bulk_kw()))
+        self.assertIsNone(refusal, "a bulk App read was refused on the budget a write named, 5 of 5000: " + str(refusal))
+        self.assertTrue(len(sent) > before and is_app_token(sent[before].token), "the bulk App read was not sent with the App token")
+        owner_refusal = refusal_of(lambda: h.api("", bulk=True))  # control: an owner bulk read is judged by the write's budget, so it is refused
+        self.assertIsNotNone(owner_refusal, "control: an owner bulk read at 5 of 5000 was not refused, so the write's budget never reached the owner's reads")
+
+    def test_the_real_mint_has_timeouts_posts_a_signed_jwt_and_a_refused_post_raises(self):
+        # The one case that runs the real mint: a throwaway key from openssl in this case's folder, urlopen faked, no network. The openssl call
+        # and the POST each carry a finite timeout. The key's body and the token may not reach an argv or the output; a POST the App refuses,
+        # or one that times out, raises.
+        import urllib.error
+        key, pub = os.path.join(self.t, "throwaway-key.pem"), os.path.join(self.t, "throwaway-pub.pem")
+        subprocess.run(["openssl", "genrsa", "-out", key, "2048"], check=True, capture_output=True)
+        subprocess.run(["openssl", "rsa", "-in", key, "-pubout", "-out", pub], check=True, capture_output=True)
+        with open(key, encoding="utf-8") as f:
+            key_body = f.read().splitlines()[1]  # one base64 line of the PEM
+        fixed = 1900000000
+        posted, url_timeouts = [], []
+
+        def fake_urlopen(request, *a, **k):
+            posted.append(request)
+            url_timeouts.append(k.get("timeout", a[1] if len(a) > 1 else None))  # urlopen(request, data, timeout): the timeout by keyword or position
+            return io.BytesIO(json.dumps({"token": "ghs_throwaway_mint", "expires_at": "2026-12-13T14:46:00Z"}).encode())
+        real_sh, calls = merge.sh, []
+
+        def spy_sh(args, *a, **k):
+            calls.append((list(args), k))
+            return real_sh(args, *a, **k)
+        out = io.StringIO()
+        with unittest.mock.patch("urllib.request.urlopen", fake_urlopen), unittest.mock.patch.object(merge, "sh", spy_sh), \
+                unittest.mock.patch("time.time", lambda: fixed), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            token, _expires = merge.mint_app_token(4242, 77, key)
+
+        def finite(t):
+            return isinstance(t, (int, float)) and not isinstance(t, bool) and 0 < t < float("inf")
+        openssl = [k for a, k in calls if a[:1] == ["openssl"]]
+        self.assertTrue(openssl, "the mint ran no openssl call through sh")
+        with self.subTest(call="openssl sign"):
+            self.assertTrue(all(finite(k.get("timeout")) for k in openssl),
+                            "the openssl sign call has no finite timeout: " + repr([k.get("timeout") for k in openssl]))
+        with self.subTest(call="token POST"):
+            self.assertTrue(url_timeouts and finite(url_timeouts[0]), "the POST has no finite timeout: " + repr(url_timeouts))
+        self.assertEqual(token, "ghs_throwaway_mint", "the mint did not return the token the POST got back: " + repr(token))
+        self.assertEqual(len(posted), 1, f"the mint made {len(posted)} POSTs, want one")
+        self.assertEqual(posted[0].get_method(), "POST", "the mint did not POST: " + posted[0].get_method())
+        self.assertEqual(posted[0].full_url, "https://api.github.com/app/installations/77/access_tokens", "the mint POSTed to " + posted[0].full_url)
+        auth = posted[0].get_header("Authorization") or ""
+        self.assertTrue(auth.startswith("Bearer "), "the mint sent no Bearer token: " + auth[:20])
+        parts = auth[len("Bearer "):].split(".")
+        self.assertEqual(len(parts), 3, "the Bearer value is not a three-part JWT")
+
+        def unb64(s):
+            return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+        claims = json.loads(unb64(parts[1]))
+        self.assertEqual(str(claims.get("iss")), "4242", "the JWT's iss is not the App's id: " + repr(claims.get("iss")))
+        self.assertTrue(claims["iat"] <= fixed < claims["exp"] and claims["exp"] - claims["iat"] <= 600,
+                        "the JWT's lifetime is not a window of at most ten minutes around the clock: " + repr(claims))
+        signed_file, sig_file = os.path.join(self.t, "jwt-signed.txt"), os.path.join(self.t, "jwt-sig.bin")
+        with open(signed_file, "wb") as f:
+            f.write((parts[0] + "." + parts[1]).encode())
+        with open(sig_file, "wb") as f:
+            f.write(unb64(parts[2]))
+        verify = subprocess.run(["openssl", "dgst", "-sha256", "-verify", pub, "-signature", sig_file, signed_file], capture_output=True, text=True)
+        self.assertEqual(verify.returncode, 0, "the JWT's signature does not verify with the App key's public half: " + " ".join((verify.stdout + verify.stderr).split())[:160])
+        seen = " ".join(" ".join(a) for a, _k in calls)
+        self.assertNotIn(key_body, seen, "the PEM key's body went into an argv")
+        self.assertNotIn("ghs_throwaway_mint", seen, "the token went into an argv")
+        self.assertIn(key, seen, "the openssl sign call did not name the key's path")
+        self.assertNotIn(key_body, out.getvalue(), "the PEM key's body was printed")
+        self.assertNotIn("ghs_throwaway_mint", out.getvalue(), "the token was printed")
+
+        def refused(request, *a, **k):
+            raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO(b"{}"))
+
+        def timed_out(request, *a, **k):
+            raise urllib.error.URLError(TimeoutError("timed out"))
+        with unittest.mock.patch("urllib.request.urlopen", refused), unittest.mock.patch("time.time", lambda: fixed):
+            with self.assertRaises(urllib.error.HTTPError, msg="a POST the App refused did not raise: the mint returned as if it had a token") as got:
+                merge.mint_app_token(4242, 77, key)
+            got.exception.close()  # the refused reply is a file-like object: close it, so no ResourceWarning
+        with unittest.mock.patch("urllib.request.urlopen", timed_out), unittest.mock.patch("time.time", lambda: fixed):
+            with self.assertRaises(urllib.error.URLError, msg="a POST that timed out did not raise: the mint returned as if it had a token"):
+                merge.mint_app_token(4242, 77, key)
 
 
 class AuditPrs(Env):

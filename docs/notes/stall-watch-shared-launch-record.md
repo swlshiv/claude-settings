@@ -1,0 +1,1 @@
+- stall-watch-shared-launch-record: stall_watch.scan_jobs cannot see agents that share a launch record (#4734 review). Seen: 2026-12-12 x1

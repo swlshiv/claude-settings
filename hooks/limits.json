@@ -125,6 +125,16 @@
       "note": "Self-hosted runners allow 5 days."
     },
     {
+      "id": "github-rest-timeout",
+      "value": 10,
+      "unit": "s",
+      "imposer": "GitHub REST API",
+      "source": "https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api: \"If GitHub takes more than 10 seconds to process an API request, GitHub will terminate the request\"",
+      "date": "2026-12-13",
+      "source_kind": "outside-doc",
+      "note": "The time limit of the merge tool's App mint (merge/merge.py mint_app_token): its token POST, and its local openssl call, which no outsider limits."
+    },
+    {
       "id": "hook-additional-context-table-chars",
       "value": 8000,
       "unit": "chars",

@@ -125,7 +125,6 @@
 - home-cd-escaped-space: the worktree-home rule refuses a lone cd into a home path with an escaped space or newline; fails closed (guard_core is_move_into) Fix: none — rare and harmless. Until: 2026-11-25
 - impeccable-piped-shell-body: a body fed by here-string or $SHELL to a shell, such as bash <<< "npx impeccable install", is allowed (guard_core SHELL_HEREDOC, guard.py) Fix: none — rare and harmless. Until: 2026-11-19
 - impeccable-python-body: a python, node, perl or ruby heredoc body that runs impeccable is not read (guard.py impeccable_command_hit) Fix: none — rare and harmless. Until: 2026-11-20
-- inbox-midturn-prompt-untested: UserPromptSubmit fires for mid-turn owner messages (audit 2026-10-13), and the burst count leans on it; no test pins it (inbox hook) Fix: none — rare and harmless. Until: 2026-11-21
 - inbox-partial-write-fence: a partial write, needing disk-full, can leave a fence open and merge later blocks into one message (inbox capture hook) Fix: none — rare and harmless. Until: 2026-11-22
 - inbox-page-note-key-after-write: a failed write of the pagenotes key after the inbox write saves the note again on the next read of the answer (hooks/local_time.py page_note). Decision: owner-feedback-inbox Fix: none — rare and harmless. Until: 2026-11-23
 - inbox-page-note-item-newline: an item id with a newline adds a line to the page-note label, so a one-line note can count as a burst (hooks/local_time.py page_note_text). Decision: owner-feedback-inbox Fix: none — rare and harmless. Until: 2026-11-24
