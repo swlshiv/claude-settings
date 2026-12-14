@@ -57,7 +57,7 @@ from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disju
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the six steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
-from test_windows_split import drop_suites_term  # noqa: E402  the one home of the suites term's reading (the readers take it off)
+from test_windows_split import drop_suites_term, doc_suite_scope  # noqa: E402  the one home of the suites term's reading (the readers take it off), and the doc suite's `if:`
 from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
 from test_ci_scope import suite_paths  # noqa: E402  the suite path of a step (the suites term itself is read by SUITES_TERM_READ)
 
@@ -320,6 +320,14 @@ DOC_FLAG = re.compile(r"needs\.scope\.outputs\.doc_(\w+)")
 def expected_if(groups):
     """The `if:` a doc step carries: the scope condition of its groups, as the workflow writes it. The one builder of that string."""
     return "${{ %s }}" % SCOPE_OF[frozenset(groups)]
+
+
+def doc_step_scope(name, st):
+    """The scope condition step `name` (step `st`) carries before its records-only skip. A doc step that runs a suite takes the suite's
+    own suites term in its code arm (doc_suite_scope); a step that runs no suite keeps SCOPE_OF's condition for its groups."""
+    scope = SCOPE_OF[frozenset(DOC_STEPS[name])]
+    paths = suite_paths(st)
+    return doc_suite_scope(scope, paths[0]) if paths and name in suite_step_names() else scope
 
 
 def doc_flags_of(expr):
@@ -614,10 +622,10 @@ ALLOWED = {
         "skills/waiting-page/reference/republish.md", "skills/waiting-page/reference/routing-and-sessions.md",
         "tests/fixture/docs/map/core.md", "tests/fixture/docs/map/traces/home.md", "docs/records.md",
         "agents/builder.md", "docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "skills/impeccable/SKILL.md",
-        "hooks/precompact_handoff_prompt.md",
+        "hooks/precompact_handoff_prompt.md", "skills/project-ops/templates/brief.md",
     ], "paths that run() commits into temp git repos, the doc-group cases' rule and glossary paths and the guard-inputs cases' three modified .md files included; the records-only skip "
        "fixtures name the generated page as the one file a records push changes; the file reads no tracked .md at run time; the sim-suite data-file list and its fixture "
-       "name hooks/precompact_handoff_prompt.md, asserted by name, never read"),
+       "name hooks/precompact_handoff_prompt.md, asserted by name, never read; the data-change case names skills/project-ops/templates/brief.md as a changed path, never read"),
     "lint/test_find_copies.py": ([
         ".github/pull_request_template.md", "reference/document.md", "skills/impeccable/SKILL.md",
         "skills/impeccable/reference/document.md", "skills/plain-english-map/SKILL.md",
@@ -1318,7 +1326,8 @@ class DocStepScopeConditions(ChecksStepBase):
         steps = self.steps()
         for name, groups in DOC_STEPS.items():
             with self.subTest(step=name):
-                problems = scope_skip_problems(name, if_of(self.named(steps, name)), SCOPE_OF[frozenset(groups)])
+                st = self.named(steps, name)
+                problems = scope_skip_problems(name, if_of(st), doc_step_scope(name, st))
                 self.assertEqual(problems, [], "the scope condition of %s, with no event fallback (%s): %s" % (groups, PUSH_RULING, problems))
 
     def test_each_doc_step_group_set_has_one_constant_built_from_its_groups(self):
