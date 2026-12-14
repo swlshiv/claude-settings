@@ -95,7 +95,7 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        verdict and a failed import allow. An override lifts one refusal, and the cut is still stored.
                        Cost, per removing write: one `claude` child, its temp folder made and removed, one judge-call
                        guard.log line. (precompact-handoff, rule handoff-lost-ask)
-                       Mistake it stops: a rewrite that dropped the owner's ask.
+                       Mistake it stops: a rewrite that drops an ask the handoff held.
   handoff-shell-write
                        deny. A Bash or PowerShell call that writes a session handoff whose text the guard cannot
                        read before the command runs (a pipe, computed text, `perl -pi -e`, `sed -i`, a python
@@ -441,13 +441,12 @@ LOST_ASK_PROMPT = (
     "Removed lines, each with its section:\n%s\n\nThe new handoff, whole:\n%s"
 )
 
-HANDOFF_LOST_ASK_HEAD = (
+HANDOFF_LOST_ASK_REASON = (
     "Rule (handoff-lost-ask): this write removes something the owner asked for or ruled from the session handoff, and "
-    "the new text keeps it in no wording. Remedy: read each line named below in the handoff on disk. Then keep what it "
-    "says, in any wording, or write it as done with its proof, or point to the home that holds it (page:N, #N, step:, "
-    "fb- or a file path). The lost lines:"
+    "the new text keeps it in no wording. Lost, by line number in the handoff on disk: %s. Remedy: read each of those "
+    "lines. Then keep what it says, in any wording, or write it as done with its proof, or point to the home that holds "
+    "it (page:N, #N, step:, fb- or a file path). (decision precompact-handoff, rule handoff-lost-ask)"
 )
-HANDOFF_LOST_ASK_TAIL = "(decision precompact-handoff, rule handoff-lost-ask)"
 
 
 def handoff_lost_lines(tool, before, after, session_id):
@@ -511,12 +510,8 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
         if before is not None and isinstance(result[1], str):
             lost = handoff_lost_lines(tool, before, result[1], session_id)
             if lost:
-                import hook_text
-                refuse(tool, "deny", "handoff-lost-ask",
-                       hook_text.fit(HANDOFF_LOST_ASK_HEAD, ["line %d" % number for number in lost],
-                                     HANDOFF_LOST_ASK_TAIL, "compare the handoff on disk with your text",
-                                     "permissionDecisionReason"),
-                       "lines " + ",".join(map(str, lost)),
+                numbers = ", ".join(map(str, lost))
+                refuse(tool, "deny", "handoff-lost-ask", HANDOFF_LOST_ASK_REASON % numbers, "lines " + numbers,
                        on_lift=lambda: record_handoff_cuts(before, result[1], path))
         record_handoff_cuts(before, result[1], path)
         if session_id and isinstance(result[1], str):
