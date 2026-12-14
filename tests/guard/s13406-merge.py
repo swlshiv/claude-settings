@@ -43,6 +43,21 @@ sh("draft-pr: -d is allowed", "gh pr create -d -t x", "allow", cwd=NOGIT)
 sh("draft-pr: marking a pull request ready is allowed", "gh pr ready 12", "allow", cwd=NOGIT)
 sh("draft-pr: viewing a pull request is allowed", "gh pr view 12", "allow", cwd=NOGIT)
 sh("draft-pr: listing pull requests is allowed", "gh pr list", "allow", cwd=NOGIT)
+# `pr-body-empty-edit-guard`. A `gh pr create` or `gh pr edit` that would leave the pull request body empty, or the whole body a
+# placeholder (`PLACEHOLDER`), is refused. A body that holds the word in prose is no placeholder: the controls below.
+PR_BODY_RULE = "pr-body-empty-edit-guard"
+for _name, _command in (
+    ("create with an empty body", "gh pr create --draft --title x --body ''"),
+    ("create with a placeholder body", "gh pr create --draft --title x --body PLACEHOLDER"),
+    ("edit to an empty body", "gh pr edit 12 --body ''"),
+    ("edit to a whitespace body", "gh pr edit 12 --body '   '"),
+    ("edit with the equals form of an empty body", "gh pr edit 12 --body="),
+    ("edit to a placeholder body with -b", "gh pr edit 12 -b PLACEHOLDER"),
+):
+    sh("pr-body-empty: %s is refused" % _name, _command, "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: an edit with no body flag is allowed", "gh pr edit 12 --title x", "allow", cwd=NOGIT)
+sh("pr-body-empty: a body that holds the placeholder word in prose is allowed",
+   "gh pr edit 12 --body 'replace the PLACEHOLDER text in the summary'", "allow", cwd=NOGIT)
 # Each is refused, or allowed, as the owner ruled.
 for _command in (
     "bash -lc 'gh pr create --title x'", "dash -c 'gh pr create --title x'",
