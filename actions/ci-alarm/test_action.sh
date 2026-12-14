@@ -90,10 +90,13 @@ if [ -n "${FAIL:-}" ] && [[ "$1 $2" == $FAIL ]]; then echo "gh: HTTP 500 (fake)"
 if [ -n "${EMPTY:-}" ] && [[ "$1 $2" == $EMPTY ]]; then exit 0; fi
 case "$1 $2" in
   "run list")
-    echo "$*" >> "${RUN_ARGS:-/dev/null}"  # the arguments of each list read, for the fetch-size case
+    echo "$*" >> "${RUN_ARGS:-/dev/null}"  # the arguments of each list read, for the fetch-size and per-event cases
     want="$(printf '%s\n' "$@" | sed -n '/^--json$/{n;p;}')"
     status="$(printf '%s\n' "$@" | sed -n '/^--status$/{n;p;}')"
-    jq --arg want "$want" --arg status "$status" '[.[] | select($status == "" or .status == $status) | with_entries(select(.key as $k | $want | split(",") | any(. == $k)))]' "$RUNS" 2>/dev/null || cat "$RUNS" ;;
+    event="$(printf '%s\n' "$@" | sed -n -e '/^--event$/{n;p;}' -e 's/^--event=//p')"  # the list's own event, as gh's --event takes it, with or without =
+    limit="$(printf '%s\n' "$@" | sed -n -e '/^--limit$/{n;p;}' -e 's/^--limit=//p')"  # the page: the newest N of the filtered runs, as gh lists them
+    if [ -n "${FAIL_EVENT:-}" ] && [ "$event" = "$FAIL_EVENT" ]; then echo "gh: HTTP 500 (fake)" >&2; exit 1; fi  # one event's list fails alone
+    jq --arg want "$want" --arg status "$status" --arg event "$event" --argjson limit "${limit:-0}" '[.[] | select($status == "" or .status == $status) | select($event == "" or .event == $event) | with_entries(select(.key as $k | $want | split(",") | any(. == $k)))] | if $limit > 0 then .[:$limit] else . end' "$RUNS" 2>/dev/null || cat "$RUNS" ;;
   api*)
     case "$2" in
       */actions/runs/*/jobs*)
@@ -159,6 +162,7 @@ bad=0
 t() { # want label [FAIL glob] [EMPTY glob] [text the issue must name] [jobs reads: "none", or the run paths read, in any order]
   # want: green, red, unknown (the verdict and a ::warning::), or unknown-verdict (the verdict alone). Env, per case: ALARM_DIR (a folder
   # whose clear_rule.py is the stub below), JUDGES (the judge calls the run must make), RUN_ARGS_HAS (text the run list call must carry),
+  # RUN_EVENTS (the --event value of each run list call, as a list: the calls must be one each, for these events and no other),
   # ISSUE_CALLS (`none`: no issue call of any kind; else one call such as `issue create` that the calls must include), WARN_HAS (text
   # the ::warning:: line must carry, so an unknown names its cause), WARN_NOT (text no ::warning:: line may carry: alarm.sh's
   # "clear_rule.py failed" is the warning a crash of clear_rule.py leaves, and a crash must not pass as an answer).
@@ -186,6 +190,13 @@ t() { # want label [FAIL glob] [EMPTY glob] [text the issue must name] [jobs rea
   judged="$(grep -c . "$tmp/judge")"
   if [ -n "${JUDGES:-}" ] && [ "$judged" != "$JUDGES" ]; then ok=0; extra="; clear_rule judge calls $judged, want $JUDGES"; fi
   if [ -n "${RUN_ARGS_HAS:-}" ] && ! grep -qF -- "$RUN_ARGS_HAS" "$tmp/runargs"; then ok=0; extra="; no run list call with '$RUN_ARGS_HAS'"; fi
+  if [ -n "${RUN_EVENTS:-}" ]; then  # one run list call per event, each with its own --event, and no other call
+    want_ev="$(tr ' ' '\n' <<<"$RUN_EVENTS" | grep -v '^$' | sort | tr '\n' ' ')"
+    got_ev="$(sed -n 's/.* --event[ =]\([^ ]*\).*/\1/p' "$tmp/runargs" | sort | tr '\n' ' ')"
+    calls="$(grep -c . "$tmp/runargs")"
+    want_calls="$(wc -w <<<"$RUN_EVENTS" | tr -d ' ')"
+    if [ "$got_ev" != "$want_ev" ] || [ "$calls" != "$want_calls" ]; then ok=0; extra="$extra; run list calls: [$got_ev] in $calls, want [$want_ev] in $want_calls"; fi
+  fi
   if [ -n "${ISSUE_CALLS:-}" ]; then
     if [ "$ISSUE_CALLS" = none ]; then [ -s "$tmp/issues" ] && { ok=0; extra="$extra; issue calls: $(tr '\n' ' ' < "$tmp/issues")"; }
     elif ! grep -qxF -- "$ISSUE_CALLS" "$tmp/issues"; then ok=0; extra="$extra; no issue call '$ISSUE_CALLS'"; fi
@@ -369,6 +380,21 @@ runs_are "$(gh_run checks success 2026-11-03T14:12:08Z https://runs/skipped-push
 jobs_of 62 checks-windows-merge-3:failure all-jobs-passed:skipped
 jobs_of 63 checks-windows-merge-3:skipped all-jobs-passed:skipped
 t red red-job-skipped-in-the-newer-run-is-red-when-the-workflow-read-fails "api *contents/*" "" https://runs/skipped-schedule-62
+
+# --- per-event pages: the alarm asks gh for each event of events.json on its own, a page of 100 each. 100 newer runs of an event no judge reads
+# (Pages builds, event dynamic) cannot push a judged red run off the page, a failed read of one event is unknown and never green, and the events
+# asked for are the keys of events.json: a copy of the alarm whose events.json adds an event asks for that event too ---
+args=(); for i in $(seq 1 100); do args+=("$(gh_run pages success 2026-01-02 https://runs/pages-$i dynamic $((5000 + i)))"); done
+runs_are "${args[@]}" "$(gh_run ci failure 2026-01-01 https://runs/red-1 push 1)"
+jobs_of 1 checks:failure
+t red red-push-run-behind-100-runs-of-an-unjudged-event-is-seen "" "" https://runs/red-1
+runs_are "$(gh_run ci success 2026-01-02 u1 push 1)"
+jobs_of 1 checks:success
+FAIL_EVENT=schedule t unknown a-failed-read-of-one-event-is-unknown-never-green
+RUN_EVENTS="push schedule workflow_dispatch" t green run-list-asks-once-for-each-event-events-json-judges
+rm -rf "$tmp/evt"; mkdir -p "$tmp/evt"; cp -R "$here/." "$tmp/evt/"
+jq '. + {"repository_dispatch": "head"}' "$here/events.json" > "$tmp/evt/events.json"
+ALARM_DIR="$tmp/evt" RUN_EVENTS="push repository_dispatch schedule workflow_dispatch" t green run-list-asks-for-an-event-the-events-file-adds
 
 # --- in flight, the one home, and controls: the alarm's verdict is clear_rule.py's judge (judge, judge_main) ---
 # ALARM_DIR's clear_rule.py is this stub: it runs the real file (STUB_REAL) and wraps its judge and judge_main. Each judge call
