@@ -308,6 +308,8 @@ Git half: the merge lock, the temporary worktree, the claim, the push, the rever
 local base branch, afterMerge and the branch delete. GitHub half (`Host`): required checks, the wait,
 the minute read and the merge with its head guard. Every read is a `gh api` REST call: a Claude Code cloud session answers GraphQL with HTTP 403 (route graphql-gh-api-cloud).
 A list read asks for each page by number (`Host.pages`), so no `gh` flag beyond `api -X GET -f` is needed.
+Where the App folder (CLAUDE_MERGE_APP_DIR, else ~/.config/claude-merge-app) holds key.pem and app.json, the allowlisted GETs of a listed repo go with a
+GitHub App installation token, on the App's budget (app_token; decision gh-api-budget). Every other `Host.api` call goes with the owner's login.
 A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT pulls/N/merge and a push to refs/heads, so the lock is a
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
@@ -713,8 +715,8 @@ def net_method(args):
         fields = fields or a in ("-f", "-F") or a.split("=")[0] in ("--field", "--raw-field", "--input") or (a[:2] in ("-f", "-F") and len(a) > 2 and a[2] != "-")
     return (method or ("POST" if fields else "GET")).upper()
 
-def retry_net(call, pause, retries=NET_RETRIES, what="the call", now=time.time, before_wait=None, method="GET", idempotent=False, landed=None):
-    """-> (code, output, retries used). The output has no `gh api -i` header block. Runs `call` again after `pause(wait)` while it fails with a network
+def retry_net(call, pause, retries=NET_RETRIES, what="the call", now=time.time, before_wait=None, method="GET", idempotent=False, landed=None, final=None):
+    """-> (code, output, retries used). `final()` true after a call: that reply stands, with no wait and no retry. The output has no `gh api -i` header block. Runs `call` again after `pause(wait)` while it fails with a network
     error, up to `retries` times. The wait is NET_PAUSE, or on a rate limit rate_wait(). Before a rate wait it prints one line that names `what`.
     A 5xx or network error may come after the call ran, so it is resent only when `method` is GET or HEAD, or the caller says `idempotent`
     (a resend is harmless by design, said in a comment at the call). A rate limit refused the call before it ran, so any method retries it.
@@ -725,7 +727,7 @@ def retry_net(call, pause, retries=NET_RETRIES, what="the call", now=time.time, 
     while True:
         c, out = call()
         headers, out = split_headers(out)
-        if n >= retries or not is_net(c, out):
+        if n >= retries or (final and final()) or not is_net(c, out):
             return c, out, n
         rate = bool(RATE_LIMIT.search(out))
         if not rate and not idempotent and method.upper() not in ("GET", "HEAD"):
@@ -1404,6 +1406,74 @@ def sort_status_pointer(c, notes):
     if label or body.splitlines()[:1] == [REPLACED_MARKER]:
         notes.setdefault(int(m.group(1)), []).append(label)
 
+# The GitHub App that reads for the tool (decision gh-api-budget): its installation token has a budget of its own, so the allowlisted reads draw nothing
+# from the owner's.
+APP_CITE = "(decision gh-api-budget, an allowlisted read uses the App's token and budget)"
+APP_READS = False  # main() alone turns it on, for its run: a hook or a script that loads this file mints nothing
+APP_ROUTES = re.compile(r"pulls|pulls/\d+/files|issues/comments|issues/\d+/events|commits/[^/]+(?:/(?:check-runs|status|pulls))?|compare/.+")  # fullmatch of a route under the repo; never pulls/{n}
+APP_REFUSED = re.compile(r"HTTP/\d(?:\.\d)? (401|403|429)\b")  # .match: the status line of a `-i` reply
+APP_TOKEN_FLOOR = 25 * 60  # a token with less time than this left is minted again
+_APP_TOKENS = {}  # App folder -> (token, expires epoch), or None after a failed mint, which is not tried again
+_APP_LOCK = threading.Lock()  # reads in threads share one mint
+
+def reset_app_state():
+    """Forget the minted tokens and the failed mints. Nothing else from the App folder is kept: app.json is read at each use."""
+    _APP_TOKENS.clear()
+
+def mint_app_token(app_id, installation_id, key_path):
+    """-> (token, expires epoch) of a new installation token. openssl signs the JWT from the key's path and urllib sends it, so no key and no token
+    reaches argv, output or a log. Raises on failure."""
+    import base64, urllib.request  # here: a hook that loads this file never mints, so it does not pay for these imports
+
+    def part(data):
+        return base64.urlsafe_b64encode(data).rstrip(b"=")
+    cut = limits.limit("github-rest-timeout")  # read at the mint, never at import: a tree with no limits file still loads this file
+    now = int(time.time())
+    claims = {"iat": now - 60, "exp": now + 540, "iss": str(app_id)}  # GitHub refuses a JWT that lives over 10 minutes; iat is back 60 s for clock drift
+    signed = part(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()) + b"." + part(json.dumps(claims).encode())
+    c, signature = sh(["openssl", "dgst", "-sha256", "-sign", key_path], input=signed, raw=True, timeout=cut)
+    if c:
+        raise RuntimeError("openssl could not sign with the App key")
+    headers = {"Authorization": "Bearer " + (signed + b"." + part(signature)).decode(), "Accept": "application/vnd.github+json", "User-Agent": "claude-merge"}
+    request = urllib.request.Request(f"https://api.github.com/app/installations/{int(installation_id)}/access_tokens", method="POST", headers=headers)
+    with urllib.request.urlopen(request, timeout=cut) as reply:
+        made = json.load(reply)
+    return made["token"], calendar.timegm(time.strptime(made["expires_at"], "%Y-%m-%dT%H:%M:%SZ"))
+
+def app_token(host, rel):
+    """-> the App's token for a GET of route `rel` by `host`, or None when the read goes with the owner's login. The App folder is CLAUDE_MERGE_APP_DIR,
+    else ~/.config/claude-merge-app: with no key.pem or app.json there, None and no line. A failed mint prints one line."""
+    if not APP_READS or _READ_DEADLINE is not None or not APP_ROUTES.fullmatch(rel):
+        return None
+    folder = os.environ.get("CLAUDE_MERGE_APP_DIR") or os.path.join(os.path.expanduser("~"), ".config", "claude-merge-app")
+    key, config = os.path.join(folder, "key.pem"), os.path.join(folder, "app.json")
+    if not (os.path.isfile(key) and os.path.isfile(config)):
+        return None
+    with _APP_LOCK:
+        held = _APP_TOKENS.get(folder, ())
+        if held is None:
+            return None
+        try:
+            with open(config, encoding="utf-8") as f:
+                app = json.load(f)
+            repo = host.named_repo()
+            if not repo or repo.lower() not in [r.lower() for r in app["repos"]]:
+                return None
+            if not held or held[1] - time.time() < APP_TOKEN_FLOOR:
+                held = _APP_TOKENS[folder] = mint_app_token(app["app_id"], app["installation_id"], key)
+        except Exception as e:  # the App only saves budget, so no fault of it stops a read
+            _APP_TOKENS[folder] = None
+            print(f"merge: the App token could not be made ({type(e).__name__}: {' '.join(str(e).split())[:200]}), so this run reads with the owner's login {APP_CITE}.", file=sys.stderr)
+            return None
+    return held[0]
+
+def drop_app_token(token):
+    """Forget a token GitHub answered 401, so the next App read mints again."""
+    with _APP_LOCK:
+        for folder, held in list(_APP_TOKENS.items()):
+            if held and held[0] == token:
+                del _APP_TOKENS[folder]
+
 class Host:
     """The GitHub half: `gh` for the pull request, the required checks, the wait and the merge.
     Tests pass a fake with the same pr and merge, or a `gh` shim on PATH."""
@@ -1424,6 +1494,8 @@ class Host:
         self.lost_work_fetch = None  # (code, output) of this run's one fetch of every branch into LOST_WORK_REFS (fetch_lost_work_refs); None before it
         self.server_time = None  # GitHub's clock, epoch seconds, from the Date header of the newest reply that had a header block; None when unread (server_now)
         self.budget = {}  # remaining, limit, reset (epoch seconds) from the newest reply that had a header block; None for each one the reply lacks or garbles, so an unknown budget never refuses
+        self.app_budget = {}  # the same three from the newest reply to the App's token: the App has a budget of its own
+        self.origin_name = None  # OWNER/NAME of the origin of cwd, read once by named_repo; "" when it names none
         self.memo = {}  # (route, query, flags) -> the reply of this run's GET, kept until any write (api)
         self.route_counts = {}  # (method, route template) -> gh calls made, retries included (route_template)
         HOSTS_MADE.append(self)
@@ -1435,10 +1507,11 @@ class Host:
     branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
     before_wait = None  # lock.extend_for, set by confirm once the lock is held: runs before each rate wait. No gh call has one before
 
-    def gh(self, args, cwd=None, idempotent=False, landed=None, token=None):
+    def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False):
         """-> (code, output). The one home of every Host `gh` call. `token`, when given, is that one call's GH_TOKEN, set in the child's environment and nowhere else. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
         `self.pause`; after that NetStop. Any other write is sent once on a 5xx or network error, unless the caller gives `landed` (retry_net checks it first); a rate limit retries any method. Any other failure returns at once. `self.net_retries` counts the retries
-        of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry inside `shared_deadline` (the guard's hard hook budget has no room for a pause)."""
+        of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry inside `shared_deadline` (the guard's hard hook budget has no room for a pause).
+        `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
         raw = []
         env = {**os.environ, "GH_TOKEN": token} if token else None
 
@@ -1447,11 +1520,14 @@ class Host:
             out = out.replace(token, "***") if token else out  # at the source, so no retry line, NetStop text or caller's output can carry the token
             raw[:] = [out]
             return c, out
-        c, out, self.net_retries = retry_net(call, self.pause, NET_RETRIES if _READ_DEADLINE is None else 0, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, net_method(args), idempotent, landed)
+
+        def app_refused():
+            return app and bool(APP_REFUSED.match(raw[0]))
+        c, out, self.net_retries = retry_net(call, self.pause, NET_RETRIES if _READ_DEADLINE is None else 0, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, net_method(args), idempotent, landed, app_refused)
         self.count_call(args, 1 + self.net_retries)
         if "-i" in args:
-            self.note_budget(split_headers(raw[0])[0])  # the reply's own header block: no call is made to read the budget
-        if is_net(c, out):
+            self.note_budget(split_headers(raw[0])[0], app)  # the reply's own header block: no call is made to read the budget
+        if is_net(c, out) and not app_refused():
             raise NetStop(f"network error from `gh {' '.join(args[:2])}`, still failing after {self.net_retries} retries. Nothing was reverted. Run again.\n{out}")
         return c, raw[0] if "-i" in args else out
 
@@ -1461,11 +1537,15 @@ class Host:
         key = (net_method(args), route_template(args[1])) if args[:1] == ["api"] and len(args) > 1 else ("gh", " ".join(args[:2]))
         self.route_counts[key] = self.route_counts.get(key, 0) + calls
 
-    def note_budget(self, headers):
+    def note_budget(self, headers, app=False):
         """Keep the budget a reply's headers name. A reply with no header block (a transport error) leaves the last one in place; a header that is missing
         or not a number is None, so refuse_bulk never reads it."""
         if headers:
-            self.budget = {k: _seconds(headers.get("x-ratelimit-" + k)) for k in ("remaining", "limit", "reset")}
+            budget = {k: _seconds(headers.get("x-ratelimit-" + k)) for k in ("remaining", "limit", "reset")}
+            if app:
+                self.app_budget = budget
+            else:
+                self.budget = budget
             try:
                 # parsedate_tz keeps the offset (a `-0000` Date too), so timegm gives the UTC instant whatever the local zone
                 parsed = email.utils.parsedate_tz(headers["date"])
@@ -1481,10 +1561,10 @@ class Host:
     use_memo = True  # confirm turns it off: a merge under the lock reads every state fresh, and a rate wait or a rival can change it between two reads
     bulk_mode = False  # bulk_reads sets it: every GET of the block is a bulk read
 
-    def refuse_bulk(self, rel):
-        """Stop a bulk read when the newest reply left under a tenth of the limit. A budget not read (no header, not a number) never refuses. The reset prints as Central time.
+    def refuse_bulk(self, rel, app=False):
+        """Stop a bulk read when the newest reply to the identity that sends it (`app`: the App, else the owner) left under a tenth of the limit. A budget not read (no header, not a number) never refuses. The reset prints as Central time.
         Merge-path reads and writes never call this."""
-        left, limit, reset = (self.budget.get(k) for k in ("remaining", "limit", "reset"))
+        left, limit, reset = ((self.app_budget if app else self.budget).get(k) for k in ("remaining", "limit", "reset"))
         if left is None or not limit or limit <= 0 or left * 10 >= limit:
             return
         when = "unknown"
@@ -1500,6 +1580,19 @@ class Host:
     def _repo_args(self):
         return ["-R", self.repo] if self.repo else []
 
+    def named_repo(self):
+        """-> OWNER/NAME of the repo a route of this host reads: self.repo, else the origin of self.cwd (one git start a Host), or None.
+        With GH_REPO set, gh fills the route from it and not from the origin, so None."""
+        if self.repo:
+            return self.repo
+        if os.environ.get("GH_REPO"):
+            return None
+        if self.origin_name is None:
+            import git_reads  # hooks/git_reads.py: the one reader of an origin URL
+            c, url = sh(["git", "remote", "get-url", "origin"], cwd=self.cwd, stdout_only=True)
+            self.origin_name = (None if c else git_reads.origin_slug(url)) or ""
+        return self.origin_name or None
+
     def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True, token=None):
         """-> (code, output) of one REST call, through Host.gh so its retries hold. `token` is that one call's GH_TOKEN (Host.gh). The repo is Host.repo, else the repo of the working directory.
         `fields` go out as -f fields: a GET must say -X GET, or gh sends them as a POST body. A query value never goes in the route, because the
@@ -1509,7 +1602,9 @@ class Host:
         Every call goes out with `-i`, so its reply's budget headers are recorded (Host.budget); the output has no header block unless the caller passes `-i` itself.
         A GET is kept for the run, keyed on its route and query, and a repeat is no call: `memo=False` always reads (a poll that waits for a change). Any other method
         clears the memo. A bulk read (`bulk`, or inside bulk_reads) is refused below a tenth of the budget (refuse_bulk); it is always sent and never kept, so it
-        reads fresh. A write is never refused."""
+        reads fresh. A write is never refused.
+        A GET of an App route with no `token` goes with the App's token (app_token). A 401, 403 or 429 to it is sent again as the owner, with one line;
+        a 401 also drops the token (drop_app_token)."""
         route = f"repos/{self.repo}" if self.repo else "repos/{owner}/{repo}"
         wants_headers = "-i" in extra
         extra = extra if wants_headers else (*extra, "-i")
@@ -1523,9 +1618,10 @@ class Host:
         if keep and memo and not bulk and key in self.memo:
             c, out = self.memo[key]
             return c, out if wants_headers else split_headers(out)[1]
+        app = app_token(self, rel) if keep and token is None and net_method([*args, *extra]) == "GET" else None
         if keep and bulk:
-            self.refuse_bulk(rel or "(repo)")
-        opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", token)) if v}
+            self.refuse_bulk(rel or "(repo)", app=bool(app))
+        opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", app or token), ("app", bool(app))) if v}
         if body is None:
             c, out = self.gh([*args, *extra], self.cwd, **opts)
         else:
@@ -1537,6 +1633,14 @@ class Host:
             finally:
                 with contextlib.suppress(OSError):
                     os.unlink(tmp)
+        refused = APP_REFUSED.match(out) if app and c else None
+        if refused:
+            if refused.group(1) == "401":
+                drop_app_token(app)
+            print(f"merge: GitHub refused the App's read of {rel} (HTTP {refused.group(1)}), so it is sent again with the owner's login {APP_CITE}.", file=sys.stderr)
+            if bulk:
+                self.refuse_bulk(rel)
+            c, out = self.gh([*args, *extra], self.cwd)
         if not keep:
             self.memo.clear()
         elif memo and not bulk and not c:
@@ -10324,10 +10428,13 @@ def reading_leases_once(fn):
 @reading_leases_once
 def main(argv, host=None, lock=None, hosts=None):
     """Run one merge command (run_main), then print the run's gh calls by route as one line on stderr (route_cost_line), whatever its exit; `--audit-prs` prints its own list."""
+    global APP_READS
     HOSTS_MADE.clear()
+    before, APP_READS = APP_READS, True  # the App reads for this run alone
     try:
         return run_main(argv, host, lock, hosts)
     finally:
+        APP_READS = before
         line = None if "--audit-prs" in argv else route_cost_line(HOSTS_MADE)
         if line:
             print(line, file=sys.stderr)
