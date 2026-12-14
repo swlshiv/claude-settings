@@ -65,7 +65,8 @@ already held is met only when the new one holds it more times than the old one d
 closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
 id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
 around it. A pull request this session opened is the exception to the audit's list: only GitHub showing it merged or closed
-frees it, and the Stop asks GitHub about each one the handoff does not name. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
+frees it, and the Stop asks GitHub about each one the handoff does not name. Name one of another
+repository as `owner/repo#N` or by its URL. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
 4 or more words or a pointer (a file path, `#N` or `page:N`): the guard refuses a line that holds only
 the id. Each line needs words or a pointer of its own, or a lead-in line directly above it that ends with
 a colon and says what the line lists. For a long list, put the ids on one line with one shared description.

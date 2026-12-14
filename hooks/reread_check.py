@@ -816,7 +816,7 @@ def rewrite_state(flag):
 
 REWRITE_WHY = {"base": "in the handoff at compaction", "missing": "the audit lists it MISSING",
                "live": "a job or agent that still runs", "quote": "a quote of the owner's words",
-               "opened": "a pull request this session opened%s, not shown merged or closed"}
+               "opened": "a pull request this session opened, not shown merged or closed"}
 
 # The drop proofs the guard gathers at a rewrite write (gather_proofs). One REST read per distinct dropped `#N`, run
 # PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays), all within
@@ -919,11 +919,12 @@ def write_proofs(sid, tokens):
     os.replace(tmp, path)
 
 
-def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None):
+def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None, deadline=None):
     """{number: OPEN, CLOSED, MERGED, NOTPR or None (unknown)} from one REST read of each number, run PROOF_WORKERS at a
     time and within `budget` seconds, by swlshiv_precompaction's one PR read with a cache of its own (no state file). A
     number past `max_ids` is None. `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the
-    checkout. Never raises."""
+    checkout. `deadline` (time.monotonic) replaces `budget`, so a caller with more than one call shares one budget.
+    Never raises."""
     numbers = list(dict.fromkeys(numbers))
     out = {n: None for n in numbers}
     todo = numbers[:max_ids]
@@ -932,11 +933,11 @@ def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, rep
     try:
         importlib.import_module("ci_wake")   # by name, and before the threads: one import, no race
         from concurrent.futures import ThreadPoolExecutor
-        cache, now, deadline = {}, time.time(), time.monotonic() + budget
+        cache, now, until = {}, time.time(), time.monotonic() + budget if deadline is None else deadline
 
         def read(number):
             try:
-                return number, ph._goal_pr_state(number, cwd, cache, now, deadline, repo)
+                return number, ph._goal_pr_state(number, cwd, cache, now, until, repo)
             except Exception:
                 return number, None
 
@@ -1045,20 +1046,46 @@ def gather_proofs(sid, after_text, cwd):
         return []
 
 
+# An owner/name pair right before a `#N`: the `#N` is that repository's.
+_REPO_BEFORE = re.compile(r"[\w.-]+/[\w.-]+$")
+
+
+def _names_opened(text, number, repo, ours):
+    """True when `text` names pull request `number` (a string) of `repo` ("OWNER/NAME" or None): by its full URL, or as
+    OWNER/NAME#N. One of this repo's (`ours`) is named by `#N` too, one with no owner/name pair right before it."""
+    stall = importlib.import_module("stall_watch")   # by name, as in rewrite_check
+    want, text = stall.repo_key(repo), fold(text)
+    if any(m.group(4) == number and (want is None or stall.repo_key("%s/%s" % m.group(2, 3)) == want)
+           for m in stall.PR_FULL_URL.finditer(text)):
+        return True
+    if want and any(stall.repo_key(m.group(1)) == want
+                    for m in re.finditer(r"(?<![\w./-])([\w.-]+/[\w.-]+)#%s(?!\w)" % number, text)):
+        return True
+    return ours and any(not _REPO_BEFORE.search(text[:m.start()].rpartition(" ")[2])
+                        for m in _places(text, "#" + number))
+
+
 def open_opened(opened, text, required, cwd):
-    """(`#N`, repo) for each pull request of `opened` (stall_watch.scan_ci_wait: (number, repo) pairs) that `text` does
-    not name and that GitHub does not show merged or closed. A failed or unknown read keeps it. One REST read per such
-    pull request, in its own repo (a repo of None is this one), and none for one `text` names or `required` already
-    holds. Every one is read: no count cap."""
+    """The token of each pull request of `opened` ((number, repo) pairs, stall_watch.OpenedPRs.made) that `text` does not
+    name (_names_opened) and that GitHub does not show merged or closed: `#N` for one of this repo's, OWNER/NAME#N for
+    another's. An unknown own repo makes each named repo another's, which only keeps more. A failed or unknown read keeps
+    it. One REST read per such pull request, in its own repo, and none for one `text` names or `required` already holds.
+    Every one is read, with no count cap, and all repos share one PROOF_BUDGET."""
+    if not opened:
+        return []
+    stall = importlib.import_module("stall_watch")
+    pair = ph.own_repo(cwd)
+    own = stall.repo_key("%s/%s" % pair) if pair else None
     by_repo = {}
     for number, repo in opened:
-        token = "#" + number
-        if token not in required and not _held(text, token):
-            by_repo.setdefault(repo, []).append(int(number))
-    found = []
-    for repo, numbers in by_repo.items():   # one call per repo: read_pr_states keys its answers by number alone
-        states = read_pr_states(numbers, cwd, max_ids=len(numbers), repo=repo)
-        found += [("#%d" % n, repo) for n in numbers if states.get(n) not in ("MERGED", "CLOSED")]
+        ours = stall.repo_key(repo) in (None, own)
+        token = "#" + number if ours else "%s#%s" % (repo, number)
+        if token not in required and not _names_opened(text, number, repo, ours):
+            by_repo.setdefault(repo, []).append((int(number), token))
+    found, deadline = [], time.monotonic() + PROOF_BUDGET
+    for repo, rows in by_repo.items():   # one call per repo: read_pr_states keys its answers by number alone
+        states = read_pr_states([n for n, _ in rows], cwd, max_ids=len(rows), repo=repo, deadline=deadline)
+        found += [token for n, token in rows if states.get(n) not in ("MERGED", "CLOSED")]
     return found
 
 
@@ -1075,8 +1102,8 @@ def rewrite_check(payload):
     "" to pass. Required in the handoff: the `#N`, `fb-`, `step:`, `lane:` and `plan:` ids it held at PreCompact (the
     state file's baseline), the tokens the audit's MISSING list names, the jobs and agents that still run
     (stall_watch.scan_jobs), each quote of the owner's words the old handoff held (stored_quotes; quote_freed says
-    when one may go), and `#N` for each pull request the session opened that GitHub does not show merged or closed
-    (stall_watch.scan_ci_wait, open_opened): no audit list frees one. A quote is met only inside a double-quoted span. A MISSING token is met only inside a new double-quoted span (newly_quoted) when it
+    when one may go), and each pull request the session opened that GitHub does not show merged or closed
+    (stall_watch.OpenedPRs, filled by the scan_jobs pass; open_opened): no audit list frees one. A quote is met only inside a double-quoted span. A MISSING token is met only inside a new double-quoted span (newly_quoted) when it
     holds white space (the owner's words), or when the old handoff held it and it is no id (ph.kept_tokens, a running job or
     an agent id). Any other MISSING token is met only when the rewrite holds it, and more times than the old handoff did. A baseline token may go when the audit's DONE or STALE list names it, when the guard's proof
     at the write frees it (the .gone file; judge_items is the one judge), or, for a `plan:` id, when the record branch no
@@ -1116,16 +1143,13 @@ def rewrite_check(payload):
                 # By name, not an import statement: only this Stop process reads the jobs, and the guard that imports
                 # this file never runs stall_watch (hooks/test_guard.py's macOS arm check follows import statements).
                 stall = importlib.import_module("stall_watch")
-                agent_id, live = stall.AGENT_ID, list(stall.scan_jobs(path)[0])
+                prs = stall.OpenedPRs()
+                agent_id, live = stall.AGENT_ID, list(stall.scan_jobs(path, prs=prs)[0])
+                opened = [(number, repo) for (number, _), repo in prs.made.items()]
             except Exception as e:
-                sys.stderr.write("reread_check: cannot read the running jobs: %s\n" % e)
+                sys.stderr.write("reread_check: cannot read the running jobs and opened pull requests: %s\n" % e)
         if agent and agent in live:
             return ""   # the audit has not reported: nothing to judge against yet
-        if isinstance(path, str) and path:
-            try:
-                opened = importlib.import_module("stall_watch").scan_ci_wait(path)[5]   # by name, as above
-            except Exception as e:
-                sys.stderr.write("reread_check: cannot read the pull requests this session opened: %s\n" % e)
         parsed = parse_audit(reply)
         audit_gone = {t for key in ("DONE", "STALE") for t in (parsed or {}).get(key, [])}
         need = [(t, "base") for t in judge_items(
@@ -1156,7 +1180,7 @@ def rewrite_check(payload):
                 lacking[(t, why)] = None
         lacking = list(lacking)
         unnamed = open_opened(opened, text, {t for t, _ in lacking}, payload.get("cwd"))
-        lacking += [(t, REWRITE_WHY["opened"] % (" in %s" % repo if repo else "")) for t, repo in unnamed]
+        lacking += [(t, REWRITE_WHY["opened"]) for t in unnamed]
         if not lacking:
             os.remove(flag)
             _remove(ph.gone_path(sid))

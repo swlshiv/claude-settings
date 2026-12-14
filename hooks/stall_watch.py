@@ -914,7 +914,7 @@ def parse_time(text):
     return whole + (float("0." + m.group(7)) if m.group(7) else 0.0)
 
 
-def scan_jobs(transcript, keep_waiting=False, extra=None):
+def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
     """Return ({job id: (output path or None, until note or '', (named logs, cwd, unresolved logs),
     start time or None, is an agent, seconds of its planned pause)}, previous Stop time or None) for every job with no terminal task notice and no TaskStop
     result, unless an agent was resumed after that close (a user record whose toolUseResult.resumedAgentId names it):
@@ -933,7 +933,9 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
     extra (a dict, filled in place) is what job_running reads: extra["commands"] maps each returned job id to the
     command of its starting call (None for an agent, or when the call is not found), and extra["newest"] is the
     newest timestamp of any record in the file (None when none reads), so an age is measured against the transcript,
-    never the wall clock. It adds one pattern search per line, only for a caller that passes it."""
+    never the wall clock. It adds one pattern search per line, only for a caller that passes it.
+    prs (an OpenedPRs, filled in place) takes the PRs the session opened from the same pass (OpenedPRs.take). It is no
+    part of extra, so its caller pays no timestamp search."""
     jobs, done, stops, notes, job_call, logs, began, agents = {}, {}, set(), {}, {}, {}, {}, set()
     cmds, newest = {}, None
     pauses, descs, waits, checkins = {}, {}, {}, {}  # waits: id -> record number of its latest waiting notice
@@ -981,6 +983,11 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
                 text = text_of(content)
             except Exception:  # a bad or half-written line is skipped
                 continue
+            if prs is not None:
+                try:
+                    prs.take(rec, line)
+                except Exception:  # a record ci_events cannot read holds no create
+                    pass
             tur = rec.get("toolUseResult")
             jid = None
             if kind == "user" and isinstance(tur, dict) and isinstance(tur.get("resumedAgentId"), str):
@@ -1442,11 +1449,26 @@ class OpenedPRs:
     first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name. checked is
     {folder: the branch the transcript shows checked out there}. folders is {folder: repo} for each folder where a
     PR-create call with no -R ran: its PR is in that folder's own repo. made is {(PR number, repo key): repo}, every PR
-    opened: opened keeps one repo per number for the ties, made keeps the same number in two repos apart. Built from the
-    transcript's records alone."""
+    opened: opened keeps one repo per number for the ties, made keeps the same number in two repos apart. pending is
+    {call id: its create events} until take reads the result. Built from the transcript's records alone."""
 
     def __init__(self):
-        self.opened, self.heads, self.checked, self.folders, self.made = {}, [], {}, {}, {}
+        self.opened, self.heads, self.checked, self.folders, self.made, self.pending = {}, [], {}, {}, {}, {}
+
+    def take(self, rec, line):
+        """The creates of one transcript record, for a pass that reads no status (scan_jobs). ci_events, the one reader
+        of a create, parses only an assistant line that holds `create` and a line that answers a create call. A failed
+        create opens nothing (apply)."""
+        kind = rec.get("type")
+        if not (kind == "assistant" and b"create" in line
+                or kind == "user" and any(call.encode() in line for call in self.pending)):
+            return
+        for ev in ci_events(rec):
+            if ev[0] == "track" and ev[2] in ("create", "create_mcp") and isinstance(ev[1], str):
+                self.pending.setdefault(ev[1], []).append(ev[2:])
+            elif ev[0] == "result" and isinstance(ev[1], str):
+                for how, data, folder in self.pending.pop(ev[1], ()):
+                    self.apply(how, data, folder, ev[2], ev[3])
 
     def add_head(self, kind, key, sha):
         self.heads.append((kind, key, sha))
@@ -1537,6 +1559,9 @@ class OpenedPRs:
         elif kind == "create":  # gh pr create prints the PR's URL; its head is --head, else the branch checked out here
             found = list(PR_FULL_URL.finditer(text))
             if found:
+                # A call with two creates prints each PR's URL on its own line. opened takes the last one, for the ties.
+                for url in filter(None, (PR_FULL_URL.fullmatch(each.strip()) for each in text.splitlines())):
+                    self.made[(url.group(4), repo_key("%s/%s" % url.group(2, 3)))] = "%s/%s" % url.group(2, 3)
                 made = "%s/%s" % found[-1].group(2, 3)
                 self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), made)
                 if repo_key(data[1]) is None:  # with -R the call's folder says nothing of the repo
@@ -1728,9 +1753,7 @@ def app_watches(watch, number, repo):
 
 
 def scan_ci_wait(transcript):
-    """(open_ci_wait's answer, cancels, live, desktop, autofix, opened). opened is each PR the transcript shows this
-    session opened (OpenedPRs.made), as (number, repo or None) pairs, the number a string: the handoff rewrite check
-    reads it (reread_check.rewrite_check). desktop is true when a record read says the session is the
+    """(open_ci_wait's answer, cancels, live, desktop, autofix). desktop is true when a record read says the session is the
     desktop app's (its remedy then names Auto-fix first, CI_REMEDY_DESKTOP). autofix is true when the app has Auto-fix on
     for the open wait's PR (app_watches): the block then says Auto-fix covers red (CI_REMEDY_DESKTOP_WATCHED).
     cancels is the check-ins to delete, as (PR, tool, returned id, fire
@@ -1879,8 +1902,7 @@ def scan_ci_wait(transcript):
         live = (wait[0], wait[2], [(wait[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
                                    if c in wait[1] and placed[c][0] not in gone])
     open_pr = wait[0] if wait and not wait[1] else None
-    autofix = bool(wait) and app_watches(watch, wait[0], wait[2])
-    return open_pr, cancels, live, desktop, autofix, [(number, repo) for (number, _), repo in prs.made.items()]
+    return open_pr, cancels, live, desktop, bool(wait) and app_watches(watch, wait[0], wait[2])
 
 
 def open_ci_wait(transcript):
@@ -2060,7 +2082,7 @@ def stop():
         SESSION_CWD = call.get("cwd") if isinstance(call.get("cwd"), str) else None
         now = float(os.environ.get("STALL_WATCH_NOW") or time.time())
         if CI_CHECKIN_TOOLS:  # with no tool names no check-in can be seen, so no wait is read
-            pr, cancels, live, desktop, autofix, _ = scan_ci_wait(call["transcript_path"])
+            pr, cancels, live, desktop, autofix = scan_ci_wait(call["transcript_path"])
             if live:
                 # The one GitHub read of a Stop. A numbered wait the transcript left open may have been merged by hand:
                 # read it only when a check-in not yet fired could need deleting. A wait with no check-in starts no
