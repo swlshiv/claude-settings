@@ -1,1 +1,1 @@
-- brake-test-comments-say-four: two comments in mods/session-board/session-board.test.mjs (about lines 1924 and 1968) still say four lines; there are five. Decision: usage-brake Fix: reword at the next test edit. Until: 2026-12-28 Seen: 2026-12-14 x1
+- brake-test-comments-say-four: one comment and one test name in mods/session-board/session-board.test.mjs (about lines 1924 and 1968) still say four lines; there are five. Decision: usage-brake Fix: reword at the next test edit. Until: 2026-12-28 Seen: 2026-12-14 x1
