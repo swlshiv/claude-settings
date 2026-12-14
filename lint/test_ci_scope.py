@@ -40,7 +40,9 @@ sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: no hook module shadows one this suite imports
 import tracked_tree  # noqa: E402  copies the script under test into a scratch tree; rm_tree removes the run folder
+import test_nowindow  # noqa: E402  the one home of the whole-repo walk's skip list (SKIP_DIRS)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
 import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
@@ -2082,6 +2084,230 @@ def whole_tree_suites():
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "WHOLE_TREE_SUITES" for t in node.targets):
             return list(ast.literal_eval(node.value))
     return []
+
+
+# The census of whole-tree suites. A suite lists the repository's own files when it calls os.walk, rglob, a recursive glob or
+# `git ls-files` on a root that reaches the repository (CENSUS_ANCHORS, or a name bound from __file__), or when it calls a function
+# that does, with the repository root passed in (one hop through a parameter, or an import). AST only: a listing in a string or a
+# comment is no call. Each hit is a suite the selector cannot see, so WHOLE_TREE_SUITES must name it.
+CENSUS_ANCHORS = frozenset(("REPO", "ROOT", "SKILL", "HERE"))
+CENSUS_RUNNERS = frozenset(("run", "check_output", "check_call", "call", "Popen"))
+CENSUS_ANCHORED = "anchored"  # a reader that lists the repository whatever it is given
+
+
+def census_mentions(expr, names):
+    return any((isinstance(n, ast.Name) and n.id in names) or (isinstance(n, ast.Attribute) and n.attr in names) for n in ast.walk(expr))
+
+
+def census_anchors(tree):
+    """The names that reach the repository: CENSUS_ANCHORS, and each module-level name whose value mentions one of them or __file__."""
+    anchors = set(CENSUS_ANCHORS)
+    grew = True
+    while grew:
+        grew = False
+        for node in tree.body:
+            if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                    and node.targets[0].id not in anchors and census_mentions(node.value, anchors | {"__file__"})):
+                anchors.add(node.targets[0].id)
+                grew = True
+    return anchors
+
+
+def census_anchored(expr, anchors):
+    """True when an expression reaches the repository: an anchor name, `os.curdir`, or the relative root '.'."""
+    if expr is None:
+        return False
+    for n in ast.walk(expr):
+        if isinstance(n, ast.Constant) and n.value == ".":
+            return True
+        if isinstance(n, ast.Name) and n.id in anchors | {"__file__"}:
+            return True
+        if isinstance(n, ast.Attribute) and (n.attr in anchors or (isinstance(n.value, ast.Name) and n.value.id == "os" and n.attr == "curdir")):
+            return True
+    return False
+
+
+def census_default(fn, name):
+    """The default expression of parameter `name` of `fn`, or None when it has none."""
+    positional = fn.args.posonlyargs + fn.args.args
+    for arg, default in zip(positional[len(positional) - len(fn.args.defaults):], fn.args.defaults):
+        if arg.arg == name:
+            return default
+    for arg, default in zip(fn.args.kwonlyargs, fn.args.kw_defaults):
+        if arg.arg == name:
+            return default
+    return None
+
+
+def census_listing(call):
+    """(True, root expression) for a call that lists a tree (the root None when it names none), else (False, None)."""
+    func = call.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+    if name in ("walk", "listdir", "scandir") and isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "os" \
+            and call.args:
+        return True, call.args[0]
+    if name == "rglob" and isinstance(func, ast.Attribute):
+        return True, func.value
+    if name in ("glob", "iglob") and call.args and any(
+            isinstance(n, ast.Constant) and isinstance(n.value, str) and "**" in n.value for n in ast.walk(call)):
+        return True, call.args[0]
+    if name in CENSUS_RUNNERS and call.args and isinstance(call.args[0], (ast.List, ast.Tuple)):
+        items = call.args[0].elts
+        if any(isinstance(i, ast.Constant) and i.value == "ls-files" for i in items):
+            for kw in call.keywords:
+                if kw.arg == "cwd":
+                    return True, kw.value
+            for index, item in enumerate(items[:-1]):
+                if isinstance(item, ast.Constant) and item.value == "-C":
+                    return True, items[index + 1]
+            return True, None
+    return False, None
+
+
+def census_hits(files):
+    """`files` maps each tracked .py path to its text. -> the set of test_*.py paths that list the repository's own files."""
+    trees = {}
+    for rel, text in files.items():
+        try:
+            trees[rel] = ast.parse(text)
+        except SyntaxError:
+            continue
+    anchors = {rel: census_anchors(tree) for rel, tree in trees.items()}
+    stems = {}
+    for rel in trees:
+        stems.setdefault(os.path.splitext(os.path.basename(rel))[0], []).append(rel)
+    defs = {rel: {f.name: f for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))} for rel, tree in trees.items()}
+    table = {}  # rel -> local name -> ("func", [(file, function)]) or ("module", [files])
+    for rel, tree in trees.items():
+        names = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                for alias in node.names:
+                    local = alias.asname or alias.name
+                    if alias.name in stems and node.module.split(".")[-1] != alias.name:
+                        names[local] = ("module", stems[alias.name])
+                    for source in stems.get(node.module.split(".")[-1], []):
+                        names.setdefault(local, ("func", []))[1].append((source, alias.name))
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    stem = alias.name.split(".")[-1]
+                    names[alias.asname or stem] = ("module", stems.get(stem, []))
+        table[rel] = names
+
+    def targets(call, rel):
+        func = call.func
+        if isinstance(func, ast.Name):
+            if func.id in defs[rel]:
+                return [(rel, func.id)]
+            kind = table[rel].get(func.id)
+            return kind[1] if kind and kind[0] == "func" else []
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            kind = table[rel].get(func.value.id)
+            if kind and kind[0] == "module":
+                return [(source, func.attr) for source in kind[1]]
+        return []
+
+    def entries(rel, calls, params):
+        """The calls that list a tree or call a function that might: (call, True, anchored, root parameters) for a listing,
+        (call, False, targets, params) for any other call."""
+        out = []
+        for call in calls:
+            is_listing, root = census_listing(call)
+            if is_listing:
+                names = {n.id for n in ast.walk(root) if isinstance(n, ast.Name)} if root is not None else set()
+                out.append((call, True, census_anchored(root, anchors[rel]), [p for p in params if p in names]))
+                continue
+            keys = targets(call, rel)
+            if keys:
+                out.append((call, False, keys, params))
+        return out
+
+    def reads(entry, rel, readers):
+        """CENSUS_ANCHORED when the call lists the repository, else the name of a parameter of its function its root comes from, else False."""
+        call, is_listing, data, params = entry
+        if is_listing:
+            return CENSUS_ANCHORED if data else next(iter(params), False)
+        for source, function in data:
+            reader = readers.get((source, function))
+            if reader is None:
+                continue
+            if reader == CENSUS_ANCHORED:
+                return CENSUS_ANCHORED
+            fn = defs[source][function]
+            for name in sorted(reader):
+                arg = next((kw.value for kw in call.keywords if kw.arg == name), None)
+                if arg is None:
+                    order = [a.arg for a in fn.args.posonlyargs + fn.args.args]
+                    if name in order and order.index(name) < len(call.args):
+                        arg = call.args[order.index(name)]
+                if arg is None:  # omitted: the parameter's default names the root
+                    default = census_default(fn, name)
+                    if default is not None and census_anchored(default, anchors[source]):
+                        return CENSUS_ANCHORED
+                    continue
+                if census_anchored(arg, anchors[rel]):
+                    return CENSUS_ANCHORED
+                if isinstance(arg, ast.Name) and arg.id in params:
+                    return arg.id
+        return False
+
+    index = {}  # (file, function) -> its entries, indexed once
+    for rel in trees:
+        for function, fn in defs[rel].items():
+            params = [a.arg for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs]
+            index[(rel, function)] = entries(rel, [n for n in ast.walk(fn) if isinstance(n, ast.Call)], params)
+    # Each reader only grows: CENSUS_ANCHORED, or the set of parameters its root comes from. A reader that flipped between two
+    # parameters on each pass would never settle.
+    readers = {}
+    grew = True
+    while grew:
+        grew = False
+        for key, ents in index.items():
+            for entry in ents:
+                found = reads(entry, key[0], readers)
+                current = readers.get(key, set())
+                if not found or current == CENSUS_ANCHORED:
+                    continue
+                if found == CENSUS_ANCHORED:
+                    readers[key] = CENSUS_ANCHORED
+                    grew = True
+                elif found not in current:
+                    readers[key] = current | {found}
+                    grew = True
+    hits = set()
+    for rel, tree in trees.items():
+        if not os.path.basename(rel).startswith("test_"):
+            continue
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+        if any(reads(entry, rel, readers) == CENSUS_ANCHORED for entry in entries(rel, calls, [])):
+            hits.add(rel)
+    return hits
+
+
+def census_files(root=REPO):
+    """-> {repo-relative path: text} for each .py file under root. A filesystem walk, not git ls-files: a red run's copy has no .git."""
+    files = {}
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in test_nowindow.SKIP_DIRS]
+        for name in names:
+            if name.endswith(".py"):
+                path = os.path.join(folder, name)
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    files[os.path.relpath(path, root).replace(os.sep, "/")] = handle.read()
+    return files
+
+
+class WholeTreeCensus(unittest.TestCase):
+    """WHOLE_TREE_SUITES lists exactly the suites that census_hits finds in the tracked tree: a suite that lists the repository's own
+    files goes red on a file no Python import reaches (hooks/test_nowindow.py on a bare `gh` start in merge/merge.py), so the queue
+    always runs it. A listing inside a string is no read (merge/test_merge.py holds one, in a fixture)."""
+
+    def test_whole_tree_suites_are_the_suites_the_census_finds(self):
+        found = census_hits(census_files())
+        self.assertEqual(sorted(found), sorted(whole_tree_suites()),
+                         "WHOLE_TREE_SUITES must name each suite that lists the repository's own files; the census finds %s" % sorted(found))
+        self.assertEqual(census_hits({"hooks/test_x.py": "S = '''os.walk(REPO)'''\n# os.walk(REPO)\n"}), set(),
+                         "a listing inside a string or a comment is no read")
 
 
 def successor_tree(name, selector_text=None):
