@@ -2194,6 +2194,17 @@ class ChangedNonPySuites(unittest.TestCase):
         self.assertNotIn(self.SHELL_HELPER, lint_suites_picks(repo, base),
                          "--lint-suites picks %s, which is no suite (its name is not test_*)" % self.SHELL_HELPER)
 
+    def test_a_changed_shell_or_mjs_file_named_like_a_suite_is_not_picked(self):
+        # Named failure: a diff that changes a test_*.sh or test_*.mjs file picks it as a suite, so the lint selector names a file that
+        # no Python suite step runs. The selector maps Python suites only, so a shell or Node file is never a pick.
+        repo, base = self.base_repo()
+        put(repo, {self.SHELL_SUITE: "exit 1\n", self.MJS_SUITE: "throw new Error('changed');\n"})
+        commit(repo, "head")
+        picks = lint_suites_picks(repo, base)
+        for name in (self.SHELL_SUITE, self.MJS_SUITE):
+            with self.subTest(name=name):
+                self.assertNotIn(name, picks, "--lint-suites picks %s, which no Python suite step runs" % name)
+
 
 class AddedFileSuites(unittest.TestCase):
     """The lint selector (`--lint-suites BASE`) picks each suite that reads .github/scripts/ci-scope.sh for a file the diff ADDS
