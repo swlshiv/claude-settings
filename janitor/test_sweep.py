@@ -5985,6 +5985,26 @@ class AgentEndReapTests(unittest.TestCase):
             self.assertRegex(str(record.get("at")), r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4}$",
                              "the token line's at is %r" % record.get("at"))
 
+    def test_the_round_field_follows_the_brief_marker(self):
+        """The round field is the round a brief names, `fix-verifier` for a fix check, and None for a builder's
+        try."""
+        arms = (
+            ("Round N of 3 (fix check) brief", "Round 2 of 3 (fix check)\nreview the fix", "fix-verifier"),
+            ("Fix check brief", "Fix check\nreview the fix", "fix-verifier"),
+            ("Try N of 3 brief", "Try 2 of 3\nbuild the fix", None),
+            ("Round N of 3 brief", "Round 2 of 3\nreview the diff", 2),
+        )
+        for arm, brief, want in arms:
+            with self.subTest(arm=arm):
+                folder = self.token_folder()
+                transcript = self.write_transcript(folder, [self.brief_entry(brief),
+                                                            self.reply_entry("msg-1", self.USAGE_A)])
+                self.assertEqual(self.end_agent(folder, transcript), 0)
+                lines = self.token_lines(folder)
+                self.assertEqual(len(lines), 1, "one agent end wrote %d token lines, want 1" % len(lines))
+                round_field = json.loads(lines[0]).get("round")
+                self.assertEqual(round_field, want, "the %s logged round %r, want %r" % (arm, round_field, want))
+
 
 MISSING = object()  # payload_extra's value for a payload with no background_tasks field
 
