@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit e070b1a30be272429671e432edccd78e3f9dd608
+Built from commit 22eadeb1db3243e5d2b4eb1310574fbead7c1dec
 
 This page lists every record in this repo: the rules in `CLAUDE.md`, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -425,7 +425,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `records-index-at-merge` | Each repo that keeps records has one generated index page, `docs/records.md`. | [`docs/decisions/records-index-at-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/records-index-at-merge.md) |
 | `rm-path-wrapper` | `bin/rm` sits ahead of the real `rm` on PATH, for Claude sessions only. | [`docs/decisions/rm-path-wrapper.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/rm-path-wrapper.md) |
 | `ruled-store-one-home` | The owner's rulings that main has not taken in sit in one store: `roadmap/rulings/<slug>.json` on `origin/roadmap`, one file per ruling. | [`docs/decisions/ruled-store-one-home.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ruled-store-one-home.md) |
-| `run-cancel` | Question: may a session cancel a CI run? | [`docs/decisions/run-cancel.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/run-cancel.md) |
+| `run-cancel` | Question: who may cancel a CI run? | [`docs/decisions/run-cancel.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/run-cancel.md) |
 | `session-messages` | Owner asks ask-mw5b3m9hl0 (2026-11-06 12:27 CST) and ask-mw5a0ekdlv (11:56 CST). | [`docs/decisions/session-messages.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/session-messages.md) |
 | `shell-scripts-check-out-lf` | Owner, 10:34 CST Dec 7, 2026 (question 118 on the Sim Manager's list, option g, which keeps `*.cmd` and `*.bat` CRLF; typed in the Sim Manager's chat, relayed word for word; "oh is this only a positive with no negatives? | [`docs/decisions/shell-scripts-check-out-lf.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/shell-scripts-check-out-lf.md) |
 | `stale-cites-at-merge` | The ste-lint CI step refuses a pull request that leaves stale prose of one kind. | [`docs/decisions/stale-cites-at-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stale-cites-at-merge.md) |
