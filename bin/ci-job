@@ -333,6 +333,26 @@ def scope_term(m, unknown=" T "):
     return " T " if on == (m.group(2).startswith("==") or m.group(2).endswith("'false'")) else " F "
 
 
+SUITES_ALL_TERM = re.compile(r"needs\.scope\.outputs\.suites\s*==\s*'all'")  # a suite step's term: the run takes every suite
+SUITES_HAS_TERM = re.compile(r"contains\(\s*needs\.scope\.outputs\.suites\s*,\s*'([^']*)'\s*\)")  # a suite step's term: the run lists this suite, padded
+
+
+def suites_term(m, unknown=" T "):
+    """T or F for one suites term of a suite step's if: (checks.yml, read from the scope job's `suites` output): `suites == 'all'`, or
+    `contains(suites, ' <suite> ')`, a case-insensitive substring test as GitHub reads it. This runner makes no pick of its own: the script
+    writes `all` on a pull request and in SCOPE_FILES mode, which is every run here. With no flags, or none named suites, it reads `unknown`
+    as scope_term does, and a missing output is listed in SCOPE["unknown"] when the script ran."""
+    flags = SCOPE["flags"]
+    value = None if flags is None else flags.get("suites")
+    if value is None:
+        if flags is not None or SCOPE["why"]:
+            SCOPE["unknown"].add("suites")
+        return unknown
+    text = value.strip().lower() if m.re is SUITES_ALL_TERM else value.lower()
+    on = text == "all" if m.re is SUITES_ALL_TERM else m.group(1).lower() in text
+    return " T " if on else " F "
+
+
 def scope_flags(top, base_sha, head_ref, head_sha, files=None):
     """(flags, why): the name=value lines the repo's ci-scope.sh writes for this diff, run as CI's scope job runs it on a pull
     request. (None, why) when the script is missing or fails: no flag is known, and each scope-gated step runs.
@@ -375,6 +395,8 @@ def condition(text, pr, unknown=" T "):
         return True
     m = EXPR.fullmatch(text.strip())
     expr = m.group(1) if m else text.strip()
+    expr = SUITES_ALL_TERM.sub(lambda m: suites_term(m, unknown), expr)
+    expr = SUITES_HAS_TERM.sub(lambda m: suites_term(m, unknown), expr)
     expr = SCOPE_TERM.sub(lambda m: scope_term(m, unknown), expr)
     expr = re.sub(r"github\.event_name\s*==\s*'pull_request'", " T " if pr else " F ", expr)
     expr = re.sub(r"github\.event_name\s*!=\s*'pull_request'", " F " if pr else " T ", expr)
