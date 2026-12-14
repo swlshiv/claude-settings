@@ -585,7 +585,8 @@ class T(unittest.TestCase):
         tick are not bounded here: that bound needs a synthetic clock (a gap in the disk-stop cases)."""
         code = PS_SCOPE + "import time\nfor _ in range(30):\n    print('.', flush=True)\n    time.sleep(0.1)\nprint('END-MARK')"
         log = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "reads.txt")
-        starts, r = self.count_ps_starts(code, 2, launcher=DISK_LAUNCH, extra=stand_in_env(log=log))
+        with watch_on():  # a CI runner sets CI, which turns the disk watch off: the case needs it on
+            starts, r = self.count_ps_starts(code, 2, launcher=DISK_LAUNCH, extra=stand_in_env(log=log))
         reads = disk_floor.read_log(log)
         self.assertGreaterEqual(len(reads), 1, "scope: the disk watch read no drive while the child printed, so the reads are not counted")
         self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
