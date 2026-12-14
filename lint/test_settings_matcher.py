@@ -1881,5 +1881,39 @@ class PermissionRequestMatchers(unittest.TestCase):
         self.assertEqual(rm_prompt_matchers(rows), ["Bash"])
 
 
+# The app's own limit for a command hook on the events that do not use command-hook-timeout: a UserPromptSubmit hook
+# with none is cut at 30 s, and SessionEnd hooks share 1.5 s unless one sets its own, up to 60 s
+# (https://code.claude.com/docs/en/hooks.md, Timeouts).
+EVENT_DEFAULTS = {"UserPromptSubmit": 30, "SessionEnd": 1.5}
+EVENT_MOST = {"SessionEnd": 60}
+
+
+def cut_short(settings):
+    """(event, limit) for each command hook that the app cuts before the most it allows that event."""
+    most = hooks_module("limits").limit(COMMAND_HOOK_ROW)
+    found = []
+    for event, groups in settings.get("hooks", {}).items():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                limit = hook.get("timeout", EVENT_DEFAULTS.get(event, most))
+                if limit < EVENT_MOST.get(event, most):
+                    found.append((event, limit))
+    return found
+
+
+class NoLimitOfOurOwn(unittest.TestCase):
+    """A hook the app cuts is discarded: a guard stops guarding and a start loses its lines (decision hang-stop)."""
+
+    def test_no_hook_is_cut_before_the_most_the_app_allows(self):
+        with open(SETTINGS, encoding="utf-8") as handle:
+            self.assertEqual(cut_short(json.load(handle)), [])
+
+    def test_the_scan_reads_each_event_default(self):
+        entry = lambda **limit: [{"hooks": [dict(type="command", command="c", **limit)]}]
+        self.assertEqual(cut_short({"hooks": {"Stop": entry(timeout=10), "PreToolUse": entry(), "PostToolUse": entry(timeout=3600),
+                                             "UserPromptSubmit": entry(), "SessionEnd": entry(timeout=60)}}),
+                         [("Stop", 10), ("UserPromptSubmit", 30)])
+
+
 if __name__ == "__main__":
     unittest.main()

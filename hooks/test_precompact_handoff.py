@@ -34,6 +34,8 @@ MODULE = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
 sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
 import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
 import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
+sys.path.insert(1, HERE)
+import limits  # noqa: E402  the app's own hook limit (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
 
@@ -4191,11 +4193,11 @@ def goal_calls(c, tool=None, needle=""):
 
 
 def nudge_hook_timeout():
-    """The seconds settings.json gives the Stop hook that runs `--nudge`: the harness kills the hook after them.
-    None when settings.json holds no such hook or it has no timeout."""
+    """The seconds the harness gives the Stop hook that runs `--nudge` before it kills it: its settings.json timeout,
+    or the app's own command-hook limit when the entry sets none. None when settings.json holds no such hook."""
     with open(os.path.join(REPO_ROOT, "settings.json"), "r", encoding="utf-8") as f:
         stop = json.load(f).get("hooks", {}).get("Stop", [])
-    found = [h.get("timeout") for g in stop for h in g.get("hooks", [])
+    found = [h.get("timeout") or limits.limit(limits.COMMAND_HOOK_ROW) for g in stop for h in g.get("hooks", [])
              if "swlshiv_precompaction.py" in h.get("command", "") and "--nudge" in h.get("command", "")]
     return found[0] if found else None
 
@@ -4673,10 +4675,10 @@ def case_goal_order_budget_covers_the_ps():
 def case_goal_order_slow_reads_never_cost_a_block():
     goal_scope()
     hook = nudge_hook_timeout()
-    cost = 4.0  # each read; ten of them outlast the hook, but the budget stops the walk after three
-    ok = isinstance(hook, (int, float)) and hook > GOAL_BUDGET and 10 * cost > hook
-    check("goal order blocks (scope): settings.json gives the nudge Stop hook a timeout that ten 4 s reads outlast "
-          "and the 10 s budget does not", ok, "timeout: %r" % (hook,))
+    cost = 4.0  # each read; the twelve outlast the budget, which stops the walk after three
+    ok = isinstance(hook, (int, float)) and hook > GOAL_BUDGET and 12 * cost > GOAL_BUDGET
+    check("goal order blocks (scope): the nudge Stop hook gets more time than the 10 s budget, which twelve 4 s reads "
+          "outlast", ok, "timeout: %r" % (hook,))
     if not ok:
         return
     cites = list(range(401, 413))  # twelve cites, all merged: the walk reads on until something stops it
