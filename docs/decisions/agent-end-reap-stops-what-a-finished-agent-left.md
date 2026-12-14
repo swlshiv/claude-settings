@@ -82,4 +82,4 @@ The token log is `state/agent-end-tokens.jsonl` under the config dir. Each Subag
 
 Reader: the owner, or triage, when sizing agent windows.
 
-Cost: per agent end, at most one extra whole read of the agent transcript and at most one append of about 170 bytes, plus at most one rename at a rotation. No new process, nothing on tool calls. Measured on one computer: 34448 agent transcripts over 103 days, a mean of 334 a day, so about 57 KB a day. At 16 MiB (`TOKENS_MAX_BYTES`) the file moves to `agent-end-tokens.jsonl.old`, replacing any old one, so the two files hold at most about 32 MiB, about 9 months each at that mean.
+Cost: per agent end, at most one extra whole read of the agent transcript and at most one append of about 170 bytes. No new process, nothing on tool calls. Measured on one computer: 34448 agent transcripts over 103 days, a mean of 334 a day, so about 57 KB a day. The file has no size cap and never rotates.

@@ -201,9 +201,6 @@ def append_bounded(path: str, line: str, max_bytes: int) -> None:
         handle.write(line + "\n")
 
 
-TOKENS_MAX_BYTES = 16 * 1024 * 1024  # time-pinned-ok: a file size cap, no clock or outside service reads it; the token log moves to `.old` there
-
-
 def tokens_path() -> str:
     return os.path.join(git_reads.config_dir(), "state", "agent-end-tokens.jsonl")
 
@@ -261,10 +258,13 @@ def log_tokens(raw: str) -> None:
     if read is None:
         return
     brief, model, new, peak = read
-    append_bounded(tokens_path(), json.dumps({
-        "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "agent": payload.get("agent_id"),
-        "type": payload.get("agent_type"), "round": brief_round(brief), "model": model,
-        "new_tokens": new, "peak_context": peak}), TOKENS_MAX_BYTES)
+    log_path = tokens_path()
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    with open(log_path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "agent": payload.get("agent_id"),
+            "type": payload.get("agent_type"), "round": brief_round(brief), "model": model,
+            "new_tokens": new, "peak_context": peak}) + "\n")
 
 
 def log(record: dict, replace_run=None, give_up_at=None):
