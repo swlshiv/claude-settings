@@ -1111,7 +1111,7 @@ LONG_SUITE_WHOLE_REASON = (
 )
 LONG_SUITE_FLAGS = " Only %s runs less than the whole file."
 LONG_SUITE_DRAFT = ("If your change edits the file, the draft pull request's run runs it whole, so push and let that run prove the rest. "
-                    "If your change only reaches the file, count only on the cases you run by name. "
+                    "If your change only reaches the file, that run skips it unless it is a macOS subject (macOS leg) or in REACHED_SUITES (Linux leg). "
                     "A lane with no draft pull request open opens its own first.")
 LONG_SUITE_QUEUE = ("The draft pull request's run does not run this file (the selector, .github/scripts/touched-tests.py, skips it): "
                     "only the merge queue's full run does, so the cases you run by name are your proof until then.")
