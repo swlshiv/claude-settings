@@ -58,8 +58,8 @@ _RECOVERY_HINT = re.compile(r"git|merge|ci-job|sweep")
 def disk_line(drive, free, total):
     """The one DISK line a wrapper prints when it stops a run. DISK_LINE reads it."""
     from guard_load_brake import LOAD_SWEEP  # lazy: the brake is loaded only by a run that watches
-    return (f"DISK {drive}: {free:.1f} GB free of {total:.0f} GB, {DISK_WORDS}: this run was stopped. Free space with {LOAD_SWEEP} "
-            "(preview first, then add --confirm), then run it again (decision machine-load-brake, a running job stops on a full disk)")
+    return (f"DISK {drive}: {free:.1f} GB free of {total:.0f} GB, {DISK_WORDS}: sweep with {LOAD_SWEEP} (preview first, then add --confirm). "
+            "This run was stopped, so run it again after that (decision machine-load-brake, a running job stops on a full disk)")
 
 
 def stop_line(rc, lines):
