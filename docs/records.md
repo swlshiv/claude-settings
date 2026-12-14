@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 8db64a4e93c013ce309895419bec0042e197048f
+Built from commit 8569197041f9ff315688676b93515e91e357d23a
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -274,7 +274,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `memory-is-never-a-rulings-only-home` | The owner's rulings must reach a tracked file. | [`docs/decisions/memory-is-never-a-rulings-only-home.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/memory-is-never-a-rulings-only-home.md) |
 | `merge-deletes-batch-lanes` | Owner pick A for R42 part 2 (per-lane merge). | [`docs/decisions/merge-deletes-batch-lanes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-deletes-batch-lanes.md) |
 | `merge-lock` | One lock holds each base branch while a merge run works on it. | [`docs/decisions/merge-lock.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-lock.md) |
-| `merge-needs-current-base` | Owner pick A for R42 part 2 (per-lane merge). | [`docs/decisions/merge-needs-current-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-needs-current-base.md) |
+| `merge-needs-current-base` | The merge queue moves main, and only a green run of the live head counts | [`docs/decisions/merge-needs-current-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-needs-current-base.md) |
 | `merge-phase-timing` | Coordinator, 2026-11-14 06:51 CST, folded from step `merge-tool-phase-timing`: one merge run shows where its time goes. | [`docs/decisions/merge-phase-timing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-phase-timing.md) |
 | `merge-practices` | Owner, page item 150, pick a, 2026-11-06 12:58 CST ("Build the small proof"): decision `test-practices` stays the testing chapter. | [`docs/decisions/merge-practices.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-practices.md) |
 | `merge-union-reads-lost` | Mistake: the builder merge check refused a correct merge. | [`docs/decisions/merge-union-reads-lost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-union-reads-lost.md) |
@@ -689,6 +689,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `push-skip-test-gaps` | Three gaps remain in the push-skip tests, found in pull request 3282 round 1: the `full_run` key in `read_heads` is a stale name for "the run passed"; the test `test_a_full_run_whose_only_skipped_steps_are_mutation_report_steps_skips` no longer proves an exemption, since no skipped step stops the skip; and the batch case beside a narrowed lane case cannot tell the batch path from the lane path. | [`docs/debts/push-skip-test-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/push-skip-test-gaps.md) |
 | `pycache-rm-false-alarm` | `rm -rf tests/__pycache__` and `rm -rf tests/.pytest_cache` are refused for a builder, because the path sits in a test folder. | [`docs/debts/pycache-rm-false-alarm.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pycache-rm-false-alarm.md) |
 | `queue-claim-dup-record-number` | Under a merge queue, two queued runs can claim the same record number. | [`docs/debts/queue-claim-dup-record-number.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-claim-dup-record-number.md) |
+| `queue-era-speech-stale` | With the merge queue on, only a green run of the live head counts. | [`docs/debts/queue-era-speech-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-era-speech-stale.md) |
 | `re-post-after-failed-round-3` | After a failed round 3, a re-post of rounds 1 to 3 on a moved head is taken as a valid record. | [`docs/debts/re-post-after-failed-round-3.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/re-post-after-failed-round-3.md) |
 | `read-only-guard-refuses-setup` | The read-only shell guard refuses a reviewer's setup command. | [`docs/debts/read-only-guard-refuses-setup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/read-only-guard-refuses-setup.md) |
 | `readonly-write-paren-redirect` | A read-only agent's shell call (a reviewer or Explore, for example) is refused though it writes nothing when a `)` follows a descriptor duplicate, as in `x=$(git status 2>&1)`, `out=$(python3 -c "print(1)" 2>&1)`, `(ls 2>&1)` and `(cd /tmp && ls >&2)`. | [`docs/debts/readonly-write-paren-redirect.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/readonly-write-paren-redirect.md) |
@@ -827,7 +828,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `grant-reaches-lanes` | Plan: an owner grant typed in one session reaches the session it names | [`docs/plans/grant-reaches-lanes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/grant-reaches-lanes.md) |
 | `hook-cap-test-1202` | Hook text over 10,000 characters: one local run on CLI 2.1.334, this sign-in only | [`docs/plans/hook-cap-test-1202.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/hook-cap-test-1202.md) |
 | `local-session-reach` | Plan: reach between local and cloud sessions | [`docs/plans/local-session-reach.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/local-session-reach.md) |
-| `merge-queue-trial-day` | Plan: the one-day merge queue trial | [`docs/plans/merge-queue-trial-day.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/merge-queue-trial-day.md) |
+| `merge-queue-trial-day` | Runbook: the merge queue | [`docs/plans/merge-queue-trial-day.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/merge-queue-trial-day.md) |
 | `merge-tool-finishes` | Plan: the merge tool finishes its ready and review steps | [`docs/plans/merge-tool-finishes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/merge-tool-finishes.md) |
 | `o10-session-questions-page` | Plan: a page per session for questions waiting on the owner | [`docs/plans/o10-session-questions-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/o10-session-questions-page.md) |
 | `pointer-system` | Plan: the pointer system | [`docs/plans/pointer-system.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/pointer-system.md) |
