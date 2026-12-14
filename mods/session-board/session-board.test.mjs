@@ -2093,10 +2093,12 @@ await test('stopped mark: session end clears it, and so does an end for a resume
   }
 })
 
-// The stop mark clears by the origin of a prompt, through prompt.submit. The host starts each turn with its text: a prompt
-// the mod sent opens with the plugin's line, and a background notice is a tag. A turn start alone clears nothing.
+// The stop mark clears by the origin of a prompt, through prompt.submit. Only a prompt a person typed clears it: composer and
+// bridge. The host stamps sdk on child-session notes, CI events and auto-resumes, which no person typed, so sdk keeps the mark.
+// The host starts each turn with its text: a prompt the mod sent opens with the plugin's line, and a background notice is a tag.
+// A turn start alone clears nothing.
 const NOTICE = '<task-notification><task-id>bg1</task-id><status>completed</status></task-notification>'
-const PERSON_KINDS = new Set(['composer', 'bridge', 'sdk'])
+const PERSON_KINDS = new Set(['composer', 'bridge'])
 const hostTurnText = (kind, text) => (kind === 'plugin' ? 'The session-board plugin sent a message: ' + text : text)
 // The fake prompt.submit: the event goes to the hooks unchanged; the last step starts the turn with the host's text and returns the prompt as it entered.
 const submit = (h, text, kind) => chain(h, 'prompt.submit', { text, wait: false, origin: { kind } }, async e => {
@@ -2118,12 +2120,12 @@ async function stoppedRow() {
   return { s, resumeShown }
 }
 
-await test('stopped mark: a prompt the person submits (composer, bridge, sdk) clears it; a plugin, notice, peer, schedule or continuation prompt keeps it; a turn start alone clears nothing; Resume all stopped sends the cleared session nothing', async () => {
+await test('stopped mark: a prompt the person types (composer, bridge) clears it; an sdk prompt (child-session note, CI event, auto-resume), a plugin, notice, peer, schedule or continuation prompt keeps it; a turn start alone clears nothing; Resume all stopped sends the cleared session nothing', async () => {
   // One prompt per origin, each to its own stopped session. The first row, the person's own, is the green control.
   const rows = [
     ['composer prompt', 'composer', 'check the build log'],
     ['bridge prompt', 'bridge', 'check the build log'],
-    ['sdk prompt', 'sdk', 'check the build log'],
+    ['sdk prompt (child-session note, CI event, auto-resume)', 'sdk', 'check the build log'],
     ['safe-stop prompt of the mod', 'plugin', lib.safeStopMessage(PROMPT, handoffOf(ID))],
     ['resume prompt of the mod', 'plugin', lib.resumeMessage(handoffOf(ID))],
     ['background notice', 'task-notification', NOTICE],
