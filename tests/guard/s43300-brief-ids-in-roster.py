@@ -1,5 +1,6 @@
 # section 43300
 FAMILY = "brief-ids-in-roster"  # the family of the bare-id check on lane briefs and lane starts
+import lease_fixture  # the lease record fixtures (testing/lease_fixture.py): each roster fixture's hat leases
 
 # ---- Brief ids. A lane brief or a lane start that names a session id is refused, roster ids included. A brief names a
 # slug or a role, and the lane looks the id up in the roster (decision brief-ids-in-roster). The check reads no
@@ -31,15 +32,16 @@ ROSTER_NEAR = "session_013NEJL2f1YCYsvLdpFqtWP4"  # runner 10's id with its last
 ROSTER_LANE = "session_01LaneOutsideRoster9"  # a lane's id, in the lane notes section after the roster
 ROSTER_BATCH = "session_01RosBatchRepoCc0003Xx"  # a batch runner per repo scope
 ROSTER_ARBITER = "session_01RosArbiterDd0004Ww"
+ROSTER_CONSULTANT = "session_01RosConsultantEe0005Vv"  # the consultant: a hat with a live lease
 ROSTER_WRONG_UPPER = "SESSION_" + ROSTER_WRONG[len("session_"):]  # the wrong id with its prefix in capitals
 ROSTER_RUNNER_UPPER = "SESSION_" + ROSTER_RUNNER[len("session_"):]  # the runner's roster id, typed in capitals
-FULL_IDS = [ROSTER_COORD, ROSTER_TRIAGE, ROSTER_RUNNER, ROSTER_BATCH, ROSTER_ARBITER]
+FULL_IDS = [ROSTER_COORD, ROSTER_TRIAGE, ROSTER_RUNNER, ROSTER_CONSULTANT]  # the four hats a full roster holds
 
-ROSTER_REPO = os.path.join(ROOT, "roster-repo")  # the roster the coordinator keeps: three rows
-ROSTER_FULL = os.path.join(ROOT, "roster-full")  # full size: every row the template names
-ROSTER_EMPTY = os.path.join(ROOT, "roster-empty")  # the section is there, with only the template's placeholders
-ROSTER_NOSECTION = os.path.join(ROOT, "roster-nosection")  # CLAUDE.md with no Standing sessions section
-ROSTER_UNREADABLE = os.path.join(ROOT, "roster-unreadable")  # a roadmap ref whose CLAUDE.md cannot be read
+ROSTER_REPO = os.path.join(ROOT, "roster-repo")  # the roster the coordinator keeps: three hats hold live leases
+ROSTER_FULL = os.path.join(ROOT, "roster-full")  # full size: four hats hold live leases
+ROSTER_EMPTY = os.path.join(ROOT, "roster-empty")  # the section is there, with only the template's placeholders, no lease
+ROSTER_NOSECTION = os.path.join(ROOT, "roster-nosection")  # CLAUDE.md with no Standing sessions section, no lease
+ROSTER_UNREADABLE = os.path.join(ROOT, "roster-unreadable")  # a roadmap ref and a lease ref that git cannot read
 ROSTER_DATED = os.path.join(ROOT, "roster-dated")  # the heading carries a date after its name
 ROSTER_SUBHEAD = os.path.join(ROOT, "roster-subhead")  # a ### line sits between the section's intro and its rows
 
@@ -53,6 +55,10 @@ ROSTER_ROW_BATCH = ('- Batch runner per repo scope (claude-settings): "batch run
 ROSTER_ROW_ARBITER = '- Arbiter: "arbiter", %s, since 2026-11-12 09:15 CST.' % ROSTER_ARBITER
 ROSTER_ROW_PLACEHOLDER = ('- Coordinator (starts every other session, holds lane state, talks with the owner): '
                           '"<session title>", <session id>, since <date and time>.')
+# The hats whose live leases a fixture holds: (hat, holder id, roster title). The hand rows above stay beside them, stale.
+THREE_HATS = (("coordinator", ROSTER_COORD, "coordinator"), ("triage", ROSTER_TRIAGE, "triage"),
+              ("batch-runner", ROSTER_RUNNER, "batch runner 10"))
+FOUR_HATS = THREE_HATS + (("consultant", ROSTER_CONSULTANT, "consultant"),)
 
 
 def roster_claude_md(rows, heading="## Standing sessions", before_rows=""):
@@ -84,36 +90,66 @@ def roster_repo(where, text, ref=True):
                      % (where, update.stderr.strip()))
 
 
+def roster_leases(where, hats):
+    """Write each hat's lease ref in the fixture, as a fetched lease holds it: a commit with the empty tree whose message is
+    the lease record, at refs/remotes/origin/lease/<hat>. `hats` holds (hat, holder id, title) or, for a desktop session,
+    (hat, bare uuid, title, local_<uuid>). The record text is testing/lease_fixture.py's."""
+    for hat, holder, title, *local in hats:
+        text = lease_fixture.lease_text(hat, holder, title, local[0] if local else None)
+        made = run_vcs(where, *IDENT, "commit-tree", lease_fixture.EMPTY_TREE, "-m", text)
+        if made.returncode != 0:
+            sys.exit("fixture setup failed in build_rosters: commit-tree failed in %r. stderr: %s"
+                     % (where, made.stderr.strip()))
+        update = run_vcs(where, "update-ref", lease_fixture.lease_ref(hat), made.stdout.strip())
+        if update.returncode != 0:
+            sys.exit("fixture setup failed in build_rosters: update-ref failed in %r. stderr: %s"
+                     % (where, update.stderr.strip()))
+
+
 def roster_reads(where):
-    """The CLAUDE.md the fixture's roadmap ref holds, or None when git cannot read it."""
-    shown = run_vcs(where, "show", "refs/remotes/origin/roadmap:CLAUDE.md")
-    return shown.stdout if shown.returncode == 0 else None
+    """The lease records the fixture's lease refs hold, joined, or None when git cannot list or read one. The roster is
+    these refs, so a CLAUDE.md hand row is no part of what this reads."""
+    listed = run_vcs(where, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/lease/")
+    if listed.returncode != 0:
+        return None
+    texts = []
+    for ref in listed.stdout.split():
+        shown = run_vcs(where, "log", "-1", "--format=%B", ref)
+        if shown.returncode != 0:
+            return None
+        texts.append(shown.stdout)
+    return "\n".join(texts)
 
 
 def build_rosters():
     roster_repo(ROSTER_REPO, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER]))
+    roster_leases(ROSTER_REPO, THREE_HATS)
     roster_repo(ROSTER_FULL, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER,
                                                ROSTER_ROW_BATCH, ROSTER_ROW_ARBITER]))
+    roster_leases(ROSTER_FULL, FOUR_HATS)
     roster_repo(ROSTER_EMPTY, roster_claude_md([ROSTER_ROW_PLACEHOLDER]))
     roster_repo(ROSTER_NOSECTION, ROSTER_NOSECTION_TEXT)
     roster_repo(ROSTER_UNREADABLE, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER]))
+    roster_leases(ROSTER_UNREADABLE, THREE_HATS)
     roster_repo(ROSTER_DATED, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER],
                                                heading="## Standing sessions (2026-11-13)"))
+    roster_leases(ROSTER_DATED, THREE_HATS)
     roster_repo(ROSTER_SUBHEAD, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER],
                                                  before_rows="### Batch 10\n\n"))
-    # Break the one blob of the unreadable ref: a loose ref to an object git does not hold. The ref then resolves to
-    # nothing readable, and the check below holds that it really is unreadable.
+    roster_leases(ROSTER_SUBHEAD, THREE_HATS)
+    # Break the unreadable fixture: its roadmap ref and its coordinator's lease ref name one object git does not hold.
+    # The check below holds that the lease records are then unreadable, so the roster reads come back unknown.
     write(os.path.join(ROSTER_UNREADABLE, ".git", "refs", "remotes", "origin", "roadmap"), "1" * 40 + "\n")
+    write(os.path.join(ROSTER_UNREADABLE, ".git", "refs", "remotes", "origin", "lease", "coordinator"), "1" * 40 + "\n")
     # Each fixture must hold what its cases claim. A roster that failed to build would make a roster case prove nothing.
     for where, (needle, present) in (
             (ROSTER_REPO, (ROSTER_RUNNER, True)),
-            (ROSTER_FULL, (ROSTER_ARBITER, True)),
-            (ROSTER_EMPTY, ("<session title>", True)),
+            (ROSTER_FULL, (ROSTER_CONSULTANT, True)),
+            (ROSTER_FULL, (ROSTER_ARBITER, False)),
+            (ROSTER_EMPTY, (ROSTER_COORD, False)),
             (ROSTER_DATED, (ROSTER_RUNNER, True)),
-            (ROSTER_DATED, ("## Standing sessions (2026-11-13)", True)),
             (ROSTER_SUBHEAD, (ROSTER_RUNNER, True)),
-            (ROSTER_SUBHEAD, ("### Batch 10", True)),
-            (ROSTER_NOSECTION, ("## Standing sessions", False))):
+            (ROSTER_NOSECTION, (ROSTER_COORD, False))):
         text = roster_reads(where)
         if text is None or (needle in text) != present:
             sys.exit("fixture setup failed in build_rosters: %r does not hold its roster as its cases claim" % where)
@@ -181,8 +217,8 @@ roster_send("brief-ids-in-roster: an apostrophe in Don't does not hide a wrong i
 # An id that appears only in another section of CLAUDE.md is refused like any other: the lane notes section is no roster.
 roster_send("brief-ids-in-roster: an id that sits in a lane notes section of CLAUDE.md is refused", "deny",
             GRANT_TASK + "Lane " + ROSTER_LANE + " holds the step.", bad=ROSTER_LANE)
-# Full size: the template's five rows are all bare ids, and a wrong id beside them is refused too.
-roster_send("brief-ids-in-roster: a full roster, with a wrong id beside its five rows, is refused", "deny",
+# Full size: the four hats' ids are bare ids, and a wrong id beside them is refused too.
+roster_send("brief-ids-in-roster: a full roster, with a wrong id beside its four hat ids, is refused", "deny",
             GRANT_TASK + " ".join(FULL_IDS) + " and " + ROSTER_WRONG + ".", cwd=ROSTER_FULL, bad=ROSTER_WRONG)
 # A lane start: the exact text of the incident's start prompt, with the wrong id bare, is refused.
 roster_start("brief-ids-in-roster: a lane start with the incident's start text and a bare wrong id is refused", "deny",
@@ -202,7 +238,7 @@ roster_send("brief-ids-in-roster: a roster id before a bracket, a semicolon or a
 roster_send("brief-ids-in-roster: a Lane brief to a lane on its own topic that names a roster id is refused", "deny",
             "Lane brief: icon-a. Topic: icons.\nRunner 10 is " + ROSTER_RUNNER + ".", bad=ROSTER_RUNNER,
             target=ROLE_OTHER, transcript=role_path("step-topic-lane"), env=ROLE_ENV)
-roster_send("brief-ids-in-roster: the full roster's five bare ids are all refused", "deny",
+roster_send("brief-ids-in-roster: the full roster's four hat ids are all refused", "deny",
             GRANT_TASK + " ".join(FULL_IDS) + ".", cwd=ROSTER_FULL, bad=tuple(FULL_IDS))
 roster_start("brief-ids-in-roster: a lane start naming runner 10 by its roster id is refused", "deny",
              ROSTER_GRANT + "\n" + ROSTER_TASK + "Runner 10 is " + ROSTER_RUNNER + ".", bad=ROSTER_RUNNER)

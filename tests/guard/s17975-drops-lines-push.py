@@ -187,9 +187,10 @@ def dl_allow(name, command, cwd):
 # lane's two-parent merge; its line is a paragraph above Co-Authored-By. It also pins a known false alarm: prose that
 # starts a line with the key is refused, because the reader cannot tell prose from a lane's line.
 dl_refuse("a push of a two-parent merge whose line sits in its own paragraph above Co-Authored-By", VCS + " push", DL_MERGE)
-# D2, the same-call message: a commit made earlier in the call, whose line sits in a middle paragraph.
+# D2, the same-call message: a commit made earlier in the call, whose line sits in a middle paragraph. Its message also holds
+# a quoted `>`, which is text and no redirect: a cut there would unbalance the quote, leave the commit unread, and allow the push.
 dl_refuse("a commit whose line sits in a middle paragraph, then a push, in one call",
-          VCS + ' commit -m s -m "' + DL_WHY + '" -m "' + DL_CO + '" && ' + VCS + " push", DL_SAME)
+          VCS + ' commit -m s -m "' + DL_WHY + '" -m "Why a > b." -m "' + DL_CO + '" && ' + VCS + " push", DL_SAME)
 # A dry run between the commit and the real push. A dry run sends nothing, so it must not clear the commit the call made:
 # the push that does send that commit is judged with it.
 dl_refuse("a commit whose line sits in a middle paragraph, then a dry run and a push, in one call",
@@ -222,6 +223,12 @@ dl_allow("a misplaced line whose path a later commit in the same call names in a
          + VCS + ' commit --allow-empty -m t -m "' + DL_WHY + '" && ' + VCS + " push", DL_SAME)
 # A4: a key that is mid-line, indented or backticked is prose. Only a line that starts with the key counts.
 dl_allow("a push of a message that mentions the key mid-line, indented and backticked", VCS + " push", DL_LITERAL)
+
+# A redirection is no push argument. git_call_of kept `2>&1` as a push word, so a bare push read it as the remote name:
+# `--remotes=2>&1` names no ref, and the range judged all of HEAD's history, which holds the misplaced commit that origin/main
+# already has. The same push without the redirect is allowed.
+dl_allow("push redirect: a bare push with a merged-output redirect, 2>&1, whose misplaced commit origin/main holds is allowed",
+         VCS + " push 2>&1", DL_SHARED)
 
 # A5: a dry run and a deletion send nothing; a push to main is refused by force-push, and this rule does not name it.
 dl_allow("a dry run, --dry-run, of a push whose range holds a misplaced line", VCS + " push --dry-run origin topic", DL_MIDDLE)

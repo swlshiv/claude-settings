@@ -9,7 +9,7 @@ Usage:
   lease run NAME [--holder ID] [--roster TEXT] [--repo-dir D] [--remote R] -- CMD...   (an act's lease: held while CMD runs)
 
 A lease is the ref refs/heads/lease/NAME on the remote. Its record is a commit with an empty tree whose message lines are
-`lease NAME`, `holder:`, `repo:`, `taken:` and `roster:`. A standing lease has no expiry: it ends when the holder gives it back or
+`lease NAME`, `holder:`, `repo:`, `taken:` and `roster:`, and a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID, `local_<uuid>`; the roster prints it as the id a send names; `holder:` stays the bare uuid). A standing lease has no expiry: it ends when the holder gives it back or
 the owner lifts it. An act's lease (`run`, or `take` with a pid) also names `pid:`, `host:` and, once `run` has started its command, `child:`: it ends when its act ends, and reads free once
 both pids are dead on this host. A run killed outright keeps the lease while its command lives. A pid on another host reads UNKNOWN, never free. A released record carries the line `expires: 0`. A give back and a lift push such a record and never
 delete the ref: the cloud git proxy refuses a ref delete and every push outside refs/heads. A ref the owner deleted by hand
@@ -57,6 +57,7 @@ from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import own_session  # noqa: E402  the one home of the local id shape (_LOCAL_ID)
 import override  # noqa: E402  the one home of the cloud session id (hooks/override.py, remote_session_id)
 
 READ_BUDGET_S = 10  # all the git calls of one read, together: a read past it is UNKNOWN, so a guard never hangs on a dead remote
@@ -68,6 +69,7 @@ HATS = (BATCH_HAT, *STANDING_HATS)  # the hats that name a session role: a take 
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
 ROLE_TEXT_FILE = "operating-model.md"
 LOCAL_ENV = "CLAUDE_CODE_SESSION_ID"
+HOST_ID_ENV = "CLAUDE_CODE_HOST_SESSION_ID"  # the desktop host's name for the session: `local_<uuid>`, the id a send_message takes
 READ_REF_PREFIX = "refs/lease-read/"  # the dry-run fetch names a ref it never writes; the old-git fallback writes and deletes one
 GIT_USAGE_EXIT = 129  # git exits 129 for an option it does not know
 NO_TRACK_REMOTE = "remote.lease-no-track"  # the -c key prefix of the second remote a push carries (see _push_record)
@@ -348,6 +350,9 @@ def _taken_message(repo, remote, name, holder, roster, pid=None, child=None):
              "taken: " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())]
     if roster:
         lines.append("roster: " + _line(roster))
+    host_id = os.environ.get(HOST_ID_ENV, "")
+    if re.fullmatch(own_session._LOCAL_ID, host_id):  # the holder line stays the bare uuid; this line is the id a send names
+        lines.append("local: " + host_id)
     if pid is not None:  # an act's lease: it ends with the process that named it
         lines += ["pid: %d" % pid, "host: " + _host()]
         if child is not None:  # the command the run started: it keeps the lease when the run is killed

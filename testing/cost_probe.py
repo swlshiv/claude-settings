@@ -256,8 +256,11 @@ calls = [0]
 
 
 def stub(prompt, *args, **kwargs):
-    entry = {"model": kwargs.get("model"), "timeout": kwargs.get("timeout"), "effort": kwargs.get("effort"),
-             "log_as": kwargs.get("log_as")}
+    # The model and effort the call runs on: its row's, unless it types one (decision_watch.invoke_model's own rule).
+    row_model, row_effort = decision_watch.judge_row(kwargs.get("row") or decision_watch.DECISION_WATCH_ROW)
+    model = row_model if kwargs.get("model") is None else kwargs["model"]
+    effort = kwargs["effort"] if "effort" in kwargs else row_effort
+    entry = {"model": model, "timeout": kwargs.get("timeout"), "effort": effort, "log_as": kwargs.get("log_as")}
     if CLOCK is not None:
         entry["now"] = CLOCK[0]  # the clock at the call: the call's time left is its timeout, read from this
     note("model", entry)
@@ -265,7 +268,7 @@ def stub(prompt, *args, **kwargs):
     calls[0] += 1
     verdict, error = tuple(answer)
     if kwargs.get("log_as") is not None:  # the real invoke_model writes this line on every return path (the stub replaces it)
-        decision_watch.log_judge_call(kwargs["log_as"], verdict, error, kwargs.get("timeout"), kwargs.get("model"))
+        decision_watch.log_judge_call(kwargs["log_as"], verdict, error, kwargs.get("timeout"), model)
     return verdict, error
 
 

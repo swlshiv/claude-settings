@@ -1,0 +1,1 @@
+- clear-handoff-guess-by-folder: SessionStart `clear` with no pointer still names the newest handoff recorded for the same directory (`run_reorient_cleared`, `hooks/swlshiv_precompaction.py`), which can be an unrelated session's. A fork no longer guesses (decision `precompact-handoff`, item 8). Seen on forks only. Seen: 2026-12-13 x1
