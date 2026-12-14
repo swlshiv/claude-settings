@@ -165,7 +165,7 @@
                           first red (a new red check or test on a first attempt, or a red job that names no test: prints `gh run rerun <id> --failed`, blames nothing); new break
                           (the new name red again on the re-run: names this run's commit and pull request); cleared or did not clear (the run is a revert of a red main);
                           unknown (a failed read, a run still going, no earlier run, or a merge config on main that cannot be read: exit 1). A run of a workflow that merge.ignoreChecks names is not judged (main_run_judged). Stands alone; takes no lock and no merge role, merges and writes nothing.
-                          Cost: one fetch of main for the merge config, one runs read (one page of 100) and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
+                          Cost: one fetch of main for the merge config, one runs read (one page of 100) for each event of events.json and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
                           job of a red run, and of the run before when it was red and the run is no revert; no file, process or timer.
   merge --touches [--run RUN_ID|URL] [--case TEXT ...] [--file PATH ...]
                           one line per open PR that touches a named file (a changed file of that path) or holds a named case in a `+` line of its
@@ -319,7 +319,7 @@ Under a merge_queue rule on the base (Host.queue_rule, read under every merge.re
 `merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
 An enqueue holds the merge lock for one span (confirm): the queue-entry read (Host.queue_entries), the `git merge-tree` of the head with each entry's head (queue_clash) and the enqueue call; the fetch of the branch heads runs before the take. The record claim, its push, prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the span (take_merge_lock, patient). confirm refuses on a conflict, naming the entry and files, and on a failed read: the queue, a head the clone lacks, or a merge-tree with no answer (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
-import argparse, ast, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
+import argparse, ast, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, heapq, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
@@ -421,7 +421,7 @@ RERUN_REMEDY = "gh run rerun"  # base_state names it for a cancelled run on the 
 RERUN_FAILED_ONLY = "--failed"  # the flag after `{RERUN_REMEDY} <id>` that re-runs a run's failed and cancelled jobs and keeps its passed ones (owner, 16:11 CST Dec 1, 2026, ruling 27c, beside Sim Manager's 15:21 CST Nov 25, 2026 lean "lean --failed", which the owner took as his yes at 16:11): a cancelled run gets it only beside a red run in the same verdict, a first red run always; the one home of the form
 RERUN_IN_FLIGHT = "is a re-run still going"  # base_state words an unknown re-run with it; red_base reads it back to give the re-run its own headline
 BREAKING_MERGE = "breaking merge:"  # base_state words the first red run with a green parent, once its re-run is red again, with it
-MAIN_RUNS_READ = 100  # the runs of the base one read holds: base_state and main_run_verdict read one page, never every page. 100 is the most a page gives, and what the CI alarm reads. The pages run adds a run to each push to main: at two runs a push 50 held 25 pushes, at three 100 hold 33, so no red leaves the window sooner than it did
+MAIN_RUNS_READ = 100  # the runs of one event one read of the base holds: base_runs reads one page for each event of events.json, never every page, so runs of an event no judge reads (a Pages build, `dynamic`) take no place. A full page of a non-schedule event also drops the older runs of the other non-schedule events, but not one that may clear a scheduled run (clear_rule.within_full_lists). 100 is the most a page gives, and what the CI alarm reads per event. The pages workflow runs on push, so it still takes a place on the push page: at three runs a push, 100 hold 33 pushes
 MAIN_RUN_BASE = "main"  # the branch `merge --main-run` judges
 RUN_OUTCOMES = RUN_GREEN, RUN_NO_VERDICT, RUN_CARRIED, RUN_FIRST_RED, RUN_NEW_BREAK, RUN_UNKNOWN, RUN_CLEARED, RUN_DID_NOT_CLEAR, RUN_SUPERSEDED = (
     "green", "no verdict", "carried", "first red", "new break", "unknown", "cleared", "did not clear", "superseded")  # the outcome words of a main run's verdict line; one spelling each
@@ -2414,12 +2414,12 @@ class Host:
     def base_state(self, base, flows):
         """-> (verdict, detail) for the red-main check (decision no-merge-onto-red-main): green, red, or unknown.
         The judgment is clear_rule.judge, the one home of the selection (which runs of the base decide, what clears a red run, what makes a job red, which run broke the base, what an
-        empty run is); the CI alarm calls the same file. Here: one page of the base's runs read from GitHub (`flows` are the workflow paths on the base), the jobs and the workflow file
-        at a run's head read when the judgment asks (one read each; a failed read is unknown, with GitHub's own words), and the verdict's words. One page of runs, never every page: the
+        empty run is); the CI alarm calls the same file. Here: the base's runs read from GitHub (base_runs: one page for each judged event; `flows` are the workflow paths on the base), the jobs and the workflow file
+        at a run's head read when the judgment asks (one read each; a failed read is unknown, with GitHub's own words), and the verdict's words. One page for each event, never every page: the
         base's history is long. A run that did not succeed costs one jobs read, and a clear candidate one more; so does a cancelled run that a newer run of its group is above (superseded_run). A newest-first walk of the push group's green runs costs one jobs read each,
         down to the first that is not empty.
         A cancelled run with no red job that nothing clears keeps its line, in the unknown detail and beside a red verdict. It is named with `gh run rerun <id> --failed` (the passed jobs stay), or with the plain `gh run rerun <id>` when no job of it failed or was cancelled, only when its
-        `head_sha` is the head_sha of the newest run on the page read (any status, any event in BASE_EVENTS, from the unfiltered list): runs on the base start at its head, and a re-run tests the run's own commit. Never named for a run with a red job or a re-run in flight.
+        `head_sha` is the head_sha of the newest run on the page read (any status, any event in BASE_EVENTS, among the lists `base_runs` reads): runs on the base start at its head, and a re-run tests the run's own commit. Never named for a run with a red job or a re-run in flight.
         A red verdict's detail also holds breaking_line's segment for each red run judged (one per file and group), the head group's first: the first red run with a green parent, as a re-run to try (a first red) or as the breaking merge (red again on its re-run).
         A red verdict also leaves `self.base_facts` for revert_proven, as data the prose cannot carry: `blamed` (the full head shas of the breaking merges, each with the heads of the replaced runs between it and its green parent), `red` (red runs judged),
         `others` (red entries without a run, cancelled runs and re-runs in flight beside the red), `head` (the head sha of the newest run read) and `red_heads` (the head sha of each red run judged), `red_ids` (the id of each red run judged), `red_jobs` (per red run, the names of its red jobs; empty for a run that ended red with no red job) and `cancelled` (the segment of each cancelled run, with its re-run; red_base prints them on the merge line). Every other verdict leaves it None."""
@@ -2468,10 +2468,10 @@ class Host:
             return f". `{RERUN_REMEDY} {r['id']}` re-runs every job of that run on its own commit, which is the base's head (a failed-only re-run is named only for a cancelled run beside a red run in the same verdict)"
         try:
             clear_rule = load_clear_rule()
-            c, out = self.api("actions/runs", fields={"branch": base, "per_page": MAIN_RUNS_READ})
+            c, out = base_runs(self, base)
             if c:
                 raise Stop(out)
-            judgment = clear_rule.judge(json.loads(out)["workflow_runs"], flows, self.ignore, self.cap_minutes(), jobs_of, text_of)
+            judgment = clear_rule.judge(out, flows, self.ignore, self.cap_minutes(), jobs_of, text_of)
             if failed:
                 raise failed[0]
             if judgment.verdict == "unknown" and not (judgment.unknown or judgment.cancelled):  # a read gave None with no stop recorded: never a green
@@ -6237,6 +6237,19 @@ def red_line(host):
     return (f"Red checks: {', '.join(checks) or 'none named (the run ended red with no red job)'} (run {', '.join(str(i) for i in ids)}). "
             f"Failing tests: {shown or 'none named'}{why}")
 
+def base_runs(host, base):
+    """-> (code, runs), as host.api answers: the runs of `base` of the judged events (`host.BASE_EVENTS`, the keys of events.json), newest first: one page of MAIN_RUNS_READ for each event, asked of GitHub by `event=`, less the runs a full page cuts (clear_rule.within_full_lists). base_state and main_run_verdict read the base here. A failed read of any one event gives that read's code and words in place of the runs, so the verdict is unknown and never green."""
+    pages = []
+    for event in host.BASE_EVENTS:
+        c, out = host.api("actions/runs", fields={"branch": base, "event": event, "per_page": MAIN_RUNS_READ})
+        if c:
+            return c, out
+        pages.append(json.loads(out)["workflow_runs"])
+    rows = {}  # by id, so a run is judged once and never stands as its own run before
+    for r in heapq.merge(*pages, key=lambda r: r["id"], reverse=True):  # each page keeps GitHub's newest-first order; GitHub gives run ids in creation order
+        rows.setdefault(r["id"], r)
+    return 0, load_clear_rule().within_full_lists(list(rows.values()), lambda r: r["id"], lambda r: r["path"].split("@")[0], MAIN_RUNS_READ)
+
 def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
     """-> (outcome, line): the verdict on the push run of commit `sha` on `base`, judged against the push run before it. `line` is `main run <sha9>: <outcome>. <detail>`, and `outcome` is one of RUN_OUTCOMES.
     It reads and writes nothing else: no merge, no re-run, no API write. The one home of that verdict (decision no-merge-onto-red-main, the red-main check); no git read. Host.api reads the repo from the working directory, so run it inside the repo's checkout: elsewhere every read fails and the verdict is unknown.
@@ -6251,7 +6264,7 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
       A new break names each run replaced inside its span (replaced_note). `run_id` picks the run by id, for the covering run's own verdict; with it, `sha` is that run's head.
     - unknown: a failed read, the run or the run before still going, a cancelled run that is not superseded, no run of `sha` on the page, or no earlier run to tell new from carried. Unknown never reads green, first red or carried.
     Job rules: Host.red_jobs (what makes a job red) and clear_rule (what a suite is). Failing names: Host.failed_lines and failing_names, as red_line prints them.
-    Cost: one runs read (one page) and one jobs read for the run (a cancelled run with a newer run of its group costs that one read to tell it superseded, then the covering run's verdict: one more runs read and its own reads); on a red run one log read per failed job.
+    Cost: one runs read (one page) for each event of events.json (base_runs) and one jobs read for the run (a cancelled run with a newer run of its group costs that one read to tell it superseded, then the covering run's verdict: the runs reads again and its own reads); on a red run one log read per failed job.
     A new break also reads the jobs of each cancelled run it stepped over that a newer run is above. The run before costs one jobs read, and a run stepped over (cancelled, or with no suite) one more each; when it was red and the run is not a revert,
     one log read per failed job of it. Nothing else."""
     sha9 = sha[:9]
@@ -6263,13 +6276,13 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
         return line(RUN_UNKNOWN, f"{' '.join(str(why).split()) or type(why).__name__} {UNKNOWN_CITE}")
     try:
         clear_rule = load_clear_rule()
-        c, out = host.api("actions/runs", fields={"branch": base, "per_page": MAIN_RUNS_READ})
+        c, out = base_runs(host, base)
         if c:
             return unknown(out or "Stop")
-        runs = [r for r in json.loads(out)["workflow_runs"] if r["event"] in host.BASE_EVENTS and r["name"] not in host.ignore]
+        runs = [r for r in out if r["event"] in host.BASE_EVENTS and r["name"] not in host.ignore]
         at = next((i for i, r in enumerate(runs) if (r["id"] == run_id if run_id else r["event"] == "push" and str(r.get("head_sha")).startswith(sha))), None)
         if at is None:
-            return line(RUN_UNKNOWN, f"no push run of that commit is among the newest {len(runs)} runs of {base}")
+            return line(RUN_UNKNOWN, f"no push run of that commit is among the runs read of {base}")
         now = runs[at]
         sha9 = now["head_sha"][:9]
         attempt = now.get("run_attempt") or 1
@@ -6342,7 +6355,7 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
         if revert:
             return line(RUN_DID_NOT_CLEAR, f"the revert's run {now['id']} is red: checks {', '.join(names) or 'none named'}; failing tests {shown or 'none named'}{why}")
         if before_state == "none":
-            return line(RUN_UNKNOWN, f"run {now['id']} is red, and no earlier push run of this workflow is among the newest {len(runs)} runs of {base}, so a new red cannot be told from a carried one")
+            return line(RUN_UNKNOWN, f"run {now['id']} is red, and no earlier push run of this workflow is among the runs read of {base}, so a new red cannot be told from a carried one")
         before_tests = tests_of(before)[0] if before_state == "red" else []
         new_names, new_tests = [n for n in names if n not in before_names], [t for t in tests if t not in before_tests]
         if before_state == "red" and not new_names and not new_tests:
