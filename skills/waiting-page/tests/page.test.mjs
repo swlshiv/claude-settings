@@ -4981,12 +4981,13 @@ for (const [w, h, scheme] of BAR_SIZES) {
     assert.ok(m.sh > m.ch, `the receipt box's scrolling part does not scroll inside: scrollHeight ${m.sh} is not above clientHeight ${m.ch}`);
     assert.ok(m.lastTop >= m.top && m.lastBottom <= m.bottom && m.lastBottom <= m.vh, "the newest receipt is not in the box's visible area");
     assert.ok(m.top >= 0, `the receipt box's top is ${Math.round(m.top)} px, above the top of the screen`);
-    // The floor: with five receipts the box is 40% of the screen at every scroll stop. A receipt that lies above the list's top must not take 24 px from it.
+    // The floor: with five receipts the bar (the receipts and Send row together) is 40% of the screen at every scroll stop. A receipt that lies above
+    // the list's top must not take 24 px from it. The receipt box alone cannot hold 40% beside the Send row. Owner, 22:39 CST Dec 13, "Every size".
     for (const stop of ["top", "middle", "bottom"]) {
       await scrollReceipts(page, stop);
       await waitFrames(page);
-      const hh = await page.evaluate(() => document.getElementById("sent").getBoundingClientRect().height);
-      assert.ok(Math.abs(hh - 0.4 * h) <= 0.5, `at the ${stop} stop the receipt box is ${hh.toFixed(1)} px, not the 40% floor of ${(0.4 * h).toFixed(1)} px: it lost ${(0.4 * h - hh).toFixed(1)} px`);
+      const bh = await page.evaluate(() => document.getElementById("bar").getBoundingClientRect().height);
+      assert.ok(Math.abs(bh - 0.4 * h) <= 0.5, `at the ${stop} stop the receipts and Send row take ${bh.toFixed(1)} px, not the 40% floor of ${(0.4 * h).toFixed(1)} px: it lost ${(0.4 * h - bh).toFixed(1)} px`);
     }
   });
 }
@@ -7296,10 +7297,11 @@ async function installShown(page) {
     };
   });
 }
-// The share of the Ask box in view at each of five scroll stops of the sheet's form, from the top to the bottom. installShown must have run.
+// The share of the Ask box in view at each of five scroll stops of the sheet's fields (.askfields, the part that scrolls), from the top to the bottom.
+// installShown must have run.
 async function askBoxStops(page) {
   return page.evaluate(() => {
-    const f = document.querySelector(".asksheet .askform"), at = [];
+    const f = document.querySelector(".asksheet .askfields"), at = [];
     for (const k of [0, 1, 2, 3, 4]) { f.scrollTop = (f.scrollHeight * k) / 4; at.push(window.__shown("#askText")); }
     return at;
   });
