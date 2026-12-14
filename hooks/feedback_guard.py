@@ -10,8 +10,10 @@ Only a burst's messages need items: a lone short message never triggers the guar
 were bursts. Each Stop updates it, even with stop_hook_active, so a message is classed once, in the
 turn it arrived. A missing or damaged state file counts every saved message as this turn's. It blocks
 a turn end in these cases:
-  - a burst's message has no item lines under it. The reason gives the inbox file's absolute path, the
-    message's heading line and its line number, and an example item. Items added in any later turn
+  - a burst's message has no item lines under it and no spare item. A spare item has the message's minute
+    in its id (`fb-HHMM-`) and sits under a later heading of another minute, not before the message and before that
+    clock minute on the next calendar day (place_spares); every check judges it as that message's item. The reason gives the feedback log's absolute
+    path, the message's heading line and its line number, and an example item. Items added in any later turn
     count, because each Stop reads the whole file;
   - an item line is not `- <id> [<kind>] -> <home>`, kind one of ruling, task, question, note, standing, page, repo
     (KIND_WORDS: the home each kind without a file home takes);
@@ -175,7 +177,7 @@ Repeats (decision owner-feedback-inbox, "Repeats"): on every Stop, `stop_hook_ac
 guard judges the well-formed, open items, except `[repo]` items (feedback for another repo), whose ids
 the turn state's `judged` list does not hold. A
 state file that predates the key counts every item there as judged. One model call per Stop covers
-all new items (`invoke_model`, model REPEAT_MODEL, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
+all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
 characters: roadmap steps at the local ref (one `git grep`, never fetched), the layout's backlog files
@@ -198,7 +200,7 @@ import posixpath
 import re
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
@@ -217,7 +219,7 @@ import override  # noqa: E402  the one home of the roadmap record ref and folder
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import swlshiv_precompaction  # noqa: E402  the one home of the handoff path
 import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
-from shared_names import MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
+from shared_names import BEHIND_BLOCK_HEADS, MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
 
 # The Stop's reminder while the compaction-audit hold reads held (inbox_stop). One `%s`: the reasons found.
@@ -272,6 +274,7 @@ READ_VERBS = ("get", "list", "query")  # the ArtifactData reads whose result hol
 HEADING_PREFIX = local_time.HEADING_PREFIX  # the heading and stamp the writer emits
 HEADER = re.compile(re.escape(HEADING_PREFIX) + local_time.STAMP_PATTERN + "$")
 STAMP_HHMM = re.compile(local_time.STAMP_PATTERN)
+ITEM_MINUTE = re.compile(r"- fb-(\d{4})-")  # an item line's id minute, HHMM
 # The home each kind without a file home takes, as the decision gives it.
 KIND_WORDS = {"question": "answered", "note": "noted (closed: a tracked file, step:<slug> or page:<n>; "
               "not-a-grant when a grant word is no grant)", "standing": "handoff", "page": "page:<n>",
@@ -415,10 +418,56 @@ def open_ids(blocks, kinds=OPEN_KINDS):
     return ids
 
 
+def heading_minute(stamp):
+    """The HHMM of a heading stamp, or None."""
+    m = STAMP_HHMM.match(stamp)
+    return m.group(1) + m.group(2) if m else None
+
+
+def heading_time(stamp):
+    """The instant a heading's stamp names, or None for a date that does not exist."""
+    try:
+        return datetime.fromisoformat(stamp[:16] + stamp[-7:-1])  # the date, the time and the UTC offset
+    except ValueError:
+        return None
+
+
+def clock_time(stamp):
+    """The date and time a heading's stamp shows on the local clock, with no offset, or None as in heading_time."""
+    try:
+        return datetime.fromisoformat(stamp[:16])
+    except ValueError:
+        return None
+
+
 def example_item(stamp):
     """An item line the check accepts (ITEM and JOT) for the message at `stamp`: id `fb-HHMM-1`."""
-    m = STAMP_HHMM.match(stamp)
-    return "- fb-%s%s-1 [%s] -> %s" % (m.group(1), m.group(2), EXAMPLE_KIND, EXAMPLE_HOME) if m else None
+    minute = heading_minute(stamp)
+    return "- fb-%s-1 [%s] -> %s" % (minute, EXAMPLE_KIND, EXAMPLE_HOME) if minute else None
+
+
+def place_spares(blocks, burst):
+    """`blocks` as the checks read them. A burst message with no items takes one spare item of its heading's
+    minute from a later heading, and the item is then judged as its own. That heading is of another minute
+    (one of the same minute keeps its items), is not before the message, and shows a date and clock time before
+    the message's clock minute on the next calendar day, when the id's minute comes round again. One item covers
+    one message."""
+    out = [dict(b, items=list(b["items"])) for b in blocks]
+    for n, b in enumerate(out):
+        if b["items"] or n not in burst:
+            continue
+        minute, sent, shown = heading_minute(b["stamp"]), heading_time(b["stamp"]), clock_time(b["stamp"])
+        for later in out[n + 1:]:
+            at = heading_time(later["stamp"])
+            if (heading_minute(later["stamp"]) == minute or sent is None or at is None or at < sent
+                    or clock_time(later["stamp"]) >= shown + timedelta(days=1)):
+                continue
+            found = next((i for i, ln in enumerate(later["items"])
+                          if (m := ITEM_MINUTE.match(ln)) and m.group(1) == minute), None)
+            if found is not None:
+                b["items"].append(later["items"].pop(found))
+                break
+    return out
 
 
 def no_items_problem(block, inbox, homes_line=""):
@@ -986,7 +1035,7 @@ class Pages:
             self.queued = _transcript.queued_tool_use_ids(self.records, errored) if undelivered else set()
             self.delivered = _transcript.delivered_tool_use_ids(self.records) if undelivered else set()
             for i, rec in enumerate(self.records):
-                text = _transcript.owner_text(rec, MACHINE_TAGS)
+                text = _owner_typed(rec, MACHINE_TAGS)
                 if text is not None:
                     self.owners.append((i, norm(text)))
         return not self.unread
@@ -1454,6 +1503,7 @@ def page_form_problem(text, items, homes, pages, session):
 
 def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", session=None):
     out, seen = [], {}
+    blocks = place_spares(blocks, burst)
     if homes is not None:
         homes.prefetch(blocks)
     for n, b in enumerate(blocks):
@@ -1497,7 +1547,6 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
 
 
 # ---------------------------------------------------------------------------- repeats
-REPEAT_MODEL = "claude-haiku-5-5"
 REPEAT_MARGIN_ROW = "judge-margin-repeat-check"
 HOOK_STARTED = []  # [the hook's time.monotonic reading at the start of main()]: the repeat check waits the time left after it
 REPEAT_CUT = 300  # characters of one candidate in the prompt
@@ -1759,8 +1808,8 @@ def judge(homes, inbox, blocks, new):
               + "\nCANDIDATES\n" + "".join("[%s] %s\n" % (ref, text) for ref, _, text in found if ref in used))
     import limits  # the one home of the judge's time left
     started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
-    answer, err = invoke_model(prompt, model=REPEAT_MODEL, timeout=limits.judge_seconds_left(REPEAT_MARGIN_ROW, started),
-                               shape=REPEAT_SHAPE, effort=None, log_as=("Stop", sid))
+    answer, err = invoke_model(prompt, timeout=limits.judge_seconds_left(REPEAT_MARGIN_ROW, started),
+                               shape=REPEAT_SHAPE, row="feedback guard", log_as=("Stop", sid))
     if err is not None or not isinstance(answer, dict) or not isinstance(answer.get("repeats"), list):
         return [], " ".join(str(err or "odd answer").split())
     hits = {}
@@ -1962,9 +2011,22 @@ def export_check(cwd, transcript_path, session_id):
     return (None, None) if int(out or 0) >= newest else (EXPORT_REASON % (branch, folder), None)
 
 
+def _owner_typed(rec, notice_tags=()):
+    """The one read of an owner record's words here: _transcript.owner_text less the app blocks and view element ahead
+    of the typed words. When what is left is nothing or is not typed (BEHIND_BLOCK_HEADS), the record is read whole, so
+    its app block still marks it a notice."""
+    text = whole = _transcript.owner_text(rec)
+    typed = _transcript.owner_text(rec, app_notes=override.FIRED_TASK)
+    if typed is not None and typed != whole:
+        typed = _transcript.strip_view_note(typed)
+        if typed.strip() and not typed.lstrip().startswith(BEHIND_BLOCK_HEADS):
+            text = typed
+    return None if text is None or (notice_tags and text.strip().startswith(tuple(notice_tags))) else text
+
+
 def _turn_text(rec):
     """The text of a user record or queued owner message, or "" for any other record."""
-    text = _transcript.owner_text(rec)
+    text = _owner_typed(rec)
     if text is None and _transcript.is_incoming(rec):  # a peer message starts a turn too
         content = (rec.get("message") or {}).get("content")
         text = content if isinstance(content, str) else "\n".join(
@@ -1975,7 +2037,7 @@ def _turn_text(rec):
 def _is_notice(rec):
     """True for a message record whose text starts with a machine tag (MACHINE_TAGS): a system reminder, a task
     notification, a hand-back or a framed peer message."""
-    return ((_transcript.owner_text(rec) is not None or _transcript.is_incoming(rec))
+    return ((_owner_typed(rec) is not None or _transcript.is_incoming(rec))
             and _turn_text(rec).strip().startswith(tuple(MACHINE_TAGS)))
 
 
@@ -1985,7 +2047,7 @@ def _turn_records(records):
     queued owner message or an unframed peer message. A notice and a tool result start none."""
     start = None
     for i, rec in enumerate(records):
-        if (_transcript.owner_text(rec) is not None or _transcript.is_incoming(rec)) and not _is_notice(rec):
+        if (_owner_typed(rec) is not None or _transcript.is_incoming(rec)) and not _is_notice(rec):
             start = i
     if start is None:
         return [], []
@@ -2166,8 +2228,8 @@ def inbox_stop(hook):
                 notes.append(FAIL_OPEN_FORM % homes.skip_form)
             if notes:
                 out["systemMessage"] = " ".join(notes)
-        if reasons and reread_check.audit_held(hook)[0] == "held":
-            # The hold refuses the Edits and sends that would file the items, so a block here could never clear.
+        if reasons and reread_check.audit_held(hook)[0] in ("held", "paused"):
+            # The hold, paused or not, refuses the Edits and sends that would file the items, so a block here could never clear.
             # The hold's line leads: it is the remedy. Any note the Stop already carries follows it.
             out["systemMessage"] = fit_text(HOLD_DEFER % "; ".join(r.rstrip(".") for r in reasons),
                                             [out["systemMessage"]] if out.get("systemMessage") else [], inbox)

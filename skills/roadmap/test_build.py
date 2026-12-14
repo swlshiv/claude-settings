@@ -35,6 +35,7 @@ import layout  # noqa: E402  the waiting page and record branch readers (lint/la
 import shared_names  # noqa: E402  the one home of the tag names (hooks/shared_names.py), on the path build set
 import guard_merge  # noqa: E402  the guard's lane-form rule (_on_lane_form), which the ready-pull case reads (hooks/guard_merge.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
+import spot_check_pack  # noqa: E402  the one home of the last-run fields (lint/spot_check_pack.py LAST_RUN_FIELDS)
 
 # Made in setUpModule, not at import, so a helper that imports make_repo leaks no folder.
 RUN_FOLDER = None
@@ -5149,6 +5150,150 @@ def baked(text, key):
     """The JSON value right after `key` in a page or a block. The data is plain JSON in a script."""
     at = text.index(key) + len(key)
     return json.JSONDecoder().raw_decode(text, at)[0]
+
+
+class SpotCheckRow(UpkeepFixture):
+    """The upkeep row `test spot check`: the weekly spot check of the added tests (lint/spot_check_pack.py). Its last-run file
+    is roadmap/data/meta/test-spot-check.json on the record branch: {"commit": the commit judged, "since": the commit the run
+    started from, "time": ISO UTC when the run judged it, "packCount": the packs the run wrote, "notChecked": the packs that
+    held no plant, "packs": [{"pack": id, "score": text, "trusted": bool}, ...]}.
+    Over 7 days old with every pack present and trusted: due, with the pack command for the commit judged. A pack untrusted,
+    or fewer packs than the run wrote: due, with the pack command from "since". A missing file: due, from the seed commit.
+    A cut-off file, or one that parses but lacks a field: unknown. Each row that reads a whole file ends with the pack tally,
+    "N packs, N checked, N not checked". The row shows only in a checkout that holds the plants file
+    (lint/spot_check_labelled.json). The clock is fake (P5)."""
+
+    ROW = "test spot check"
+    PLANTS = "lint/spot_check_labelled.json"
+    NOW = "2026-12-12T14:50:00Z"
+    OLD = "2026-12-04T14:50:00Z"  # 8 days before NOW: due
+    FRESH = "2026-12-06T14:50:00Z"  # 6 days before NOW: not due
+    COMMIT = "5bbe377cc4"
+    SINCE = "7f3a9c1e20"  # the commit the run started from
+
+    def setUp(self):
+        super().setUp()
+        clock = mock.patch.object(build, "datetime", fixed_clock(self.NOW))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def plants_file(self):
+        """Commit the plants file on main. The row shows only in a checkout that holds it."""
+        self.on_main()
+        (self.repo / "lint").mkdir()
+        (self.repo / self.PLANTS).write_text("[]\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "plants")
+
+    def meta_file(self, stem, text):
+        """Commit `text` as roadmap/data/meta/<stem>.json on the record branch, raw, so a case can write bad JSON."""
+        git(self.repo, "checkout", "-q", "roadmap")
+        (self.data / "meta" / (stem + ".json")).write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "meta " + stem)
+
+    def last_run(self, text):
+        """Commit `text` as the last-run file on the record branch, raw, so a case can write bad JSON."""
+        self.meta_file("test-spot-check", text)
+
+    def last_run_json(self, when, packs=(("p1", "found 2 of 2", True),), count=1, not_checked=0):
+        packs_list = [{"pack": p, "score": s, "trusted": t} for p, s, t in packs]
+        fields = dict(zip(spot_check_pack.LAST_RUN_FIELDS,
+                          (when, packs_list, self.COMMIT, self.SINCE, count, not_checked)))
+        return json.dumps(fields)
+
+    def test_last_run_eight_days_old_with_trusted_packs_is_due_with_the_pack_command(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)  # scope: the row is in the output before its text is read (P7)
+        self.assertEqual(count, 1, out)
+        self.assertIn("due", detail, "an eight-day-old last-run file is not due:\n" + out)
+        self.assertIn("lint/spot_check_pack.py --since %s" % self.COMMIT, detail,
+                      "the due row names no pack command:\n" + out)
+
+    def test_last_run_six_days_old_is_not_due(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.FRESH))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 0, out)
+        self.assertEqual(detail, "1 packs, 1 checked, 0 not checked", "the green row does not end with the pack tally:\n" + out)
+
+    def test_untrusted_pack_is_due_even_when_the_last_run_is_old(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD, packs=(("p1", "found 1 of 2", False),)))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (not trusted: p1; 1 packs, 1 checked, 0 not checked): "),
+                        "an untrusted pack row is not due with its tally:\n" + out)
+        self.assertIn("--since %s " % self.SINCE, detail, "an untrusted pack does not print the command from since:\n" + out)
+
+    def test_pack_missing_from_the_last_run_is_due(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD, packs=(("p1", "found 2 of 2", True),), count=2))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (the run wrote 2 packs, the last-run file holds 1): "),
+                        "a pack the run wrote is missing, and the row is not due:\n" + out)
+        self.assertIn("--since %s " % self.SINCE, detail, "fewer packs than the run wrote do not print the command from since:\n" + out)
+        self.assertNotIn(self.COMMIT, detail, "fewer packs than the run wrote print the commit judged:\n" + out)
+
+    def test_missing_last_run_is_due(self):
+        self.plants_file()
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("due (no last run"), "a missing last-run file is not due:\n" + out)
+        self.assertIn("--since 816aaff2d7 ", detail, "a missing last-run file does not print the command from the seed:\n" + out)
+
+    def test_malformed_last_run_does_not_stop_the_build_and_reads_unknown(self):
+        self.plants_file()
+        self.last_run('{"commit": "%s", "time": ' % self.COMMIT)  # cut off, as a half-written file is
+        self.on_main()
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertIsNone(crash, "the build crashed on a malformed last-run file: %s" % crash)
+        self.assertEqual(code, 0, out + err)
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("unknown"), "a cut-off last-run file is not unknown:\n" + out)
+        self.assertIn("cut off", detail, "a cut-off last-run file reads unknown with no cause:\n" + out)
+        self.assertIn("--since 816aaff2d7 ", detail, "a cut-off last-run file does not print the command from the seed:\n" + out)
+
+    def test_a_cut_off_meta_file_other_than_the_last_run_stops_the_build(self):
+        self.meta_file("phases", '{"phases": [')  # cut off, as a half-written file is; the last-run file above still builds
+        self.on_main()
+        self.out.write_text(PAGE_SENTINEL, encoding="utf-8")
+        code, out, err, crash = run_status_build("--repo", str(self.repo), "--out", str(self.out))
+        self.assertTrue(crash is not None or code != 0, "the build finished on a cut-off phases.json:\n" + out + err)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), PAGE_SENTINEL, "the build wrote a page past a cut-off phases.json")
+
+    def test_last_run_that_parses_but_lacks_a_field_reads_unknown(self):
+        self.plants_file()
+        text = json.loads(self.last_run_json(self.OLD))
+        del text["time"]  # parses, and holds every other field
+        self.last_run(json.dumps(text))
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, out)
+        self.assertTrue(detail.startswith("unknown"), "a last-run file without its time does not read unknown:\n" + out)
+
+    def test_the_due_row_prints_the_whole_command_from_origin_main(self):
+        self.plants_file()
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        _, detail = self.row(out, self.ROW)
+        self.assertIn('git fetch origin main && python3 lint/spot_check_pack.py --since %s --head origin/main --out "$(mktemp -d)/packs"'
+                      % self.COMMIT, detail,
+                      "the due row does not print the whole command from origin/main:\n" + out)
+
+    def test_no_plants_file_means_no_row(self):
+        """Control: a checkout without the plants file shows no spot-check row, even with a stale last-run file."""
+        self.last_run(self.last_run_json(self.OLD))
+        _, out = self.build_from_main()
+        self.assertNotIn(self.ROW, out, "a checkout with no plants file shows the row:\n" + out)
 
 
 class BlockOnly(Fixture):
