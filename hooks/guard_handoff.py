@@ -93,7 +93,7 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        write; the reason names it by number and carries no model words. A write that removes nothing makes
                        no call. A Bash `rm`, `unlink` or `mv` of a handoff that the call does not write again is judged as
                        a write that leaves none of its lines; a move of another file makes no call. The call waits the
-                       command-hook-timeout row less LOST_ASK_MARGIN_ROW. A call that fails or runs out of that time, an
+                       command-hook-timeout row less the judge-margin-past-ruling row. A call that fails or runs out of that time, an
                        unreadable reply, a line with no verdict and a failed import allow; no time left and an exception
                        each write a `noted` line. An override lifts one refusal, and the cut is still stored.
                        Cost, per removing write: one `claude` child, its temp folder made and removed, one judge-call
@@ -446,9 +446,6 @@ LOST_ASK_PROMPT = (
     "Removed lines, each with its section:\n%s\n\nThe new handoff, whole:\n%s"
 )
 
-# The limits.json row the call keeps back for the hook's later work: the later rules, their git and REST reads, the log lines.
-LOST_ASK_MARGIN_ROW = "judge-margin-past-ruling"
-
 HANDOFF_LOST_ASK_REASON = (
     "Rule (handoff-lost-ask): this write removes something the owner asked for or ruled from the session handoff, and "
     "the new text keeps it in no wording. Lost, by line number in the handoff on disk: %s. Remedy: read each of those "
@@ -467,9 +464,11 @@ def handoff_lost_lines(tool, before, after, session_id):
         rows = swlshiv_precompaction.removed_numbered(before, after)
         if not rows:
             return []
+        import call_judge
         import guard_merge
         import limits
-        left = limits.judge_seconds_left(LOST_ASK_MARGIN_ROW, guard_merge.ready_start(), time.monotonic)
+        # The margin row keeps time for the hook's later work: the later rules, their git and REST reads, the log lines.
+        left = limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, guard_merge.ready_start(), time.monotonic)
         if left <= 0:
             record(tool, "noted", "handoff-lost-ask", "unknown: no time left in the hook")
             return []
@@ -488,17 +487,6 @@ def handoff_lost_lines(tool, before, after, session_id):
         return []
 
 
-def judge_lost_ask(tool, before, after, path, session_id, named=""):
-    """Refuse the write, move or delete that takes the handoff at `path` from `before` to `after` and loses an ask
-    (handoff-lost-ask), else store the lines it cuts. `named` follows the line numbers in the refusal."""
-    lost = handoff_lost_lines(tool, before, after, session_id)
-    if lost:
-        numbers = ", ".join(map(str, lost)) + named
-        refuse(tool, "deny", "handoff-lost-ask", HANDOFF_LOST_ASK_REASON % numbers, "lines " + numbers,
-               on_lift=lambda: record_handoff_cuts(before, after, path))
-    record_handoff_cuts(before, after, path)
-
-
 def judge_handoff_removal(tool, path, session_id):
     """Judge a move or delete of the handoff at `path` as a write that leaves none of its lines: a later Write finds no
     file, so this is the last call that can compare them. A glob is judged for the session's own handoff alone, so one
@@ -510,10 +498,10 @@ def judge_handoff_removal(tool, path, session_id):
         path = own
     before = _read_text(path)
     if before is not None:
-        judge_lost_ask(tool, before, "", path, session_id, " (the command removes %s)" % os.path.basename(path))
+        judge_handoff_write(tool, {}, path, "", "", (before, ""), session_id, os.path.basename(path))
 
 
-def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False, session_id=""):
+def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False, session_id="", removes=""):
     """Refuse a write to a session handoff that the handoff rules refuse, in their order: a missing section
     (handoff-sections), a size over the limit (handoff-too-big), an unbacked restamp (handoff-checked-stamp), an item
     with no description (handoff-item-desc), a removed line the model reads as a lost ask (handoff-lost-ask, last, so a
@@ -522,10 +510,12 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
     the (before, after) pair of texts the write leaves, as handoff_sections_result gives it; False asks that function
     (a Write, Edit or MultiEdit), and a Bash write passes the pair it built (`handoff_shell_judge`). Cost: a path
     compare for any other file; for a handoff, the stat for a Write whose text is over the limit, one read for a
-    Write or `>` that passes, and one model call for a write that removes a line."""
+    Write or `>` that passes, and one model call for a write that removes a line. `removes` names the handoff file a
+    command moves or deletes (`judge_handoff_removal`): it writes no text, so handoff-sections and the drop proofs
+    do not read its empty `after`."""
     if result is False:
         result = handoff_sections_result(tool, tool_input, target, cwd)
-    dropped = handoff_sections_hit(tool, tool_input, target, cwd, result)
+    dropped = "" if removes else handoff_sections_hit(tool, tool_input, target, cwd, result)
     if dropped:
         refuse(tool, "deny", "handoff-sections", HANDOFF_SECTIONS_REASON % dropped, dropped)
     if result:
@@ -543,8 +533,13 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
         path = handoff_target_path(target, cwd)
         before = result[0] if isinstance(result[0], str) else _read_text(path)
         if before is not None and isinstance(result[1], str):
-            judge_lost_ask(tool, before, result[1], path, session_id)
-        if session_id and isinstance(result[1], str):
+            lost = handoff_lost_lines(tool, before, result[1], session_id)
+            if lost:
+                numbers = ", ".join(map(str, lost)) + (" (the command removes %s)" % removes if removes else "")
+                refuse(tool, "deny", "handoff-lost-ask", HANDOFF_LOST_ASK_REASON % numbers, "lines " + numbers,
+                       on_lift=lambda: record_handoff_cuts(before, result[1], path))
+        record_handoff_cuts(before, result[1], path)
+        if session_id and isinstance(result[1], str) and not removes:
             HANDOFF_WARNINGS.extend(reread_check.gather_proofs(session_id, result[1], cwd))
 
 
