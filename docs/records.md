@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 0cfadca4453f39da63259230c8e47d36cc1fbc71
+Built from commit 93aa2bf0aec3c6c5291d94dbf49d0e58ad03ade6
 
 This page lists every record in this repo: the rules in `CLAUDE.md`, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -646,6 +646,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `press-clause-hides-owner-press` | The press-link check excuses a session-subject clause when it holds no `you` and no owner's name as subject of a present or future press or act verb. | [`docs/debts/press-clause-hides-owner-press.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/press-clause-hides-owner-press.md) |
 | `probe-misses-sibling-imports` | Case (h), "local_time's prompt path loads no guard-family module", misses the modules that `local_time` loads. | [`docs/debts/probe-misses-sibling-imports.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-misses-sibling-imports.md) |
 | `probe-runner-cannot-force-model` | The 2026-12-12 probe of whether agent types load the global CLAUDE.md cannot force a model, and it ran with hooks off. | [`docs/debts/probe-runner-cannot-force-model.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-runner-cannot-force-model.md) |
+| `prog-imports-guard-frozen` | Every python or node queued run also imports `hooks/guard_frozen.py`, to read the flags of python and node that take a value. | [`docs/debts/prog-imports-guard-frozen.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prog-imports-guard-frozen.md) |
 | `ps-assign-in-braces` | A PowerShell assignment inside braces is not read, so a write to a frozen path `T` through that variable is allowed. | [`docs/debts/ps-assign-in-braces.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-assign-in-braces.md) |
 | `ps-read-with-bash-quotes` | In PowerShell text the resolver pairs double quotes by bash rules: a `\` before `"` or a newline escapes it. | [`docs/debts/ps-read-with-bash-quotes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-read-with-bash-quotes.md) |
 | `ps-typed-var-assign` | `[string]$D = 'T'; Set-Content $D x`, `[string]$D='T'` and `[System.IO.FileInfo]$D = 'T'` set `$D` in PowerShell, but the resolver reads only a bare `$D` word, so the write to the frozen path `T` is allowed. | [`docs/debts/ps-typed-var-assign.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-typed-var-assign.md) |
