@@ -24,8 +24,12 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   A `merge N --ready` reaches python on some row whose `if` runs for it (the head's CI watch needs python).
 - stall_watch --hook, a foreground call: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
   pythons report os.name "posix".
+- MergeReadyWatch: the hook that a `merge N --ready` row starts, run for real, watches the head's run on an open PR that is not
+  a draft. A green head run gives one line that says to run `merge N --confirm`; a red one gives its failed jobs. A draft PR, and
+  the quoted, heredoc and comment forms, start no watch. Its harness is loaded from hooks/test_ci_wake.py, not copied.
 Override the settings file with HOOK_PLATFORM_EXIT_SETTINGS.
 """
+import importlib.util
 import json
 import os
 import re
@@ -480,6 +484,65 @@ class CiWake(Quiet):
         self.assertIn('"draft":false', payload)
         self.assert_reaches_python(result, self.script)
         self.assertEqual(result[2], payload.encode("utf-8"))
+
+def ci_wake_cases():
+    """The case harness of hooks/test_ci_wake.py, loaded from that file: its fakes, fixtures and expect_* checks. One home:
+    that file keeps its cases, and this file calls the shared helpers. Loaded in setUpClass, so the other classes do not
+    pay for its setup (a temp folder and the stubs)."""
+    spec = importlib.util.spec_from_file_location(
+        "ci_wake_cases", os.path.join(HERE, "..", "hooks", "test_ci_wake.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class MergeReadyWatch(unittest.TestCase):
+    """A `merge N --ready` on an open PR that is not a draft watches the PR head's run, as `gh pr ready N` does. The hook
+    runs for real (hooks/ci_wake.py). The harness's expect_* checks append to its FAILS list and never raise, so each form
+    checks its own slice of that list."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.w = ci_wake_cases()
+
+    def test_merge_ready_watches_the_head_run_and_says_confirm_on_green(self):
+        w = self.w
+        for tool, command in ((w.bash, "merge 4399 --ready"), (w.bash, "~/.claude/bin/merge 4399 --ready"),
+                              (w.powershell, "merge 4399 --ready")):
+            label = "%s (%s tool)" % (command, "PowerShell" if tool is w.powershell else "Bash")
+            with self.subTest(form=label):
+                n = len(w.FAILS)
+                res = w.run_hook(tool(command), w.fixture([w.pr(4399)], [w.LATE_906]), launcher=w.FAST_SLEEP_LAUNCHER)
+                w.expect_verdict(label, res, "green")
+                w.expect_watch(label, res, ["906"] * 3)
+                w.check("%s: the green line says to run merge 4399 --confirm" % label,
+                        any("merge 4399 --confirm" in line for line in res.lines), w.why(res))
+                w.check("%s: one REST read of PR 4399" % label, len(w.pr_reads(res, 4399)) == 1, w.why(res))
+                self.assertEqual(w.FAILS[n:], [])
+
+        with self.subTest(form="merge 4399 --ready, head run red"):
+            n = len(w.FAILS)
+            res = w.run_hook(w.bash("merge 4399 --ready"), w.fixture([w.pr(4399)], [w.RED]), launcher=w.FAST_SLEEP_LAUNCHER)
+            w.expect_verdict("merge 4399 --ready, head run red", res, "red", names_in=["unit", "e2e"], names_out=["lint"])
+            w.expect_watch("merge 4399 --ready, head run red", res, ["902"])
+            self.assertEqual(w.FAILS[n:], [])
+
+        # Controls: a draft PR and the quoted forms start no watch on the old code too, so they are the green side of this case.
+        with self.subTest(form="merge 4399 --ready, PR still a draft"):
+            n = len(w.FAILS)
+            res = w.run_hook(w.bash("merge 4399 --ready"), w.fixture([w.pr(4399, draft=True)], [w.GREEN]))
+            w.expect_silent("merge 4399 --ready, PR still a draft", res)
+            w.expect_no_watch("merge 4399 --ready, PR still a draft", res)
+            self.assertEqual(w.FAILS[n:], [])
+
+        for command in ('echo "merge 4399 --ready"', "cat <<'EOF'\nmerge 4399 --ready\nEOF", "# merge 4399 --ready"):
+            with self.subTest(command=command):
+                n = len(w.FAILS)
+                res = w.run_hook(w.bash(command), w.fixture([w.pr(4399)], [w.GREEN]))
+                w.expect_silent("control: %r starts no watch" % command, res)
+                w.expect_no_gh("control: %r makes no gh call" % command, res)
+                self.assertEqual(w.FAILS[n:], [])
+
 
 if __name__ == "__main__":
     unittest.main()
