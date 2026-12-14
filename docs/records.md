@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit a864a18df4d2f02e6be58fdf909ddff06887cf85
+Built from commit 2ecb1c120ecac3abb07239e91a25618ba90f407d
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -473,6 +473,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | Slug | Gist | Link |
 |---|---|---|
 | `agent-bash-handoff-write` | An agent that writes the handoff with a Bash call, such as `cp`, inside the post-compaction window sets no re-read flag, so the main session is not told to read the rewrite. | [`docs/debts/agent-bash-handoff-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-bash-handoff-write.md) |
+| `agent-docs-draft-proof-claim` | `agents/builder.md` and `agents/test-author.md` still say the draft pull request's run proves the whole files. | [`docs/debts/agent-docs-draft-proof-claim.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-docs-draft-proof-claim.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-reports-with-live-watcher.md) |
 | `agent-session-tools` | On 2026-11-07 an agent called session tools by mistake. | [`docs/debts/agent-session-tools.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-session-tools.md) |
 | `aligned-skips-agents-skills` | Round 1 review found `agents/reviewer.md` lines 75-77 copy text of `hold-unsafe-after-round-3` and cite it. | [`docs/debts/aligned-skips-agents-skills.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/aligned-skips-agents-skills.md) |
@@ -572,8 +573,11 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `guard-lane-lint-unknown` | A lane lint of a change that picks a guard suite reads the guard shard steps of `checks-guard` to `checks-guard-4` as unknown, because their `NODE_PATH` expression needs `github.workspace`, which only CI sets up. | [`docs/debts/guard-lane-lint-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-lane-lint-unknown.md) |
 | `guard-merge-mutant-target` | `hooks/mutate_guard.py` has no mutant target for `hooks/guard_merge.py`. | [`docs/debts/guard-merge-mutant-target.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-merge-mutant-target.md) |
 | `guard-merge-stale-texts` | Two texts in `hooks/guard_merge.py` are stale. | [`docs/debts/guard-merge-stale-texts.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-merge-stale-texts.md) |
+| `guard-section-credit-gap` | Editing a `tests/guard` section file does not run the check bodies it defines when another section file registers them. | [`docs/debts/guard-section-credit-gap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-section-credit-gap.md) |
 | `guard-split-f821-lint-gap` | After the guard split, `ruff` reads each section file alone. | [`docs/debts/guard-split-f821-lint-gap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-split-f821-lint-gap.md) |
 | `guard-stdin-not-utf8` | `_force_utf8_streams` reconfigures stdout and stderr only. | [`docs/debts/guard-stdin-not-utf8.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-stdin-not-utf8.md) |
+| `guard-stream-draft-covers-text` | `hooks/guard_stream.py` says the draft run covers a file for a change that reaches it. | [`docs/debts/guard-stream-draft-covers-text.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-stream-draft-covers-text.md) |
+| `guard-stream-draft-shards-text` | A string in `hooks/guard_stream.py` about draft guard shards is now false. | [`docs/debts/guard-stream-draft-shards-text.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-stream-draft-shards-text.md) |
 | `guard-summary-names-batch-ci` | The `merge-checks` summary in `hooks/guard.py` (about lines 151 to 152) says a merge is denied "while another ready PR on the base runs CI". | [`docs/debts/guard-summary-names-batch-ci.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/guard-summary-names-batch-ci.md) |
 | `hand-rows-until-stable-moves` | The Standing sessions hand rows on the roadmap ref stay until `stable` moves. | [`docs/debts/hand-rows-until-stable-moves.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hand-rows-until-stable-moves.md) |
 | `handoff-choice-exempts-line` | "your call" exempts the whole "Why yours" line, so a false "can't" on that line passes with no cite. | [`docs/debts/handoff-choice-exempts-line.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/handoff-choice-exempts-line.md) |
