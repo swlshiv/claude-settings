@@ -1936,5 +1936,39 @@ class HintQueueWindow(unittest.TestCase):
         self.assertTrue(why, "the combine hint prints no line before its names for #%d, which sits at position 1 of the queue: %s" % (MID, "\n".join(lines)[:300]))
 
 
+class QueueOrderReply(unittest.TestCase):
+    """merge.Host.queue_order, the real method, with a stub gh first on PATH: it reads the queue's entries in position order, and refuses a failed
+    reply and an unreadable one with merge.Stop."""
+
+    def read(self, served):
+        """-> (what queue_order returned, or the Stop it raised; the gh calls the stub logged). The stub is the only gh the read can reach."""
+        cwd = scratch("queue-order-")
+        shims, log = write_shims(names=("gh",), graphql=served)
+        with unittest.mock.patch.dict(os.environ, {"PATH": shims + os.pathsep + os.environ.get("PATH", "")}):
+            strip_caller_env()
+            try:
+                got = merge.Host(cwd=cwd, pause=lambda *_: None).queue_order()
+            except merge.Stop as e:
+                got = e
+        gh_calls = [c for c in calls(log) if c[0] == "gh"]
+        self.assertTrue(any("graphql" in c for c in gh_calls), "queue_order made no graphql call through the stub gh: %r" % gh_calls)  # scope: the read reached the stub
+        return got
+
+    def test_entries_come_back_in_position_order_not_reply_order(self):
+        got = self.read(queue_reply([(3, 40), (1, 57), (2, 12)]))  # the reply lists position 3 first
+        self.assertEqual(got, [57, 12, 40], "queue_order returned %r, not the PR numbers in position order" % (got,))
+
+    def test_a_failed_reply_is_refused(self):
+        got = self.read(QUEUE_FAILED)
+        self.assertIsInstance(got, merge.Stop, "a failed queue read returned %r, not a refusal (merge.Stop)" % (got,))
+        self.assertIn("merge queue", str(got), "the refusal does not name the merge queue: %s" % (got,))
+
+    def test_an_unreadable_reply_is_refused(self):
+        for label, body in (("not JSON", "<html>oops"), ("no merge queue", json.dumps({"data": {"repository": {"mergeQueue": None}}}))):
+            with self.subTest(reply=label):
+                got = self.read((0, body))
+                self.assertIsInstance(got, merge.Stop, "a reply with %s returned %r, not a refusal (merge.Stop)" % (label, got))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
