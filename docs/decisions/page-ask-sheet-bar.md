@@ -9,4 +9,4 @@
 `docs/design/page-sheet-bar-fixes-notes.md` holds the design. On a screen 500px high or less, the 40% limit has a floor of 9.5rem.
 
 Kind: process
-Home: rule:questions-go-to-owner
+Home: skills/waiting-page/page.html
