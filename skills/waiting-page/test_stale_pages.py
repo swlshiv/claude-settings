@@ -1397,6 +1397,10 @@ class Stale(unittest.TestCase):
         self.assert_not_named_in_both_shapes([task_item(373, "done-task", status="open", reply="Use the other cable.", replied=REPLY_AFTER_ANSWER)],
                                              [("done-task", {"item": "done-task", "n": 373, "at": ANSWER_AT, "done": True, "note": "Plugged it in."})],
                                              "done-task", "an open task whose note is marked done, with a newer reply")
+        # Control: a kept pick (a follow-up) with a newer reply is no line either. The writer keeps its record, so no remedy deletes it.
+        self.assert_not_named_in_both_shapes([decision_item(380, "kept-pick", status="open", reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)],
+                                             [("kept-pick", answer_for("kept-pick", 380, followup=True))],
+                                             "kept-pick", "an open kept pick whose reply is newer than its answer")
 
     def test_an_item_with_no_status_key_and_a_kept_answer_is_not_named(self):
         self.assert_not_named_in_both_shapes([decision_item(358, "no-status-answer", status=None)],
@@ -4112,6 +4116,11 @@ class CloseBatch(FolderCase):
         collections = sorted(str(w.get("collection")) for w in self.reply_payload() if isinstance(w, dict))
         self.assertEqual(collections, ["answers", "items", "receipts"],
                          "the reply batch does not hold one receipts, one items and one answers write: %r" % (collections,))
+        # A reply to a kept pick (a follow-up) keeps its record: the page draws that pick until That answers it, so the batch deletes no answer.
+        self.store(answer=answer_data(followup=True))
+        collections = sorted(str(w.get("collection")) for w in self.reply_payload() if isinstance(w, dict))
+        self.assertEqual(collections, ["items", "receipts"],
+                         "a reply to a kept pick deletes its answer, or writes another collection: %r" % (collections,))
 
     def test_a_reply_batch_leaves_the_item_open_with_the_answer_in_lastanswer_and_the_reply_and_its_time(self):
         self.store()
@@ -4132,6 +4141,13 @@ class CloseBatch(FolderCase):
         self.assertIsNotNone(receipt, "the reply batch has no single receipts write")
         self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "delivered": earlier},
                          "the reply receipt drops the deliveries it already holds: %r" % receipt)
+        # A reply to a kept pick keeps the filing its receipt holds: the page still shows the pick acted on, so `filed` is not set to now.
+        self.store(answer=answer_data(followup=True))
+        self.write_doc("receipt.json", {"read": CLOSE_EARLIER, "filed": CLOSE_EARLIER}, 3)
+        receipt = self.write_for(self.reply_payload("--receipt", os.path.join(self.folder, "receipt.json")), "receipts")
+        self.assertIsNotNone(receipt, "the reply batch to a kept pick has no single receipts write")
+        self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "filed": CLOSE_EARLIER},
+                         "a reply to a kept pick did not keep its filed time: %r" % receipt)
 
     def test_a_reply_batch_keeps_the_round_it_overwrites_in_earlier(self):
         first = {"answer": {"choice": "c", "note": "", "at": "2026-11-12T09:00:00Z"}, "reply": "Green is not ready.", "replied": "2026-11-12T10:00:00Z"}
