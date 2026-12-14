@@ -112,6 +112,56 @@ pcsl_create("pr-create-session-link: a local create under a cloud id needs the c
             expected="deny", rule=PCSL_RULE, carries=PCSL_OWN, lacks=PCSL_TARGET_LACKS + (PCSL_HOST_ID,))
 
 
+# A `gh pr create` in a desktop session is judged by the same line. A cloud session's gh create is already refused (gh-write-cloud), so
+# these cases run with no cloud id. The body is read from -b, --body, -F, --body-file and a heredoc. A body the guard cannot read
+# (--fill, --web, --template, a stdin pipe) counts as no line, even when the line is in the command, the pipe or the template file.
+PCSL_BASH_LACKS = PCSL_TARGET_LACKS + ("https://claude.ai/code/local_", "--fill", "--web", "--template", "--body", "--body-file", "--draft")
+PCSL_BODY_DIR = os.path.join(ROOT, "pcsl_body")  # body files the Bash cases name by absolute path; a lazy fixture, one home
+
+
+def _build_pcsl_body():
+    os.makedirs(PCSL_BODY_DIR, exist_ok=True)
+    write(os.path.join(PCSL_BODY_DIR, "body.md"), "Summary of the change.\n\n" + PCSL_HOST_LINE + "\n")       # read by -F and --body-file
+    write(os.path.join(PCSL_BODY_DIR, "template.md"), "Summary of the change.\n\n" + PCSL_HOST_LINE + "\n")   # named by --template, never read
+
+
+lazy_fixture([PCSL_BODY_DIR], _build_pcsl_body)
+PCSL_BASH = "gh pr create --draft --title t "
+
+# Refused: no readable line from this session. The reason names the plain id line and no tool, command or flag.
+sh("pr-create-session-link: a local gh pr create whose body holds no line is refused", PCSL_BASH + "-b 'Summary of the change.'",
+   "deny", rule=PCSL_RULE, cwd=STAMPREPO, env=PCSL_HOST_ENV, carries=PCSL_HOST_LINE, lacks=PCSL_BASH_LACKS)
+sh("pr-create-session-link: a local gh pr create in a repo with no merge tool is refused", PCSL_BASH + "-b 'Summary of the change.'",
+   "deny", rule=PCSL_RULE, cwd=STAMPNOBLOCK, env=PCSL_HOST_ENV, carries=PCSL_HOST_LINE, lacks=PCSL_BASH_LACKS)
+sh("pr-create-session-link: a local gh pr create whose body holds another local id's line is refused",
+   PCSL_BASH + "-b '" + PCSL_HOST_OTHER_LINE + "'", "deny", rule=PCSL_RULE, cwd=STAMPREPO, env=PCSL_HOST_ENV,
+   carries=PCSL_HOST_LINE, lacks=PCSL_BASH_LACKS)
+sh("pr-create-session-link: a local gh pr create with --fill is refused, its body is not read",
+   PCSL_BASH + "--fill", "deny", rule=PCSL_RULE, cwd=STAMPREPO, env=PCSL_HOST_ENV, carries=PCSL_HOST_LINE, lacks=PCSL_BASH_LACKS)
+sh("pr-create-session-link: a local gh pr create with --web is refused, its body is not read",
+   PCSL_BASH + "--web", "deny", rule=PCSL_RULE, cwd=STAMPREPO, env=PCSL_HOST_ENV, carries=PCSL_HOST_LINE, lacks=PCSL_BASH_LACKS)
+sh("pr-create-session-link: a local gh pr create with --template is refused, its template file is not read",
+   PCSL_BASH + "--template " + PCSL_BODY_DIR + "/template.md", "deny", rule=PCSL_RULE, cwd=STAMPREPO, env=PCSL_HOST_ENV,
+   carries=PCSL_HOST_LINE, lacks=PCSL_BASH_LACKS)
+sh("pr-create-session-link: a local gh pr create whose stdin pipe holds the line is refused, the pipe is not read",
+   "echo '" + PCSL_HOST_LINE + "' | " + PCSL_BASH + "-F -", "deny", rule=PCSL_RULE, cwd=STAMPREPO, env=PCSL_HOST_ENV,
+   carries=PCSL_HOST_LINE, lacks=PCSL_BASH_LACKS)
+
+# Allowed: the line is read from each body source a session uses. Each control changes one factor from the refused rows.
+sh("pr-create-session-link: a local gh pr create with its line in -b is allowed", PCSL_BASH + "-b '" + PCSL_HOST_LINE + "'",
+   "allow", cwd=STAMPREPO, env=PCSL_HOST_ENV)
+sh("pr-create-session-link: a local gh pr create with its line in --body is allowed", PCSL_BASH + "--body '" + PCSL_HOST_LINE + "'",
+   "allow", cwd=STAMPREPO, env=PCSL_HOST_ENV)
+sh("pr-create-session-link: a local gh pr create with its line in a heredoc on stdin is allowed",
+   PCSL_BASH + "-F - <<'EOF'\nSummary of the change.\n\n" + PCSL_HOST_LINE + "\nEOF", "allow", cwd=STAMPREPO, env=PCSL_HOST_ENV)
+sh("pr-create-session-link: a local gh pr create with its line in a -F file is allowed", PCSL_BASH + "-F " + PCSL_BODY_DIR + "/body.md",
+   "allow", cwd=STAMPREPO, env=PCSL_HOST_ENV)
+sh("pr-create-session-link: a local gh pr create with its line in a --body-file is allowed",
+   PCSL_BASH + "--body-file " + PCSL_BODY_DIR + "/body.md", "allow", cwd=STAMPREPO, env=PCSL_HOST_ENV)
+sh("pr-create-session-link: a gh pr create from a session with no id at all is allowed", PCSL_BASH + "-b 'Summary of the change.'",
+   "allow", cwd=STAMPREPO, env=PCSL_LOCAL)
+
+
 def pcsl_override_check():
     """The owner types `override` after a refused create: the next create passes once, then the create after it is refused again.
     The steps run through ov_story, the one home of the one-act story (section 36421)."""
