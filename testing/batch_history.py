@@ -4,8 +4,9 @@ One home (rule building-one-home-per-capability): a host that serves the integra
 checks runs of that history, the machine load, and the verdict's expected reason. The reason is computed from the reader's own measures, never
 from a count of members (decision session-tiers, item 2). This module holds no test case.
 
-The fake answers two routes: the closed pull list (a route with `pulls` and `state=closed`) and the runs of an integration head
-(`actions/runs?head_sha=SHA`). Every other route is the real host's to answer.
+The fake answers three routes: the closed pull list (`pulls` with `state=closed`), the open pull list (`pulls` with `state=open`: the open
+integration PRs a case holds, none by default) and the runs of an integration head (`actions/runs?head_sha=SHA`). Every other route is the
+real host's to answer.
 """
 import contextlib
 import datetime
@@ -23,9 +24,10 @@ def head_of(number):
 NONE_DROPPED = "Dropped: none"  # the line every build prints when it drops no member; a body with no Dropped line at all is old data
 
 
-def closed_pr(number, name, body):
-    """A closed integration PR as the pulls list gives it, its body the text `body`."""
-    return {"number": number, "state": "closed", "merged_at": "2026-11-20T12:00:00Z", "title": "Batch %s" % name, "body": body,
+def closed_pr(number, name, body, state="closed"):
+    """An integration PR as the pulls list gives it, its body the text `body`. `state` is "closed" (the default, a merged batch) or "open"."""
+    merged = "2026-11-20T12:00:00Z" if state == "closed" else None
+    return {"number": number, "state": state, "merged_at": merged, "title": "Batch %s" % name, "body": body,
             "head": {"ref": merge.integration_branch(name), "sha": head_of(number)}, "base": {"ref": "main"}}
 
 
@@ -34,13 +36,21 @@ def integration_pr(number, name, lanes, dropped=()):
     return closed_pr(number, name, "\n".join(merge.freeze_lines(name, {n: head_of(n) for n in lanes}, dropped=dropped, base="%040x" % 1)))
 
 
-def block_pr(number, name, lanes, dropped=None):
-    """A closed integration PR whose body is the freeze block written out line by line, so a case states the form it reads: a `Dropped: #N` line for
-    each dropped member, NONE_DROPPED when nothing dropped. `dropped` None is old data: a block with no Dropped line at all."""
+def block_pr(number, name, lanes, dropped=None, state="closed"):
+    """An integration PR whose body is the freeze block written out line by line, so a case states the form it reads: a `Dropped: #N` line for
+    each dropped member, NONE_DROPPED when nothing dropped. `dropped` None is old data: a block with no Dropped line at all. `state` as closed_pr's."""
     lines = [merge.BATCH_BEGIN, f"Batch: {name}", "Base: %040x" % 1, *(f"Lane: #{n} {head_of(n)}" for n in sorted(lanes))]
     if dropped is not None:
         lines += [f"Dropped: #{n}" for n in dropped] or [NONE_DROPPED]
-    return closed_pr(number, name, "\n".join([*lines, merge.BATCH_END]))
+    return closed_pr(number, name, "\n".join([*lines, merge.BATCH_END]), state=state)
+
+
+def lane_pr(number, state="open", body="no freeze block here"):
+    """An ordinary lane PR (no integration branch) as the pulls list gives it, its body `body`. `state` as closed_pr's: a case puts an open lane beside
+    the integration PRs, or a closed one among the closed pulls."""
+    merged = "2026-11-20T12:00:00Z" if state == "closed" else None
+    return {"number": number, "state": state, "merged_at": merged, "title": "A lane", "body": body, "head": {"ref": "lane-plain", "sha": head_of(number)},
+            "base": {"ref": "main"}}
 
 
 def checks_run(head_number, seconds, name="checks"):
@@ -59,26 +69,34 @@ def folding_history():
 
 
 class RecordedHost:
-    """A fake of the two REST reads a host gives: pages(rel) for a list and api(rel) for one object (merge.Host.pages, merge.Host.api). It serves
-    the closed pull list and the runs of a head it holds. `handles` says whether a route is one of them; `calls` keeps every route it answered.
+    """A fake of the REST reads a host gives: pages(rel) for a list and api(rel) for one object (merge.Host.pages, merge.Host.api). It serves
+    the closed pull list, the open pull list (`open_pulls`, the open integration PRs a case holds, none by default) and the runs of a head it holds.
+    `handles` says whether a route is one of them; `calls` keeps every route it answered.
     api answers (code, text) as merge.Host.api does, so the reader's host_json takes the tuple branch the real host takes."""
 
-    def __init__(self, pulls=(), runs=None):
+    def __init__(self, pulls=(), runs=None, open_pulls=()):
         self.pulls, self.runs, self.calls = list(pulls), dict(runs or {}), []
+        self.open_list = list(open_pulls)
 
     def sha_of(self, rel):
         m = re.search(r"actions/runs\?.*head_sha=([0-9a-f]{40})", rel)
         return m.group(1) if m else None
 
     def handles(self, rel):
-        return ("pulls" in rel and "state=closed" in rel) or self.sha_of(rel) in self.runs
+        return ("pulls" in rel and ("state=closed" in rel or "state=open" in rel)) or self.sha_of(rel) in self.runs
 
     def answer(self, rel, wrap):
         self.calls.append(rel)
         if "state=closed" in rel:
             return list(self.pulls)
+        if "state=open" in rel:
+            return list(self.open_list)
         runs = list(self.runs[self.sha_of(rel)])
         return {"workflow_runs": runs} if wrap else runs
+
+    def open_pulls(self):
+        """merge.Host.open_pulls: the open pull list, one read (kept in `calls`)."""
+        return self.answer("pulls?state=open", wrap=False)
 
     def pages(self, rel, key=None, fields=None, bulk=False, memo=True):
         return self.answer(rel, wrap=False)
