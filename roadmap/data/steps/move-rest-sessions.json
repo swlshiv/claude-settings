@@ -1,0 +1,12 @@
+{
+  "id": "move-rest-sessions",
+  "title": "Move the rest of the claude-settings sessions to the Windows PC",
+  "status": "doing",
+  "phase": "now",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-14T13:34:02-06:00",
+  "why": "His words 13:29 CST Dec 14, in the session-move lane, relayed: \"archive the 4 already moved over first on mac, and then let's send the rest over too of claude-settings\".",
+  "note": "The session-move lane (account-switch) holds the work. A copy of the Mac Triage session is among those sent. Follows step move-three-sessions.",
+  "source": "message from session Lane account-switch, 13:33 CST Dec 14 2026"
+}
