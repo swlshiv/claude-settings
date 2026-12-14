@@ -1269,6 +1269,11 @@ def merge_can_merge(args):
     return True
 
 
+def merge_word(word):
+    """True when a command word runs the merge tool: the shim `merge`, by name or by path."""
+    return word == "merge" or word.replace("\\", "/").endswith("bin/merge")
+
+
 def lookup_prefix(prefix):
     """True when the words before the merge word make the call a lookup that runs nothing: `command -v merge 5` or
     `command -V ...` (a flag cluster holding v or V)."""
@@ -1639,7 +1644,7 @@ def ci_events(rec):
                         merged = gh[0] == "merge"  # a close ends the wait but leaves its check-ins alone
                         events.append(("merge", pr, b.get("id"), "now", merged) if pr
                                       else ("mergeany", None, b.get("id"), "now", merged))
-                elif words[0] == "merge" or words[0].replace("\\", "/").endswith("bin/merge"):
+                elif merge_word(words[0]):
                     if not merge_can_merge(words[1:]) or lookup_prefix(shell_words[:start]):  # a check mode, an unknown flag or a lookup merges nothing
                         continue
                     pr = pr_ref(words[1:])
