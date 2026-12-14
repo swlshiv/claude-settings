@@ -379,6 +379,7 @@ def condition(text, pr, unknown=" T "):
     expr = re.sub(r"github\.event_name\s*==\s*'pull_request'", " T " if pr else " F ", expr)
     expr = re.sub(r"github\.event_name\s*!=\s*'pull_request'", " F " if pr else " T ", expr)
     expr = re.sub(r"github\.event_name\s*==\s*'merge_group'", " F ", expr)  # a local run is never a merge queue's group run
+    expr = re.sub(r"github\.event_name\s*!=\s*'merge_group'", " T ", expr)
     expr = re.sub(r"github\.event\.pull_request\.draft", " F ", expr)  # a lint run reads a ready pull request
     expr = re.sub(r"github\.event\.action\s*!=\s*'ready_for_review'", " T ", expr)  # a local run is never the run of marking a draft ready
     expr = re.sub(r"\b(?:cancelled|always|success|failure)\(\)", lambda x:" F " if x.group(0) in ("cancelled()", "failure()") else " T ", expr)

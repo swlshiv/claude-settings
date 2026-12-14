@@ -10,12 +10,11 @@ Under the design, stable moves only to the head of a green nightly full run. A r
 
 ## Today's behaviour
 
-Today differs from the design on two counts. Both are gaps being fixed, not the ruling.
+Today differs from the design on one count. It is a gap being fixed, not the ruling.
 
 - Any green run on main moves stable: a push run or a schedule run. The move job reads both (`.github/workflows/stable.yml`, job `move`).
-- Every merge queue run is a full run. `pr_full` in `.github/scripts/ci-scope.sh` is true on a `merge_group` event.
 
-owner, 2026-12-12 23:21 CST: a nightly run skips its heavy jobs when a full merge queue run proved its head. Stable still moves on that run (`.github/workflows/stable.yml` comment; the `queue_proven` check in the nightly-skip script).
+A merge queue run follows the scope flags of its own diff, and the nightly run skips no job on a queue run's pass (owner, 2026-12-14 01:18 CST). The comment in `.github/workflows/stable.yml` that names that skip is stale.
 
 Sessions and installers run from a branch named `stable` on origin. Restart plan entry R42 part 2 (the stable branch design) sets this. The owner approved that design 2026-11-12 09:48 CST, relayed by the coordinator at 09:50 CST.
 
