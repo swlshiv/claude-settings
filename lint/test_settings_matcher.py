@@ -539,8 +539,10 @@ def covers(entry, tool):
 
 
 # The Agent judge's Explore clause as settings.json carries it, whitespace folded to single spaces.
+# The fix is sonnet only (owner, Dec 13 2026). The block condition still names opus as allowed: that is the builder's product
+# change to hooks/call_judge.py SPAWN_PROMPT, and this pin follows the product text until it lands.
 EXPLORE_CLAUSE = ("and the call's model field is neither sonnet nor opus (haiku, or no model field, blocks; "
-                  "text in the brief does not count); the fix is model sonnet or opus with effort high")
+                  "text in the brief does not count); the fix is model sonnet with effort high")
 
 
 def explore_clause_pinned(text):
@@ -580,11 +582,11 @@ class ProseJudgeRow(unittest.TestCase):
     def agent_prompt(self):
         return " ".join(call_judge_judges()["Agent"][0].split())
 
-    def test_explore_rule_passes_sonnet_and_opus(self):
-        # The floor is Sonnet; the owner's "use opus" must pass (agent-model-cap, audit Explore row).
+    def test_explore_rule_names_sonnet_as_its_fix(self):
+        # Owner, Dec 13 2026: an audit Explore runs sonnet only, so the fix the judge names is sonnet with effort high.
         # A word pin ("opus" appears) also holds for a reversed clause, so the pin is the whole clause.
         self.assertIn(EXPLORE_CLAUSE, self.agent_prompt(),
-                      "the Agent judge's Explore clause is not the pinned text: opus or sonnet may block")
+                      "the Agent judge's Explore clause is not the pinned text: the fix may name another model")
 
     def test_explore_rule_still_blocks_haiku_or_unset(self):
         self.assertTrue(explore_clause_pinned(self.agent_prompt()),
@@ -596,7 +598,7 @@ class ProseJudgeRow(unittest.TestCase):
         self.assertTrue(explore_clause_pinned(text), "no pinned clause in the row: nothing to mutate")
         mutants = {
             "reversed": "and the call sets model opus (a haiku or no model passes; text in the brief does not "
-                        "count); the fix is model sonnet or opus with effort high",
+                        "count); the fix is model sonnet with effort high",
             "haiku passes": EXPLORE_CLAUSE.replace("(haiku, or no model field, blocks;",
                                                    "(haiku passes, no model field blocks;"),
             "brief text counts": EXPLORE_CLAUSE.replace("; text in the brief does not count", ""),
