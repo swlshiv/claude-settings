@@ -70,6 +70,8 @@ RPM_SCRIPT_AGENT = os.path.join(RPM, "script-agent-pass.jsonl")        # this se
 # no later read of that path, names the path and says to Read it once the run finishes, then repeat the call. The verdict stays refuse.
 RM_OTHER_PR = os.path.join(RPM, "remedy-other-pr.jsonl")         # a background `merge 13 --ready` start; its file names #13
 RM_READ_NOPASS = os.path.join(RPM, "remedy-read-no-pass.jsonl")  # a background ready run whose output is read, and the read holds no pass
+RM_WATCH_CMD = "gh pr checks 12 --watch"                         # a shell call with no ready flag that names #12: a background job, and no ready run
+RM_WATCH_SAME_PR = os.path.join(RPM, "remedy-watch-same-pr.jsonl")  # RM_WATCH_CMD started in the background and still going: no completed notice, output unread
 # Completed notices (ruling of 11:01 CST Nov 30, 2026). A notice names its job's output file; a run started by a ready call counts once it completes.
 RPM_BG_NOTICE_OLD = os.path.join(RPM, "bg-notice-older-head.jsonl")        # a ready run and its completed notice; its output holds a pass on feat-current^
 RPM_BG_NOTICE_UNSTARTED = os.path.join(RPM, "bg-notice-unstarted.jsonl")  # a completed notice for a background wrapper script (no ready flag in its call), whose output holds a pass; no ready run started it
@@ -352,12 +354,16 @@ def _build_readymark():
         "bgoldnote": _rpm_pass(older) + "\n" + RPM_DRAFT_LINE,
         "bgfailpass": _rpm_pass(current) + "\n" + RPM_DRAFT_LINE,
         "bgnostart": ready_out,
+        "rmwatch": "checks for #12 are still running on %s." % current[:9],
     }
     for job, text in outputs.items():
         with open(_rpm_bg_output(job), "w", encoding="utf-8") as handle:
             handle.write(text + "\n")
     _rpr_need(len({_rpm_bg_output(job) for job in outputs}) == len(outputs), "two background jobs share an output file")
     _rpr_need(os.path.isfile(_rpm_bg_output("bgnever")), "the never-read output file is missing, so that case would pin nothing")
+    # Scope before subject: the watch call names pull request 12 as a whole token and holds no ready flag, so the remedy's token match finds it and no ready run does.
+    _rpr_need("12" in RM_WATCH_CMD.split() and not any(flag in RM_WATCH_CMD for flag in ("--ready", "--confirm", "--fast-checks")),
+              "the watch call holds a ready flag or no whole-token 12, so the case would pin nothing")
     # Scope before subject: each output holds the pass line of the head its case names, and the no-pass output holds no pass line.
     _rpr_need(_rpm_pass(current) in outputs["bgnote"] and _rpm_pass(older) in outputs["bgoldnote"]
               and _rpm_pass(current) in outputs["bgfailpass"] and _rpm_pass(current) in outputs["bgscript"]
@@ -453,6 +459,7 @@ def _build_readymark():
         RM_OTHER_PR: _rpm_bg_start("remedy-other-start", "rmother", MERGE_SHIM + " 13 --ready"),
         RM_READ_NOPASS: _rpm_bg_start("remedy-nopass-start", "bgpartial", MERGE_SHIM + " 12 --ready")
         + _rpm_bg_read("remedy-nopass-read", "bgpartial", outputs["bgpartial"]),
+        RM_WATCH_SAME_PR: _rpm_bg_start("remedy-watch-start", "rmwatch", RM_WATCH_CMD),
     }
     for path, rows in lines.items():
         with open(path, "w", encoding="utf-8") as handle:
@@ -475,7 +482,7 @@ lazy_fixture([RPM_NO_PASS, RPM_OLD_PASS, RPM_PASS, RPM_CLAIM_PASS, RPM_CONFIRM_P
               RPM_UNCHECKED_PASS, RPM_UNCHECKED_OLD, RPM_CLAIM_STOP, RPM_CLAIM_STOP_OLD,
               RPM_BG_READ, RPM_BG_CAT, RPM_BG_OLD, RPM_BG_FAILED, RPM_BG_NEVER, RPM_BG_NOTICE, RPM_BG_OTHER, RPM_BG_FAST,
               RPM_OTHER_PR, RPM_SKIPPED_PASS, RPM_SKIPPED_OLD, RPM_VERDICT_PASS, RPM_VERDICT_ONLY,
-              RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD, RPM_FG_PATH, RPM_MOVED_PASS, RM_OTHER_PR, RM_READ_NOPASS,
+              RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD, RPM_FG_PATH, RPM_MOVED_PASS, RM_OTHER_PR, RM_READ_NOPASS, RM_WATCH_SAME_PR,
               RPM_BG_NOTICE_OLD, RPM_BG_NOTICE_UNSTARTED, RPM_BG_NOTICE_FAILED, RPM_BG_NOTICE_NOPASS, RPM_BG_NOTICE_NOSTART,
               RPM_AGENT_PASS, RPM_AGENT_OLD, RPM_AGENT_STRAY, RPM_AGENT_FOREIGN, RPM_AGENT_OTHER, RPM_BRACKET_PASS, RPM_BRACKET_OLD,
               RPM_SCRIPT_PASS, RPM_SCRIPT_OLD, RPM_SCRIPT_ECHO, RPM_SCRIPT_AGENT], _build_readymark)
@@ -647,6 +654,12 @@ rpm_mcp("ready-mcp-mark: MCP draft false after a background start for another pu
 rpm_mcp("ready-mcp-mark: MCP draft false after a background run whose output was read without a pass keeps today's remedy and no Read remedy",
         "deny", RM_READ_NOPASS, carries=RPM_REMEDY,
         lacks=(_rpm_bg_output("bgpartial"), "Read that output file", "then repeat the call") + RPM_TARGET_LACKS,
+        owner="y", repo="x", pullNumber=12, draft=False)
+# A background job with no ready flag in its call names #12 but is no ready run. Its refusal names no output file and no note for a ready run
+# of this session. Red on the code that counts every background shell call as a ready run's output and words a note for it.
+rpm_mcp("ready-mcp-mark: MCP draft false after a background gh pr checks run on #12 with no ready flag names no output file or ready-run note",
+        "deny", RM_WATCH_SAME_PR, carries=RPM_REMEDY,
+        lacks=(_rpm_bg_output("rmwatch"), "Read that output file", "wrote its output to") + RPM_TARGET_LACKS,
         owner="y", repo="x", pullNumber=12, draft=False)
 # R1. The refusal's remedy text. It tells the session to run the ready pass as its own command, then to repeat the refused call as a separate
 # command. For a background run still going (no completed notice yet, output unread), it says to wait for its completion notice or to Read its
