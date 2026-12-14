@@ -1,8 +1,11 @@
-# A cancel of a moving CI run is refused
+# A session's cancel of a moving CI run is refused
 
 ## The ruling
 
-Question: may a session cancel a CI run? Answer: not in three cases. The cancel guard (rule `run-cancel`) refuses a cancel of a run on the default branch, a run whose jobs are all completed, or a run with a job in progress whose latest finished CI step ended within `HANG_SECONDS_DEFAULT` seconds of the cancel. Every other cancel the guard sees passes.
+Question: who may cancel a CI run? Two answers.
+
+- A session: not in three cases. The cancel guard (rule `run-cancel`) judges a session's own commands. It refuses a cancel of a run on the default branch, a run whose jobs are all completed, or a run with a job in progress whose latest finished CI step ended within `HANG_SECONDS_DEFAULT` seconds of the cancel. Every other cancel the guard sees passes.
+- The merge tool: it cancels a merge queue run whose group branch is gone (section "The replaced queue run", below). The guard does not judge that cancel, and no guard code changed for it.
 
 Pick: the Mac lane's and the Sim Manager's pick after a refuter consult, not an owner ruling; the owner was told at 02:57 CST Dec 4, 2026 and may overrule.
 
@@ -15,6 +18,20 @@ Pick: the Mac lane's and the Sim Manager's pick after a refuter consult, not an 
 - A failed read passes. This follows the push guard (rule `ready-pr-push`, ruling `handed-in-push-fourth-way`, 21:17 CST Nov 18). It is part of the same pick, not an owner ruling. The pass prints one stderr line, and that line never reaches Claude (`hooks/guard_core.py` says Claude does not see the stderr of a hook that exits 0). The read's deadline is `hooks/guard_merge.py: READY_PUSH_LIST_SECONDS = 10`, which other guard_merge reads share.
 - A typed override from the owner (glossary term `override`, decision `owner-override`) lifts the refusal. The guard refuses or passes (hooks/guard_run_cancel.py judge). It never asks (decision `guards-never-ask`, the record that guards do not ask).
 
+## The replaced queue run
+
+Owner's ask (18:15 CST Dec 13 2026), the record for this behaviour: "Give me the prompt specific to this improvement to the merge tool I'll get it landed".
+
+Owner's ruling (18:33 CST Dec 13 2026), on cancelling replaced runs that are still moving: "it should cancel those too if it can correctly detect them with the csript shouldn't it?".
+
+- When GitHub replaces a merge queue group, the group's `checks` run keeps moving and nothing reads its result.
+- The merge tool cancels each `checks` run of event `merge_group`, not yet completed, whose queue branch (`gh-readonly-queue/<base>/...`) no longer exists (merge/queue_runs.py `cancel_replaced`). It cancels no run of another event or workflow, no run on the default branch, and no run whose branch exists. A moving run is cancelled, with no hang stop read.
+- It runs after a successful enqueue (merge/merge.py `enqueue_step`) and in a confirm of a pull request the queue merged (merge/merge.py `confirm_merged`).
+- It reads the unfinished runs first and the live queue branches second. A failed read of either cancels nothing and prints one line that says unknown. A branch list that names no queue branch, while a queue run is unfinished, is a failed read (merge/merge.py `queue_branches`).
+- It never changes the command's verdict or exit code. A refused cancel prints one line. A cloud session makes no call.
+- Cost per call site: one runs read for each of the five statuses short of completed (merge/merge.py `UNFINISHED_STATUSES`), because GitHub's status filter takes one value, and one branch read when such a queue run exists. That is five or six reads, more only for extra pages. One write per replaced run. No file, no timer, no process. The ask named two reads. A one-read list needs a lookback window, a number the repo would pick to decide which runs get cancelled (decision `time-limits-end-hangs-only`).
+- Second home beside `.github/scripts/cancel_closed_pr_runs.py`: that script runs in a workflow when a pull request closes or returns to draft. The queue re-forms with no such event, and no workflow sees it. This rule runs in the local tool.
+
 ## Incident, risk and cost
 
 - Incident 1, mailaudit PR 427, run id 47274485039, attempt 1, job `duo-ui`. Times are REST reads in UTC. CI step "flat pass" ran 05:46:25 to 06:49:05 (63 min). The next CI step, "close the Duo", began at 06:49:18. A session cancelled the run at 06:49:42. That was 37 s after "flat pass" ended, and 24 s into "close the Duo". The cancel treated a moving job as hung. Harm: about 1 h of reruns.
@@ -24,6 +41,10 @@ Pick: the Mac lane's and the Sim Manager's pick after a refuter consult, not an 
 - `HANG_SECONDS_DEFAULT` has no row in `hooks/limits.json`. The guard adds none.
 
 ## Unguarded
+
+- A replaced queue run stays moving while no other queue group is live, because the branch list then names none.
+- A replaced queue run stays moving until a session next enqueues or confirms.
+- A group that merged has no branch either. Its run reads as replaced if it is still unfinished then. In this repo every `merge_group` job is one `all-jobs-passed` needs or is skipped, so where the queue waits on that check the run has only to close. Which check the live queue waits on is unmeasured. A repo with a `merge_group` job that its queue does not wait on would lose that job's run.
 
 - A cancel in the middle of a long CI step passes. The rule reads the latest finished CI step's end, not how long the current step has run. A CI step that has run 2 h passes when the CI step before it ended 2 h before the cancel. The test "Unguarded gap" pins this as allowed in `tests/guard/s43884-run-cancel.py`.
 - A green-run range design (each CI step's range measured on recent green runs) comes back only after an incident of that shape.
@@ -37,4 +58,4 @@ Pick: the Mac lane's and the Sim Manager's pick after a refuter consult, not an 
 
 Kind: build
 Plan: docs/decisions/run-cancel.md#the-ruling (all)
-Home: hooks/guard_run_cancel.py
+Home: hooks/guard_run_cancel.py, merge/queue_runs.py
