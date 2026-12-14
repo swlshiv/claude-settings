@@ -2837,6 +2837,8 @@ def case_cost_rank_phrase_table_is_judged_off_sample():
         run, _ = second_stop(reply, label=label, session=label)
         if kind == "judged":
             check("cost rank, %s: Stop 2 calls the model once" % phrase, len(run.calls) == 1, run.calls)
+            check("cost rank, %s: Stop 2 sends the older rules in its one model call" % phrase,
+                  carries_older_rules(run), run.calls)
         else:
             check("cost rank, %s: Stop 2 makes one call, for the new rules only" % phrase, new_rules_only(run),
                   run.calls)
@@ -2846,6 +2848,7 @@ def case_cost_rank_reply_is_judged_off_sample():
     run, _ = second_stop(COST_REPLY, label="cost-a", session="cost-a")
     check("cost rank: Stop 2 exit 0", run.code == 0, run.code)
     check("cost rank: Stop 2 calls the model once", len(run.calls) == 1, run.calls)
+    check("cost rank: Stop 2 sends the older rules in its one model call", carries_older_rules(run), run.calls)
 
 
 def case_cost_rank_finding_is_a_note_logged_as_its_rule():
@@ -2879,6 +2882,8 @@ def case_cost_rank_phrase_past_the_clip_is_judged():
     run, _ = second_stop(reply, label="cost-long", session="cost-long")
     check("cost rank long reply: Stop 2 calls the model once, so the trigger read the whole reply",
           len(run.calls) == 1, run.calls)
+    check("cost rank long reply: Stop 2 sends the older rules in its one model call", carries_older_rules(run),
+          run.calls)
 
 
 def case_cost_rank_prompt_names_the_measure_forms():
@@ -2906,6 +2911,8 @@ def case_unmeasured_cost_rank_is_judged_off_sample():
     check("unmeasured cost rank: no other trigger matches the reply", not others, others)
     run, _ = second_stop(UNMEASURED_RANK_REPLY, label="cost-unmeasured", session="cost-unmeasured")
     check("unmeasured cost rank: Stop 2 calls the model once", len(run.calls) == 1, run.calls)
+    check("unmeasured cost rank: Stop 2 sends the older rules in its one model call", carries_older_rules(run),
+          run.calls)
 
 
 def case_cost_rank_prompt_says_unmeasured_ranks_no_work():
@@ -3072,6 +3079,7 @@ def case_main_claim_reply_is_judged_off_sample():
     run, _ = second_stop(MAIN_CLAIM_REPLY, label="main-claim-reply", session="main-claim-reply")
     check("main claim: Stop 2 exit 0", run.code == 0, run.code)
     check("main claim: Stop 2 calls the model once", len(run.calls) == 1, run.calls)
+    check("main claim: Stop 2 sends the older rules in its one model call", carries_older_rules(run), run.calls)
 
 
 def case_main_claim_phrases_are_judged_off_sample():
