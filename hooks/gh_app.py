@@ -26,10 +26,10 @@ import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.js
 
 APP_TOKEN_FLOOR = 25 * 60  # a token with less time than this left is minted again
 APP_API_ENV = "CLAUDE_GH_APP_API"  # the API base the mint POSTs to; a test points it at a stub
-APP_API = "https://api.github.com"
 APPS_ENV = "CLAUDE_GH_APPS_DIR"  # the folder of App folders
 APP_REFUSED = re.compile(r"\bHTTP[ /](?:\d(?:\.\d)? )?(401|403|429)\b|Resource not accessible by integration")  # gh's "(HTTP 403)", a `-i` status line, an App's own refusal
 OWNER_ENV = "CLAUDE_GH_OWNER"  # set: every call goes with the owner's login (the merge tool sets it for its run)
+# copy-of: lint/report_guard.py: report_guard loads the guard's whole read side (about 290 ms to import), and a gh call must start fast; the check keeps this list inside its home
 ROUTE_OPTIONS = frozenset({"-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "-q", "--jq", "-t", "--template",
                            "--input", "--hostname", "--cache", "-p", "--preview", "-R", "--repo"})  # `gh api` flags that take a value
 REPO_ROUTE = re.compile(r"^/?repos/([^/{}?]+)/([^/{}?]+)(?:[/?]|$)")
@@ -71,7 +71,7 @@ def mint_app_token(app_id, installation_id, key_path, sign=_sign, agent="claude-
     if c:
         raise RuntimeError("openssl could not sign with the App key")
     headers = {"Authorization": "Bearer " + (signed + b"." + part(signature)).decode(), "Accept": "application/vnd.github+json", "User-Agent": agent}
-    base = (os.environ.get(APP_API_ENV) or APP_API).rstrip("/")
+    base = (os.environ.get(APP_API_ENV) or "https://api.github.com").rstrip("/")
     request = urllib.request.Request(f"{base}/app/installations/{int(installation_id)}/access_tokens", method="POST", headers=headers)
     with urllib.request.urlopen(request, timeout=cut) as reply:
         made = json.load(reply)
