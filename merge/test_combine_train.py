@@ -170,6 +170,8 @@ def check_run(i, j):
 
 
 route = args[1] if args[:1] == ["api"] and len(args) > 1 else ""
+if route.endswith("/rules/branches/main") or (route.endswith("/pulls") and "state=open" in args):
+    reply([])  # the base's rules and the open pull list: none, so no merge queue and no open integration PR (served_history serves a case's own)
 m = re.search(r"/commits/([0-9a-f]{40})/(check-runs|status)$", route)
 if m:
     rows = heads.get(m.group(1), [])
@@ -205,7 +207,8 @@ sys.exit(1)
 def write_shims(refuse=("push",), heads=None, unreadable=(), names=("git", "gh")):
     """A folder with a `git` and a `gh`. Each logs its call as a JSON list in calls.jsonl. git forwards every call but those naming a word of
     `refuse` (default `push`), which it refuses. gh answers the reads of a head's own runs (GH_SHIM) from `heads` ({sha: [job]}; a head it does
-    not list has no runs), fails every call naming a sha in `unreadable`, and refuses any other call. -> (folder, log path)."""
+    not list has no runs), answers the base's rules and the open pull list with [], fails every call naming a sha in `unreadable`, and refuses any
+    other call. -> (folder, log path)."""
     folder = scratch("shims-")
     log = os.path.join(folder, "calls.jsonl")
     with open(os.path.join(folder, "runs.json"), "w", encoding="utf-8") as f:
