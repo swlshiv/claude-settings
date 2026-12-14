@@ -2,7 +2,8 @@ name: lane-touched-tests
 
 # A lane PR is a draft, and checks.yml skips its heavy jobs on a draft (decision draft-until-reviewed), so this workflow runs
 # tests before the ready mark. On Linux and Windows it runs the test files the pull request edits (owner, about 15:20 CST
-# Dec 13, 2026), so a red one shows before the merge queue; a guard module change also runs the never-raise suite on Linux. On macOS it runs each selected test that is a macOS subject: the
+# Dec 13, 2026), so a red one shows before the merge queue; on Linux it also runs each suite of the selector's REACHED_SUITES whose
+# product paths the change touches. On macOS it runs each selected test that is a macOS subject: the
 # queue never runs macOS, so the draft run is the only Mac test before main. Every job skips on a ready PR. It is not in
 # checks.yml, not in all-jobs-passed and not a required check. The selector is .github/scripts/touched-tests.py: it names each
 # test it does not run, and exits non-zero on a diff it cannot read, and on an unguarded POSIX-only call that a touched
@@ -342,9 +343,15 @@ jobs:
           list=$(python -c 'import json, os, sys; c = json.loads(os.environ["COMMANDS"]); sys.stdout.buffer.write(("".join(f + "\t" + c.get(f, "") + "\n" for f in json.loads(os.environ["FILES"]))).encode())') || { echo "cannot read the file list"; exit 1; }
           [ -n "$list" ] || { echo "the file list is empty, but the selector said any=true"; exit 1; }
           # The command is text from a workflow file, so only these fixed forms run, as an array and never through
-          # eval. Any other command is printed and the file is red.
+          # eval. Any other command is printed and the file is red. A reached suite's command also names the changed modules,
+          # `python3 --modules <path>...`: they are split with read, checked, and passed after the file.
           pick_cmd() {
+            extra=()
             case "$1" in
+              "python --modules "*|"python3 --modules "*)
+                cmd=("${1%% *}")
+                read -r -a extra <<< "${1#* }"
+                for m in "${extra[@]:1}"; do [[ "$m" =~ ^hooks/[A-Za-z0-9_./-]+\.py$ ]] || { echo "not a module path: $m"; return 1; }; done ;;
               sh|bash|node|python|python3) cmd=("$1") ;;
               "node --test") cmd=(node --test) ;;
               *) echo "no runner for the command '$1'"; return 1 ;;
@@ -368,7 +375,7 @@ jobs:
               *.test.ps1) return 77 ;;
               # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
               *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1%%::*}" "$cls" ;;
-              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ${extra[@]+"${extra[@]}"} ;;
               *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
             esac
