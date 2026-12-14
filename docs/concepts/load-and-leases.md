@@ -25,9 +25,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 80eff56422d67b9f811ed33cc1b6e3e316b5b676
+Built from store commit e946b35122c25c579b5a063ac3b2be2ee887c948
 
-Built from records commit a159a82cf6176cbb56e3bdf074380d1fd2cda992
+Built from records commit b6498d25af041305f1597fdddbf54c5885b434cb
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -39,7 +39,7 @@ Built from records commit a159a82cf6176cbb56e3bdf074380d1fd2cda992
 - owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
 - record, no date: "Readings." — machine-load-brake, no step
 - record, 2026-12-09: "The CPU limit (one home)." — machine-load-brake, no step
-- record, 2026-12-13: "Modes" — machine-load-brake, no step
+- record, no date: "Modes" — machine-load-brake, no step
 - record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
@@ -74,6 +74,7 @@ Built from records commit a159a82cf6176cbb56e3bdf074380d1fd2cda992
 - record, no date: "The lost-work list skips lease branches" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, no date: "Measured limit." — gh-api-budget, no step
+- record, no date: "The App reads." — gh-api-budget, no step
 - record, no date: "Budget from each reply." — gh-api-budget, no step
 - record, no date: "Read kinds." — gh-api-budget, no step
 - record, no date: "The memo and its bypass." — gh-api-budget, no step

@@ -65,9 +65,9 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit 7137ae28de9a8c1f962455d75c5e325486d0eee3
 
-Built from records commit cecf5c7dea00f640be0ceafd76e93f57740edcde
+Built from records commit 24d56d6ce455305ad0bf0b9fb56b00f56b6b9bcb
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T11:57:48-06:00: `"note that while both can run in parallel is what immapproving im not saying to do these runs that often anywyas remember how i say tjese checks need to ofcur more effectively its aprt of our larger ci plans"` — store own-724-a-qmax-test-beside-checks, step tci-11-qmax-shards
@@ -125,6 +125,6 @@ Built from records commit cecf5c7dea00f640be0ceafd76e93f57740edcde
 - record, no date: A CI job fetches full history only when a step reads it, ruling text: `` Owner, 17:47 CST Dec 3, 2026 (id `fb-1747-1`), typed in the Mac lane's chat:… `` — ci-checkout-cut, no step
 - record, 2026-12-03: A container earns its pull only where it pays, ruling text: `73c was typed by the owner in the Mac lane's chat at 17:04 CST, 2026-12-03 ("agreed"), answering the Windows Sim Manager's question 73, which the Mac lane relay…` — ci-container-earns-its-pull, no step
 - record, 2026-12-01: A manual run stays off an open PR's head, ruling text: `Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a manual run when its ref's commit is the head of an open pull request (PR) that shows any run: queu…` — dispatch-not-on-pr-head, no step
-- record, no date: A cancel of a moving CI run is refused, ruling text: `Question: may a session cancel a CI run?` — run-cancel, no step
+- record, no date: A session's cancel of a moving CI run is refused, ruling text: `Question: who may cancel a CI run?` — run-cancel, no step
 - record, 2026-12-12: A copied list fails the check, ruling text: `Dec 12, 2026, 14:12 CST: the owner bans a retyped list.` — copied-lists-fail, no step
 <!-- concept-rulings:end -->

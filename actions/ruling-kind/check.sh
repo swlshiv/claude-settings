@@ -5,7 +5,7 @@
 # exit 1 on a git diff failure; the lint is told so here, so a local run behaves the same.
 # The base is the local origin/$BASE_REF when it exists. Fetch only when it is missing: a caller
 # checkout with persist-credentials: false has no credentials, so a fetch of it would fail.
-# A Home: rule:<id> resolves against the caller's CLAUDE.md and the action's own (same sha).
+# A Home: rule:<id> resolves against the caller's rule files (CLAUDE.md and the output style) and the action's own (same sha).
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 action_root="$here/../.."

@@ -39,14 +39,16 @@ brief with the command that the guard's refusal and the Stop block print, which 
 `--audit-brief --handoff <your handoff path>`. After you read the handoff, the guard refuses a
 Bash call until the audit runs, so a refusal gives you the command. Send that brief as it is.
 Its first line is `Audit:`, and it names this session's transcript path: a spawn whose brief
-lacks the path clears nothing. It reads the session transcript from the previous
+lacks the path clears nothing. It reads every message the owner typed since the session began,
+from the extract the brief names, and the feedback log. It reads the session transcript from the previous
 "This session is being continued" marker to the end (with no earlier marker, from the start),
-and compares it with the handoff. The brief also points at the handoff lines dropped by earlier rewrites, and the audit lists each one that is still missing. A marker is a `compact_boundary` system record and the
+and compares all of it with the handoff. The brief also points at the handoff lines dropped by earlier rewrites, and the audit lists each one that is still missing. A marker is a `compact_boundary` system record and the
 summary that follows it. A line that only quotes the text, such as this prompt in a tool
 result, is no marker. The transcript is
 `<config dir>/projects/<project>/<session_id>.jsonl`; the session id is in the handoff's
-path. It reports three lists in 40 lines or fewer, one item per line, each with one backticked
-token: MISSING (rulings, facts and work in the transcript that the handoff lacks), STALE
+path. It reports three lists with no line limit (owner, 11:20 CST Dec 13, 2026: "no fixed count or time limit may
+change a run"), one item per line, each with one backticked
+token: MISSING (rulings, facts, work and owner asks that the handoff lacks), STALE
 (handoff lines the transcript replaced) and DONE (handoff lines whose work landed on main,
 or whose question or feedback id is answered, closed or withdrawn). After the spawn, end your turn: the
 guard holds every other call (a Read, the printed helper command, a disk cleanup and a second `Audit:` spawn still
@@ -55,8 +57,11 @@ that report. The rewrite owes no re-read: you wrote the text yourself (owner, 16
 per compaction, never per Stop checkpoint.
 
 After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
-handoff held, each token the audit lists MISSING, and each job or agent that still runs. A token may
-go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
+handoff held, each token the audit lists MISSING, and each job or agent that still runs. A MISSING
+token is met only inside a double-quoted span that the old handoff did not already hold when it holds
+a space, such as a run of the owner's words, or when the old handoff held it and it is not an id (`#N`,
+`fb-`, `step:`, `lane:`, `plan:`, a running job or an agent id). A MISSING id that the old handoff
+already held is met only when the new one holds it more times than the old one did. A token may go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
 closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
 id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
 around it. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
@@ -120,6 +125,11 @@ another file already holds; anything a tracked record on main already holds. A r
 write is fixed by summarizing more, never by dropping a ruling or an open id. A write that
 leaves the file smaller than it is now passes, even while it is still over the limit, so
 trim in steps.
+
+Quotes: keep the words token of each MISSING owner ask inside double quotes on its line, so the next
+compaction stores it as a quote. Keep each quote of the owner word for word, inside double quotes. It may go only when a list item
+under DONE says in words that its work landed, names no other PR number, and has as its first token one that
+the old handoff held once, inside that quote. A prose line or a STALE line frees no quote.
 
 Summary lines: a ruling is one line with its home. A PR is `#N`, its head, and its next
 act. A server is its pid and port.

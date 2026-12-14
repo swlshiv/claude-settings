@@ -213,8 +213,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        get_session record (read from the transcript) proves no cs-build tag. No record,
                        no transcript or no env id is a refusal.
   lane-closes-after-records
-                       deny. An archive_session of a lane (newest get_session record of the target, read from the
-                       transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
+                       deny. An archive_session, on the remote tool or the desktop tool, of a lane (newest
+                       get_session record of the target, read from the transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
                        equal to its cs-step slug, or while a branch of the record (external_metadata.current_branches)
                        is ahead of its repo's default branch and nothing covers it; the repos are the cs-repo tags,
                        the record's github sources and the repo-named current_branches keys, and a 404 on a compare
@@ -223,7 +223,12 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        one covers only when its head is the tip. A closed unmerged one covers only when the tip is in
                        an open or merged pull request's head. An `archive/<branch>` copy holding the tip covers. No record of the target, a lane with no cs-step or cs-repo
                        tag, and a read that fails (gh missing too) are refusals. A target with no lane tag passes.
-                       An override lifts it.
+                       On the desktop tool, a target with no tagged record is judged by its bare desktop record, with no
+                       gh read (guard_merge._desktop_archive_hit): a parentSessionId makes it a lane; a lane with an
+                       OPEN pull request is refused; MERGED or CLOSED passes. With no pull request, a branch is
+                       refused unless it is in the local origin/main, read in the record's worktreePath or cwd.
+                       On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
+                       a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
                        (shared_names.LANE_GRANT_MARKER), starts with the marker
                        `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the target's newest
@@ -307,7 +312,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        and a run-list read per matched head.
   ready-mcp-mark-guard deny. Marking a pull request ready by MCP update_pull_request with draft false, or by the
                        shell `gh pr ready` without --undo, when this session's transcript shows no `merge <pr> --ready` run that passed its ready checks on the
-                       pull request's current head, in a repo that uses the merge tool. The head is read after the agent scan; a head
+                       pull request's current head (the merge tool's own pass line in the output of any Bash or PowerShell call, a wrapper script included, counts; a line the call's own text carries does not), in a repo that uses the merge tool. The head is read after the agent scan; a head
                        that cannot be read refuses as unknown. A draft true or body-only update and a pass on the current head pass.
                        A missing or unreadable transcript is not judged here: rule records-page-ready reads that page. (ready-mcp-mark-guard)
   pr-create-session-link
@@ -522,6 +527,10 @@ Other tools, in `judge` order:
                        deny. Text: hooks/guard_search_claim.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
+  pr-body-empty-edit-guard
+                       deny. Text: hooks/guard_merge.py
+  rerun-after-body-edit-guard
+                       noted. One context line, never a refusal. Text: hooks/guard_run_cancel.py
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
   simulator-boot-bypass  deny. Text: hooks/guard_simulator.py
@@ -1169,9 +1178,11 @@ while True:
             _question_form_module,
             data_tool_judge,
             data_tool_label_hit,
+            data_tool_writer_writes,
             mockup_home_hit,
             page_design_hit,
             page_stale_hit,
+            page_writer_hit,
         )
         guard_pages.use_guard_home(_HERE)
         _loading = "guard_impeccable"
@@ -2472,6 +2483,10 @@ def judge(payload) -> None:
     if tool == DATA_TOOL:
         import override  # the writer's record id (cse_<x> read as session_<x>); the payload's id is a local UUID
         (rule, matched), item_writes = data_tool_judge(tool_input, cwd, override.remote_session_id())
+        if data_tool_writer_writes(tool_input, cwd):  # an item write or delete of this repo's waiting page: only the page writer makes one
+            not_writer = page_writer_hit(payload, cwd)
+            if not_writer[0]:
+                refuse(tool, "deny", "page-writer-only", not_writer[0], not_writer[1])
         if not rule and item_writes:
             rule, matched = data_tool_label_hit(item_writes, payload.get("transcript_path"), cwd)
         if rule:

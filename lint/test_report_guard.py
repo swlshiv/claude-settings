@@ -4352,8 +4352,7 @@ class PickGuardTests(unittest.TestCase):
                 self.assertEqual(out["decision"], "block")
 
     def test_pk_red_page_write_to_another_repo_blocks(self):
-        out = self.verdict(self.PICK + "\n\n" + self.OTHER, [self.page_set(self.OTHER)])
-        self.assertIsNotNone(out)
+        self.assert_pick_blocked(self.PICK + "\n\n" + self.OTHER, calls=[self.page_set(self.OTHER)])
 
     def test_pk_green_page_write_without_link_passes(self):
         # The writer's items write is the send. It reaches the page without a link in the reply, so no link is needed.
@@ -4385,17 +4384,17 @@ class PickGuardTests(unittest.TestCase):
     def test_pk_red_page_write_to_a_link_the_page_does_not_hold_blocks_in_a_two_link_repo(self):
         # Catches: any artifact link passing as the waiting page once the entry holds two links.
         repo = self.two_link_repo()
-        self.assertIsNotNone(self.verdict(self.PICK, [self.page_set(self.OTHER)], repo=repo))
+        self.assert_pick_blocked(self.PICK, calls=[self.page_set(self.OTHER)], repo=repo)
 
     def test_pk_red_page_write_on_another_host_blocks(self):
         # Catches: a URL on another host passing as the waiting page, because the write is matched on its artifact id alone.
-        out = self.verdict(self.PICK, [self.page_set("https://evil.example/artifact/waitpage1")])
-        self.assertIsNotNone(out, "an items write to a URL on another host, naming the waiting page's id, was accepted")
+        self.assert_pick_blocked(self.PICK, calls=[self.page_set("https://evil.example/artifact/waitpage1")],
+                                 why="an items write to a URL on another host, naming the waiting page's id, was accepted")
 
     def test_pk_red_page_write_with_an_extra_path_segment_blocks(self):
         # Catches: a claude.ai URL with a segment before the id passing as the waiting page, because only the last segment is compared.
-        out = self.verdict(self.PICK, [self.page_set("https://claude.ai/artifact/OTHER/waitpage1")])
-        self.assertIsNotNone(out, "an items write to a claude.ai URL with an extra path segment was accepted as the waiting page")
+        self.assert_pick_blocked(self.PICK, calls=[self.page_set("https://claude.ai/artifact/OTHER/waitpage1")],
+                                 why="an items write to a claude.ai URL with an extra path segment was accepted as the waiting page")
 
     def test_pk_green_page_write_to_the_code_form_of_the_page_passes(self):
         # Control: the /code/ form of the page's own link is the same page.
@@ -4411,20 +4410,20 @@ class PickGuardTests(unittest.TestCase):
         # An agent's box and write do not count. With no link in the reply, the pick still blocks
         # (decisions-reach-a-clickable-pick).
         calls = [("AskUserQuestion", {}, True), ("ArtifactData", self.page_set()[1], True)]
-        self.assertIsNotNone(self.verdict(self.PICK, calls))
+        self.assert_pick_blocked(self.PICK, calls=calls)
 
     def test_pk_red_pick_with_no_link_blocks_whatever_the_calls(self):
         # Catches: another collection or a get passing as the send. An items update passes (the green test below).
         for call in (self.page_set(collection="notes"), self.page_set(action="get")):
             with self.subTest(call=call):
-                self.assertIsNotNone(self.verdict(self.PICK, [call]))
+                self.assert_pick_blocked(self.PICK, calls=[call])
 
     def test_pk_red_page_link_alone_blocks_whatever_the_calls(self):
         # A page link alone is not a send. A link only shows the page; nothing reaches the writer, so the question still blocks.
         reply = self.PICK + "\n" + self.PAGE
         for calls in ([], [self.page_set(collection="notes")], [self.page_set(action="get")]):
             with self.subTest(calls=calls):
-                self.assertIsNotNone(self.verdict(reply, calls))
+                self.assert_pick_blocked(reply, calls=calls)
 
     def no_page_repo(self):
         """A repo with no waiting page. The question box counts there, and nowhere else."""
@@ -4455,15 +4454,16 @@ class PickGuardTests(unittest.TestCase):
         self.assertIsNone(self.verdict(self.PICK, [("AskUserQuestion", {}, False)], repo=self.no_page_repo()))
         self.assertIsNone(self.verdict(self.PICK + "\n\nSee " + self.PAGE, [self.page_set()]))
 
-    def assert_pick_blocked(self, reply, repo=None):
-        out = self.verdict(reply, repo=repo)
-        self.assertIsNotNone(out, "the pick passed")
-        self.assertEqual(out["decision"], "block")
-        self.assertIn("Pick guard", out["reason"])
+    def assert_pick_blocked(self, reply, repo=None, calls=(), why="the pick passed"):
+        # A non-block reply, such as the "not sent" note alone, fails here as an assert, never as a KeyError.
+        out = self.verdict(reply, calls, repo=repo)
+        self.assertIsNotNone(out, why)
+        self.assertEqual(out.get("decision"), "block", why)
+        self.assertIn("Pick guard", out.get("reason", ""), why)
 
     def test_pk_red_reply_links_page_with_no_write_blocks(self):
         # A link to the page with no write does not reach the writer, so a pick with only that link still blocks.
-        self.assertIsNotNone(self.verdict(self.PICK + "\n\nSee " + self.PAGE))
+        self.assert_pick_blocked(self.PICK + "\n\nSee " + self.PAGE)
 
     def test_pk_red_five_minute_promise_blocks(self):
         # A promise to send after 5 minutes passes nothing. The question must reach the page writer in its
@@ -7684,11 +7684,12 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertIn("Unvetted guard", self.reason(out), out)
         self.assertEqual(len(self.model_calls()), 1)
 
-    # Two git starts: the one this claim already counted, and the ruled store's ls-tree (one start when the roadmap ref is absent).
-    def test_a_relayed_question_costs_two_git_processes_and_one_model_call(self):
+    # Three git starts: the roadmap read, the ruled store's ls-tree (one start when the roadmap ref is absent), and the key
+    # path's one git for-each-ref for the live lease row. The stub counts starts only, so the argv is not checked here.
+    def test_a_relayed_question_costs_three_git_processes_and_one_model_call(self):
         self.stop(self.ci, RELAY, answer=tcj.ALLOW)
         self.assertEqual(len(self.model_calls()), 1)
-        self.assertEqual(self.git_starts(), 2)
+        self.assertEqual(self.git_starts(), 3)
 
     def test_a_prose_question_costs_two_git_processes_and_one_model_call(self):
         self.stop(self.ci, PROSE_Q, answer=tcj.ALLOW)
@@ -9221,7 +9222,8 @@ class MistakeNamesGuardTests(unittest.TestCase):
 
 # The cost of one Stop (the past-ruling check, which reads the ruled store and the roadmap through git and makes one model
 # call). A reply that relays questions makes one past-ruling model call for all of them, and two git processes: the
-# ruled-store ls-tree and the roadmap cat-file. A reply with no question starts nothing. Each judged call, an allow or a
+# ruled-store ls-tree and the roadmap cat-file. On the key path (no meta/page read) a pick also starts one git for-each-ref
+# for the live lease/triage row, so three. A reply with no question starts nothing. Each judged call, an allow or a
 # refusal, appends its judge-call line to guard.log under the config dir (a refusal its deny line too), and writes no
 # other file (ruling 107a, owner 23:12 CST Dec 4, 2026).
 
@@ -9256,18 +9258,25 @@ class CostTests(unittest.TestCase):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])
         self.assertEqual((run["models"], run["children"], run["files"]), ([], [], []))
 
-    def test_a_reply_with_one_question_costs_one_model_call_and_two_git_reads(self):
+    def assert_three_git_reads(self, run):
+        """The key path reads the live lease/triage row once, with one git for-each-ref start (report_guard's
+        _triage_send_id, through own_session._lease_rows). With the ruled-store ls-tree and the roadmap cat-file, three."""
+        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
+                         "three children, the ruled-store ls-tree, the roadmap cat-file and the lease row's for-each-ref; "
+                         "got %r" % run["children"])
+        self.assertEqual(sum("for-each-ref" in argv for argv in run["children"]), 1,
+                         "the lease row is read by one git for-each-ref start; got %r" % run["children"])
+
+    def test_a_reply_with_one_question_costs_one_model_call_and_three_git_reads(self):
         run = self.stop(self.ci, RELAY, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "one question, one past-ruling call; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assert_three_git_reads(run)
         self.assert_one_judge_call_line(run)
 
-    def test_two_relayed_questions_cost_one_model_call_and_two_git_reads(self):
+    def test_two_relayed_questions_cost_one_model_call_and_three_git_reads(self):
         run = self.stop(self.ci, TWO_QUESTIONS, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "both questions share one past-ruling call; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assert_three_git_reads(run)
         self.assert_one_judge_call_line(run)
 
     def test_a_refused_relayed_question_blocks_once_and_appends_one_guard_log_line(self):

@@ -131,18 +131,20 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - ruling: own-788-b-interim-review-later
 - ruling: own-819-b-slug-or-role
 - record: agent-tree-scratch
+- record: blank-pr-body-refused
 - record: dispatch-not-on-pr-head
 - record: inline-code-guard
 - record: pr-create-session-link
 - record: readonly-agent-moves-no-checkout
+- record: rerun-after-body-edit-guard
 - record: run-cancel
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 80eff56422d67b9f811ed33cc1b6e3e316b5b676
+Built from store commit 17c064720d7028291049d4f2be72fe0f027d5d58
 
-Built from records commit a159a82cf6176cbb56e3bdf074380d1fd2cda992
+Built from records commit 9597164399756fa2e1f108ad8899a13808d4ec87
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -231,7 +233,7 @@ Built from records commit a159a82cf6176cbb56e3bdf074380d1fd2cda992
 - record, no date: "An owner override lifts it" — lanes-start-in-tool-worktrees, no step
 - record, no date: "Readings." — machine-load-brake, no step
 - record, 2026-12-09: "The CPU limit (one home)." — machine-load-brake, no step
-- record, 2026-12-13: "Modes" — machine-load-brake, no step
+- record, no date: "Modes" — machine-load-brake, no step
 - record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
@@ -318,10 +320,12 @@ Built from records commit a159a82cf6176cbb56e3bdf074380d1fd2cda992
 - record, 2026-11-02: A mockup that a waiting item or a roadmap step names lives in the design folder, ruling text: `Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A).` — mockup-home, no step
 - record, no date: A question on another repo is checked with that repo, ruling text: `An open decision or task on a repo's waiting page names the repo it is about.` — cross-repo-question-checked, no step
 - record, no date: An agent's scratch files go in the scratchpad, never in a git folder, ruling text: `Owner, 22:49 CST Dec 2, 2026 (gripe fix, item 1 of 62a): refuse the write, and point the agent to the session scratchpad.` — agent-tree-scratch, no step
+- record, no date: A pull request body is never blanked, ruling text: `Question: may a session send an empty body, or a lone placeholder, to a pull request?` — blank-pr-body-refused, no step
 - record, 2026-12-01: A manual run stays off an open PR's head, ruling text: `Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a manual run when its ref's commit is the head of an open pull request (PR) that shows any run: queu…` — dispatch-not-on-pr-head, no step
 - record, 2026-12-03: The guard reads the code inside python3 -c and node -e, and a call with a single-quoted body runs with no prompt, ruling text: `` Owner, 2026-12-03 09:36 CST, item fb-0936-1, option a, "approved": build the guard fix first, so the guard reads the code inside `python3 -c` and `node -e`. `` — inline-code-guard, no step
 - record, no date: A pull request opened by MCP carries its session's link in the body, ruling text: `` Question: may a session open a pull request by the GitHub MCP create tool with a body that holds no `Session: https://claude.ai/code/<id>` line for its own sess… `` — pr-create-session-link, no step
 - record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
-- record, no date: A cancel of a moving CI run is refused, ruling text: `Question: may a session cancel a CI run?` — run-cancel, no step
+- record, no date: A re-run after a pull request body edit reads the old body, ruling text: `Question: may a session re-run a CI run after it edits the pull request body, with no push between?` — rerun-after-body-edit-guard, no step
+- record, no date: A session's cancel of a moving CI run is refused, ruling text: `Question: who may cancel a CI run?` — run-cancel, no step
 - unknown: record guard-reads-turn-guard-on has no ruling section
 <!-- concept-rulings:end -->
