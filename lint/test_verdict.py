@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fixture test for bin/verdict. Run: python lint/test_verdict.py -v"""
-import ast, ctypes, os, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, types, unittest
+import ast, contextlib, ctypes, os, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, types, unittest
 from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -10,6 +10,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 from proc_fixture import alive, default_sigint, kill_all, stop_group, wait_for, wait_gone, zombie  # noqa: E402  the one home of the signal-test helpers (testing/proc_fixture.py)
 import _nowindow  # noqa: E402  the module bin/verdict imports too; its reaped_readable() is the seam the hang-stop cases patch
 import _test_standin  # noqa: E402  the one home of a test's stand-in program, with its Windows .cmd twin (lint/_test_standin.py)
+import disk_floor  # noqa: E402  the one stand-in for the drive reads, in process and as a launcher for a child (testing/disk_floor.py)
 from git_bash import find_git_bash, to_python_literal_path  # noqa: E402  the one home of the Git Bash lookup and of a native path in a bash line (hooks/git_bash.py)
 sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and READY_PASS_SKIPPED_FMT; the ready-pass cases read them, never a copy
@@ -27,6 +28,12 @@ INT_CAP = 30  # the shell-child INT cases' guard: a trap takes milliseconds, so 
 WIN_INT_SKIP = "Windows has no INT state that a child inherits as ignored, so there is no ignore for verdict to pass down"
 PTY_SKIP = "Windows has no pty that is a controlling terminal, so a group INT to a verdict that starts with INT ignored has no such form there"
 HANG_EARLY = "print('EARLY-HANG-MARK', flush=True)\nfor i in range(40): print(f'filler {i}', flush=True)\n"  # a line 40 lines before the stop
+CI_VARS = ("CI", "GITHUB_ACTIONS")  # a CI runner sets these: the disk watch is off there
+NEST_MARK = disk_floor.NEST_ENV  # the variable a verdict sets for its child, so a verdict inside another does not watch
+DISK_CAP = 30  # the disk cases' guard: a stop takes a few ticks, and a case that gets no stop waits its child out (a child of 25 s at most)
+CHILD_S = 3  # a control's child: it runs a few disk ticks, then ends on its own
+DISK_LAUNCH = [sys.executable, "-c", disk_floor.LAUNCHER, V]  # verdict started through the disk stand-in
+TICK_S = 0.5  # the disk tick the brief sets for verdict's wait; the cost case bounds its reads by it
 PS_SCOPE = "import os, subprocess\nsubprocess.run(['ps', '-p', str(os.getpid())], capture_output=True)\n"  # the child's own ps start: proves the counting shim is on its PATH
 WALL_JUMP = ("import runpy, sys, time\n"  # the launcher: verdict runs in this process with its wall clock patched; the child is a separate process
              "real, reads = time.time, [0]\n"
@@ -273,10 +280,11 @@ class T(unittest.TestCase):
             with self.subTest(signal=sig.name):
                 self.assert_signal_ends_child_tree(sig)
 
-    def start_child_tree(self, d, preexec=None, env_extra=None, output=None, before_sleep="", trapped=None):
+    def start_child_tree(self, d, preexec=None, env_extra=None, output=None, before_sleep="", trapped=None, launcher=None):
         """Starts verdict in its own group, running a child that starts a grandchild. -> (the verdict Popen, child pid, grandchild pid).
         The pids are read from a marker the child writes once both run. A red run's pids are killed at cleanup.
         env_extra sets verdict's environment. output (an open file) takes verdict's stdout and stderr; else both go to nowhere.
+        launcher (a list ending in bin/verdict's path) starts verdict through a launcher in its place, as a disk stand-in does.
         before_sleep is Python source the child runs after the marker, before it sleeps 300 s.
         trapped (a path) makes the child a bash script instead: it traps INT into that file and exits 7, and its pids are bash's and
         its sleep's. A shell cannot trap an INT that was ignored at its start, so this child shows whether verdict passed an ignore down."""
@@ -312,7 +320,7 @@ class T(unittest.TestCase):
         env["VERDICT_LOG"] = os.path.join(d, "v.log")
         if trapped is not None: env.update(TRAPPED=trapped, READY=ready, CTTY=os.path.join(d, "ctty.txt"))  # the shell child's trap, marker and terminal probe, read by its body
         sink = output if output is not None else subprocess.DEVNULL
-        proc = subprocess.Popen([sys.executable, V] + program + [script], env=env, start_new_session=True,
+        proc = subprocess.Popen((launcher or [sys.executable, V]) + program + [script], env=env, start_new_session=True,
                                 stdout=sink, stderr=subprocess.STDOUT if output is not None else subprocess.DEVNULL, preexec_fn=preexec)
         self.addCleanup(stop_group, proc)
         self.assertTrue(wait_for(ready, 60, proc), "fixture: verdict's child never wrote its pids")
@@ -486,15 +494,18 @@ class T(unittest.TestCase):
         rc, out, _, _, _ = self.run_hang_case(d, 1, before_sleep=before_sleep, extra_env=extra_env)
         return rc, out
 
-    def count_ps_starts(self, code, seconds):
+    def count_ps_starts(self, code, seconds, launcher=None, extra=None):
         """Runs verdict over code with VERDICT_HANG_SECONDS set and a counting `ps` first on PATH. -> (the number of ps starts, the run).
-        Each start writes one line to the counter file, so every ps call verdict or the child makes is counted."""
+        Each start writes one line to the counter file, so every ps call verdict or the child makes is counted. launcher and extra
+        pass through to run(), so a case can add the disk stand-in and its variables."""
         real = shutil.which("ps")
         if real is None: raise unittest.SkipTest("no ps on PATH to count")
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             counter = os.path.join(d, "ps-starts.txt")
             body = "#!/bin/sh\necho start >> %s\nexec %s \"$@\"\n" % (shlex.quote(counter), shlex.quote(real))
-            r = run(code, os.path.join(d, "v.log"), {"VERDICT_HANG_SECONDS": str(seconds)}, timeout=60, shim=("ps", body))
+            env = {"VERDICT_HANG_SECONDS": str(seconds)}
+            env.update(extra or {})
+            r = run(code, os.path.join(d, "v.log"), env, timeout=60, shim=("ps", body), launcher=launcher)
             starts = 0
             if os.path.exists(counter):
                 with open(counter, encoding="utf-8") as h: starts = h.read().count("start")
@@ -569,11 +580,16 @@ class T(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_hang_stop_printing_child_makes_no_process_table_read(self):
         """Control. While the child prints a byte every 0.1 s, verdict starts no ps: a process-table read happens only on
-        a silent wake (decision hang-stop). The child's own ps start first proves the counting shim is on the child's PATH."""
+        a silent wake (decision hang-stop). The child's own ps start first proves the counting shim is on the child's PATH.
+        The disk watch runs in the same wait, with both drives clear: it reads them at least once, so the watch is on. Its reads per
+        tick are not bounded here: that bound needs a synthetic clock (a gap in the disk-stop cases)."""
         code = PS_SCOPE + "import time\nfor _ in range(30):\n    print('.', flush=True)\n    time.sleep(0.1)\nprint('END-MARK')"
-        starts, r = self.count_ps_starts(code, 2)
-        self.assertGreaterEqual(starts, 1, "scope: the child's own ps start never reached the counting shim")
+        log = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "reads.txt")
+        starts, r = self.count_ps_starts(code, 2, launcher=DISK_LAUNCH, extra=stand_in_env(log=log))
+        reads = disk_floor.read_log(log)
+        self.assertGreaterEqual(len(reads), 1, "scope: the disk watch read no drive while the child printed, so the reads are not counted")
         self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
+        self.assertGreaterEqual(starts, 1, "scope: the child's own ps start never reached the counting shim")
         self.assertEqual(starts, 1, "verdict started a process-table read while the child was printing")
 
     @unittest.skipIf(os.name == "nt", HANG_SKIP)
@@ -3052,6 +3068,240 @@ class WindowsHangStop(unittest.TestCase):
         self.assertEqual(sorted(rows), ["10", "11", "12"], "scope: the fake snapshot's rows are not all in the table")
         self.assertIn("11", kids.get("10", []), "a child created after its parent is not listed as the parent's kid")
         self.assertNotIn("12", kids.get("10", []), "a process created before its parent is listed as the parent's kid")
+
+
+FULL_FALLING = [(4.0, 100.0), (3.0, 100.0)]  # a drive of 100 GB: under the floor (5 GB), and the second read is lower than the first
+
+
+stand_in_env = disk_floor.stand_in_env  # the one home of the drive stand-in's environment (testing/disk_floor.py)
+
+
+@contextlib.contextmanager
+def watch_on():
+    """Takes the CI variables and the nested-wrapper marker out of os.environ while the block runs, restored after. The disk watch is
+    on only outside CI, and a verdict started inside another verdict does not watch. The test process itself runs under verdict, so
+    its own environment carries the marker. Use this around every verdict start that builds its environment from os.environ."""
+    with mock.patch.dict(os.environ):
+        for key in CI_VARS + (NEST_MARK,): os.environ.pop(key, None)
+        yield
+
+
+def until(cond, cap=DISK_CAP):
+    """True once cond() holds, within cap seconds. A poll on the state, never a fixed sleep."""
+    end = time.monotonic() + cap
+    while not cond():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+class DiskStopTest(unittest.TestCase):
+    """verdict's mid-run disk stop. While its child runs, verdict reads the home and temp drives every TICK_S. A drive under the
+    stop floor, min(15% of that drive, 5 GB),
+    that has fallen since its last read stops the child's tree: TERM, then KILL after the grace. verdict then prints one stdout line
+    that starts DISK and exits 28. The brake's new-call refusal reads the same floor. The drives are stood in
+    (testing/disk_floor.py), so no case reads this host's disks. Each stop follows a read of a list entry, never a clock. The controls
+    name what must not stop: a drive that rises, one that stays full, an unread drive, a CI run, a git or a janitor sweep child, and a
+    watch inside a nested verdict."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(dir=RUN_FOLDER)
+        self.log = os.path.join(self.d, "reads.txt")
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def disk_run(self, code, home=(), temp=(), extra=None):
+        """verdict over `code`, through the disk stand-in. -> the run (returncode, stdout, stderr)."""
+        env = stand_in_env(home, temp, self.log)
+        env.update(extra or {})
+        with watch_on():
+            return run(code, os.path.join(self.d, "v.log"), env, timeout=DISK_CAP, launcher=DISK_LAUNCH)
+
+    def reads(self):
+        return disk_floor.read_log(self.log)
+
+    def test_a_fall_under_the_floor_stops_the_child_with_exit_28_and_one_disk_line(self):
+        """The second read is under the floor and lower than the first, so verdict stops the child (which would sleep 25 s) and exits 28.
+        Its one stdout line starts DISK, names the free and total GB, gives the sweep command, and never says wait."""
+        from guard_load_brake import LOAD_SWEEP
+        r = self.disk_run("import time\ntime.sleep(25)\nprint('END-MARK')", home=FULL_FALLING)
+        disks = [l for l in r.stdout.splitlines() if l.startswith("DISK ")]
+        self.assertEqual(r.returncode, 28, "verdict exited %s, want 28 for a disk stop: %s" % (r.returncode, r.stdout))
+        self.assertEqual(len(disks), 1, "want one DISK line on stdout, got %d: %s" % (len(disks), r.stdout))
+        self.assertIn("3.0 GB free of 100 GB", disks[0], "the DISK line does not name the free and total GB: " + disks[0])
+        self.assertIn(LOAD_SWEEP, disks[0], "the DISK line does not give the sweep command: " + disks[0])
+        self.assertNotIn("wait", disks[0].lower(), "the DISK line says wait, which is not a remedy: " + disks[0])
+        self.assertNotIn("END-MARK", r.stdout, "the child ran to its end, so verdict did not stop it")
+
+    def test_a_fall_on_a_60_gb_drive_stops_at_its_5_gb_floor_not_the_5_percent_line(self):
+        """The floor is min(15% of 60 GB, 5 GB) = 5 GB. Free space falls from 4.0 to 3.0 GB: under 5 GB, so the child is stopped (exit 28).
+        The old 5% line (3 GB) would leave the child running, so this case tells the two apart."""
+        r = self.disk_run("import time\ntime.sleep(25)\nprint('END-MARK')", home=[(4.0, 60.0), (3.0, 60.0)])
+        self.assertEqual(r.returncode, 28, "verdict exited %s, want 28: a 60 GB drive under its 5 GB floor was not stopped: %s" % (r.returncode, r.stdout))
+        self.assertNotIn("END-MARK", r.stdout, "the child ran to its end, so the 60 GB drive was not stopped")
+
+    def test_a_fall_on_a_30_gb_drive_stops_at_its_4_5_gb_floor_where_15_percent_is_lesser(self):
+        """The floor is min(15% of 30 GB, 5 GB) = 4.5 GB, the 15% line being the lesser. Free space falls from 4.4 to 4.0 GB: under 4.5, so stopped."""
+        r = self.disk_run("import time\ntime.sleep(25)\nprint('END-MARK')", home=[(4.4, 30.0), (4.0, 30.0)])
+        self.assertEqual(r.returncode, 28, "verdict exited %s, want 28: a 30 GB drive under its 4.5 GB floor was not stopped: %s" % (r.returncode, r.stdout))
+        self.assertNotIn("END-MARK", r.stdout, "the child ran to its end, so the 30 GB drive was not stopped")
+
+    def test_control_a_fall_above_the_4_5_gb_floor_on_a_30_gb_drive_is_not_stopped(self):
+        """Control for the case above. Free space falls from 4.8 to 4.6 GB on the 30 GB drive: under 5 GB but above the 4.5 GB floor.
+        The child runs to its end. A stop at a flat 5 GB floor would fail this."""
+        r = self.disk_run("import time\ntime.sleep(%d)\nprint('END-MARK')" % CHILD_S, home=[(4.8, 30.0), (4.6, 30.0)])
+        self.assertGreaterEqual(len(self.reads()), 2, "scope: the watch read the drive fewer than twice, so the fall was never judged")
+        self.assertEqual(r.returncode, 0, "verdict stopped a 30 GB drive above its 4.5 GB floor: %s" % r.stdout)
+        self.assertTrue(r.stdout.startswith("PASS "), "the child did not run to its end: " + r.stdout)  # verdict prints its PASS line, never the child's output
+
+    def test_a_fall_under_the_floor_ends_the_child_and_its_child(self):
+        """The stop reaches the whole tree: the child and the grandchild it started both end, and verdict exits 28."""
+        out = os.path.join(self.d, "out.txt")
+        with open(out, "wb") as fh, watch_on():
+            proc, child, grand = T.start_child_tree(self, self.d, env_extra=stand_in_env(home=FULL_FALLING, log=self.log), output=fh,
+                                                    launcher=DISK_LAUNCH)
+            self.assertTrue(alive(child) and alive(grand), "scope: the child and its child must run before the stop")
+            try:
+                proc.wait(timeout=DISK_CAP)
+            except subprocess.TimeoutExpired:
+                self.fail("verdict did not stop a child under a falling drive within %d s" % DISK_CAP)
+        self.assertEqual(proc.returncode, 28, "verdict exited %s, want 28 for a disk stop" % proc.returncode)
+        self.assertFalse(alive(child), "the disk stop did not end the child %d" % child)
+        self.assertFalse(alive(grand), "the disk stop did not end the child's child %d" % grand)
+
+    def test_a_fall_under_the_floor_ends_a_child_that_ignores_term_after_the_grace(self):
+        """The child ignores TERM, so the stop's KILL after the grace is what ends it. verdict still exits 28, with the child gone."""
+        pidfile = os.path.join(self.d, "child.pid")
+        done = os.path.join(self.d, "done.txt")  # written only if the child sleeps out its 25 s: a KILL that never comes leaves it
+        body = ("import os, signal, time\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                "open(%r, 'w').write(str(os.getpid()))\n"
+                "time.sleep(25)\n"
+                "open(%r, 'w').close()\n") % (pidfile, done)
+        r = self.disk_run(body, home=FULL_FALLING)
+        self.assertTrue(os.path.exists(pidfile), "scope: the child never started, so it was not stopped: " + r.stdout)
+        self.assertEqual(r.returncode, 28, "verdict exited %s, want 28 for a disk stop: %s" % (r.returncode, r.stdout))
+        self.assertFalse(os.path.exists(done), "a child that ignores TERM slept out its 25 s: the KILL after the grace did not reach it")
+
+    def test_control_the_stop_leaves_a_process_outside_the_tree_running(self):
+        """A process the test starts, outside verdict's tree, is still running after the stop. The scope is the stop itself: verdict exits 28."""
+        bystander = subprocess.Popen([sys.executable, "-c", "import time\ntime.sleep(60)"])
+        self.addCleanup(kill_all, [bystander.pid])
+        r = self.disk_run("import time\ntime.sleep(25)", home=FULL_FALLING)
+        self.assertEqual(r.returncode, 28, "scope: verdict exited %s, not 28, so no stop happened to test the bystander against" % r.returncode)
+        self.assertIsNone(bystander.poll(), "the disk stop ended a process outside verdict's tree")
+
+    def test_control_a_drive_whose_free_space_rises_is_not_stopped(self):
+        """Under the floor but rising: the reads go up, so the child runs to its end and verdict exits 0. The reads prove the watch ran."""
+        r = self.disk_run("import time\ntime.sleep(%d)\nprint('END-MARK')" % CHILD_S,
+                          home=[(3.0, 100.0), (3.5, 100.0), (4.0, 100.0), (4.5, 100.0)])
+        self.assertGreaterEqual(len(self.reads()), 2, "scope: the watch read the drive fewer than twice, so a rise was never judged")
+        self.assertEqual(r.returncode, 0, "verdict exited %s for a drive whose free space rose: %s" % (r.returncode, r.stdout))
+        self.assertTrue(r.stdout.startswith("PASS "), "the child was stopped although the free space rose: " + r.stdout)
+
+    def test_control_a_drive_that_stays_full_is_not_stopped(self):
+        """Under the floor and flat: a drive that did not fall since its last read is not stopped. The first read is never a stop."""
+        r = self.disk_run("import time\ntime.sleep(%d)\nprint('END-MARK')" % CHILD_S, home=[(3.0, 100.0)])
+        self.assertGreaterEqual(len(self.reads()), 2, "scope: the watch read the drive fewer than twice, so a flat read was never judged")
+        self.assertEqual(r.returncode, 0, "verdict stopped a drive that did not fall: %s" % r.stdout)
+        self.assertTrue(r.stdout.startswith("PASS "), "the child did not run to its end: " + r.stdout)  # verdict prints its PASS line, never the child's output
+
+    def test_control_an_unread_drive_counts_as_normal(self):
+        """The home drive cannot be read and the temp drive has room: no stop, and the child runs to its end."""
+        r = self.disk_run("import time\ntime.sleep(%d)\nprint('END-MARK')" % CHILD_S, home=["raise"])
+        self.assertEqual(r.returncode, 0, "an unread drive stopped the child: %s" % r.stdout)
+        self.assertTrue(r.stdout.startswith("PASS "), "the child did not run to its end: " + r.stdout)  # verdict prints its PASS line, never the child's output
+
+    def test_control_a_ci_run_is_never_stopped(self):
+        """CI turns the watch off: a full, falling drive stops nothing when CI is set, and the child runs to its end."""
+        r = self.disk_run("import time\ntime.sleep(%d)\nprint('END-MARK')" % CHILD_S, home=FULL_FALLING, extra={"CI": "true"})
+        self.assertEqual(r.returncode, 0, "verdict stopped a child in a CI run: %s" % r.stdout)
+        self.assertTrue(r.stdout.startswith("PASS "), "the child did not run to its end: " + r.stdout)  # verdict prints its PASS line, never the child's output
+
+    def test_control_a_git_child_is_never_stopped(self):
+        """git is a recovery act the brake exempts. A `git hash-object --stdin` waits for its stdin, and it runs on past the fall: the
+        test closes its stdin after the watch has read past the fall, and git ends with its own exit 0."""
+        with watch_on():
+            env = dict(os.environ)
+        env.update(stand_in_env(home=FULL_FALLING, log=self.log))
+        env["VERDICT_LOG"] = os.path.join(self.d, "v.log")
+        proc = subprocess.Popen(DISK_LAUNCH + ["git", "hash-object", "--stdin"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, env=env, text=True)
+        try:
+            self.assertTrue(until(lambda: len(self.reads()) >= 3 or proc.poll() is not None), "scope: the watch never read past the fall")
+            self.assertGreaterEqual(len(self.reads()), 3, "scope: the watch stopped reading before the git child ended")
+            proc.stdin.close()
+            out, _ = proc.communicate(timeout=DISK_CAP)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self.assertEqual(proc.returncode, 0, "verdict stopped a git child under a falling drive: %s" % out)
+        self.assertFalse([l for l in out.splitlines() if l.startswith("DISK ")], "a git child read a DISK line: " + out)
+
+    def test_control_a_janitor_sweep_is_never_stopped(self):
+        """The janitor sweep frees space while verdict's log grows, so a stop on it would undo the fix. The stand-in sweep ends when
+        its release file appears, and verdict must let it run to that end under the falling drive."""
+        folder = os.path.join(self.d, "janitor")
+        os.makedirs(folder)
+        sweep = os.path.join(folder, "sweep.py")
+        release = os.path.join(self.d, "release")
+        with open(sweep, "w", encoding="utf-8") as handle:
+            handle.write("import os, time\nwhile not os.path.exists(%r):\n    time.sleep(0.05)\nprint('SWEPT')\n" % release)
+        with watch_on():
+            env = dict(os.environ)
+        env.update(stand_in_env(home=FULL_FALLING, log=self.log))
+        env["VERDICT_LOG"] = os.path.join(self.d, "v.log")
+        proc = subprocess.Popen(DISK_LAUNCH + [sys.executable, sweep], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
+        try:
+            self.assertTrue(until(lambda: len(self.reads()) >= 3 or proc.poll() is not None), "scope: the watch never read past the fall")
+            self.assertGreaterEqual(len(self.reads()), 3, "scope: the watch stopped reading before the sweep ended")
+            open(release, "w").close()
+            out, _ = proc.communicate(timeout=DISK_CAP)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self.assertEqual(proc.returncode, 0, "verdict stopped the janitor sweep under a falling drive: %s" % out)
+        self.assertFalse([l for l in out.splitlines() if l.startswith("DISK ")], "the janitor sweep read a DISK line: " + out)
+
+    def test_only_the_outer_wrapper_watches_a_nested_one(self):
+        """A verdict inside another verdict does not watch: the env marker the outer sets keeps the inner one quiet. So every read is the
+        outer's, and the one stop is the outer's: it ends the inner verdict and the child with it, and prints the one DISK line."""
+        child_py = os.path.join(self.d, "fx.py")
+        pidfile = os.path.join(self.d, "child.pid")
+        with open(child_py, "w", encoding="utf-8") as handle:
+            handle.write("import os, time\nopen(%r, 'w').write(str(os.getpid()))\ntime.sleep(25)\n" % pidfile)
+        inner = [sys.executable, "-c", disk_floor.LAUNCHER, V, sys.executable, child_py]
+        with watch_on():
+            env = dict(os.environ)
+        env.update(stand_in_env(home=FULL_FALLING, log=self.log))
+        env["VERDICT_LOG"] = os.path.join(self.d, "v.log")
+        proc = subprocess.Popen(DISK_LAUNCH + inner, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
+        try:
+            out, _ = proc.communicate(timeout=DISK_CAP)
+        except subprocess.TimeoutExpired:
+            self.fail("the nested verdicts did not stop within %d s under a falling drive" % DISK_CAP)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        pids = {pid for pid, _ in self.reads()}
+        self.assertTrue(pids, "scope: no drive was read, so the nested wrappers were not judged")
+        self.assertEqual(pids, {proc.pid}, "the reads came from %s, not only from the outer verdict %d" % (sorted(pids), proc.pid))
+        self.assertEqual(proc.returncode, 28, "the outer verdict exited %s, want 28: %s" % (proc.returncode, out))
+        self.assertEqual(len([l for l in out.splitlines() if l.startswith("DISK ")]), 1, "want one DISK line from the nested run: " + out)
+        self.assertTrue(os.path.exists(pidfile), "scope: the inner child never started")
+        self.assertFalse(alive(int(open(pidfile, encoding="utf-8").read())), "the disk stop left the inner verdict's child running")
+
+    def test_control_a_watch_with_no_stop_prints_no_beat_per_tick(self):
+        """With VERDICT_HEARTBEAT=2 and no hang stop, a 3 s child that is never stopped gets at most two heartbeats. A beat per
+        disk tick (0.5 s) would print about six, so the beat keeps its own cadence while the watch reads the drives."""
+        r = self.disk_run("import time\ntime.sleep(%d)\nprint('END-MARK')" % CHILD_S, extra={"VERDICT_HEARTBEAT": "2"})
+        beats = heartbeats(r.stderr)
+        self.assertEqual(r.returncode, 0, "verdict exited %s for a child that ran to its end: %s" % (r.returncode, r.stdout))
+        self.assertLessEqual(len(beats), 2, "%d heartbeats in %d s with a 2 s beat: the disk tick prints one each time" % (len(beats), CHILD_S))
+        self.assertEqual(heartbeats(r.stdout), [], "a heartbeat reached stdout: " + r.stdout)
 
 
 def tearDownModule():
