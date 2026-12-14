@@ -218,8 +218,9 @@ export function register(on) {
   })
 
   // /brake: both brakes. `usage` shows or saves the four lines (bare numbers save them too), kept in the store where every
-  // session reads them at its next reading. `load` shows or writes the load brake's mode. Only the person changes either; a
-  // refused input changes nothing.
+  // session reads them at its next reading. `load` shows or writes the load brake's mode. A change from an origin on the
+  // refusal list (isUserOrigin) is refused, and the load write also needs an attended session (writeMode). Neither check
+  // proves that a person typed the command. A refused input changes nothing.
   on('command.run', { command: 'brake' }, async ($, e) => {
     try {
       const args = String(e.args ?? '').trim()
@@ -230,7 +231,7 @@ export function register(on) {
         if (!rest) return { text: await loadText($) }
         const want = parseLoad(rest)
         if (!want) return { text: 'brake: nothing written. Say /brake load light, turbo or normal, then a length such as 8h or 30m if you want one.' }
-        if (!isUserOrigin(e.origin)) return { text: 'brake: ignored. Only the person switches the load brake, not a plugin, a peer, or a schedule.' }
+        if (!isUserOrigin(e.origin)) return { text: `brake: ignored. A command from a plugin, a peer, or a schedule does not switch the load brake. Type brake ${want.said} instead.` }
         return { text: await writeMode($, want) }
       }
       if (parseLoad(word)) return { text: `brake: nothing written. Say /brake load ${parseLoad(rest ? args : word)?.said ?? word}.` }
@@ -342,8 +343,9 @@ async function loadText($) {
 
 const modeFile = (config, win) => [config, 'state', 'brake-mode.json'].join(win ? '\\' : '/')
 
-// The mode file, written by the mod itself for the owner's attended command only. The attended flag is in the hook env
-// (`claude -p` has "0"); $.env.get does not hold it. An unread flag refuses and names the typed line.
+// The mode file, written by the mod itself, only in a session the hook env marks as attended. The attended flag is in the
+// hook env (`claude -p` has "0"); $.env.get does not hold it. An unread flag refuses and names the typed line. The flag
+// does not prove that a person typed the command.
 async function writeMode($, want) {
   const typed = `Type brake ${want.said} instead.`
   let env = null
