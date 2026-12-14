@@ -5515,7 +5515,7 @@ class GhHalf(Env):
         self.assertEqual(rc, 0, out)
         self.assertIn("checks", out)
         want = sorted(f"GET actions/runs branch=main event={e} per_page=100" for e in merge.Host.BASE_EVENTS)  # one page of 100 for each judged event of events.json, asked by event=
-        reads = {re.sub(r" created=\S+", "", line) for line in self.calls().splitlines() if line.startswith("GET actions/runs branch=main")}  # the flow reads main's runs more than once: the distinct requests are the check; the created date is the real clock's here, so it is not pinned (the FakeHost cases pin it)
+        reads = {line for line in self.calls().splitlines() if line.startswith("GET actions/runs branch=main")}  # the flow reads main's runs more than once: the distinct requests are the check, and a created filter in one is a different request
         self.assertEqual(sorted(reads), want, "the red-main read is not one page of 100 per judged event")
         self.assertIn("PUT pulls/7/merge", self.calls(), "the red main refused the merge call (ruling Q5 v)")
 
@@ -16908,15 +16908,14 @@ def ago(hours):
 
 
 def run_list_requests():
-    """The run-list requests a judged verdict makes on the FakeHost clock: one page of 100 for each judged event (events.json), and the schedule's
-    asks only for runs created in the last 3 days (`created`). The other events carry no age bound. Sorted, as `self.host.reads` keeps them."""
-    since = ago(72)[:10]
-    return sorted(f"actions/runs branch=main {'created=>=' + since + ' ' if e == 'schedule' else ''}event={e} per_page=100" for e in merge.Host.BASE_EVENTS)
+    """The run-list requests a judged verdict makes: one page of 100 for each judged event (events.json), each asked by event=, and no
+    `created` filter on any of them (no event has an age cut). Sorted, as `self.host.reads` keeps them."""
+    return sorted(f"actions/runs branch=main event={e} per_page=100" for e in merge.Host.BASE_EVENTS)
 
 
 def main_run(id_, conclusion, status="completed", name="checks", event="push", path=".github/workflows/checks.yml", sha=None, run_attempt=1, message=None, created_at=None):
     """One run on main, as `GET actions/runs` lists it. Its head is `sha`, or a sha of its own id. A re-run keeps its id, at `run_attempt` 2 or more.
-    `created_at` defaults to a day before the FakeHost clock, inside the schedule's three-day window.
+    `created_at` defaults to a day before the FakeHost clock.
     `message` is the head commit's message, as GitHub gives it in `head_commit` and `display_title`: a merge commit names its pull request in it."""
     run = {"id": id_, "name": name, "path": path, "event": event, "status": status, "conclusion": conclusion if status == "completed" else None,
            "head_sha": sha or f"{id_:040x}", "html_url": f"https://github.com/o/r/actions/runs/{id_}", "run_attempt": run_attempt}
@@ -16959,7 +16958,7 @@ class MainRunsHost(FakeHost, merge.Host):
     """FakeHost for the flow; the real Host.base_state over scripted REST. `main_runs`: main's push runs, newest first. `jobs`: run id -> jobs.
     `runs_fail` / `jobs_fail`: that read fails with this text. `runs_fail_of`: event -> the text that one event's run list fails with, the other lists unchanged.
     `jobs_fail_of`: run id -> the text its jobs read fails with. A run list read is kept in `reads` as its request, `actions/runs branch=main event=push per_page=100`.
-    A `created` filter in that request keeps the runs created on or after its date, `>=YYYY-MM-DD`, by created_at.
+    A request that sends a `created` filter keeps the runs created on or after its date, `>=YYYY-MM-DD`, by created_at. The red-main read sends none.
     `texts`: head sha -> the workflow file's text on that head (a head not in it reads as NO_IF_WORKFLOW). `text_fail`: every file read fails with this text.
     `pulls`: {number: REST row} of the pull requests the page holds (None: the own one only). `heads`: head sha -> the checks state head_state reads for it.
     `changed`: the (path, status, additions) triples of the own pull request's diff (pr_files reads them); None keeps FakeHost's README.md.
@@ -17274,28 +17273,21 @@ class RedMainBrake(Env):
                              {930: [main_job("readme-links", "failure", 20)], 931: [main_job("readme-links", "success", 20)]})
         self.merged(rc, out)
 
-    # The age bound: the schedule's run list asks for runs created in the last 3 days (`created`), so a red scheduled run older than that is not
-    # judged. A red scheduled run inside the window is, and a push run has no age bound. The push run beside the schedule run passes only `scope`,
-    # so it does not clear the red job (decision no-merge-onto-red-main); the pair differs only in the schedule run's created_at.
+    # No event has an age cut: a red scheduled run is judged at any age, so a weekly schedule's red stays on main's verdict. The push run beside
+    # the schedule run passes only `scope`, so it does not clear the red job (decision no-merge-onto-red-main).
     def base_verdict_of(self, runs, jobs):
         """main's verdict on this case's host, as base_verdict reads it: (verdict, detail)."""
         self.host = MainRunsHost(self.co, self.other, runs, jobs)
         return merge.base_verdict(self.co, self.host, "main")
 
-    def test_a_red_schedule_run_older_than_3_days_is_not_judged(self):
-        """A red scheduled run created 10 days before the clock is out of the window, so only the push run is judged: main is not red."""
+    def test_an_old_red_schedule_run_is_judged(self):
+        """A red scheduled run created 10 days before the clock is still judged: beside the green push run, main is red."""
         verdict, detail = self.base_verdict_of([main_run(1601, "success"), main_run(1600, "failure", event="schedule", created_at=ago(240))],
                                                {1600: [main_job("checks", "failure", 20)], 1601: [main_job("scope", "success")]})
-        self.assertEqual(verdict, "green", detail)
-
-    def test_a_red_schedule_run_inside_3_days_is_judged(self):
-        """A red scheduled run created 2 days and 12 hours before the clock is inside the window, so it makes main red beside the same push run."""
-        verdict, detail = self.base_verdict_of([main_run(1611, "success", created_at=ago(60)), main_run(1610, "failure", event="schedule", created_at=ago(60))],
-                                               {1610: [main_job("checks", "failure", 20)], 1611: [main_job("scope", "success")]})
         self.assertEqual(verdict, "red", detail)
 
-    def test_a_red_push_run_older_than_3_days_is_judged(self):
-        """Push has no age bound: a red push run created 10 days before the clock still makes main red."""
+    def test_an_old_red_push_run_is_judged(self):
+        """Push has no age cut either: a red push run created 10 days before the clock still makes main red."""
         verdict, detail = self.base_verdict_of([main_run(1621, "failure", created_at=ago(240))], {1621: [main_job("checks", "failure", 20)]})
         self.assertEqual(verdict, "red", detail)
 
@@ -17565,7 +17557,7 @@ class RedMainBrake(Env):
         # the newest run is read once, to see whether it is empty; an older run behind a green run that is not empty is never read
         rc, out, _ = self.go([main_run(908, "success"), main_run(907, "failure")], {908: self.RAN_PUSH, 907: [main_job("checks", "failure", 20)]})
         self.merged(rc, out)
-        want = run_list_requests()  # one page of 100 for each judged event (events.json), the schedule's bounded to 3 days, and no other list
+        want = run_list_requests()  # one page of 100 for each judged event (events.json), and no other list
         self.assertEqual([sorted(r for r in reads if r.startswith("actions/runs ")) for reads in self.run_reads], [want, want],
                          "the latest-run lists: one page per judged event in each run, and no other list")
         self.assertEqual([r.count("actions/runs/908/jobs") for r in self.run_reads], [1, 1], "the newest run is not read once, to see whether it is empty")
@@ -19480,7 +19472,7 @@ class MainRunVerdict(Env):
         runs = [main_run(self.NOW, "success", sha=self.NEW_SHA), main_run(self.PREV, "success", sha=self.GREEN_SHA)]
         jobs = {self.NOW: [main_job("scope", "success"), main_job("checks", "success", 20)], self.PREV: [main_job("scope", "success"), main_job("checks", "success", 20)]}
         self.judged(self.GREEN, self.NEW_SHA, runs, jobs)
-        self.assertEqual(sorted(r for r in self.host.reads if r.startswith("actions/runs ")), run_list_requests(), "the run list reads are not one page of 100 per judged event, the schedule's bounded to 3 days")
+        self.assertEqual(sorted(r for r in self.host.reads if r.startswith("actions/runs ")), run_list_requests(), "the run list reads are not one page of 100 per judged event")
 
     def test_a_failed_read_of_one_event_is_unknown_for_the_judged_run(self):
         """One event's run list fails while the push list reads green: the verdict is unknown, never green (decision no-merge-onto-red-main)."""
