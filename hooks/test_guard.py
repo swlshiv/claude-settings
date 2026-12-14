@@ -506,6 +506,8 @@ MACOS_REACH = {
     # hooks/test_precompact_handoff.py proves that line. The row names the handoff family, the nearest
     # reach in the same module, so the arm check passes.
     ("hooks/swlshiv_precompaction.py", "_lint_targets"): lambda family, session: family == "handoff-sections",
+    # No guard case reaches this arm. A fork start calls it, and hooks/test_handoff_wave2.py proves it.
+    ("hooks/swlshiv_precompaction.py", "_ps"): lambda family, session: family == "handoff-sections",
     # No guard case reaches this arm. bin/verdict's hang stop and the stall watch's wrappers call it, and
     # lint/test_verdict.py and hooks/test_stall_watch.py prove them. The row names the kill family, the nearest
     # reach in the same module (descendants above), so the arm check passes.
@@ -750,10 +752,14 @@ def load_sections(section_dir):
     if faults:
         sys.exit("\n".join("fixture setup failed: %s %s" % (os.path.join(section_dir, name), message)
                            for name, message in faults))
-    _loading["folder"] = section_dir
-    _owners["loaded"].update(name for name, _, _ in sections)
+    _loading["folder"] = os.path.abspath(section_dir)
+    LOADED_SECTIONS.update(name for name, _, _ in sections)
     for name, _, text in sorted(sections, key=lambda section: section[1]):
+        before = len(globals().get("LOG_CHECKS", ()))  # the first section to define LOG_CHECKS starts from none
         exec(compile(text, os.path.join(section_dir, name), "exec"), globals())
+        if SECTION_NAMES is not None:  # a log check a section adds to LOG_CHECKS directly is that section's
+            for label, _check in globals().get("LOG_CHECKS", ())[before:]:
+                SECTION_OWNERS.setdefault(("log", label), set()).add(name)
 
 
 # The holders the kill section starts outlive a run unless the run stops them. The sections load at import, so the
@@ -915,45 +921,50 @@ signal.signal(signal.SIGTERM, _on_term)
 if os.name != "nt":  # Windows has no SIGHUP
     if signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:  # a closed terminal sends HUP; a run that starts with HUP ignored (nohup) keeps the ignore
         signal.signal(signal.SIGHUP, _on_term)
-# --families-of <tests/guard file>...: print the families each file's checks carry, one line per file, and run no check.
-# The families are read from the registry the sections fill as they load, so only this mode records which section file
-# made each registration. The owner is the nearest frame of the section folder up the stack: a helper a section defines
-# belongs to that section, whichever file calls it. A normal run keeps the plain list and dict.
-FAMILIES_OF = sys.argv[2:] if sys.argv[1:2] == ["--families-of"] else None
+# GUARD_SECTIONS=<tests/guard file>[,<file>...]: run only the checks the named section files registered. The whole suite
+# still loads, so the filter sees who registers what. A registration is credited to every section file on the stack
+# when it is made, so a helper one file defines and another calls belongs to both. A section that adds to LOG_CHECKS
+# directly is credited to that section. A run without GUARD_SECTIONS keeps the plain list and dict.
+SECTION_NAMES = [p for p in os.environ["GUARD_SECTIONS"].split(",") if p] if "GUARD_SECTIONS" in os.environ else None
+SECTION_OWNERS = {}  # ("case", name) or ("log", label) -> the section file names that registered it
+LOADED_SECTIONS = set()  # the section file names load_sections ran
 _loading = {"folder": None}  # the section folder load_sections is running
-_owners = {"cases": [], "labels": {}, "loaded": set()}  # filled by the mode's recorders, and the loaded names
 
 
-def _owner_of_call():
-    frame = sys._getframe()
+def _credit(key):
+    """Credit a registration to each section file on the stack: the one that made it and every caller above it."""
+    frame = sys._getframe(1)
     while frame is not None:
-        if os.path.dirname(frame.f_code.co_filename) == _loading["folder"]:
-            return os.path.basename(frame.f_code.co_filename)
+        if _loading["folder"] and os.path.dirname(os.path.abspath(frame.f_code.co_filename)) == _loading["folder"]:
+            SECTION_OWNERS.setdefault(key, set()).add(os.path.basename(frame.f_code.co_filename))
         frame = frame.f_back
-    return None
 
 
-class _OwnedCases(list):
+class _CreditedCases(list):
     def append(self, case):
-        owner = _owner_of_call()
-        if owner is not None:
-            _owners["cases"].append((owner, case["family"]))
+        _credit(("case", case["name"]))
         list.append(self, case)
 
 
-class _OwnedFamilies(dict):
+class _CreditedFamilies(dict):
     def __setitem__(self, label, family):
-        owner = _owner_of_call()
-        if owner is not None:
-            _owners["labels"].setdefault(label, owner)
+        _credit(("log", label))
         dict.__setitem__(self, label, family)
 
+    def setdefault(self, label, family=None):
+        _credit(("log", label))  # credited even when the label is already set: a second registration is still one
+        return dict.setdefault(self, label, family)
 
-if FAMILIES_OF is not None:
-    CASES = _OwnedCases(CASES)
-    LOG_FAMILY = _OwnedFamilies(LOG_FAMILY)
-# The mode's stdout holds only its own lines: a section's load chatter (a print, a warning) goes to stderr.
-with contextlib.redirect_stdout(sys.stderr) if FAMILIES_OF is not None else contextlib.nullcontext():
+    def update(self, *args, **kwargs):
+        for label, family in dict(*args, **kwargs).items():
+            self[label] = family
+
+
+if SECTION_NAMES is not None:
+    CASES = _CreditedCases(CASES)
+    LOG_FAMILY = _CreditedFamilies(LOG_FAMILY)
+# The filter's stdout holds only its own lines: a section's load chatter (a print, a warning) goes to stderr.
+with contextlib.redirect_stdout(sys.stderr) if SECTION_NAMES is not None else contextlib.nullcontext():
     load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
 # A log check appended to LOG_CHECKS_EXTRA after its join is in no run. Refuse that, rather than drop it.
 UNJOINED = [label for label, check in LOG_CHECKS_EXTRA if (label, check) not in LOG_CHECKS]
@@ -1157,7 +1168,8 @@ LOG_RULE_FAMILY = (
     ("env: heredoc-allow-strip", "env"),
     ("roadmap-one-writer: a push starts one rev-parse", "push-delete"),
 )
-for _prefix, _family_name in LOG_RULE_FAMILY:
+# The prefixes name the repo's own sections' checks. Another section folder (GUARD_SECTION_DIR) holds none of them.
+for _prefix, _family_name in (() if os.environ.get("GUARD_SECTION_DIR") else LOG_RULE_FAMILY):
     _hits = [label for label in LOG_FAMILY if label.startswith(_prefix)]
     if len(_hits) != 1:
         sys.exit("fixture setup failed: log family prefix %r matches %d log checks, want 1"
@@ -1269,7 +1281,7 @@ def run_cases():
     if RULE_EXACT not in RULE_EXACT_MODES:
         say("GUARD_RULE_EXACT=%r: want unset, 'report' or 'exact'. Nothing ran." % RULE_EXACT)
         return 2
-    problems = macos_arm_problems()
+    problems = macos_arm_problems() if not os.environ.get("GUARD_SECTION_DIR") else []  # its rows name the repo's own sections
     if problems:
         for problem in problems:
             say("macos arm check FAIL: " + problem)
@@ -1281,7 +1293,19 @@ def run_cases():
             if (not mode or (tag == "windows" and check in WINDOWS_CHECKERS)
                 or (tag == "macos" and check not in WINDOWS_CHECKERS
                     and macos_reached(LOG_FAMILY.get(label), None)))
-            and (LOG_FAMILY.get(label) == fam if fam else LOG_FAMILY.get(label) not in OPT_IN)]
+            and (LOG_FAMILY.get(label) == fam if fam
+                 else SECTION_NAMES is not None or LOG_FAMILY.get(label) not in OPT_IN)]  # a named file runs its opt-in checks
+    names = None
+    if SECTION_NAMES is not None:  # GUARD_SECTIONS: only the checks the named section files registered
+        names = section_names()
+        if names is None:
+            return 2
+        if not names:
+            say("GUARD_SECTIONS: no named file registers a check. PASS, nothing ran.")
+            return 0
+        wanted = set(names)
+        cases = [c for c in cases if SECTION_OWNERS.get(("case", c["name"]), set()) & wanted]
+        logs = [(label, check) for label, check in logs if SECTION_OWNERS.get(("log", label), set()) & wanted]
     total = len(cases) + len(logs)
     if mode and not total:
         say("GUARD_TESTS=%s: no case is tagged. Nothing ran." % mode)
@@ -1300,15 +1324,30 @@ def run_cases():
     say("GUARD_TESTS=%s GUARD_FAMILY=%s: %d cases selected to run"
         % (mode or "(unset)", fam or "(unset)", len(picked) if only else total))
     say("GUARD_SHARD=%d/%d: %d of those cases run in this shard" % (GUARD_SHARD + (len(picked),)))
-    if only:  # a prefix that is no PASS, FAIL or SKIP, so the case-line count does not read these as results
+    skip_checks = {check for _, check in SKIP_ROWS}  # a skip row returns SKIP without any fixture
+    if only or names is not None:  # a prefix that is no PASS, FAIL or SKIP, so the case-line count does not read these as results
         for item in picked:
-            say("selected: " + (item["name"] if isinstance(item, dict) else "log: " + item[0]))
+            label = item["name"] if isinstance(item, dict) else "log: " + item[0]
+            if names is None:
+                say("selected: " + label)
+            else:  # the filter's view: the section files that registered it, then run or skip on this system
+                key = ("case", item["name"]) if isinstance(item, dict) else ("log", item[0])
+                kind = "skip" if not isinstance(item, dict) and item[1] in skip_checks else "run"
+                say("selected: %s\t%s\t%s" % (label, ",".join(sorted(SECTION_OWNERS.get(key, ()))), kind))
+    if names is not None and os.environ.get("GUARD_SECTIONS_LIST") == "1":  # the listing only: no check runs
+        return 0
+    if names is not None and logs and not cases and all(check in skip_checks for _, check in logs):
+        for label, check in logs:
+            say("SKIP  %s  (%s)" % (label, check()[1]))
+        say("GUARD_SECTIONS: every check of %s skips on this system (%d skipped, none ran), so this passes"
+            % (", ".join(names), len(logs)))
+        return 0
     say("fixtures under " + ROOT)
     say("")
     failed = 0
     ran = 0
     skipped = 0
-    if not fam:  # one row per opt-in family that has checks here, shard or not, so no run drops it silently
+    if not fam and names is None:  # one row per opt-in family that has checks here, shard or not, so no run drops it silently
         for name in sorted(OPT_IN):
             if any(LOG_FAMILY.get(label) == name for label, _ in LOG_CHECKS):
                 skipped += 1
@@ -1377,7 +1416,11 @@ def run_cases():
         say("%s  %-6s(want %-6s)  [%-11s] %s  (%s)" % (
             "PASS" if ok else "FAIL", "logged" if ok else "wrong", "logged", "Bash", label, note))
     say("")
-    if (mode or fam or only or GUARD_SHARD != (1, 1)) and not ran:
+    if names is not None and not ran and not failed and skipped:  # every named check skips here: nothing to fail
+        say("GUARD_SECTIONS: every check of %s skips on this system (%d skipped, none ran), so this passes"
+            % (", ".join(names), skipped))
+        return 0
+    if (mode or fam or only or GUARD_SHARD != (1, 1) or names is not None) and not ran:
         say("test_guard FAIL: ran 0 cases (GUARD_TESTS=%s, GUARD_FAMILY=%s, MUTATE_ONLY=%s, "
             "GUARD_SHARD=%d/%d matched none, or matched only skips: %d skipped)" % (
                 mode or "(unset)", fam or "(unset)", only or "(unset)", GUARD_SHARD[0], GUARD_SHARD[1],
@@ -1390,44 +1433,48 @@ def run_cases():
     return 0
 
 
-def families_of(paths):
-    """Print `<file>\\t<families>` for each section file in paths: the families its checks carry, sorted and comma-joined.
-    A file that cannot be read, is not in the section folder, or registers no check gets a stderr line and no stdout line.
-    The exit is 1 when any file fails and 2 when no file is named. No check runs here."""
-    if not paths:
-        print("usage: hooks/test_guard.py --families-of <tests/guard file>...", file=sys.stderr)
-        return 2
-    found = {}
-    for owner, family in _owners["cases"]:
-        found.setdefault(owner, set()).add(family)
-    for label, owner in _owners["labels"].items():
-        found.setdefault(owner, set()).add(LOG_FAMILY[label])
+# A section file whose text names one of these registers a check, so a file with no credited check that has one is refused.
+REGISTRATION_TEXT = re.compile(r"(?<![\w.])(?:add|sh|chained_ask|skip_case)\(|\bLOG_CHECKS|\bLOG_FAMILY|(?<![\w.])CASES\b")
+
+
+def section_names():
+    """The file names in GUARD_SECTIONS. A name that cannot be read, or is not a section file of the loaded folder, gives
+    None (nothing runs). A file that no check is credited to is said so and dropped, unless its text names a registration,
+    which is refused as None: the record missed a check, and a pass would hide it."""
     folder = os.path.realpath(_loading["folder"])
-    failed = False
-    for path in paths:
-        name = os.path.basename(path)
+    names = []
+    for path in SECTION_NAMES:
         try:
             with open(path, "rb"):
                 pass
         except OSError as err:
-            print("%s: cannot be read: %s" % (path, err.strerror), file=sys.stderr)
-            failed = True
+            say("GUARD_SECTIONS: %s cannot be read: %s. Nothing ran." % (path, err.strerror))
+            return None
+        name = os.path.basename(path)
+        if os.path.dirname(os.path.realpath(path)) != folder or name not in LOADED_SECTIONS:
+            say("GUARD_SECTIONS: %s is not a section file of %s. Nothing ran." % (path, _loading["folder"]))
+            return None
+        names.append(name)
+    if not names:
+        say("GUARD_SECTIONS names no file. Nothing ran.")
+        return None
+    kept = []
+    for name in names:
+        if any(name in files for files in SECTION_OWNERS.values()):
+            kept.append(name)
             continue
-        if os.path.dirname(os.path.realpath(path)) != folder or name not in _owners["loaded"]:
-            print("%s: not a section file of %s" % (path, _loading["folder"]), file=sys.stderr)
-            failed = True
-        elif not found.get(name):
-            print("%s: no registered check" % name, file=sys.stderr)
-            failed = True
-        else:
-            print("%s\t%s" % (name, ",".join(sorted(found[name]))))
-    return 1 if failed else 0
+        with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as section:
+            if REGISTRATION_TEXT.search(section.read()):
+                say("GUARD_SECTIONS: %s names a registration that no check is credited to. Nothing ran." % name)
+                return None
+        say("%s: registers no check, so it runs none" % name)
+    return kept
 
 
 def main():
     _mark("case registration (module code after the fixtures)")
     try:
-        rc = families_of(FAMILIES_OF) if FAMILIES_OF is not None else run_cases()
+        rc = run_cases()
     finally:
         stop_holders()  # atexit runs it again, which does nothing
         for release in RELEASE_BEFORE_CLEANUP:
