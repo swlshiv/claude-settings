@@ -26856,8 +26856,8 @@ class ReviewNoRestart(ReviewEnv):
         self.assertLess(fix, recut, "the restart refusal names the new branch before the fix verifier:\n" + err)
         self.assertIn("last resort", err, "the restart refusal does not name the new branch as the last resort:\n" + err)
 
-        # The newest earlier record holds round 3 alone, so a fix form that reposts it is refused: the refusal prints the full form after a
-        # passed round 3, and that no round is left after a failed one.
+        # The newest earlier record holds the last round alone, so a fix form that reposts it is refused: the refusal prints the full form after a
+        # pass there, and that no round is left after a failure there.
         head_b = "3c" * 20
         two = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE[:2])
         trees = {REVIEW_OLD_HEAD: SOURCE_TREE, head_b: SOURCE_TREE, self.head(): OTHER_TREE}
