@@ -13,8 +13,9 @@ cases import the module and swap its `gh`, `time`, `subprocess` and `shutil` for
 and no wait is real.
 
 Decision ci-wait-reads-run-status, section "The CI wake-up":
-- Only a ready call starts a watch: the shell `gh pr ready <N>`, or a GitHub MCP
-  update_pull_request call with draft false. A `git push` in any form starts none, and makes no gh call.
+- Only a ready call starts a watch: the shell `gh pr ready <N>`, a GitHub MCP
+  update_pull_request call with draft false, or `merge <N> --ready` on an open PR that is not a draft (it watches
+  the head's run). A `git push` in any form starts none, and makes no gh call.
 - Each `gh pr ready` in one command gets its own watch, in one process. The hook prints one
   verdict line per PR, then exits 2 once. A red line is followed by its detail lines: the failing
   lines of the first red job (at most 12, each at most 200 characters), or one `log unread:` line.
@@ -2929,6 +2930,37 @@ def case_mcp_update_that_does_not_mark_ready_starts_nothing():
         res = run_hook(mcp_update(12, "shivinate7", "claude-settings", draft=draft), fixture(READY, [GREEN]))
         expect_silent("MCP update_pull_request, %s: starts nothing" % label, res)
         expect_no_gh("MCP update_pull_request, %s" % label, res)
+
+
+def case_merge_ready_watches_the_head_run_and_says_confirm_on_green():
+    """`merge N --ready` on an open PR that is not a draft watches the PR head's run, as `gh pr ready N` does: one verdict on
+    the head sha, a green line that says to run `merge N --confirm`, one REST read of the PR, and the status reads of the head
+    run. A red head run wakes red with its failed jobs. A draft PR (the ready mark did not take) starts no watch. The quoted,
+    heredoc and comment forms are no command: they start no watch and make no gh call."""
+    for tool, command in ((bash, "merge 4399 --ready"), (bash, "~/.claude/bin/merge 4399 --ready"),
+                          (powershell, "merge 4399 --ready")):
+        label = "%s (%s tool)" % (command, "PowerShell" if tool is powershell else "Bash")
+        res = run_hook(tool(command), fixture([pr(4399)], [LATE_906]), launcher=FAST_SLEEP_LAUNCHER)
+        expect_verdict(label, res, "green")
+        expect_watch(label, res, ["906"] * 3)
+        check("%s: the green line says to run merge 4399 --confirm" % label,
+              any("merge 4399 --confirm" in line for line in res.lines), why(res))
+        check("%s: one REST read of PR 4399" % label, len(pr_reads(res, 4399)) == 1, why(res))
+
+    res = run_hook(bash("merge 4399 --ready"), fixture([pr(4399)], [RED]), launcher=FAST_SLEEP_LAUNCHER)
+    expect_verdict("merge 4399 --ready, head run red", res, "red", names_in=["unit", "e2e"], names_out=["lint"])
+    expect_watch("merge 4399 --ready, head run red", res, ["902"])
+
+    res = run_hook(bash("merge 4399 --ready"), fixture([pr(4399, draft=True)], [GREEN]))
+    expect_silent("merge 4399 --ready, PR still a draft", res)
+    expect_no_watch("merge 4399 --ready, PR still a draft", res)
+
+    for command in ('echo "merge 4399 --ready"', "cat <<'EOF'\nmerge 4399 --ready\nEOF", "# merge 4399 --ready"):
+        res = run_hook(bash(command), fixture([pr(4399)], [GREEN]))
+        expect_silent("control: %r starts no watch" % command, res)
+        expect_no_gh("control: %r makes no gh call" % command, res)
+
+
 # What one CI wake costs. main() runs in process with the watch stubbed, so cost_probe.children() counts each child it
 # starts. The status reads run on the fake clock of watch_run_on_fakes. A watch writes one lock file per PR, and a
 # second watch of that PR writes nothing. A never-completing run reads its status at each pause point to the budget,
@@ -3947,6 +3979,7 @@ def main():
     # with no draft field, or draft true, starts none.
     case_mcp_ready_call_starts_the_watch()
     case_mcp_update_that_does_not_mark_ready_starts_nothing()
+    case_merge_ready_watches_the_head_run_and_says_confirm_on_green()
 
     # Two gh pr ready calls in one command: one process, one verdict line per PR, one wake.
     res = run_hook(bash("gh pr ready 12 && gh pr ready 13"), fixture(TWO_PRS, [GREEN, RED_B]))
