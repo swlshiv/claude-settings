@@ -533,20 +533,31 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
 #copyBox { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
-/* While the ask receipt shows, the whole bottom stack, both kinds of receipt and the Send row, is held to 40% of the screen, so the cards above stay in view (40% is the send receipts' own share, #sent below; for the whole stack it was checked at 844 by 390). The Send row and the ask receipt keep their height; the send receipts give way and scroll. */
+/* The whole bottom stack, both kinds of receipt and the Send row, is held to 40% of every screen, so the cards above stay in view (owner, 22:39 CST Dec 13, 2026). The Send row and the ask receipt keep their height; the send receipts give way and scroll. */
 .bar { display: flex; flex-direction: column; }
 .bar > .in { width: 100%; flex: none; }
 .bar > .askrcpt { flex: none; }
 .bar > .sent { min-height: 0; flex: 0 1 auto; }
-.bar:has(> #askRcpt:not([hidden])) { max-height: 40vh; max-height: 40dvh; }
-/* A short screen (a phone on its side) has little room, so the Send row is tighter, and the two kinds of receipt stand side by side.
-   There 40% may leave the send receipts no room, so the stack may take 14rem, of which they take at most a quarter of the screen.
+.bar { max-height: 40vh; max-height: 40dvh; }
+/* A short screen (a phone on its side) has little room, so the Send row is tighter, the receipts take their short form, and the two kinds of receipt stand side by side.
+   There 40% may leave the newest receipt no room, so the stack may take 9.5rem: with no ask receipt, that holds the Send row and the newest send receipt's headline and Undo at 568 by 320.
    500px high takes in a phone on its side, and 600px wide holds the two kinds side by side: both checked at 844 by 390.
-   14rem, and 5rem where a quarter of the screen is less, keep the send receipt's headline and Undo in view: tuned on the "ask receipt" page tests' screens, down to 568 by 320. */
+   Beside an ask receipt the send receipts take at most a quarter of the screen, 5rem where that is less: tuned on the "ask receipt" page tests' screens. */
 @media (max-height: 500px) {
-  .bar:has(> #askRcpt:not([hidden])) { max-height: max(40vh, 14rem); max-height: max(40dvh, 14rem); }
-  .bar:has(> #askRcpt:not([hidden])) > .in { padding-block: 8px; }
+  .bar { max-height: max(40vh, 9.5rem); max-height: max(40dvh, 9.5rem); }
+  .bar > .in { padding-block: 8px; }
+  .bar .btn.send { min-height: 44px; }
   .bar:has(> #askRcpt:not([hidden])) > #sent { max-height: max(5rem, 25vh); max-height: max(5rem, 25dvh); }
+  /* The short receipt form of the block below, for any receipt. CSS cannot join its two conditions in one rule. */
+  .bar .sent-one { flex-wrap: nowrap; align-items: flex-start; column-gap: 8px; }
+  .bar .sent-head { flex: 1 1 0; }
+  .bar .sent .row { flex: none; flex-wrap: nowrap; min-width: 0; gap: 4px; }
+  .bar .sent .row .btn { padding-inline: 8px; white-space: nowrap; }
+  .bar .stamp { display: none; }
+  .bar .sent-what { gap: 4px; line-height: 1.3; }
+  .bar .sent-list { gap: 4px; }
+  .bar .sent-list:not(:has(li:nth-child(3))) { order: -1; }
+  .bar .sent-list li { min-height: 24px; padding-inline: 5px; }
 }
 @media (max-height: 500px) and (min-width: 600px) {
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
@@ -1133,28 +1144,47 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 .asksheet { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(100% + 12px); width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - var(--bar-h, 0px) - 80px); overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 16px 40px -12px color-mix(in srgb, var(--ink) 45%, transparent); }
 .sh-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sh-h h2 { font: 700 19px/1.25 var(--body); }
-/* The head with Close stays put; the form scrolls under it, with the hint and buttons held at its foot. */
-.asksheet .sh-h { flex: none; }
-.asksheet .askform { background: none; border: 0; padding: 0; min-height: 0; overflow: auto; scroll-padding-bottom: 112px; }
-.asksheet .askrow { position: sticky; bottom: 0; background: var(--surface); }
+/* The head with Close stays put. Add to list and Send ask never scroll: the form does not scroll, its fields (.askfields) and the list under the buttons (.stack) each do. */
+.asksheet .sh-h { flex: none; min-width: 0; }
+.asksheet .askform { display: flex; flex-direction: column; background: none; border: 0; padding: 0; flex: 0 1 auto; min-height: 0; overflow: hidden; }
+.askfields { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 8px; align-content: start; }
+.askfields > label { font-weight: 600; }
+.asksheet .askrow { flex: none; }
+/* What gives way, in order: the list down to its floor (9.5rem: its head and about one ask), then the fields. The buttons never do, so the tray's shrink weight is large. */
+.asksheet .tray { flex: 0 1000 auto; min-height: 9.5rem; display: flex; flex-direction: column; overflow: hidden; }
+.asksheet .tray > #askStack:not(:empty) { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.asksheet .stackh { flex: none; display: flex; justify-content: space-between; gap: 8px; }
+.asksheet .stackh .earlier { font: 500 12px/21px var(--mono); color: var(--muted); }
+.asksheet .stack { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* While the send receipts are behind the sheet, its head row holds the newest one's words and Undo, between "Ask" and Close. */
+.sh-undo { flex: 1 1 auto; min-width: 0; margin: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 14px; }
+.sh-undo .w { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-undo .btn { flex: none; padding-inline: 12px; font-variant-numeric: tabular-nums; }
 @media (max-height: 500px) {
   .asksheet { bottom: calc(100% + 4px); max-height: calc(100dvh - var(--bar-h, 0px) - 12px); padding-block: 8px; gap: 8px; }
   .asksheet .askrow .askhint { grid-column: 1 / -1; min-height: 0; }
   .asksheet .askhint .kbd { display: none; }
+  /* The list's floor is lower here, and the box is two lines high, the height a list ask's edit box has. */
+  .asksheet .tray { min-height: 6rem; }
+  .asksheet .askform textarea { min-height: 66px; }
+  .asksheet .askform { gap: 4px; }
 }
 /* 521px is the first width past the page's 520px phone layout, so a phone keeps its own two button columns. */
 @media (max-height: 500px) and (min-width: 521px) {
-  .asksheet .askrow .slot { grid-column: 1; grid-row: 2; }
-  .asksheet .askrow .btn.askadd { grid-column: 3; grid-row: 2; }
-  .asksheet .askrow .btn.askgo { grid-column: 4; grid-row: 2; }
+  /* The hint sits beside the buttons, so the row is one button high. Copy ask, when it shows, takes a row under them. */
+  .asksheet .askrow .askhint { grid-column: 1 / 3; grid-row: 1; display: block; }
+  .asksheet .askrow .btn.askadd { grid-column: 3; grid-row: 1; }
+  .asksheet .askrow .btn.askgo { grid-column: 4; grid-row: 1; }
+  .asksheet .askrow .slot { grid-column: 1 / -1; grid-row: 2; }
+}
+/* Copy ask shows beside a long note (no store, or a send that failed). The note then takes the sheet's whole width and the buttons sit under it, so it does not squeeze the fields away. */
+@media (min-width: 521px) {
+  .asksheet .askrow:has(> .slot:not(:empty)) > .askhint { grid-column: 1 / -1; grid-row: 1; }
+  .asksheet .askrow:has(> .slot:not(:empty)) > .btn { grid-row: 2; }
+  .asksheet .askrow:has(> .slot:not(:empty)) > .slot { grid-column: 1; grid-row: 2; justify-self: start; }
 }
 /* Where the send receipts leave the open sheet too little room, they give way (fitSheet). Out of the flow they take no room and keep their layout, so a receipt lands and scrolls as it would in sight. */
 #sent.behind { position: absolute; left: 0; right: 0; bottom: 100%; visibility: hidden; }
-/* Beside an ask receipt a short screen's sheet is shorter than its button row and box together, so the row scrolls with the form. */
-@media (max-height: 500px) {
-  .bar:has(> #askRcpt:not([hidden])) .asksheet .askrow { position: static; }
-  .bar:has(> #askRcpt:not([hidden])) .asksheet .askform { scroll-padding-bottom: 0; }
-}
 /* A tall Ask box still leaves room in the sheet for the choices and buttons under it. 40dvh picked by eye. */
 .asksheet textarea { max-height: 40dvh; }
 .askabout { margin: 0; padding: 0; border: 0; display: grid; gap: 2px; min-width: 0; }
@@ -1434,13 +1464,15 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 <div class="bar" id="bar">
   <button class="fab" type="button" id="askFab" aria-expanded="false" aria-controls="askSheet"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Ask <span class="fab-t" id="askFabAbout"></span></span><span class="fab-w" id="askFabWait" hidden></span></button>
   <div class="asksheet" id="askSheet" role="dialog" aria-label="Ask" hidden>
-    <div class="sh-h"><h2>Ask</h2><button class="btn quiet" type="button" id="askClose">Close</button></div>
+    <div class="sh-h"><h2>Ask</h2><p class="sh-undo" id="askSentUndo" hidden><span class="g done" id="askSentMark" aria-hidden="true"></span><span class="w" id="askSentWords" role="status"></span><button class="btn alt" type="button" id="askSentUndoBtn"></button></p><button class="btn quiet" type="button" id="askClose">Close</button></div>
     <form class="askform" id="askForm" onsubmit="return false">
+      <div class="askfields" id="askFields">
       <fieldset class="askabout" id="askAbout" hidden><legend>About</legend>
         <label><input type="radio" name="askabout" id="askAboutItem"><span id="askAboutLbl"></span></label>
         <label><input type="radio" name="askabout" id="askAboutNone">Nothing in particular</label></fieldset>
       <label for="askText">Your ask</label>
       <textarea id="askText" rows="3" aria-describedby="askHint"></textarea>
+      </div>
       <div class="askrow"><p class="askhint" id="askHint" aria-live="polite"></p><span class="slot" id="askSlot"></span>
         <button class="btn alt askadd" type="button" id="askAdd" disabled>Add to list</button>
         <button class="btn askgo fixw" type="button" id="askSend" disabled><span id="askSendLbl">Send ask</span><span class="sz" aria-hidden="true">Send 99 asks</span></button></div>
@@ -1926,7 +1958,15 @@ const askedAt = (a) => Math.max(ts(a.at), ...(a.followup === true ? messagesOf(a
 // A filing receipt at or after the answer: the answer is routed, so its line stays in Answered (rcOf reads savedOf, which reads this, so it is read raw here).
 const filedFor = (it, a) => { const f = (state.receipts[it.id] || {}).filed; return !!f && !(Date.parse(f) < Date.parse(a.at)); };
 const routedTo = (it, a) => !!laneOf(it) && !!lastOf(it) && Number.isFinite(ts(a.at)) && ts(lastOf(it).at) === ts(a.at);
-const repliedSince = (it, a) => { const at = askedAt(a), replied = ts(it.replied); return !!replyOf(it) && Number.isFinite(at) && Number.isFinite(replied) && replied > at; };
+// A follow-up message newer than every time in `lastAnswer`, the record of what the writer read when it replied, is unread, whatever `replied` says
+// (stale_pages.py unread_by_writer reads it the same way). With no `lastAnswer` time, `replied` alone says what was answered.
+const unreadByWriter = (it, a) => {
+  const la = lastOf(it);
+  if (a.followup !== true || !la) return false;
+  const read = [ts(la.at), ...(Array.isArray(la.messages) ? la.messages : []).map((m) => ts(m && m.at))].filter(Number.isFinite);
+  return read.length > 0 && askedAt(a) > Math.max(...read);
+};
+const repliedSince = (it, a) => { const at = askedAt(a), replied = ts(it.replied); return !!replyOf(it) && Number.isFinite(at) && Number.isFinite(replied) && replied > at && !unreadByWriter(it, a); };
 const superseded = (it, a, ignoreFiled) => {
   // A filing or a lane holds no comment and no follow-up in Answered: the question is still his to read.
   if (isRuling(it) || it.status === "closed" || "waits" in it || (a.followup !== true && routedTo(it, a)) || (!ignoreFiled && a.commentOnly !== true && a.followup !== true && filedFor(it, a)) || !asksBack(it, a)) return false;
@@ -2408,12 +2448,12 @@ const answerRow = (it, la, key) => msgRow("you", la.at, it.id + "-" + key, h("di
 // The past exchanges of a thread, oldest first. An exchange is { answer, reply, replied }, and each part of it may be absent. The page writer alone writes them.
 // A plain-text entry is the writer's words with no time.
 const earlierOf = (it) => (Array.isArray(it.earlier) ? it.earlier.map((r) => (typeof r === "string" ? { reply: r } : r)).filter((r) => r && typeof r === "object") : []);
-const pastRows = (it) => earlierOf(it).flatMap((r, i) => [r.answer && typeof r.answer === "object" ? [answerRow(it, r.answer, "e" + i), r.answer.at] : null,
-  replyOf(r) ? [earlierRow(it, r, i), r.replied] : null]).filter(Boolean);
+const pastRows = (it, who) => earlierOf(it).flatMap((r, i) => [r.answer && typeof r.answer === "object" ? [answerRow(it, r.answer, "e" + i), r.answer.at] : null,
+  replyOf(r) ? [earlierRow(it, r, i, who), r.replied] : null]).filter(Boolean);
 // The earlier of his last look and his last Send. A message at or before it is old and folds. With no look or no Send yet, nothing does.
 const sinceCut = () => Math.min(VISIT ?? -Infinity, state.sendAt ?? -Infinity);
 // An earlier reply shows its first three lines, measured by fitEarlier, with Show more when it has more.
-function earlierRow(it, r, i) {
+function earlierRow(it, r, i, who) {
   const id = "rpe-" + it.id + "-" + i, open = !!(state.moreReply[it.id] || {})[i];
   const btn = h("button", { class: "morebtn", id: "b-more-" + it.id + "-" + i, type: "button", "aria-expanded": String(open), "aria-controls": id, onclick: () => { state.moreReply[it.id] = { ...state.moreReply[it.id], [i]: !open }; repaint(it); } },
     open ? "Show less" : "Show more", h("span", { class: "sr" }, " of triage's earlier reply on No. " + it.n));
@@ -2421,7 +2461,7 @@ function earlierRow(it, r, i) {
   const p = h("p", { class: "msgtext" + (open ? "" : " clamp"), id }, replyOf(r));
   if (!open && window.ResizeObserver) earlierWatch.observe(p);
   else btn.hidden = false;
-  return msgRow("triage", r.replied, it.id + "-e" + i + "r", p, btn);
+  return msgRow(who ? { side: "triage", name: who } : "triage", r.replied, it.id + "-e" + i + "r", p, btn);
 }
 // Show more draws only when the three lines cut the text. A reply with no box yet (not drawn, or inside a closed fold) is measured when it gets one.
 function fitEarlier(p) {
@@ -2438,8 +2478,9 @@ function threadEl(it, noLast, more = [], tail = [], kept = null) {
   const la = noLast || kept ? null : saidOf(it) || supersededOf(it), rp = replyOf(it);
   const cut = sinceCut(), old = (at) => Number.isFinite(cut) && !(Date.parse(at) > cut);
   // An earlier entry with no time is old. The current answer with no time is not.
-  const past0 = pastRows(it).map(([el, at]) => ({ el, old: old(at) }));
-  const msgs = kept ? [...past0, ...keptRows(it, kept)] : [...past0,
+  const past0 = pastRows(it, kept && ownerName(it)).map(([el, at]) => ({ el, at, old: old(at) }));
+  // A kept pick's thread is sorted by time: a reply to his first message can sit in `earlier` while `lastAnswer` keeps that message.
+  const msgs = kept ? [...past0, ...keptRows(it, kept)].sort((a, b) => ts(a.at) - ts(b.at) || 0) : [...past0,
     la ? { el: answerRow(it, la, "last"), old: Date.parse(la.at) <= cut } : null,
     rp ? { el: msgRow("triage", it.replied, it.id + "-reply", h("div", { class: "msgtext" }, h("p", { class: "ctx reply", id: "rp-" + it.id }, rp))) } : null,
     ...more.map((el) => ({ el }))].filter(Boolean).reverse();
@@ -3816,12 +3857,43 @@ function armClose(p, ms, seen) {
 // The send receipts stay beside the open sheet while its whole content fits with them there. Else they give way, so the Ask box is in sight. Each call decides
 // from the layout with the receipts shown, so the answer does not depend on what the last call decided.
 function fitSheet() {
-  const box = $("sent"), form = $("askForm");
+  const box = $("sent");
   box.classList.remove("behind");
   syncBarH();
-  if (!$("askSheet").hidden && !box.hidden && form.scrollHeight > form.clientHeight + 1) { box.classList.add("behind"); syncBarH(); }
+  const clipped = () => [$("askFields"), $("askForm"), $("askStack").querySelector(".stack")].some((e) => e && e.scrollHeight > e.clientHeight + 1);
+  if (!$("askSheet").hidden && !box.hidden && clipped()) { box.classList.add("behind"); syncBarH(); }
   holdSent();
+  paintSentUndo();
+  paintStackEarlier();
 }
+// While the send receipts are behind the open sheet, its head row names the newest one whose Undo still counts, else the newest, with that receipt's own
+// count and Undo. The words name the writes the Undo takes back, as sentBlock does.
+let headPanel = null, headUndone = "", headTimer = 0;
+function sayUndone(words) {
+  headUndone = words;
+  clearTimeout(headTimer);
+  if (words) headTimer = setTimeout(() => { headUndone = ""; paintSentUndo(); }, 20000); // as long as a receipt stays
+}
+function paintSentUndo() {
+  const line = $("askSentUndo"), bar = state.sentPanels.filter((q) => !q.solo);
+  const behind = !$("askSheet").hidden && $("sent").classList.contains("behind");
+  const counts = (q) => undoLeft(q) > 0 && q.wrote.some((w) => !w.retired);
+  headPanel = behind ? bar.slice().reverse().find(counts) || bar[bar.length - 1] || null : null;
+  const undone = !$("askSheet").hidden && !(headPanel && counts(headPanel)) ? headUndone : "";
+  line.hidden = !headPanel && !undone;
+  $("askSentMark").className = "g " + (undone ? "wait" : "done");
+  const w = $("askSentWords"), btn = $("askSentUndoBtn");
+  // A button that leaves gives its focus to Close.
+  const lost = (hide) => { if (hide && document.activeElement === btn) $("askClose").focus({ preventScroll: true }); btn.hidden = hide; };
+  if (undone) { if (w.textContent !== undone) w.textContent = w.title = undone; lost(true); return; }
+  if (!headPanel) { lost(true); return; }
+  const back = headPanel.wrote.filter((w) => !w.retired), named = back.length ? back : headPanel.wrote;
+  const words = (named.length === 1 ? (named[0].it.park ? named[0].it.park.ref : "No. " + named[0].it.n) : named.length) + " sent";
+  if (w.textContent !== words) w.textContent = w.title = words;
+  lost(!counts(headPanel));
+  if (!btn.hidden) btn.textContent = (headPanel.wrote.every((x) => x.act === "close") ? "Undo (" : back.some((x) => !x.withdrawn) ? "Undo send (" : "Undo withdraw (") + undoLeft(headPanel) + ")";
+}
+$("askSentUndoBtn").addEventListener("click", () => { if (headPanel) undoSend(headPanel); });
 // A folded card moves to Answered when its Undo window ends, or when its panel closes.
 function settleSolo(p) {
   if (!p.solo) return;
@@ -3836,6 +3908,7 @@ function dropPanel(p) { settleSolo(p); clearInterval(p.undoTimer); clearTimeout(
 function openSent(wrote, at, solo, page) {
   // An earlier bar Send whose Undo still counts keeps its receipt until that window ends.
   if (page) state.sentPanels.filter((x) => x.page).forEach((x) => { if (undoLeft(x) > 0 || x.busy) x.replaced = true; else dropPanel(x); });
+  sayUndone("");
   const p = { wrote, at, solo: solo || null, page: !!page, status: wrote.some((w) => !w.withdrawn) ? "Telling Claude…" : "" };
   state.sentPanels.push(p);
   renderSent();
@@ -3882,6 +3955,7 @@ function renderSent() {
   }
   // The once-a-second refresh changes only the Undo count, which has a fixed width, so it moves nothing and reads no layout.
   const sig = blocks.map((e) => e.textContent.replace(/\(\d+\)/g, "()")).join("\n") + "|" + box.hidden;
+  paintSentUndo(); // the count moves each second, which changes no layout
   if (!grew && sig === sentSig) return;
   sentSig = sig;
   fitSheet();
@@ -4012,6 +4086,7 @@ function sentBlock(p, i) {
 async function undoSend(p) {
   if (!state.sentPanels.includes(p) || p.busy || undoLeft(p) <= 0 || p.wrote.every((w) => w.retired)) return;
   p.busy = true;
+  const fromHead = p === headPanel;
   const undone = [], late = [], failed = [];
   // Deletes come first and each one checks the clock, so none runs after the window a session waits out.
   const todo = p.wrote.slice().reverse();
@@ -4036,6 +4111,11 @@ async function undoSend(p) {
   undone.forEach(unsinkSent);
   if (p.solo && undone.some((w) => w.it.id === p.solo.id)) p.solo = null;
   const hold = holdView(undone.map((w) => w.it.id), new Map(undone.filter((w) => w.top != null).map((w) => [w.it.id, w.top])));
+  // An Undo pressed in the sheet's head that took every write back says so there; a late or failed one is told in the bar.
+  if (fromHead && !failed.length && !late.length && undone.length) {
+    const what = undone.length === 1 ? "No. " + undone[0].it.n : String(undone.length), drafts = undone.every((w) => w.draft);
+    sayUndone("Undone. " + what + (!drafts ? "." : undone.length === 1 ? " is a draft." : " are drafts."));
+  }
   saveDraft(); saveAdd(); closeSent(p); render();
   hold();
   const told = undone.filter((w) => !w.withdrawn); // a withdraw told no session, so its undo tells none
@@ -4348,6 +4428,26 @@ function stackRow(r, i) {
     h("span", { class: "sacts" }, r.err ? btn("copy", "Copy ask", "alt") : null, edit, rm),
     r.err ? h("p", { class: "serr", role: "alert" }, "Not saved (" + r.err + "). Your words are kept here.") : null);
 }
+// The asks whose top is above the list's top edge, the newest not counted, in the send receipts' words.
+function paintStackEarlier() {
+  const line = $("stackEarlier"), list = $("askStack").querySelector(".stack");
+  if (!line || !list) return;
+  const top = list.getBoundingClientRect().top - 0.5, n = [...list.children].slice(0, -1).filter((li) => li.getBoundingClientRect().top < top).length;
+  const text = n ? n + " earlier" : "";
+  if (line.textContent !== text) line.textContent = text;
+}
+// After a new ask, and on open: the fields show their end, where the Ask box is, and the newest ask lands at the list's foot, or at its own top
+// when it is taller than the list, as landSent lands a receipt.
+function landStack() {
+  const fields = $("askFields"), list = $("askStack").querySelector(".stack");
+  fields.scrollTop = fields.scrollHeight;
+  if (list) {
+    const newest = list.lastElementChild, tall = newest.offsetHeight > list.clientHeight;
+    list.scrollTop = tall ? Math.floor(newest.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop) : list.scrollHeight;
+  }
+  paintStackEarlier();
+}
+let landedAsk = null;
 function renderStack() {
   const s = askState, box = $("askStack"), want = s.focus;
   const sig = s.busy + "|" + s.copyBox + "|" + JSON.stringify(s.stack.map((r) => [r.k, r.text, r.edit != null, r.editErr, r.gone, r.state, r.err]));
@@ -4355,8 +4455,9 @@ function renderStack() {
   box.dataset.sig = sig;
   const fa = document.activeElement, keep = fa && box.contains(fa) && fa.dataset.sk ? [fa.dataset.sk, fa.dataset.act] : null;
   const caret = keep && fa.tagName === "TEXTAREA" ? [fa.selectionStart, fa.selectionEnd] : null;
+  const old = box.querySelector(".stack"), kept = old ? old.scrollTop : 0;
   box.replaceChildren(...(s.stack.length || s.copyBox ? [
-    s.stack.length ? h("p", { class: "stackh", id: "stackH" }, s.busy && s.busyAt === "box" ? "Sending" : "Not sent yet") : null,
+    s.stack.length ? h("p", { class: "stackh", id: "stackH" }, h("span", {}, s.busy && s.busyAt === "box" ? "Sending" : "Not sent yet"), h("span", { class: "earlier", id: "stackEarlier" })) : null,
     s.stack.length ? h("ol", { class: "stack", "aria-labelledby": "stackH" }, s.stack.map(stackRow)) : null,
     s.copyBox ? h("p", { class: "stackh", role: "status" }, "Select and copy the text below.") : null,
     s.copyBox ? h("textarea", { class: "copybox", id: "askCopyBox", readonly: true, rows: 3, "aria-label": "Your asks, to copy" }) : null].filter(Boolean) : []));
@@ -4366,6 +4467,12 @@ function renderStack() {
   if (f) { f.focus({ preventScroll: true }); if (caret && !want) f.setSelectionRange(caret[0], caret[1]); }
   s.focus = null;
   showTray();
+  const list = box.querySelector(".stack");
+  if (!list) return;
+  list.addEventListener("scroll", paintStackEarlier, { passive: true });
+  const k = s.stack[s.stack.length - 1].k;
+  if (k !== landedAsk) { landedAsk = k; landStack(); }
+  else { list.scrollTop = kept; paintStackEarlier(); }
 }
 // The words in an open edit go to their rows, as Done does. One that cannot (empty, over the limit) stays open and says why.
 function commitEdits() {
@@ -4598,7 +4705,7 @@ function openSheet() {
   $("askAbout").hidden = !it;
   if (it) $("askAboutLbl").textContent = "No. " + it.n + ", " + shortOf(it);
   $("askAboutItem").checked = !!it; $("askAboutNone").checked = !it;
-  clearAskNotes(); showSheet(); renderAskForm(); renderStack(); renderLine(); fitSheet();
+  clearAskNotes(); showSheet(); renderAskForm(); renderStack(); renderLine(); fitSheet(); landStack();
   $("askText").focus({ preventScroll: true });
 }
 function closeSheet() {

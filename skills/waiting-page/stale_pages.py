@@ -136,8 +136,10 @@ A listed answer on an item with a non-empty `lane` ends its parentheses with `, 
 An answer already routed is not listed: its item has a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at` (the busy-lane path), and a receipt with a `read` at or after the answer's `at` exists (the routing session writes it at routing time). A routed answer with no such receipt is listed as usual.
 Two more lines, after the answer lines and before the delivery lines:
 `answer-needs-reply <id> (item <n>, owner <owner>, answered <at>)` for an item answer that asks something back (asks_back: a decision's
-`choice` `none`, or a task note whose `done` is not true, each with a `note` that is not blank), when
-the item has no `reply` with text and a `replied` later than the answer's `at` (read or unread, whatever the wake). A `replied` that is
+`choice` `none`, a task note whose `done` is not true, or a follow-up (`followup` true), each with a `note` that is not blank), when
+the item has no `reply` with text and a `replied` later than when the owner last asked: the answer's `at`, and for a follow-up the latest
+of its `messages` (read or unread, whatever the wake). For a follow-up it also prints, whatever `replied` says, when a message is newer than
+every time in the item's `lastAnswer` (its `at` and `messages`): that record holds what the writer read, so it replied without it. A `replied` that is
 not an ISO time, with a `reply` text, is unknown. On an item with `waits`, `replied` is not trusted, since a wait moves it too: the line clears once a receipt for the answer has a `read` at or after the answer's `at`.
 `lane-missing <id> (item <n>, owner <owner>)` for an open item with `holdsLane` true and no `lane` text, whatever its `waits` and with or without `holds` text.
 An item with `holds` alone (a merge or PR wait) never gets it, and neither does a closed item.
@@ -172,6 +174,7 @@ note (not the legacy note, not a park or a close), whatever the pick and `done`,
 --delivered-to names the lane address a message went to, and --msg that message's id: the receipt gets a `delivered` entry
 {addr, msg, at: --now} after the entries of the --receipt file, which are always kept (the write is a set, so without --receipt they are lost).
 Exit 2 too when one of the two flags has no partner or no text, or the receipt's `delivered` is not a list. Cost: one python process, reads up to 3 files, writes none, starts no git, no timer.
+A follow-up keeps its `at` while the owner adds to it, so a second reply to it appends the first to `earlier` as {reply, replied}: `lastAnswer` still holds every message.
 When the item holds a `lastAnswer` of another answer (a different `at`), the update overwrites that exchange, so it appends it to `earlier` as {answer, reply, replied}, oldest
 first. The old `reply` and `replied` are filed there only when not newer than the new answer (with no `lastAnswer`, as {reply, replied} alone), with or without --reply.
 With --reply the item then holds the new reply, which also replaces a newer old one. A close with no --reply removes a filed `reply` and `replied` from the item
@@ -1254,7 +1257,7 @@ def unread_mode(argv):
                 unknown.append("unknown: the reply on item %s has no readable replied" % key)
             # With `waits` set, `replied` may be only the wait's own change, so a receipt with `read` at or after the answer clears the line instead:
             # the writer's reply and that receipt come in one wake, and the answer is kept during the wait.
-            elif ("waits" in item and not any(parse_utc(read) is not None and parse_utc(read) >= at for read in reads.get(key, []) if read is not None)) or (
+            elif unread_by_writer(item, data(r)) or ("waits" in item and not any(parse_utc(read) is not None and parse_utc(read) >= at for read in reads.get(key, []) if read is not None)) or (
                     "waits" not in item and not (has_text(item.get("reply")) and reply_at is not None and reply_at > asked_at(data(r)))):
                 lines.append("answer-needs-reply %s (item %s, owner %s, answered %s)" % (
                     key, item.get("n", "?"), item.get("owner", "?"), data(r)["at"]))
@@ -1337,6 +1340,18 @@ def asked_at(answer):
     return max([at] + [t for t in (parse_utc(m.get("at")) for m in messages if isinstance(m, dict)) if t is not None])
 
 
+def unread_by_writer(item, answer):
+    """True when a follow-up holds a message newer than every time in the item's `lastAnswer`, the record of what the writer read when it
+    replied (page.html unreadByWriter reads it the same way). With no `lastAnswer` time, False: `replied` alone then says what was answered."""
+    last = item.get("lastAnswer")
+    if answer.get("followup") is not True or not isinstance(last, dict):
+        return False
+    messages = last.get("messages") if isinstance(last.get("messages"), list) else []
+    read = [t for t in [parse_utc(last.get("at"))] + [parse_utc(m.get("at")) for m in messages if isinstance(m, dict)] if t is not None]
+    asked = asked_at(answer)
+    return bool(read) and asked is not None and asked > max(read)
+
+
 def read_doc(path):
     """(id, data, version) of one fetched document: {id, data, version} as ArtifactData get saves it, or bare data. The id and
     version are None when the file does not say. ValueError with the cause when the file cannot be read as an object."""
@@ -1356,17 +1371,20 @@ def read_doc(path):
     return (doc_id if isinstance(doc_id, str) and doc_id else None), doc, version
 
 
-def overwritten_round(item, answered, replying):
-    """The item fields an update adds when its `lastAnswer` overwrites that of another answer (`answered` is the new answer's `at`, parsed): `earlier`
-    with the old exchange after the ones there. The old `reply` and `replied` join that exchange when they are not newer than the new answer, with or
-    without a new reply (`replying`); with no new reply they are also removed from the item. A newer reply answers the new answer, so it is not filed: it
-    stays on the item, or the new reply replaces it. With no `lastAnswer`, a filed `reply` is an exchange of its own. {} when there is nothing to file,
-    or `lastAnswer` is this answer."""
-    old = item.get("lastAnswer")
-    if isinstance(old, dict) and parse_utc(old.get("at")) == answered:
+def overwritten_round(item, answer, reply):
+    """The item fields an update adds when it overwrites an exchange: `earlier` with the old one after the ones there. `answer` is the answer being
+    written back, `reply` the new reply text or None.
+    When `lastAnswer` is another answer (a different `at`): the old `reply` and `replied` join its exchange when they are not newer than the new
+    answer, with or without a new reply; with no new reply they are also removed from the item. A newer reply answers the new answer, so it is not
+    filed: it stays on the item, or the new reply replaces it. With no `lastAnswer`, a filed `reply` is an exchange of its own.
+    When `lastAnswer` is this answer: only a follow-up takes a second reply to it, and a new text files the old one with no answer, since
+    `lastAnswer` keeps every message. {} when there is nothing to file."""
+    old, answered = item.get("lastAnswer"), parse_utc(answer.get("at"))
+    same = isinstance(old, dict) and parse_utc(old.get("at")) == answered
+    if same and not (answer.get("followup") is True and has_text(reply) and reply != item.get("reply")):
         return {}
-    newer = reply_newer_than(item, answered)
-    kept = {"answer": old} if isinstance(old, dict) else {}
+    newer = not same and reply_newer_than(item, answered)
+    kept = {"answer": old} if isinstance(old, dict) and not same else {}
     if not newer and has_text(item.get("reply")):
         kept["reply"] = item["reply"]
         if "replied" in item:
@@ -1375,7 +1393,7 @@ def overwritten_round(item, answered, replying):
         return {}
     past = item.get("earlier")
     fields = {"earlier": (past if isinstance(past, list) else []) + [kept]}
-    if not newer and not replying:  # a new reply is already set on the update, so a delete would remove it
+    if not newer and not has_text(reply):  # a new reply is already set on the update, so a delete would remove it
         fields.update({k: {"__delete__": True} for k in ("reply", "replied") if k in item})
     return fields
 
@@ -1470,7 +1488,7 @@ def close_batch_mode(argv):
     fields["lastAnswer"] = last
     if has_text(reply):
         fields.update(reply=reply, replied=now)
-    fields.update(overwritten_round(item, parse_utc(answer.get("at")), has_text(reply)))
+    fields.update(overwritten_round(item, answer, reply))
     receipt = {"op": "set", "collection": "receipts", "doc_id": doc_id, "data": {"read": now} if args.reply_batch else {"read": now, "filed": now}}
     if args.reply_batch and answer.get("followup") is True:  # its pick is acted on at once, so the reply keeps the filing the page shows
         receipt["data"]["filed"] = (docs["receipt"][0].get("filed") if "receipt" in docs else None) or now

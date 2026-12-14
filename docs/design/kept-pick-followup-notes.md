@@ -49,9 +49,9 @@ the page read or not".
 1. **What counts as a kept pick with a question (`#s=input`).** A decision pick, or Mark done on a
    task, sent with text in the comment box. (a) and (b) are drawn: Any text counts (`f-ask-any`) and
    An Ask press beside the box (`f-ask-press`).
-   - (a) Any text counts. The writer closes the item at once, with no reply, when the text asks
-     nothing (a reason only). Gain: no new control; the owner types as today. Loss: the writer judges
-     each note.
+   - (a) Any text counts. A note that only gives a reason gets a reply like any other, and the item
+     stays open until the owner presses "That answers it". Gain: no new control; the owner types as
+     today, and the writer judges no note. Loss: a reason costs one more press.
    - (b) A separate "Ask a question" press beside the box. Gain: no judging. Loss: one more control on
      every card.
    - (c) The page counts text that ends in "?". Gain: no control. Loss: wrong on a question with no
@@ -118,7 +118,7 @@ the page read or not".
 
 | State | The page writes or reads | The writer does |
 |---|---|---|
-| 1. After Send | Writes the answers record as today (`choice`, `label`, `optionId`, `note`; a task: `done: true`, `note`) plus a new mark `followup: true`, the shape of `commentOnly`. `asksBack` is true for it, so `withTriage` holds and the line joins Waiting on triage. | Acts on the pick at once (files it to `home`, writes the `filed` receipt). Keeps the item `status: open`. Writes `lastAnswer` = `{choice, label, at, note}`, which holds the pick. Sets no `waits`. If the note asks nothing, closes the item instead (item 1 a). |
+| 1. After Send | Writes the answers record as today (`choice`, `label`, `optionId`, `note`; a task: `done: true`, `note`) plus a new mark `followup: true`, the shape of `commentOnly`. `asksBack` is true for it, so `withTriage` holds and the line joins Waiting on triage. | Acts on the pick at once (files it to `home`, writes the `filed` receipt). Keeps the item `status: open`. Writes `lastAnswer` = `{choice, label, at, note}`, which holds the pick. Sets no `waits`. A note that asks nothing gets a reply too, and the item stays open until "That answers it" (item 1 a). |
 | 2. Reply is back | One rule: a `followup` answer is superseded by a newer reply, as a comment is. The `commentOnly` exception in `superseded`'s `filedFor` test extends to `followup`, and `routedTo` does not apply to a `followup` answer (a busy lane must not hold it in Sent). So `savedOf` is `undefined` and the item returns to its tier. The card then draws the kept band, never the options: the pick comes from `supersededOf`, else `lastOf`, and a superseded record with `followup: true` selects the band. `pickLine` (the strip row) reads the same record. | Writes `reply` (decision first) and `replied`, later than the answer's `at`. Keeps `lastAnswer`. May set `lane`: the page ignores it for a `followup` answer. |
 | 2, after Change | Writes a new answers record with the new `choice`, `followup: true`, and the old `messages`. | Undoes the old act, acts on the new pick, rewrites `lastAnswer`. |
 | 3. Task | The same as 1 and 2, with `done: true`. | The same. |
