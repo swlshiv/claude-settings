@@ -1,0 +1,1 @@
+- prog-dash-m-path-dirs: With -m and a path, the prog= field records the path's directories and the user name. Seen: 2026-12-13 x1

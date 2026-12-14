@@ -10,7 +10,8 @@ The same-turn cases run on a fixture repo whose extras file names FIXTURE_WRITER
 extras file names. The one case that reads this repo's real .claude/layout-extras.json reads only its key. The desktop
 cases (DesktopSendTests, PeerSenderTests) build fixture repos through the same make_repo, and their extras file names
 DESKTOP_WRITER. The run folder, the send and transcript helpers come from lint/test_report_guard.py, the one home.
-The unknown-writer refusal names the repo's page-writer key and its extras file (UnknownWriterRemedyTests). Run with:
+The unknown-writer refusal names the repo's page-writer key and its extras file (UnknownWriterRemedyTests). On the key
+path the live lease/triage row, read from its git ref, names the page writer before the key does (LeaseWriterTests). Run with:
 
     python3 lint/test_report_guard_page_writer.py -v
 """
@@ -19,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -31,6 +33,9 @@ import test_report_guard as trg  # noqa: E402  the run folder, the send and tran
 import test_report_guard_stalled as trs  # noqa: E402  the triage session's own record and remote id (one home)
 import test_report_guard_cannot as trc  # noqa: E402  the act words a remedy must not name (one home)
 import _transcript as transcript  # noqa: E402  the send and peer readers the guard uses (lint/_transcript.py)
+import own_session  # noqa: E402  the one reader of the lease rows the check reads (hooks/own_session.py)
+import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
+import cost_probe  # noqa: E402  the one home of the child-start counter (testing/cost_probe.py)
 
 layout = trg.RG.layout  # the module the guard reads the writer key from, so this file reads the same key
 FIXTURE_WRITER = "session_pagewriter1"  # the fixture repo's page writer: no live session holds this id
@@ -109,13 +114,15 @@ class PickFixture(trg.SameTurnWriter):
         self.addCleanup(env.stop)
         os.environ.pop(REMOTE_ENV, None)
 
-    def question_refusal(self, root, acts, before=()):
+    def question_refusal(self, root, acts, before=(), text=None):
         """The refusal question_problem gives a pick asked after `acts` in the same turn, judged from `root`. `before`
-        holds the records of earlier turns, ahead of the turn's own owner message, so the turn starts after them."""
-        records = [*before, trg.human("decide"), *acts, trg.assistant_text(self.reply(self.PICK))]
+        holds the records of earlier turns, ahead of the turn's own owner message, so the turn starts after them. `text`
+        is the reply the turn ends on, the pick when none is given."""
+        text = self.reply(self.PICK) if text is None else text
+        records = [*before, trg.human("decide"), *acts, trg.assistant_text(text)]
         hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
                 "stop_hook_active": False, "cwd": root}
-        refusal, _note = trg.RG.question_problem(records, records[len(before) + 1:], self.reply(self.PICK), hook)
+        refusal, _note = trg.RG.question_problem(records, records[len(before) + 1:], text, hook)
         return refusal
 
 
@@ -266,14 +273,19 @@ class UnknownWriterRemedyTests(PickFixture, unittest.TestCase):
 
     def test_uw_red_unusable_key_refusal_names_both(self):
         # Catches: the remedy given for a missing key only, so a null, empty, non-string or "null" key gets a refusal with
-        # no line to set. Each value is unknown to the check, as test_report_guard's no-usable-key case pins.
-        for index, (label, value) in enumerate(self.UNUSABLE):
+        # no line to set. Each value is unknown to the check, as test_report_guard's no-usable-key case pins. With no live
+        # lease/triage row and no usable key, the refusal also says to take lease triage, write the item and give it back
+        # (ruling own-1152-lane-writer-lease-words); a missing key is one of the unusable values.
+        for index, (label, value) in enumerate((*self.UNUSABLE, ("missing", self.NO_KEY))):
             with self.subTest(key=label):
                 refusal = self.refusal_for("unusable_%d" % index, value)
                 self.assertTrue(self.names(refusal, self.KEY),
                                 "the %s key's refusal does not name the page-writer key as a token: %s" % (label, refusal))
                 self.assertTrue(self.names(refusal, self.EXTRAS),
                                 "the %s key's refusal does not name %s as a token: %s" % (label, self.EXTRAS, refusal))
+                for word in ("lease triage", "write", "give it back"):
+                    self.assertIn(word, refusal, "the %s key's refusal, with no live lease/triage row, does not say %r: %s"
+                                  % (label, word, refusal))
 
     def test_uw_red_meta_read_with_no_writer_keeps_the_main_text(self):
         # Catches: the remedy shown after a meta/page read that named no writer. On that path the key is not read, so the
@@ -312,6 +324,191 @@ class UnknownWriterRemedyTests(PickFixture, unittest.TestCase):
         refusal = self.refusal_for("acts", self.NO_KEY)
         act = trc.ACT_WORDS.search(refusal)
         self.assertIsNone(act, "the unknown-writer refusal names an act, %r: %s" % (act and act.group(), refusal))
+
+
+# A live triage lease that a desktop session holds: its holder is the bare uuid, and its `local:` line names the send id.
+LEASE_HOLDER = "0c7b4e1a-5d2f-4a8e-9b63-3f1e2d4c5a60"
+LEASE_ID = "local_" + LEASE_HOLDER  # the send id that lease names: the page writer while the lease is live
+NO_ID_HOLDER = "6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a lease holder that is a bare uuid with no `local:` line: no send id
+NO_QUESTION = "> **Done** BUILT abc123\n> **Next** wait"  # a reply that asks nothing: the check returns before any read
+
+
+def live_lease(local=LEASE_ID):
+    """The triage lease a desktop session holds: the bare holder, and the `local:` line that names its send id."""
+    return lease_fixture.lease_text("triage", LEASE_HOLDER, "triage", local=local)
+
+
+class LeaseWriterTests(PickFixture, unittest.TestCase):
+    """On the key path (the turn has no meta/page read) the check reads the live lease/triage row first, through
+    own_session._lease_rows. A row with a send id is the page writer, and the key counts only when no row has one. Each
+    fixture is a real git repo whose triage tracking ref holds a lease record (lease_fixture), so the row reads as it does
+    in a checkout. Each case first checks its fixture reads as the row the case needs (scope), then judges the question.
+    The key is FIXTURE_WRITER unless a case says otherwise. The pins hold main's behaviour, which the lease must not change."""
+
+    def git(self, *args, where=None):
+        """Runs git with `args`, in `where` when given, and returns its stripped stdout. A git that fails fails the case
+        as scope: the fixture is wrong, not the check."""
+        argv = ["git", "-c", "user.name=lease-cases", "-c", "user.email=lease-cases@example.invalid"]
+        if where is not None:
+            argv += ["-C", where]
+        answer = subprocess.run([*argv, *args], capture_output=True, text=True, timeout=60)
+        self.assertEqual(answer.returncode, 0, "scope: git %s failed: %s" % (args[0], answer.stderr.strip()))
+        return answer.stdout.strip()
+
+    def lease_root(self, name, lease, writer=FIXTURE_WRITER):
+        """A real git repo in this case's run folder. Its extras key holds `writer` (NO_KEY leaves it out), and its triage
+        tracking ref holds the lease record `lease`, or no ref when `lease` is None. make_repo's empty .git folder is
+        replaced: a folder that is no repo gives no ref to read."""
+        root = self.make_repo(name, writer=writer)
+        shutil.rmtree(os.path.join(root, ".git"))
+        self.git("init", "-q", root)
+        if lease is not None:
+            sha = self.git("commit-tree", lease_fixture.EMPTY_TREE, "-m", lease, where=root)
+            self.git("update-ref", lease_fixture.lease_ref("triage"), sha, where=root)
+        return root
+
+    def assert_row(self, root, sid):
+        """Scope: the triage lease of `root` reads as one live row whose send id is `sid`, through the reader the check uses."""
+        rows = own_session._lease_rows(root, ("triage",))
+        self.assertEqual([row[3] for row in rows or []], [sid],
+                         "scope: the triage lease does not read as one live row with send id %r: %r" % (sid, rows))
+
+    def delivered_to(self, sid):
+        """A desktop SendMessage to `sid` whose result says delivered."""
+        return self.call("SendMessage", {"to": sid, "summary": "pick", "message": "Two ways"}, result=desktop_result("delivered"))
+
+    def control_refusal(self, name, sid, acts):
+        """Scope: `acts` judged in a repo whose key names `sid` and that holds no lease. The key path counts such a send,
+        so a refusal here means the send's own shape is not read."""
+        return self.question_refusal(self.lease_root(name, None, writer=sid), acts)
+
+    def test_lw_red_the_live_lease_id_is_named_in_the_refusal(self):
+        # Catches: the refusal with no send naming the key's id while a live lease names another writer, so a session
+        # that reads the refusal sends to the wrong session.
+        root = self.lease_root("named", live_lease())
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, [])
+        self.assertIn(LEASE_ID, refusal, "the refusal does not name the live lease's send id %s: %s" % (LEASE_ID, refusal))
+
+    def test_lw_send_to_the_lease_id_passes_when_delivered_and_not_without_a_result(self):
+        # Catches: a send to the live lease's id counted without its result, so a send that never reached the writer
+        # passes; and a delivered send to that id refused. Control: the same delivered send passes when the key names it.
+        self.assertEqual(self.control_refusal("key_control", LEASE_ID, self.delivered_to(LEASE_ID)), "",
+                         "scope: a delivered desktop send to the key's id was refused, so the send's shape is not read")
+        root = self.lease_root("lease_send", live_lease())
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, self.send(to=LEASE_ID, result=None))
+        self.assertNotEqual(refusal, "", "a send to the live lease's id with no result passed the pick check")
+        refusal = self.question_refusal(root, self.delivered_to(LEASE_ID))
+        self.assertEqual(refusal, "", "a delivered send to the live lease's id %s was refused: %s" % (LEASE_ID, refusal))
+
+    def test_lw_green_an_inactive_send_to_the_lease_id_passes(self):
+        # Catches: a send to the live lease's id that failed as session_inactive refused, though the writer is gone and
+        # the attempt meets the duty, as main's key rule counts it. Control: the same send passes when the key names it.
+        self.assertEqual(self.control_refusal("inactive_control", LEASE_ID,
+                                              self.send(to=LEASE_ID, result=self.INACTIVE % LEASE_ID, is_error=True)), "",
+                         "scope: an inactive send to the key's id was refused, so the send's shape is not read")
+        root = self.lease_root("inactive", live_lease())
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, self.send(to=LEASE_ID, result=self.INACTIVE % LEASE_ID, is_error=True))
+        self.assertEqual(refusal, "", "a send to the live lease's id that failed as session_inactive was refused: %s" % refusal)
+
+    def test_lw_red_a_delivered_send_to_the_key_id_alone_is_refused(self):
+        # Catches: the key's id counted as the writer while a live lease names another, so a question sent only to the
+        # key's session passes. Control: the same send passes with no lease, as main's key rule passes it.
+        self.assertEqual(self.control_refusal("key_alone_control", FIXTURE_WRITER,
+                                              self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED)), "",
+                         "scope: a delivered send to the key's id was refused with no lease, so the send's shape is not read")
+        root = self.lease_root("key_alone", live_lease())
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED))
+        self.assertNotEqual(refusal, "", "a delivered send to the key's id %s passed although the live lease names %s"
+                            % (FIXTURE_WRITER, LEASE_ID))
+
+    def test_lw_red_key_none_with_a_live_lease_names_the_lease(self):
+        # Catches: the key `none` ending the check while a live lease names a writer, so a question passes with no writer.
+        root = self.lease_root("none_key", live_lease(), writer="none")
+        self.assertTrue(layout.page_writer_is_none(root), "scope: the key none does not read as no page writer")
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, [])
+        self.assertIn(LEASE_ID, refusal, "the key none passed the question although the live lease names %s: %r" % (LEASE_ID, refusal))
+
+    def test_lw_red_no_key_with_a_live_lease_names_the_lease(self):
+        # Catches: a missing key ending the check while a live lease names a writer, so the refusal names no session to send to.
+        root = self.lease_root("no_key", live_lease(), writer=self.NO_KEY)
+        self.assert_row(root, LEASE_ID)
+        refusal = self.question_refusal(root, [])
+        self.assertIn(LEASE_ID, refusal, "the refusal with no key does not name the live lease's send id %s: %s" % (LEASE_ID, refusal))
+
+    def test_lw_red_a_lease_with_no_id_gives_the_holder_wording_when_the_key_is_unusable(self):
+        # Catches: a held lease with no send id and no usable key refused with no line about its holder. The key still
+        # decides (main's refusal names it), and the refusal also says the holder of lease/triage gives it back and takes it once.
+        root = self.lease_root("no_id", lease_fixture.lease_text("triage", NO_ID_HOLDER, "triage"), writer=self.NO_KEY)
+        self.assert_row(root, "")
+        refusal = self.question_refusal(root, [])
+        self.assertIn(layout.PAGE_WRITER_KEY, refusal, "the refusal for a held lease with no id does not name the key: %s" % refusal)
+        for phrase in ("lease/triage", "gives it back", "takes it once"):
+            self.assertIn(phrase, refusal, "the refusal for a held lease with no id and no usable key does not say %r: %s"
+                          % (phrase, refusal))
+
+    def test_lw_green_a_released_lease_leaves_the_key_path_as_on_main(self):
+        # Pin of main: a released lease is no row, so the key path decides as it does on main. A mutant that drops the
+        # key's writer breaks the refusal's name of it.
+        root = self.lease_root("released", lease_fixture.released_text("triage"))
+        self.assertEqual(own_session._lease_rows(root, ("triage",)), [], "scope: the released lease reads as a row")
+        refusal = self.question_refusal(root, [])
+        self.assertIn(FIXTURE_WRITER, refusal, "a released lease changed the key path: the refusal no longer names %s: %s"
+                      % (FIXTURE_WRITER, refusal))
+        refusal = self.question_refusal(root, self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED))
+        self.assertEqual(refusal, "", "a released lease changed the key path: a delivered send to %s was refused: %s"
+                         % (FIXTURE_WRITER, refusal))
+
+    def test_lw_green_a_reply_with_no_question_or_a_page_read_starts_no_git(self):
+        # Pin of main's early returns, the cost record of the check: a reply that asks nothing starts no process, and a turn
+        # whose page read names the writer reads no lease row, with or without a send to that writer.
+        root = self.lease_root("cost_quiet", live_lease())
+        with cost_probe.children() as log:
+            refusal = self.question_refusal(root, [], text=NO_QUESTION)
+        self.assertEqual(refusal, "", "scope: a reply that asks nothing was refused: %s" % refusal)
+        self.assertEqual(cost_probe.names(log.argvs), [], "a reply with no question started %r" % (log.argvs,))
+        read = self.writer_read(FIXTURE_WRITER)
+        self.assertEqual(transcript.page_writer_id([trg.human("decide"), *read]), FIXTURE_WRITER,
+                         "scope: the page read does not name the writer")
+        with cost_probe.children() as log:
+            refusal = self.question_refusal(root, read)
+        self.assertNotEqual(refusal, "", "a page read with no send to its writer passed the pick check")
+        self.assertEqual(cost_probe.names(log.argvs), [], "a page read with no send to its writer started %r" % (log.argvs,))
+        with cost_probe.children() as log:
+            refusal = self.question_refusal(root, [*read, *self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED)])
+        self.assertEqual(refusal, "", "a delivered send to the page read's writer was refused: %s" % refusal)
+        self.assertEqual(cost_probe.names(log.argvs), [], "a page read with a send to its writer started %r" % (log.argvs,))
+
+    def test_lw_red_the_key_path_starts_one_git_read_for_the_lease_row(self):
+        # Catches: the lease row not read on the key path, or read by more than one process. The cost record says the key
+        # path starts one git read, and a turn with no question or with the page read starts none.
+        root = self.lease_root("cost_key", live_lease())
+        self.assert_row(root, LEASE_ID)
+        with cost_probe.children() as log:
+            refusal = self.question_refusal(root, [])
+        self.assertNotEqual(refusal, "", "scope: the key path with a live lease passed the question: %s" % refusal)
+        self.assertEqual(cost_probe.names(log.argvs), ["git"],
+                         "the key path with a live lease started %r, not one git read of the lease row" % (log.argvs,))
+
+    def test_lw_red_a_lease_read_that_raises_refuses_as_with_no_row(self):
+        # Catches: a lease read that raises ending the key path with a pass. The Stop check's caller swallows an error, so a
+        # raise lets the question pass. Control: the key with no lease row refuses, and a raising read refuses the same way.
+        root = self.lease_root("read_raises", None)
+        baseline = self.question_refusal(root, [])
+        self.assertIn(FIXTURE_WRITER, baseline,
+                      "scope: the key path with no lease row does not refuse naming the key: %s" % baseline)
+        with mock.patch.object(own_session, "_lease_rows", side_effect=OSError("the lease read failed")) as read:
+            try:
+                refusal = self.question_refusal(root, [])
+            except Exception:  # the Stop check's caller swallows an error, so the question passes
+                refusal = ""
+        self.assertTrue(read.called, "scope: the lease read was not reached on the key path")
+        self.assertNotEqual(refusal, "", "a lease read that raised let the question pass")
+        self.assertEqual(refusal, baseline, "a lease read that raised changed the refusal: %s" % refusal)
 
 
 class DesktopSendTests(PickFixture, unittest.TestCase):
@@ -826,6 +1023,117 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                     self.assertIn("one-time", refusal, "the refusal for a queued send lost the word one-time (%s)" % path)
                     self.assertIn("recurring false", refusal, "the refusal for a queued send does not say a CronCreate "
                                   "check-in needs recurring false (%s)" % path)
+
+
+class BoxProblemTests(PickFixture, unittest.TestCase):
+    """box_problem judges an AskUserQuestion box at PreToolUse. The box is not in the transcript, so the turn is what
+    follows the last incoming message, and the box stands for the question with no reply text. Its route is
+    question_problem's: an owner-facing box needs a delivered send to the page writer in the turn, or an items write to
+    the waiting page; a lane's box needs a send to its parent; a box counts in a repo with no waiting page. The page
+    writer's own box is owner-facing too, though its record names a parent. The Stop-side box cases
+    (QuestionReachesPageTests.test_qm_green_box_in_the_turn_passes and test_ln_red_box_or_items_write_blocks,
+    PickGuardTests.test_pk_green_unknown_page_box_and_write_pass) judge a reply through question_problem, not this check."""
+
+    lane_record = trg.QuestionReachesPageTests.lane_record  # the lane's own get_session result (one home)
+    LANE_ENV = trg.QuestionReachesPageTests.LANE_ENV  # the lane's remote id; override reads it as LANE_ID
+    LANE_ID = trg.QuestionReachesPageTests.LANE_ID  # the id lane_record names for this session
+    PARENT = trg.QuestionReachesPageTests.PARENT
+    items_write = trg.QuestionReachesPageTests.items_write  # the items write a question makes on this repo's page (one home)
+
+    def box_hook(self, root, acts, before=(), incoming=None):
+        """(records, hook) for a box asked after `acts` in its turn. `before` holds earlier turns, ahead of the message the
+        turn starts on (the owner's, unless `incoming` gives another). The box itself is not in the records."""
+        records = [*before, *([trg.human("decide")] if incoming is None else incoming), *acts]
+        hook = {"transcript_path": trg.write_transcript(records, self.run_dir), "cwd": root}
+        return records, hook
+
+    def box_refusal(self, root, acts, before=(), incoming=None):
+        """The refusal box_problem gives a box asked after `acts` in its turn, judged from `root`. '' passes."""
+        records, hook = self.box_hook(root, acts, before=before, incoming=incoming)
+        return trg.RG.box_problem(records, hook)
+
+    def page_repo(self, name, page=True):
+        """A fixture repo whose extras file names FIXTURE_WRITER as page writer and the waiting page, or no page when
+        page is false. The scope is checked first: the key and the page read as the case needs them."""
+        root = self.make_repo(name, page=page, writer=FIXTURE_WRITER)
+        if page:
+            self.assertEqual(layout.page_writer_key(root), FIXTURE_WRITER, "scope: the fixture's extras file does not name its page writer")
+            self.assertTrue(str(layout.waiting_page(root)).startswith("https://"), "scope: the fixture's extras file names no waiting page url: %r" % layout.waiting_page(root))
+        return root
+
+    def test_bx_red_owner_box_with_no_send_is_refused(self):
+        # Catches: an owner's box in a repo with a waiting page passing with no same-turn send to the page writer. The box is
+        # the question, so the page writer must hear it in the turn it is asked.
+        root = self.page_repo("box_owner")
+        refusal = self.box_refusal(root, [])
+        self.assertNotEqual(refusal, "", "an owner's box with no same-turn send to the page writer passed the box check")
+
+    def test_bx_green_delivered_send_to_the_writer_in_the_turn_passes(self):
+        # Catches: a delivered send to the page writer in the same turn not counted for the owner's box, so the box is refused.
+        root = self.page_repo("box_sent")
+        for label, send in (("session_id", self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED)),
+                            ("to", self.send(to=FIXTURE_WRITER, result=self.DELIVERED))):
+            with self.subTest(field=label):
+                refusal = self.box_refusal(root, send)
+                self.assertEqual(refusal, "", "a box after a delivered send to the page writer in the same turn was refused: %s" % refusal)
+
+    def test_bx_red_send_in_an_earlier_turn_does_not_count(self):
+        # Catches: a delivered send from an earlier turn counted for this turn's box, so a box with no send in its own turn
+        # passes. The control is the same send in the turn, which the case above passes.
+        root = self.page_repo("box_earlier")
+        before = [trg.human("first"), *self.send(session_id=FIXTURE_WRITER, result=self.DELIVERED), trg.assistant_text("Sent earlier.")]
+        refusal = self.box_refusal(root, [], before=before)
+        self.assertNotEqual(refusal, "", "a send from an earlier turn counted for this turn's box")
+
+    def test_bx_red_lane_box_with_no_send_is_refused(self):
+        # Catches: a lane's box passing with no send to its parent. A lane's box never reaches the owner.
+        root = self.page_repo("box_lane")
+        os.environ[REMOTE_ENV] = self.LANE_ENV
+        refusal = self.box_refusal(root, [], before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
+        self.assertNotEqual(refusal, "", "a lane's box with no send to its parent passed the box check")
+
+    def test_bx_green_lane_send_to_the_parent_passes(self):
+        # Catches: a lane's send to its parent, in either field, not counted for the lane's box, so the box is refused.
+        root = self.page_repo("box_lane_sent")
+        os.environ[REMOTE_ENV] = self.LANE_ENV
+        for label, send in (("@parent", self.send(to="@parent", result=self.DELIVERED)),
+                            ("parent id", self.send(session_id=self.PARENT, result=self.DELIVERED))):
+            with self.subTest(target=label):
+                refusal = self.box_refusal(root, send, before=self.lane_record(), incoming=[trg.peer_msg("pick?")])
+                self.assertEqual(refusal, "", "a lane's box after a send to %s was refused: %s" % (label, refusal))
+
+    def test_bx_red_page_writer_box_with_no_send_or_items_write_is_refused(self):
+        # Catches: the page writer's own box passing with nothing in its turn. Its record names a parent, which does not make
+        # the box a lane's, so it takes the owner-facing route: with no send to the writer and no items write, it is refused.
+        root = self.page_repo("box_triage")
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
+        before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
+        records, hook = self.box_hook(root, [], before=before)
+        self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
+                        "scope: the triage record does not read as the page writer, so the case proves nothing")
+        refusal = trg.RG.box_problem(records, hook)
+        self.assertNotEqual(refusal, "", "the page writer's own box with no send and no items write passed the box check")
+
+    def test_bx_green_page_writer_box_with_an_items_write_in_the_turn_passes(self):
+        # Catches: the page writer's items write to its own waiting page in its turn not counted for its box, so the box is
+        # refused. The control of the case above: the same session and box, with the items write in the turn.
+        root = self.page_repo("box_triage_write")
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
+        before = trs.own_record(trs.TRIAGE_ID, ["cs-build:triage"], parent=PARENT_ID)
+        self.assertTrue(layout.is_waiting_page_url(root, self.PAGE), "scope: the fixture's extras file does not name this page")
+        records, hook = self.box_hook(root, self.items_write(), before=before)
+        self.assertTrue(trg.RG._is_page_writer(hook["transcript_path"]),
+                        "scope: the triage record does not read as the page writer, so the case proves nothing")
+        refusal = trg.RG.box_problem(records, hook)
+        self.assertEqual(refusal, "", "the page writer's box after its items write to the page in the turn was refused: %s" % refusal)
+
+    def test_bx_green_box_in_a_repo_with_no_page_passes(self):
+        # Catches: a box refused in a repo with no waiting page, where the box is the route.
+        root = self.page_repo("box_bare", page=False)
+        self.assertFalse(str(layout.waiting_page(root)).startswith("https://"),
+                         "scope: the repo with no page names a waiting page: %r" % layout.waiting_page(root))
+        refusal = self.box_refusal(root, [])
+        self.assertEqual(refusal, "", "a box in a repo with no waiting page was refused: %s" % refusal)
 
 
 class PeerSenderTests(unittest.TestCase):

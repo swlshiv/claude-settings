@@ -123,9 +123,9 @@ AskUserQuestion is refused while an agent, a background command or a workflow of
 
 ## The usage brake
 
-The four lines below are the defaults. `/brake` shows the last `seven_day` reading, its reset time, the level in force, the next line and the lines in force (`/board text` shows the same, once a reading exists). `/brake 88 90 92 95` saves four ascending numbers in the store key `brake-levels`; only the person can run it. Each session reads that key at its next `session.measure` reading, so a save reaches every session on the machine, and a missing, bad or out-of-order value gives the defaults. A session at 88% to 92% can still edit that store file: no guard sits on it (decision `usage-brake`, "Saved lines").
+The four lines below are the defaults. `/brake` shows the last reading and reset time of each window, the level in force, the next line and the lines in force (`/board text` shows the same, once a reading exists). `/brake 88 90 92 95` saves four ascending numbers in the store key `brake-levels`; only the person can run it. Each session reads that key at its next `session.measure` reading, so a save reaches every session on the machine, and a missing, bad or out-of-order value gives the defaults. A session at 88% to 92% can still edit that store file: no guard sits on it (decision `usage-brake`, "Saved lines").
 
-On a subscription account, the level is the all-models `seven_day` window of the session's own `session.measure` event. `five_hour`, a per-model window and `spend_limit` set no level. An account with no `seven_day` window never brakes. The rows live in one table, `BRAKE_LEVELS` in `hooks/lib.mjs`, and each row adds to the rows under it.
+On a subscription account, the level is the higher of the all-models `five_hour` and `seven_day` windows of the session's own `session.measure` event. A per-model window and `spend_limit` set no level. An account with neither window never brakes. The rows live in one table, `BRAKE_LEVELS` in `hooks/lib.mjs`, and each row adds to the rows under it.
 
 - At 88%, `Workflow` is refused.
 - At 90%, session starts are refused too. Every `Agent` and `Task` spawn still passes.

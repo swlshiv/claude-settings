@@ -34,9 +34,10 @@ schedule, plus one job-log read per watch, made only for a red wake (the first f
 
 Merge watch. `merge <N> --confirm` (the one recogniser is stall_watch `ci_events`) starts a watch of the merge's own push
 run. It reads the PR once, by REST, and the base's rules once. A base with a merge_queue rule is watched on the PR's
-merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap; wakes on merged, on a red group run with its
-failed jobs (ejected, when the PR is closed unmerged), and `still queued` at the deadline; ends silent when no group run
-shows in QUEUE_WINDOW). Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read.
+merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap; wakes on a merge during the watch, on a
+red group run with its failed jobs (ejected, when the PR is closed unmerged), and `still queued` at the deadline; ends
+silent when no group run shows in QUEUE_WINDOW). On that base a PR already MERGED at the watch's first read starts no
+watch and says nothing. Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read.
 A checkout with no workflow file starts none either (a local read). The merge commit's sha holds one per-sha lock, so a
 second watcher on it exits at once. It lists that commit's runs with the ready watch's poll schedule and deadline, and
 ends when every push run of the commit has completed, except a run whose name merge.ignoreChecks holds (the pages run: the
@@ -739,8 +740,9 @@ def queue_runs(number, repo, cwd):
 
 def watch_queue(pr, number, repo, cwd, deadline, lock_dir):
     """-> the one wake line of a PR on a base with a merge queue, or None when no watch starts. Each poll, on the `pauses`
-    schedule, lists the PR's merge_group runs once, then reads the PR again. A merged PR wakes `merged as <sha>`. A group run
-    that completed red wakes red with its failed jobs, and says ejected when the PR is closed unmerged. A closed PR with no red
+    schedule, lists the PR's merge_group runs once, then reads the PR again. A PR that merges while watched wakes
+    `merged as <sha>` (`watch_merge` starts no watch on one already merged). A group run that completed red wakes red with
+    its failed jobs, and says ejected when the PR is closed unmerged. A closed PR with no red
     run, or an open one with no group run inside QUEUE_WINDOW, ends silent. The deadline wakes `still queued`."""
     gaps = pauses()
     window = time.monotonic() + QUEUE_WINDOW
@@ -773,7 +775,8 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir):
 
 def watch_merge(number, repo, cwd, deadline, lock_dir):
     """-> the one output line of a merge watch, or None when it starts no watch or the verdict needs no person. The PR is
-    read once by REST: only a MERGED PR with a merge commit sha is watched (a refused or unlanded confirm reads open)."""
+    read once by REST. On a base with no merge queue, only a MERGED PR with a merge commit sha is watched (a refused or
+    unlanded confirm reads open). On a queue base, only a PR that is not MERGED is watched (`watch_queue`)."""
     ident = "PR" + number
     try:
         pr = read_pr(number, repo, cwd, merge=True)
@@ -783,7 +786,9 @@ def watch_merge(number, repo, cwd, deadline, lock_dir):
             return None
         repo = repo_of_url(pr.get("url")) or repo
         if queues(pr, repo, cwd):
-            return watch_queue(pr, number, repo, cwd, deadline, lock_dir)
+            # A PR already merged at this first read means this is the after-merge confirm: a PR just enqueued cannot merge
+            # before the read, since the queue runs its group checks first. So nothing is left to wait for.
+            return None if merged else watch_queue(pr, number, repo, cwd, deadline, lock_dir)
         if not merged:
             return None
         ident = sha[:9]
