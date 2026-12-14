@@ -13,14 +13,14 @@ change GREEN_HEAD..PR_HEAD only modifies or deletes .md files that select no tes
 an empty matrix. Any doubt keeps the whole-diff pick below.
 Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files, any                    every test file or unit the Windows or macOS list holds (their union; the Linux leg's tests are in matrix and
-                                commands_linux only, and a guard family entry is in matrix only), and whether it is non-empty
+                                commands_linux only, and a guard section entry is in matrix only), and whether it is non-empty
   files_windows, any_windows    the tests the Windows job runs
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
   matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
                                 (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
-                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). An edited tests/guard
-                                section file adds one Linux and one Windows entry per family of its checks (`ubuntu-latest, guard family kill`),
-                                each for GUARD_SUITE with "env" ({"GUARD_FAMILY": name} as JSON text) that the run job exports. A diff that
+                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). Edited tests/guard
+                                section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
+                                with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports. A diff that
                                 holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR adds one Linux entry, `ubuntu-latest, added
                                 mutants`, for MUTATE_GUARD with "env" ({"MUTATE_SINCE": merge base} as JSON text) that the Linux run step reads
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
@@ -58,8 +58,8 @@ Each selected test then lands in one of these places, each printed with its reas
                   An edited merge/test_merge.py: the Linux and Windows legs list a unit `merge/test_merge.py::<Class>` for each
                   class the change reaches (reached_test_classes in hooks/mutate_guard.py) and run `merge/test_merge.py <Class>`. A leading
                   MERGE_SHARD word on the job's line is dropped, since the class names are the narrowing.
-                  An edited tests/guard section file: each leg runs GUARD_SUITE under GUARD_FAMILY, once per family the suite registers
-                  for the file's checks (families_of_sections). hooks/test_guard.py itself keeps the skip.
+                  Edited tests/guard section files: each leg runs GUARD_SUITE under GUARD_SECTIONS, which runs the checks those files
+                  register and no other. hooks/test_guard.py itself keeps the skip.
                   An edited janitor/test_sweep.py (PLAIN_HEAVY): listed whole on Linux and Windows.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
@@ -69,7 +69,7 @@ Each selected test then lands in one of these places, each printed with its reas
                   Linux and Windows only when the pull request edits it (GUARD_FUZZ_SUITE: see above); skipped on each other OS,
                   each skip with its reason
 An unreadable diff (no BASE_SHA, git fails) or a checks.yml it cannot read exits 1 and writes no output
-(decision ci-unknown-is-red). A `GUARD_SUITE --families-of` read that fails does the same (families_of_sections). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
+(decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
 an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
 The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
@@ -153,7 +153,7 @@ HEAVY = {
 PLAIN_HEAVY = ("janitor/test_sweep.py",)
 # The legs that run only edited tests: (OS word, the runner of its matrix entries).
 EDITED_LEGS = (("windows", "windows-latest"), ("linux", "ubuntu-latest"))
-# A shard word a checks.yml line may lead with. A draft leg narrows a HEAVY suite by class or family, so it runs without the word.
+# A shard word a checks.yml line may lead with. A draft leg narrows a HEAVY suite by class or section file, so it runs without the word.
 SHARD_ENV = re.compile(r"(?:GUARD|MERGE)_SHARD=\S*")
 UNEDITED_WHY = "reached, not edited, so the draft run leaves it to the merge queue's run"
 
@@ -898,41 +898,6 @@ def linux_entries(files, commands):
             for n, shard in enumerate(shards, 1)]
 
 
-def families_of_sections(paths):
-    """The GUARD_FAMILY values of the section files `paths`, read from the suite's own registry: `GUARD_SUITE --families-of`, run in the
-    checkout, prints `<basename>\t<families>` for each. A file it names on stderr, on a non-zero exit, takes "misc", the runner's
-    default family. Each other case exits 1, so no family list is empty or guessed (decision ci-unknown-is-red): a mode that cannot
-    run or end, or a file it gives neither a line nor a stderr name."""
-    mode = f"{GUARD_SUITE} --families-of"
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
-    # No timeout of its own: a mode that hangs ends at the touched job's timeout-minutes, red, with no list written.
-    run = subprocess.run([sys.executable, GUARD_SUITE, "--families-of", *paths], env=env, capture_output=True, encoding="utf-8",
-                         errors="replace")
-    errors = run.stderr.splitlines()
-    for line in errors:
-        print(f"{mode}: {line}")
-    if run.returncode not in (0, 1):
-        fail(f"{mode} exited {run.returncode}, so no section family is known")
-    listed = dict(line.split("\t", 1) for line in run.stdout.splitlines() if "\t" in line)
-    families = []
-    for path in paths:
-        name = os.path.basename(path)
-        if listed.get(name):
-            families += listed[name].split(",")
-        elif run.returncode and any(line.startswith((f"{path}:", f"{name}:")) for line in errors):
-            families.append("misc")
-        else:
-            fail(f"{mode} gave no family for {path} and did not name it (exit {run.returncode})")
-    return list(dict.fromkeys(families))
-
-
-def family_entry(runner, family, command):
-    """The matrix entry that runs one family of GUARD_SUITE on `runner`. The name starts with the runner, which the merge tool's
-    DRAFT_TEST_JOB reads, and is unique per runner and family."""
-    return {"os": runner, "name": f"{runner}, guard family {family}", "files": json.dumps([GUARD_SUITE]),
-            "commands": json.dumps({GUARD_SUITE: command}), "env": json.dumps({"GUARD_FAMILY": family})}
-
-
 def leg_command(suite, word, texts):
     """The command the `word` leg runs the HEAVY `suite` with, or None when no job of that OS runs it on a line whose only leading
     words are shard words."""
@@ -961,11 +926,13 @@ def list_class_units(test, base, texts, lists, cmds):
     return problems
 
 
-def guard_family_entries(sections, texts, cmds):
-    """The matrix entries that run each family of the section files `sections` on each of EDITED_LEGS. The families are read only
-    when a leg can run GUARD_SUITE. The Windows run step reads the command map of its OS, not the entry's, so the suite's command
-    is added there."""
-    legs = []
+def guard_section_entries(sections, texts, cmds):
+    """The matrix entries that run GUARD_SUITE on each of EDITED_LEGS with GUARD_SECTIONS set to the edited section files `sections`,
+    so the suite runs the checks those files register and no other. An entry's name starts with its runner, which the merge tool's
+    DRAFT_TEST_JOB reads. The Windows run step reads the command map of its OS, not the entry's, so the suite's command is added there.
+    The paths are the pull request's text: the run job's export step checks them before they reach its env."""
+    value = ",".join(sections)
+    entries = []
     for word, runner in EDITED_LEGS:
         cmd = leg_command(GUARD_SUITE, word, texts)
         if cmd is None:
@@ -973,13 +940,10 @@ def guard_family_entries(sections, texts, cmds):
             continue
         if word == "windows":
             cmds[word][GUARD_SUITE] = cmd
-        legs.append((word, runner, cmd))
-    if not legs:
-        return []
-    families = families_of_sections(sections)
-    for family in families:
-        print(f"run {GUARD_SUITE} with GUARD_FAMILY={family} on {' and '.join(word for word, _, _ in legs)}")
-    return [family_entry(runner, family, cmd) for _, runner, cmd in legs for family in families]
+        print(f"run {GUARD_SUITE} with GUARD_SECTIONS={value} on {word}")
+        entries.append({"os": runner, "name": f"{runner}, guard sections", "files": json.dumps([GUARD_SUITE]),
+                        "commands": json.dumps({GUARD_SUITE: cmd}), "env": json.dumps({"GUARD_SECTIONS": value})})
+    return entries
 
 
 def mutate_entries(paths, base, deleted):
@@ -1157,7 +1121,7 @@ def main():
             print(f"touched-tests: {line}", file=sys.stderr)
         sys.exit(1)
     # After the offences: a section file that cannot be parsed stops the suite's load, and its offence line says why.
-    guard = guard_family_entries(sections, texts, cmds) if sections else []
+    guard = guard_section_entries(sections, texts, cmds) if sections else []
     write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard + mutate_entries(touched + deleted, base, deleted))
 
 

@@ -149,7 +149,7 @@ jobs:
           python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("macos-latest", "ubuntu-latest", "windows-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
-    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`), and so has a guard family's (`windows-latest, guard family kill`), so each entry's check run has its own name; the merge tool reads each by its system token.
+    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`), and so has a guard section entry (`windows-latest, guard sections`), so each entry's check run has its own name; the merge tool reads each by its system token.
     name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
@@ -178,10 +178,11 @@ jobs:
         shell: bash
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      # A guard family entry carries its family as env, {"GUARD_FAMILY": name} as JSON text; an entry of files has none.
-      # The selector's text is not trusted: only GUARD_FAMILY is exported, only with a family name's characters, and never through eval.
-      # The run step of this leg then runs under it, through the same bin/verdict wrap. A read that fails is red, so no entry runs the
-      # whole suite. The added-mutants entry is left out: the Linux run step alone reads its env, so it reaches no other step.
+      # A guard section entry carries the edited section files as env, {"GUARD_SECTIONS": "path[,path...]"} as JSON text; an entry of files
+      # has none. The paths are file names the pull request chose: only GUARD_SECTIONS is exported, only when each path is a .py file
+      # directly under tests/guard with a plain name, and never through eval. The run step of this leg then runs under it, through the
+      # same bin/verdict wrap. A read or check that fails is red, so no entry runs the whole suite. The added-mutants entry is left out: the
+      # Linux run step alone reads its env, so it reaches no other step.
       - name: Export the entry's env
         if: ${{ matrix.env && !contains(matrix.files, 'hooks/mutate_guard.py') }}
         shell: bash
@@ -191,10 +192,11 @@ jobs:
           set -u
           pairs=$(python -c 'import json, os, sys; e = json.loads(os.environ["ENTRY_ENV"]); sys.stdout.buffer.write("".join(k + "\t" + str(v) + "\n" for k, v in e.items()).encode())') || { echo "cannot read the entry env"; exit 1; }
           [ -n "$pairs" ] || { echo "the entry env is empty"; exit 1; }
+          section='tests/guard/[A-Za-z0-9][A-Za-z0-9._-]*[.]py'
           out=""
           while IFS=$'\t' read -r k v; do
-            [ "$k" = GUARD_FAMILY ] || { echo "no export for the env name '$k'"; exit 1; }
-            [[ "$v" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "not a family name: $v"; exit 1; }
+            [ "$k" = GUARD_SECTIONS ] || { printf 'no export for the env name %q\n' "$k"; exit 1; }
+            [[ "$v" =~ ^$section(,$section)*$ ]] || { printf 'not a list of section files: %q\n' "$v"; exit 1; }
             out+="$k=$v"$'\n'
           done <<< "$pairs"
           # Every pair passed, so only now does anything reach GITHUB_ENV.
