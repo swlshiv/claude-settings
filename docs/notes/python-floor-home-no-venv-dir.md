@@ -1,0 +1,1 @@
+- python-floor-home-no-venv-dir: The read-only home message in lint/check_python_floor.py does not name FLOOR_VENV_DIR (#4710 review). Seen: 2026-12-12 x1

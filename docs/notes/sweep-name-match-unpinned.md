@@ -1,0 +1,1 @@
+- sweep-name-match-unpinned: No test pins the sweep's exact name match (#4710 review). Seen: 2026-12-12 x1

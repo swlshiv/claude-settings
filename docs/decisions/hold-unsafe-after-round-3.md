@@ -7,7 +7,7 @@ Owner, 2026-10-15 12:00 CDT. The owner's words:
 - `i basically don't want worse things merging to main, but if something has made an improvement to main and it's just still unfinished then it's still good to merge to main (so say the work was 6 safety holes from before it started to now becoming 3 after the rounds, that's good to merge to main)`
 - `considering AI is judging this, we can have it be that the evaluation is moreso semantic value like if our net expected value is positive the change is allowed`
 
-`roles-review-cap-three` (a change gets three review rounds, CLAUDE.md) holds the short rule. This record is the home of the round rules and holds what that rule lacks:
+`roles-review-cap-three` (a change gets three review rounds, in the `shiv-stylisms` output style) holds the short rule. This record is the home of the round rules and holds what that rule lacks:
 
 - The rounds, in one place (owner, 2026-11-10 15:44 CST, relayed by the retrospective session, corrected 16:07 CST, item 471 a). Words: `yeah i never wanted round 3 if it passed earlier and was so confused to see that it was occuring`; `agreed A -- can look into the sonnet noise thing later`.
   - A round that passes ends review. A guard or check change that passes round 1 or 2 is done and takes no round 3.
