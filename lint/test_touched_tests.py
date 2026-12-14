@@ -2323,65 +2323,6 @@ class ReachedOnLinux(SelectorBase):
         self.assert_reached_not_listed(base, {source: "new\n"}, test)
 
 
-# Run by SectionFamilySelection.suite_registry in a child process. It loads hooks/test_guard.py, which execs every section file, and
-# prints {section file: families}. A check is a case its code adds or a log check it registers. Each one goes to the section file
-# whose code makes the call (the nearest tests/guard frame), so a helper that a file defines counts for that file.
-REGISTRY_DRIVER = r'''
-import builtins, json, os, sys, types
-sys.path.insert(0, os.path.join(sys.argv[1], "hooks"))
-SECTIONS = os.sep + "tests" + os.sep + "guard" + os.sep
-loaded, case_owners, label_owners = [], [], {}
-
-
-def owner_here():
-    frame = sys._getframe(1)
-    while frame is not None:
-        if SECTIONS in frame.f_code.co_filename:
-            return os.path.basename(frame.f_code.co_filename)
-        frame = frame.f_back
-    return None
-
-
-class Cases(list):
-    def append(self, case):
-        owner = owner_here()
-        if owner is not None:
-            case_owners.append((owner, case["family"]))
-        list.append(self, case)
-
-
-class Families(dict):
-    def __setitem__(self, label, family):
-        owner = owner_here()
-        if owner is not None:
-            label_owners.setdefault(label, owner)
-        dict.__setitem__(self, label, family)
-
-
-real_exec = builtins.exec
-
-
-def spy(source, *args):
-    if not (isinstance(source, types.CodeType) and SECTIONS in source.co_filename):
-        return real_exec(source, *args)
-    g = args[0]
-    g["CASES"] = g["CASES"] if isinstance(g["CASES"], Cases) else Cases(g["CASES"])
-    g["LOG_FAMILY"] = g["LOG_FAMILY"] if isinstance(g["LOG_FAMILY"], Families) else Families(g["LOG_FAMILY"])
-    loaded.append(os.path.basename(source.co_filename))
-    return real_exec(source, *args)
-
-
-builtins.exec = spy
-import test_guard  # noqa: E402
-
-registry = {name: set() for name in loaded}
-for owner, family in case_owners:
-    registry[owner].add(family)
-for label, owner in label_owners.items():
-    registry[owner].add(test_guard.LOG_FAMILY[label])
-json.dump({name: sorted(found) for name, found in registry.items()}, sys.stdout)
-'''
-
 
 class SectionFamilySelection(SelectorBase):
     """A pull request that edits a tests/guard/ section file runs that file's family on Linux and on Windows, with GUARD_FAMILY set
@@ -2451,14 +2392,25 @@ class SectionFamilySelection(SelectorBase):
         self.assertFalse(short, f"{len(short)} section file(s) whose checks would not all run on the draft legs:\n" + "\n".join(short))
 
     def suite_registry(self):
-        """The family the suite gives each check of each section file as hooks/test_guard.py registers it: {section file name:
-        sorted families}. The suite loads the section files at import, so this runs it once in a child process, with the guard's
-        own environment variables removed so the child loads the whole suite."""
+        """{section file name: families} from `hooks/test_guard.py --families-of` over every tests/guard file: the families the
+        suite gives each file's checks. A file with no registered check has no stdout line, and its stderr line names it (exit
+        1). Any other stderr line fails the case, so the mode cannot drop a file without a word."""
+        names = sorted(name for name in os.listdir(os.path.join(REPO_ROOT, "tests", "guard")) if name.endswith(".py"))
         env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
-        run = subprocess.run([sys.executable, "-c", REGISTRY_DRIVER, REPO_ROOT], cwd=REPO_ROOT, env=env, capture_output=True,
-                             text=True, timeout=300)
-        self.assertEqual(run.returncode, 0, f"hooks/test_guard.py did not load its section files: {run.stderr[-800:]}")
-        return json.loads(run.stdout)
+        paths = [os.path.join(REPO_ROOT, "tests", "guard", name) for name in names]
+        run = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "hooks", "test_guard.py"), "--families-of", *paths],
+                             cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=300)
+        registry = {}
+        for line in run.stdout.splitlines():
+            name, _, families = line.partition("\t")
+            registry[name] = families.split(",")
+        no_check = ": no registered check"
+        for line in run.stderr.splitlines():
+            self.assertTrue(line.endswith(no_check), f"the mode could not read a file: {line}")
+            registry[line[:-len(no_check)]] = []
+        self.assertEqual(run.returncode, 1 if run.stderr else 0,
+                         f"the mode exits {run.returncode} with stderr {run.stderr!r}")
+        return registry
 
 
 class FamiliesOfMode(unittest.TestCase):
