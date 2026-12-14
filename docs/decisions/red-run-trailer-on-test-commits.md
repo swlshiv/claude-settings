@@ -30,7 +30,7 @@ Known limits:
 - A lone commit with `-F <file>`, `-F -` with no heredoc (a pipe), `-C`, `-c`, `-t`, `--fixup`, `--squash` or an editor, or an `--amend` that stages no test line, is not refused. Tests pin this. An amend is judged on the test lines it stages, not on the ones its commit already holds.
 - A commit with `-F <file>`, `-C`, `-c`, `-t`, `--fixup` or `--squash` before the push makes the whole push no-hit, so an untrailered test commit below it, or in it, is sent. Tests pin this as today's behaviour. Reading those forms would cost a file read or one more git call each, and is not built.
 - A flagged commit below the tip takes two commands to reword (an `amend!` commit, then an autosquash rebase that keeps merges), not one.
-- A reword of a branch rewritten since its push needs the owner, because the push would rewrite pushed history.
+- A reword of a pushed commit needs no owner word. Its push is a forced push with a lease, off the default branch, which decision `stale-safe-force-push` allows with no prompt (owner, 2026-11-23 11:07 CST).
 - A lane begun before the check landed escapes for its commits from before that, unless it is rebased.
 - Conflict-resolution lines in a merge commit are not judged.
 - A `Case: extended` cite of a file that is not `.py` passes when the case name appears anywhere in the file, comments included (a substring match, no parse).
