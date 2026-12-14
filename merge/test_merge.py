@@ -37565,6 +37565,26 @@ class TakeOut(Env):
         self.assertEqual(rc, 1, text)
         self.assertEqual(self.host.dequeued, [], "a batch integration pull request was taken out of the queue: " + text)
 
+    def test_a_session_that_did_not_open_the_pull_request_is_refused_past_the_window_too(self):
+        # Ownership by the body's own link: a local session with an id and no lease or role record (take_out_refusal's last branch).
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only ownership can refuse
+        self.host.body = OTHER_PR_BODY  # another session's link only
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE_SESSION_ID": ROLE_SESSION}):
+            self.assertIsNone(merge.read_merge_record(self.co), "scope: this session holds a merge record, so the ownership branch is not the one that refuses")
+            rc, text = self.take_out()
+        self.assertIn("this session did not open this pull request, so it may not take it out of the queue.", text, "the refusal does not name the ownership check: " + text)
+        self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual(self.host.dequeued, [], "a pull request this session did not open was taken out of the queue: " + text)
+
+    def test_a_session_whose_own_link_is_in_the_body_takes_it_out_past_the_window(self):  # control: the same setup with this session's link
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])
+        self.host.body = OWN_SESSION_LINK + "\n"
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE_SESSION_ID": ROLE_SESSION}):
+            rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [7], "the session's own pull request was not taken out past the window: " + text)
+        self.assertEqual(rc, 0, text)
+
     def test_the_removal_runs_under_the_merge_lock_and_the_queue_is_read_under_it(self):
         self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])
         self.host.lock_probe = self.lock_ref  # True while the merge lock is held on origin
