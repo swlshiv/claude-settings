@@ -65,9 +65,9 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 49e54d4a5c444b45c7f8f0213151ba795afe6781
+Built from store commit 7137ae28de9a8c1f962455d75c5e325486d0eee3
 
-Built from records commit 29daf826699ee2830327fbd938e06fe98156c21c
+Built from records commit 24d56d6ce455305ad0bf0b9fb56b00f56b6b9bcb
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T11:57:48-06:00: `"note that while both can run in parallel is what immapproving im not saying to do these runs that often anywyas remember how i say tjese checks need to ofcur more effectively its aprt of our larger ci plans"` — store own-724-a-qmax-test-beside-checks, step tci-11-qmax-shards
@@ -102,7 +102,7 @@ Built from records commit 29daf826699ee2830327fbd938e06fe98156c21c
 - Coordinator message to triage 8, 00:07 CST Nov 16; filed by triage 8, 2026-11-16T00:07:00-06:00, store text: Lane mailaudit-add-cites-check (session_013NEJL2gg1Dfj5LaFt2TAVh) asked a = step-level gates, or b = exempt push-skip gates, from its assertions 2 and 5. The coordinator picked a at 00:07 CST Nov 16: it keeps the guards and widens nothing. Skipping milestone-due and mutation-report on a skipped push follows ruling own-769-a-narrowed-pr-push. The macOS-on-direct-push line stays with the consultant's open gap. Not owner-typed; undoable: the lane's PR is unmerged, and a pick b would need the owner. CLOSED by the Dec 6 back-date sweep (own-ruled-entries-close-when-record-lands-a part 3): a coordinator lane pick, not an owner ruling (its text says not owner-typed). — store coordinator-mailaudit-cites-gates-a
 - waiting/answers/pick-tiny-job-floor.json; outbox old line 954, 2026-11-12T15:26:23-06:00, store text: Owner page save, 15:26 CST Nov 12, item 587 (pick-tiny-job-floor), pick a: the floor on a tiny job's time limit is the median of all computed limits, not a fixed number. — store tiny-job-floor-is-median, step time-limits-end-hangs-only
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 31, 2026-11-12T14:19:00-06:00, store text: R58, 14:19 CST (plan 0a36899): batch macOS jobs on his MacBook (label claude-settings-mac, GitHub fallback, no fork PR); drafts skip macOS while a batch runs. Home: decision no-merge-during-batch-ci; step ci-batch-mac-runner. — store ow-31-q-max-past-rates-a
-- record, 2026-12-13: Each CI job's cap leaves its slowest run under 80%, ruling text: `Owner, 2026-12-13 19:58 CST: the guard progress beat suite CI step has no step-level time limit.` — ci-job-caps, no step
+- record, 2026-11-01: Each CI job's cap leaves its slowest run under 80%, ruling text: `Owner, 2026-11-01 18:44 CST: each owner repo raises its job caps generously, as a stopgap, until its time-pinned tests are gone.` — ci-job-caps, no step
 - record, 2026-11-13: CI speed is express: the suites bend, not the wait, ruling text: `Owner, 2026-11-13 11:34 CST and 11:36 CST, relayed by runner 10, the session that audited the merge path ("the suites bend, not the wait"; finding 2 of its blin…` — ci-speed-no-time-targets, no step
 - record, 2026-10-28: Step 2 is judged by the real bugs it lets through, ruling text: `Owner, 2026-10-28 13:40 CDT (waiting page item 34, pick b), roadmap step c95, step 2: count the real Windows or Mac bugs that reach main, and weigh that count a…` — ci-step2-bar, no step
 - record, 2026-10-27: CI cuts in steps, checks steps keep running, Windows base jobs follow scope, ruling text: `Owner, 2026-10-27 12:07 CDT (waiting page item 31, pick e), roadmap step c95: trust first, then cut CI in steps.` — ci-cut-in-steps, no step
@@ -125,6 +125,6 @@ Built from records commit 29daf826699ee2830327fbd938e06fe98156c21c
 - record, no date: A CI job fetches full history only when a step reads it, ruling text: `` Owner, 17:47 CST Dec 3, 2026 (id `fb-1747-1`), typed in the Mac lane's chat:… `` — ci-checkout-cut, no step
 - record, 2026-12-03: A container earns its pull only where it pays, ruling text: `73c was typed by the owner in the Mac lane's chat at 17:04 CST, 2026-12-03 ("agreed"), answering the Windows Sim Manager's question 73, which the Mac lane relay…` — ci-container-earns-its-pull, no step
 - record, 2026-12-01: A manual run stays off an open PR's head, ruling text: `Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a manual run when its ref's commit is the head of an open pull request (PR) that shows any run: queu…` — dispatch-not-on-pr-head, no step
-- record, no date: A cancel of a moving CI run is refused, ruling text: `Question: may a session cancel a CI run?` — run-cancel, no step
+- record, no date: A session's cancel of a moving CI run is refused, ruling text: `Question: who may cancel a CI run?` — run-cancel, no step
 - record, 2026-12-12: A copied list fails the check, ruling text: `Dec 12, 2026, 14:12 CST: the owner bans a retyped list.` — copied-lists-fail, no step
 <!-- concept-rulings:end -->
