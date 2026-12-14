@@ -203,6 +203,22 @@ class ChecksYmlTriggers(unittest.TestCase):
             with self.subTest(trigger=trigger):
                 self.assertIn(trigger, names, f"checks.yml on: block lost the {trigger} trigger")
 
+    # Named failure: the pull_request types list ready_for_review, so marking a draft ready starts a second run beside the draft run, which
+    # counts while the merge queue is on. The types keep opened, synchronize and reopened.
+    # The pull_request key is found first, and its types line is the line under it (scope before the subject).
+    def test_pull_request_types_drop_ready_for_review_and_keep_the_other_three(self):
+        self.assertIsNotNone(self.on, "checks.yml has no top-level on: block")
+        rows = self.on[1]
+        at = [i for i, (_, text) in enumerate(rows) if text == "pull_request:"]
+        self.assertEqual(len(at), 1, f"checks.yml on: block has {len(at)} pull_request keys, want one")
+        types = rows[at[0] + 1][1] if at[0] + 1 < len(rows) else ""
+        self.assertTrue(types.startswith("types:"), f"the pull_request trigger has no types line under it: {types!r}")
+        listed = [t.strip() for t in types.split(":", 1)[1].strip().strip("[]").split(",") if t.strip()]
+        for kept in ("opened", "synchronize", "reopened"):
+            self.assertIn(kept, listed, f"checks.yml pull_request types lost {kept}: {listed}")
+        self.assertNotIn("ready_for_review", listed,
+                         f"checks.yml pull_request types still list ready_for_review, so marking a draft ready starts a second run: {listed}")
+
 
 class ReadsTheOnBlock(OnBlockCase):
     SCHEDULE = workflow('on:\n  push:\n  schedule:\n    - cron: "0 6 * * *"\n')
