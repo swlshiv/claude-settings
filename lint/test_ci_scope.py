@@ -3231,6 +3231,20 @@ class FastPrFlag(unittest.TestCase):
                 got = run(["lint/check_glossary.py"], draft=True, rules=rules)
                 self.assertEqual(got.get(PR_FULL), "false", f"a draft pull request ({label}): {PR_FULL} is {got.get(PR_FULL)!r}")
 
+    def job_if(self, name):
+        with open(split.CHECKS, encoding="utf-8") as f:
+            expr = split.all_jobs(f.read()).get(name, {}).get("if")
+        self.assertIsNotNone(expr, f"checks.yml: {name} has no job-level if")
+        return expr
+
+    # Named failure: a draft on a base with no merge queue passes the rollup, so an unqueued draft counts as proven. The flags are the ones
+    # the script wrote for that draft, so the case holds whatever flag a draft carries.
+    def test_a_draft_on_a_base_with_no_merge_queue_gets_no_rollup_pass(self):
+        flags = run(["README.md"], draft=True, rules=PLAIN_RULES)
+        expr = self.job_if("all-jobs-passed")
+        self.assertFalse(split.eval_with(expr, "pull_request", flags, default="false", draft=True),
+                         f"a draft on a base with no merge queue passes the rollup: if {expr}, flags {flags}")
+
     # Control, green on the old script: the queue rule changes pr_full and no other flag.
     def test_the_queue_rule_changes_no_flag_but_pr_full(self):
         for paths in (["README.md"], ["hooks/guard.py"], ["install.sh"]):
