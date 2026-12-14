@@ -260,7 +260,8 @@ if [ -n "$files" ]; then
     case "$f" in
       hooks/mutate_guard.py|hooks/mutate_shared.py|hooks/_nowindow.py|hooks/cut_list.py|hooks/git_bash.py|hooks/tree_export.py|lint/rule_audit.py|testing/tracked_tree.py) selector_changed=1 ;;
     esac
-    # The selector maps a .py path to the suites that test it. No other path: a suite may read it through a folder listing.
+    # The selector also picks a suite that names a changed file's basename in a path it opens, copies or runs, or that matches it by a glob
+    # read. It can miss a data file that product code reads and no suite names, so a code run that changes a non-.py path runs every suite.
     case "$f" in *.py) ;; *) unmapped=1 ;; esac
   done <<< "$files"
   # SCOPE_FILES (the header) skips the guard-inputs pass below, which reads every changed path of the range, and keeps the landed-dir read.
