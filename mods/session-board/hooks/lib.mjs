@@ -28,6 +28,9 @@ const LIVE = new Set(['pending', 'running', 'waiting'])
 // desktop app can arrive as "unclassified", so only these are refused.
 const NON_USER_ORIGINS = new Set(['plugin', 'peer', 'peer-send-message', 'projects-relay', 'channel', 'coordinator', 'observer', 'observer-activity', 'task-notification', 'scheduled-trigger', 'auto-continuation'])
 export const isUserOrigin = origin => !(origin && typeof origin === 'object' && NON_USER_ORIGINS.has(origin.kind))
+// Prompts that end a safe stop. An allow list, unlike isUserOrigin: an origin the host cannot name keeps the stop mark.
+const PERSON_ORIGINS = new Set(['composer', 'bridge', 'sdk'])
+export const isPersonPrompt = origin => PERSON_ORIGINS.has(origin?.kind)
 
 // Plain text for anything shown. Control, format and bidi characters become spaces. Markup
 // characters become "_". Long runs of combining marks go. The result is short and inert.
@@ -660,10 +663,9 @@ export const BRAKE_PY = [
 // What `safeStop` returns once the prompt is queued. The wind-down reads it to know the prompt went.
 export const SAFE_STOP_SENT = 'Safe stop sent.'
 
-// How each prompt the mod sends opens, so a turn it started is told from one the person typed.
+// How each prompt the mod sends opens.
 const SAFE_STOP_LEAD = 'Safe stop. Finish or park the step you are on.'
 const RESUME_LEAD = 'Resume. The person pressed Resume on /board.'
-export const isModPrompt = text => text.startsWith(SAFE_STOP_LEAD) || text.startsWith(RESUME_LEAD)
 
 // /safe-stop. The text goes to the session as a prompt. The handoff hook's own prompt file holds
 // the rules for the file itself. No handoff writer lives in this mod.

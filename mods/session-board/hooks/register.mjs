@@ -7,7 +7,7 @@ import {
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
-  accountReading, readSaved, resumeMessage, isModPrompt,
+  accountReading, readSaved, resumeMessage, isPersonPrompt,
   cpuLines, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
@@ -89,8 +89,19 @@ export function register(on) {
       gen++
       tracker.turnStart()
       // All run on their own; the hook waits at most GRACE_MS.
-      await soon($, Promise.all([loadReadings($), flush($, false), unmarkStopped($, e.text)]))
+      await soon($, Promise.all([loadReadings($), flush($, false)]))
     }
+    return result
+  })
+
+  // The stop mark clears on the person's own prompt, by its origin: the turn's text cannot tell it from a prompt the mod or a
+  // notice sent. The prompt enters first, so the store never holds it back, and a prompt that is dropped keeps the mark. No
+  // .catch(next): after next() it would enter the prompt a second time.
+  on('prompt.submit', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      if (isPersonPrompt(e.origin) && !(result && result.drop)) await soon($, unmarkStopped($))
+    } catch (err) { note($, 'stop mark not cleared: ' + (err && err.message)) }
     return result
   })
 
@@ -416,10 +427,8 @@ async function markStopped($, id) {
   } catch (err) { note($, 'stop mark not written: ' + (err && err.message)) }
 }
 
-// A turn the person types ends the stop. An empty text is a turn with no typed prompt, such as a continuation.
-async function unmarkStopped($, text) {
+async function unmarkStopped($) {
   try {
-    if (!String(text ?? '').trim() || isModPrompt(text)) return
     const id = await ident($)
     if (!ended && isSessionId(id) && id !== staleId) await $.store.delete('stopped:' + id)
   } catch (err) { note($, 'stop mark not cleared: ' + (err && err.message)) }

@@ -21,7 +21,7 @@ One session: agents with status, the last 5 tool calls, files touched, context p
 
 ## Stopped sessions
 
-- A session that got a safe stop, typed or from the wind-down line, is marked stopped. The mark is the store key `stopped:<sessionId>`. A usage drop and a mod reload keep it. A resume prompt, a session end, a `/clear` and a turn you type clear it. The turns the safe-stop and resume prompts start keep it.
+- A session that got a safe stop, typed or from the wind-down line, is marked stopped. The mark is the store key `stopped:<sessionId>`. A usage drop and a mod reload keep it. A resume prompt, a session end, a `/clear` and a prompt you submit (origin `composer`, `bridge` or `sdk`) clear it. A turn start clears nothing. The safe-stop prompt, a background notice, a peer, a schedule and a continuation keep it.
 - The pane puts a Resume button under each stopped row, and one Resume all stopped button. `/board text` writes "stopped" after the row.
 - A press saves a request, the store key `resume:<sessionId>`. It sends no message. Each session reads only its own request on its 30 s beat and sends the resume prompt to itself: read your handoff and go on from its next steps. It waits while its usage level is at or over the wind-down line. A send that fails drops the request and keeps the mark, so press again. A new safe stop drops an older request.
 - A row that is not marked stopped says "not told" while the newest usage reading of its account is at or over the wind-down line. An idle session gets no reading of its own, so no prompt goes to it.
