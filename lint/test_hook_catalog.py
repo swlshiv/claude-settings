@@ -3752,6 +3752,17 @@ def table_cells(line):
     return [cell.strip().strip("`").strip() for cell in line.strip().strip("|").split("|")]
 
 
+def section_of(page, head):
+    """The text under the heading that the pattern `head` matches (its first group holds the hashes), up to the next heading of the
+    same or a higher level, or None when the page has no such heading."""
+    found = head.search(page)
+    if not found:
+        return None
+    rest = page[found.end():]
+    nxt = re.search(r"^#{1,%d} " % len(found.group(1)), rest, re.M)
+    return rest[:nxt.start()] if nxt else rest
+
+
 class OutsiderNumbersSection(Tree):
     """docs/catalog.md's "Outsider fixed numbers" section renders from hooks/limits.json: one row per limit, and a
     change to that file makes the page stale until it is regenerated (decision outsider-fixed-numbers)."""
@@ -3766,12 +3777,7 @@ class OutsiderNumbersSection(Tree):
 
     def section(self, page):
         """The text under the section's heading, up to the next heading of the same or a higher level, or None."""
-        found = SECTION_HEAD.search(page)
-        if not found:
-            return None
-        rest = page[found.end():]
-        nxt = re.search(r"^#{1,%d} " % len(found.group(1)), rest, re.M)
-        return rest[:nxt.start()] if nxt else rest
+        return section_of(page, SECTION_HEAD)
 
     def test_section_has_one_row_per_limit_read_from_the_fixture_file(self):
         root = self.limits_root(LIMITS_ROWS)
@@ -3806,6 +3812,107 @@ class OutsiderNumbersSection(Tree):
         self.assertEqual(code, 1, "--check exits %d after hooks/limits.json changed, not 1: the page is not rendered from that file"
                          % code)
         self.assertIn("catalog", out + err, "--check does not name the stale page: %r" % (out + err))
+
+
+TAG_TITLE = "Tagged size limits"  # the generated section that flags each row of the record's tag table (decision outsider-fixed-numbers)
+TAG_HEAD = re.compile(r"^(#+) %s$" % re.escape(TAG_TITLE), re.M)
+TAG_COLUMNS = ["file", "constant", "value", "flag"]  # the header of the section's table, compared lowercased
+TAG_DECISION = "decisions/outsider-fixed-numbers.md"  # the record that holds the tag table, as a fixture writes it (the real one is in docs/decisions)
+TAG_FILE = "hooks/reply_judge.py"
+TAG_ROWS = [  # (file, constant, value, what it limits): the two rows the fixture's tag table holds
+    (TAG_FILE, "READS_MAX", "3000 characters", "The read list's total size in the reply judge's prompt."),
+    (TAG_FILE, "READ_ITEM_MAX", "200 characters", "One read-list entry. A longer entry is cut to this size."),
+]
+TAG_CODE = "READS_MAX = 3000\nREAD_ITEM_MAX = 200\n"  # the two constants of TAG_ROWS, as the file holds them
+REAL_TAGGED = {"READS_MAX", "READ_ITEM_MAX", "AGENT_FILES_BYTES_MAX", "MAIN_TRANSCRIPT_BYTES_MAX"}  # the four rows of the real tag table
+
+
+def tag_decision(rows):
+    """A decision record whose tag table holds `rows`, laid out as the real record is: the ruling, the kind and home lines, then the table."""
+    head = ("# Only an outsider's or the owner's number may stop or alter a run\n\n"
+            "## The ruling\n\n"
+            "owner, 2026-12-13 12:07 CST: \"this for now, i'll reconsider A someday maybe if i end up getting frustrated\"\n\n"
+            "Kind: process\nHome: lint/find_time_pinned.py\n\n"
+            "## Tag table: uncited self-set size limits\n\n"
+            "| File | Constant | Value | What it limits |\n|---|---|---|---|\n")
+    return head + "".join("| `%s` | `%s` | %s | %s |\n" % row for row in rows)
+
+
+def tagged_rows_of(page):
+    """The rows of the Tagged size limits table in `page`, as a set of (file, constant, value, flag) tuples, or None when the
+    page has no such section or no table with the columns File, Constant, Value and Flag."""
+    section = section_of(page, TAG_HEAD)
+    if section is None:
+        return None
+    cells = [table_cells(line) for line in section.splitlines() if line.strip().startswith("|")]
+    header = [row for row in cells if [c.lower() for c in row] == TAG_COLUMNS]
+    if not header:
+        return None
+    return {tuple(row) for row in cells if row not in header and not row[0].startswith("---")}
+
+
+def tagged_expected(rows):
+    """The table's rows for a tag table holding `rows`: each file, constant and value, flagged `tagged`."""
+    return {(file, constant, value, "tagged") for file, constant, value, _what in rows}
+
+
+class TaggedSizeLimits(Tree):
+    """docs/catalog.md's "Tagged size limits" section flags each row of the record's tag table (decision outsider-fixed-numbers,
+    step size-limit-tag-flag) as `tagged`. The table is closed to that tag table: a size limit in code that no row names gets no
+    row. A citation on a tagged limit does not remove its row (the owner's 11:27 CST Dec 13 words: a tagged limit stays flagged
+    until the owner resolves all of the size limit stuff). The flag is no red build: the page stays current and --check exits 0."""
+
+    def tagged_root(self, rows, code=TAG_CODE):
+        tree = clean()
+        tree[TAG_DECISION] = tag_decision(rows)
+        tree[TAG_FILE] = code
+        root = self.tree(tree)
+        self.publish(root)
+        return root
+
+    def tagged(self, root):
+        rows = tagged_rows_of(read(os.path.join(root, "docs", "catalog.md")))
+        self.assertIsNotNone(rows, "docs/catalog.md has no section '%s' with the columns File, Constant, Value and Flag" % TAG_TITLE)
+        return rows
+
+    def test_the_section_flags_each_row_of_the_tag_table_as_tagged(self):
+        root = self.tagged_root(TAG_ROWS)
+        self.assertEqual(self.tagged(root), tagged_expected(TAG_ROWS),
+                         "the tagged section does not hold one 'tagged' row per row of the record's tag table")
+
+    def test_the_flag_fails_nothing_while_the_page_is_current(self):
+        root = self.tagged_root(TAG_ROWS)
+        self.tagged(root)
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 0, "--check fails on a current page that carries the tagged section: " + out + err)
+
+    def test_a_size_limit_the_tag_table_does_not_name_gets_no_row(self):
+        root = self.tagged_root(TAG_ROWS, code=TAG_CODE + "EXTRA_CHARS = 50\n")
+        self.assertEqual(self.tagged(root), tagged_expected(TAG_ROWS),
+                         "the tagged section lists a size limit that the tag table does not name (EXTRA_CHARS): the section is not closed")
+
+    def test_a_citation_on_a_tagged_limit_does_not_remove_its_row(self):
+        code = ("READS_MAX = 3000  # owner, 2026-12-14 09:30 CST: \"three thousand characters is fine\"\n"
+                "READ_ITEM_MAX = 200\n")
+        root = self.tagged_root(TAG_ROWS, code=code)
+        self.assertEqual(self.tagged(root), tagged_expected(TAG_ROWS),
+                         "a citation on READS_MAX changed or removed its tagged row: approving one limit does not remove its row")
+
+    def test_a_changed_tag_table_makes_the_page_stale_until_regenerated(self):
+        root = self.tagged_root(TAG_ROWS)
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 0, "scope: a page just published does not pass --check: " + out + err)
+        put(root, TAG_DECISION, tag_decision(TAG_ROWS + [(TAG_FILE, "EXTRA_CHARS", "50 characters", "A new row.")]))
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 1, "--check exits %d after the tag table changed, not 1: the tagged section is not rendered from that table"
+                         % code)
+
+    def test_the_real_page_flags_the_four_limits_of_the_reply_judge_read_list(self):
+        rows = tagged_rows_of(read(real_page(PAGE)))
+        self.assertIsNotNone(rows, "the real docs/catalog.md has no section '%s' with the columns File, Constant, Value and Flag" % TAG_TITLE)
+        self.assertEqual({row[1] for row in rows}, REAL_TAGGED,
+                         "the real tagged section does not name the four limits of the record's tag table")
+        self.assertEqual({row[3] for row in rows}, {"tagged"}, "a real tagged row does not carry the flag 'tagged'")
 
 
 class GeneratedPageSet(unittest.TestCase):
