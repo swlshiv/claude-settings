@@ -253,6 +253,11 @@ def lane_head_refs(slug: str) -> tuple[str, str]:
     return (slug, "lane/" + slug)
 
 
+def step_lease_name(slug: str) -> str:
+    """The name of the lease on roadmap step `slug`, the NAME that `lease take` is given (decision lease)."""
+    return "step-" + slug
+
+
 def repo_tag_names(tag: object, slug: str) -> bool:
     """True when `tag` is exactly REPO_TAG plus `slug` (owner/name), the slug compared without case. The one
     reading of a repo tag: no strip, the exact prefix, so a tag one reader accepts the other accepts."""
