@@ -5,9 +5,9 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-13T20:39:06-06:00",
+  "updatedAt": "2026-12-13T20:40:03-06:00",
   "why": "Merge-tool reads count against the owner's 5,000-an-hour GitHub limit.",
-  "note": "20:39 CST Dec 13 triage: the App shiv-merge-reader exists (PR 4785 body: its limit read 15,000 at 12:58 CST). PR 4785, which makes the merge tool read with it, is in the merge queue; not live. The GitHub App session asks him, in its chat, whether Claude sessions get their own read-only App (its pick: measure an hour after 4785 lands). Related: step gh-quota-budget.",
+  "note": "20:39 CST Dec 13 triage: the App shiv-merge-reader exists (PR 4785 body: its limit read 15,000 at 12:58 CST). PR 4785, which makes the merge tool read with it, is in the merge queue; not live. A second read-only App for Claude sessions: the GitHub App session picked measure first, after a refuter (20:40 CST); nothing waits on him. Related: step gh-quota-budget.",
   "source": "GitHub App token lane's message, Dec 13 2026",
   "pr": 4785
 }
