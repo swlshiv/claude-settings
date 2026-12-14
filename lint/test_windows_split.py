@@ -3289,14 +3289,17 @@ class ReadyPullShards(unittest.TestCase):
         keys = [key(st) for st in jobs["checks-windows-merge"]["steps"]]
         self.assertEqual(keys.count(SLICE), 1, f"checks-windows-merge runs {SLICE!r} {keys.count(SLICE)} times, want 1")
 
-    def test_each_windows_slice_host_job_keeps_a_timeout_cap(self):
-        # Named failure: a base job that hosts a Windows slice has no timeout-minutes number, so a hung slice runs to the runner's limit.
-        # The value is not pinned: the stopgap cap moves under ci-job-caps.
+    def test_each_windows_slice_host_job_carries_no_75_cap_and_keeps_its_slice_step(self):
+        # Named failure: a base job that hosts a Windows slice still carries timeout-minutes 75, which owner ruling 22:08 CST Dec 13 2026
+        # removes, or it no longer runs its slice step. The job's net is then GitHub's own limit, and the slice step still runs.
         jobs = windows_jobs(self.text)
-        for name in (GUARD_JOB, "checks-windows-merge"):
-            self.assertIn(name, jobs, f"no {name} job")
-            m = re.search(r"^    timeout-minutes:\s*(\d+)", job_block(self.text, name) or "", re.M)
-            self.assertIsNotNone(m, f"{name} hosts a Windows slice and has no timeout-minutes cap")
+        for name, slice_step in SLICE_OF.items():
+            with self.subTest(job=name):
+                self.assertIn(name, jobs, f"no {name} job")
+                self.assertIsNone(re.search(r"^    timeout-minutes:[ \t]*75\b", job_block(self.text, name) or "", re.M),
+                                  f"{name} hosts a Windows slice and still carries timeout-minutes 75, which owner ruling 22:08 CST Dec 13 2026 removes")
+                keys = [key(st) for st in jobs[name]["steps"]]
+                self.assertEqual(keys.count(slice_step), 1, f"{name} runs {slice_step!r} {keys.count(slice_step)} times, want 1")
 
     def test_the_windows_slice_env_is_set_once_on_a_step_of_each_windows_base_job_and_nowhere_else(self):
         # Named failure: a windows-slice value is set on a job, on the workflow, on a shard, or on a second step, so a run carries it twice.
