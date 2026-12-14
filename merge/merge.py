@@ -10652,7 +10652,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
                     if not any(e and e["head"] == a.fix_check[0] for e in earlier):
                         late = (f"No log on this pull request names {a.fix_check[0]}. Post that round's log first, although the head has moved since: "
                                 f"`merge {a.pr} --review-record --head {a.fix_check[0]} --kind K --guard G --round N:ROLE:MODEL:VERDICT` "  # glossary-ok: the flag --review-record stays
-                                "prints it for a head the pull request had. Then run this fix verifier command again. ")
+                                "prints it for a head still on the branch's line, so not for a force-pushed one. K and G describe the whole pull request as it is now. "
+                                "Its top round must be above the top round of every log already there, or equal to it at the last round. Then run this fix verifier command again. ")
                     print("merge: --fix-check: the reviewed head must be the Head of an earlier review log on this pull request (the newest one, or an older one when the new record carries its rounds, no later log is unreadable, and no later Fix check from that head FAILed), and that log must have no Fix check line or a PASS one. After a PASS one, the head must descend from that Head (the fix verifier reviews every commit since it). A head that is a merge must also be a merge of the base, or of the current head of another open pull request, and the log must read done, with no edit beyond git's merge; a merge that conflicts may edit its conflicted paths only. A clean merge of main needs no fix verifier. " + late + REVIEW_CITE, file=sys.stderr)
                     return 2
             say(review_body(a.pr, a.head, a.kind, a.guard, a.round, a.net_value, fix=a.fix_check, grant=a.grant, accepted=a.accepted).rstrip("\n"))
