@@ -3326,8 +3326,9 @@ class QueueProvenFlag(unittest.TestCase):
 @unittest.skipUnless(BASH, "bash not on PATH")
 class ReadyRunOnTheQueue(unittest.TestCase):
     """The ready run: a pull_request run with action ready_for_review, once a draft is marked ready. While the base has a merge queue,
-    the draft run before the queue counts (owner, 18:49 CST Dec 13 2026), so the ready run starts no lint step. On a base with no
-    queue the ready run starts the lint steps a synchronize run starts, as main does. Flags come from the real scope script."""
+    the draft run before the queue counts only once it is proven (draft_proven, owner 18:49 CST Dec 13 2026). A proven draft leaves the
+    ready run no lint step. An unproven one leaves the lint steps to the ready run, which starts the steps a synchronize run starts. On a base
+    with no queue the ready run starts the lint steps a synchronize run starts, as main does. Flags come from the real scope script."""
 
     def setUp(self):
         with open(split.CHECKS, encoding="utf-8") as f:
@@ -3337,7 +3338,7 @@ class ReadyRunOnTheQueue(unittest.TestCase):
     def starts(self, flags, action):
         """{(lint job, step number): True when that step starts on a pull_request run with this action and these scope flags}."""
         out = {}
-        for job in split.LINT_FAMILY:
+        for job in [*split.LINT_FAMILY, split.CHECKS_DEBT_JOB]:  # the debt retire job carries the same ready clause (checks.yml:1147)
             job_if = self.jobs[job]["if"]
             for n, step in enumerate(step_blocks(job_block(self.text, job) or "")):
                 out[(job, n)] = self.runs(job_if, flags, action) and self.runs(step_key(step, "if"), flags, action)
@@ -3350,11 +3351,32 @@ class ReadyRunOnTheQueue(unittest.TestCase):
         return bool(split.eval_value(expr, "pull_request", "false", draft=False, values=flags, action=action,
                                      results=defaultdict(lambda: "success")))
 
-    # Named failure: a ready run on a queued base starts a lint step, so the same head runs the checks twice, on the draft and again on
-    # the ready run, where the draft run already counts.
-    def test_a_ready_run_on_a_base_with_a_merge_queue_starts_no_lint_step(self):
-        started = [k for k, on in self.starts(run(["README.md"], rules=QUEUE_RULES), "ready_for_review").items() if on]
-        self.assertEqual(started, [], f"the ready run on a base with a merge queue starts lint steps: {started}")
+    # Named failure (F3, draft head 69baa24d1e): the ready run on a queued base starts no lint step even while its draft run is still
+    # running, so the skipped lint jobs read red on the ready run and stay red. Re-pointed from the pin that no lint step starts on that
+    # run whatever the draft's state. Only a proven draft (draft_proven "true") leaves the ready run no lint step. Each other row starts
+    # the lint steps a synchronize run starts on the same queued base. The some-step check keeps the control from passing on no steps.
+    def test_a_ready_run_on_a_merge_queue_base_starts_its_lint_steps_only_when_the_draft_run_is_not_proven(self):
+        synced = self.starts(run(["README.md"], rules=QUEUE_RULES), "synchronize")
+        self.assertIn(True, synced.values(), "no lint step starts on a synchronize run on a queued base, so the control checks nothing")
+        green = {"8": {"scope": "success", "all-jobs-passed": "success"}}
+        cases = {
+            "the draft run passed": (True, [self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD")], green),
+            "the draft run is still running": (False, [self.run_of(9, "HEAD", None, "in_progress"),
+                                                       self.run_of(8, "HEAD", None, "in_progress")], {}),
+            "the draft run failed": (False, [self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD", "failure")], green),
+            "no earlier run could be read": (False, None, None),
+        }
+        for label, (proven, runs, jobs) in cases.items():
+            with self.subTest(draft=label):
+                flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES, runs=runs, jobs=jobs)
+                self.assertEqual(flags.get("queued_ready"), "true", f"{label}: queued_ready is {flags.get('queued_ready')!r}")
+                self.assertEqual(flags.get("draft_proven") == "true", proven, f"{label}: draft_proven is {flags.get('draft_proven')!r}")
+                got = self.starts(flags, "ready_for_review")
+                started = sorted(k for k, on in got.items() if on)
+                if proven:
+                    self.assertEqual(started, [], f"{label}: the ready run starts lint steps though the draft run is proven: {started}")
+                else:
+                    self.assertEqual(got, synced, f"{label}: the ready run starts other lint steps than a synchronize run on the same base: {started}")
 
     # Green control, as main does: with no merge queue the ready run starts the lint steps a synchronize run starts. The some-step check
     # keeps the control from passing on a family with no step at all.
