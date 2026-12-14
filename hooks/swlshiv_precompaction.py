@@ -1434,19 +1434,21 @@ def _lint_transcript():
     return _transcript
 
 
-def read_call_texts(records, skip=None):
+def read_call_texts(records, skip=None, agents=False):
     """The text of each evidence call in `records` (a transcript's records), in order: a read-type tool_use
     (`_is_read`; a shell call must not write) of the main session after the newest `compact_boundary` record (none: the
     whole transcript). The text of a call is the strings of its input, one per line. The one reader of what this
     session read: `backed_premises` (a handoff's Checked stamp) and lint/report_guard.py (a question's Based on line)
     both call it. Not evidence: a record of an agent (isSidechain, or an agent_id), a Write or Edit, a send
     (`_transcript.SEND_TOOLS`), a Read of the path `skip`, and a call whose result failed
-    (`_transcript.failed_tool_use_ids`, over all of `records`). Reads no file."""
+    (`_transcript.failed_tool_use_ids`, over all of `records`). `agents` True counts the reads of an agent's records
+    too (the reply judge: a reply may relay what an agent read); the default keeps them out, as the handoff stamp and
+    the question's Based on line need. Reads no file."""
     _transcript = _lint_transcript()
     failed = _transcript.failed_tool_use_ids(records)
     texts = []
     for rec in records:
-        if rec.get("isSidechain") or rec.get("agent_id"):
+        if not agents and (rec.get("isSidechain") or rec.get("agent_id")):
             continue
         if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
             texts.clear()
