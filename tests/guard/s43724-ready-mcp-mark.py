@@ -60,6 +60,12 @@ RPM_NOCHECKS_VERDICT = os.path.join(RPM, "verdict-nochecks-current-head.jsonl") 
 RPM_NOCHECKS_VERDICT_OLD = os.path.join(RPM, "verdict-nochecks-older-head.jsonl")  # the same run, whose kept lines name feat-current^
 RPM_FG_PATH = os.path.join(RPM, "fg-path-no-marker.jsonl")  # a foreground ready call whose result names an output file and carries no backgroundTaskId, then a read of that file
 RPM_MOVED_PASS = os.path.join(RPM, "moved-pass-current-head.jsonl")  # a ready run the harness moved to the background after its timeout (no run_in_background key), then a read of its output
+# Wrapper scripts (ruling 23:24 CST Dec 12, 2026). A call with no ready flag in its text stands for the pass line its own result holds. A call whose own
+# text holds a ready line (an echoed one) counts for nothing, and an agent's scripts are not read this way.
+RPM_SCRIPT_PASS = os.path.join(RPM, "script-pass-current-head.jsonl")  # a foreground wrapper script whose result holds the pass on feat-current
+RPM_SCRIPT_OLD = os.path.join(RPM, "script-pass-older-head.jsonl")     # the same call, its result holds the pass on feat-current^
+RPM_SCRIPT_ECHO = os.path.join(RPM, "script-echo-pass.jsonl")          # a call that echoes the pass on feat-current from its own text; its result is that line
+RPM_SCRIPT_AGENT = os.path.join(RPM, "script-agent-pass.jsonl")        # this session spawned AGENT_SCRIPT, whose wrapper script's result holds the pass on feat-current
 # Remedy text: a refusal whose session holds a background start for `merge <pr> --ready` on the same pull request, with its output path, and
 # no later read of that path, names the path and says to Read it once the run finishes, then repeat the call. The verdict stays refuse.
 RM_OTHER_PR = os.path.join(RPM, "remedy-other-pr.jsonl")         # a background `merge 13 --ready` start; its file names #13
@@ -84,6 +90,7 @@ AGENT_STRAY = "a1f0e9d8c7b6a504"
 AGENT_FOREIGN = "a1f0e9d8c7b6a505"
 AGENT_TAIL = "a1f0e9d8c7b6a506"
 RPM_AGENT_TAIL = os.path.join(RPM, "agent-pass-tail.jsonl")  # this session spawned AGENT_TAIL; its ready pass sits before the last read cap of its file
+AGENT_SCRIPT = "a1f0e9d8c7b6a507"
 
 
 def _rpm_pass(sha):
@@ -102,6 +109,21 @@ RPM_WRAPPER_CMD = "bash ready-wait.sh 12"  # a wrapper script that runs the read
 def _rpm_ready_run(tool_id, *results):
     """One paired Bash call, `merge 12 --ready`, whose result lines are `results`."""
     return [role_use(tool_id, "Bash", {"command": MERGE_SHIM + " 12 --ready"}), role_result(tool_id, "\n".join(results))]
+
+
+def _rpm_wrapper_run(tool_id, *results):
+    """One paired Bash call, the wrapper script RPM_WRAPPER_CMD, whose result lines are `results`."""
+    return [role_use(tool_id, "Bash", {"command": RPM_WRAPPER_CMD}), role_result(tool_id, "\n".join(results))]
+
+
+def _rpm_echo_command(line):
+    """The command text of a call that echoes the ready pass line `line`."""
+    return "echo '%s'" % line
+
+
+def _rpm_echo_run(tool_id, line):
+    """One paired Bash call that echoes the ready pass line `line` from its own text. Its result is that line."""
+    return [role_use(tool_id, "Bash", {"command": _rpm_echo_command(line)}), role_result(tool_id, line)]
 
 
 def _rpm_verdict_run(tool_id, *results):
@@ -347,6 +369,7 @@ def _build_readymark():
         AGENT_OWN: [role_use("agent-own-ls", "Bash", {"command": "ls"}), role_result("agent-own-ls", "notes.txt")],
         AGENT_STRAY: _rpm_ready_run("agent-stray-ready", _rpm_pass(current), RPM_DRAFT_LINE),
         AGENT_FOREIGN: _rpm_ready_run("agent-foreign-ready", _rpm_pass(current), RPM_DRAFT_LINE),
+        AGENT_SCRIPT: _rpm_wrapper_run("agent-script-ready", _rpm_pass(current), RPM_DRAFT_LINE),
     }
     spawns = {
         RPM_AGENT_PASS: _rpm_agent_spawn("spawn-now", AGENT_NOW, "ready checks in the foreground"),
@@ -354,11 +377,18 @@ def _build_readymark():
         RPM_AGENT_STRAY: _rpm_agent_spawn("spawn-own", AGENT_OWN, "a listing, no ready run"),
         RPM_AGENT_FOREIGN: _rpm_agent_spawn("spawn-foreign", AGENT_FOREIGN, "ready checks, in another folder"),
         RPM_AGENT_OTHER: _rpm_agent_spawn("spawn-other", AGENT_FOREIGN, "ready checks"),
+        RPM_SCRIPT_AGENT: _rpm_agent_spawn("spawn-script", AGENT_SCRIPT, "a wrapper script"),
     }
     _rpr_need(_rpm_pass(current) in "\n".join(agent_rows[AGENT_NOW]), "the agent of the pass case does not hold the pass on the current head")
     _rpr_need(_rpm_pass(older) in "\n".join(agent_rows[AGENT_OLD]), "the agent of the older-head case does not hold the older pass")
     _rpr_need(AGENT_OWN in "\n".join(spawns[RPM_AGENT_STRAY]) and AGENT_STRAY not in "\n".join(spawns[RPM_AGENT_STRAY]),
               "the stray case's session spawns its own agent and never the stray one")
+    # Scope before subject: the wrapper's call holds no ready flag, so only its output can make a pass; the echo call holds, in its own text,
+    # the pass line the guard reads, which is what makes the guard count it for nothing.
+    _rpr_need(not any(flag in RPM_WRAPPER_CMD for flag in ("--ready", "--confirm", "--fast-checks")),
+              "the wrapper command holds a ready flag, so it is a ready run and not a script")
+    _rpr_need(ready_merge.ready_line_pattern(ready_merge.READY_PASS_FMT).search(_rpm_echo_command(_rpm_pass(current))) is not None,
+              "the echo command holds no pass line the guard reads, so its case would pin nothing")
     lines = {
         RPM_NO_PASS: _rpm_ready_run("ready-none", "merge: #12 stays a draft. Mark it ready after its draft run shows."),
         RPM_OLD_PASS: _rpm_ready_run("ready-old", _rpm_pass(older), "merge: #12 stays a draft. Mark it ready after its draft run shows."),
@@ -416,6 +446,10 @@ def _build_readymark():
         + _rpm_bg_read("fg-path-read", "fgpass", outputs["fgpass"]),
         RPM_MOVED_PASS: _rpm_moved_start("moved-start", "bgmoved", MERGE_SHIM + " 12 --ready")
         + _rpm_bg_read("moved-read", "bgmoved", outputs["bgmoved"]),
+        RPM_SCRIPT_PASS: _rpm_wrapper_run("script-now", _rpm_pass(current), RPM_DRAFT_LINE),
+        RPM_SCRIPT_OLD: _rpm_wrapper_run("script-old", _rpm_pass(older), RPM_DRAFT_LINE),
+        RPM_SCRIPT_ECHO: _rpm_echo_run("script-echo", _rpm_pass(current)),
+        RPM_SCRIPT_AGENT: spawns[RPM_SCRIPT_AGENT],
         RM_OTHER_PR: _rpm_bg_start("remedy-other-start", "rmother", MERGE_SHIM + " 13 --ready"),
         RM_READ_NOPASS: _rpm_bg_start("remedy-nopass-start", "bgpartial", MERGE_SHIM + " 12 --ready")
         + _rpm_bg_read("remedy-nopass-read", "bgpartial", outputs["bgpartial"]),
@@ -425,7 +459,7 @@ def _build_readymark():
             handle.write("\n".join(rows) + "\n")
     # Each agent's transcript sits in the folder of the session that spawned it, where the harness writes it.
     for parent, agent in ((RPM_AGENT_PASS, AGENT_NOW), (RPM_AGENT_OLD, AGENT_OLD), (RPM_AGENT_STRAY, AGENT_OWN),
-                          (RPM_AGENT_STRAY, AGENT_STRAY), (RPM_AGENT_OTHER, AGENT_FOREIGN)):
+                          (RPM_AGENT_STRAY, AGENT_STRAY), (RPM_AGENT_OTHER, AGENT_FOREIGN), (RPM_SCRIPT_AGENT, AGENT_SCRIPT)):
         path = own_session.agent_transcript_path(parent, agent)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
@@ -443,7 +477,8 @@ lazy_fixture([RPM_NO_PASS, RPM_OLD_PASS, RPM_PASS, RPM_CLAIM_PASS, RPM_CONFIRM_P
               RPM_OTHER_PR, RPM_SKIPPED_PASS, RPM_SKIPPED_OLD, RPM_VERDICT_PASS, RPM_VERDICT_ONLY,
               RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD, RPM_FG_PATH, RPM_MOVED_PASS, RM_OTHER_PR, RM_READ_NOPASS,
               RPM_BG_NOTICE_OLD, RPM_BG_NOTICE_UNSTARTED, RPM_BG_NOTICE_FAILED, RPM_BG_NOTICE_NOPASS, RPM_BG_NOTICE_NOSTART,
-              RPM_AGENT_PASS, RPM_AGENT_OLD, RPM_AGENT_STRAY, RPM_AGENT_FOREIGN, RPM_AGENT_OTHER, RPM_BRACKET_PASS, RPM_BRACKET_OLD], _build_readymark)
+              RPM_AGENT_PASS, RPM_AGENT_OLD, RPM_AGENT_STRAY, RPM_AGENT_FOREIGN, RPM_AGENT_OTHER, RPM_BRACKET_PASS, RPM_BRACKET_OLD,
+              RPM_SCRIPT_PASS, RPM_SCRIPT_OLD, RPM_SCRIPT_ECHO, RPM_SCRIPT_AGENT], _build_readymark)
 
 
 def rpm_mcp(name, expected, transcript, fake=GHREADY_CURRENT, carries=(), lacks=(), cwd=RPR_REPO, **tool_input):
@@ -525,6 +560,18 @@ rpm_mcp("ready-mcp-mark: MCP draft false after a Record-claim stop with no ready
         RPM_CLAIM_STOP, fake=GHREADY_CLAIM, owner="y", repo="x", pullNumber=12, draft=False)
 rpm_mcp("ready-mcp-mark: MCP draft false after a Record-claim stop with no ready checks, naming an older head, is refused", "deny",
         RPM_CLAIM_STOP_OLD, fake=GHREADY_CLAIM, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+# W1. A wrapper script (a call with no ready flag in its text) stands for the pass line its own result holds, as a ready run does. Its control is the
+# same call on an older head, which is refused. Red on the old code: the old guard reads no pass from a call without a ready flag.
+rpm_mcp("ready-mcp-mark: MCP draft false after a foreground wrapper-script pass on the current head is allowed", "allow", RPM_SCRIPT_PASS,
+        owner="y", repo="x", pullNumber=12, draft=False)
+rpm_mcp("ready-mcp-mark: MCP draft false after a foreground wrapper-script pass on an older head is refused", "deny", RPM_SCRIPT_OLD,
+        carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+# W2. A call whose own text holds a ready line counts for nothing: an echoed or pasted line is typed text, not the merge tool's output. Its control is W1.
+rpm_mcp("ready-mcp-mark: MCP draft false after a wrapper-script pass echoed in its own call text is refused", "deny", RPM_SCRIPT_ECHO,
+        carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+# W3. An agent's scripts are not read this way. Its control is the agent's own ready run on the current head, which is allowed (A1 below).
+rpm_mcp("ready-mcp-mark: MCP draft false after an agent this session spawned ran a wrapper-script pass is refused", "deny", RPM_SCRIPT_AGENT,
+        carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
 # B1. A background ready run's pass reaches the guard through the session's own read of its output file, a Read of the path or a Bash
 # cat of it, or through a completed notice that names the file. Each shows the pass for the run's head. Each case pins that such a read counts.
 rpm_mcp("ready-mcp-mark: MCP draft false after a background ready pass read by Read is allowed", "allow", RPM_BG_READ,
