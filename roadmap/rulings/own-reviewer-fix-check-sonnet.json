@@ -1,0 +1,11 @@
+{
+  "id": "own-reviewer-fix-check-sonnet",
+  "at": "2026-12-13T22:42:00-06:00",
+  "title": "The reviewer fix check stays Sonnet at xhigh effort with a 500k window",
+  "ruling": "Owner, 22:42 CST Dec 13, in the compaction sizing chat (relayed by that session): \"then just keep it to sonnet, xhigh please / 500k\", answering which window the reviewer fix check gets after he asked for \"make reviewer fix check opus medium 400k\" and one role file holds one window. So the fix check stays on Sonnet at xhigh effort with a 500k window.",
+  "quote": "then just keep it to sonnet, xhigh please / 500k",
+  "source": "Message from session \"Size compaction per lane and role with Shivam\" to triage, 22:42 CST Dec 13 2026, quoting the owner (relayed; wording not checked by triage).",
+  "status": "open",
+  "supersedes_none": "replaces his own earlier pick of the same evening, which was never filed as a ruling",
+  "step": "role-models-and-windows"
+}

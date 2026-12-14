@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-13T22:40:23-06:00",
+  "updatedAt": "2026-12-13T22:42:31-06:00",
   "why": "His picks from the compaction sizing chat, such as test-author compacting in 147 of 529 runs since Dec 11 (that lane's measure).",
-  "note": "In flight on branch role-models-windows (on origin, 3f8909d28b), filed in decision agent-model-cap (lane, relayed). His test-author pick: ruling own-test-author-sonnet-low-550k. 22:40 CST Dec 13: he said \"make reviewer fix check opus medium 400k\", but one role file holds one window and the reviewer's is 500k; the choice is open with him in that chat (lane, relayed).",
+  "note": "In flight on branch role-models-windows (on origin, 3f8909d28b), filed in decision agent-model-cap (lane, relayed). His test-author pick: ruling own-test-author-sonnet-low-550k. 22:40 CST Dec 13: he said \"make reviewer fix check opus medium 400k\", but one role file holds one window and the reviewer's is 500k; he answered 22:42 CST: \"then just keep it to sonnet, xhigh please / 500k\" (ruling own-reviewer-fix-check-sonnet, relayed).",
   "source": "message from session \"Size compaction per lane and role with Shivam\", 22:18 CST Dec 13 2026"
 }
