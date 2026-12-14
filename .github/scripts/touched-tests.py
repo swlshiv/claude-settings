@@ -15,7 +15,7 @@ an empty matrix. Any doubt keeps the whole-diff pick below.
 Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files, any                    every test file or unit the Windows or macOS list holds (their union; the Linux leg's tests are in matrix and
                                 commands_linux only, and a guard section entry is in matrix only), and whether it is non-empty
-  files_windows, any_windows    the tests the Windows job runs
+  files_windows, any_windows    the tests the Windows jobs run
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
   matrix                        {"include": [{"os", "files"}]}, one entry for a macOS leg that has tests, and one per non-empty Windows shard
                                 (WINDOWS_SHARDS) and Linux shard (LINUX_SHARDS); files is a JSON list as text. A shard entry also has "name"
@@ -946,8 +946,6 @@ LINUX_SHARDS = 3
 # shards, and drops no test.
 WINDOWS_SHARDS = 4
 SECONDS_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suite-seconds.json")
-# The seconds of an entry the table has no number for. The table lists each file whose one whole run takes more than a minute.
-UNLISTED_SECONDS = 60
 
 
 def shard_entries(runner, shards, commands=None):
@@ -972,7 +970,7 @@ def linux_entries(files, commands):
 def windows_items(files):
     """{item: (seconds, entry)} for the Windows pick `files`. An item is an entry, or, for a class unit whose `windows_units` row of
     SECONDS_TABLE has `parts` over 1, each `unit::i/parts` of it, with its share of the seconds; class-shard.py runs one. An entry's
-    seconds are its `windows_units` row's, else its `files` row's, else UNLISTED_SECONDS. A table that cannot be read, or a picked
+    seconds are its `windows_units` row's, else its `files` row's, else the table's `windows_unlisted_s`. A table that cannot be read, or a picked
     entry's row with no positive number of seconds or with `parts` it cannot run, exits 1. No files, and the table is not read."""
     items = {}
     if not files:
@@ -980,9 +978,9 @@ def windows_items(files):
     try:
         with open(SECONDS_TABLE, encoding="utf-8") as f:
             table = json.load(f)
-        units, rows = table["windows_units"], table["files"]
+        units, rows, unlisted = table["windows_units"], table["files"], {"s": table["windows_unlisted_s"]}
         for entry in files:
-            row = units.get(entry, rows.get(entry, {"s": UNLISTED_SECONDS}))
+            row = units.get(entry, rows.get(entry, unlisted))
             seconds, parts = row["s"], row.get("parts", 1)
             if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not seconds > 0:
                 fail(f"{SECONDS_TABLE} gives {entry} the seconds {seconds!r}, so the Windows split is unknown")
