@@ -13,9 +13,10 @@ nothing. It fails safe: any other state, another open PR on the same head branch
 fails cancels nothing, and an unreadable input exits non-zero so the run shows red; the draft path names such a read
 "unknown".
 
-GitHub does not cancel a queue run when the queue replaces its group, and no event says it did: the new group's run is the
-signal. With --replaced-queue it reads its own run, which names the new group, and cancels what select_replaced_queue_runs
-picks. A read that fails cancels nothing and exits non-zero. Stdlib only, hooks/_nowindow.py included.
+GitHub does not cancel a queue run when the queue replaces its group, and no Actions trigger reports a replaced group:
+the new group's run is the signal. With --replaced-queue it reads its own run, which names the new group, and cancels what
+select_replaced_queue_runs picks, less each run whose group branch still exists. A read that fails cancels nothing and
+exits non-zero. Stdlib only, hooks/_nowindow.py included.
 """
 import datetime
 import json
@@ -36,7 +37,7 @@ ACTIVE_STATUSES = ("queued", "in_progress", "waiting", "pending", "requested")
 # .github/workflows/checks.yml).
 CHECKS_WORKFLOW = "checks"
 QUEUE_ARG = "--replaced-queue"
-# The branch of a merge queue group: gh-readonly-queue/<base>/pr-<number>-<sha>.
+# The branch of a merge queue group: gh-readonly-queue/<base branch>/pr-<number>-<base sha>.
 QUEUE_BRANCH = re.compile(r"gh-readonly-queue/(.+)/pr-([0-9]+)-[0-9a-f]+")
 DRAFT_EVENT = "converted_to_draft"
 TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
@@ -175,7 +176,8 @@ def select_replaced_queue_runs(runs, own_run, repo):
     """The ids of the queue runs a newer group replaced. own_run is the run a merge_group event started. A pick is an
     unfinished merge_group `checks` run of this repo, for the same PR, at another head than own_run, and never the newest
     such run in the list (run ids rise with creation). The newest is kept even when own_run is at another head: a cancel
-    job that started late must not cancel a group newer than its own."""
+    job that started late must not cancel a group newer than its own. Run id order does not prove a group is gone, so the
+    caller also keeps each pick whose group branch still exists."""
     group = _queue_group(own_run)
     head = own_run.get("head_sha") if group else None
     if not head or not isinstance(runs, list):
@@ -256,6 +258,16 @@ def list_open_prs_on_head(repo, pr):
                         "-f", f"head={owner}:{pr['head']['ref']}", "-f", "per_page=100", "--jq", ".[]"])
 
 
+def list_live_queue_branches(repo):
+    """The branches of the merge queue groups that still exist. A group the queue replaced has lost its branch."""
+    refs = _json_lines(["-X", "GET", "--paginate", f"repos/{repo}/git/matching-refs/heads/gh-readonly-queue/",
+                        "--jq", ".[]"])
+    names = [ref.get("ref") if isinstance(ref, dict) else None for ref in refs]
+    if not all(isinstance(name, str) and name.startswith("refs/heads/") for name in names):
+        raise ReadError("a live queue ref names no branch")
+    return {name[len("refs/heads/"):] for name in names}
+
+
 def cancel_runs(repo, ids):
     """Asks GitHub to cancel each run and returns how many could not be."""
     failed = 0
@@ -276,7 +288,12 @@ def cancel_replaced_queue_runs(repo, own_run_id):
         own_run = _read_object(f"repos/{repo}/actions/runs/{own_run_id}", "the own run")
         if _queue_group(own_run) is None:
             raise ReadError("the own run names no merge queue group")
-        ids = select_replaced_queue_runs(list_active_runs(repo), own_run, repo)
+        runs = list_active_runs(repo)
+        picked = select_replaced_queue_runs(runs, own_run, repo)
+        # Read after the run list: a group that formed during the list is then among the live branches.
+        live = list_live_queue_branches(repo)
+        branches = {run.get("id"): run.get("head_branch") for run in runs}
+        ids = [run_id for run_id in picked if branches[run_id] not in live]
         failed = cancel_runs(repo, ids)
     except ReadError as e:
         print(f"nothing cancelled: unknown: {e}", file=sys.stderr)

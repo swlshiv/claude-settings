@@ -7,8 +7,9 @@ name: cancel-on-close
 # the PR, so a PR cannot change the script. A same-repo PR author can already write to the repo, and a fork's token is
 # read-only. On a pull_request event the script re-reads the PR state and cancels nothing unless the PR is closed or an
 # open draft.
-# GitHub does not cancel a queue run whose group the queue replaced, and no merge_group type reports it. So a new group
-# (checks_requested) cancels the older unfinished checks runs of the same pull request.
+# GitHub does not cancel a queue run whose group the queue replaced, and no Actions trigger reports a replaced group (the
+# webhook's destroyed action cannot start a workflow). So a new group (checks_requested) cancels the older unfinished
+# checks runs of the same pull request whose group branch no longer exists.
 on:
   pull_request:
     types: [closed, converted_to_draft]
