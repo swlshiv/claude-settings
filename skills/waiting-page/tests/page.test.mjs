@@ -4957,10 +4957,18 @@ const stackComments = async (page, items) => {
     await page.waitForFunction((id) => !!window.__answers()[id], it.id);
   }
 };
-for (const [h, scheme] of [[700, "light"], [700, "dark"], [844, "light"], [844, "dark"]]) {
-  test(`strip polish: receipt box at 390 by ${h} px, ${scheme}, five stacked receipts: at most 40% of the screen, exactly 40% at the top, middle and bottom stops, scrolls inside, newest receipt in view, top on screen`, async (t) => {
-    const page = await open(t, { items: STACK, viewport: { width: 390, height: h }, hasTouch: true, scheme }); if (!page) return;
+// The bound on the receipts and the Send row together (docs/design/page-sheet-bar-fixes-notes.md, item 5): 40% of the screen. On a short
+// screen (500 px or less) the design's 9.5rem floor, 152 px, holds instead: at 375 px high that is 40.5%. The brief says 40%; the conflict is
+// reported, and the case follows the design's floor so the build is not asked for less than the design draws.
+const barCap = (vh) => Math.max(0.4 * vh, vh <= 500 ? 152 : 0);
+const BAR_SIZES = [[390, 700, "light"], [390, 700, "dark"], [390, 844, "light"], [390, 844, "dark"], [667, 375, "light"], [1280, 800, "light"]];
+for (const [w, h, scheme] of BAR_SIZES) {
+  test(`strip polish: receipt box at ${w} by ${h} px, ${scheme}, five stacked receipts: the receipts and Send row take at most 40% of the screen (9.5rem on a short one); on a phone, exactly 40% at the top, middle and bottom stops, scrolls inside, newest receipt in view, top on screen`, async (t) => {
+    const page = await open(t, { items: STACK, viewport: { width: w, height: h }, hasTouch: true, scheme }); if (!page) return;
     await stackComments(page, STACK);
+    const bar = await page.evaluate(() => document.getElementById("bar").getBoundingClientRect().height);
+    assert.ok(bar <= barCap(h) + 0.5, `at ${w} by ${h} the receipts and Send row take ${Math.round(bar)} px, over the ${Math.round(barCap(h))} px cap (40% of the screen, 9.5rem on a short one)`);
+    if (w !== 390) return;
     await ensureScroller(page);
     const m = await page.evaluate(() => {
       const box = document.getElementById("sent"), r = box.getBoundingClientRect(), sc = window.__scroller(), cs = getComputedStyle(sc);
