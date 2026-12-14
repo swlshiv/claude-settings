@@ -1,0 +1,12 @@
+{
+  "id": "sim-release-after-live-swap",
+  "title": "sim-test's release fails when the live settings copy is replaced mid-run",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-14T01:30:15-06:00",
+  "why": "The running script names bin/sim-lease inside a claude-settings-live-<sha> folder that is gone after the live copy is replaced, so the release fails (\"No such file or directory\").",
+  "note": "Filed 01:30 CST Dec 14 from the Resource Manager (relayed, via Degen lanes; not checked). Seen twice: Degen web lane about 04:15 CST Dec 13 (no lease left stuck), Degen screens lane about 01:30 CST Dec 14. Triage found no open step for it on the roadmap; prior work in code not searched.",
+  "source": "Resource Manager message to triage, 01:29 CST Dec 14 2026"
+}
