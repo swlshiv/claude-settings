@@ -27,8 +27,9 @@ Interface the hook must match:
 - A model answer {"ok": false, "reason": R} refuses through guard_core.refuse(): a PreToolUse deny
   that holds R and the override line, and one guard.log deny line. An override lifts it: one stdout line
   that names the lifted rule (tests/lift_line.py names_lift), and no deny.
-- Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus.
-  Every other refusal is liftable.
+- Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus, and an Explore whose
+  brief's first non-blank line carries the Audit: marker on opus (that Explore is Sonnet only). Every other refusal is
+  liftable, so a plain Explore on opus stays liftable.
 - The Explore remedy: the spawn prompt's fix clause and the Agent fallback reason name the audit marker,
   EXPLORE_AUDIT_MARKER in hooks/guard.py, read at test time and never copied here.
 - Any model error, or malformed input, fails open: no deny, exit 0, one stderr line.
@@ -758,10 +759,23 @@ def case_explore_row_is_vetoed():
               r.reason()[-160:])
         check("explore: an audit Explore on %s gets one model call, the one the veto then refuses" % label,
               len(r.calls) == 1, detail(r))
-    # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus, and on a builder with no model field.
-    # A spawn on any of these with no order makes no call, so the model's deny of an order is the only thing to lift.
+    # An Explore whose brief's first non-blank line carries the Audit: marker is Sonnet only (decision agent-model-cap,
+    # owner typed 22:29 CST Dec 13, 2026). Its Opus spawn is vetoed too: no override lifts the judge's deny.
+    audit = "Audit: " + PAGE_ORDER
+    r = run_hook(spawn_input("Explore", model="opus", brief=audit), answer=FLAG, pass_=(SID_A, TIMED))
+    d = r.deny() or {}
+    check("explore: an Audit: Explore on opus stays denied under a timed override",
+          r.code == 0 and d.get("permissionDecision") == "deny" and "\toverride\t" not in r.log, detail(r))
+    check("explore: an Audit: Explore on opus carries the no-override line",
+          bool(constant) and constant.strip() in r.reason() and "override 15m" not in r.reason(), r.reason()[-160:])
+    check("explore: an Audit: Explore on opus gets one model call, the one the veto then refuses",
+          len(r.calls) == 1, detail(r))
+    # Not vetoed: the model's deny of an order on an Explore spawn on sonnet or opus (with no Audit: marker), an Audit:
+    # Explore on sonnet, and a builder with no model field. A spawn on any of these with no order makes no call, so the
+    # model's deny of an order is the only thing to lift.
     for label, inp in (("an Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=PAGE_ORDER)),
                        ("an Explore spawn on opus", spawn_input("Explore", model="opus", brief=PAGE_ORDER)),
+                       ("an Audit: Explore spawn on sonnet", spawn_input("Explore", model="sonnet", brief=audit)),
                        ("a builder spawn with no model field", spawn_input("builder", model=None, brief=PAGE_ORDER))):
         r = run_hook(inp, answer=FLAG, pass_=(SID_A, TIMED))
         check("explore: %s is not vetoed, a timed override lifts it" % label,
