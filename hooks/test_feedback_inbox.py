@@ -768,6 +768,24 @@ def case_guard_all_jotted_passes_silently():
                                                 items=JOTTED_ITEMS))
     write_file(handoff_of(cfg, sid), JOTTED_HANDOFF)
     expect_silent("guard: all jotted, open ids in the handoff, passes silently", guard(cfg, sid))
+    # answered-mark-needs-sent-reply: an open `[question] -> answered` item needs a reply after the owner's message
+    # that holds the answer. No transcript keeps the silent pass above. The rows below run the guard on a transcript.
+    jotted_text = "fb: a jotted burst\nsecond line"
+    for n, (label, records, blocks) in enumerate((
+            ("a reply after the owner's message", [owner_rec(jotted_text), said_rec("Answer: keep it.")], False),
+            ("no reply after the owner's message", [owner_rec(jotted_text),
+                                                    used_rec("Read", {"file_path": "a-ruling.md"})], True),
+            ("a reply only before the owner's message", [said_rec("Answer: keep it."), owner_rec(jotted_text),
+                                                        used_rec("Read", {"file_path": "a-ruling.md"})], True))):
+        cfg2, sid2 = new_cfg(), "jotted-reply-%d" % n
+        write_file(inbox_of(cfg2, sid2), render_block(jotted_text, items=JOTTED_ITEMS))
+        write_file(handoff_of(cfg2, sid2), JOTTED_HANDOFF)
+        write_transcript(cfg2, sid2, records)
+        p = guard(cfg2, sid2, transcript=transcript_of(cfg2, sid2))
+        if blocks:
+            expect_block("guard: answered question, %s" % label, p, named=("fb-0958-3",))
+        else:
+            expect_silent("guard: answered question, %s, passes silently" % label, p)
 
 
 def case_guard_message_without_items_blocks_and_names_it():
