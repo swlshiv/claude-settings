@@ -2367,7 +2367,7 @@ class Host:
         red = [f"{k}: {b} {l}".strip() for k, rows in live.items() for b, l in rows if b not in ("pass", "skipping", "pending")]
         pending = sorted({k for k, rows in live.items() if any(b == "pending" for b, _ in rows)} | {k for k in names if not got.get(k)})
         if live and not red and not pending and not any(b == "pass" for rows in live.values() for b, _ in rows):
-            fix = ("Push anew, or close and reopen a ready PR: marking a PR ready starts no run" if DRAFT_SKIP_CHECK in names
+            fix = ("Start a run with a new push, or by closing and reopening a ready PR: marking a PR ready starts no run. Mark a draft ready once a run passes" if DRAFT_SKIP_CHECK in names
                    else f"Do not dispatch on `{branch}`. Either push anew, or {EMPTY_COMMIT_ROUTE}")
             fix += f". {READY_ROUTES}"
             red = [f"{NO_CHECK_RAN}. {fix}"]
