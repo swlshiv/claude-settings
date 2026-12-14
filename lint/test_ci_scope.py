@@ -15,10 +15,9 @@ Output names pinned (the `scope` job re-exports them as job outputs):
   records_only_skip  true exactly when the records-only shortcut forced the 13 flags off (RecordsOnlyPush pins it)
   records_only_short_run  true exactly when no test flag is on (RecordsOnlyShortRun pins it; the heavy jobs skip on it)
   DOC_FLAGS  doc_decisions, doc_rules, doc_skills, doc_agents, doc_glossary, doc_map, doc_other, doc_any (DocGroups pins them)
-  pr_full    false on a draft pull_request (env DRAFT=true), on a pull_request whose base has a merge_queue rule,
-             and on a schedule whose QUEUE_PROVEN is exactly "true" (the daily's queue proof); true on any other event or value
-             and on a failed rules read
-             (FastPrFlag pins the draft and queue rules, QueueProvenFlag the daily's proof; the stub gh answers the rules read)
+  pr_full    false on a draft pull_request (env DRAFT=true) and on a pull_request whose base has a merge_queue rule; true on any
+             other event, whatever QUEUE_PROVEN is (owner, 01:18 CST Dec 14), and on a failed rules read
+             (FastPrFlag pins the draft and queue rules, QueueProvenFlag that QUEUE_PROVEN changes no flag; the stub gh answers the rules read)
   draft_unqueued  true only on a draft pull_request whose base is not known to have a merge_queue rule, a failed read included
              (the rules read runs on every pull_request run, a draft's too; the draft cases of FastPrFlag read it)
 
@@ -222,7 +221,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
     (git diff --name-only --no-renames GREEN_HEAD HEAD), `delta_pr_head` (the same to the head commit) and `ancestor`
     (GREEN_HEAD is an ancestor of HEAD). `rules` is the base's rules JSON the stub gh answers the scope job's read with (PLAIN_RULES
     by default, so the other cases see no queue rule); None makes that read fail. GH_TOKEN and REPO are set as the workflow sets them,
-    and a caller's GH_REPO never reaches the script. `queue_proven` is QUEUE_PROVEN (the daily's queue_proven output), None when not
+    and a caller's GH_REPO never reaches the script. `queue_proven` is QUEUE_PROVEN (nightly-skip's queue_proven output), None when not
     given; a caller's QUEUE_PROVEN never reaches the script."""
     contents = contents or {}
     green_texts = {**contents, **(green_contents or {})}  # the earlier head's text: its own, else the head's
@@ -594,8 +593,10 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertFlags(got, want_false=["pointer_windows", "shell_macos"])
 
     def test_workflow_or_scope_script_change_runs_everything(self):
-        for p in (".github/workflows/checks.yml", ".github/scripts/ci-scope.sh"):
-            self.assertFlags(run([p]), want_true=ALL)
+        for event in ("pull_request", "merge_group"):
+            for p in (".github/workflows/checks.yml", ".github/scripts/ci-scope.sh"):
+                with self.subTest(event=event, path=p):
+                    self.assertFlags(run([p], event=event), want_true=ALL)
 
     def test_a_test_run_signing_helper_change_runs_everything(self):
         # Every suite loads the helper, so a change to any of its three twins runs every job.
@@ -604,7 +605,9 @@ class Scope(FlagAsserts, unittest.TestCase):
                 self.assertFlags(run([p]), want_true=ALL + DERIVED_FLAGS)
 
     def test_unmapped_path_runs_everything(self):
-        self.assertFlags(run(["zz-unmapped/blob.bin"]), want_true=ALL)
+        for event in ("pull_request", "merge_group"):
+            with self.subTest(event=event):
+                self.assertFlags(run(["zz-unmapped/blob.bin"], event=event), want_true=ALL)
 
     def test_unreadable_diff_runs_everything(self):
         bogus = "f" * 40
@@ -613,8 +616,8 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     def test_push_schedule_dispatch_and_merge_group_run_everything_even_for_docs(self):
         # Decision push-skip-on-proven-tree: a push with no proven base runs every flag, even for a docs-only diff. A schedule or
-        # a dispatch never scopes, even when CI hands it a base commit. A merge_group has an empty BASE_SHA, so the merge queue run
-        # is a full run too, and the flags its rollup reads stay on. Named failure: a merge queue run scopes to a docs-only diff.
+        # a dispatch never scopes, even when CI hands it a base commit. A merge_group with no base (BASE_SHA empty) runs every flag too,
+        # since nothing scopes it. Named failure: a merge queue run with no base scopes to a docs-only diff (owner, 01:18 CST Dec 14).
         for ev, base in (("push", ""), ("merge_group", ""), ("schedule", "auto"), ("workflow_dispatch", "auto")):
             with self.subTest(event=ev):
                 self.assertFlags(run(["README.md"], event=ev, base=base), want_true=ALL)
@@ -3006,8 +3009,8 @@ class WindowsFlagsOnScheduleAndDispatch(unittest.TestCase):
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
-    """A push with a proven base (push-skip's base output: the head of the newest green push run of main whose suites ran) scopes its
-    flags from base..HEAD. A base that is not a full sha, not an ancestor of HEAD, or HEAD itself turns every flag on, and so does no
+    """A push with a proven base (push-skip's base output: the head of the newest green push run of main whose suites ran), and a merge
+    group run with its queue base, scopes its flags from base..HEAD. A base that is not a full sha, not an ancestor of HEAD, or HEAD itself turns every flag on, and so does no
     base. The base is never the records-only green head, so it never sets records_only_skip. A pull request's diff is unchanged.
     Named failure: a push scopes from the whole history, or from a base that push-skip did not prove."""
 
@@ -3016,28 +3019,37 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     RECORDS = ["docs/records.md"]
 
     def test_a_docs_only_diff_from_a_proven_base_turns_code_off_and_the_doc_flags_on(self):
-        got = run(self.DOCS, event="push", proven=True)
-        self.assertFlags(got, want_false=ALL)
-        self.assertEqual(got.get("doc_other"), "true", f"a docs/ path sets doc_other: {got}")
-        self.assertEqual(got.get("doc_any"), "true", f"a .md path sets doc_any: {got}")
+        for event in ("push", "merge_group"):
+            with self.subTest(event=event):
+                got = run(self.DOCS, event=event, proven=True)
+                self.assertFlags(got, want_false=ALL)
+                self.assertEqual(got.get("doc_other"), "true", f"a docs/ path sets doc_other: {got}")
+                self.assertEqual(got.get("doc_any"), "true", f"a .md path sets doc_any: {got}")
 
     def test_a_code_diff_from_a_proven_base_turns_its_mapped_suites_on_and_the_rest_off(self):
-        got = run(self.CODE, event="push", proven=True)
-        self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
-                         want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
+        for event in ("push", "merge_group"):
+            with self.subTest(event=event):
+                got = run(self.CODE, event=event, proven=True)
+                self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
+                                 want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
 
     def test_the_diff_runs_from_the_proven_base_so_a_code_change_below_it_does_not_count(self):
-        got = run(self.DOCS, green=self.CODE, green_head="", event="push", base="green", proven=True)
-        self.assertFlags(got, want_false=ALL)
-        self.assertEqual(got.get("doc_other"), "true", f"the docs path above the base sets doc_other: {got}")
+        for event in ("push", "merge_group"):
+            with self.subTest(event=event):
+                got = run(self.DOCS, green=self.CODE, green_head="", event=event, base="green", proven=True)
+                self.assertFlags(got, want_false=ALL)
+                self.assertEqual(got.get("doc_other"), "true", f"the docs path above the base sets doc_other: {got}")
 
     def test_a_base_that_is_not_an_ancestor_of_head_turns_every_flag_on(self):
-        self.assertFlags(run(self.DOCS, event="push", base="sibling"), want_true=ALL)
+        for event in ("push", "merge_group"):
+            with self.subTest(event=event):
+                self.assertFlags(run(self.DOCS, event=event, base="sibling"), want_true=ALL)
 
     def test_a_base_that_is_not_a_full_sha_turns_every_flag_on(self):
-        for base in ("HEAD~1", "1234567", "g" * 40):
-            with self.subTest(base=base):
-                self.assertFlags(run(self.DOCS, event="push", base=base), want_true=ALL)
+        for event in ("push", "merge_group"):
+            for base in ("HEAD~1", "1234567", "g" * 40):
+                with self.subTest(event=event, base=base):
+                    self.assertFlags(run(self.DOCS, event=event, base=base), want_true=ALL)
 
     def test_an_empty_base_turns_every_flag_on(self):
         self.assertFlags(run(self.DOCS, event="push", base=""), want_true=ALL)
@@ -3289,38 +3301,30 @@ class FastPrFlag(unittest.TestCase):
 
 
 class QueueProvenFlag(unittest.TestCase):
-    """The daily's queue proof turns the fast-PR flag pr_full off on a schedule (owner, 23:21 CST Dec 12, 2026): nightly-skip writes
-    queue_proven, and checks.yml passes it to scope as QUEUE_PROVEN. Only a schedule whose QUEUE_PROVEN is exactly "true" reads false,
-    since a queue run of that commit ran the heavy jobs the daily would run. Every other value and every other event keeps it true."""
+    """QUEUE_PROVEN (nightly-skip's queue_proven, passed to scope by checks.yml) changes no flag on any event or value (owner, 01:18 CST
+    Dec 14): the daily runs its heavy jobs whatever a queue run of its commit ran. No flag reads it."""
 
-    # Named failure: the daily runs the heavy jobs a merge queue run of its own head already passed, so the daily spends the queue's work twice.
-    def test_a_schedule_with_queue_proven_true_sets_pr_full_false(self):
-        got = run(["README.md"], event="schedule", base="", queue_proven="true")
-        self.assertEqual(got.get(PR_FULL), "false", f"a schedule whose QUEUE_PROVEN is true: {PR_FULL} is {got.get(PR_FULL)!r}")
-
-    # Named failure: a schedule reads any other value as a proof, so a daily skips heavy jobs no queue run proved.
+    # Named failure: a schedule reads a QUEUE_PROVEN value as a proof, so a daily skips heavy jobs no queue run proved.
     def test_a_schedule_with_any_other_queue_proven_value_keeps_pr_full_true(self):
         for value in ("false", "", "TRUE", "yes", "1", " true"):
             with self.subTest(queue_proven=value):
                 got = run(["README.md"], event="schedule", base="", queue_proven=value)
                 self.assertEqual(got.get(PR_FULL), "true", f"a schedule with QUEUE_PROVEN={value!r}: {PR_FULL} is {got.get(PR_FULL)!r}")
 
-    # Named failure: a push, a pull request or a merge queue run reads the daily's proof, and turns a heavy job off that nothing else runs.
+    # Named failure: a queue proof turns a heavy job off on the daily, so the daily's green covers a job no run of it ran.
     def test_any_other_event_with_queue_proven_true_keeps_pr_full_true(self):
-        for event, base in (("push", ""), ("merge_group", ""), ("workflow_dispatch", ""), ("pull_request", "auto")):
+        for event, base in (("schedule", ""), ("push", ""), ("merge_group", ""), ("workflow_dispatch", ""), ("pull_request", "auto")):
             with self.subTest(event=event):
                 got = run(["README.md"], event=event, base=base, queue_proven="true")
                 self.assertEqual(got.get(PR_FULL), "true", f"{event} with QUEUE_PROVEN=true: {PR_FULL} is {got.get(PR_FULL)!r}")
 
-    # Control, green on the old script: the daily's proof changes pr_full and no other flag.
-    def test_the_queue_proof_changes_no_flag_but_pr_full(self):
+    # Named failure: a queue proof changes a flag, so the daily skips a job that no run of its commit ran.
+    def test_the_queue_proof_changes_no_flag(self):
         for paths in (["README.md"], ["hooks/guard.py"], ["install.sh"]):
             with self.subTest(paths=paths):
                 proven = run(paths, event="schedule", base="", queue_proven="true")
                 unproven = run(paths, event="schedule", base="", queue_proven="false")
-                proven.pop(PR_FULL, None)
-                unproven.pop(PR_FULL, None)
-                self.assertEqual(proven, unproven, f"the daily's queue proof changes a flag other than {PR_FULL}: {proven} against {unproven}")
+                self.assertEqual(proven, unproven, f"QUEUE_PROVEN changes a flag: {proven} against {unproven}")
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")

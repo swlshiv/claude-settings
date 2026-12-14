@@ -48,8 +48,8 @@ jobs:
   # skip or not, runs the daily in full, since a push never runs the Windows shards (.github/scripts/nightly-skip.py). It prints the range the daily covers, to the log and the step
   # summary. Scope waits on it, so a skip reaches every job through needs and the run is a visible success: nothing is cancelled,
   # since a cancelled run reads UNKNOWN and blocks merges. A failed read, or another daily still going, says skip=false: unknown runs
-  # everything. It also writes queue_proven, which no step reads: the daily skips no job on a queue run's pass, since main runs what is
-  # touched plus the mandatory gates and the daily full run feeds stable (owner, 01:18 CST Dec 14 2026).
+  # everything. It also writes queue_proven, which scope takes and ci-scope.sh acts on nowhere: the daily skips no job on a queue run's pass,
+  # since main runs what is touched plus the mandatory gates and the daily full run feeds stable (owner, 01:18 CST Dec 14 2026).
   # The job itself starts on every event and its steps run on a schedule only: a job-level `if` would leave it skipped,
   # and a skipped ancestor skips every job behind scope. Reads per daily: one schedule runs read, one push runs read per page of 100, up to 5 pages,
   # no jobs read for the skip; the queue proof adds one runs read and, when the commit has a queue run, one jobs read.
@@ -198,6 +198,8 @@ jobs:
           # was skipped or failed), and a merge queue run its group's base_sha. An empty base leaves every flag on; on a push or a queue run
           # ci-scope.sh also checks it is a full sha and an ancestor of HEAD.
           BASE_SHA: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && needs.push-skip.outputs.base) || (github.event_name == 'merge_group' && github.event.merge_group.base_sha) || '' }}
+          # nightly-skip's queue_proven (empty on any other event, and when that job failed). ci-scope.sh acts on no value of it: the daily skips no job on a queue run's pass.
+          QUEUE_PROVEN: ${{ needs.nightly-skip.outputs.queue_proven }}
           HEAD_REF: ${{ github.head_ref }}
           GREEN_HEAD: ${{ steps.green.outputs.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}

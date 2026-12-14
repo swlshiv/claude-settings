@@ -18,8 +18,8 @@ with a step of its own that ran (actions/push-skip/push-skip.py queue_run_proves
 are the needed jobs whose if ends in the fast-PR clause, read from checks.yml by lint/all_jobs_passed_rules.py queue_proof_jobs). A job the
 daily still runs is not judged: the macOS jobs, the Windows guard shards 2 to 5 and merge shards 2 to 10 (a merge group never starts them),
 the lint jobs, and mutation-report, which keeps its job on the daily but builds no report there (its action skips on a schedule, and its
-steps never run on a merge_group either). No step reads the line: a queue run follows the flags of its own diff, and the daily skips no job
-on its pass (owner, 01:18 CST Dec 14 2026: main runs what is touched plus the mandatory gates; a nightly full run feeds stable). Every
+steps never run on a merge_group either). The scope step takes the line and ci-scope.sh acts on no value of it: a queue run follows the flags
+of its own diff, and the daily skips no job on its pass (owner, 01:18 CST Dec 14 2026: main runs what is touched plus the mandatory gates; a nightly full run feeds stable). Every
 failed read, a red, cancelled or missing queue run, and a head with no queue run (a direct push, an admin merge) write false.
 
 It also prints `range: <green daily head>..<this head> (<N> merges)` to stdout and to $GITHUB_STEP_SUMMARY: N counts the push runs
