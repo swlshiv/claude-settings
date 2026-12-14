@@ -58,6 +58,26 @@ for _name, _command in (
 sh("pr-body-empty: an edit with no body flag is allowed", "gh pr edit 12 --title x", "allow", cwd=NOGIT)
 sh("pr-body-empty: a body that holds the placeholder word in prose is allowed",
    "gh pr edit 12 --body 'replace the PLACEHOLDER text in the summary'", "allow", cwd=NOGIT)
+# The MCP create and update tools carry the body as a field, and the same rule judges that field (decision blank-pr-body-refused).
+# Each create passes draft true, so the draft-pr rule does not answer first.
+add("pr-body-empty: MCP create with an empty body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="")
+add("pr-body-empty: MCP create with a placeholder body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="PLACEHOLDER")
+add("pr-body-empty: MCP edit to an empty body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", body="")
+add("pr-body-empty: MCP edit to a placeholder body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", body="PLACEHOLDER")
+add("pr-body-empty: MCP create with a filled body is allowed", "allow",
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="Summary: the whole body.")
+add("pr-body-empty: MCP edit to a prose body that holds the placeholder word is allowed", "allow",
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y",
+    body="replace the PLACEHOLDER text in the summary")
+add("pr-body-empty: MCP edit with no body field is allowed", "allow",
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", title="x")
 # Each is refused, or allowed, as the owner ruled.
 for _command in (
     "bash -lc 'gh pr create --title x'", "dash -c 'gh pr create --title x'",
