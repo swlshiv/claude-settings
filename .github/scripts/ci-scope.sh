@@ -399,8 +399,8 @@ echo "mutation_report=$v" >> "$GITHUB_OUTPUT"
 # marker and ci-done on a draft only when it is "false": on a queued base the draft run is the one run before the queue (owner, 18:49 CST Dec 13, 2026), and elsewhere a draft proves nothing.
 pr_full=true
 draft_unqueued=false
+queued=false
 if [ "${EVENT:-}" = pull_request ]; then
-  queued=false
   if [ -n "${REPO:-}" ] && rules=$(gh api "repos/$REPO/rules/branches/${BASE_REF:-main}?per_page=100" 2>/dev/null) &&
      printf '%s' "$rules" | python3 -I -c 'import json,sys; sys.exit(0 if any(r.get("type") == "merge_queue" for r in json.load(sys.stdin)) else 1)' 2>/dev/null; then
     queued=true
@@ -414,6 +414,17 @@ fi
 [ "${EVENT:-}" = schedule ] && [ "${QUEUE_PROVEN:-}" = true ] && pr_full=false
 echo "pr_full=$pr_full" >> "$GITHUB_OUTPUT"
 echo "draft_unqueued=$draft_unqueued" >> "$GITHUB_OUTPUT"
+# queued_ready: true only on the run of marking a draft ready while the base has a merge queue. checks.yml starts no lint job there, since the draft run before the queue counts.
+# draft_proven: true only on such a run when the newest earlier run of this very head passed scope and all-jobs-passed (green-head.sh, BEFORE_RUN). all-jobs-passed passes the
+# skips on it. A red, running, missing or unreadable earlier run writes false, so the rollup reads the skipped lint jobs as red. Cost: two REST reads on each such run.
+queued_ready=false
+draft_proven=false
+if [ "$queued" = true ] && [ "${DRAFT:-}" != true ] && [ "${PR_ACTION:-}" = ready_for_review ]; then
+  queued_ready=true
+  [ -n "$(HEAD_SHA="${PR_HEAD:-}" BEFORE_RUN="${GITHUB_RUN_ID:-}" bash "$(dirname "$0")/green-head.sh")" ] && draft_proven=true
+fi
+echo "queued_ready=$queued_ready" >> "$GITHUB_OUTPUT"
+echo "draft_proven=$draft_proven" >> "$GITHUB_OUTPUT"
 # records_only_skip: true exactly when the skip above forced the 14 flags off; checks.yml reads it in job-level `if:` to skip the test jobs themselves.
 echo "records_only_skip=$skip" >> "$GITHUB_OUTPUT"
 # skip_comment_delta: a skip whose delta holds a comment-only code file. Its changed text is what the lint steps read, so the `checks` job starts on it.

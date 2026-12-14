@@ -40,6 +40,9 @@ PR_FULL_CLAUSE = f" && {PR_FULL_CONDITION}"
 # The one job the daily keeps on a proven head (mutation-report: the queue never runs its steps, so it proves nothing for it) ends its if in this form instead: a pull request, a push and a
 # merge group read the same as the plain clause, since github.event_name is not schedule there.
 PR_FULL_DAILY_CLAUSE = f" && ({PR_FULL_CONDITION} || github.event_name == 'schedule')"
+# The clause each lint family job and the debt retire job carry last in their job-level if: none starts on the run of marking a draft ready while the base has a merge queue, since the draft
+# run counts. check.sh passes those skips only on the scope output draft_proven. The other readers judge an if without it (without_ready).
+READY_CLAUSE = f" && (github.event.action != 'ready_for_review' || {PR_FULL_CONDITION})"
 QUEUE_DEFERRED_JOB = "queue-deferred"  # the marker job: it runs only when pr_full is false; the merge tool reads its check row (merge/merge.py QUEUE_DEFERRED_JOB)
 DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,), CHECKS_DEBT_JOB: (COMMENT_DELTA_CLAUSE,),
                  "checks-2": (), "checks-3": (COMMENT_DELTA_CLAUSE,), "checks-4": ()}  # checks-3 carries the checks job-level if word for word; checks-2 and checks-4 hold no comment lint, so they have no clause and skip on the records-only skip alone (the keys keep them among the run-condition jobs off_problems reads)
@@ -124,6 +127,15 @@ def queue_proof_jobs(text):
     return sorted(name for name in needed if reads_pr_full(jobs[name]["if"]) and not (unwrap(jobs[name]["if"]) or "").endswith(PR_FULL_DAILY_CLAUSE))
 
 
+def without_ready(expr):
+    """`expr`, a job-level if (with its `${{ }}` when it has one), with the lint family's ready-run clause taken off its end. An if without the clause comes back as it is."""
+    inner = unwrap(expr)
+    if inner is None or not inner.endswith(READY_CLAUSE):
+        return expr
+    rest = inner[:-len(READY_CLAUSE)]
+    return "${{ " + rest + " }}" if yaml_scalar(expr).startswith("${{") else rest
+
+
 def without_pr_full(expr):
     """`expr`, a job-level if (with its `${{ }}` when it has one), with the fast-PR clause taken off its end: `${{ E && PR_FULL }}` gives
     `${{ E }}`. An if without the clause comes back as it is."""
@@ -148,8 +160,8 @@ def without_short_run(expr):
 
 
 def rules_jobs(text):
-    """all_jobs(text), each job's if through without_short_run: the job as the rules judged it before the short run and the fast-PR form."""
-    return {name: {**job, "if": without_short_run(job["if"])} for name, job in all_jobs(text).items()}
+    """all_jobs(text), each job's if through without_ready and without_short_run: the job as the rules judged it before the ready-run clause, the short run and the fast-PR form."""
+    return {name: {**job, "if": without_short_run(without_ready(job["if"]))} for name, job in all_jobs(text).items()}
 
 
 def short_run_jobs(text):
@@ -258,7 +270,9 @@ def steps_problems(text):
 def delta_clauses_off(name, raw):
     """`raw` (with its `${{ }}`) with job `name`'s delta clauses taken off: RECORDS_ONLY_CONDITION followed by DELTA_CLAUSES[name], in
     that order, gives RECORDS_ONLY_CONDITION. checks keeps its run guard before the clauses, `GUARD && (RECORDS_ONLY_CONDITION || clauses)`,
-    and gives `GUARD && RECORDS_ONLY_CONDITION`. Any other if, and a job with no delta clauses, comes back as it is."""
+    and gives `GUARD && RECORDS_ONLY_CONDITION`. The ready-run clause comes off first (without_ready). Any other if, and a job with no delta
+    clauses, comes back as it is."""
+    raw = without_ready(raw)
     clauses = DELTA_CLAUSES.get(name)
     if not clauses:
         return raw

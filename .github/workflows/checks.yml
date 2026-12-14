@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   # The one daily run (owner page item 880, 11:53 CST Nov 15): a push runs the Linux fast jobs only, and this run adds every job a
   # push skips (the Windows jobs, the mutation jobs, the macOS jobs). 08:47 UTC, off the hour, so it avoids the top-of-hour load.
   schedule:
@@ -25,9 +25,10 @@ permissions:
 # GitHub keeps one run going and one pending, and a newer push replaces the pending run, cancelled
 # with no job started. cancel-in-progress stays false, so a running job is never cancelled. The judge,
 # push-skip's base walk and `merge --main-run` step over such a replaced run (clear_rule.superseded_run).
-# Every other run (schedule, dispatch) gets its own group. Marking a draft ready starts no run: while the base has a merge queue, the draft
-# run (the fast-PR form: only the lint family runs) is the one run before the queue. The draft state stays in the PR group, so a run of a
-# ready PR (a push or a reopen) does not cancel a draft run (decisions draft-until-reviewed, lanes-run-no-full-ci-job).
+# Every other run (schedule, dispatch) gets its own group. Marking a draft ready starts a run. While the base has a merge queue, the draft
+# run (the fast-PR form: only the lint family runs) is the one run of the checks before the queue, and the ready run repeats none of them.
+# The draft state stays in the PR group, so a run of a ready PR (the ready run, a push or a reopen) does not cancel a draft run (decisions
+# draft-until-reviewed, lanes-run-no-full-ci-job).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.ref, github.event.pull_request.draft) || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -120,6 +121,7 @@ jobs:
   # A draft PR runs this job too, with pr_full false (the fast-PR form, DRAFT below): every heavy job skips, and the lint family (`checks`, `checks-2`, `checks-3`, `checks-4`) runs the
   # ready checks (merge.readyChecks), which `merge --ready` reads from this run instead of running them again on the Mac (decision lanes-run-no-full-ci-job).
   # While the base has a merge queue, that draft run is the one run before the queue: all-jobs-passed, queue-deferred and ci-done run on it (draft_unqueued).
+  # The ready run there (queued_ready) starts no lint job, and all-jobs-passed passes its skips only when the draft run of this head passed (draft_proven).
   # It also skips on a daily run whose skip job said skip. The skip job runs on every event, and its steps run on a schedule only, so
   # off a schedule its skip output is empty. A failed skip job also has no skip output, which reads as not-skip, and !cancelled() keeps scope running.
   scope:
@@ -154,6 +156,8 @@ jobs:
       records_only_short_run: ${{ steps.scope.outputs.records_only_short_run }}
       pr_full: ${{ steps.scope.outputs.pr_full }}
       draft_unqueued: ${{ steps.scope.outputs.draft_unqueued }}
+      queued_ready: ${{ steps.scope.outputs.queued_ready }}
+      draft_proven: ${{ steps.scope.outputs.draft_proven }}
       skip_comment_delta: ${{ steps.scope.outputs.skip_comment_delta }}
       lint_red_run: ${{ steps.scope.outputs.lint_red_run }}
       lint_plan_refuter: ${{ steps.scope.outputs.lint_plan_refuter }}
@@ -201,6 +205,9 @@ jobs:
           GREEN_HEAD: ${{ steps.green.outputs.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           # The pr_full and draft_unqueued read: one REST call for the base's rules, and the draft state (ci-scope.sh).
+          # PR_ACTION and PR: the ready run on a queued base also reads the earlier run of this head (queued_ready, draft_proven).
+          PR_ACTION: ${{ github.event.action }}
+          PR: ${{ github.event.pull_request.number }}
           DRAFT: ${{ github.event.pull_request.draft }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -221,7 +228,7 @@ jobs:
     needs: [scope]
     # A comment-only delta (.github/scripts/ci-scope.sh) sets records_only_skip, and every suite step below reads it. The job still
     # starts on such a run, since its lint steps read the changed text.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.pr_full != 'false') }}
     # Cap 75 min, a stopgap under the owner's 2026-11-01 18:44 CST ruling in decision ci-job-caps (interim, owner 12:11 CST Nov 10; ends with step time-pinned-tests-go).
     # Before the split into checks, checks-2 and checks-3, the job measured n 19 runs, median 38.2 min, slowest 46.4 min (run 46264427148). The per-step medians put this
     # share at about 15 min with its setup. Unmeasured as a job of its own.
@@ -656,7 +663,7 @@ jobs:
     # (.github/stamp.json) names checks to checks-4 as the lint family, so `ci-job checks --lint` plans the lint steps of all four.
     needs: [scope]
     # A comment-only delta does not start it: every step here carries the records-only guard, or is setup for one that does. The if is the run guard and the records-only skip alone.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.pr_full != 'false') }}
     # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs, then re-cap from the measured slowest / 0.7. The old `checks` job, before the split into
     # checks, checks-2 and checks-3, measured n 19 runs, median 38.2 min, slowest 46.4 min (run 46264427148); the per-step medians put this job at about 15 min
     # with its setup. Unmeasured as a job of its own.
@@ -821,7 +828,7 @@ jobs:
     # The Wait-pid through Mutant anchor census suites of the old `checks` job. See checks-2 for why it split.
     needs: [scope]
     # Its job-level if is checks' own, word for word (lint/all_jobs_passed_rules.py DELTA_CLAUSES): a comment-only delta starts it, since its lint steps read the changed text.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.pr_full != 'false') }}
     # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs, then re-cap from the measured slowest / 0.7. The old `checks` job, before the split into
     # checks, checks-2 and checks-3, measured n 19 runs, median 38.2 min, slowest 46.4 min (run 46264427148); the per-step medians put this job at about 15 min
     # with its setup. Unmeasured as a job of its own.
@@ -1101,7 +1108,7 @@ jobs:
   checks-4:
     runs-on: ubuntu-latest
     needs: [scope]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.pr_full != 'false') }}
     # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
     timeout-minutes: 60 # provisional
     permissions:
@@ -1137,7 +1144,7 @@ jobs:
   checks-debt-retire:
     runs-on: ubuntu-latest
     needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.pr_full != 'false') }}
     # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs. The unproven path runs the whole guard suite itself, and checks-guard's unsplit run measured slowest 27.2 min.
     timeout-minutes: 60 # provisional
     permissions:
@@ -4683,7 +4690,8 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           # The fast-PR form: every suite job (the lint family and the debt retire job keep running) skips on a pull request whose base has a merge queue (scope's pr_full is false), and the
-          # queue's merge_group run is the full run. check.sh passes a named skip only when pr_full is exactly "false". The map also opts in to its records-only read.
+          # queue's merge_group run is the full run. check.sh passes a named skip only when pr_full is exactly "false". The map also opts in to its records-only and draft_proven reads
+          # (draft_proven: a queued base's ready run, where the lint family and the debt retire job skip too).
           scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"]}'
 
   # Marks a pull request run that started the fast form (scope's pr_full is false): the merge tool reads this job's check row as
@@ -4714,8 +4722,9 @@ jobs:
   # Wakes a session that waits on this PR (decision ci-wait-reads-run-status, "The cloud wake").
   # A run with a red job sends no "all checks done" wake, so this job comments once when the run
   # ends red. It needs every other job (actions/ci-done-comment/test_comment.py checks the list).
-  # !cancelled() runs it after a failed job and skips it on a superseded run. It runs on a ready run that is not the fast form, and on
-  # a draft run whose base has a merge queue, which is the run that counts. A draft on any other base does not comment.
+  # !cancelled() runs it after a failed job and skips it on a superseded run. It runs on a ready run that is not the fast form, on
+  # a draft run whose base has a merge queue, which is the run that counts, and on the run of marking that draft ready (queued_ready).
+  # A draft on any other base does not comment.
   ci-done:
     runs-on: ubuntu-latest
     needs:
@@ -4785,7 +4794,7 @@ jobs:
       - checks-windows-sweep-2
       - all-jobs-passed
       - queue-deferred
-    if: ${{ (!cancelled() && github.event_name == 'pull_request') && needs.scope.outputs.records_only_skip != 'true' && ((!github.event.pull_request.draft && needs.scope.outputs.pr_full != 'false') || (github.event.pull_request.draft && needs.scope.outputs.draft_unqueued == 'false')) }}
+    if: ${{ (!cancelled() && github.event_name == 'pull_request') && needs.scope.outputs.records_only_skip != 'true' && ((!github.event.pull_request.draft && needs.scope.outputs.pr_full != 'false') || (github.event.pull_request.draft && needs.scope.outputs.draft_unqueued == 'false') || needs.scope.outputs.queued_ready == 'true') }}
     timeout-minutes: 5
     permissions:
       contents: read
