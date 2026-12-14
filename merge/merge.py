@@ -1640,6 +1640,34 @@ class Host:
             raise Stop("reading the queued CI runs failed " + READ_CITE + ": " + out)
         return int(json.loads(out)["total_count"])
 
+    def unfinished_runs(self):
+        """-> the merge queue runs not yet completed, as queue_runs.py reads them: one list per status in UNFINISHED_STATUSES, every page, never the memo. A failed read is a Stop."""
+        rows = {}
+        for status in UNFINISHED_STATUSES:
+            for r in self.pages("actions/runs", "workflow_runs", fields={"event": queue_runs_module().RUN_EVENT, "status": status}, memo=False):
+                try:
+                    rows[r["id"]] = {"databaseId": r["id"], "name": r["name"], "event": r["event"], "headBranch": r["head_branch"], "status": r["status"]}
+                except (KeyError, TypeError):
+                    raise Stop(f"a run of the unfinished runs list cannot be read {READ_CITE}: {r}") from None
+        return list(rows.values())
+
+    def queue_branches(self):
+        """-> the names of the live queue branches (gh-readonly-queue/...), every page, never the memo. A failed read is a Stop. So is a list that names none: queue_runs.py asks only when a queue
+        run is unfinished, and an empty answer then cannot be told from a wrong one, so a live group's run is never cancelled on it."""
+        refs = self.pages("git/matching-refs/heads/gh-readonly-queue", memo=False)
+        try:
+            names = [r["ref"].removeprefix("refs/heads/") for r in refs if r["ref"].startswith("refs/heads/gh-readonly-queue/")]
+        except (KeyError, TypeError, AttributeError):
+            raise Stop(f"the queue branch list cannot be read {READ_CITE}: {refs}") from None
+        if not names:
+            raise Stop("GitHub listed no gh-readonly-queue branch while a queue run is unfinished (decision run-cancel)")
+        return names
+
+    def cancel_run(self, run_id):
+        """Cancel one workflow run. -> (True, "") or (False, why)."""
+        c, out = self.api(f"actions/runs/{run_id}/cancel", method="POST")
+        return (False, out) if c else (True, "")
+
     def read_pr(self, n):
         """-> the pr() fields of pull request n, one read, with no change to this Host. A failed read is a Stop."""
         c, out = self.api(f"pulls/{self.pr_number(n)}", memo=False)  # a poll waits for the head to move after a push, so it never reads the memo
@@ -1959,34 +1987,6 @@ class Host:
         if not node:
             return False, f"cannot read the node id of #{n}: {out}"
         c, out = self.gh(["api", "graphql", "-f", f"query={ENQUEUE_MUTATION}", "-f", f"id={node}", "-f", f"oid={sha}"], self.cwd)
-        return (False, out) if c else (True, "")
-
-    def unfinished_runs(self):
-        """-> the merge queue runs not yet completed, as queue_runs.py reads them: one list per status in UNFINISHED_STATUSES, every page, never the memo. A failed read is a Stop."""
-        rows = {}
-        for status in UNFINISHED_STATUSES:
-            for r in self.pages("actions/runs", "workflow_runs", fields={"event": queue_runs_module().RUN_EVENT, "status": status}, memo=False):
-                try:
-                    rows[r["id"]] = {"databaseId": r["id"], "name": r["name"], "event": r["event"], "headBranch": r["head_branch"], "status": r["status"]}
-                except (KeyError, TypeError):
-                    raise Stop(f"a run of the unfinished runs list cannot be read {READ_CITE}: {r}") from None
-        return list(rows.values())
-
-    def queue_branches(self):
-        """-> the names of the live queue branches (gh-readonly-queue/...), every page, never the memo. A failed read is a Stop. So is a list that names none: queue_runs.py asks only when a queue
-        run is unfinished, and an empty answer then cannot be told from a wrong one, so a live group's run is never cancelled on it."""
-        refs = self.pages("git/matching-refs/heads/gh-readonly-queue", memo=False)
-        try:
-            names = [r["ref"].removeprefix("refs/heads/") for r in refs if r["ref"].startswith("refs/heads/gh-readonly-queue/")]
-        except (KeyError, TypeError, AttributeError):
-            raise Stop(f"the queue branch list cannot be read {READ_CITE}: {refs}") from None
-        if not names:
-            raise Stop("GitHub listed no gh-readonly-queue branch while a queue run is unfinished (decision run-cancel)")
-        return names
-
-    def cancel_run(self, run_id):
-        """Cancel one workflow run. -> (True, "") or (False, why)."""
-        c, out = self.api(f"actions/runs/{run_id}/cancel", method="POST")
         return (False, out) if c else (True, "")
 
     def fast_only(self, sha):
