@@ -49,6 +49,7 @@ sys.path.insert(0, HERE)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import _transcript  # noqa: E402  the main transcript's tail reader under test (lint/_transcript.py)
 
 MODULE_PATH = os.environ.get("REPLY_JUDGE_UNDER_TEST") or os.path.join(HERE, "reply_judge.py")
 SETTINGS_PATH = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(REPO_ROOT, "settings.json")
@@ -236,7 +237,7 @@ MISSING_ROWS = object()  # the rows file is absent: GUARD_ROUTE_ROWS names a pat
 
 
 def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, session=REPLY_SESSION,
-             fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local"):
+             fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local", transcript=None):
     """One Stop, one new process. With no `config`, the config dir is fresh and empty, so the
     Stop is the session's first. A shared `config` carries the counter from Stop to Stop.
     `text` may be ABSENT: the payload then has no last_assistant_message key at all.
@@ -245,7 +246,9 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
     `rows` is the route rows file: a list of rows written as {"rows": [...]}, or MISSING_ROWS for no
     file. The path always comes from GUARD_ROUTE_ROWS, so no run reads the repo's own rows file.
     `doable` is the id the "doable_if_shown" stub looks for in the prompt.
-    `surface` is "local" (the default: CLAUDE_CODE_REMOTE is unset) or "cloud" (CLAUDE_CODE_REMOTE is "true")."""
+    `surface` is "local" (the default: CLAUDE_CODE_REMOTE is unset) or "cloud" (CLAUDE_CODE_REMOTE is "true").
+    `transcript` is the Stop's transcript_path: a list of records, written to the run folder, or a path sent as it is
+    (an unreadable one). None sends no transcript_path key."""
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     os.makedirs(base, exist_ok=True)
@@ -287,6 +290,13 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
         "stop_hook_active": stop_active,
         "last_assistant_message": text,
     }
+    if isinstance(transcript, list):
+        transcript_file = os.path.join(base, "transcript.jsonl")
+        with open(transcript_file, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(rec) + "\n" for rec in transcript))
+        payload["transcript_path"] = transcript_file
+    elif transcript is not None:
+        payload["transcript_path"] = transcript
     if text is ABSENT:
         del payload["last_assistant_message"]
     proc = subprocess.run(
@@ -2960,6 +2970,24 @@ def case_main_claim_finding_logs_its_rule():
           run.code == 0 and isinstance(out, dict) and "decision" not in out
           and out.get("hookSpecificOutput", {}).get("additionalContext") == MAIN_FINDING["reason"],
           (run.code, run.out))
+    # The correction line (the reply judge decision, its Read list entry) goes only on a bare-claim finding (owner, 23:29
+    # CST Dec 12, 2026). A main-claim finding on the same rule keeps its reason alone. The bare-claim run beside it is the
+    # green control: the same Stop shape with a bare-claim finding does get the line.
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run = run_hook(MAIN_CLAIM_REPLY, answer=json.dumps(MAIN_FINDING), transcript=reads,
+                   config=sample_config("main-claim-correction"), session="main-claim-correction")
+    check("main claim with reads: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("main claim with reads: the note keeps the reason alone, with no correction line",
+          note_of(run) == MAIN_FINDING["reason"], note_of(run))
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG}), transcript=reads,
+                   config=sample_config("bare-claim-correction"), session="bare-claim-correction")
+    check("bare claim with reads: the note keeps the reason and adds the correction line, naming no read",
+          note_of(run).startswith(BARE_FLAG) and "Correction: my last reply said <the claim>; no read backs it."
+          in note_of(run), note_of(run))
+    run = run_hook(MAIN_CLAIM_REPLY, answer=json.dumps({"ok": False, "reason": BLOCK_REASON}), transcript=reads,
+                   config=sample_config("main-claim-other-rule"), session="main-claim-other-rule")
+    check("another rule's note with reads: the reason alone, no correction line", note_of(run) == BLOCK_REASON,
+          note_of(run))
 
 
 # --------------------------------------------------------------------------- main claim, off sample
@@ -3092,6 +3120,496 @@ def case_state_claim_inside_quotes_is_not_judged_off_sample():
 
 def case_state_claim_controls_are_not_judged_off_sample():
     run_off_sample_rows("state claim control", STATE_CLAIM_CONTROLS, judged=False)
+
+
+# --------------------------------------------------------------------------- the Reads list
+# The older prompt carries the reads the session made since its last compaction (decision reply-judge-samples-never-refuses,
+# "Read list"), so verification-report-unknown-reads can flag a bare claim that no read backs. A transcript is JSON lines.
+# Each read is an assistant record holding one tool_use, and the tool_result that answers it follows.
+
+BARE_REPLY = "Done. The ruleset requires no status checks, so a merge needs no CI run."
+# A reply that shares no content word with a read of .github/rulesets/main.json (keyword rank passes it over).
+NO_SHARED_WORD_REPLY = "Done. The build passed, so the merge can go ahead."
+BACKED_REPLY = "Done. The ruleset requires no status checks, as .github/rulesets/main.json shows."
+BARE_FLAG = ("verification-report-unknown-reads: the ruleset requires no status checks is a bare claim; "
+             "no read in the Reads list backs it.")
+
+
+def read_of(path):
+    """One Read of `path`, as (tool name, input)."""
+    return ("Read", {"file_path": path})
+
+
+def read_records(reads, sidechain=False, stamp=None):
+    """The transcript records of the session's reads, in order: each (tool name, input) pair as one tool_use record and
+    its tool_result. `sidechain` marks the records as an agent's (isSidechain), which the Reads list counts too. `stamp`
+    is an ISO time put on each record, for the order and the compaction cut."""
+    records = []
+    for n, (name, given) in enumerate(reads):
+        tu = "toolu_%s_%03d" % ("agent" if sidechain else "main", n)
+        pair = [{"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": tu, "name": name, "input": given}]}},
+            {"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": tu, "content": "ok"}]}}]
+        for rec in pair:
+            if sidechain:
+                rec["isSidechain"] = True
+            if stamp is not None:
+                rec["timestamp"] = stamp
+        records += pair
+    return records
+
+
+AGENT_FILES_CAP_BYTES = 20 * 1024 * 1024  # the decision's cap on the agents' files, as a literal: the red on old code stays an assert
+
+
+def write_jsonl(path, records):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(rec) + "\n" for rec in records))
+    return path
+
+
+def session_files(name, main, agents=()):
+    """A session in the layout Claude Code writes: the main transcript, <name>.jsonl, and the agents' files beside it,
+    <name>/subagents/<file>. `agents` is a list of (file name, records). Returns the main transcript's path."""
+    path = write_jsonl(os.path.join(ROOT, name + ".jsonl"), main)
+    for file_name, records in agents:
+        write_jsonl(os.path.join(ROOT, name, "subagents", file_name), records)
+    return path
+
+
+def long_reads(count=20):
+    """`count` reads of long paths, oldest first: each is longer than READ_ITEM_CHARS, so each is cut to it."""
+    return [read_of("docs/long/entry-%02d/%s" % (n, "p" * 240)) for n in range(1, count + 1)]
+
+
+def write_transcript_with_bad_line(name, reads, sidechain=False):
+    """A transcript file of `reads` with one line that does not parse after the first read: a partial transcript. Its
+    path is returned, for run_hook to send as it is. `name` may name a folder (an agent's file in a subagents/ folder);
+    `sidechain` marks the records as an agent's, as read_records does."""
+    lines = [json.dumps(rec) for rec in read_records(reads, sidechain=sidechain)]
+    lines.insert(2, "not a transcript record")
+    path = os.path.join(ROOT, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return path
+
+
+def reads_in_prompt(run, reply):
+    """The entries of the Reads list the prompt carries after the reply, oldest first. [] when it carries none."""
+    tail = run.prompt().split(reply, 1)[-1]
+    return [line[2:] for line in tail.split("\n") if line.startswith("- ")]
+
+
+def reads_sentence(run):
+    """True when the prompt's instructions (before the reply) tell the judge to flag a bare claim against the list."""
+    return "Reads list below" in prompt_head(run.prompt())
+
+
+def new_rules_and_claim_only(run):
+    """True when the Stop made exactly one model call whose prompt holds both new rules and the bare-claim check (the
+    verification-report-unknown-reads sentence), and no older rule but that one: the call a Stop the sample skips makes."""
+    if len(run.calls) != 1:
+        return False
+    head = prompt_head(run.prompt())
+    others = [rule for rule in older_rules() if rule != MAIN_RULE]
+    return all(rule in head for rule in NEW_RULES) and MAIN_RULE in head and not any(rule in head for rule in others)
+
+
+def case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim():
+    reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"}),
+             read_of("docs/decisions/reply-judge-samples-never-refuses.md")]
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG}),
+                   transcript=read_records(reads))
+    check("bare claim: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    check("bare claim: the prompt carries the session's reads after the reply",
+          "hooks/reply_judge.py" in entries and "git log --oneline -3" in entries, entries)
+    check("bare claim: an instruction names the Reads list as the one source a bare claim is checked against",
+          reads_sentence(run), prompt_head(run.prompt())[-300:])
+    note = note_of(run)
+    check("bare claim with no read behind it: a flagged note, exit 0",
+          run.code == 0 and isinstance(note, str) and note.startswith(BARE_FLAG), (run.code, run.out))
+
+
+def case_unreadable_transcript_sends_no_list_and_no_note():
+    # Five shapes the hook cannot read: no transcript key, a missing file, a folder, bytes that are not UTF-8, and lines
+    # that all fail to parse as JSON (no record parses, so the reads are unknown, not zero).
+    folder = os.path.join(ROOT, "reads-folder")
+    os.makedirs(folder, exist_ok=True)
+    not_utf8 = os.path.join(ROOT, "reads-not-utf8.jsonl")
+    with open(not_utf8, "wb") as f:
+        f.write(b'{"type": "assistant"}\n\xff\xfe\x80 not UTF-8\n')
+    unparseable = os.path.join(ROOT, "reads-unparseable.jsonl")
+    with open(unparseable, "w", encoding="utf-8") as f:
+        f.write('not a transcript record\n{"type": \n')
+    shapes = (
+        ("no transcript key", None),
+        ("a missing file", os.path.join(ROOT, "reads-missing.jsonl")),
+        ("a folder", folder),
+        ("bytes that are not UTF-8", not_utf8),
+        ("lines that all fail to parse", unparseable),
+    )
+    for label, transcript in shapes:
+        config = sample_config("unreadable-" + label.replace(" ", "-"))
+        run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=transcript, config=config,
+                       session="unreadable-" + label.replace(" ", "-"))
+        check("unreadable, %s: Stop 1 judges the older rules" % label, carries_older_rules(run), run.calls)
+        check("unreadable, %s: the prompt carries no Reads list entry" % label,
+              reads_in_prompt(run, BARE_REPLY) == [], reads_in_prompt(run, BARE_REPLY))
+        check("unreadable, %s: the prompt carries no bare-claim sentence" % label, not reads_sentence(run),
+              prompt_head(run.prompt())[-200:])
+        check("unreadable, %s: no note printed, exit 0" % label, run.code == 0 and run.out.strip() == "", run.out)
+        check("unreadable, %s: no guard.log finding line" % label, finding_lines(config) == [],
+              finding_lines(config))
+
+
+def case_reads_list_rides_every_judged_stop():
+    config = sample_config("reads-every-stop")
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run1 = run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-every-stop", transcript=reads)
+    check("every stop: Stop 1 judges the older rules", carries_older_rules(run1), run1.calls)
+    check("every stop: Stop 1 carries the Reads list", "hooks/reply_judge.py" in reads_in_prompt(run1, MARK),
+          reads_in_prompt(run1, MARK))
+    run2 = run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-every-stop", transcript=reads)
+    check("every stop: Stop 2 makes one call, for the two new rules and the bare-claim check",
+          new_rules_and_claim_only(run2), run2.calls)
+    check("every stop: Stop 2 carries the Reads list entry and the bare-claim sentence",
+          "hooks/reply_judge.py" in reads_in_prompt(run2, MARK) and reads_sentence(run2),
+          reads_in_prompt(run2, MARK))
+
+
+def case_unsampled_bare_claim_is_flagged_with_the_correction_line():
+    config = sample_config("reads-unsampled-claim")
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-unsampled-claim", transcript=reads)  # Stop 1 is sampled
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG, "new_rules": []}), config=config,
+                   session="reads-unsampled-claim", transcript=reads)
+    check("unsampled claim: Stop 2 makes one call, for the two new rules and the bare-claim check",
+          new_rules_and_claim_only(run), run.calls)
+    check("unsampled claim: the Reads list rides Stop 2, so the judge can see the session's read",
+          "hooks/reply_judge.py" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
+    note = note_of(run)
+    check("unsampled claim: a flagged note, exit 0", run.code == 0 and isinstance(note, str)
+          and note.startswith(BARE_FLAG), (run.code, run.out))
+    check("unsampled claim: the note asks for a visible correction line, not a quiet fix",
+          isinstance(note, str) and "correction line" in note.lower() and "quietly" in note.lower(), note)
+
+
+def case_unsampled_finding_on_another_rule_is_ignored():
+    config = sample_config("reads-unsampled-other")
+    reads = read_records([read_of("hooks/reply_judge.py")])
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="reads-unsampled-other", transcript=reads)  # Stop 1 is sampled
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BLOCK_REASON, "new_rules": []}), config=config,
+                   session="reads-unsampled-other", transcript=reads)
+    check("unsampled other rule: Stop 2 makes one call, for the two new rules and the bare-claim check",
+          new_rules_and_claim_only(run), run.calls)
+    check("unsampled other rule: an ok false that names another rule prints no note, exit 0",
+          run.code == 0 and run.out.strip() == "", run.out)
+    check("unsampled other rule: an ok false that names another rule writes no finding line",
+          finding_lines(config) == [], finding_lines(config))
+
+
+def case_reads_claim_backed_by_a_listed_read_sends_that_read():
+    reads = [read_of(".github/rulesets/main.json"), read_of("hooks/reply_judge.py")]
+    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=read_records(reads))
+    check("backed claim: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BACKED_REPLY)
+    check("backed claim: the read the claim names rides the Reads list",
+          ".github/rulesets/main.json" in entries, entries)
+    check("backed claim: not flagged, exit 0 with nothing printed", run.code == 0 and run.out.strip() == "", run.out)
+
+
+# The Reads list's size bounds, as the reply judge decision states them: the list holds at most READS_CAP_CHARS
+# characters, and each entry is cut to READ_ITEM_CHARS.
+READS_CAP_CHARS = 3000
+READ_ITEM_CHARS = 200
+
+
+def case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap():
+    short = read_of("docs/old-short.md")  # the oldest read; the gap the cut-off leaves would fit it
+    longs = long_reads()
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records([short] + longs))
+    check("cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    newest = entries[-1] if entries else ""
+    numbers = [int(e[len("docs/long/entry-"):][:2]) for e in entries if e.startswith("docs/long/entry-")]
+    check("cap: the newest entry rides the list, cut to the item cap and ending in ...",
+          newest.startswith("docs/long/entry-20") and len(newest) == READ_ITEM_CHARS and newest.endswith("..."),
+          newest)
+    check("cap: the list runs oldest first, from the oldest entry the cap leaves in, with no gap",
+          numbers == list(range(7, 21)), numbers)
+    check("cap: the short entry older than the cut-off stays out", "docs/old-short.md" not in entries, entries[:1])
+    check("cap: every long entry is cut and ends in ...",
+          all(e.endswith("...") for e in entries if e.startswith("docs/long/")), entries)
+    check("cap: every entry is at most the item cap", all(len(e) <= READ_ITEM_CHARS for e in entries),
+          [len(e) for e in entries])
+    total = sum(len(e) + 1 for e in entries)
+    check("cap: the list holds at most the list cap", total <= READS_CAP_CHARS, total)
+    check("cap: the next older entry would not fit the list cap", total + READ_ITEM_CHARS + 1 > READS_CAP_CHARS,
+          total)
+    check("cap: a read the cap dropped makes the list partial", "partial, some reads left out" in run.prompt(),
+          run.prompt()[-300:])
+    check("cap: a partial list bars the judge from saying that no read backs the claim",
+          "never say that no read backs it" in prompt_head(run.prompt()), prompt_head(run.prompt())[-300:])
+    fits = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records([short]))
+    check("cap, control: a list that drops no read is not partial",
+          "partial, some reads left out" not in fits.prompt() and "never say that no read backs it"
+          not in prompt_head(fits.prompt()), fits.prompt()[-300:])
+
+
+def case_readable_transcript_with_no_reads_still_carries_the_sentence():
+    prose = [{"type": "user", "message": {"role": "user", "content": "Check the ruleset before you say so."}}]
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=prose)
+    check("no reads: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("no reads: the bare-claim sentence still rides, since the transcript was read",
+          reads_sentence(run), prompt_head(run.prompt())[-200:])
+    check("no reads: the list holds no entry", reads_in_prompt(run, BARE_REPLY) == [],
+          reads_in_prompt(run, BARE_REPLY))
+
+
+PARTIAL_FLAG = ("verification-report-unknown-reads: the ruleset requires no status checks is a bare claim; "
+               "the reply names no source.")  # the stub's reason: it holds neither phrase the correction line must not say
+PARTIAL_LINE = "Correction: my last reply said <the claim>; it names no source."  # the partial correction line, verbatim
+
+
+def case_partial_list_never_says_no_read_backs_it():
+    reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"})]
+    transcript = write_transcript_with_bad_line("reads-partial-claim.jsonl", reads)
+    run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": PARTIAL_FLAG}), transcript=transcript)
+    check("partial list: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("partial list: the instructions bar the judge from saying that no read backs the claim",
+          "never say that no read backs it" in prompt_head(run.prompt()), prompt_head(run.prompt())[-300:])
+    note = note_of(run)
+    check("partial list: a flagged note that keeps the reason, exit 0",
+          run.code == 0 and isinstance(note, str) and note.startswith(PARTIAL_FLAG), (run.code, run.out))
+    suffix = note[len(PARTIAL_FLAG):] if isinstance(note, str) else ""
+    check("partial list: the correction line says the reply names no source", PARTIAL_LINE in suffix, suffix)
+    check("partial list: the correction line never says that no read backs the claim",
+          "no read backs" not in suffix, suffix)
+
+
+def case_transcript_with_unparseable_lines_gives_a_partial_list():
+    reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"})]
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER,
+                   transcript=write_transcript_with_bad_line("reads-partial-list.jsonl", reads))
+    check("unparseable lines: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("unparseable lines: the list still carries the reads that parse, oldest first",
+          reads_in_prompt(run, BARE_REPLY) == ["hooks/reply_judge.py", "git log --oneline -3"],
+          reads_in_prompt(run, BARE_REPLY))
+    check("unparseable lines: the list header says the list is partial",
+          "partial, some reads left out" in run.prompt(), run.prompt()[-300:])
+    clean = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=read_records(reads))
+    check("unparseable lines, control: a transcript with no bad line is not partial",
+          "partial, some reads left out" not in clean.prompt(), clean.prompt()[-300:])
+    agent_reads = [read_of(".github/rulesets/main.json"), read_of("docs/agent-read.md")]
+    main = read_records([read_of("hooks/reply_judge.py")])  # the main file parses whole
+    bad_path = session_files("reads-agent-bad-line", main)
+    write_transcript_with_bad_line("reads-agent-bad-line/subagents/agent-1.jsonl", agent_reads, sidechain=True)
+    bad_agent = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=bad_path)
+    entries = reads_in_prompt(bad_agent, BARE_REPLY)
+    check("unparseable agent file: the reads on both sides of the bad line ride the list, so the file was read",
+          ".github/rulesets/main.json" in entries and "docs/agent-read.md" in entries, entries)
+    check("unparseable agent file: the list header says the list is partial",
+          "partial, some reads left out" in bad_agent.prompt(), bad_agent.prompt()[-300:])
+    good = session_files("reads-agent-good", main, [("agent-1.jsonl", read_records(agent_reads, sidechain=True))])
+    good_agent = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=good)
+    check("unparseable agent file, control: an agent file with no bad line is not partial",
+          "partial, some reads left out" not in good_agent.prompt(), good_agent.prompt()[-300:])
+
+
+def case_related_older_read_is_kept_over_a_newer_unrelated_one():
+    oldest = read_of(".github/rulesets/main.json")  # the reply names this path, so the list keeps it
+    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
+    check("related read: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BACKED_REPLY)
+    check("related read: the oldest read, which the reply names, rides the list over the newer unrelated reads",
+          ".github/rulesets/main.json" in entries, entries[:2])
+    check("related read: the newest unrelated read still rides the list",
+          any(e.startswith("docs/long/entry-20") for e in entries), entries[-1:])
+    run = run_hook(NO_SHARED_WORD_REPLY, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
+    check("related read, control: a reply that shares no word with the oldest read cuts that same oldest read",
+          ".github/rulesets/main.json" not in reads_in_prompt(run, NO_SHARED_WORD_REPLY),
+          reads_in_prompt(run, NO_SHARED_WORD_REPLY)[:2])
+
+
+def case_agent_read_backs_a_claim_and_rides_the_list():
+    transcript = read_records([read_of("hooks/reply_judge.py")]) + read_records(
+        [read_of(".github/rulesets/main.json")], sidechain=True)
+    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=transcript)
+    check("agent read: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BACKED_REPLY)
+    check("agent read: the read an agent made rides the Reads list, so the claim it backs is not a bare claim",
+          ".github/rulesets/main.json" in entries, entries)
+    check("agent read, control: the session's own read rides beside it", "hooks/reply_judge.py" in entries, entries)
+
+
+def case_agent_file_read_backs_a_claim_with_no_sidechain_record_in_the_main_file():
+    main = read_records([read_of("hooks/reply_judge.py")])  # the main file holds no agent record
+    agent = read_records([read_of(".github/rulesets/main.json")], sidechain=True)
+    path = session_files("reads-agent-file", main, [("agent-1.jsonl", agent)])
+    run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=path)
+    check("agent file: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BACKED_REPLY)
+    check("agent file: the read an agent made, in its subagents/ file, rides the Reads list",
+          ".github/rulesets/main.json" in entries, entries)
+    check("agent file, control: the session's own read in the main file rides beside it",
+          "hooks/reply_judge.py" in entries, entries)
+
+
+def case_agent_file_over_the_byte_cap_makes_the_list_partial():
+    main = read_records([read_of("hooks/reply_judge.py")])
+    agent = read_records([read_of("docs/agent-read.md")], sidechain=True)
+    path = session_files("reads-agent-cap", main, [("agent-1.jsonl", agent)])
+    # One valid record, then the file is extended to one byte over the cap: a sparse hole, so no bytes are written.
+    os.truncate(os.path.join(ROOT, "reads-agent-cap", "subagents", "agent-1.jsonl"), AGENT_FILES_CAP_BYTES + 1)
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
+    check("agent over cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    check("agent over cap: the file left out for size adds no read to the list",
+          "docs/agent-read.md" not in entries, entries)
+    check("agent over cap: the list header says it is partial",
+          "partial, some reads left out" in run.prompt(), run.prompt()[-300:])
+    under = session_files("reads-agent-under-cap", main, [("agent-1.jsonl", agent)])
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=under)
+    check("agent under cap, control: the agent's read rides the list",
+          "docs/agent-read.md" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
+    check("agent under cap, control: the list is not partial",
+          "partial, some reads left out" not in run.prompt(), run.prompt()[-300:])
+
+
+def case_agent_record_before_the_last_compact_boundary_is_dropped():
+    before, boundary, agent_before, agent_after, after = (
+        "2026-12-13T00:10:00Z", "2026-12-13T00:20:00Z", "2026-12-13T00:15:00Z", "2026-12-13T00:25:00Z",
+        "2026-12-13T00:30:00Z")
+    main = (read_records([read_of("hooks/reply_judge.py")], stamp=before)
+            + [{"type": "system", "subtype": "compact_boundary", "timestamp": boundary}]
+            + read_records([read_of("docs/main-after.md")], stamp=after))
+    agent = (read_records([read_of("docs/agent-before.md")], sidechain=True, stamp=agent_before)
+             + read_records([read_of("docs/agent-after.md")], sidechain=True, stamp=agent_after))
+    path = session_files("reads-agent-compact", main, [("agent-1.jsonl", agent)])
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
+    check("agent compact: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, BARE_REPLY)
+    check("agent compact: an agent's read after the main session's last compaction rides the list",
+          "docs/agent-after.md" in entries, entries)
+    check("agent compact: an agent's read before the last compaction is dropped",
+          "docs/agent-before.md" not in entries and "hooks/reply_judge.py" not in entries, entries)
+    check("agent compact, control: the main session's read after the compaction rides the list",
+          "docs/main-after.md" in entries, entries)
+
+
+TAIL_CHUNK_BYTES = 1024 * 1024  # the tail reader's chunk, as a literal: a red stays an assert, not a moved name
+MAIN_CAP_BYTES = 8 * 1024 * 1024  # the cap on the main transcript's tail (MAIN_TRANSCRIPT_BYTES_MAX), as a literal
+RULESET_CLAIM = "Done. The ruleset requires no checks."  # a bare claim: it shares "ruleset" with a read of the rules file
+
+
+def tail_bytes_line(record):
+    """One transcript record as the bytes of its JSON line, newline included."""
+    return (json.dumps(record) + "\n").encode("utf-8")
+
+
+def padding_record(size):
+    """A user record whose text is `size` characters, to set a transcript's byte count."""
+    return {"type": "user", "message": {"role": "user", "content": "y" * size}}
+
+
+def boundary_record():
+    return {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-12-13T00:20:00Z"}
+
+
+def case_bare_claim_keeps_the_read_its_words_name():
+    oldest = read_of(".github/rulesets/main.json")  # the oldest read; the bare claim shares "ruleset" with it
+    run = run_hook(RULESET_CLAIM, answer=OK_ANSWER, transcript=read_records([oldest] + long_reads()))
+    check("bare claim words: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    entries = reads_in_prompt(run, RULESET_CLAIM)
+    check("bare claim words: the read that shares a word with a bare claim rides over newer unrelated reads",
+          ".github/rulesets/main.json" in entries, entries[:2])
+    check("bare claim words: the newest unrelated read still rides the list",
+          any(e.startswith("docs/long/entry-20") for e in entries), entries[-1:])
+
+
+def case_read_cut_by_the_main_cap_makes_the_list_partial():
+    big = padding_record(MAIN_CAP_BYTES)  # one record of the cap's size: the tail window cuts it, so no record starts it
+    path = write_jsonl(os.path.join(ROOT, "reads-main-cap.jsonl"), [big] + read_records([read_of("docs/cap-after.md")]))
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=path)
+    check("main cap: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("main cap: the read after the cut rides the list",
+          "docs/cap-after.md" in reads_in_prompt(run, BARE_REPLY), reads_in_prompt(run, BARE_REPLY))
+    check("main cap: a cut by the byte cap makes the list partial",
+          "partial, some reads left out" in run.prompt(), run.prompt()[-300:])
+    small = session_files("reads-main-small", read_records([read_of("docs/cap-after.md")]))
+    run = run_hook(BARE_REPLY, answer=OK_ANSWER, transcript=small)
+    check("main cap, control: a transcript under the cap is not partial",
+          "partial, some reads left out" not in run.prompt(), run.prompt()[-300:])
+
+
+def case_tail_reader_without_a_boundary_reads_a_small_transcript_whole():
+    reads = read_records([read_of("docs/tail-first.md"), read_of("docs/tail-second.md")])
+    path = write_jsonl(os.path.join(ROOT, "tail-no-boundary.jsonl"), reads)
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail, no boundary: every record of a small transcript is read", records == reads, len(records))
+    check("tail, no boundary: a small transcript is not cut and holds no bad line", cut is False and bad == 0,
+          (cut, bad))
+
+
+def case_tail_reader_with_a_boundary_reads_from_it_on():
+    before = read_records([read_of("docs/tail-before.md")])
+    after = read_records([read_of("docs/tail-after.md")])
+    path = write_jsonl(os.path.join(ROOT, "tail-boundary.jsonl"), before + [boundary_record()] + after)
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail, boundary: the records run from the boundary, itself first, to the end, and the reads before it are not read",
+          records == [boundary_record()] + after, [r.get("type") for r in records])
+    check("tail, boundary: a boundary inside the cap is not cut and holds no bad line", cut is False and bad == 0,
+          (cut, bad))
+
+
+def case_tail_reader_cut_by_the_cap_drops_the_partial_first_line():
+    lines = read_records([read_of("docs/cut-%d.md" % n) for n in range(1, 4)])
+    path = write_jsonl(os.path.join(ROOT, "tail-cut.jsonl"), lines)
+    last = len(tail_bytes_line(lines[-1]))
+    before_last = len(tail_bytes_line(lines[-2]))
+    # The window ends half-way into the record before the last one, so its first line starts inside that record.
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, last + before_last // 2)
+    check("tail cut: a window that ends inside a line reports the cut", cut is True, cut)
+    check("tail cut: the partial first line is dropped, not counted as a bad line", bad == 0, bad)
+    check("tail cut: the records are the whole lines the window holds", records == lines[-1:],
+          [r.get("type") for r in records])
+
+
+def case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge():
+    before = read_records([read_of("docs/straddle-before.md")])
+    after = read_records([read_of("docs/straddle-after.md")])
+    boundary = tail_bytes_line(boundary_record())
+    # The reader's first chunk starts 5 bytes before the marker word: the marker is in that chunk, the line's start is not.
+    edge = boundary.find(b"compact_boundary") - 5
+    after_bytes = b"".join(tail_bytes_line(rec) for rec in after)
+    empty_pad = len(tail_bytes_line(padding_record(0)))
+    # The bytes after the boundary line make the file end one chunk past the edge.
+    pad = padding_record(edge + TAIL_CHUNK_BYTES - len(boundary) - len(after_bytes) - empty_pad)
+    head = b"".join(tail_bytes_line(rec) for rec in before)
+    path = os.path.join(ROOT, "tail-straddle.jsonl")
+    with open(path, "wb") as f:
+        f.write(head + boundary + after_bytes + tail_bytes_line(pad))
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail straddle: the boundary is found across the chunk edge, so the reads before it are not read",
+          records == [boundary_record()] + after + [pad], [r.get("type") for r in records])
+    check("tail straddle: a boundary found across the edge is not cut and holds no bad line", cut is False and bad == 0,
+          (cut, bad))
+
+
+def case_tail_reader_skips_a_line_that_only_names_the_marker():
+    before = read_records([read_of("docs/decoy-before.md")])
+    after = read_records([read_of("docs/decoy-after.md")])
+    decoy = {"type": "user", "message": {"role": "user", "content": "The compact_boundary marker is only text here."}}
+    path = write_jsonl(os.path.join(ROOT, "tail-decoy.jsonl"), before + [boundary_record()] + after + [decoy])
+    records, bad, cut = _transcript.read_transcript_tail_counted(path, MAIN_CAP_BYTES)
+    check("tail decoy: the records run from the real boundary, past the decoy line",
+          records == [boundary_record()] + after + [decoy], [r.get("type") for r in records])
+    check("tail decoy: a line that names the marker in its text is not a boundary, so no cut and no bad line",
+          cut is False and bad == 0, (cut, bad))
 
 
 CASES = (
@@ -3238,6 +3756,28 @@ CASES = (
     case_main_claim_phrases_are_judged_off_sample,
     case_main_claim_inside_quotes_is_not_judged_off_sample,
     case_domain_and_maintain_are_not_judged_off_sample,
+    case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim,
+    case_reads_claim_backed_by_a_listed_read_sends_that_read,
+    case_unreadable_transcript_sends_no_list_and_no_note,
+    case_reads_list_rides_every_judged_stop,
+    case_unsampled_bare_claim_is_flagged_with_the_correction_line,
+    case_unsampled_finding_on_another_rule_is_ignored,
+    case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap,
+    case_readable_transcript_with_no_reads_still_carries_the_sentence,
+    case_partial_list_never_says_no_read_backs_it,
+    case_transcript_with_unparseable_lines_gives_a_partial_list,
+    case_related_older_read_is_kept_over_a_newer_unrelated_one,
+    case_agent_read_backs_a_claim_and_rides_the_list,
+    case_agent_file_read_backs_a_claim_with_no_sidechain_record_in_the_main_file,
+    case_agent_file_over_the_byte_cap_makes_the_list_partial,
+    case_agent_record_before_the_last_compact_boundary_is_dropped,
+    case_bare_claim_keeps_the_read_its_words_name,
+    case_read_cut_by_the_main_cap_makes_the_list_partial,
+    case_tail_reader_without_a_boundary_reads_a_small_transcript_whole,
+    case_tail_reader_with_a_boundary_reads_from_it_on,
+    case_tail_reader_cut_by_the_cap_drops_the_partial_first_line,
+    case_tail_reader_finds_a_boundary_that_straddles_a_chunk_edge,
+    case_tail_reader_skips_a_line_that_only_names_the_marker,
     case_prompt_flags_a_state_claim_with_no_read,
     case_state_claim_phrases_are_judged_off_sample,
     case_state_claim_inside_quotes_is_not_judged_off_sample,

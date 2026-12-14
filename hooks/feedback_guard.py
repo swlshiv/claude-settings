@@ -5,14 +5,15 @@ It also blocks a chat answer to a page item with no send to the page writer, a g
 Reads <config dir>/handoffs/<session_id>.inbox.md, which local_time.py writes for every owner message,
 and the session's handoff beside it. A burst is the messages saved since the last Stop when they are
 two or more, or one message of three or more non-blank lines or two or more bullet lines (BULLET).
-Only a burst's messages need items: a lone short message never triggers the guard. The turn state file
+Only a burst's messages need items: a lone short message never triggers the guard, except a message the owner typed
+while the session ran: local_time.py leaves its key in <session_id>.inbox.mid, and it needs items like a burst's. The turn state file
 <session_id>.inbox.turns (local_time.inbox_paths) holds how many messages earlier Stops saw and which
 were bursts. Each Stop updates it, even with stop_hook_active, so a message is classed once, in the
 turn it arrived. A missing or damaged state file counts every saved message as this turn's. It blocks
 a turn end in these cases:
   - a burst's message has no item lines under it and no spare item. A spare item has the message's minute
-    in its id (`fb-HHMM-`) and sits under a later heading of another minute, under 12 hours after the message
-    (place_spares); every check judges it as that message's item. The reason gives the feedback log's absolute
+    in its id (`fb-HHMM-`) and sits under a later heading of another minute, not before the message and before that
+    clock minute on the next calendar day (place_spares); every check judges it as that message's item. The reason gives the feedback log's absolute
     path, the message's heading line and its line number, and an example item. Items added in any later turn
     count, because each Stop reads the whole file;
   - an item line is not `- <id> [<kind>] -> <home>`, kind one of ruling, task, question, note, standing, page, repo
@@ -275,7 +276,6 @@ HEADING_PREFIX = local_time.HEADING_PREFIX  # the heading and stamp the writer e
 HEADER = re.compile(re.escape(HEADING_PREFIX) + local_time.STAMP_PATTERN + "$")
 STAMP_HHMM = re.compile(local_time.STAMP_PATTERN)
 ITEM_MINUTE = re.compile(r"- fb-(\d{4})-")  # an item line's id minute, HHMM
-SPARE_WINDOW = timedelta(hours=12)  # an id minute has no date, so a spare counts only this soon after
 # The home each kind without a file home takes, as the decision gives it.
 KIND_WORDS = {"question": "answered", "note": "noted (closed: a tracked file, step:<slug> or page:<n>; "
               "not-a-grant when a grant word is no grant)", "standing": "handoff", "page": "page:<n>",
@@ -357,11 +357,25 @@ def read_state(turns, count):
     return seen, burst, judged
 
 
-def burst_indexes(blocks, seen, burst):
+def read_mid_keys(session_id):
+    """The keys (local_time.mid_key) of the messages the owner typed while the session ran, from the file capture
+    writes beside the inbox: the empty set when the file is missing, unreadable or the id has no path."""
+    path = local_time.mid_turn_path(session_id)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return {ln.strip() for ln in f if ln.strip()}
+    except (OSError, TypeError, UnicodeDecodeError):
+        return set()
+
+
+def burst_indexes(blocks, seen, burst, mid=()):
     """Classes the messages saved since the last Stop (those from index `seen`) and returns the
-    indexes of every burst message so far."""
+    indexes of every burst message so far. A message typed mid-turn (its key is in `mid`) needs items
+    whatever its length or its Stop window, so it joins the burst."""
     if is_burst([b["text"] for b in blocks[seen:]]):
         burst = burst | set(range(seen, len(blocks)))
+    elif mid:
+        burst = burst | {i for i in range(seen, len(blocks)) if local_time.mid_key(blocks[i]["stamp"], blocks[i]["text"]) in mid}
     return burst
 
 
@@ -433,6 +447,14 @@ def heading_time(stamp):
         return None
 
 
+def clock_time(stamp):
+    """The date and time a heading's stamp shows on the local clock, with no offset, or None as in heading_time."""
+    try:
+        return datetime.fromisoformat(stamp[:16])
+    except ValueError:
+        return None
+
+
 def example_item(stamp):
     """An item line the check accepts (ITEM and JOT) for the message at `stamp`: id `fb-HHMM-1`."""
     minute = heading_minute(stamp)
@@ -442,17 +464,18 @@ def example_item(stamp):
 def place_spares(blocks, burst):
     """`blocks` as the checks read them. A burst message with no items takes one spare item of its heading's
     minute from a later heading, and the item is then judged as its own. That heading is of another minute
-    (one of the same minute keeps its items) and under SPARE_WINDOW after the message. One item covers one
-    message."""
+    (one of the same minute keeps its items), is not before the message, and shows a date and clock time before
+    the message's clock minute on the next calendar day, when the id's minute comes round again. One item covers
+    one message."""
     out = [dict(b, items=list(b["items"])) for b in blocks]
     for n, b in enumerate(out):
         if b["items"] or n not in burst:
             continue
-        minute, sent = heading_minute(b["stamp"]), heading_time(b["stamp"])
+        minute, sent, shown = heading_minute(b["stamp"]), heading_time(b["stamp"]), clock_time(b["stamp"])
         for later in out[n + 1:]:
             at = heading_time(later["stamp"])
-            if (heading_minute(later["stamp"]) == minute or sent is None or at is None
-                    or not timedelta() <= at - sent < SPARE_WINDOW):
+            if (heading_minute(later["stamp"]) == minute or sent is None or at is None or at < sent
+                    or clock_time(later["stamp"]) >= shown + timedelta(days=1)):
                 continue
             found = next((i for i, ln in enumerate(later["items"])
                           if (m := ITEM_MINUTE.match(ln)) and m.group(1) == minute), None)
@@ -2190,7 +2213,7 @@ def inbox_stop(hook):
         homes, flags, note = Homes(hook.get("cwd"), session_repo(hook.get("session_id"))), [], None
         if blocks is not None:
             seen, burst, judged = read_state(turns, len(blocks))
-            burst = burst_indexes(blocks, seen, burst)
+            burst = burst_indexes(blocks, seen, burst, read_mid_keys(hook.get("session_id")))
             flags, note = judge_stop(homes, inbox, blocks, judged)
             ids = [it[0] for b in blocks for it in map(item, b["items"]) if it is not None and it[2]]
             write_state(turns, len(blocks), burst, list(dict.fromkeys((judged or []) + ids)))
