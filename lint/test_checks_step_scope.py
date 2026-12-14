@@ -2374,10 +2374,11 @@ class MergeGroupBases(unittest.TestCase):
 
 
 class FlagStepsOnAMergeGroup(ChecksStepBase):
-    # A step gated on a scope flag or on a non-pull-request event reads `flag == 'true' || github.event_name != 'pull_request'`. On a
-    # merge group run such a step must follow its flag, so a merge queue run whose diff turns the flag off does not still run the step.
-    # Named failure: a docs-only merge queue run runs the heavy steps, since a merge group is not a pull request.
-    FLAG_OR_EVENT = re.compile(r"needs\.scope\.outputs\.\w+ == 'true' \|\| github\.event_name != 'pull_request'")
+    # A step gated on a scope flag or on a non-pull-request event reads `flag == 'true' || github.event_name != 'pull_request'`, or,
+    # in a job a merge queue run starts, `flag == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')`.
+    # On a merge group run such a step must follow its flag, so a merge queue run whose diff turns the flag off does not still run the
+    # step. Named failure: a docs-only merge queue run runs the heavy steps, since a merge group is not a pull request.
+    FLAG_OR_EVENT = re.compile(r"needs\.scope\.outputs\.\w+ == 'true' \|\| \(?github\.event_name != 'pull_request'")
 
     def test_each_flag_or_event_step_on_a_merge_group_stays_off_when_its_flag_is_false(self):
         text = read_repo(WORKFLOW)
