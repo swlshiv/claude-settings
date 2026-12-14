@@ -63,8 +63,8 @@ Each selected test then lands in one of these places, each printed with its reas
                   skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
                   a line led by `VAR=value` would run without those variables. The full checks job runs it.
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs), and on
-                  Linux and Windows only when the pull request edits it (REACHED_SUITES: see above); skipped on each other OS,
-                  each skip with its reason
+                  Linux and Windows only when the pull request edits it, save that Linux also lists a suite of REACHED_SUITES for a
+                  change to a path it is built from; skipped on each other OS, each skip with its reason
 An unreadable diff (no BASE_SHA, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A `GUARD_SUITE --families-of` read that fails does the same (families_of_sections). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
@@ -105,7 +105,7 @@ RUNNER_SCRIPTS = {
 
 GUARD_SUITE = "hooks/test_guard.py"
 # The modules of ruling 106a of decision draft-until-reviewed, whose change once ran the whole guard suite on the draft run's Linux
-# leg. Those shards are dormant: a reached suite gets no leg. A change to one still keeps the whole-diff pick (green_head_skip).
+# leg. Those shards are dormant: GUARD_SUITE, only reached, gets no leg. A change to one still keeps the whole-diff pick (green_head_skip).
 GUARD_TRIGGERS = (
     "hooks/guard_core.py",
     "hooks/guard.py",
@@ -129,12 +129,25 @@ FULL_SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 # path or one of GUARD_MODULES.
 GUARD_FUZZ_SUITE = "hooks/test_checks_never_raise.py"
 GUARD_MODULES = "hooks/guard*.py"
+# The modules GUARD_FUZZ_SUITE also fuzzes that are no guard module: its dispatch() reads them from the calls of hooks/guard.py.
+# ReachedSuiteList in lint/test_touched_tests.py reads that dispatch and goes red on a fuzzed module no reached path names.
+FUZZED_MODULES = (
+    "hooks/answered_claims.py",
+    "hooks/ci_wait_cap.py",
+    "hooks/cut_list.py",
+    "hooks/git_reads.py",
+    "hooks/local_time.py",
+    "hooks/own_session.py",
+    "hooks/reread_check.py",
+    "hooks/shared_names.py",
+    "hooks/swlshiv_precompaction.py",
+)
 
 # The suites that build their cases from product code, each with the product paths (a path or a glob) it is built from. A change
 # that touches or deletes one lists the suite on the Linux leg, edited or not. GUARD_FUZZ_SUITE's command there also names the
 # changed modules after `--modules`, unless the pull request edits the suite itself, which then runs whole.
 REACHED_SUITES = (
-    (GUARD_FUZZ_SUITE, GUARD_TRIGGERS + (GUARD_MODULES,)),
+    (GUARD_FUZZ_SUITE, GUARD_TRIGGERS + FUZZED_MODULES + (GUARD_MODULES,)),
 )
 
 # The section files of GUARD_SUITE, which runs them in its own globals.
