@@ -9,4 +9,4 @@ Use checked on 2026-11-01: Renovate opened 2 PRs in claude-settings. Cloudflare 
 This ruling reached the waiting page but not the step note. Triage asked the owner again on Nov 1 (waiting item 145, withdrawn). Read this record before asking about the apps again.
 
 Kind: process
-Home: docs/records.md
+Home: docs/decisions/github-apps-keep-access.md
