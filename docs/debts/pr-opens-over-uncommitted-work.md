@@ -8,4 +8,7 @@ A reviewer caught it (round 1 of pull request 4821, 19:36 CST Dec 13 2026). Harm
 **Where.** `git push` and `gh pr create` in any checkout. No check reads whether tracked files still hold uncommitted
 edits.
 
-**Fix.** A guard that refuses `gh pr create` while tracked files hold uncommitted edits.
+**Decision.** none
+
+**Retire.** Not yet built. A case in `hooks/test_guard.py` shows it closed: opening a pull request is refused while a
+tracked file holds an uncommitted edit, and passes on a clean tree.

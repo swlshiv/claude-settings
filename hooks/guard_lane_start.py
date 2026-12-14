@@ -63,7 +63,7 @@ LANE_START_COUNT = "%d lane-start rules broken:"
 def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge_step: bool = True,
                     session_id: str = "") -> list:
     """[(rule, reason, matched)] for each lane-start rule a create_session call that tags a lane breaks, in judge order,
-    or [] for a call that is no lane start or breaks none. The seven rules come first; lane-step-dup (part one, the live
+    or [] for a call that is no lane start or breaks none. The six rules come first; lane-step-dup (part one, the live
     carrier read from `transcript`) follows them. The one collection, read by judge() and by bin/lane-start, so the
     helper checks its own start with the rules the guard applies. Each rule is judged by its own function, so a read that
     fails open there fails open here. `judge_step` False leaves lane-step-dup out, for a caller with no transcript to
