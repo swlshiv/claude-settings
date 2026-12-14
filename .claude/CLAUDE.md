@@ -1,12 +1,5 @@
 # This repo is claude-settings
 
-**Merge queue trial** (first text approved 14:21 CST Dec 12, 2026; owner, 13:53 CST: "all local atm, no cloud").
-`main` has a merge queue, on as a trial since 06:56 CST Dec 12. Cloud sessions stay out and leave the merge to a local session.
-`merge N --confirm` puts a green PR in the queue; once it reads MERGED, a second `merge N --confirm` runs the after-merge steps.
-While the queue is on, only a green run of the live head counts; a lane-lint PASS or a carried proof does not.
-A local session never runs `gh pr merge` and never arms auto-merge by hand. Runbook: `docs/plans/merge-queue-trial-day.md`.
-This note goes when the trial ends.
-
 This file loads only in sessions on this repo. The root `CLAUDE.md` loads in every repo.
 
 This repo defines how Shivam works in every repo. Its rules, hooks, skills, agents and
