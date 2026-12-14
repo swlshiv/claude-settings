@@ -124,7 +124,7 @@ Built from records commit acff4fcb3a061410b3b7e9e7e7363496040863f3
 - record, 2026-11-25: "A queued send counts only once it is cleared" — questions-go-to-owner, no step
 - record, 2026-11-10: "Queued sends: built, and what checks them" — questions-go-to-owner, no step
 - record, 2026-11-14: "Owner ruling `own-goal-dont-wait-on-me`" — questions-go-to-owner, no step
-- record, no date: "Limits that still wait for the owner." — questions-go-to-owner, no step
+- record, 2026-12-06: "Limits that still wait for the owner." — questions-go-to-owner, no step
 - record, 2026-10-27: "Take a pick that can be undone" — questions-go-to-owner, no step
 - record, 2026-10-27: "A picture in each option" — questions-go-to-owner, no step
 - record, 2026-10-27: "Read standing grants first" — questions-go-to-owner, no step
