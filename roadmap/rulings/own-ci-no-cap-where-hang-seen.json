@@ -1,0 +1,11 @@
+{
+  "id": "own-ci-no-cap-where-hang-seen",
+  "at": "2026-12-13T22:09:00-06:00",
+  "title": "CI carries no time cap where a hang can be seen another way; the CI session handles it",
+  "ruling": "Owner, Dec 13, in lane ready-stage-in-ci's chat (relayed by that lane): 22:09 CST \"anything that can be determined to be hung should noo longer have a cap in ci\"; 22:20 CST \"yeha give this all to the ci session to handle\". So CI drops the time cap wherever a hang can be determined another way, and the session \"Fix how CI and tests run, from your report\" does that work.",
+  "quote": "anything that can be determined to be hung should noo longer have a cap in ci",
+  "source": "Lane ready-stage-in-ci message to triage, 22:20 CST Dec 13, quoting the owner (relayed; wording not checked by triage).",
+  "status": "open",
+  "supersedes_none": "unread: triage has not compared it with the earlier time-limit rulings",
+  "step": "time-pinned-tests-go"
+}
