@@ -1,6 +1,6 @@
 # section 43721
 FAMILY = "compaction-audit"
-# The audit owes one Audit: spawn. The load brake refuses that spawn at a full disk (free under the smaller of 5% of the
+# The audit owes one Audit: spawn. The load brake refuses that spawn at a full disk (free under the smaller of 15% of the
 # disk and 5 GB), so a session on a full disk could neither spawn the audit nor run the shell call that frees the disk:
 # a deadlock. These cases hold the exemption: while the audit is owed
 # AND the brake refuses the audit spawn for disk, compaction-audit lets through each disk-cleanup shell call (the janitor
@@ -45,7 +45,7 @@ CD_RM_BACKTICK_JOINED = "rm -rf /tmp/a`id`"
 CD_RM_NEWLINE_JOINED = "rm -rf /tmp/a\n/tmp/b"
 CD_RM_LT_JOINED = "rm -rf /tmp/a</etc/x"
 CD_ORDINARY = "echo hi"
-# The readings. The brake's floors: busy under the smaller of 10% of the disk and 15 GB, full under the smaller of 5%
+# The readings. The brake's floors: busy under the smaller of 10% of the disk and 15 GB, full under the smaller of 15%
 # and 5 GB. CD_FULL is a full disk. CD_BUSY is under the busy floor, over the full one.
 CD_FULL = {"memory_pct": 40.0, "disk_free_gb": 3.3, "disk_total_gb": 926.0}
 CD_BUSY = {"memory_pct": 40.0, "disk_free_gb": 7.0, "disk_total_gb": 100.0}
