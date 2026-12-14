@@ -378,6 +378,7 @@ def condition(text, pr, unknown=" T "):
     expr = SCOPE_TERM.sub(lambda m: scope_term(m, unknown), expr)
     expr = re.sub(r"github\.event_name\s*==\s*'pull_request'", " T " if pr else " F ", expr)
     expr = re.sub(r"github\.event_name\s*!=\s*'pull_request'", " F " if pr else " T ", expr)
+    expr = re.sub(r"github\.event_name\s*==\s*'merge_group'", " F ", expr)  # a local run is never a merge queue's group run
     expr = re.sub(r"github\.event\.pull_request\.draft", " F ", expr)  # a lint run reads a ready pull request
     expr = re.sub(r"\b(?:cancelled|always|success|failure)\(\)", lambda x:" F " if x.group(0) in ("cancelled()", "failure()") else " T ", expr)
     expr = expr.replace("&&", " and ").replace("||", " or ").replace("!", " not ")
@@ -1779,6 +1780,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     values = {"base": base or "", "github.base_ref": base.split("/", 1)[1] if base and "/" in base else (base or ""),
               "github.event.pull_request.head.sha": os.environ.get(HEAD_SHA_ENV, "").strip() or git("rev-parse", "HEAD", cwd=top) or "",
               **({"github.event.pull_request.base.sha": base_sha} if base_sha else {}),  # a base that does not resolve leaves the expression unread
+              "github.event.merge_group.base_ref": "",  # a local run is no merge group run
               "github.token": ""}  # no runner token here (RUNNER_UNSET): a step that maps it into GH_TOKEN reads gh's own login
     if not sibling:
         PYTHON_NOTED.clear()

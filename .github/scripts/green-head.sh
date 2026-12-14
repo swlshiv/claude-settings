@@ -3,7 +3,7 @@
 # draft run's selector (lane-touched-tests.yml, which passes the draft workflow's env below). Prints one line. The line is the sha only when
 # the newest earlier run (event pull_request, a head sha other than HEAD_SHA) is completed, concluded success, and each job of
 # REQUIRED_JOBS concluded success too. In every other case the line is empty: no earlier run, a red, running or cancelled newest run
-# (an older green run never counts when a newer run is not green), a skipped required job (a draft run of `checks`), a gh error or
+# (an older green run never counts when a newer run is not green), a skipped required job (a draft run of `checks` on a base with no merge queue), a gh error or
 # malformed JSON. Unknown is never green. Always exits 0.
 # Inputs (env): REPO (owner/name), PR (number), HEAD_SHA, GH_TOKEN (read by gh). Optional: WORKFLOW (default checks.yml), REQUIRED_JOBS
 # (space-separated job names, default "scope all-jobs-passed"), HEAD_REF (the pull request's branch: the runs read then asks only for

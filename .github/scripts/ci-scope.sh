@@ -5,6 +5,7 @@
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
 #   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
 #   pr_full (the fast-PR form): false on a draft pull request (env DRAFT=true: its run keeps the lint family, so the ready checks run on GitHub), on a pull request whose base has a merge_queue rule, and on a schedule whose QUEUE_PROVEN is true (a merge queue run of this very commit passed in full: nightly-skip.py queue_proven); true on any other event and on a failed rules read. In the base-rule and schedule cases the queue's run is the full run. checks.yml reads it in each heavy job's if and in the rollup's scope-skips.
+#   draft_unqueued: true only on a draft pull request whose base is not known to have a merge_queue rule; checks.yml reads it in the if of all-jobs-passed, queue-deferred and ci-done.
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   per lint step (the four pull-request steps of the `checks` job; each runs only when a file its lint reads changed):
 #     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel),
@@ -389,20 +390,30 @@ case "${EVENT:-}" in
 esac
 [ "$skip" = true ] && v=false
 echo "mutation_report=$v" >> "$GITHUB_OUTPUT"
-# pr_full: false on a draft pull_request (DRAFT=true; the fast-PR form: checks.yml skips the heavy jobs, and the lint family runs the ready checks, decision draft-until-reviewed;
-# no read), on a pull_request whose base has a merge_queue rule (the queue's merge_group run is the full run), and on a schedule whose QUEUE_PROVEN is exactly "true" (owner, 23:21 CST Dec 12, 2026: the daily's
-# heavy jobs skip when a merge queue run of this very commit passed them; nightly-skip.py writes it, and writes false on any unknown). One REST read of the base's rules for the second;
-# a push, a merge_group, a dispatch, a schedule with any other QUEUE_PROVEN, a base with no queue rule and a failed or unreadable read all write true, so a heavy job is never turned off
-# without knowing a queue runs it. Needs GH_TOKEN and REPO; BASE_REF is the pull request's base branch.
+# pr_full: false on a draft pull_request (DRAFT=true; the fast-PR form: checks.yml skips the heavy jobs, and the lint family runs the ready checks, decision draft-until-reviewed),
+# on a pull_request whose base has a merge_queue rule (the queue's merge_group run is the full run), and on a schedule whose QUEUE_PROVEN is exactly "true" (owner, 23:21 CST Dec 12, 2026: the daily's
+# heavy jobs skip when a merge queue run of this very commit passed them; nightly-skip.py writes it, and writes false on any unknown). One REST read of the base's rules on each pull_request run, draft or ready;
+# a push, a merge_group, a dispatch, a schedule with any other QUEUE_PROVEN, a ready pull_request with no queue rule or a failed or unreadable read all write true, so a heavy job is never turned off
+# on a ready pull request without knowing a queue runs it. Needs GH_TOKEN and REPO; BASE_REF is the pull request's base branch.
+# draft_unqueued: true only on a draft pull_request whose base is not known to have a merge_queue rule (a failed read included). checks.yml passes the rollup, the queue-deferred
+# marker and ci-done on a draft only when it is "false": on a queued base the draft run is the one run before the queue (owner, 18:49 CST Dec 13, 2026), and elsewhere a draft proves nothing.
 pr_full=true
-if [ "${EVENT:-}" = pull_request ] && [ "${DRAFT:-}" = true ]; then
-  pr_full=false
-elif [ "${EVENT:-}" = pull_request ] && [ -n "${REPO:-}" ] && rules=$(gh api "repos/$REPO/rules/branches/${BASE_REF:-main}?per_page=100" 2>/dev/null) &&
-   printf '%s' "$rules" | python3 -I -c 'import json,sys; sys.exit(0 if any(r.get("type") == "merge_queue" for r in json.load(sys.stdin)) else 1)' 2>/dev/null; then
-  pr_full=false
+draft_unqueued=false
+if [ "${EVENT:-}" = pull_request ]; then
+  queued=false
+  if [ -n "${REPO:-}" ] && rules=$(gh api "repos/$REPO/rules/branches/${BASE_REF:-main}?per_page=100" 2>/dev/null) &&
+     printf '%s' "$rules" | python3 -I -c 'import json,sys; sys.exit(0 if any(r.get("type") == "merge_queue" for r in json.load(sys.stdin)) else 1)' 2>/dev/null; then
+    queued=true
+    pr_full=false
+  fi
+  if [ "${DRAFT:-}" = true ]; then
+    pr_full=false
+    [ "$queued" = true ] || draft_unqueued=true
+  fi
 fi
 [ "${EVENT:-}" = schedule ] && [ "${QUEUE_PROVEN:-}" = true ] && pr_full=false
 echo "pr_full=$pr_full" >> "$GITHUB_OUTPUT"
+echo "draft_unqueued=$draft_unqueued" >> "$GITHUB_OUTPUT"
 # records_only_skip: true exactly when the skip above forced the 14 flags off; checks.yml reads it in job-level `if:` to skip the test jobs themselves.
 echo "records_only_skip=$skip" >> "$GITHUB_OUTPUT"
 # skip_comment_delta: a skip whose delta holds a comment-only code file. Its changed text is what the lint steps read, so the `checks` job starts on it.

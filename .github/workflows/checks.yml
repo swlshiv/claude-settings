@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
   # The one daily run (owner page item 880, 11:53 CST Nov 15): a push runs the Linux fast jobs only, and this run adds every job a
   # push skips (the Windows jobs, the mutation jobs, the macOS jobs). 08:47 UTC, off the hour, so it avoids the top-of-hour load.
   schedule:
@@ -25,9 +25,9 @@ permissions:
 # GitHub keeps one run going and one pending, and a newer push replaces the pending run, cancelled
 # with no job started. cancel-in-progress stays false, so a running job is never cancelled. The judge,
 # push-skip's base walk and `merge --main-run` step over such a replaced run (clear_rule.superseded_run).
-# Every other run (schedule, dispatch) gets its own group. The draft state is in the PR group:
-# `gh pr create --draft` then `gh pr ready` fires two runs, and the draft run (the fast-PR form: only the lint family runs, so the ready
-# checks run on GitHub) must not cancel the ready run (decisions draft-until-reviewed, lanes-run-no-full-ci-job).
+# Every other run (schedule, dispatch) gets its own group. Marking a draft ready starts no run: while the base has a merge queue, the draft
+# run (the fast-PR form: only the lint family runs) is the one run before the queue. The draft state stays in the PR group, so a run of a
+# ready PR (a push or a reopen) does not cancel a draft run (decisions draft-until-reviewed, lanes-run-no-full-ci-job).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.ref, github.event.pull_request.draft) || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -119,6 +119,7 @@ jobs:
   # needs it. An error in the script turns every flag on, never off. A job behind a scope flag always runs; its steps skip when the flag is off.
   # A draft PR runs this job too, with pr_full false (the fast-PR form, DRAFT below): every heavy job skips, and the lint family (`checks`, `checks-2`, `checks-3`, `checks-4`) runs the
   # ready checks (merge.readyChecks), which `merge --ready` reads from this run instead of running them again on the Mac (decision lanes-run-no-full-ci-job).
+  # While the base has a merge queue, that draft run is the one run before the queue: all-jobs-passed, queue-deferred and ci-done run on it (draft_unqueued).
   # It also skips on a daily run whose skip job said skip. The skip job runs on every event, and its steps run on a schedule only, so
   # off a schedule its skip output is empty. A failed skip job also has no skip output, which reads as not-skip, and !cancelled() keeps scope running.
   scope:
@@ -152,6 +153,7 @@ jobs:
       records_only_skip: ${{ steps.scope.outputs.records_only_skip }}
       records_only_short_run: ${{ steps.scope.outputs.records_only_short_run }}
       pr_full: ${{ steps.scope.outputs.pr_full }}
+      draft_unqueued: ${{ steps.scope.outputs.draft_unqueued }}
       skip_comment_delta: ${{ steps.scope.outputs.skip_comment_delta }}
       lint_red_run: ${{ steps.scope.outputs.lint_red_run }}
       lint_plan_refuter: ${{ steps.scope.outputs.lint_plan_refuter }}
@@ -198,7 +200,7 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           GREEN_HEAD: ${{ steps.green.outputs.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          # The pr_full read: false on a draft (DRAFT), else one REST call for the base's rules (ci-scope.sh).
+          # The pr_full and draft_unqueued read: one REST call for the base's rules, and the draft state (ci-scope.sh).
           DRAFT: ${{ github.event.pull_request.draft }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -1130,7 +1132,8 @@ jobs:
   # The Debt retire check, cut out of `checks` so that job needs only scope. It waits for every Linux guard shard to read their results and trees
   # (DEBT_RETIRE_SHARD_PROVEN below). Its job-level if is checks' own, word for word: the job runs on any shard result, and a shard that failed or skipped
   # leaves the proof empty, so the check runs the guard suite itself. A comment-only run still starts it. lint/test_windows_split.py DebtRetireJob pins the needs and the if.
-  # The check runs on a pull request only, so the checkout and setup skip on any other event, as the shards' do on a scope flag.
+  # The check runs on the merge queue's group run, and on a ready pull request run that is not the fast form (a base with no queue). A draft
+  # never runs it: its guard shards skip, so the check would run the guard suite itself. The checkout and setup skip on any other event.
   checks-debt-retire:
     runs-on: ubuntu-latest
     needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4]
@@ -1144,24 +1147,45 @@ jobs:
     steps:
       # reads history, so depth 0: git archive and check_debt_retire.py read origin/$BASE_REF and the PR head (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         with:
           python-version: "3.15"
+
+      # A merge group event names no pull request: the number is in the group's branch name (gh-readonly-queue/<base>/pr-<n>-<sha>). The
+      # read gives the check the PR body (its Retire-run cites) and the PR head (the tree it judges, and the head a cited run must hold).
+      # A failed read is red: an unread pull request proves no close.
+      - name: Read the queued pull request
+        id: queued_pr
+        if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+        env:
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr="${GROUP_REF##*/pr-}"
+          pr="${pr%%-*}"
+          case "$pr" in ''|*[!0-9]*) echo "no pull request number in the group ref $GROUP_REF"; exit 1 ;; esac
+          event="$RUNNER_TEMP/queued-pr.json"
+          gh api "repos/$REPO/pulls/$pr" --jq '{pull_request: .}' > "$event"
+          jq -r '"head=\(.pull_request.head.sha)"' "$event" >> "$GITHUB_OUTPUT"
+          echo "event=$event" >> "$GITHUB_OUTPUT"
 
       # A shard's success proves the PR head only when the shards checked out the tree this job holds: the merge commit's tree must equal the PR head's.
       # Any read that fails reads as not equal, so the Debt retire check then runs the guard suite itself.
       - name: Compare the merge commit's tree with the PR head's
         id: debt_proof_tree
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+        if: ${{ !cancelled() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.pr_full != 'false')) }}
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          QUEUED_HEAD: ${{ steps.queued_pr.outputs.head }}
         run: |
+          HEAD_SHA="${HEAD_SHA:-${QUEUED_HEAD-}}"
           merge_tree="$(git rev-parse 'HEAD^{tree}' 2>/dev/null)" || merge_tree=""
           head_tree="$(git rev-parse "$HEAD_SHA^{tree}" 2>/dev/null)" || head_tree=""
           echo "tree=$merge_tree" >> "$GITHUB_OUTPUT"
@@ -1173,16 +1197,22 @@ jobs:
 
       # Not on a draft: the guard shards skip there (pr_full false), so the proof is empty and the check would run the whole guard suite itself. `merge --ready` runs the debt retire row on the Mac.
       - name: Debt retire check
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+        if: ${{ !cancelled() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.pr_full != 'false')) }}
         env:
           BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GROUP_BASE_REF: ${{ github.event.merge_group.base_ref }}
+          QUEUED_HEAD: ${{ steps.queued_pr.outputs.head }}
+          QUEUED_EVENT: ${{ steps.queued_pr.outputs.event }}
           GH_TOKEN: ${{ github.token }}
           # The guard suite's path when all four guard shards succeeded, the scope flag says they ran (a shard whose steps all skip reads success), and every shard's tested tree equals the debt step's tree; else empty, and the check runs it.
           DEBT_RETIRE_SHARD_PROVEN: ${{ needs.checks-guard.result == 'success' && needs.checks-guard-2.result == 'success' && needs.checks-guard-3.result == 'success' && needs.checks-guard-4.result == 'success' && needs.scope.outputs.checks_guard == 'true' && steps.debt_proof_tree.outputs.equal == 'true' && steps.debt_proof_tree.outputs.tree != '' && needs.checks-guard.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-2.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-3.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-4.outputs.tree == steps.debt_proof_tree.outputs.tree && 'hooks/test_guard.py' || '' }}
         # Main's copy of the classifier and the modules it imports (lint/, hooks/) runs, so a PR cannot rewrite the check that judges its own close.
         # The run is more than one lint command, so `ci-job checks --lint` (lane lint, the small base move) never runs it: it reads the PR body, which only CI has (decision debt-close-runs-retire).
         run: |
+          [ -n "$BASE_REF" ] || BASE_REF="${GROUP_BASE_REF#refs/heads/}"  # github.base_ref is empty on a merge group run
+          HEAD_SHA="${HEAD_SHA:-${QUEUED_HEAD-}}"
+          [ -z "${QUEUED_EVENT-}" ] || export GITHUB_EVENT_PATH="$QUEUED_EVENT"  # the check reads the PR body from this file
           [ -z "$GITHUB_REPOSITORY" ] || export GH_REPO="$GITHUB_REPOSITORY"  # gh finds the repository from the checkout, and the CLI runs from a scratch folder
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
@@ -4588,9 +4618,10 @@ jobs:
   # schedule and a dispatch only (Nov 24 cut), so ci-done needs them and this job does not. The third is the job-level `if: needs.scope.outputs.records_only_skip != 'true'` on the
   # suite jobs: a records-only run skips them, and the rollup reads that all-skipped run as green only when scope's
   # records_only_skip output is true.
-  # It runs on a ready pull_request and on a merge_group: on a push or a schedule it would read green over a red shard job it does not need.
+  # It runs on a merge_group, on a ready pull_request, and on a draft whose base has a merge queue (that run counts: marking ready starts no
+  # other): on a push or a schedule it would read green over a red shard job it does not need.
   # Accepted gaps of the one-day merge queue trial (owner, 23:48 CST Dec 11): these run on a pull_request only, or skip on a merge_group, so
-  # the rollup reads green without them there: checks-debt-retire and the eight lint steps of checks and checks-3, the Windows slice
+  # the rollup reads green without them there: the eight lint steps of checks and checks-3, the Windows slice
   # steps, the Code check base checks, the aligned probe of claude-md-cites, mutation-report (off), and ci-done with the red-job wake.
   all-jobs-passed:
     runs-on: ubuntu-latest
@@ -4641,7 +4672,7 @@ jobs:
       - checks-windows-rest-5
       - checks-windows-sweep
       - checks-windows-sweep-2
-    if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
+    if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false'))) }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -4657,11 +4688,12 @@ jobs:
 
   # Marks a pull request run that started the fast form (scope's pr_full is false): the merge tool reads this job's check row as
   # "this head had no full run" (merge/merge.py QUEUE_DEFERRED_JOB). A docs-only scope also skips suite jobs, but with pr_full true, so it never runs this job.
+  # A draft on a base with a merge queue runs it too, since its run is the one the queue's PR carries; a draft on any other base does not.
   # all-jobs-passed does not need it: a run with pr_full true skips it, and that skip must not read as green.
   queue-deferred:
     runs-on: ubuntu-latest
     needs: [scope]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.pr_full == 'false' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -4682,7 +4714,8 @@ jobs:
   # Wakes a session that waits on this PR (decision ci-wait-reads-run-status, "The cloud wake").
   # A run with a red job sends no "all checks done" wake, so this job comments once when the run
   # ends red. It needs every other job (actions/ci-done-comment/test_comment.py checks the list).
-  # !cancelled() runs it after a failed job and skips it on a superseded run. It skips on a draft: only a ready run comments.
+  # !cancelled() runs it after a failed job and skips it on a superseded run. It runs on a ready run that is not the fast form, and on
+  # a draft run whose base has a merge queue, which is the run that counts. A draft on any other base does not comment.
   ci-done:
     runs-on: ubuntu-latest
     needs:
@@ -4752,7 +4785,7 @@ jobs:
       - checks-windows-sweep-2
       - all-jobs-passed
       - queue-deferred
-    if: ${{ (!cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft) && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    if: ${{ (!cancelled() && github.event_name == 'pull_request') && needs.scope.outputs.records_only_skip != 'true' && ((!github.event.pull_request.draft && needs.scope.outputs.pr_full != 'false') || (github.event.pull_request.draft && needs.scope.outputs.draft_unqueued == 'false')) }}
     timeout-minutes: 5
     permissions:
       contents: read
