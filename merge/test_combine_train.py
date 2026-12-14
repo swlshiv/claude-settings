@@ -1890,5 +1890,31 @@ class QueueWindowRead(unittest.TestCase):
         self.assertNotIn("queue", got, "a base with no merge_queue rule has a queue key (%r), so its verdict would change" % (got.get("queue"),))
 
 
+class BuildQueueWindow(unittest.TestCase):
+    """combine_train --build under a merge queue (the shim serves its rule and reply): a member inside the window is no member, and a failed queue
+    read builds nothing and exits 2."""
+
+    def test_build_leaves_out_a_member_inside_the_queue_window_and_builds_the_rest(self):
+        fx = reviewed_fixture(BATCH12, served=served_queue(order=[MID]))  # MID sits at position 1, inside the window of 3
+        rc, out, err, chain = build_run(fx)
+        self.assertIsNotNone(chain, "the build left no %s branch, so the batch cannot be checked; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
+        self.assertNotIn(fx["heads"][MID], [p2 for _s, _p1, p2 in chain], "the head of #%d is a second parent of the batch, though it sits inside the queue window" % MID)
+        self.assertEqual(len(chain), 10, "the batch holds %d merges, not the 10 members outside the window" % len(chain))
+        self.assertRegex(out, r"not a member #%d: .*position 1 of the merge queue" % MID, "the build does not say why #%d is no member: %s" % (MID, shown(out, err)))
+        self.assertNotIn(MID, left_out_lines(out), "#%d is named left out, though it is no member and gets no Dropped line: %s" % (MID, shown(out, err)))
+        self.assertEqual(rc, 0, "the build exits %s, not 0: a member that is no member is no left-out exit (1): %s" % (rc, shown(out, err)))
+
+    def test_a_failed_queue_read_exits_2_and_builds_no_branch(self):
+        fx = reviewed_fixture(BATCH12, served=served_queue(failed=True))
+        rc, out, err, _chain = build_run(fx)
+        self.assertEqual(rc, 2, "the build exits %s, not 2 (unknown), though the merge queue cannot be read: %s" % (rc, shown(out, err)))
+        self.assertIn("unknown", out, "the build does not say unknown for a failed queue read: %s" % shown(out, err))
+        self.assertFalse(branch_exists(fx["root"], merge.integration_branch(BUILD_NAME)), "a failed queue read still made the branch %s" % merge.integration_branch(BUILD_NAME))
+        control = reviewed_fixture(BATCH12, served=served_queue(order=[]))  # the same build with a readable, empty queue: it builds
+        rc, out, err, chain = build_run(control)
+        self.assertIsNotNone(chain, "control: a readable, empty queue left no %s branch; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
+        self.assertEqual(rc, 0, "control: a readable, empty queue exits %s, not 0: %s" % (rc, shown(out, err)))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
