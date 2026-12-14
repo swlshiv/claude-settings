@@ -36,6 +36,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
@@ -772,6 +773,49 @@ class BrakeModeCloudTest(unittest.TestCase):
 
     def test_a_cloud_session_reads_a_turbo_file_as_normal_and_never_opens_it(self):
         self.check_mode("turbo")
+
+
+# The mode file the session board's /brake load writes: {"mode", "until": an ISO UTC instant ending in Z, or null, "id", "at"}.
+# The reader is asked at READ_AT, a fixed instant, so no case reads the clock.
+MOD_ID = "aaaaaaaa-1111-2222-3333-444444444444"
+READ_AT = datetime(2027, 1, 15, 8, 0, tzinfo=timezone.utc)
+
+
+def mode_file_then(payload, read):
+    """Run read() with a config folder whose mode file holds `payload`, the file /brake load writes."""
+    config = tempfile.mkdtemp(prefix="brake_mode_", dir=RUN_DIR)
+    os.makedirs(os.path.join(config, "state"))
+    with open(os.path.join(config, "state", "brake-mode.json"), "w", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+    with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
+        os.environ.pop("CLAUDE_CODE_REMOTE", None)
+        return read()
+
+
+class BrakeModeFileTest(unittest.TestCase):
+    """guard_load_brake.brake_mode reads the file /brake load writes. Each case has a control: the same reader on a file whose
+    mode it must read as live turbo, so a normal result is the reader's reading of the file and not a file it never opened."""
+
+    def test_a_turbo_file_with_a_z_until_reads_turbo_before_it_and_normal_after_it(self):
+        import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
+        live = {"mode": "turbo", "until": "2027-01-15T09:00:00.000Z", "id": MOD_ID, "at": "2027-01-15T08:00:00.000Z"}
+        ended = dict(live, until="2027-01-15T07:59:59.000Z")
+        self.assertEqual(mode_file_then(live, lambda: guard_load_brake.brake_mode(READ_AT)), "turbo",
+                         "control: a turbo file whose until (09:00Z) is after 08:00Z reads turbo")
+        self.assertEqual(mode_file_then(ended, lambda: guard_load_brake.brake_mode(READ_AT)), guard_load_brake.MODE_NORMAL,
+                         "a turbo file whose until (07:59:59Z) has passed at 08:00Z does not read normal")
+
+    def test_a_normal_file_reads_normal_and_judges_at_the_normal_cpu_limit(self):
+        import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
+        normal = {"mode": "normal", "until": None, "id": MOD_ID, "at": "2027-01-15T08:00:00.000Z"}
+        turbo = dict(normal, mode="turbo")
+        normal_limit = guard_load_brake.limits.platform_limit(guard_load_brake.CPU_LIMIT_BASE, "darwin")
+        self.assertEqual(mode_file_then(turbo, lambda: guard_load_brake.brake_mode(READ_AT)), "turbo",
+                         "control: a turbo file with no until reads turbo")
+        self.assertEqual(mode_file_then(normal, lambda: guard_load_brake.brake_mode(READ_AT)), guard_load_brake.MODE_NORMAL,
+                         "a normal file does not read normal")
+        self.assertEqual(mode_file_then(normal, lambda: guard_load_brake.cpu_limit("darwin")), normal_limit,
+                         "a normal file judges the CPU at a limit other than the normal one (%r)" % normal_limit)
 
 
 if __name__ == "__main__":
