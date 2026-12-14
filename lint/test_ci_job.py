@@ -32,8 +32,8 @@ lines and each step's log lines in workflow order, and treats an install step as
 LocalActionUnderLint: --lint runs a local uses: action only when the read of its action.yml before any step runs accepts it; FAIL beats unknown, and each refusal
 names its file, line or value and runs no step. A plain run never runs one.
 OwnLogPrune: ci-job removes its own ci-job-* logs over one day old when it starts, and keeps the rest.
-HangStopDefault: a step with no VERDICT_HANG_SECONDS of its own runs with 600 (the caller's value and the step's own win); the
-  quiet mutation fixture suite gets none. HangLineFromVerdict: a real bin/verdict hang stop reads as ci-job's hang line.
+HangStopDefault: a step with no VERDICT_HANG_SECONDS of its own runs with 600 (the caller's value and the step's own win), and the
+  quiet mutation fixture suite runs with 600 too. HangLineFromVerdict: a real bin/verdict hang stop reads as ci-job's hang line.
   HangExitsOne: a HANG-shaped line with exit 1 is no hang: with no verdict line the step reads unknown, with a FAIL line it reads FAIL.
 RerunCache: a rerun at the same key runs no passing step and prints PASS (cached); a failed, unknown, unrun, edited, renamed or
   corrupt step runs again. The control case is a first run, which runs every step and prints no cached line. A changed ambient
@@ -579,9 +579,9 @@ class Unknowns(Job):
 
 
 class HangStopDefault(Job):
-    """ci-job gives each step's verdict the hang stop's 600 s default (decision hang-stop, lane code-caps-hang-stop). The caller's value
-    and the step's own value win. The mutation fixture suite gets none: checks.yml's checks-rest step runs it, its quiet time is 462-615 s
-    in 10 of 10 runs (consultant facts: never wrap it at 600 s), and decision hang-stop's scope leaves mutation steps out."""
+    """ci-job gives each step's verdict the hang stop's 600 s default (decision hang-stop). The caller's value and the step's own value
+    win. A mutation fixture suite is no exception: it gets the same default as every step (owner, 23:30 CST Dec 13, 2026: every CI run
+    step takes the hang stop, and no time cap is left)."""
 
     PROBE = 'echo "${VERDICT_HANG_SECONDS-unset}" > hang-env.txt'  # the value the step sees, written into the run's folder
 
@@ -604,12 +604,12 @@ class HangStopDefault(Job):
         self.run_job(step("probe", self.PROBE, env={"VERDICT_HANG_SECONDS": "900"}))
         self.assertEqual(self.seen(), "900", "a step's own VERDICT_HANG_SECONDS was replaced: it ran with %r" % self.seen())
 
-    def test_the_quiet_mutation_fixture_suite_gets_no_default(self):
+    def test_the_quiet_mutation_fixture_suite_gets_the_600_second_default(self):
         os.makedirs(os.path.join(self.root, "hooks"))
         with open(os.path.join(self.root, "hooks", "test_mutate_ci.py"), "w", encoding="utf-8", newline="\n") as f:
             f.write("import os\nwith open('hang-env.txt', 'w') as g:\n    g.write(os.environ.get('VERDICT_HANG_SECONDS', 'unset'))\n")
         self.run_job(step("Mutation CI report fixture suite", "python3 hooks/test_mutate_ci.py"))
-        self.assertEqual(self.seen(), "unset", "the mutation fixture suite got the hang stop default %r; its quiet time is above 600 s, so it takes none" % self.seen())
+        self.assertEqual(self.seen(), "600", "the mutation fixture suite ran with VERDICT_HANG_SECONDS %r, not the hang stop's 600 s default, so its hang stop is off" % self.seen())
 
 
 class HangLineFromVerdict(Job):
