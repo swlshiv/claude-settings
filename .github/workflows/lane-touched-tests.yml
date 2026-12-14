@@ -4,7 +4,8 @@ name: lane-touched-tests
 # tests before the ready mark. On Linux and Windows it runs the test files the pull request edits (owner, about 15:20 CST
 # Dec 13, 2026), so a red one shows before the merge queue; on Linux it also runs each suite of the selector's REACHED_SUITES whose
 # product paths the change touches. On macOS it runs each selected test that is a macOS subject: the
-# queue never runs macOS, so the draft run is the only Mac test before main. Every job skips on a ready PR. It is not in
+# queue never runs macOS, so the draft run is the only Mac test before main. A change to the guard's mutants also runs,
+# on Linux, the mutants the pull request adds or alters. Every job skips on a ready PR. It is not in
 # checks.yml, not in all-jobs-passed and not a required check. The selector is .github/scripts/touched-tests.py: it names each
 # test it does not run, and exits non-zero on a diff it cannot read, and on an unguarded POSIX-only call that a touched
 # heavy suite adds.
@@ -182,9 +183,10 @@ jobs:
       # A guard section entry carries the edited section files as env, {"GUARD_SECTIONS": "path[,path...]"} as JSON text; an entry of files
       # has none. The paths are file names the pull request chose: only GUARD_SECTIONS is exported, only when each path is a .py file
       # directly under tests/guard with a plain name, and never through eval. The run step of this leg then runs under it, through the
-      # same bin/verdict wrap. A read or check that fails is red, so no entry runs the whole suite.
+      # same bin/verdict wrap. A read or check that fails is red, so no entry runs the whole suite. The added-mutants entry is left out: the
+      # Linux run step alone reads its env, so it reaches no other step.
       - name: Export the entry's env
-        if: ${{ matrix.env }}
+        if: ${{ matrix.env && !contains(matrix.files, 'hooks/mutate_guard.py') }}
         shell: bash
         env:
           ENTRY_ENV: ${{ matrix.env }}
@@ -331,6 +333,9 @@ jobs:
           FILES: ${{ matrix.files }}
           # This shard's map of path to interpreter: the matrix entry holds only the files of this shard.
           COMMANDS: ${{ matrix.commands }}
+          # The added-mutants entry's merge base, on this step alone: hooks/mutate_guard.py then runs the mutants added or altered
+          # since that commit. Empty for every other entry, which it reads as unset. An entry with no env reads as '{}'.
+          MUTATE_SINCE: ${{ fromJSON(matrix.env || '{}').MUTATE_SINCE }}
           # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"

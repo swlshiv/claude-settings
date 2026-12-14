@@ -4,7 +4,8 @@
 The Linux and Windows lists hold only a test the pull request edits (owner, about 15:20 CST Dec 13, 2026). A test the change only
 reaches is named in the log and left to the merge queue's run, save the suites of REACHED_SUITES (owner, 17:45 and 18:30
 CST Dec 13, 2026): a change that touches or deletes a path such a suite builds its cases from lists it on Linux. The macOS
-list holds each selected test that is a macOS subject, edited or reached: no other run before main is on macOS.
+list holds each selected test that is a macOS subject, edited or reached: no other run before main is on macOS. A change to the
+mutation test's mutants also gets one Linux entry that runs the mutants the change adds or alters (owner, 15:20 CST Dec 13, 2026).
 
 Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD. When HEAD is a merge of two parents (the pull request merged with
 current main), every diff starts at HEAD^1, the main tip, and BASE_SHA is not read (diff_base).
@@ -20,7 +21,9 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
                                 (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
                                 run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). Edited tests/guard
                                 section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
-                                with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports
+                                with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports. A diff that
+                                holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR adds one Linux entry, `ubuntu-latest, added
+                                mutants`, for MUTATE_GUARD with "env" ({"MUTATE_SINCE": merge base} as JSON text) that the Linux run step reads
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
                                 `node` for a mods test, `node --test` for a map skill test). Each OS names its own, so a
@@ -150,6 +153,11 @@ FUZZED_MODULES = (
 REACHED_SUITES = (
     (GUARD_FUZZ_SUITE, GUARD_TRIGGERS + FUZZED_MODULES + (GUARD_MODULES,)),
 )
+
+# The mutation test of the guard, and the folder whose .py files hold more of its mutant rows. A change to either adds the
+# entry of mutate_entries.
+MUTATE_GUARD = "hooks/mutate_guard.py"
+MUTANTS_DIR = "hooks/mutants"
 
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
@@ -959,6 +967,20 @@ def guard_section_entries(sections, texts, cmds):
     return entries
 
 
+def mutate_entries(paths, base, deleted):
+    """The Linux matrix entry that runs MUTATE_GUARD on the mutants a change adds or alters, as a list of one, when `paths` (the
+    diff, deleted paths included) holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR; else an empty list. A diff that
+    deletes MUTATE_GUARD has nothing to run. MUTATE_SINCE is the merge base of `base` and HEAD. A merge base that cannot be read
+    exits 1."""
+    if MUTATE_GUARD in deleted or not any(
+            p == MUTATE_GUARD or (os.path.dirname(p) == MUTANTS_DIR and p.endswith(".py")) for p in paths):
+        return []
+    since = git("merge-base", base, "HEAD").strip()
+    print(f"run {MUTATE_GUARD} with MUTATE_SINCE={since} on linux")
+    return [{"os": "ubuntu-latest", "name": "ubuntu-latest, added mutants", "files": json.dumps([MUTATE_GUARD]),
+             "commands": json.dumps({MUTATE_GUARD: "python3"}), "env": json.dumps({"MUTATE_SINCE": since})}]
+
+
 def flag(listed):
     return "true" if listed else "false"
 
@@ -1141,7 +1163,7 @@ def main():
         sys.exit(1)
     # After the offences: a section file that cannot be parsed stops the suite's load, and its offence line says why.
     guard = guard_section_entries(sections, texts, cmds) if sections else []
-    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard)
+    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard + mutate_entries(touched + deleted, base, deleted))
 
 
 if __name__ == "__main__":

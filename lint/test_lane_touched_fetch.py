@@ -925,6 +925,24 @@ class RunStepBinding(unittest.TestCase):
                 self.assertFalse(os.path.exists(sentinel), f"the Linux run step ran the command substitution in {command!r}")
 
 
+class MutateSinceOneStep(unittest.TestCase):
+    """The mutate entry's base, MUTATE_SINCE, reaches the Linux run step's env and no other line of the workflow. A job, workflow or
+    GITHUB_ENV setting would reach every later step, and hooks/test_mutate_mutants.py passes its environment to a child run, so a
+    wider setting would reach that child's mutation run too. No shard word is set (MUTATE_SHARD)."""
+
+    def test_mutate_since_is_set_on_the_linux_run_step_only(self):
+        text = read_lane()
+        linux = leg_step("Linux")
+        self.assertIsNotNone(linux, "no run step reads the Linux leg's command map, so the mutate entry has no run step")
+        raw = step_env(linux).get("MUTATE_SINCE")
+        self.assertIsNotNone(raw, "the Linux run step sets no MUTATE_SINCE, so the mutate entry's run has no merge base")
+        self.assertIn("matrix", squash(raw), f"the Linux run step's MUTATE_SINCE is not read from the matrix entry: {raw!r}")
+        outside = [line for line in live_lines(text) if "MUTATE_SINCE" in line and line not in linux]
+        self.assertEqual(outside, [], "a line outside the Linux run step names MUTATE_SINCE, so the base reaches other steps or the job")
+        sharded = [line for line in live_lines(text) if "MUTATE_SHARD" in line]
+        self.assertEqual(sharded, [], "a line of the lane workflow names MUTATE_SHARD: the mutate run is whole, not sharded")
+
+
 class ReaderIgnoresComments(unittest.TestCase):
     """Each reader gives the same answer with a comment or a quoted word added to the workflow: a comment is no key, no env
     value and no run line, so a comment cannot turn a pin green (building-scanner-respects-strings)."""

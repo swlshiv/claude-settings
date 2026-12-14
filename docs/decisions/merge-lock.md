@@ -2,10 +2,7 @@
 
 ## The ruling
 
-One lock holds each base branch while a merge run works on it. The run takes the lock before it claims
-record numbers, waits on checks or merges. It releases the lock when it ends. Two runs cannot hold the
-lock for one base at once. Code: `confirm` in `merge/merge.py`. The after-merge run of a pull request the
-merge queue already merged takes no merge lock (see the two bullets under the merge queue below).
+One lock holds each base branch while a merge run works on it. Without a merge queue, the run takes the lock before it claims record numbers, and waits on checks or merges. It releases the lock when it ends. Two runs cannot hold the lock for one base at once. Code: `confirm` in `merge/merge.py`. Under a merge queue the lock covers only the queue-entry read, the merge-trees against entries ahead and the enqueue call (see the queue bullet below). The after-merge run of a pull request the merge queue already merged takes no merge lock (see the two queue bullets below).
 
 - **Holder.** The lock is the ref `refs/heads/merge-lock/<base>`. Its commit message holds `expires`, an
   `owner` id, and the holder: `pr`, `branch`, `host`, `platform`, `pid`, `started`, `boot` (only when
@@ -18,7 +15,7 @@ merge queue already merged takes no merge lock (see the two bullets under the me
   (`retry_net` calls it through `before_wait`). `confirm` also calls it before each undo check (3600 s,
   `UNDO_CHECK_LOCK_SECONDS`) and each debt check (one Retire suite's `TIMEOUT`, 1800 s, read from
   `lint/check_debt_retire.py`), both before the claim and again inside the fresh-base proof. A lock with no `extend_for` is left
-  alone. No lint or suite run extends the lock: they run before the take. It does nothing when the expiry already covers that time. It stops (`NetStop`) when
+  alone. No lint or suite run extends the lock: they run before the take. On a queue run no lock is held at the undo and debt checks before the claim or in the fresh-base proof, so the calls do nothing there. It does nothing when the expiry already covers that time. It stops (`NetStop`) when
   the lock has expired, when the new expiry passes 6 h from the take, or when the push fails.
 - **Take over.** A live lock stops the run (`Held`). The exception is a holder whose pid is gone on the
   same host, platform and boot. Then one line says the take goes on. A holder that cannot be checked reads
@@ -28,17 +25,19 @@ merge queue already merged takes no merge lock (see the two bullets under the me
   `refuse_or_take_over`, `refuse_old_lock`.
 - **Backends.** `GitLock` runs when `CLAUDE_CODE_REMOTE` is `true`. It takes and swaps the lock with leased
   pushes. `GhLock` runs otherwise. It takes and swaps the lock with the GitHub API. Code: `default_lock`.
-- **Under a merge queue (2026-12-12).** A run that enqueues takes this lock like any other. It holds it 15 to
-  21 s by its phase lines (five runs of 2026-12-12: take 3 to 4 s, main-run 0 s, head-checks 4 to 6 s, prove 6 to
-  12 s). When it finds a live lock it waits `ENQUEUE_LOCK_WAIT_SECONDS` (60 s, in tries of
-  `ENQUEUE_LOCK_POLL_SECONDS`, 5 s, through the lock's own pause), then stops with `Held` as before. The wait
-  ends at a monotonic deadline of that many seconds or at that many tries, whichever comes first: each try makes
-  two remote reads, so the tries alone would run past the minute, and the tries are what end a test lock whose
-  pause sleeps nothing. A PUT merge
-  holds the lock for minutes and never waits. Code: `take_merge_lock` with `patient`, which `confirm` sets from
-  the base's merge_queue rule, read before the take. The `prove` phase stays under the lock: its second undo
-  check and its stamp check read the base tip and the claimed numbers this lock guards, and whether a queue needs
-  them there is unmeasured.
+- **Under a merge queue (2026-12-12).** owner, 2026-12-12 17:00 CST: the only merge lock is the second or two it takes to enqueue. The rule that follows:
+  - The run takes no lock for its record-number claim or the claim's push.
+  - Branch heads are fetched before the lock is taken.
+  - The run takes the merge lock only around three steps: the read of the queue entries, the merge-tree of the head against the head of each queue entry ahead (`queue_clash`), and the enqueue call.
+  - Prove and every wait run unlocked.
+  - Before the lock is taken, a live lock is waited for at most `ENQUEUE_LOCK_WAIT_SECONDS` (60 s), in tries of `ENQUEUE_LOCK_POLL_SECONDS` (5 s, through the lock's own pause). The wait ends at a monotonic deadline of 60 s from its first try, or after 12 tries (60 divided by 5), whichever comes first. Each try makes two remote reads, so tries alone would run past the minute. The tries also end a test lock whose pause sleeps nothing. A live lock still held then stops the run with `Held`, as before.
+  - A clash refuses the enqueue, and the message names the entry and its files. A conflict only in generated pages still refuses, and the message says those pages are rebuilt.
+  - Every unreadable clash read refuses with `Stop`. No claim is reverted for it. An unreadable clash read is one of: the queue cannot be read; a head is missing after one fetch; a merge-tree gives no answer.
+  - A refusal reverts a claim only when one was pushed.
+  - A PUT run (no queue rule) takes the lock at its start and holds it through the merge, for minutes. It never waits.
+  - Code: `take_merge_lock` with `patient`, which `confirm` sets from the base's merge_queue rule, read before the take.
+  - Before this change, an enqueue held the lock 15 to 21 s by its phase lines (five runs of 2026-12-12: take 3 to 4 s, main-run 0 s, head-checks 4 to 6 s, prove 6 to 12 s).
+  - Open question: owner, 2026-12-12 21:00 CST: asked whether to drop the lock concept in general. No ruling yet.
 - **A pull request the queue already merged (2026-12-12).** `confirm_merged` takes no merge lock. It claims and
   pushes nothing and reads no record of the base, and the queue orders the merges. Two such runs must not move
   this clone's local base and run afterMerge at once, so `after_landed` holds the clone's after-merge lock around
@@ -71,10 +70,9 @@ carries no such label. The code raises the exception named in each item.
 - Unlock failed (sweep row `unlock-failed`; `NetStop` or `Stop`): the delete fails. On `GitLock` the
   released-commit push fails too.
 
-Why: a claim, a check wait and a merge must not race another run on the same base. The claim runs under
-the lock (`records-index-at-merge`, the records index rebuilt at merge time).
+Why: a claim, a check wait and a merge must not race another run on the same base. Without a queue, the claim runs under the lock (`records-index-at-merge`, the records index rebuilt at merge time). Under a queue, the queue serializes the merges, and the entry-clash read keeps queued pull requests from merge conflicts with each other. The entry-clash read does not cover record-number claims. Under a queue the claim runs unlocked, so two queued runs can claim one number (known gap below).
 
-Known gaps, all in `docs/debts/notes.md`:
+Known gaps. Four are in `docs/debts/notes.md`:
 
 - `merge-lock-expired-delete-race`: `GhLock` deletes an expired lock with no compare-and-swap, so a live
   lock taken in the gap can be removed.
@@ -84,9 +82,11 @@ Known gaps, all in `docs/debts/notes.md`:
 - `lock-read-error-never-expires`: `GhLock.read` gives an infinite expiry when the lock commit cannot be
   read for a reason other than the network, so that lock never expires.
 
+Known gap under a queue: two queued runs can claim one record number, because the claim reads main's tip and runs unlocked. Debt `queue-claim-dup-record-number` holds the detail. This is a known gap, not a protection.
+
 Risk: likely risk (`building-guard-needs-incident`: a guard or check needs a mistake Claude has made or is
 likely to make in normal work). Two runs on one base would race, and batches often run while another batch merges
-(`merge-needs-current-base`). Landed 2026-09-30, the first merge lock in `merge/merge.py`.
+(`merge-needs-current-base`). On a local session, the entry-clash read guards queued pull requests against merge conflicts with each other. It does not guard record-number claims (known gap above). The clash read and its refusal run on a local session only: there, an enqueue refuses when the queue cannot be read (rule in the queue bullet). A cloud enqueue is not clash-read: it prints the auto-merge call and returns before `queue_clash` (debt `cloud-enqueue-no-clash-read`). Landed 2026-09-30, the first merge lock in `merge/merge.py`.
 
 Kind: process
 Home: merge/merge.py
