@@ -2324,6 +2324,66 @@ class ReachedOnLinux(SelectorBase):
         self.assert_reached_not_listed(base, {source: "new\n"}, test)
 
 
+# Run by SectionFamilySelection.suite_registry in a child process. It loads hooks/test_guard.py, which execs every section file, and
+# prints {section file: families}. A check is a case its code adds or a log check it registers. Each one goes to the section file
+# whose code makes the call (the nearest tests/guard frame), so a helper that a file defines counts for that file.
+REGISTRY_DRIVER = r'''
+import builtins, json, os, sys, types
+sys.path.insert(0, os.path.join(sys.argv[1], "hooks"))
+SECTIONS = os.sep + "tests" + os.sep + "guard" + os.sep
+loaded, case_owners, label_owners = [], [], {}
+
+
+def owner_here():
+    frame = sys._getframe(1)
+    while frame is not None:
+        if SECTIONS in frame.f_code.co_filename:
+            return os.path.basename(frame.f_code.co_filename)
+        frame = frame.f_back
+    return None
+
+
+class Cases(list):
+    def append(self, case):
+        owner = owner_here()
+        if owner is not None:
+            case_owners.append((owner, case["family"]))
+        list.append(self, case)
+
+
+class Families(dict):
+    def __setitem__(self, label, family):
+        owner = owner_here()
+        if owner is not None:
+            label_owners.setdefault(label, owner)
+        dict.__setitem__(self, label, family)
+
+
+real_exec = builtins.exec
+
+
+def spy(source, *args):
+    if not (isinstance(source, types.CodeType) and SECTIONS in source.co_filename):
+        return real_exec(source, *args)
+    g = args[0]
+    g["CASES"] = g["CASES"] if isinstance(g["CASES"], Cases) else Cases(g["CASES"])
+    g["LOG_FAMILY"] = g["LOG_FAMILY"] if isinstance(g["LOG_FAMILY"], Families) else Families(g["LOG_FAMILY"])
+    loaded.append(os.path.basename(source.co_filename))
+    return real_exec(source, *args)
+
+
+builtins.exec = spy
+import test_guard  # noqa: E402
+
+registry = {name: set() for name in loaded}
+for owner, family in case_owners:
+    registry[owner].add(family)
+for label, owner in label_owners.items():
+    registry[owner].add(test_guard.LOG_FAMILY[label])
+json.dump({name: sorted(found) for name, found in registry.items()}, sys.stdout)
+'''
+
+
 class SectionFamilySelection(SelectorBase):
     """A pull request that edits a tests/guard/ section file runs that file's family on Linux and on Windows, with GUARD_FAMILY set
     to the family. A section takes the family of each FAMILY line in it, and a file with no FAMILY line takes misc
@@ -2382,7 +2442,8 @@ class SectionFamilySelection(SelectorBase):
     def test_a_section_that_sets_its_family_outside_a_family_line_runs_the_families_its_checks_carry(self):
         """Three real sections take their checks' family from LOG_FAMILY or from a register helper's argument, and none has a
         FAMILY line. The selector gave each misc, which runs none of their checks, so an edit to one ran no check of its own.
-        An edit to each runs the families its own text says its checks carry."""
+        An edit to each runs the families its own text says its checks carry. Every section file also has its checks' families
+        from the suite's own registry (suite_registry): a check whose family no draft leg runs passes unrun."""
         for section in ("tests/guard/s39498-fixtureless-fresh.py", "tests/guard/s39500-opt-in-row.py",
                         "tests/guard/s43810-guards-never-ask.py"):
             with self.subTest(section=section):
@@ -2391,6 +2452,29 @@ class SectionFamilySelection(SelectorBase):
                 families = self.carried_families(text)
                 self.assertTrue(families, f"no family read from the checks of {section}, so this case probes nothing")
                 self.assert_family_runs(section, text + "# an edit the selector must read\n", families, base=text)
+        registry = self.suite_registry()
+        sections = sorted(name for name in os.listdir(os.path.join(REPO_ROOT, "tests", "guard")) if name.endswith(".py"))
+        self.assertTrue(any(registry.values()), "the suite gives no check a family, so this case probes nothing")
+        self.assertEqual(sorted(registry), sections, "the suite did not load every file in tests/guard, so the rest is unseen")
+        selector = self.selector_module()
+        short = []
+        for name in sections:
+            carried = registry[name]
+            listed = selector.section_families(os.path.join(REPO_ROOT, "tests", "guard", name))
+            missing = sorted(set(carried) - set(listed))
+            if missing:
+                short.append(f"{name}: its checks carry {carried}, the selector gives {listed}, so {missing} run on no draft leg")
+        self.assertFalse(short, f"{len(short)} section file(s) whose checks would not all run on the draft legs:\n" + "\n".join(short))
+
+    def suite_registry(self):
+        """The family the suite gives each check of each section file as hooks/test_guard.py registers it: {section file name:
+        sorted families}. The suite loads the section files at import, so this runs it once in a child process, with the guard's
+        own environment variables removed so the child loads the whole suite."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
+        run = subprocess.run([sys.executable, "-c", REGISTRY_DRIVER, REPO_ROOT], cwd=REPO_ROOT, env=env, capture_output=True,
+                             text=True, timeout=300)
+        self.assertEqual(run.returncode, 0, f"hooks/test_guard.py did not load its section files: {run.stderr[-800:]}")
+        return json.loads(run.stdout)
 
 
 class JanitorSweepSelection(SelectorBase):
