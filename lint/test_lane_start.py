@@ -265,7 +265,10 @@ class LaneStartHelper(unittest.TestCase):
         lines = fields["prompt"].splitlines()
         self.assertEqual(lines[0], GRANT)
         self.assertEqual(lines[1], LANE_BRIEF)
-        self.assertIn(LANE_SWITCH_TEXT % SLUG, lines[2], "the prompt's third line does not tell the lane to switch to its lane branch first")
+        switch = LANE_SWITCH_TEXT % SLUG
+        self.assertIn(switch, lines[2], "the prompt's third line does not tell the lane to switch to its lane branch first")
+        self.assertIn("EnterWorktree", lines[2], "the prompt's third line does not have the lane call EnterWorktree first")
+        self.assertLess(lines[2].index("EnterWorktree"), lines[2].index(switch), "the prompt's third line runs the switch before EnterWorktree")
         self.assertIn("Do the task.", lines[3:])
         self.assertIn("Touch only lib/fan.py.", lines[3:])
 
