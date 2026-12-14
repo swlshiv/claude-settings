@@ -2113,8 +2113,62 @@ def census_anchors(tree):
     return anchors
 
 
+def import_time_nodes(stmts):
+    """The nodes that run when a module with body `stmts` is imported: each statement outside a def, the class bodies, and what those hold.
+    A def's body and a lambda's body run later, so neither is yielded."""
+    for st in stmts:
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if isinstance(st, ast.ClassDef):
+            yield from import_time_nodes(st.body)
+            continue
+        stack = [st]
+        while stack:
+            node = stack.pop()
+            yield node
+            stack.extend(child for child in ast.iter_child_nodes(node)
+                         if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)))
+
+
+def census_import_targets(node, stems):
+    """The tracked files a module-level import statement names, by stem (an import of a name the repository does not hold names none)."""
+    if isinstance(node, ast.Import):
+        names = [alias.name for alias in node.names]
+    elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+        names = [node.module] + [node.module + "." + alias.name for alias in node.names]
+    else:
+        return set()
+    return {rel for name in names for rel in stems.get(name.split(".")[-1], [])}
+
+
+def census_import_listers(trees, anchors, stems):
+    """The files that list the repository when imported: a module-level call that lists it (its root anchored), or a module-level import
+    of one that does, to the end of the import chain. A test file in this set reads the tree whenever it runs."""
+    lists, imports = set(), {}
+    for rel, tree in trees.items():
+        nodes = list(import_time_nodes(tree.body))
+        imports[rel] = {target for node in nodes for target in census_import_targets(node, stems)}
+        if any(isinstance(node, ast.Call) and census_anchored_listing(node, anchors[rel]) for node in nodes):
+            lists.add(rel)
+    grew = True
+    while grew:
+        grew = False
+        for rel in trees:
+            if rel not in lists and imports[rel] & lists:
+                lists.add(rel)
+                grew = True
+    return lists
+
+
+def census_anchored_listing(call, anchors):
+    """True when `call` lists a tree whose root reaches the repository (census_listing, census_anchored)."""
+    is_listing, root = census_listing(call)
+    return is_listing and census_anchored(root, anchors)
+
+
 def census_anchored(expr, anchors):
-    """True when an expression reaches the repository: an anchor name, `os.curdir`, or the relative root '.'."""
+    """True when an expression reaches the repository: an anchor name, `os.curdir`, or the relative root '.'. An attribute reaches it by its
+    attribute name, as a module's anchors do."""
     if expr is None:
         return False
     for n in ast.walk(expr):
@@ -2274,12 +2328,13 @@ def census_hits(files):
                 elif found not in current:
                     readers[key] = current | {found}
                     grew = True
+    listers = census_import_listers(trees, anchors, stems)  # a module whose import lists the repository, or imports one that does
     hits = set()
     for rel, tree in trees.items():
         if not os.path.basename(rel).startswith("test_"):
             continue
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
-        if any(reads(entry, rel, readers) == CENSUS_ANCHORED for entry in entries(rel, calls, [])):
+        if rel in listers or any(reads(entry, rel, readers) == CENSUS_ANCHORED for entry in entries(rel, calls, [])):
             hits.add(rel)
     return hits
 
@@ -2308,6 +2363,21 @@ class WholeTreeCensus(unittest.TestCase):
                          "WHOLE_TREE_SUITES must name each suite that lists the repository's own files; the census finds %s" % sorted(found))
         self.assertEqual(census_hits({"hooks/test_x.py": "S = '''os.walk(REPO)'''\n# os.walk(REPO)\n"}), set(),
                          "a listing inside a string or a comment is no read")
+
+    # Named failure: hooks/test_checks_never_raise_reach.py lists hooks/ through the module it imports, whose top level lists HERE when
+    # it is imported. The census saw no read through that import.
+    def test_a_read_through_an_import_is_a_hit(self):
+        listing = {"hooks/mod_listing.py": "import os\nHERE = os.path.dirname(__file__)\nNAMES = os.listdir(HERE)\n"}
+        self.assertEqual(census_hits({**listing, "hooks/test_a.py": "import mod_listing\n"}), {"hooks/test_a.py"},
+                         "a test that imports a module whose top level lists the repository reads it")
+
+    # Controls: a listing in a def that nothing calls at import is no read at import, and a root that lists nothing is no read.
+    def test_a_listing_no_import_reaches_is_no_hit(self):
+        self.assertEqual(census_hits({"hooks/mod_def.py": "import os\nHERE = os.path.dirname(__file__)\n\n\ndef names():\n    return os.listdir(HERE)\n",
+                                      "hooks/test_b.py": "import mod_def\n"}), set(),
+                         "a listing in a def that no import-time code calls is no read at import")
+        unlisted = "import os\n\n\ndef test_root():\n    root = os.path.dirname(__file__)\n    return root\n"
+        self.assertEqual(census_hits({"hooks/test_d.py": unlisted}), set(), "a root that no listing reads is no read")
 
 
 def successor_tree(name, selector_text=None):
@@ -2401,14 +2471,14 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         self.assertNotEqual(self.suites_of(got), "all", "control: a hooks module outside the selector's imports is not `all`")
 
     def test_a_data_or_doc_change_beside_a_code_change_gives_all(self):
-        # Named failure: a code run whose diff also changes a file the selector cannot map (a JSON data file, or a .md under agents/ or
-        # skills/) narrows to the picks of the .py change, so the suite that reads that file (a folder read, a tree walk) does not run.
-        # Each data path is a modification of a file the base holds, paired with a .py change the selector maps. Green control: the
-        # .py change alone narrows the run.
+        # Named failure: a code run whose diff also changes a data file or doc that product code may read and no suite names (a JSON
+        # data file, or a .md under agents/ or skills/) narrows to the picks of the .py change, so a product read of that file goes
+        # untested. Each data path is a modification of a file the base holds, paired with a .py change the selector maps. Green control:
+        # the .py change alone narrows the run.
         for data in ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md"):
             with self.subTest(data=data):
                 got = run(["hooks/limits.py", data], event="merge_group", base="auto", existing=["hooks/limits.py", data])
-                self.assertEqual(self.suites_of(got), "all", f"a changed path the selector cannot map makes a code run run every suite: {self.suites_of(got)!r}")
+                self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite: {self.suites_of(got)!r}")
         got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
         self.assertNotEqual(self.suites_of(got), "all", "control: a .py change alone narrows the run, so the `all` above is the data path's doing")
 

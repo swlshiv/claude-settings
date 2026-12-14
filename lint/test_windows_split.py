@@ -142,6 +142,20 @@ def doc_scope_condition(groups):
     return " || ".join(["needs.scope.outputs.code == 'true'"] + ["needs.scope.outputs.doc_%s == 'true'" % g for g in DOC_GROUPS if g in groups])
 
 
+CODE_ARM = "needs.scope.outputs.code == 'true'"
+
+
+def doc_suite_scope(want_if, path):
+    """The `if:` a suite step that runs the test file `path` carries, from `want_if`, its doc condition (a SCOPE_DOC_* constant). A doc
+    suite's code arm takes the suite's own suites term (test_ci_scope.suites_term), so the doc flags run it on a queue run whatever the
+    suites list names (decision scope-queue-steps). A condition with no doc flag, or a path that is no test_*.py file, comes back as it is."""
+    if "doc_" not in (want_if or "") or not os.path.basename(path).startswith("test_"):
+        return want_if
+    from test_ci_scope import suites_term  # lazy: test_ci_scope imports this module
+    assert want_if.startswith(CODE_ARM), "a doc condition starts with the code arm: %r" % want_if
+    return "(%s && %s)%s" % (CODE_ARM, suites_term(path), want_if[len(CODE_ARM):])
+
+
 # One constant per distinct group set that a doc step reads (the set of lint/test_checks_step_scope.py DOC_STEPS).
 SCOPE_DOC_ANY = doc_scope_condition(("any",))
 SCOPE_DOC_DECISIONS = doc_scope_condition(("decisions",))
@@ -1553,7 +1567,7 @@ def in_job_shard_problems(text, cmd, var, n, job):
         return [f"{cmd!r} {var} values are {values}, want each of {want} once"]
     problems = []
     for name, st in homes:
-        problems += pin_problems(name, st, cmd, SCOPE_DOC_ANY, None, {var: step_env(st)[var]}, keep_running=True)
+        problems += pin_problems(name, st, cmd, doc_suite_scope(SCOPE_DOC_ANY, cmd.split()[-1]), None, {var: step_env(st)[var]}, keep_running=True)
     return problems
 
 
@@ -1584,7 +1598,7 @@ def linux_split_problems(text):
         if len(homes) != 1:
             problems.append(f"{cmd!r} runs {len(homes)} times in {LINUX_SPLIT}: {[j for j, _ in homes]}")
         else:
-            problems += pin_problems(homes[0][0], homes[0][1], cmd, want_if, want_shell, keep_running=True)
+            problems += pin_problems(homes[0][0], homes[0][1], cmd, doc_suite_scope(want_if, cmd.split()[-1]), want_shell, keep_running=True)
     for cmd, (want_if, want_shell, shard_jobs, var) in LINUX_SHARDED.items():
         for index, job in enumerate(shard_jobs, 1):
             steps = [st for st in step_blocks(job_block(text, job) or "") if cmd in run_lines(st)]
@@ -2454,7 +2468,7 @@ class SplitJobs(unittest.TestCase):
         self.assertTrue([p for p in hardening_problems(leak) if "GUARD_SHARD appears" in p])
 
     def test_checker_sees_the_linux_split_defects(self):
-        rows = [(c, i, s, {}) for c, (i, s) in LINUX_SUITES.items()]
+        rows = [(c, doc_suite_scope(i, c.split()[-1]), s, {}) for c, (i, s) in LINUX_SUITES.items()]  # each row's if: as CI writes it
 
         def doc(rs, extra=()):
             """The rows cut into one contiguous share per job of LINUX_SPLIT; each (job, row) in `extra` is a copy added to that job."""
@@ -2483,7 +2497,7 @@ class SplitJobs(unittest.TestCase):
                 self.assertTrue(linux_split_problems(text), label)
 
         # The silent-undo suite's four shards are steps of `checks` (IN_JOB_SHARDS): the good set passes, each defect is named.
-        scope = f"!cancelled() && ({SCOPE_DOC_ANY}) && {RECORDS_ONLY_CONDITION}"  # the `if:` as checks.yml writes it, parens and all
+        scope = f"!cancelled() && ({doc_suite_scope(SCOPE_DOC_ANY, SILENT_UNDO_CMD.split()[-1])}) && {RECORDS_ONLY_CONDITION}"  # the `if:` as checks.yml writes it, parens and all
         shard_steps = [(SILENT_UNDO_CMD, scope, None, {SILENT_UNDO_SHARD_VAR: f"{i}/4"}) for i in range(1, 5)]
 
         def shard_check(text):
