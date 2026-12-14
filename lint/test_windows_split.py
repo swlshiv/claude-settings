@@ -677,6 +677,9 @@ def placement_problems(text):
 
 # Steps whose `shell:` is pinned. Any other REQUIRED step must set none.
 SHELL = {"sh hooks/test_install_windows.sh": "bash", "bash actions/stamp/test_action.sh": "bash"}
+# The event clause a job that can start on a merge queue run reads in place of `github.event_name != 'pull_request'`: a queue run
+# is no pull request, and it follows its scope flags like a push.
+QUEUE_EVENT_CLAUSE = "(github.event_name != 'pull_request' && github.event_name != 'merge_group')"
 # Steps whose own condition (the part after the scope condition) is pinned. The mutation test runs on every event, a ready
 # pull_request included, and on its scope flag. The two suite entries are the Windows shards' full steps (a shard runs on schedule
 # and dispatch only, so its step carries no event clause); the base job's full step is BASE_IF_PIN.
@@ -688,7 +691,7 @@ IF_PIN = {"python janitor/mutate_sweep.py":
           GUARD_CMD: "${{ !cancelled() && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && needs.scope.outputs.windows_guard == 'true' }}"}
 # The base job's full step (ruling, owner, 21:19 CST Nov 24 2026). It is off on a ready pull_request, where the base job's slice
 # step runs instead, and otherwise carries the shard pin's rule.
-BASE_IF_PIN = {"python merge/test_merge.py": "${{ !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || github.event_name != 'pull_request') }}",
+BASE_IF_PIN = {"python merge/test_merge.py": "${{ !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || " + QUEUE_EVENT_CLAUSE + ") }}",
                GUARD_CMD: "${{ !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && needs.scope.outputs.windows_guard == 'true' }}"}
 
 
@@ -1071,15 +1074,15 @@ def linux_flag_problems(name, scope_condition):
 
 
 def scope_condition_property_problems(name, scope_condition, job, flag=None):
-    """G keeps the scope condition's rules: it reads the job's own scope flag, and it is one disjunction (a `&&` in it means a step's E
-    was not parenthesised, so E runs inside the scope condition). A Linux job's condition follows the flags exactly (linux_flag_problems).
-    Any other job's condition is true on push, schedule and dispatch with every flag false, true on pull_request with every flag true,
-    and false on pull_request with every flag false."""
+    """G keeps the scope condition's rules: it reads the job's own scope flag, and it is one disjunction (a `&&` in it, outside
+    QUEUE_EVENT_CLAUSE, means a step's E was not parenthesised, so E runs inside the scope condition). A Linux job's condition follows
+    the flags exactly (linux_flag_problems). Any other job's condition is true on push, schedule and dispatch with every flag false,
+    true on pull_request with every flag true, and false on pull_request with every flag false."""
     own = flag or name.replace("-", "_")
     problems = []
     if f"needs.scope.outputs.{own}" not in scope_condition:
         problems.append(f"{name}: scope condition does not read needs.scope.outputs.{own}: {scope_condition}")
-    if "&&" in scope_condition:
+    if "&&" in scope_condition.replace(QUEUE_EVENT_CLAUSE, ""):
         problems.append(f"{name}: scope condition has &&, so a step's condition is not parenthesised: {scope_condition}")
     try:
         if is_linux(job):
@@ -1136,9 +1139,16 @@ SWEEP_STEP_CMDS = ("python3 janitor/mutate_sweep.py", "python janitor/mutate_swe
 SWEEP_JOBS = ("checks-macos", "checks-macos-sweep", "checks-windows-sweep", "checks-windows-sweep-2")
 
 
-def sweep_union(own):
-    """The condition a sweep job's checkout and setup carry: its own flag, the sweep flag, or an event other than pull_request (R62)."""
-    return f"needs.scope.outputs.{own} == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request'"
+def starts_on_merge_group(job):
+    """True when a merge queue run starts the job: its job-level if holds on a merge_group run for some value of the scope flags."""
+    return not job["if"] or any(eval_if(job["if"], "merge_group", flag) for flag in ("true", "false"))
+
+
+def sweep_union(own, queue=False):
+    """The condition a sweep job's checkout and setup carry: its own flag, the sweep flag, or an event other than pull_request (R62).
+    A job that a merge queue run starts (queue) reads QUEUE_EVENT_CLAUSE for that event, so the run follows its flags."""
+    event = QUEUE_EVENT_CLAUSE if queue else "github.event_name != 'pull_request'"
+    return f"needs.scope.outputs.{own} == 'true' || needs.scope.outputs.sweep == 'true' || {event}"
 
 
 def full_suite_problems(name, job):
@@ -1187,9 +1197,10 @@ def sweep_job_problems(name, job, flag=None):
         for st in suite:
             if scope_condition_rest(step_if(st), scope_condition) is None:
                 problems.append(f"{name}: step {st.get('name') or st.get('run')} lacks the scope condition: {step_if(st)}")
+    want = sweep_union(own, starts_on_merge_group(job))
     for st in setup:
-        if step_if(st) != sweep_union(own):
-            problems.append(f"{name}: {st.get('uses')} carries {step_if(st)!r}, want {sweep_union(own)!r}")
+        if step_if(st) != want:
+            problems.append(f"{name}: {st.get('uses')} carries {step_if(st)!r}, want {want!r}")
     for st in job["steps"]:
         if key(st) in SWEEP_STEP_CMDS and "needs.scope.outputs.sweep == 'true'" not in (step_if(st) or ""):
             problems.append(f"{name}: the sweep mutation step does not read the sweep flag: {step_if(st)}")
@@ -1769,6 +1780,17 @@ class WindowsSplit(unittest.TestCase):
             with self.subTest(defect=label):
                 self.assertTrue(waiting_page_problems(text), label)
 
+    def test_scope_condition_names_an_and_outside_the_queue_clause(self):
+        # A `&&` in a scope condition is allowed only inside QUEUE_EVENT_CLAUSE. Named failure: a step's E joined to the scope
+        # condition without parentheses, so E runs inside it. The real jobs are read by test_scope_job_checks_every_other_job.
+        job, flag = {"os": "windows-latest"}, "pointer_windows"
+        good = f"needs.scope.outputs.{flag} == 'true' || {QUEUE_EVENT_CLAUSE}"
+        bad = f"needs.scope.outputs.{flag} == 'true' || github.event_name != 'pull_request' && github.event_name != 'merge_group'"
+        self.assertEqual(scope_condition_property_problems("pointer-windows", good, job, flag), [],
+                         "the queue clause, parenthesised, is named as a missing parenthesis")
+        self.assertTrue([p for p in scope_condition_property_problems("pointer-windows", bad, job, flag) if "has &&" in p],
+                        "a top-level && in a scope condition is not named")
+
     def test_scope_job_checks_every_other_job(self):
         self.assertEqual(scope_problems(self.text), [])
         # checks has its own home (CHECKS_JOB): assert the job exists first, so a missing job names only that cause.
@@ -2026,7 +2048,7 @@ class WindowsSplit(unittest.TestCase):
 
         # Ruling (owner, 21:19 CST Nov 24 2026): the base job's full step is off on a ready pull_request, and its slice step runs
         # there (the R62 merge slice is back). The good doc has both steps in the owner's shape.
-        full_new = full_e.replace("!cancelled() && ", "!cancelled() && github.event_name != 'pull_request' && ", 1)
+        full_new = unwrap(BASE_IF_PIN["python merge/test_merge.py"])  # the base job's full step, which carries the queue clause
 
         def doc(with_slice=False, env="windows-slice", full=full_e, slice_cond=slice_e):
             full_step = f"      - name: Full\n        if: ${{{{ ({scope_condition}) && {full} }}}}\n        run: python merge/test_merge.py\n"
