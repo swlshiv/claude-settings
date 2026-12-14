@@ -413,7 +413,7 @@ function host(opts) {
     gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, held: [], gitDelayMs: 0, timers: [], fake: false,
     ...opts,
   }
-  h.store = new Map(opts.seed ?? [])
+  h.store = opts.store ?? new Map(opts.seed ?? []) // a store passed in is shared with another host: two sessions on one machine
   const clone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)))
   const ctor = name => props => ({ name, props })
   const never = () => new Promise(() => {})
@@ -719,6 +719,15 @@ await test('safe-stop: sends one prompt that names the handoff file', async () =
   assert.ok(h.submitted[0].startsWith('Safe stop.') && h.submitted[0].includes(HANDOFF), `sent: ${h.submitted[0]}`)
   assert.ok(out.text.startsWith('Safe stop sent.') && out.text.includes(HANDOFF), `reply: ${out.text}`)
   same(h.pythonCalls[0][h.pythonCalls[0].length - 1], 'run', 'python mode argument')
+  // The prompt: write the handoff at its path, replacing any old one (a session may have none), and reply in one blockquote
+  // with bold Done, Deviations and Next, holding the branch, the uncommitted files, the unpushed commits and the running agents.
+  const sent = h.submitted[0]
+  assert.match(sent, /replac/i, `the prompt does not say an old handoff is replaced: ${sent}`)
+  assert.doesNotMatch(sent, /rewrite/i, `the prompt says rewrite: ${sent}`)
+  assert.doesNotMatch(sent, /one line/i, `the prompt asks for one line: ${sent}`)
+  assert.match(sent, /blockquote/i, `the reply is not asked as a blockquote: ${sent}`)
+  assert.match(sent, /bold[^.]*\bDone\b[^.]*\bDeviations\b[^.]*\bNext\b/i, `the reply does not name bold Done, Deviations, Next: ${sent}`)
+  for (const item of [/branch/i, /uncommitted/i, /unpushed/i, /running agents/i]) assert.match(sent, item, `the reply does not ask for ${item}: ${sent}`)
 })
 
 await test('safe-stop: with no python, prints what is missing and sends nothing', async () => {
@@ -1727,11 +1736,12 @@ await test('usage brake at 92%: one /safe-stop prompt per crossing, the safe-sto
   const h = await brakeHost({ python: pyOk() })
   await measure(h, [win('seven_day', 91)])
   same(h.submitted.length, 0, 'wind-down prompts at 91%')
-  const writes = h.writes.length
+  const markWrites = () => h.writes.filter(k => k === 'brake:' + ID).length // the wind-down marker only: other records written at the same reading do not count
+  const writes = markWrites()
   await measure(h, [win('seven_day', 92)])
   same(h.submitted.length, 1, 'wind-down prompts after the 92% reading')
   same(h.submitted[0], lib.safeStopMessage(PROMPT, HANDOFF), 'wind-down text is the safe-stop text')
-  same(h.writes.length - writes, 1, 'store writes for the 92% crossing')
+  same(markWrites() - writes, 1, 'marker writes for the 92% crossing')
   await measure(h, [win('seven_day', 95)])
   same(h.submitted.length, 1, 'wind-down prompts after a 95% reading in the same crossing')
   // The marker brake:<id> clears at the first reading under 92%, so the next reading at 92% is a new crossing.
