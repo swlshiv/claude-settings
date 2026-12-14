@@ -981,10 +981,17 @@ def fuzz_labels(paths):
 def modules_proof():
     """[problem] for each way `--modules` misreads its list: the selection, and the checks main hands to the fuzz. Each
     problem names one cause (P4). Scope first (P7): the subject check must be in the dispatch before a case asserts on it."""
+    problems = []
+    paths = ["hooks/guard_kill.py", "hooks/guard_shared_tree.py"]
+    if modules_arg(["--modules", *paths, "--exit-cases"]) != paths:
+        problems.append("modules_arg does not read two paths before a trailing flag as both paths")
     every = dispatch()[0] | {(GUARD, "judge")}
     if ("guard_kill", "kill_hit") not in every:
-        return ["guard_kill.kill_hit is no check in the dispatch, so the narrowing proof has no subject"]
-    problems = []
+        problems.append("guard_kill.kill_hit is no check in the dispatch, so the narrowing proof has no subject")
+        return problems
+    labels, _ = fuzz_labels(None)   # the no-flag run: its check list holds every label
+    if labels != {label_of(key) for key in every}:
+        problems.append("the run with no --modules fuzzes %d of %d checks" % (len(labels), len(every)))
     named = {key for key in every if key[0] == "guard_kill"}
     chosen, why = select_checks(every, ["hooks/guard_kill.py"])
     if why is not None:
