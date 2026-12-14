@@ -1722,11 +1722,11 @@ class QueueWindow(unittest.TestCase):
     def setUp(self):
         BatchVerdictByMinutes.setUp(self)  # the one home of the brake-mode isolation: each case reads its own config dir
 
-    def test_a_member_inside_the_window_is_not_free_and_one_past_it_is(self):
-        # Window 3: #1 to #3 are inside, and #3 sits on the window's last position. Only #4 is past it, so one free lint must not fold.
-        v = verdict_of(self, [member(n) for n in (1, 2, 3, 4)], with_queue({"window": 3, "order": [1, 2, 3, 4]}))
-        self.assertFalse(v.fold, "only #4 is past a window of 3, so one free lint must not fold: %s" % v.reason)
-        self.assertEqual(lane_lints(self, v), 1, "the free count is 1 (#4), not the 4 members the caller named: %s" % v.reason)
+    def test_a_member_inside_the_window_is_not_free_and_those_past_it_fold(self):
+        # Window 3: #1 to #3 are inside, and #3 sits on the window's last position. #4 and #5 are past it, so two free lints fold: 1100 s against 550 s.
+        v = verdict_of(self, [member(n) for n in (1, 2, 3, 4, 5)], with_queue({"window": 3, "order": [1, 2, 3, 4, 5]}))
+        self.assertEqual(lane_lints(self, v), 2, "the free count is 2 (#4 and #5), not the 5 members the caller named, and #3 on the last position is inside: %s" % v.reason)
+        self.assertTrue(v.fold, "two free lints of 550 s cost 1100 s, more than one lint (550 s), so they must fold: %s" % v.reason)
 
     def test_a_member_not_in_the_queue_is_free(self):
         # #9 holds no queue entry, so it is free. #1 and #2 sit inside a window of 5, so they are not.
