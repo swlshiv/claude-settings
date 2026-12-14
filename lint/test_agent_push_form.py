@@ -64,6 +64,8 @@ PUSH_SENTENCES = {
         "Name the brief's branch you pushed to, or say nothing was pushed.",
     ],
     "record-writer": [
+        "Before you push, on every task, run `~/.claude/bin/cheap-lints --diff <the PR's base>`, "
+        'the base the PR targets.',
         'Push only to the branch the brief names, as `git push origin HEAD:<branch>`, never '
         "your worktree's own branch.",
         'With no branch named, commit, push nothing, and report under Input Needed that the '
