@@ -30,9 +30,11 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "merge"))
 sys.path.append(os.path.join(os.path.dirname(_HERE), "hooks"))  # guard_load_brake, the one read of the drives
 
+import _nowindow  # noqa: E402  the disk stop's one home: its nest variable is read here, not copied
+
 CLEAR = (500.0, 926.0)  # a drive with room: (GB free, GB total)
 STAND_IN_ENV = "DISK_STAND_IN"  # the variable LAUNCHER reads: the JSON of the drive lists and the log path
-NEST_ENV = "VERDICT_DISK_NEST"  # the variable a verdict sets for its child, so a verdict inside another does not watch (builder contract: the product name is not yet known)
+NEST_ENV = _nowindow.DISK_NEST_ENV  # the variable a verdict sets for its child, so a verdict inside another does not watch
 
 
 def stand_in_env(home=(), temp=(), log=None):
