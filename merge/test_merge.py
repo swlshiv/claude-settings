@@ -37524,6 +37524,25 @@ class TakeOut(Env):
         rc, out, err = self.run_args("7", "--take-out")
         return rc, out + err
 
+    @contextlib.contextmanager
+    def as_session(self, **env):
+        """Run the block with the cloud variables unset, and `env` set over them (a None unsets its name). Restored on exit."""
+        values = {"CLAUDE_CODE_REMOTE": None, "CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_SESSION_ID": None, **env}
+        with unittest.mock.patch.dict(os.environ):
+            for name, value in values.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            yield
+
+    def put_lane_role(self, step):
+        """-> a config folder that holds this session's lane role for `step`, the file read_merge_record reads from CLAUDE_CONFIG_DIR. Each call makes its own
+        folder: every case shares the run's config folder, and a role file left there would judge the next case."""
+        cfg = tempfile.mkdtemp(dir=run_folder())
+        put(os.path.join(cfg, "state", "merge-role.json"), json.dumps({"session": ROLE_SESSION, "role": "lane", "step": step}))
+        return cfg
+
     def test_an_entry_past_the_build_window_is_taken_out_with_one_dequeue(self):
         self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # the first entry outside the window
         rc, text = self.take_out()
@@ -37607,6 +37626,56 @@ class TakeOut(Env):
         self.assertNotEqual(rc, 0, "a removal under a lock another run holds was not refused: " + text)
         self.assertEqual(self.host.dequeued, [], "a removal was sent while another run held the merge lock: " + text)
         self.assertEqual(self.head("merge-lock/main"), rival_ref, "the removal moved the other run's merge lock")
+
+    def test_a_pull_request_that_is_not_open_is_refused_and_no_dequeue_is_sent(self):
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only the state check can refuse; the open case is the control above
+        self.host.pr_state = "CLOSED"
+        rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [], "a closed pull request was taken out of the queue: " + text)
+        self.assertIn("the pull request is CLOSED", text, "the refusal does not name the state: " + text)
+        self.assertIn(merge.QUEUE_CITE, text, "the refusal does not cite the queue decision: " + text)
+        self.assertEqual(rc, 1, text)
+
+    def test_a_pull_request_the_queue_does_not_hold_is_refused_and_no_dequeue_is_sent(self):
+        window = QUEUE_RULE["parameters"]["max_entries_to_build"]
+        self.queued_at(position=window)  # past the window, so a dequeue of it would have been sent; the open case above is the control
+        self.host.queue_ahead = [entry for entry in self.host.queue_ahead if entry[0] != 7]  # the queue read no longer holds #7
+        rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [], "a pull request the queue does not hold was taken out: " + text)
+        self.assertIn("is not an entry of the merge queue of main", text, "the refusal does not name the queue read: " + text)
+        self.assertIn(merge.QUEUE_CITE, text, "the refusal does not cite the queue decision: " + text)
+        self.assertEqual(rc, 1, text)
+
+    def test_a_batch_runners_lease_refuses_a_pull_request_it_did_not_open(self):
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only the lease's ownership check can refuse
+        self.host.body = OTHER_PR_BODY
+        with self.as_session(CLAUDE_CODE_SESSION_ID=LOCAL_SID):
+            rc, text = self.take_out()  # control: no lease is held, so this local session reads no record and has no cloud id: the entry goes out
+            self.assertEqual(self.host.dequeued, [7], "control: the entry was not taken out with no lease held: " + text)
+            self.host.dequeued = []
+            CloudSession.take_lease(self, "batch-runner", holder=LOCAL_SID)  # the lease this local session holds on origin (lease/batch-runner)
+            self.assertEqual(merge.read_merge_record(self.co), {"role": "batch-runner"}, "scope: the held lease does not read as the batch runner's record")
+            rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [], "a batch runner holding its lease took out a pull request it did not open: " + text)
+        self.assertIn("this session did not open this pull request, so it may not take it out of the queue.", text, "the refusal does not name the ownership check: " + text)
+        self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
+        self.assertEqual(rc, 1, text)
+
+    def test_a_lane_is_refused_a_pull_request_its_step_does_not_carry(self):
+        # The lane branch is read only with a cloud id and no CLAUDE_CODE_REMOTE=true: take_out stops a cloud session first, at the GraphQL refusal.
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only the lane's step check can refuse
+        self.host.repo = merge.LANE_MERGE_REPO  # lane_own_pr_refusal: a lane merges in its own repo only
+        with self.as_session(CLAUDE_CODE_REMOTE_SESSION_ID=ROLE_SESSION, CLAUDE_CONFIG_DIR=self.put_lane_role("feat")):
+            rc, text = self.take_out()  # control: the step carries this pull request's branch, feat
+            self.assertEqual(self.host.dequeued, [7], "control: a lane did not take out the pull request its step carries: " + text)
+            self.host.dequeued = []
+        with self.as_session(CLAUDE_CODE_REMOTE_SESSION_ID=ROLE_SESSION, CLAUDE_CONFIG_DIR=self.put_lane_role("other")):
+            self.assertEqual(merge.read_merge_record(self.co), {"role": "lane", "step": "other"}, "scope: the lane role does not read as the lane's record")
+            rc, text = self.take_out()
+        self.assertEqual(self.host.dequeued, [], "a lane took out a pull request its step does not carry: " + text)
+        self.assertIn("this session may merge only the pull request its own step carries", text, "the refusal does not name the step check: " + text)
+        self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
+        self.assertEqual(rc, 1, text)
 
 
 if __name__ == "__main__":
