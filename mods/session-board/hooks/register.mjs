@@ -7,6 +7,7 @@ import {
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
+  cpuLines, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
 
@@ -216,15 +217,44 @@ export function register(on) {
     }
   })
 
-  // /brake shows the read-out. /brake a b c d saves the four lines in the store, where every session reads them at its next
-  // reading. Only the person saves; a bad line saves nothing.
+  // /brake: both brakes. `usage` shows or saves the four lines (bare numbers save them too), kept in the store where every
+  // session reads them at its next reading. `load` shows or writes the load brake's mode. Only the person changes either; a
+  // refused input changes nothing.
   on('command.run', { command: 'brake' }, async ($, e) => {
     try {
       const args = String(e.args ?? '').trim()
-      if (!args) return { text: brakeText(await $.clock.now()) }
+      const [head = ''] = args.split(/\s+/)
+      const word = head.toLowerCase()
+      const rest = args.slice(head.length).trim()
+      if (word === 'load') {
+        if (!rest) return { text: await loadText($) }
+        const want = parseLoad(rest)
+        if (!want) return { text: 'brake: nothing written. Say /brake load light, turbo or normal, then a length such as 8h or 30m if you want one.' }
+        if (!isUserOrigin(e.origin)) return { text: 'brake: ignored. Only the person switches the load brake, not a plugin, a peer, or a schedule.' }
+        return { text: await writeMode($, want) }
+      }
+      if (parseLoad(word)) return { text: `brake: nothing written. Say /brake load ${parseLoad(rest ? args : word)?.said ?? word}.` }
+      const given = word === 'usage' ? rest : args
+      if (!given) {
+        if (!usageWindows.length) await readLines($) // no reading has read the saved lines yet
+        const usageText = brakeText(await $.clock.now())
+        return { text: args ? usageText : usageText + '\n' + await loadText($) }
+      }
       if (!isUserOrigin(e.origin)) return { text: 'brake: ignored. Only the person sets the lines, not a plugin, a peer, or a schedule.' }
-      const lines = parseLinesText(args)
-      if (!lines) return { text: 'brake: nothing saved. Give four ascending numbers from 1 to 100, such as /brake 88 90 92 95.\n' + brakeText(await $.clock.now()) }
+      const edit = word === 'usage' ? parseLineEdit(given) : null
+      let lines = parseLinesText(given)
+      if (edit) {
+        const next = brakeLines(await bounded($, $.store.get(BRAKE_LEVELS_KEY))).lines // a failed read saves nothing
+        next[edit.row] = edit.n
+        lines = parseLines(next)
+      }
+      if (!lines) {
+        await readLines($)
+        const why = edit
+          ? 'The lines must stay in ascending order (workflows, sessions, winddown, hardstop), each from 1 to 100.'
+          : 'Say /brake usage <word> <n> with workflows, sessions, winddown or hardstop, or give four ascending numbers from 1 to 100, such as /brake 88 90 92 95.'
+        return { text: `brake: nothing saved. ${why}\n` + brakeText(await $.clock.now()) }
+      }
       await $.store.set(BRAKE_LEVELS_KEY, { levels: lines, at: await $.clock.now() })
       await readLines($)
       return { text: 'Brake lines saved. Every session picks them up at its next reading.\n' + brakeText(await $.clock.now()) }
@@ -297,6 +327,39 @@ async function readLines($) {
 
 const brakeText = now => brakeReadout(usageWindows, now, brake.lines, brake.custom)
 
+// The load brake's mode in force, its end, and the CPU lines it gives: two file reads, no process.
+async function loadText($) {
+  if ((await $.env.get('CLAUDE_CODE_REMOTE')) === 'true') return 'Load brake: normal (a cloud session always reads normal).'
+  const { config, hooks, win } = await configFolder($)
+  if (!config) return 'Load brake: taken as normal. No config folder was found, so no mode file was read.'
+  let file = ''
+  try { file = await bounded($, $.fs.read(modeFile(config, win))) } catch { /* no file reads normal */ }
+  const { mode, until } = modeInForce(file, await $.clock.now())
+  let cpu = ''
+  try { if (!win) cpu = cpuLines(await bounded($, $.fs.read(hooks + '/limits.json')), mode) } catch { /* the mode alone */ }
+  return `Load brake: ${mode}${until ? `, until ${shortTime(until)}` : ''}.${cpu}`
+}
+
+const modeFile = (config, win) => [config, 'state', 'brake-mode.json'].join(win ? '\\' : '/')
+
+// The mode file, written by the mod itself for the owner's attended command only. The attended flag is in the hook env
+// (`claude -p` has "0"); $.env.get does not hold it. An unread flag refuses and names the typed line.
+async function writeMode($, want) {
+  const typed = `Type brake ${want.said} instead.`
+  let env = null
+  try { env = await bounded($, $.process.hookEnv()) } catch { /* unknown: refused below */ }
+  if (env?.CLAUDE_CODE_REMOTE === 'true' || (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true') return 'Load brake: this is a cloud session, which always reads normal. Nothing was written.'
+  const attended = env?.CLAUDE_CODE_SESSION_ATTENDED
+  if (attended !== '1') return `Load brake: nothing written. ${attended === '0' ? 'This session is not attended.' : 'Could not confirm that this session is attended.'} ${typed}`
+  const { config, win } = await configFolder($)
+  if (!config) return `Load brake: nothing written. No config folder was found. ${typed}`
+  const now = await $.clock.now()
+  const id = await ident($)
+  const until = want.ms ? new Date(now + want.ms).toISOString() : null
+  await $.fs.write(modeFile(config, win), JSON.stringify({ mode: want.mode, until, id: isSessionId(id) ? id : null, at: new Date(now).toISOString() }))
+  return await loadText($)
+}
+
 async function startUp($) {
   tracker.reset()
   staleId = ''
@@ -305,7 +368,7 @@ async function startUp($) {
   startedLoad = true // bindStarted keeps the count for the same id and drops it for another
   lastDetail = ''
   await $.command.register({ name: 'board', description: 'Show every session on this machine: state, update-ready, agents', argumentHint: '[text]' })
-  await $.command.register({ name: 'brake', description: 'Show the usage brake, or set its four lines: /brake 88 90 92 95', argumentHint: '[88 90 92 95]' })
+  await $.command.register({ name: 'brake', description: 'Show both brakes, set the usage lines, or switch the load brake', argumentHint: '[usage [<word> <n> | a b c d]] | [load [light|turbo|normal] [8h|30m]]' })
   await $.command.register({ name: 'safe-stop', description: 'Reach a stopping point and write this session\'s handoff', argumentHint: '[plan]' })
   await setRepo($)
   if (beat) beat.cancel()
