@@ -5351,6 +5351,9 @@ def _profile_of(item: str, root: str, cache: dict):
 
 
 SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file
+# The suites that read every path, whatever the diff picks: a queue run adds them to the list. ci-scope.sh reads this literal by ast
+# (its wrapper unions it into the padded list), so it stays one plain tuple of strings.
+WHOLE_TREE_SUITES = ("hooks/test_checks_never_raise.py", "lint/test_layout.py")
 
 
 def scope_readers(tracked, root: str, cache: dict) -> set:
@@ -5662,10 +5665,10 @@ def lint_suites_main(argv) -> int:
     if added:
         # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
         names |= scope_readers(tracked, os.curdir, cache)
-    # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
+    # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite. A shell or Node suite counts too.
     on_disk = set(tracked)
     names.update(item for item in changed if item in on_disk
-                 and os.path.basename(item).startswith("test_") and item.endswith(".py"))
+                 and os.path.basename(item).startswith("test_") and item.endswith((".py", ".sh", ".mjs")))
     for name in sorted(names):
         print(name)
     return 0
