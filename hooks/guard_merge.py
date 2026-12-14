@@ -1693,9 +1693,21 @@ def case_reason(matched):
     A landed tip is reworded by an amend, a commit below it by the autosquash rebase. A branch rewritten since its push
     takes no reword, so it names the owner. No flagged commit is on the remote, so none is offered a Case-fix line; a
     FAIL of a Case-fix line's own commit adds RED_RUN_CASE_FIXING. The Case forms are check_red_run's own."""
-    fails, tip, rewritten = matched
+    try:
+        fails, tip, rewritten = matched
+        fails = [tuple(fail) for fail in fails]
+        if not fails or any(len(fail) != 4 for fail in fails):
+            raise ValueError("not a Case hit")
+    except (TypeError, ValueError):
+        # conflict_markers_hit never builds this shape; the deny check still answers, with the remedy and no rows.
+        fails, tip, rewritten = [], "", False
     check_red_run = _red_run_module()
-    *rows, total = cut_list.render(["%s %s: %s" % fail[:3] for fail in fails], RED_RUN_SHOWN)
+    if fails:
+        *rows, total = cut_list.render(["%s %s: %s" % fail[:3] for fail in fails], RED_RUN_SHOWN)
+        flagged = cap_safe("; ".join(rows), 900) + "; " + total
+    else:  # the placeholder is no list, so it takes no total
+        rows = ["a pushed test commit"]
+        flagged = rows[0]
     landed = [fail for fail in fails if fail[0] != "new"]
     fix = [RED_RUN_CASE_NEW] if len(landed) < len(fails) else []
     if rewritten:
@@ -1710,7 +1722,6 @@ def case_reason(matched):
         fix.append(RED_RUN_CASE_FIXING)
     line = check_red_run.CASE_REMEDY.removeprefix("check_red_run: ")
     fix.append(line[:1].upper() + line[1:])
-    flagged = cap_safe("; ".join(rows), 900) + "; " + total
     return RED_RUN_CASE_REASON.format(flagged=flagged, fix=" ".join(fix)), cap_safe(rows[0], 120)
 
 
