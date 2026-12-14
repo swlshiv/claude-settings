@@ -2832,6 +2832,125 @@ class GreenHeadDelta(SelectorBase):
         self.assert_skip_outputs(outputs, stdout, commits[0], "docs/decisions/x.md")
 
 
+def modules_named(command):
+    """The words after `--modules` in a suite's command line, or None when the line has no such word or is no text."""
+    if not isinstance(command, str) or "--modules" not in command.split():
+        return None
+    words = command.split()
+    return words[words.index("--modules") + 1:]
+
+
+class ReachedSuiteList(SelectorBase):
+    """The selector's REACHED_SUITES: a tuple of (suite, product paths) pairs, one per suite that builds its cases from product code,
+    with the product paths it is built from (each a path or a glob). A touched or deleted product path gives that suite a Linux entry.
+    The never-raise suite's Linux command carries `--modules` with the changed modules, so the draft run passes them to it. Each case
+    reads the list from the selector, so a changed entry needs no edit here. Each case extends Selector's never-raise case."""
+
+    SUITE = "hooks/test_checks_never_raise.py"
+
+    def linux_commands(self, outputs, suite):
+        """The command that each ubuntu-latest matrix entry listing `suite` holds for it. Fails by name when no entry lists it."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        commands = []
+        for entry in self.json_value(outputs["matrix"], "matrix")["include"]:
+            if entry.get("os") == "ubuntu-latest" and suite in self.json_list(entry.get("files", "[]"), "files"):
+                commands.append(self.json_value(entry.get("commands", "{}"), "commands").get(suite))
+        self.assertTrue(commands, f"no Linux matrix entry lists {suite}: {outputs.get('matrix')}")
+        return commands
+
+    def assert_modules(self, outputs, suite, changed):
+        """Each Linux command of `suite` names exactly the `changed` modules after its `--modules` word."""
+        for command in self.linux_commands(outputs, suite):
+            named = modules_named(command)
+            self.assertIsNotNone(named, f"the Linux command of {suite} has no --modules argument: {command!r}")
+            self.assertEqual(sorted(named), sorted(changed),
+                             f"the --modules argument of {suite} is not the changed modules {sorted(changed)}: {command!r}")
+
+    def test_a_changed_guard_module_names_each_changed_module_in_the_suite_command(self):
+        """A touched or deleted guard module gives the never-raise suite a Linux entry whose command carries `--modules` with exactly the
+        changed modules. The suite is reached, not edited, so it runs on Linux only."""
+        changed = ["hooks/guard_core.py", "hooks/guard_stream.py"]
+        base = with_checks({**{module: "old\n" for module in changed}, self.SUITE: GUARD_SUITE_TEXT}, linux_checks([self.SUITE]))
+        with self.subTest(arm="touched"):
+            outputs, stdout = self.run_outputs(base, {module: "new\n" for module in changed})
+            for module in changed:
+                self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+            self.assert_modules(outputs, self.SUITE, changed)
+        with self.subTest(arm="deleted"):
+            outputs, stdout = self.run_outputs(base, delete=["hooks/guard_stream.py"])
+            self.assertIn("deleted hooks/guard_stream.py", stdout, "the selector did not read the delete of hooks/guard_stream.py")
+            self.assert_modules(outputs, self.SUITE, ["hooks/guard_stream.py"])
+
+    def test_each_listed_suite_gets_a_linux_entry_for_a_touched_product_path_it_is_built_from(self):
+        """The list drives the Linux entries. For each suite it names, a touched product path (a glob read as one file name) gives that
+        suite a Linux entry. The never-raise entry also carries `--modules` with that path."""
+        entries = self.constant("REACHED_SUITES")
+        self.assertIn(self.SUITE, [suite for suite, _ in entries], f"the reached-suite list names no entry for {self.SUITE}: {entries}")
+        for suite, paths in entries:
+            for pattern in paths:
+                folder, name = os.path.split(pattern)
+                with self.subTest(suite=suite, pattern=pattern, arm="real match"):
+                    self.assertTrue(os.path.isdir(os.path.join(REPO_ROOT, folder or ".")),
+                                    f"the reached-suite path {pattern} of {suite} names no folder of the repo")
+                    names = os.listdir(os.path.join(REPO_ROOT, folder or "."))
+                    self.assertTrue(any(fnmatch.fnmatchcase(entry, name) for entry in names),
+                                    f"the reached-suite path {pattern} of {suite} matches no file of the repo")
+                path = pattern.replace("*", "fixture")
+                with self.subTest(suite=suite, path=path):
+                    base = with_checks({suite: GUARD_SUITE_TEXT, path: "old\n"}, linux_checks([suite]))
+                    outputs, stdout = self.run_outputs(base, {path: "new\n"})
+                    self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
+                    if suite == self.SUITE:
+                        self.assert_modules(outputs, suite, [path])
+                    else:
+                        self.linux_commands(outputs, suite)
+
+    def test_an_edited_suite_file_keeps_the_command_its_checks_yml_job_runs(self):  # control: green on the old code
+        """An edit to the suite file alone keeps today's edited-test behaviour: the suite is listed on Linux with the interpreter its
+        checks.yml job runs, and that command has no `--modules` word, since no guard module changed."""
+        base = with_checks({self.SUITE: GUARD_SUITE_TEXT}, linux_checks([self.SUITE]))
+        outputs, stdout = self.run_outputs(base, {self.SUITE: "new\n"})
+        self.assertIn(f"touched {self.SUITE}", stdout, f"the selector did not read the change to {self.SUITE}, so this case probes nothing")
+        self.assertEqual(self.linux_commands(outputs, self.SUITE), ["python3"],
+                         f"an edited {self.SUITE} does not keep the interpreter of its checks.yml job: {outputs.get('matrix')}")
+
+    def suite_fuzzed_modules(self):
+        """The hook modules the never-raise suite fuzzes directly, read from the suite's own dispatch(). The suite loads in a child
+        process, so this process keeps no hook module of its own, and the list is never retyped here."""
+        code = dedent("""
+            import importlib.util, json, sys
+            spec = importlib.util.spec_from_file_location("never_raise_suite", sys.argv[1])
+            suite = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(suite)
+            print(json.dumps(sorted({key[0] for key in suite.dispatch()[0]})))
+        """)
+        proc = subprocess.run([sys.executable, "-c", code, os.path.join(REPO_ROOT, self.SUITE)],
+                              capture_output=True, text=True, cwd=REPO_ROOT)
+        self.assertEqual(proc.returncode, 0, f"the never-raise suite does not load for its dispatch: {proc.stderr.strip()[-400:]}")
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_every_hook_module_the_never_raise_suite_fuzzes_matches_a_reached_path(self):
+        """A hook module that the never-raise suite fuzzes must match a path of its REACHED_SUITES entry, so a change to it runs the
+        fuzz on the draft run. The modules come from the suite's own dispatch, so a new module that the entry misses goes red."""
+        modules = self.suite_fuzzed_modules()
+        self.assertIn("guard_core", modules, "the suite's dispatch names no guard_core module, so this case probes nothing")
+        patterns = dict(self.constant("REACHED_SUITES")).get(self.SUITE, ())
+        self.assertTrue(patterns, f"the reached-suite list names no paths for {self.SUITE}")
+        missing = sorted(m for m in modules if not any(fnmatch.fnmatchcase(f"hooks/{m}.py", p) for p in patterns))
+        self.assertEqual(missing, [], f"the reached-suite entry for {self.SUITE} names no path for these fuzzed hook modules: {missing}")
+
+    def test_a_pull_request_that_edits_the_suite_runs_it_whole_on_linux(self):
+        """An edit to the never-raise suite runs it whole even when a guard module changes too: its Linux command has no `--modules`
+        word, since the suite's own edit is the change under test."""
+        guard = "hooks/guard_core.py"
+        base = with_checks({guard: "old\n", self.SUITE: GUARD_SUITE_TEXT}, linux_checks([self.SUITE]))
+        outputs, stdout = self.run_outputs(base, {guard: "new\n", self.SUITE: "new\n"})
+        for path in (guard, self.SUITE):
+            self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
+        self.assertEqual(self.linux_commands(outputs, self.SUITE), ["python3"],
+                         f"an edit to {self.SUITE} with a guard module changed does not run the suite whole on Linux: {outputs.get('matrix')}")
+
+
 class MergedCheckoutBase(SelectorBase):
     """The diff base of a checkout that merges the pull request with the current main. The job's HEAD is that merge: HEAD^1 is the
     main tip it merged onto, HEAD^2 the pull request's head. BASE_SHA is the commit the pull request opened on, and main has moved
