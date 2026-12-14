@@ -9211,6 +9211,12 @@ class CloseReplaced(Env):
         self.assert_closed_with_pointer(1636, 3210, out)
         self.assertEqual(rc, 0, out)
 
+    def test_a_refused_ready_mark_still_closes_the_named_open_pull_request(self):  # the close does not wait on the mark: a refused `gh pr ready` leaves the pull request a draft, and the close stands
+        rc, out = self.ready(3210, "Replaces #1636", named=[(1636, "open")], ready_fail="HTTP 422: Unprocessable Entity")
+        self.assertIn("stays a draft", out, "scope: the refused mark was not printed as a draft that stays: " + out)  # the mark was refused, so the close runs past a draft
+        self.assert_closed_with_pointer(1636, 3210, out)
+        self.assertEqual(rc, 0, out)
+
     def test_a_carries_line_closes_the_named_open_pull_request_at_ready(self):  # the #3277 behind #3278 incident
         rc, out = self.ready(3278, "Carries #3277", named=[(3277, "open")])
         self.assert_closed_with_pointer(3277, 3278, out)
