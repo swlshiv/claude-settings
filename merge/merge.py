@@ -1646,7 +1646,7 @@ class Host:
         for status in UNFINISHED_STATUSES:
             for r in self.pages("actions/runs", "workflow_runs", fields={"event": queue_runs_module().RUN_EVENT, "status": status}, memo=False):
                 try:
-                    rows[r["id"]] = {"databaseId": r["id"], "name": r["name"], "event": r["event"], "headBranch": r["head_branch"], "status": r["status"]}
+                    rows[r["id"]] = {"databaseId": r["id"], "name": r["name"], "event": r["event"], "headBranch": r["head_branch"], "status": r["status"], "headSha": r["head_sha"]}
                 except (KeyError, TypeError):
                     raise Stop(f"a run of the unfinished runs list cannot be read {READ_CITE}: {r}") from None
         return list(rows.values())
@@ -1662,6 +1662,10 @@ class Host:
         if not names:
             raise Stop("GitHub listed no gh-readonly-queue branch while a queue run is unfinished (decision run-cancel)")
         return names
+
+    def on_base(self, base, sha):
+        """True when the branch `base` contains the commit `sha` (holds_head_gh, one compare read). A failed read is a Stop."""
+        return self.holds_head_gh(sha, base)
 
     def cancel_run(self, run_id):
         """Cancel one workflow run. -> (True, "") or (False, why)."""

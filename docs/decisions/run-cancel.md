@@ -5,7 +5,7 @@
 Question: who may cancel a CI run? Two answers.
 
 - A session: not in three cases. The cancel guard (rule `run-cancel`) judges a session's own commands. It refuses a cancel of a run on the default branch, a run whose jobs are all completed, or a run with a job in progress whose latest finished CI step ended within `HANG_SECONDS_DEFAULT` seconds of the cancel. Every other cancel the guard sees passes.
-- The merge tool: it cancels a merge queue run whose group branch is gone (section "The replaced queue run", below). The guard does not judge that cancel, and no guard code changed for it.
+- The merge tool: it cancels a merge queue run whose group branch is gone and whose head is not on its base (section "The replaced queue run", below). The guard does not judge that cancel, and no guard code changed for it.
 
 Pick, for a session's cancel: the Mac lane's and the Sim Manager's pick after a refuter consult, not an owner ruling; the owner was told at 02:57 CST Dec 4, 2026 and may overrule.
 
@@ -25,11 +25,12 @@ Owner's ask (18:15 CST Dec 13 2026), the record for this behaviour: "Give me the
 Owner's ruling (18:33 CST Dec 13 2026), on cancelling replaced runs that are still moving: "it should cancel those too if it can correctly detect them with the csript shouldn't it?".
 
 - When GitHub replaces a merge queue group, the group's `checks` run keeps moving and nothing reads its result.
-- The merge tool cancels each `checks` run of event `merge_group`, not yet completed, whose queue branch (`gh-readonly-queue/<base>/...`) no longer exists (merge/queue_runs.py `cancel_replaced`). It cancels no run of another event or workflow, no run on the default branch, and no run whose branch exists. A moving run is cancelled, with no hang stop read.
+- The merge tool cancels each `checks` run of event `merge_group`, not yet completed, whose queue branch (`gh-readonly-queue/<base>/...`) no longer exists and whose head is not on that base (merge/queue_runs.py `cancel_replaced`). It cancels no run of another event or workflow, no run on the default branch, no run whose branch exists, and no run whose head is on its base. A moving run is cancelled, with no hang stop read.
 - It runs after a successful enqueue (merge/merge.py `enqueue_step`) and in a confirm of a pull request the queue merged (merge/merge.py `confirm_merged`).
-- It reads the unfinished runs first and the live queue branches second. A failed read of either cancels nothing and prints one line that says unknown. A branch list that names no queue branch, while a queue run is unfinished, is a failed read (merge/merge.py `queue_branches`).
+- A merged group has no branch either. Its head is on its base and its run proves that tree, so main can skip the suites (decision `push-skip-on-proven-tree`). The base read is the compare `{sha}...{base}`: `ahead` or `identical` means on base (merge/merge.py `on_base`).
+- It reads the unfinished runs first and the live queue branches second. It then reads the base of each run whose branch is gone, and cancels only after all those reads. A failed read of any of them cancels nothing and prints one line that says unknown. A branch list that names no queue branch, while a queue run is unfinished, is a failed read (merge/merge.py `queue_branches`).
 - It never changes the command's verdict or exit code. A refused cancel prints one line. A cloud session makes no call.
-- Cost per call site: a runs read for each status short of completed (merge/merge.py `UNFINISHED_STATUSES`), because GitHub's status filter takes one value. A branch read follows when such a queue run exists (merge/queue_runs.py `cancel_replaced`), and extra pages add reads. Each replaced run costs a cancel write. No file, timer or process is added.
+- Cost per call site: five runs reads, one for each status short of completed (merge/merge.py `UNFINISHED_STATUSES`), because GitHub's status filter takes one value. When a queue run is unfinished, one branches read. One compare read per candidate, a run whose branch is gone. One POST per cancel. Extra pages add reads. No file, timer or process is added.
 - Departs from the ask, which named two reads. A single list of unfinished runs needs a lookback window, a number the repo would pick to decide which runs get cancelled (decision `time-limits-end-hangs-only`).
 - Second home beside `.github/scripts/cancel_closed_pr_runs.py`: that script runs in a workflow when a pull request closes or returns to draft. The queue re-forms with no such event, and no workflow sees it. This rule runs in the local tool.
 
@@ -45,7 +46,6 @@ Owner's ruling (18:33 CST Dec 13 2026), on cancelling replaced runs that are sti
 
 - A replaced queue run stays moving while no other queue group is live, because the branch list then names none.
 - A replaced queue run stays moving until a session next enqueues or confirms.
-- A group that merged has no branch either. Its run reads as replaced if it is still unfinished then. In this repo every `merge_group` job is one `all-jobs-passed` needs or is skipped, so where the queue waits on that check the run has only to close. Which check the live queue waits on is unmeasured. A repo with a `merge_group` job that its queue does not wait on would lose that job's run.
 
 - A cancel in the middle of a long CI step passes. The rule reads the latest finished CI step's end, not how long the current step has run. A CI step that has run 2 h passes when the CI step before it ended 2 h before the cancel. The test "Unguarded gap" pins this as allowed in `tests/guard/s43884-run-cancel.py`.
 - A green-run range design (each CI step's range measured on recent green runs) comes back only after an incident of that shape.
