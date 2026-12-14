@@ -1200,11 +1200,13 @@ CI_REMEDY_DESKTOP_WATCHED = ("Auto-fix is on for this PR: it covers red CI, merg
                              "minutes." % (DESKTOP_TIMER, DESKTOP_TIMER_CAUTION))
 
 
-def unquoted(command, keep_quoted=False):
+def unquoted(command, keep_quoted=False, powershell=False):
     """The command with quoted text, `#` comments and heredoc bodies dropped, so only shell words remain.
     A quote with no closer is a plain character (an apostrophe in a word), so it hides nothing after it.
     keep_quoted keeps a quoted run as part of its word, its spaces and `;&|` turned to `_` so it splits no word and
-    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo."""
+    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo.
+    A POSIX backslash-newline is dropped, so a continued line is one call (guard_core split_segments does the same); in
+    PowerShell a trailing backslash ends a path, so the newline stays."""
     text = strip_heredoc_bodies(command)
     out, i, n = [], 0, len(text)
     while i < n:
@@ -1218,7 +1220,8 @@ def unquoted(command, keep_quoted=False):
                 i = j + 1
                 continue
         elif c == "\\":
-            out.append(text[i:i + 2])
+            if powershell or text[i + 1:i + 2] != "\n":
+                out.append(text[i:i + 2])
             i += 2
             continue
         elif c == "#" and (not out or out[-1][-1] in " \t\n;&|("):
@@ -1230,10 +1233,10 @@ def unquoted(command, keep_quoted=False):
     return "".join(out)
 
 
-def shell_calls(command, keep_quoted=False):
+def shell_calls(command, keep_quoted=False, powershell=False):
     """The word lists of each simple command in a shell command line, quoted text and comments gone (kept inside its
-    word with keep_quoted, see unquoted)."""
-    return [seg.split() for seg in CI_SEGMENT.split(unquoted(command, keep_quoted)) if seg.strip()]
+    word with keep_quoted, see unquoted). powershell names the tool that ran the line."""
+    return [seg.split() for seg in CI_SEGMENT.split(unquoted(command, keep_quoted, powershell)) if seg.strip()]
 
 
 def pr_ref(words, extra_flags=()):
@@ -1267,6 +1270,11 @@ def merge_can_merge(args):
         elif merge_options.MERGE_OPTIONS is not None and (w == "-h" or not w.startswith("-C")):
             return False
     return True
+
+
+def merge_word(word):
+    """True when a command word runs the merge tool: the shim `merge`, by name or by path."""
+    return word == "merge" or word.replace("\\", "/").endswith("bin/merge")
 
 
 def lookup_prefix(prefix):
@@ -1399,7 +1407,7 @@ def git_sub(words):
     return (words[i], words[i + 1:]) if i < len(words) else None
 
 
-def track_events(command, call_id, cwd):
+def track_events(command, call_id, cwd, powershell=False):
     """The ('track', call id, kind, data, cwd) events of a shell command: the calls whose result shows an opened PR, a
     status read, or the branch and head sha that tie a read to a PR. The kinds and their data: 'create' (head branch,
     repo, draft),'checks' (the PR number, branch or '' it names, repo), 'check_runs' (repo, ref), 'run_view' (repo), 'headview'
@@ -1407,7 +1415,7 @@ def track_events(command, call_id, cwd):
     'push' (true for a dry run) and 'switch' (None). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
     read (keep_quoted)."""
     events = []
-    for shell_words in shell_calls(command, keep_quoted=True):
+    for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
         start = resolve_command(shell_words)
         if start is None:
             continue
@@ -1668,8 +1676,9 @@ def ci_events(rec):
                             inp.get("draft") is True),
                            rec.get("cwd")))
         elif isinstance(inp.get("command"), str) and name in ("Bash", "PowerShell"):
-            events += track_events(inp["command"], b.get("id"), rec.get("cwd"))
-            for shell_words in shell_calls(inp["command"]):
+            powershell = name == "PowerShell"
+            events += track_events(inp["command"], b.get("id"), rec.get("cwd"), powershell)
+            for shell_words in shell_calls(inp["command"], powershell=powershell):
                 start = resolve_command(shell_words)  # `env -u A verdict merge 5 --confirm` runs merge
                 if start is None:
                     continue
@@ -1686,7 +1695,7 @@ def ci_events(rec):
                         merged = gh[0] == "merge"  # a close ends the wait but leaves its check-ins alone
                         events.append(("merge", pr, b.get("id"), "now", merged) if pr
                                       else ("mergeany", None, b.get("id"), "now", merged))
-                elif words[0] == "merge" or words[0].replace("\\", "/").endswith("bin/merge"):
+                elif merge_word(words[0]):
                     if not merge_can_merge(words[1:]) or lookup_prefix(shell_words[:start]):  # a check mode, an unknown flag or a lookup merges nothing
                         continue
                     pr = pr_ref(words[1:])

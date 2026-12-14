@@ -670,7 +670,7 @@ def run(run_id, name, conclusion, jobs, in_progress_at_list=False, sha=SHA,
         status="completed", ping=False, fail_status=False, in_progress_reads=0,
         appears_at_list=1, unfinished_to_list=0, early_status=None, event="pull_request"):
     out = {"databaseId": run_id, "name": name, "workflowName": name, "headSha": sha,
-           "event": event, "status": status, "conclusion": conclusion,
+           "event": event, "headBranch": "feature", "status": status, "conclusion": conclusion,
            "jobs": jobs, "in_progress_at_list": in_progress_at_list}
     if appears_at_list > 1:
         out["appears_at_list"] = appears_at_list

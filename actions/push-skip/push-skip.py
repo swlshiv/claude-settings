@@ -23,8 +23,10 @@ of its suites for that merge:
      suites the diff left out are not re-run on main until a later change touches them.
   3. the push commit itself: a merge queue ran it as a group's head before main moved to it. Its newest merge queue run of the calling
      workflow is completed and concluded success, in which all-jobs-passed and every suite job succeeded, judged as form 2 judges
-     a pull request run. A cancelled merge queue run proves nothing (form 2's cancelled run is the cancel-on-close workflow's, which never
-     cancels a queue run). PROOF_EVENTS names the events whose run proves a commit (PR_HEAD_EVENT for a pull request head, PUSH_COMMIT_EVENT for the push commit), and each runs read of a proof run takes its event from it.
+     a pull request run. A cancelled merge queue run proves nothing (form 2's cancelled run is the cancel-on-close workflow's, which
+     cancels a queue run only when the queue deleted its group's branch unmerged). PROOF_EVENTS names the events whose run proves a commit (PR_HEAD_EVENT for a pull request head, PUSH_COMMIT_EVENT for the push commit), and each runs read of a proof run takes its event from it.
+A records-only run (every suite job skipped, scope and all-jobs-passed succeeded) is proven too, unless the fast-PR marker job
+(QUEUE_DEFERRED_JOB) ran: a queued ready run has that shape, and its suites run in the merge queue, so it proves nothing.
 A suite job that the run skipped (conclusion skipped) is proven, never a gap, only when all three hold: its name is a key of the
 calling workflow's all-jobs-passed scope-skips input, the same run's scope job succeeded, and the same run's all-jobs-passed
 succeeded. The map is read from the caller's workflow file with the rules reader (scope_skips_map), never from testing/, since a
@@ -66,8 +68,8 @@ ROLLUP = "all-jobs-passed"
 RUNNER_STEPS = ("Set up job", "Complete job")  # the steps the runner adds to every job, which conclude success when every step of the job skipped
 PR_HEAD_EVENT = "pull_request"  # the run that proves a pull request head
 PUSH_COMMIT_EVENT = "merge_group"  # the run that proves the push commit itself: the merge queue ran it as a group's head before main moved to it
-PROOF_EVENTS = (PR_HEAD_EVENT, PUSH_COMMIT_EVENT)  # the events whose full run of the workflow proves a commit; each runs read of a proof run takes its event from here
-CANCEL_PROOF_EVENTS = (PR_HEAD_EVENT,)  # only a pull request run is cancelled after its merge (cancel-on-close), so only its cancelled run still proves the head; a merge queue run is in no such group, so a cancelled one means the queue dropped the group
+PROOF_EVENTS = (PR_HEAD_EVENT, PUSH_COMMIT_EVENT)  # the events whose run of the workflow proves a commit; each runs read of a proof run takes its event from here
+CANCEL_PROOF_EVENTS = (PR_HEAD_EVENT,)  # only a pull request run is cancelled after its merge (cancel-on-close), so only its cancelled run still proves the head; a merge queue run is cancelled only when the queue dropped or replaced its group and deleted its branch unmerged
 DEFAULT_WORKFLOW = ".github/workflows/checks.yml"
 PAGE = 100
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -218,18 +220,20 @@ def suites_not_success(runs, env):
     gap when the caller's scope-skips map names it and the same head's scope check run succeeded. The caller has read the head's
     all-jobs-passed as success, which is the third condition."""
     scope_ok = newest_result(runs, "scope") == ("completed", "success")
-    if scope_ok and records_only_run(suite_jobs(env), lambda name: skipped_only(runs, name)):
+    deferred = newest_result(runs, _rules().QUEUE_DEFERRED_JOB) != ("none", None)
+    if scope_ok and records_only_run(suite_jobs(env), lambda name: skipped_only(runs, name), deferred):
         return []  # a records-only run: the rollup the caller read as success is the proof (see records_only_run)
     skippable = scope_skips(env) if scope_ok else frozenset()
     return sorted(name for name in suite_jobs(env) if newest_result(runs, name) != ("completed", "success")
                   and not (name in skippable and skipped_only(runs, name)))
 
 
-def records_only_run(suites, skipped):
-    """True when every suite job was skipped, so the run is a records-only run once its scope and all-jobs-passed jobs have
+def records_only_run(suites, skipped, deferred):
+    """True when every suite job was skipped and the fast-PR marker did not run (`deferred`), so the run is a records-only run once its scope and all-jobs-passed jobs have
     succeeded, which the caller has read. all-jobs-passed passes an all-skipped run only when scope's records_only_skip output is
-    "true" (actions/all-jobs-passed/check.sh). The REST jobs read has no job outputs, so that rollup success is the readable proof."""
-    return bool(suites) and all(skipped(name) for name in suites)
+    "true" (actions/all-jobs-passed/check.sh). The REST jobs read has no job outputs, so that rollup success is the readable proof.
+    A queued ready run has the same shape, and the marker job is what tells them apart: its suites run in the merge queue."""
+    return not deferred and bool(suites) and all(skipped(name) for name in suites)
 
 
 def skipped_only(runs, name):
@@ -290,7 +294,9 @@ def proof_run_gap(env, sha, event, strict=False, api=None):
                 isinstance(x, dict) and x.get("conclusion") == "success" and x.get("name") not in RUNNER_STEPS
                 and not str(x.get("name") or "").startswith("Post ") for x in row["steps"]) for row in rows)
 
-    if not strict and succeeded("scope") and succeeded(ROLLUP) and records_only_run(suite_jobs(env), skipped):
+    marker = _rules().QUEUE_DEFERRED_JOB
+    deferred = bool(conclusions(marker)) and not skipped(marker)
+    if not strict and succeeded("scope") and succeeded(ROLLUP) and records_only_run(suite_jobs(env), skipped, deferred):
         return newest, None  # a records-only run: every suite job skipped, and the rollup's success is the proof
     skippable = scope_skips(env) if succeeded("scope") and not strict else frozenset()
     gaps = [] if not strict or succeeded("scope") else ["scope did not succeed"]

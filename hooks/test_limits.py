@@ -301,6 +301,7 @@ MAIN_KINDS = {
     "enqueue-lock-poll-seconds": "outside-measured",
     "enqueue-lock-wait-seconds": "outside-measured",
     "github-job-minutes": "outside-doc",
+    "github-rest-timeout": "outside-doc",
     "hook-additional-context-table-chars": "outside-code",
     "hook-permission-decision-reason-table-chars": "outside-code",
     "hook-reason-table-chars": "outside-code",
