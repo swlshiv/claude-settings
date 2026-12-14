@@ -49,7 +49,7 @@ RPM_BG_OLD = os.path.join(RPM, "bg-older-head.jsonl")           # a ready run wh
 RPM_BG_FAILED = os.path.join(RPM, "bg-failed.jsonl")            # a ready run whose output read shows a failed ready check on the current head
 RPM_BG_NEVER = os.path.join(RPM, "bg-never-read.jsonl")         # a ready run whose output file holds the pass, and no read of it is in the transcript
 RPM_BG_NOTICE = os.path.join(RPM, "bg-notice.jsonl")            # a ready run with a completed notice that names no output text, and no read of the output
-RPM_BG_OTHER = os.path.join(RPM, "bg-other-job.jsonl")          # a read of the output of `sleep 600`, a background job that is no ready run
+RPM_BG_OTHER = os.path.join(RPM, "bg-other-job.jsonl")          # a read of the output of a background wrapper script (no ready flag in its call), whose output holds the pass
 RPM_BG_FAST = os.path.join(RPM, "bg-fast-checks.jsonl")         # a background `--fast-checks` run whose output read shows the pass
 RPM_OTHER_PR = os.path.join(RPM, "other-pr-pass.jsonl")         # a foreground `merge 13 --ready` whose pass is the current head of #12
 RPM_SKIPPED_PASS = os.path.join(RPM, "skipped-pass-current-head.jsonl")  # a ready run whose pass skipped one listed action step, on feat-current
@@ -66,7 +66,7 @@ RM_OTHER_PR = os.path.join(RPM, "remedy-other-pr.jsonl")         # a background 
 RM_READ_NOPASS = os.path.join(RPM, "remedy-read-no-pass.jsonl")  # a background ready run whose output is read, and the read holds no pass
 # Completed notices (ruling of 11:01 CST Nov 30, 2026). A notice names its job's output file; a run started by a ready call counts once it completes.
 RPM_BG_NOTICE_OLD = os.path.join(RPM, "bg-notice-older-head.jsonl")        # a ready run and its completed notice; its output holds a pass on feat-current^
-RPM_BG_NOTICE_UNSTARTED = os.path.join(RPM, "bg-notice-unstarted.jsonl")  # a completed notice for `sleep 600`, whose output holds a pass; no ready run started it
+RPM_BG_NOTICE_UNSTARTED = os.path.join(RPM, "bg-notice-unstarted.jsonl")  # a completed notice for a background wrapper script (no ready flag in its call), whose output holds a pass; no ready run started it
 RPM_BG_NOTICE_FAILED = os.path.join(RPM, "bg-notice-failed.jsonl")        # a ready run whose notice says it failed; its output holds a pass on feat-current
 RPM_BG_NOTICE_NOPASS = os.path.join(RPM, "bg-notice-no-pass.jsonl")       # a ready run whose completed notice names an output with the FAIL text and no pass line
 RPM_BG_NOTICE_NOSTART = os.path.join(RPM, "bg-notice-no-start.jsonl")     # a completed notice naming an output that no call of this transcript started; the output holds a pass on feat-current
@@ -94,6 +94,9 @@ def _rpm_pass(sha):
 def _rpm_pass_skipped(sha, skipped):
     """The stdout line of run_ready_checks on a pass beside `skipped` listed action steps this tool cannot run, as the Bash result carries it."""
     return "merge: the ready checks (check invariants) pass on %s, %d skipped." % (sha[:9], skipped)
+
+
+RPM_WRAPPER_CMD = "bash ready-wait.sh 12"  # a wrapper script that runs the ready checks: its call text holds no ready flag, so it is no ready run
 
 
 def _rpm_ready_run(tool_id, *results):
@@ -318,7 +321,7 @@ def _build_readymark():
                   "Fix it on the branch, push, and run --confirm again." % current[:9],
         "bgnever": ready_out,
         "bgnote": ready_out,
-        "bgsleep": _rpm_pass(current),
+        "bgscript": _rpm_pass(current),
         "bgfast": _rpm_pass(current),
         "fgpass": ready_out,
         "bgmoved": ready_out,
@@ -335,7 +338,7 @@ def _build_readymark():
     _rpr_need(os.path.isfile(_rpm_bg_output("bgnever")), "the never-read output file is missing, so that case would pin nothing")
     # Scope before subject: each output holds the pass line of the head its case names, and the no-pass output holds no pass line.
     _rpr_need(_rpm_pass(current) in outputs["bgnote"] and _rpm_pass(older) in outputs["bgoldnote"]
-              and _rpm_pass(current) in outputs["bgfailpass"] and _rpm_pass(current) in outputs["bgsleep"]
+              and _rpm_pass(current) in outputs["bgfailpass"] and _rpm_pass(current) in outputs["bgscript"]
               and "pass on" not in outputs["bgfail"], "a background output holds the wrong pass line, so its case would pin nothing")
     # The agent transcripts: each holds the ready run of its case, on the head that case names, and the stray id is named by no spawn of its session.
     agent_rows = {
@@ -386,8 +389,8 @@ def _build_readymark():
         + [_rpm_bg_notice("bgnote", "merge 12 --ready", "bg-notice-start")],
         RPM_BG_NOTICE_OLD: _rpm_bg_start("bg-notice-old-start", "bgoldnote", MERGE_SHIM + " 12 --ready")
         + [_rpm_bg_notice("bgoldnote", "merge 12 --ready", "bg-notice-old-start")],
-        RPM_BG_NOTICE_UNSTARTED: _rpm_bg_start("bg-notice-unstarted-start", "bgsleep", "sleep 600")
-        + [_rpm_bg_notice("bgsleep", "sleep 600", "bg-notice-unstarted-start")],
+        RPM_BG_NOTICE_UNSTARTED: _rpm_bg_start("bg-notice-unstarted-start", "bgscript", RPM_WRAPPER_CMD)
+        + [_rpm_bg_notice("bgscript", RPM_WRAPPER_CMD, "bg-notice-unstarted-start")],
         RPM_BG_NOTICE_FAILED: _rpm_bg_start("bg-notice-failed-start", "bgfailpass", MERGE_SHIM + " 12 --ready")
         + [_rpm_bg_notice("bgfailpass", "merge 12 --ready", "bg-notice-failed-start", status="failed", code=1)],
         RPM_BG_NOTICE_NOPASS: _rpm_bg_start("bg-notice-nopass-start", "bgfail", MERGE_SHIM + " 12 --ready")
@@ -398,7 +401,7 @@ def _build_readymark():
         RPM_AGENT_STRAY: spawns[RPM_AGENT_STRAY],
         RPM_AGENT_FOREIGN: spawns[RPM_AGENT_FOREIGN],
         RPM_AGENT_OTHER: spawns[RPM_AGENT_OTHER],
-        RPM_BG_OTHER: _rpm_bg_start("bg-other-start", "bgsleep", "sleep 600") + _rpm_bg_read("bg-other-read", "bgsleep", outputs["bgsleep"]),
+        RPM_BG_OTHER: _rpm_bg_start("bg-other-start", "bgscript", RPM_WRAPPER_CMD) + _rpm_bg_read("bg-other-read", "bgscript", outputs["bgscript"]),
         RPM_BG_FAST: _rpm_bg_start("bg-fast-start", "bgfast", MERGE_SHIM + " 12 --fast-checks") + _rpm_bg_read("bg-fast-read", "bgfast", outputs["bgfast"]),
         RPM_OTHER_PR: [role_use("other-pr-ready", "Bash", {"command": MERGE_SHIM + " 13 --ready"}),
                        role_result("other-pr-ready", _rpm_pass(current))],
@@ -536,18 +539,20 @@ rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run whose outp
         carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
 rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run whose read output is a failed check is refused", "deny", RPM_BG_FAILED,
         carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
-rpm_mcp("ready-mcp-mark: MCP draft false after a read of a background job that is no ready run is refused", "deny", RPM_BG_OTHER,
-        carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+# A background wrapper script (no ready flag in its call) stands for the pass its output file holds, once the transcript reads that file, as a ready run does.
+rpm_mcp("ready-mcp-mark: MCP draft false after a read of a background wrapper-script pass is allowed", "allow", RPM_BG_OTHER,
+        owner="y", repo="x", pullNumber=12, draft=False)
 rpm_mcp("ready-mcp-mark: MCP draft false after a read of a background --fast-checks run is refused", "deny", RPM_BG_FAST,
         carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
 # A completed notice with no read of its output is allowed: the notice names the output file, the guard reads that file, and the file holds
 # the pass on the current head.
 rpm_mcp("ready-mcp-mark: MCP draft false after a background ready pass completed with a notice, and no read of its output, is allowed", "allow",
         RPM_BG_NOTICE, owner="y", repo="x", pullNumber=12, draft=False)
-# The notice controls. A completed notice counts for its own ready run only. Each differs from the allowed notice case in one field.
+# A completed notice for a background wrapper script (no ready flag in its call) counts for the pass its output file holds (ruling 23:24 CST Dec 12, 2026).
+rpm_mcp("ready-mcp-mark: MCP draft false after a completed notice for a background wrapper-script pass is allowed", "allow", RPM_BG_NOTICE_UNSTARTED,
+        owner="y", repo="x", pullNumber=12, draft=False)
+# The notice controls. A completed notice counts for the run its output file belongs to. Each differs from the allowed notice case in one field.
 rpm_mcp("ready-mcp-mark: MCP draft false after a completed notice whose ready run passed on an older head is refused", "deny", RPM_BG_NOTICE_OLD,
-        carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
-rpm_mcp("ready-mcp-mark: MCP draft false after a completed notice for a job that is no ready run is refused", "deny", RPM_BG_NOTICE_UNSTARTED,
         carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
 rpm_mcp("ready-mcp-mark: MCP draft false after a completed notice for an output no call of this session started is refused", "deny",
         RPM_BG_NOTICE_NOSTART, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
