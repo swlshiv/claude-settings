@@ -1,0 +1,1 @@
+- session-move-gaps: a hand-written session move left the handoff and feedback log behind, left the copied worktree far behind main, and the moved session printed no SessionStart lines (cause unknown). A move tool needs one list of what a session owns, checked on arrival. Seen: 2026-12-14 x1
