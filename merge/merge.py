@@ -164,7 +164,7 @@
                           first red (a new red check or test on a first attempt, or a red job that names no test: prints `gh run rerun <id> --failed`, blames nothing); new break
                           (the new name red again on the re-run: names this run's commit and pull request); cleared or did not clear (the run is a revert of a red main);
                           unknown (a failed read, a run still going, no earlier run, or a merge config on main that cannot be read: exit 1). A run of a workflow that merge.ignoreChecks names is not judged (main_run_judged). Stands alone; takes no lock and no merge role, merges and writes nothing.
-                          Cost: one fetch of main for the merge config, one runs read (one page of 100) and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
+                          Cost: one fetch of main for the merge config, one runs read (one page of 100) for each event of events.json and one jobs read for the run, one more for the run before and for each run stepped over; one log read per failed
                           job of a red run, and of the run before when it was red and the run is no revert; no file, process or timer.
   merge --touches [--run RUN_ID|URL] [--case TEXT ...] [--file PATH ...]
                           one line per open PR that touches a named file (a changed file of that path) or holds a named case in a `+` line of its
@@ -6080,7 +6080,7 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
         runs = [r for r in out if r["event"] in host.BASE_EVENTS and r["name"] not in host.ignore]
         at = next((i for i, r in enumerate(runs) if (r["id"] == run_id if run_id else r["event"] == "push" and str(r.get("head_sha")).startswith(sha))), None)
         if at is None:
-            return line(RUN_UNKNOWN, f"no push run of that commit is among the newest {len(runs)} runs of {base}")
+            return line(RUN_UNKNOWN, f"no push run of that commit is among the runs read of {base}")
         now = runs[at]
         sha9 = now["head_sha"][:9]
         attempt = now.get("run_attempt") or 1
@@ -6153,7 +6153,7 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
         if revert:
             return line(RUN_DID_NOT_CLEAR, f"the revert's run {now['id']} is red: checks {', '.join(names) or 'none named'}; failing tests {shown or 'none named'}{why}")
         if before_state == "none":
-            return line(RUN_UNKNOWN, f"run {now['id']} is red, and no earlier push run of this workflow is among the newest {len(runs)} runs of {base}, so a new red cannot be told from a carried one")
+            return line(RUN_UNKNOWN, f"run {now['id']} is red, and no earlier push run of this workflow is among the runs read of {base}, so a new red cannot be told from a carried one")
         before_tests = tests_of(before)[0] if before_state == "red" else []
         new_names, new_tests = [n for n in names if n not in before_names], [t for t in tests if t not in before_tests]
         if before_state == "red" and not new_names and not new_tests:
