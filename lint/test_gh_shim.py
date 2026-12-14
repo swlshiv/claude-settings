@@ -82,7 +82,7 @@ class MintStub:
         self.posts = []  # (request path, Authorization header) of each POST, oldest first
         self.expires = FAR_FUTURE
         self.lock = threading.Lock()
-        self.gate = threading.Barrier(parties, timeout=10) if parties > 1 else None
+        self.barrier = threading.Barrier(parties, timeout=10) if parties > 1 else None
         stub = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -90,9 +90,9 @@ class MintStub:
                 with stub.lock:
                     stub.posts.append((self.path, self.headers.get("Authorization", "")))
                     n = len(stub.posts)
-                if stub.gate is not None:
+                if stub.barrier is not None:
                     try:
-                        stub.gate.wait()
+                        stub.barrier.wait()
                     except threading.BrokenBarrierError:
                         pass
                 body = json.dumps({"token": "%s%d" % (APP_TOKEN, n), "expires_at": stub.expires}).encode()
