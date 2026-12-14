@@ -5465,7 +5465,8 @@ class ScopeLint(Job):
         """Each flag the workflow reads is computed, so no flag defaults to true. A docs-only diff and an empty one (the
         script sets every flag on) are both checked: each probe step runs or skips as the script's value says."""
         with open(CHECKS, encoding="utf-8") as f:
-            names = sorted(set(re.findall(r"needs\.scope\.outputs\.([\w-]+)", f.read())))
+            # `suites` is the padded list of suites, not a boolean flag: SuitesTermCondition reads its term instead.
+            names = sorted(set(re.findall(r"needs\.scope\.outputs\.([\w-]+)", f.read())) - {"suites"})
         self.commit_base(self.real_script())
         for label, files in (("docs-only", {"docs/notes/x.md": "a note\n"}), ("empty", {})):
             self.lane(files, name="lane-" + label)
