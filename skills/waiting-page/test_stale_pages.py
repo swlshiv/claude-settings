@@ -4211,6 +4211,11 @@ class CloseBatch(FolderCase):
         collections = sorted(str(w.get("collection")) for w in self.reply_payload() if isinstance(w, dict))
         self.assertEqual(collections, ["items", "receipts"],
                          "a reply to a kept pick deletes its answer, or writes another collection: %r" % (collections,))
+        # A reply to a follow-up on a lane item needs no --done: the reply leaves the item open, so no done report is owed.
+        self.store(item=item_data(**ROUTED_LANE), answer=answer_data(followup=True, note="Blue too?"))
+        collections = sorted(str(w.get("collection")) for w in self.reply_payload() if isinstance(w, dict))
+        self.assertEqual(collections, ["items", "receipts"],
+                         "a reply to a follow-up on a lane item is refused without --done, or deletes its answer: %r" % (collections,))
 
     def test_a_reply_batch_leaves_the_item_open_with_the_answer_in_lastanswer_and_the_reply_and_its_time(self):
         self.store(answer=answer_data())  # a plain pick with a note: its lastAnswer keeps the note
