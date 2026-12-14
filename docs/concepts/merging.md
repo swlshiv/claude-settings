@@ -44,6 +44,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 - ruling: own-850-a-lane-lint-carries-clean-main-merge
 - ruling: own-791-2-narrow-revert-first
 - ruling: own-840-a-ready-merges-main-skip-page-commits
+- ruling: own-1072-skip-main-in-clean-merge
 - ruling: own-847-a-line-19-same-exception
 - ruling: own-846-a-clean-merge-main-no-verifier
 - ruling: own-823-b-revert-merge-lifts-red
@@ -106,10 +107,11 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 26300381e70e44bb33231bc5daf16d3df3b3b0a5
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit fda6fbb0eddf09540f0625fae7101a595bc138ca
+Built from records commit 3d00136407ce8e6c468d2dee90ef68c72623a451
 
+- owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
@@ -189,7 +191,7 @@ Built from records commit fda6fbb0eddf09540f0625fae7101a595bc138ca
 - record, 2026-10-30: Which acts auto mode allows with no ask, ruling text: `Owner, 2026-10-30 16:24 CDT, relayed by the coordinator session: the auto-mode classifier keeps refusing the coordinator's routine acts, which the owner always …` — auto-mode-owner-acts, no step
 - record, 2026-11-23: A bare merge in a merge-tool repo is denied, ruling text: `` Orchestrator call (lane bare-gh-merge-ask), changed by the owner's sort of 2026-11-23 11:07 CST (decision `guards-never-ask`). `` — bare-merge-asks, no step
 - record, no date: A merge config change that needs new tool code lands in two pull requests, ruling text: `A pull request may change the merge config alone when the merge tool on the stable branch already reads each value and key it adds.` — config-lands-after-its-reader, no step
-- record, 2026-10-10: Every PR opens as a draft, and CI skips drafts, except the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft, and CI skips draft PRs.` — draft-until-reviewed, no step
+- record, 2026-10-10: Every PR opens as a draft, and a draft runs the lint jobs and the touched tests, ruling text: `Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft.` — draft-until-reviewed, no step
 - record, 2026-10-15: A passing round or fix check ends the review, and a guard or check change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-10-15 12:00 CDT.` — hold-unsafe-after-round-3, no step
 - record, 2026-11-23: A non-draft PR that is red and idle for 2 hours returns to draft, ruling text: `Owner ruling R6, typed 2026-11-23 10:54 CST.` — idle-red-pr-returns-to-draft, no step
 - record, 2026-11-15: main branch protection, ruling text: `` `main` of swlshiv/claude-settings requires no status check. `` — main-branch-protection, no step
@@ -200,6 +202,8 @@ Built from records commit fda6fbb0eddf09540f0625fae7101a595bc138ca
 - record, no date: "Extend." — merge-lock, no step
 - record, no date: "Take over." — merge-lock, no step
 - record, no date: "Backends." — merge-lock, no step
+- record, 2026-12-12: "Under a merge queue (2026-12-12)." — merge-lock, no step
+- record, 2026-12-12: "A pull request the queue already merged (2026-12-12)." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
 - record, 2026-11-15: A merge needs a clean merge with the base tip, and a green run or a lane-lint PASS, ruling text: `Owner pick A for R42 part 2 (per-lane merge).` — merge-needs-current-base, no step
@@ -241,6 +245,7 @@ Built from records commit fda6fbb0eddf09540f0625fae7101a595bc138ca
 - record, no date: "Wrong session." — session-tiers, no step
 - record, 2026-11-15: "Delegation duties" — session-tiers, no step
 - record, 2026-11-10: "Work follows size" — session-tiers, no step
+- record, 2026-11-16: "A spawner builds what the owner asks, and lands it on main" — session-tiers, no step
 - record, 2026-11-10: "The owner talks in two places" — session-tiers, no step
 - record, 2026-10-29: "Triage feeds the lanes" — session-tiers, no step
 - record, 2026-10-29: "No owner step for work he signed off" — session-tiers, no step

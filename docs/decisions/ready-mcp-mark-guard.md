@@ -18,6 +18,7 @@ Question: may a session mark a pull request ready by the GitHub MCP update tool 
 - Owner ruling 63b (one head read, taken after the agent scan): "approved", owner, 2026-12-03 09:47 CST, typed in the Mac lane's session.
 - Reading of option 34d by the planner and refuter, owner to confirm, beside ruling 63b: each selector's head is read once, and no read is handed between the two rules. The owner's words on 34d, 20:56 CST Dec 2, 2026: "approved, even if they are two separate concepts, given they're employed at the same tiem, they should have a shared space / read".
 - Owner ruling 65a ("ya", owner, 2026-12-03 11:17 CST, typed in Sim Manager's session): "the scan stops one measured head read (2.868 s) before the budget's end, replacing 61a's 'stops at the budget's end'". The reserve is limits row `ready-mark-head-read`, 2.868 s.
+- The `checks` and `claim` fields of a ready line (`READY_LINE_FIELDS` in `merge/merge.py`, and the claim-stop pattern in `bin/verdict`) hold any text on the line, brackets included, because a listed check name such as "CLAUDE.md size (warns, never fails)" has them (a bracket-free pattern refused every ready mark on 2026-12-12); the literal after the field ends it. A line that only quotes a template (`{sha}` is no hex) or reports a fail does not match. Held by a case on a pass line whose checks hold a bracket, in family `ready-mcp-mark-guard` of `hooks/test_guard.py`.
 
 ## Incident, risk and cost
 

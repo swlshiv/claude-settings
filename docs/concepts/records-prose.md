@@ -87,9 +87,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 805523276f318f2c89458519ee518e191044de57
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit 98d270ae0eeadfe85e290857cf9bc8369ec85a06
+Built from records commit c40e97b627c8dc6b12f235825b98044e59cadc03
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -131,7 +131,11 @@ Built from records commit 98d270ae0eeadfe85e290857cf9bc8369ec85a06
 - record, 2026-11-15: A record's Facts line is checked against live facts, ruling text: `Owner, 2026-11-15 11:27 CST, option b, on the consultant's design question.` — facts-line-checks-state, no step
 - record, 2026-10-21: A premise names its source, ruling text: `A premise is a statement, not a fact.` — premise-format, no step
 - record, 2026-11-08: A claim about code cites a live code name, ruling text: `Owner ruling, waiting-page item 386, titled "Make merges keep pace with reviews: which parts do you want?", answered 2026-11-08T04:25:43Z, which is 2026-11-07 2…` — record-cites-live-code, no step
-- record, 2026-11-25: Restated text follows its home, ruling text: `Owner, 2026-11-25 10:02 CST:…` — restated-text-follows-home, no step
+- record, 2026-11-25: "Plan agent and refuter." — restated-text-follows-home, no step
+- record, 2026-12-11: "Style ask as a shared space." — restated-text-follows-home, no step
+- record, 2026-12-12: "Plain writing stays the standard." — restated-text-follows-home, no step
+- record, 2026-12-12: "Rule wording names ASD-STE100." — restated-text-follows-home, no step
+- record, 2026-12-12: "Shared home for every token spot." — restated-text-follows-home, no step
 - record, 2026-11-01: A PR that removes a name also fixes each prose line that names it, ruling text: `The ste-lint CI step refuses a pull request that leaves stale prose of one kind.` — stale-cites-at-merge, no step
 - record, no date: An opt-in run checks every tracked cite, not only the range, ruling text: `` `lint/stale_cites.py --tree [REV]` reads every tracked Markdown file at REV. `` — stale-cites-whole-tree, no step
 - record, 2026-11-01: A reply never says a record was rewritten for a ruling it predates, ruling text: `` The report guard (`lint/report_guard.py`) checks each landed turn's reply. `` — rewrite-cite-predates-ruling, no step
@@ -144,8 +148,8 @@ Built from records commit 98d270ae0eeadfe85e290857cf9bc8369ec85a06
 - record, 2026-11-15: One file per note; the old notes file is frozen, ruling text: `` Owner pick, waiting-page item 904, pick a (2026-11-15 19:13 CST): the old notes file, `docs/debts/notes.md`, takes deletes only. `` — notes-merge-union, no step
 - record, no date: Files that many lanes edit hold one entry per line, ruling text: `The owner's words are quoted below.` — lists-one-line-per-item, no step
 - record, no date: One shared parser, not four claim tools, ruling text: `One shared parser in claude-settings numbers every repo's records, in two shapes: the number in frontmatter, or in frontmatter and the filename.` — one-shared-record-stamp, no step
-- record, 2026-11-06: A debt close runs its Retire check, ruling text: `` A PR closes a debt when it deletes the debt file, or renames it out of `docs/debts/`. `` — debt-close-runs-retire, no step
-- record, 2026-11-02: The STE lint is a plain-prose lint, ruling text: `The STE lint is a plain-prose lint.` — plain-prose-lint, no step
+- record, 2026-12-12: A debt close runs its Retire check, ruling text: `` A PR closes a debt when it deletes the debt file, or renames it out of `docs/debts/`. `` — debt-close-runs-retire, no step
+- record, 2026-12-12: The STE lint is a plain-prose lint, ruling text: `The STE lint is a plain-prose lint.` — plain-prose-lint, no step
 - record, 2026-10-22: No STE hook runs on a write; CI carries the lint, ruling text: `` Owner, 2026-10-22 10:10 CDT: `settings.json` wires no STE write guard (`ste_gate.py`) and no markdown sweep (`md_sweep.py`). `` — ste-guard-fixes-not-nags, no step
 - record, no date: The new source-prose mode ships dark, ruling text: `` The comment-and-docstring mode of `ste_lint.py` stays off by default (`--source-prose` and `check_source`). `` — source-prose-lint-ships-dark, no step
 - record, 2026-11-01: The glossary meets the owner halfway, ruling text: `Owner, 2026-11-01 18:46 CST: a session reads what the owner types by meaning, and the glossary keeps one name per thing.` — glossary-meets-owner-halfway, no step

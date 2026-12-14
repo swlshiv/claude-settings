@@ -34,13 +34,14 @@ Background-waits covers how a session starts, watches, waits on or stops a backg
 - ruling: r32
 - record: windows-shell-job-keeper
 - record: time-limits-end-hangs-only
+- record: watching-costs-less
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 805523276f318f2c89458519ee518e191044de57
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit cf0e4b743cbfb0407da9dc0a2e1652a1353cb2e7
+Built from records commit 38b41a2b1c8b0da27352ec8e5e356b7e74ee247c
 
 - owner, 2026-11-16T13:39:00-06:00: `"have consultant pick"` — store own-854-consultant-pick-keep, step ci-wait-stop-needs-checkin
 - owner, 2026-11-15T23:10:39-06:00: `"B: Overrule it"` — store own-584-b-second-300s-cap, step overage-reader-then-300s-cap
@@ -71,5 +72,6 @@ Built from records commit cf0e4b743cbfb0407da9dc0a2e1652a1353cb2e7
 - record, no date: Agent-end reap stops what a finished agent left, ruling text: `The goal: when an agent ends, each process it left under its own worktree stops.` — agent-end-reap-stops-what-a-finished-agent-left, no step
 - record, 2026-11-06: Messages to and from sessions, in a form any harness can carry, ruling text: `Owner asks ask-mw5b3m9hl0 (2026-11-06 12:27 CST) and ask-mw5a0ekdlv (11:56 CST).` — session-messages, no step
 - record, 2026-11-30: On Windows a background call's children end with its shell, ruling text: `Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026.` — windows-shell-job-keeper, no step
+- record, 2026-10-21: Watching costs less than what it watches, ruling text: `Owner, 2026-10-21.` — watching-costs-less, no step
 - unknown: record time-limits-end-hangs-only has no ruling section
 <!-- concept-rulings:end -->

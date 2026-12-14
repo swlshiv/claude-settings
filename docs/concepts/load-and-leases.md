@@ -25,9 +25,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit e494773e6488101a34fd1e2aa796016cec2ac655
+Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
+Built from records commit d012b3aaeb889d1b03b0eca8b383f1113a5270d9
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -68,6 +68,7 @@ Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
 - record, no date: "Act leases release" — lease, no step
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
+- record, no date: "Roster removal is retired; hatless roles keep no hand row" — lease, no step
 - record, 2026-11-15: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
 - record, no date: "The lost-work list skips lease branches" — lease, no step
@@ -77,6 +78,7 @@ Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
 - record, no date: "Read kinds." — gh-api-budget, no step
 - record, no date: "The memo and its bypass." — gh-api-budget, no step
 - record, no date: "Attribution." — gh-api-budget, no step
+- record, 2026-12-13: "The queue hint's cost" — gh-api-budget, no step
 - record, no date: "Output stream." — gh-api-budget, no step
 - record, 2026-11-15: The start checks run in the started session, ruling text: `Every started session runs two checks on itself.` — start-checks-after-call, no step
 - record, 2026-10-27: A shared machine names one owning repo, ruling text: `Owner, 2026-10-27 13:22 CDT (cmsg_01DoF7thf3iq2Srr1UsfXgh2FS8R88VGL2A75ER5mnDyai), roadmap step c140: the HA Green box (4 GB) is loaded by home, degen and maila…` — shared-resource-owner, no step
@@ -85,6 +87,8 @@ Built from records commit ffe8cb5b7998acc2f00d357f05f7ce9e3c9c0f9b
 - record, no date: "Extend." — merge-lock, no step
 - record, no date: "Take over." — merge-lock, no step
 - record, no date: "Backends." — merge-lock, no step
+- record, 2026-12-12: "Under a merge queue (2026-12-12)." — merge-lock, no step
+- record, 2026-12-12: "A pull request the queue already merged (2026-12-12)." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
 - record, 2026-11-24: Resource manager is planned, not built, ruling text: `The resource manager is PLANNED, NOT BUILT: one per machine, owning every shared resource there (sims, database branches).` — resource-manager, no step
