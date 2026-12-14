@@ -1280,6 +1280,7 @@ class Selector(SelectorBase):
             "the path outside the snippet's quotes": ["shell: python3 -I -c \"import runpy\" bin/hang-shell {0}"],
             "the wrapper with no -c snippet": ["shell: python3 -I bin/hang-shell {0}"],
             "bash on the path": ["shell: bash bin/hang-shell {0}"],
+            "a -c snippet that prints the path and never runs it": ["shell: python3 -I -c \"print('bin/hang-shell')\" {0}"],
         }
         for label, default_lines in near_misses.items():
             with self.subTest(near_miss=label):
