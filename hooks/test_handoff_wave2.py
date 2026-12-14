@@ -16,10 +16,10 @@ Part 1, hooks/precompact_handoff.py:
                  fallback reads. The cases check that by behavior, not by file.
   --reorient     (SessionStart; session_id, source, cwd). Source `clear`: names the OLD
                  session's handoff path, taken from the newest pointer for cwd. With no
-                 pointer, it names the newest handoff for cwd. Source `fork`: reads no pointer.
-                 It names the newest handoff for cwd, by handoff file mtime. With none, it
-                 prints the words "no handoff". Both sources also name the NEW session's own
-                 handoff path.
+                 pointer, it names the newest handoff for cwd. Source `fork`: names only the
+                 handoff of the parent that the starting process's `--resume` flag names, never a
+                 guess by cwd. With nothing to name, either prints the words "no handoff" and
+                 names the NEW session's own handoff path.
                  A handoff belongs to a project dir through a record of that dir. A PreCompact,
                  a --nudge, or a SessionEnd run writes the record. Most fixtures seed a session
                  with a real PreCompact run in its dir. The quiet-session case uses --nudge and
@@ -407,6 +407,10 @@ def stub_path(folder, git_folder):
     names = ("gh", "gh.exe", "gh.cmd", "gh.bat")
     keep = [p for p in os.environ.get("PATH", "").split(os.pathsep)
             if p and not any(os.path.isfile(os.path.join(p, n)) for n in names)]
+    # A real gh can sit beside ps (/usr/bin on Linux), so that folder is left off: the fork cases still need ps.
+    ps = shutil.which("ps")
+    if ps and os.name != "nt" and not os.path.lexists(os.path.join(folder, "ps")):
+        os.symlink(ps, os.path.join(folder, "ps"))
     return os.pathsep.join([folder, git_folder] + keep)
 
 
@@ -453,6 +457,12 @@ def gh_answers(c, table):
     """Write the case's REST answers: {"#N": answer} for the local repo, {"owner/repo#N": answer} for another."""
     with open(c.gh_fixture, "w", encoding="utf-8") as f:
         json.dump(table, f)
+
+
+# Stands in for the claude process: it runs the hook as its child and ignores the flags after the path.
+FORK_PARENT = "import subprocess,sys; sys.exit(subprocess.run([sys.executable,sys.argv[1],'--reorient']).returncode)"
+# The hook reads its parent's flags with `ps`, which Windows lacks: a Windows fork has an unknown parent.
+READS_PARENT = os.name != "nt"
 
 
 class Case(object):
@@ -538,10 +548,18 @@ class Case(object):
             "session_id": sid, "hook_event_name": "SessionEnd", "reason": reason,
             "cwd": cwd or self.proj})
 
-    def reorient(self, sid, source, cwd=None):
-        return self.run(PRECOMPACT, "--reorient", {
-            "session_id": sid, "hook_event_name": "SessionStart", "source": source,
-            "cwd": cwd or self.proj})
+    def reorient(self, sid, source, cwd=None, parent=None, flag_sid=None, flag="--resume"):
+        """`parent` starts the hook under a process that carries the fork flags `--resume <parent>
+        --fork-session --session-id <flag_sid or sid>`, as Claude Code's own process does."""
+        payload = {"session_id": sid, "hook_event_name": "SessionStart", "source": source,
+                   "cwd": cwd or self.proj}
+        if not parent:
+            return self.run(PRECOMPACT, "--reorient", payload)
+        proc = subprocess.run([sys.executable, "-c", FORK_PARENT, PRECOMPACT, flag, parent,
+                               "--fork-session", "--session-id", flag_sid or sid],
+                              input=json.dumps(payload), capture_output=True, text=True,
+                              env=self.env(), cwd=cwd or self.proj)
+        return Result(proc.returncode, proc.stdout or "", proc.stderr or "")
 
     def pre_compact(self, sid, cwd):
         tp = os.path.join(self.root, "transcript-%s.jsonl" % sid)
@@ -679,7 +697,7 @@ def case_reorient_names_newest_pointer_same_dir():
 
 def case_reorient_ignores_pointer_for_other_dir():
     """A pointer for another project dir is ignored. This dir's own handoff is named."""
-    for source in ("clear", "fork"):
+    for source in ("clear",):
         c = Case("otherdir_" + source)
         try:
             other = c.dir("other")
@@ -696,9 +714,9 @@ def case_reorient_ignores_pointer_for_other_dir():
 
 
 def case_reorient_no_pointer_names_newest_handoff_same_dir():
-    """With no pointer, SessionStart clear or fork names the newest handoff for the same dir.
+    """With no pointer, SessionStart clear names the newest handoff for the same dir.
     A newer handoff from another dir must not win."""
-    for source in ("clear", "fork"):
+    for source in ("clear",):
         c = Case("newest_" + source)
         try:
             other = c.dir("other")
@@ -732,15 +750,17 @@ def case_reorient_none_says_so():
 
 def case_cleared_reorient_lists_every_old_premise():
     """After /clear or a fork, the old handoff's premises came from another session, so the
-    message lists every one of them, a ruling too. Clear goes by pointer, fork by newest."""
+    message lists every one of them, a ruling too. Clear goes by pointer, fork by its parent."""
     for source, by_pointer in (("clear", True), ("fork", False)):
+        if source == "fork" and not READS_PARENT:
+            continue
         c = Case("clr_prem_" + source)
         try:
             c.link("old-1", c.proj, age=10)
             put(c.handoff("old-1"), HANDOFF_WITH_PREMISES)
             if by_pointer:
                 c.session_end("old-1", "clear")
-            out = c.reorient("new-1", source).stdout
+            out = c.reorient("new-1", source, parent="old-1" if source == "fork" else None).stdout
             check("reorient %s: live control, names the old handoff" % source,
                   c.handoff("old-1") in out, "stdout: %r" % tail(out, 300))
             ids = ids_in(out)
@@ -751,20 +771,36 @@ def case_cleared_reorient_lists_every_old_premise():
 
 
 def case_fork_ignores_stale_pointer():
-    """Fork names the newest handoff for the dir and reads no pointer. Setup: a session cleared
-    first, so its pointer is the only pointer. Then a parent links in the same dir, so the
-    parent's handoff is the newest. The clear twin in the same setup names the pointer's
-    handoff, so a stub that always names the newest file fails this case."""
+    """Fork names its parent's handoff, read from the fork flags of the process that started it, and
+    reads neither pointer nor folder. Setup, as in the incident: the parent is recorded
+    in a worktree dir, the fork starts in the project dir, where an unrelated session holds the newest
+    handoff and a cleared one left a pointer. The clear twin names the pointer's handoff."""
     c = Case("fork_stale")
     try:
+        c.link("parent-1", c.dir("worktree"), age=200)
         c.link("stale-1", c.proj, age=100)
         c.session_end("stale-1", "clear")
-        c.link("parent-1", c.proj, age=0)
-        fork = c.reorient("fork-1", "fork").stdout
-        check("fork with a stale /clear pointer: names the parent's handoff (parent-1)",
-              c.handoff("parent-1") in fork, "stdout: %r" % tail(fork, 300))
-        check("fork with a stale /clear pointer: does not name the pointer's handoff (stale-1)",
-              c.handoff("stale-1") not in fork, "stdout: %r" % tail(fork, 300))
+        c.link("unrelated-1", c.proj, age=0)
+        if READS_PARENT:
+            fork = c.reorient("fork-1", "fork", parent="parent-1").stdout
+            check("fork: names the parent's handoff (parent-1)",
+                  c.handoff("parent-1") in fork, "stdout: %r" % tail(fork, 300))
+            check("fork: names neither the dir's newest (unrelated-1) nor the pointer's (stale-1)",
+                  c.handoff("unrelated-1") not in fork and c.handoff("stale-1") not in fork,
+                  "stdout: %r" % tail(fork, 300))
+        if READS_PARENT:
+            short = c.reorient("fork-r", "fork", parent="parent-1", flag="-r").stdout
+            check("fork started with -r: names the parent's handoff (parent-1)",
+                  c.handoff("parent-1") in short, "stdout: %r" % tail(short, 300))
+        unknown = [("no fork flags", {}), ("a parent with no handoff", {"parent": "ghost-1"}),
+                   ("flags of another session", {"parent": "parent-1", "flag_sid": "someone-else"})]
+        for n, (label, kw) in enumerate(unknown):
+            sid = "fork-none-%d" % n
+            out = c.reorient(sid, "fork", **kw).stdout
+            check("fork, %s: says no handoff and copies none" % label,
+                  "no handoff" in out.lower() and not os.path.exists(c.handoff(sid))
+                  and c.handoff("parent-1") not in out and c.handoff("unrelated-1") not in out,
+                  "stdout: %r" % tail(out, 300))
         clear = c.reorient("clear-1", "clear").stdout
         check("twin, clear in the same setup: names the pointer's handoff (stale-1)",
               c.handoff("stale-1") in clear, "stdout: %r" % tail(clear, 300))
@@ -773,7 +809,7 @@ def case_fork_ignores_stale_pointer():
 
 
 def case_quiet_session_found_by_fallback():
-    """A session that never compacted is still found by fork. Its dir is recorded when a
+    """A session that never compacted is still found by /clear. Its dir is recorded when a
     --nudge run or a SessionEnd run (any reason) happens for it. Negative twin: a newer handoff
     in another dir, from a session that ran only --nudge there, is not named."""
     for label in ("nudge", "session end"):
@@ -790,10 +826,10 @@ def case_quiet_session_found_by_fallback():
             other = c.dir("other")
             put(c.handoff("other-1"), "HANDOFF other-1\n")
             c.nudge("other-1", cwd=other)
-            out = c.reorient("new-1", "fork").stdout
-            check("fork after a %s run: names the quiet session's handoff (quiet-1)" % label,
+            out = c.reorient("new-1", "clear").stdout
+            check("clear after a %s run: names the quiet session's handoff (quiet-1)" % label,
                   c.handoff("quiet-1") in out, "stdout: %r" % tail(out, 300))
-            check("fork after a %s run: does not name the newer handoff in another dir "
+            check("clear after a %s run: does not name the newer handoff in another dir "
                   "(other-1)" % label, c.handoff("other-1") not in out,
                   "stdout: %r" % tail(out, 300))
         finally:
@@ -802,7 +838,7 @@ def case_quiet_session_found_by_fallback():
 
 def case_reorient_matches_either_spelling_of_proj():
     """The project dir given as its 8.3 short name or its long name names the same handoff,
-    for clear (through the pointer) and for fork (through the newest handoff). Skips, with the
+    for clear (through the pointer, then the newest handoff). A fork reads no dir. Skips, with the
     reason, where this platform or volume has no 8.3 name for the dir."""
     c = Case("dot3_dir")
     try:
@@ -812,7 +848,7 @@ def case_reorient_matches_either_spelling_of_proj():
             return
         c.link("p-old", c.proj, age=0)
         c.session_end("p-old", "clear", cwd=c.proj)
-        for source in ("clear", "fork"):
+        for source in ("clear",):
             for label, cwd in (("short", short), ("long", long_name)):
                 out = c.reorient("new-%s-%s" % (source, label), source, cwd=cwd).stdout
                 check("reorient %s, dir given as its %s name: names the project's handoff "
@@ -1096,7 +1132,7 @@ def _live_reorient(c):
 def _live_precompact(c):
     proc = c.pre_compact("live-1", c.proj)
     c.seed_handoff("live-1")
-    return proc.returncode == 0 and c.handoff("live-1") in c.reorient("new-1", "fork").stdout
+    return proc.returncode == 0 and c.handoff("live-1") in c.reorient("new-1", "clear").stdout
 
 
 def _live_nudge(c):
