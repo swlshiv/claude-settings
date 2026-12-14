@@ -1,0 +1,1 @@
+- removed-schedule-red-stays: the newest scheduled run on main is judged whatever its age, so once `checks.yml` has no schedule trigger, a red or cancelled last scheduled run stays in the red-main check and the CI alarm until fixed. A green manual run clears a red one only until the next push. It was finding F1 of the review of the per-event run lists. Seen: 2026-12-13 x1
