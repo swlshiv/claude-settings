@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 943baf49df0d84db21018b44a9e50d9e0ad70a48
+Built from commit bc451c9ec37778de894a72e9c7765358c4d5e45f
 
 This page lists every record in this repo: the rules in `CLAUDE.md`, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -782,6 +782,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `hook-cap-test-1202` | Hook text over 10,000 characters: one local run on CLI 2.1.334, this sign-in only | [`docs/plans/hook-cap-test-1202.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/hook-cap-test-1202.md) |
 | `local-session-reach` | Plan: reach between local and cloud sessions | [`docs/plans/local-session-reach.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/local-session-reach.md) |
 | `merge-queue-trial-day` | Plan: the one-day merge queue trial | [`docs/plans/merge-queue-trial-day.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/merge-queue-trial-day.md) |
+| `merge-tool-finishes` | Plan: the merge tool finishes its ready and review steps | [`docs/plans/merge-tool-finishes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/merge-tool-finishes.md) |
 | `o10-session-questions-page` | Plan: a page per session for questions waiting on the owner | [`docs/plans/o10-session-questions-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/o10-session-questions-page.md) |
 | `pointer-system` | Plan: the pointer system | [`docs/plans/pointer-system.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/pointer-system.md) |
 | `r42-part2-design` | R42 part 2: per-lane merges, test after merge, stable branch | [`docs/plans/r42-part2-design.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/r42-part2-design.md) |
