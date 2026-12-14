@@ -131,6 +131,7 @@ MSG_FENCE = os.path.join(ROOT, "msg_fence.txt")  # a message file that names a l
 # Message files in a session's scratchpad (scratchpad-message). The scratchpad is shared by the agents of
 # one session, so a file there may hold another agent's message. Each path names its own folder.
 MSG_NOGIT = os.path.join(NOGIT, "msg_nogit.txt")  # a clean message file outside every scratchpad
+PR_BODY_BLANK = os.path.join(NOGIT, "pr_body_blank.md")  # a pull request body file of white space only, outside every scratchpad
 SCRATCH_MSG = os.path.join(ROOT, FAKE_SESSION, "scratchpad", "probe", "commit_msg.txt")  # a clean one, this session's
 SCRATCH_EMPTY = os.path.join(ROOT, FAKE_SESSION, "scratchpad", "probe", "empty_msg.txt")  # an empty one, this session's
 SCRATCH_OTHER_MSG = os.path.join(ROOT, OTHER_SESSION, "scratchpad", "probe", "commit_msg.txt")  # a clean one, another session's
@@ -1235,6 +1236,7 @@ def build_fixtures():
     write(MSG_LANE, "title\n\nLane N20 lands the guard.\n")
     write(MSG_FENCE, "title\n\n```\nLane N20 lands the guard.\n```\n")
     write(MSG_NOGIT, "title\n\nclean body\n")
+    write(PR_BODY_BLANK, "  \n")
     write(SCRATCH_MSG, "title\n\nthe message another agent wrote\n")
     write(SCRATCH_EMPTY, "")
     write(SCRATCH_OTHER_MSG, "title\n\nthe message of another session\n")

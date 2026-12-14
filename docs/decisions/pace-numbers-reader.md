@@ -2,7 +2,7 @@
 
 ## The ruling
 
-The pace-numbers rule (`reports-batch-pace-numbers`, root CLAUDE.md) gives four numbers after each merge, as OTHER items under Done. Numbers two and three come from the session transcript. `lint/pace_numbers.py` reads the transcript on demand, at report time (`pace_numbers.py` `main`). It prints two lines:
+The pace-numbers rule (`reports-batch-pace-numbers`, in the `shiv-stylisms` output style) gives four numbers after each merge, as OTHER items under Done. Numbers two and three come from the session transcript. `lint/pace_numbers.py` reads the transcript on demand, at report time (`pace_numbers.py` `main`). It prints two lines:
 
 ```
 agents run: N, most at once: M[ (P still running)]

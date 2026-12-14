@@ -818,8 +818,6 @@ class CallScan(ast.NodeVisitor):
 # Field "held" means the file holds the sentence that starts with `name`, and its rewrite waits for the owner's sign-off.
 # The one list of them: a copy not on it is no exception. An agent file's `model:` pin and a mod's `$.model.complete` call are no entry: main()
 # compares each pin with its role's row, and judge_call_problems compares each mod call with the row that names its file.
-HOLD = "a rewrite of the root CLAUDE.md (AGENTS.md is a symlink to it) and of .claude/CLAUDE.md waits for the owner's sign-off"
-SHORTER = "the branch claude-md-shorter rewrites this line"
 OWN_NAME = "its own name"
 SETTING_WHY = "the app reads the key before any code runs"
 
@@ -841,12 +839,7 @@ NO_POINTER_EXCEPTIONS = (
     ("settings.json", "fallbackModel", SETTING_WHY, OWN_NAME, "call scan"),
     ("settings.json", "advisorModel", SETTING_WHY, OWN_NAME, "call scan"),
     ("skills/ci-hygiene/SKILL.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier:other", "prose"),
-    ("CLAUDE.md", "A lane is one line of work, run with its own agents, and runs Sonnet", HOLD, "-", "held"),
-    ("CLAUDE.md", "An Explore whose brief's first non-blank line carries the audit marker `Audit:` may run Sonnet", HOLD, "-", "held"),
-    ("CLAUDE.md", "Any other agent runs Opus, Fable, or any model above Sonnet", HOLD, "-", "held"),
-    ("CLAUDE.md", "Sonnet is the ceiling, except Plan", SHORTER, "-", "held"),
-    ("CLAUDE.md", "Reviewers run Sonnet from round 2 on", HOLD, "-", "held"),
-    (".claude/CLAUDE.md", "Any session may run, without asking the owner first, a short `claude -p` run on the owner's own login with model Haiku", HOLD, "-", "held"),
+    (".claude/CLAUDE.md", "on the owner's own login with model Haiku", "the owner's grant names the model", "measurement probe", "prose"),
 ) + _words("hooks/call_judge.py", "the Explore spawn judges test a spawn's model field against the models an audit Explore may run and the plain Explore's model",
            ("explore_off_model", "sonnet", "opus"), ("spawn_judged", "haiku"), ("audit_on_opus", "opus")) \
   + _words("hooks/config_watch.py", "it reads settings files for a cap above Sonnet, the ceiling, and compares the name",

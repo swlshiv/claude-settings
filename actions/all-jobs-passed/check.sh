@@ -5,6 +5,8 @@
 # its flag list is not empty, the scope job succeeded, and each listed flag in needs.scope.outputs is exactly "false".
 # A records-only run (the scope job succeeded and its records_only_skip output is exactly "true") also passes every skipped job: the run
 # started no job but the decision jobs, and a failed or cancelled job still fails it. Only a set SCOPE_SKIPS opts in.
+# A ready run on a queued base whose draft run proved this head (the scope job succeeded and its draft_proven output is exactly "true") also passes every skipped job:
+# it repeats no check. Only a set SCOPE_SKIPS opts in.
 # A records-only short run (the scope job succeeded and its records_only_short_run output is exactly "true") passes a skipped job only when
 # that job carries the short-run clause in its job-level if. The names come from the calling workflow, read by
 # lint/all_jobs_passed_rules.py --short-run-jobs; a lint job never carries the clause, so its skip stays red. A read that fails stops the check.
@@ -25,7 +27,8 @@ else
         and $needs.scope.result == "success"
         and all($skips[$name][]; . as $flag | $needs.scope.outputs[$flag] == "false");
     def records_only: $needs.scope.result == "success" and $needs.scope.outputs.records_only_skip == "true";
+    def draft_proven: $needs.scope.result == "success" and $needs.scope.outputs.draft_proven == "true";
     def short_run_skip($name): $needs.scope.result == "success" and $needs.scope.outputs.records_only_short_run == "true"
         and any($shorts[]; . == $name);
-    length > 0 and all(to_entries[]; .value.result == "success" or (.value.result == "skipped" and (named_skip(.key) or records_only or short_run_skip(.key))))' >/dev/null
+    length > 0 and all(to_entries[]; .value.result == "success" or (.value.result == "skipped" and (named_skip(.key) or records_only or draft_proven or short_run_skip(.key))))' >/dev/null
 fi

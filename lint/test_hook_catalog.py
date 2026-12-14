@@ -161,6 +161,7 @@ from test_settings_matcher import SETTINGS, JUDGE_TYPES, judge_hooks  # noqa: E4
 from check_skill_model_rows import skill_names  # noqa: E402  one home for "a skill is a folder with SKILL.md"
 from hook_catalog import pull_request_run  # noqa: E402  one home for the records waiver: the generator's own rule for a waived run
 import hook_catalog  # noqa: E402  the generator; render_concept is looked up by name (ConceptPage.render)
+import rule_audit  # noqa: E402  the one home of RULE_FILES, the files that hold rule markers
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 
 RUN_DIR = _test_temp.run_folder()  # the fixture trees of Tree below live in this run folder, never in the system temp dir
@@ -1863,9 +1864,10 @@ class RealRecords(unittest.TestCase):
 
     def test_r11_every_rule_marker_in_claude_md_has_one_mandate_row_in_order(self):
         ids = []
-        for line in unfenced_lines(read(os.path.join(ROOT, "CLAUDE.md"))):
-            ids += [i for i in RULE_MARK.findall(line) if i not in ids]
-        self.assertTrue(ids, "no rule marker in CLAUDE.md, so the scan proves nothing")
+        for rel in rule_audit.RULE_FILES:
+            for line in unfenced_lines(read(os.path.join(ROOT, rel))):
+                ids += [i for i in RULE_MARK.findall(line) if i not in ids]
+        self.assertTrue(ids, "no rule marker in the rule files, so the scan proves nothing")
         self.assertEqual([r["slug"] for r in self.rows() if r["section"] == "Mandates"], ids)
 
     def test_r12_every_gist_is_filled_in(self):

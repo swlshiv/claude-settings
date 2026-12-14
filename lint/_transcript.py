@@ -49,10 +49,12 @@ DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its sessio
 ARTIFACT_DATA = tuple(p for p in ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB) if p)
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
+SHAPED_TOOL_VERBS = TOOL_WRITE_VERBS + ("delete",)  # the verbs as_artifact_data reads as an ArtifactData call: db_delete stands for delete, which is no WRITE_VERBS write
 
 
-def read_transcript(path):
-    records = []
+def read_transcript_counted(path):
+    """(records, bad): the transcript's records, and the number of non-blank lines that did not parse as a JSON object."""
+    records, bad = [], 0
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -61,10 +63,85 @@ def read_transcript(path):
             try:
                 rec = json.loads(line)
             except Exception:
+                bad += 1
                 continue
             if isinstance(rec, dict):
                 records.append(rec)
-    return records
+            else:
+                bad += 1
+    return records, bad
+
+
+def read_transcript(path):
+    return read_transcript_counted(path)[0]
+
+
+_BOUNDARY_MARK = b"compact_boundary"
+TAIL_CHUNK = 1024 * 1024
+
+
+def _is_boundary(line):
+    """True when the bytes `line` are a JSON `compact_boundary` system record."""
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(rec, dict) and rec.get("type") == "system" and rec.get("subtype") == "compact_boundary"
+
+
+def read_transcript_tail_counted(path, max_bytes):
+    """(records, bad, cut): the records from the newest `compact_boundary` record (itself the first one) to the end of the
+    transcript, read from the end back in chunks so a long transcript is never loaded whole. With no boundary, the whole
+    file, but never more than the last `max_bytes` bytes. `bad` counts the non-blank lines that did not parse, as
+    read_transcript_counted does. `cut` is true when the bytes cap stopped the walk before a boundary or the file's
+    start: the first, partial line is then dropped, and the caller must treat what it holds as a partial read."""
+    with open(path, "rb") as f:
+        pos = f.seek(0, os.SEEK_END)
+        buf = b""
+        hi = 0  # buf[hi:] holds no boundary mark that still needs a look
+        start = None  # the offset in buf of the boundary line, once found
+        while pos > 0 and start is None:
+            step = min(TAIL_CHUNK, pos, max_bytes - len(buf))
+            if step <= 0:
+                break
+            pos -= step
+            f.seek(pos)
+            buf = f.read(step) + buf
+            hi += step
+            while start is None:
+                at = buf.rfind(_BOUNDARY_MARK, 0, hi)
+                if at < 0:
+                    hi = len(_BOUNDARY_MARK) - 1  # a mark may straddle the start of what the next chunk adds
+                    break
+                line_start = buf.rfind(b"\n", 0, at) + 1
+                if line_start == 0 and pos > 0:
+                    hi = at + len(_BOUNDARY_MARK)  # the line's start is in the next chunk: look again then
+                    break
+                end = buf.find(b"\n", at)
+                if _is_boundary(buf[line_start:end if end >= 0 else len(buf)]):
+                    start = line_start
+                else:
+                    hi = at
+    cut = start is None and pos > 0
+    if start is not None:
+        buf = buf[start:]
+    elif cut:
+        buf = buf[buf.find(b"\n") + 1:] if b"\n" in buf else b""
+    records, bad = [], 0
+    for line in buf.decode("utf-8").split("\n"):  # bytes that are not UTF-8 raise, as read_transcript_counted does
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            bad += 1
+            continue
+        if isinstance(rec, dict):
+            records.append(rec)
+        else:
+            bad += 1
+    return records, bad, cut
 
 
 def _is_peer(origin):
@@ -661,11 +738,11 @@ def as_artifact_data(name, inp):
     a tool call. A claude-artifacts db_write (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
     ops, each split into collection and doc_id from its `path` (`collection/doc_id`); an op `merge` reads as `update`, the
     write it does to an item's fields. A db_str_replace (`slug`, `path`,
-    `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc. The page's url comes from the slug, and the
+    `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc; a db_delete (`slug`, `path`) is a delete of that doc. The page's url comes from the slug, and the
     slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
     call, a db_get included, and a call that already carries a url or an action, comes back as it is."""
     verb = tool_verb(name)
-    if (verb not in TOOL_WRITE_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
+    if (verb not in SHAPED_TOOL_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
             or "url" in inp or "action" in inp):
         return name, inp
     import layout  # lazy: only a db call needs it
@@ -679,8 +756,8 @@ def as_artifact_data(name, inp):
             if write.get("op") == "merge":  # the server's merge writes fields as an update does: readers know update
                 write["op"] = "update"
     else:
-        shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")}, action="str_replace",
-                      **_split_path(inp.get("path")))
+        shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")},
+                      action="str_replace" if verb == "str_replace" else "delete", **_split_path(inp.get("path")))
     return ARTIFACT_DATA[0], shaped
 
 

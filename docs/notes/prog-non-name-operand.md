@@ -1,0 +1,1 @@
+- prog-non-name-operand: The compile queue's prog= field records a script operand that is not a name. For example, `python3 123` logs `python3:123`, and `.hidden` is logged too. Seen: 2026-12-13 x1

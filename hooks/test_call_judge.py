@@ -68,6 +68,7 @@ Interface the hook must match:
   question_form._write_data reads it, so that write is judged like inline data (the section "a relative file_path").
 """
 import atexit
+import hashlib
 import json
 import os
 import re
@@ -92,6 +93,7 @@ import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py
 sys.path.insert(0, os.path.join(REPO, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import lease  # noqa: E402  the lease reader (hooks/lease.py): rule page-writer-only reads the page writer's lease with it
 import mutate_shared  # noqa: E402  the one copier of the hook family (hooks/mutate_shared.py guard_tree)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 ROOT = _test_temp.run_folder()
@@ -116,7 +118,6 @@ PAGE_URL = "https://claude.ai/artifact/waitpage"
 PAGE_REPO = os.path.join(ROOT, "page-repo")
 PAGE_ITEMS = "items"
 PAGE_ASKS = "asks"  # the ask collection (skills/waiting-page/SKILL.md, asks): a session's reply to an ask is written here
-os.makedirs(os.path.join(PAGE_REPO, ".git"))
 os.makedirs(os.path.join(PAGE_REPO, ".claude"))
 with open(os.path.join(PAGE_REPO, ".claude", "layout-extras.json"), "w", encoding="utf-8") as _f:
     json.dump({"kinds": {}, "waiting-page": PAGE_URL}, _f)
@@ -138,6 +139,41 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
                            "-c", "commit.gpgsign=false", *args],
                           capture_output=True, text=True, env=GIT_ENV, check=True)
+
+
+# The page writer of this suite's page checkouts: rule page-writer-only refuses an item write of the page unless the
+# session holds lease/triage on the checkout's origin (decision session-tiers, the page writer holds the triage lease).
+PAGE_WRITER = SID_A
+
+
+def hold_page_lease(repo, holder, origin=None):
+    """Make `repo` a checkout with one commit, with origin `origin` (a GitHub URL, read through an insteadOf rewrite to a
+    local bare) or the bare itself, and let `holder` take lease/triage there. The bare is this run's, so no lease read leaves
+    the machine. repo_name reads the origin URL from the config file, which the rewrite does not change."""
+    # A digest, not the repo and holder names: a UUID holder put both in the path twice, and on Windows git's push
+    # then fails at MAX_PATH ("unable to create temporary object directory").
+    key = os.path.basename(repo) + "\0" + holder
+    bare = os.path.join(ROOT, "lease-origin", hashlib.sha256(key.encode("utf-8")).hexdigest()[:16] + ".git")
+    fresh = not os.path.isdir(bare)  # a second call for the same repo and holder only checks the origin
+    if fresh:
+        os.makedirs(os.path.dirname(bare), exist_ok=True)
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True, env=GIT_ENV)
+    if not os.path.isdir(os.path.join(repo, ".git")):
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "fixture: waiting page")
+    if origin is None:
+        if not git(repo, "remote").stdout.strip():
+            git(repo, "remote", "add", "origin", bare)
+    else:
+        if not git(repo, "remote").stdout.strip():
+            git(repo, "remote", "add", "origin", origin)
+        git(repo, "config", "url.%s.insteadOf" % bare, origin)
+    if fresh:
+        lease.take(repo, "origin", "triage", holder)
+
+
+hold_page_lease(PAGE_REPO, PAGE_WRITER)
 
 
 def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None, notes=None, todo=None):
@@ -214,11 +250,16 @@ def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visib
 PAGE_ORIGIN_URL = "https://github.com/swlshiv/claude-settings.git"
 
 
-def origin_page_repo():
-    """The page repo whose origin is PAGE_ORIGIN_URL. make_repo caches it by name, so one repo per run."""
-    repo = make_repo("page-origin", page=PAGE_URL)
-    if not git(repo, "remote").stdout.strip():
-        git(repo, "remote", "add", "origin", PAGE_ORIGIN_URL)
+def origin_page_repo(holder=None):
+    """The page repo whose origin is PAGE_ORIGIN_URL. make_repo caches it by name, so one repo per run. With `holder`,
+    the repo is its own copy whose lease/triage `holder` holds (rule page-writer-only), for a guard call that writes the page."""
+    if holder is None:
+        repo = make_repo("page-origin", page=PAGE_URL)
+        if not git(repo, "remote").stdout.strip():
+            git(repo, "remote", "add", "origin", PAGE_ORIGIN_URL)
+        return repo
+    repo = make_repo("page-origin-" + holder, page=PAGE_URL)
+    hold_page_lease(repo, holder, origin=PAGE_ORIGIN_URL)
     return repo
 
 
