@@ -148,11 +148,13 @@ class SelectorBase(unittest.TestCase):
     def tearDownClass(cls):
         tracked_tree.rm_tree(cls.run_dir)
 
-    def fixture(self, base, change=None, delete=(), steps=()):
+    def fixture(self, base, change=None, delete=(), steps=(), main_moves=None):
         """A scratch repo under the run folder. `base` ({path: text}) is committed first. Each dict of `steps` is then committed
         in turn: the earlier commits a green head may name. Then `change` is written and the paths in `delete` are removed, in one
         head commit. The commits after base are `git rev-list --reverse base..HEAD`. -> (repo, base sha, GITHUB_OUTPUT path).
-        The repo holds the real .github/scripts and .github/workflows, so a selector that reads them finds them."""
+        The repo holds the real .github/scripts and .github/workflows, so a selector that reads them finds them.
+        With `main_moves` ({path: text}), `change` is the pull request's one commit on its own branch, main gets `main_moves` as
+        one commit after base, and HEAD is the merge of the two: the checkout a pull request job makes. No `steps` or `delete`."""
         case = tempfile.mkdtemp(dir=self.run_dir)
         repo = os.path.join(case, "repo")
         os.makedirs(repo)
@@ -166,6 +168,21 @@ class SelectorBase(unittest.TestCase):
         git(repo, "add", "-A")
         git(repo, "commit", "-qm", "base")
         base_sha = git(repo, "rev-parse", "HEAD")
+        if main_moves is not None:
+            self.assertFalse(steps or delete, "a merged fixture takes no steps and no delete")
+            main = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+            git(repo, "switch", "-q", "-c", "pull-request")
+            for rel, text in (change or {}).items():
+                write(repo, rel, text)
+            git(repo, "add", "-A")
+            git(repo, "commit", "-qm", "pull request")
+            git(repo, "switch", "-q", main)
+            for rel, text in main_moves.items():
+                write(repo, rel, text)
+            git(repo, "add", "-A")
+            git(repo, "commit", "-qm", "main moves on")
+            git(repo, "merge", "-q", "--no-ff", "-m", "merge", "pull-request")
+            return repo, base_sha, os.path.join(case, "github-output.txt")
         for step in steps:
             for rel, text in step.items():
                 write(repo, rel, text)
@@ -2838,6 +2855,47 @@ class ReachedSuiteList(SelectorBase):
             self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
         self.assertEqual(self.linux_commands(outputs, self.SUITE), ["python3"],
                          f"an edit to {self.SUITE} with a guard module changed does not run the suite whole on Linux: {outputs.get('matrix')}")
+
+
+class MergedCheckoutBase(SelectorBase):
+    """The diff base of a checkout that merges the pull request with the current main. The job's HEAD is that merge: HEAD^1 is the
+    main tip it merged onto, HEAD^2 the pull request's head. BASE_SHA is the commit the pull request opened on, and main has moved
+    past it. A file or a line only main changed after BASE_SHA is no edit of the pull request, so each case builds the merge with
+    `main_moves` and expects the selector to diff from the first parent. Each case is red on a diff from BASE_SHA."""
+
+    PR_TEST = "lint/test_pr.py"
+    MAIN_TEST = "lint/test_main.py"
+
+    def merged_files(self, base, change, main_moves):
+        """-> (sorted files, stdout) for the merge of the pull request's `change` with main's `main_moves`. The run exits 0 and
+        writes a files= line."""
+        repo, sha, out = self.fixture(base, change, main_moves=main_moves)
+        r, outputs = self.select(repo, sha, out)
+        self.assertEqual(r.returncode, 0, f"the selector exited {r.returncode} on a readable merge:\n{r.stdout}{r.stderr}")
+        self.assertIn("files", outputs, f"no files= line in GITHUB_OUTPUT: {outputs}")
+        return sorted(self.json_list(outputs["files"], "files")), r.stdout
+
+    def test_a_file_only_main_changed_after_the_base_is_not_listed(self):
+        """The control: the pull request's own edit is listed. The case: a test only main changed after the base is not listed,
+        so the selector does not diff from BASE_SHA."""
+        base = with_ci({self.PR_TEST: "old\n", self.MAIN_TEST: "old\n"}, [self.PR_TEST, self.MAIN_TEST])
+        files, _ = self.merged_files(base, {self.PR_TEST: "new\n"}, {self.MAIN_TEST: "new\n"})
+        self.assertIn(self.PR_TEST, files, "the pull request's own edit is not listed")
+        self.assertNotIn(self.MAIN_TEST, files,
+                         "a test only main changed after the base is listed as the pull request's edit")
+
+    def test_a_posix_only_call_main_added_is_not_an_offence_of_the_pull_request(self):
+        """The control: the heavy suite the pull request edits is scanned, and its harmless edit passes. The case: a POSIX-only
+        call main added to that suite, on a line the pull request does not touch, does not fail the job. The job scans the lines
+        the pull request adds, from the first parent, so main's call is not one of them."""
+        self.assertTrue(covers(self.constant("HEAVY"), POSIX_PATH), "the selector's HEAVY constant does not name the suite")
+        text_base = HEAD + CLASS + DEF + "        pass\n"
+        text_pr = text_base.replace("import os\n", "import os  # the pull request's edit\n", 1)
+        text_main = text_base.replace("        pass\n", BODY, 1)
+        repo, sha, out = self.fixture({POSIX_PATH: text_base}, {POSIX_PATH: text_pr}, main_moves={POSIX_PATH: text_main})
+        r, outputs = self.select(repo, sha, out)
+        self.assertIn(f"touched {POSIX_PATH}", r.stdout, f"the selector did not read the edited suite {POSIX_PATH}, so this case probes nothing")
+        self.assertEqual(r.returncode, 0, f"the touched job exited {r.returncode}, not 0, on a call only main added:\n{r.stderr}")
 
 
 if __name__ == "__main__":

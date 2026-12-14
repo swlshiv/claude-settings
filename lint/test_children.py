@@ -34,6 +34,7 @@ ALPHA = "shivinate7/alpha-example"
 BETA = "shivinate7/beta-example"
 GAMMA = "shivinate7/gamma-example"
 DELTA = "shivinate7/delta-example"
+LATE = "shivinate7/late-example"
 APP404 = "shivinate7/app-404"
 SELF = "swlshiv/claude-settings"
 ORDERED = "%s 2026-01-05\n%s 2026-02-01\n" % (ALPHA, GAMMA)
@@ -129,13 +130,16 @@ class ByName:
 class ScanFetch:
     """Answers the owner's repo listing with `repos`. A stamp read answers for a repo in `marked`, by its name or its
     id in the path. `errors` maps a name to the status its stamp read fails with; any other stamp read is Not Found.
-    `listing_status` makes the listing fail with that status."""
+    `listing_status` makes the listing fail with that status. `pages=True` answers the listing one page at a time:
+    the per_page and page values of the request pick the slice of `repos`. A page past 20 is empty, so a loop that
+    never ends stops at once and the case shows the pages it asked for."""
 
-    def __init__(self, repos, marked, errors=None, listing_status=None):
+    def __init__(self, repos, marked, errors=None, listing_status=None, pages=False):
         self.repos = repos
         self.marked = set(marked)
         self.errors = errors or {}
         self.listing_status = listing_status
+        self.pages = pages
         self.calls = []
 
     def __call__(self, path):
@@ -143,6 +147,12 @@ class ScanFetch:
         if "stamp.json" not in path:
             if self.listing_status:
                 raise gh_error(path, self.listing_status)
+            if self.pages:
+                size = int(re.search(r"[?&]per_page=(\d+)", path).group(1))
+                number = int(re.search(r"[?&]page=(\d+)", path).group(1))
+                if number > 20:
+                    return []
+                return self.repos[(number - 1) * size:number * size]
             return self.repos
         for item in self.repos:
             if item["full_name"] not in path and str(item["id"]) not in path:
@@ -416,6 +426,24 @@ class ScanCommand(unittest.TestCase):
         self.assertTrue(fake.calls, "the fixture never reached the reader")
         self.assertEqual(code, 0, err)
         self.assertEqual(sorted(out.splitlines()), [BETA, GAMMA], out)
+
+    def test_reads_every_listing_page_before_it_stops(self):
+        """150 repos are two listing pages at 100 a page. A marked child on each page is listed."""
+        first = "shivinate7/bulk-000-example"
+        repos = [repo(556000 + n, "shivinate7/bulk-%03d-example" % n) for n in range(149)]
+        repos.append(repo(556149, LATE))
+        fake = ScanFetch(repos, [first, LATE], pages=True)
+        code, out, err = run_reader(self, ["--file", fixture(EMPTY), "scan"], fake)
+        listing = [call for call in fake.calls if "stamp.json" not in call]
+        self.assertTrue(listing, "the reader never read the owner's listing")
+        size = int(re.search(r"[?&]per_page=(\d+)", listing[0]).group(1))
+        names = [item["full_name"] for item in repos]
+        self.assertGreater(len(names), size, "fixture: the listing fits on one page")
+        self.assertGreaterEqual(names.index(LATE), size, "fixture: the child on page 2 is on page 1")
+        pages = [int(re.search(r"[?&]page=(\d+)", call).group(1)) for call in listing]
+        self.assertIn(2, pages, "scan stopped after the first listing page: it read pages %r" % pages)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.splitlines(), [first, LATE], "a marked child on listing page 2 was not listed")
 
     def test_never_lists_claude_settings(self):
         fake = ScanFetch([repo(555005, SELF)], [SELF])
