@@ -201,7 +201,7 @@ def append_bounded(path: str, line: str, max_bytes: int) -> None:
         handle.write(line + "\n")
 
 
-TOKENS_MAX_BYTES = 16 * 1024 * 1024  # the token log moves to `<log>.old` at this size
+TOKENS_MAX_BYTES = 16 * 1024 * 1024  # time-pinned-ok: a file size cap, no clock or outside service reads it; the token log moves to `.old` there
 
 
 def tokens_path() -> str:
@@ -209,11 +209,11 @@ def tokens_path() -> str:
 
 
 def brief_round(brief: str):
-    """"fix-check", the round or try number the brief states, or None. The markers are the guard's own."""
+    """"fix-verifier", the round or try number the brief states, or None. The markers are the guard's own."""
     from guard_agent_spawn import marker_scan  # here, so a missing guard costs the token line and nothing else
     found = marker_scan(brief)
     if any(kind == "fixcheck" for kind, _ in found):
-        return "fix-check"
+        return "fix-verifier"
     return next((int(n) for kind, n in found if kind in ("round", "try")), None)
 
 
