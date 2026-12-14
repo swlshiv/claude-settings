@@ -4343,12 +4343,21 @@ test("reopen: a reply that lands on the open page while the question waits on tr
   assert.equal(await card(page, it).locator(".turn.you").count(), 1, `No. ${it.n} has no "Your turn" mark after the reply landed`);
 });
 
-// A reply older than the question answer is no reply to it, so the question still waits on triage: rulings 6 and 11 (Dec 9, 2026 CST).
-// Ruling 11 sends a None of these with a note to Waiting on triage, not to Answered, so the question is in the group.
-test("reopen: a reply older than the owner's question answer leaves the question in Waiting on triage, not in Answered", async (t) => {
-  const it = mk("reopen-asked-old", 1, { added: at(5), reply: "Red, not grey.", replied: "2026-10-25T09:00:00Z" }), other = mk("reopen-asked-old-o", 2, { added: NEW_ADDED });
-  const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
-  assert.equal(await sectionOf(page, it), "tier-wait", `No. ${it.n} is not in Waiting on triage, though its reply is older than its answer and the question asks back (rulings 6 and 11, Dec 9)`);
+// A reply older than the owner's last word is no reply to it, so the question still waits on triage: rulings 6 and 11 (Dec 9, 2026 CST).
+// Ruling 11 sends a None of these with a note to Waiting on triage, not to Answered, so the question is in the group. The last word of a kept pick is
+// its latest message: a later follow-up message makes the writer's reply older than it, so the item waits again (owner, Dec 13 CST, the kept-pick design).
+test("reopen: a reply older than the owner's last word leaves the question in Waiting on triage, not in Answered", async (t) => {
+  const LATER_MESSAGE = "2026-10-29T09:00:00Z";
+  for (const [label, choice, over, replied] of [
+    ["a None of these with a note, its reply older than the answer", "none", { note: "Which shade?" }, "2026-10-25T09:00:00Z"],
+    ["a kept pick, its reply older than a later message", "a", { note: "Kept it.", followup: true, messages: [{ text: "Kept it.", at: ANSWERED_AT }, { text: "Blue too?", at: LATER_MESSAGE }] }, REPLIED_AT],
+  ]) {
+    await t.test(label, async (st) => {
+      const it = mk("reopen-asked-old", 1, { added: at(5), reply: "Red, not grey.", replied }), other = mk("reopen-asked-old-o", 2, { added: NEW_ADDED });
+      const page = await open(st, { items: [other, it], answers: answerOf(it, choice, over), clock: LOAD_AT }); if (!page) return;
+      assert.equal(await sectionOf(page, it), "tier-wait", `No. ${it.n}, ${label}, is not in Waiting on triage (rulings 6 and 11, Dec 9; the kept-pick design, Dec 13)`);
+    });
+  }
 });
 
 // An item that waits on a CI run keeps its answer's place: its wait, not its reply, decides what it shows.
@@ -4441,6 +4450,45 @@ test("reopen: That answers it on a kept pick writes act close on its answer", as
   await need(press, `No. ${it.n}, a kept pick the reply returned, has no That answers it button`);
   await press.click();
   assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id), `That answers it on No. ${it.n} did not write act close on its answer`);
+});
+
+// Owner, Dec 13 CST: Reply asks again on a kept pick. Send reply saves the message with its own time and keeps the pick. The question then waits on
+// triage again, since the later message is newer than the writer's reply. Item search (skills/waiting-page/tests) found no case for the kept card's Reply.
+test("reopen: Reply on a kept pick saves its message with its own time, keeps the pick, and puts the question back in Waiting on triage", async (t) => {
+  const it = mk("kept-reply", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-reply-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), clock: LOAD_AT }); if (!page) return;
+  await need(page.locator(`#keptreply-${it.id}`), `No. ${it.n}, a kept pick the reply returned, has no Reply button`);
+  await page.click(`#keptreply-${it.id}`);
+  await need(page.locator(`#add-${it.id}`), `No. ${it.n}'s Reply opened no reply box`);
+  await page.fill(`#add-${it.id}`, "Blue would also do.");
+  await need(page.locator(`#add-send-${it.id}`), `No. ${it.n}'s reply box has no Send reply`);
+  await page.click(`#add-send-${it.id}`);
+  assert.ok(await holds(page, (id) => ((window.__answers()[id] || {}).messages || []).length === 2, it.id), `Send reply on No. ${it.n} saved no second message`);
+  const body = (await answers(page))[it.id];
+  assert.deepEqual([body.choice, body.followup], ["a", true], `Send reply on No. ${it.n} changed its kept pick or its follow-up mark: ${JSON.stringify(body)}`);
+  assert.equal(body.messages[1].text, "Blue would also do.", `Send reply did not keep the added message of No. ${it.n}`);
+  assert.ok(!Number.isNaN(Date.parse(body.messages[1].at)) && body.messages[1].at !== ANSWERED_AT, `the added message of No. ${it.n} has no time of its own`);
+  assert.ok(await holds(page, (id) => { const el = document.getElementById("item-" + id); const s = el && el.closest("section.tier"); return !!s && s.id === "tier-wait"; }, it.id), `No. ${it.n} did not go back to Waiting on triage after Send reply`);
+});
+
+// Owner, Dec 13 CST: Change on a kept pick opens its options with the pick marked. Send stays off until a different pick. A different pick saves as a
+// follow-up, and the messages he sent stay. Item search (skills/waiting-page/tests) found no case for the kept card's Change.
+test("reopen: Change on a kept pick opens its options with the pick marked, and a different pick saves as a follow-up with its messages kept", async (t) => {
+  const messages = [{ text: "Kept it.", at: ANSWERED_AT }];
+  const it = mk("kept-change", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-change-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true, messages }), clock: LOAD_AT }); if (!page) return;
+  await need(page.locator(`#keptchange-${it.id}`), `No. ${it.n}, a kept pick, has no Change button`);
+  await page.click(`#keptchange-${it.id}`);
+  await need(page.locator(`#o-${it.id}-b`), `Change on No. ${it.n} drew no option b`);
+  assert.equal(await page.isChecked(`#o-${it.id}-a`), true, `Change on No. ${it.n} did not mark its kept pick`);
+  await need(page.locator(`#b-send-${it.id}`), `Change on No. ${it.n} has no Send`);
+  assert.equal(await page.locator(`#b-send-${it.id}`).isDisabled(), true, `Send is on under Change on No. ${it.n} before a different pick`);
+  await choose(page, it, "b");
+  assert.equal(await page.locator(`#b-send-${it.id}`).isDisabled(), false, `Send is still off after a different pick on No. ${it.n}`);
+  await page.click(`#b-send-${it.id}`);
+  assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).choice === "b", it.id), `Send under Change on No. ${it.n} did not save the new pick`);
+  const body = (await answers(page))[it.id];
+  assert.deepEqual([body.followup, body.messages], [true, messages], `the new pick on No. ${it.n} is not a follow-up with its messages kept: ${JSON.stringify(body)}`);
 });
 
 // A task's note with no `done` asks back, so a reply newer than the note takes its card out of the Answered section into its tier.
