@@ -1,0 +1,11 @@
+{
+  "id": "own-agent-token-log-yes",
+  "at": "2026-12-13T22:39:00-06:00",
+  "title": "A one-line token log is written when an agent ends",
+  "ruling": "Owner, 22:39 CST Dec 13, in the compaction sizing chat (relayed by that session): \"yes\" to adding a one-line token log written when an agent ends. The other choice offered was no log, counting from transcripts when asked.",
+  "quote": "yes",
+  "source": "Message from session \"Size compaction per lane and role with Shivam\" to triage, 22:40 CST Dec 13 2026 (relayed; wording not checked by triage).",
+  "status": "open",
+  "supersedes_none": "a new log; replaces no ruling",
+  "step": "agent-token-log"
+}
