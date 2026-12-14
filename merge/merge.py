@@ -61,7 +61,7 @@
                           the rounds; HEAD is the reviewed head the fix diff starts from, and differs from SHA. It refuses (exit 2)
                           unless HEAD is the Head of an earlier record on the PR (the newest, or an older one when the new record carries its rounds; see older_start_record), read from the PR's issue comments since the PR opened, and that record
                           has no Fix check line or a PASS one (owner item 741); after a PASS one, when SHA is a merge commit (a fix after a merge of main), that record reads done and HEAD is an ancestor of SHA
-                          (the fix verifier reviews every commit since HEAD) and SHA's second parent is on the base, with no edit beyond git's own merge (a merge that conflicts may edit its conflicted paths only).
+                          (the fix verifier reviews every commit since HEAD) and SHA's second parent is on the base or is the current head of another open pull request, or both of SHA's parents descend from HEAD (HEAD itself counts), with no edit beyond git's own merge (a merge that conflicts may edit its conflicted paths only).
                           The fix check's MODEL must be sonnet (exit 2 otherwise), and a reviewer's later rounds must equal their round row's model.
                           The first round takes its row's model (the `1 guard` row with --guard yes, else the `1 other` row), or `unknown`; a first-round model
                           below its row prints with a stderr flag and is not refused.
@@ -327,7 +327,7 @@ ALARM_EVENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "a
 RECORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "hook_catalog.py")  # the records-page generator; the tool brings it, a repo adds nothing
 sys.path.insert(0, os.path.dirname(RECORDS))
 try:
-    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, text_outside_block  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
+    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, text_outside_block, gitignore_lists  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
 except Exception as e:  # a missing or broken module: one line, no traceback when run; an ImportError when imported
     _why = "merge: cannot load the records generator, module hook_catalog (lint/hook_catalog.py): " + " ".join(f"{type(e).__name__}: {e}".split())
     if __name__ == "__main__":
@@ -407,7 +407,7 @@ PIN_CITE = "(decision main-branch-protection, the merge tool reads the check nam
 BASE_CITE = "(decision merge-needs-current-base, a merge needs a green run that holds for the current base)"
 GRANT_CITE = "(decision standing-merge-grant, a pull request GitHub reads BLOCKED or BEHIND never merges)"
 STAMP_CITE = "(decision one-shared-record-stamp, the claim runs only on the default base)"
-RECORDS_CITE = "(decision records-index-at-merge, only the merge tool rebuilds the records page, before the branch goes ready)"
+RECORDS_CITE = "(decision records-index-at-merge, where the page is tracked the merge tool rebuilds it before the branch goes ready; where .gitignore lists it, CI writes it and nobody commits it)"
 UNDO_CITE = "(decision silent-undo-check-design, a branch that silently undoes earlier work does not merge)"
 DEBT_CITE = "(decision debt-close-runs-retire, a debt closes only when its Retire check passes on the head)"
 RED_CITE = "(rule git-red-main-reverts, a red main: its revert or fix is the top lane, and a PR may merge onto it)"
@@ -3166,22 +3166,48 @@ def holds_base(wt, base_ref, sha, raise_unread=False):
         if state == "clean":
             return None, f"{base_ref} has commits {sha[:9]} lacks, and the merge of the two is clean"
         if state == "conflict":
+            try:
+                kept = set(files) <= set(off_main_pages(wt, base_ref))
+            except Stop:
+                kept = False
             return (f"{sha[:9]} does not hold {base_ref} at {tip[:9]}, and the merge of the two conflicts in {', '.join(files[:5])}"
-                    f"{' and more' if len(files) > 5 else ''}. Merge {base} into the branch, push, and run again. {BASE_CITE}"), None
+                    f"{' and more' if len(files) > 5 else ''}. Merge {base} into the branch, push, and run again. "
+                    f"{('Settle each conflict by `git rm ' + ' '.join(files) + '`: the .gitignore of ' + base_ref + ' lists those pages and ' + base_ref + ' holds none. ') if kept else ''}{BASE_CITE}"), None
         text = f"cannot read whether {sha[:9]} merges cleanly with {base_ref} at {tip[:9]}, so the result is unknown: {files[0]}. {BASE_CITE}"
     if raise_unread:
         raise Unread(text)
     return text, None
 
+def off_main_pages(wt, base_ref):
+    """-> the pages of `RECORDS_PAGE` and `CATALOG_PAGE` that the root .gitignore at the tip of `base_ref` lists and the tip lacks: CI writes them to the branch `pages`, so a head
+    must not hold one (the one reader of the line rule is hook_catalog `gitignore_lists`). [] when the tip has no .gitignore. A read that fails raises UnknownStop, never [].
+    Cost: one `git ls-tree`, and one `git show` when the tip has a .gitignore."""
+    pages = (RECORDS_PAGE, CATALOG_PAGE)
+    c, names = git(wt, "ls-tree", "--name-only", base_ref, "--", ".gitignore", *pages)
+    if c:
+        raise UnknownStop(f"cannot read which pages {base_ref} holds, so the pages it keeps off main are unknown {UNKNOWN_CITE}: {' '.join(names.split())[:200]}")
+    held = names.split()
+    if ".gitignore" not in held:
+        return []
+    c, text = git(wt, "show", f"{base_ref}:.gitignore")
+    if c:
+        raise UnknownStop(f"cannot read the .gitignore of {base_ref}, so the pages it keeps off main are unknown {UNKNOWN_CITE}: {' '.join(text.split())[:200]}")
+    return [p for p in pages if p not in held and gitignore_lists(text, p)]
+
 def page_conflict_only(wt, base_ref, sha):
-    """True when the merge of `sha` into the tip of `base_ref` conflicts on the records page and on no other path. Anything else is False: a clean merge, a
-    conflict that names another path as well, a conflict that names no path, and a read that could not run. The mistake it stops: a conflict on a
-    file that is not generated, healed by taking the base's side. GitHub's CONFLICTING flag names no path, so this read decides."""
+    """True when the merge of `sha` into the tip of `base_ref` conflicts on the records page and on no other path, or only on pages the base keeps off main (off_main_pages).
+    Anything else is False: a clean merge, a conflict that names another path as well, a conflict that names no path, and a read that could not run. The mistake it stops: a
+    conflict on a file that is not generated, healed by taking the base's side. GitHub's CONFLICTING flag names no path, so this read decides."""
     c, tip = git(wt, "rev-parse", base_ref)
     if c:
         return False
     state, files = merge_read(wt, tip.strip(), sha)
-    return state == "conflict" and files == [RECORDS_PAGE]
+    if state != "conflict":
+        return False
+    try:
+        return files == [RECORDS_PAGE] or set(files) <= set(off_main_pages(wt, base_ref))
+    except Stop:
+        return False
 
 def page_repair(wt, base_ref, info):
     """-> True when the pull request conflicts with the base on the records page alone, so a ready `--confirm` on the default base repairs it (heal_page, ruling 22e,
@@ -6318,6 +6344,7 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
         say(f"merge: #{n} is a draft. This is a preview only; --confirm on a draft is the records step, and it never merges.")
     base = info["base"]
     resumed = trailer = records = None
+    dropped = []  # the pages a conflict repair removes from the branch (off_main_pages), read only when the head conflicts
     tmp, wt = open_worktree(root, info, base)  # the same tree confirm checks
     try:
         repair = page_repair(wt, f"origin/{base}", info)  # as confirm reads it: a conflict on the records page alone is named as repaired, any other refuses
@@ -6327,7 +6354,12 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
             refuse_dropped_lane(wt, f"origin/{base}", info["head"], unknown_ok)
             if repair:
                 stale = stands = None
-                current = f"{info['head'][:9]} conflicts with origin/{base} on {RECORDS_PAGE} alone. --confirm repairs it and keeps the proof the head already has."
+                dropped = off_main_pages(wt, f"origin/{base}")  # as confirm reads it: pages the base keeps off main leave the branch, so the repair is no page commit
+                if dropped:
+                    current = (f"{info['head'][:9]} conflicts with origin/{base} on {', '.join(dropped)}, which left {base}. --confirm merges {base} in and removes "
+                               f"{'it' if len(dropped) == 1 else 'them'} from the branch. That merge is no clean merge of {base}, so the proof the head has does not carry over it.")
+                else:
+                    current = f"{info['head'][:9]} conflicts with origin/{base} on {RECORDS_PAGE} alone. --confirm repairs it and keeps the proof the head already has."
             else:
                 stale, stands = holds_base(wt, f"origin/{base}", info["head"])
                 current = stale and ("BEHIND: " if "does not hold" in stale else "UNKNOWN: ") + stale + " --confirm refuses it."
@@ -6341,7 +6373,13 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
                 resumed = own_claim(wt, sc, f"origin/{base}")
                 trailer = do_claim(wt, sc, f"origin/{base}")  # as confirm: a record still pending is claimed over a resumed claim too
             records = "rebuild docs/records.md" if rebuild_records(wt) else "current"  # after the claim, as confirm does
-            if repair:  # the conflict is the records page's: confirm repairs it, so the page's own state adds no line
+            if repair and dropped:  # the pages left main: confirm removes them from the branch (drop_pages) and stops after its push
+                names = ", ".join(dropped)
+                records = (f"drop {names} from the branch: --confirm pushes one merge commit of the base that removes {'it' if len(dropped) == 1 else 'them'} (no page commit), "
+                           "then stops: that head needs a run of its own, so run --confirm again when its checks are green"
+                           if not (info["draft"] or trailer or resumed or head_claim(wt)) else
+                           f"the conflict on {names} is repairable, but a claim to make or resume stays: --confirm refuses it as CONFLICTING")
+            elif repair:  # the conflict is the records page's: confirm repairs it, so the page's own state adds no line
                 records = ("repair the conflict on docs/records.md: --confirm pushes the base's page, a clean merge of the base and the rebuilt page, and merges those three commits on the proof the head already has, in the one run"
                            if not (info["draft"] or trailer or resumed or head_claim(wt)) else
                            "the conflict on docs/records.md is repairable, but a claim to make or resume stays: --confirm refuses it as CONFLICTING")
@@ -7340,18 +7378,39 @@ def take_base_page(wt, base_ref):
         f.write(page)
     return commit_claim(wt, None, VERIFIED_BASE_PAGE.format(ref=base_ref))
 
+def drop_pages(wt, base, branch, pages):
+    """The repair of a conflict on pages the base keeps off main (off_main_pages): origin/<base> merged into the head, each conflicted page removed (`git rm`), one merge commit. -> its sha.
+    The head's staged copy of a page (the generator's write) is discarded first. No page commit follows: the pages are not tracked after the merge. This merge is no clean merge of its
+    parents, so proven_head never carries a run over it: the pushed head needs a run of its own. Local only; a merge that does not conflict on exactly `pages` aborts and nothing is pushed."""
+    git(wt, "reset", "-q", "--hard", "HEAD")
+    git(wt, *identity(wt), "merge", "--no-ff", "--no-commit", "-q", f"origin/{base}")
+    stuck = conflicted(wt)
+    c, out = (0, "") if stuck and set(stuck) <= set(pages) else (1, f"the merge conflicts in {', '.join(stuck) or 'no named path'}")
+    if not c:
+        c, out = git(wt, "rm", "-q", "-f", "--", *stuck)
+    if not c:
+        c, out = git(wt, *identity(wt), "commit", "-q", "-m", base_merge_message(base, branch))
+    if c:
+        git(wt, "merge", "--abort")
+        raise Stop(f"the merge of origin/{base} into {branch} could not drop {', '.join(pages)}, so nothing was pushed {RECORDS_CITE}: {' '.join(out.split())[:200]}")
+    return git(wt, "rev-parse", "HEAD")[1]
+
 REPAIR_UNCHANGED = ("the rebuilt records page changes nothing after the base's page is taken and the base is merged in, so the repair would leave two commits, "
                     "not the three that carry the proof. Nothing was pushed. Merge the base into the branch by hand and run again " + RECORDS_CITE)
 
-def heal_page(wt, base, branch, base_ref, rebuilt, stands, page_conflict=False):
+def heal_page(wt, base, branch, base_ref, rebuilt, stands, page_conflict=False, drop=()):
     """The commits that heal the records page of a ready PR, made in `wt` and pushed by the caller. A page stale on
     the head's own tree (`rebuilt`: rebuild_records changed it, and left it staged) is one page-only commit. Then, when the head lacks the base tip
     and the merge is clean (`stands`) and the merged page would still be stale, the base is merged in (a merge commit) and the page rebuilt on that
     tree, one more page-only commit. The merge is made only when the page needs it. -> True when it made a commit.
     `page_conflict` (ruling 22e, decision records-index-at-merge): the head conflicts with the base on the records page alone. The head's own-tree page commit is
     skipped, and the heal is exactly three commits, the only form proven_head carries a proof over: the base's page (take_base_page), a clean merge of the base,
-    then the rebuilt page. A rebuild that changes nothing is a Stop (REPAIR_UNCHANGED): two commits would carry no proof, and nothing is pushed."""
+    then the rebuilt page. A rebuild that changes nothing is a Stop (REPAIR_UNCHANGED): two commits would carry no proof, and nothing is pushed.
+    `drop`: the pages the base keeps off main (off_main_pages) that the conflict names, so the base has no page to take: the repair is the one merge commit of drop_pages, with no page commit."""
     start = git(wt, "rev-parse", "HEAD")[1]
+    if page_conflict and drop:
+        drop_pages(wt, base, branch, drop)
+        return True
     if page_conflict:
         take_base_page(wt, base_ref)
         merge_base_in(wt, base, branch)
@@ -7573,11 +7632,13 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 say(f"merge: resumed. {branch} already holds the claim {resumed}.")
             no_page = RECORDS_PAGE in pages_dropped_by_base(wt, base)  # the base dropped the page after the lane was cut: a rebuild would commit a page the base no longer has, so the heal owes none
             rebuilt = not no_page and rebuild_records(wt)  # after the claim, whatever the stamp config holds. A page with no claim to ride heals only in the draft step: a page-only push on a ready PR restarts its CI. Under requiredChecks "none" no run is restarted, so it heals here
-            heals = heal and not no_page and (no_ci or not lint_lifted) and not (trailer or resumed) and not head_claim(wt)  # a head holding a claim this base does not resume keeps the refusal: a page commit on it would hide the claim. Under a list only a green proof heals: a run a lint PASS lifted is no proof
+            dropped = off_main_pages(wt, base_ref) if repair else []  # the pages the repair removes: the base holds none to take
+            owes_page = not no_page or bool(dropped)  # a conflict on a page the base keeps off main is repaired by removing it, so it owes no rebuilt page: no_page bars only a heal that would commit the page the base dropped
+            heals = heal and owes_page and (no_ci or not lint_lifted) and not (trailer or resumed) and not head_claim(wt)  # a head holding a claim this base does not resume keeps the refusal: a page commit on it would hide the claim. Under a list only a green proof heals: a run a lint PASS lifted is no proof
             if repair and not heals:  # the repair is a heal: where none is made, the conflict refuses with CONFLICT_STOP before any commit or push
                 raise Stop(CONFLICT_STOP)
             if heals:
-                if heal_page(wt, base, branch, base_ref, rebuilt, bool(stands), page_conflict=repair):
+                if heal_page(wt, base, branch, base_ref, rebuilt, bool(stands), page_conflict=repair, drop=dropped):
                     heal_sha = git(wt, "rev-parse", "HEAD")[1]
                     if info["merge_state"] == "BLOCKED" and (no_ci or proof == info["head"]):  # before the push: a head GitHub will not merge gets no commit. Above a carried proof BLOCKED is the commits' own pending check
                         raise Stop(f"#{n} reads BLOCKED. Nothing was pushed. {HEAL_BLOCKED if no_ci else HEAL_BLOCKED_LIST}")
@@ -7585,6 +7646,8 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                         raise Stop(stale_merge_text(n, base_ref, pushed=False) + f" {RECORDS_CITE}")
                     push_branch(wt, branch, cite=RECORDS_CITE)
                     say(f"merge: the records page {'conflict repaired' if repair else 'healed'} and pushed to {branch} at {heal_sha[:9]}. No check is waited on.")
+                    if dropped:  # the merge that removed the pages is no clean merge of the base, so the run of the head under it does not cover it (proven_head)
+                        raise Stop(f"the merge of {base_ref} dropped {', '.join(dropped)} from {branch}, and the head {heal_sha[:9]} is pushed with no run of its own. Nothing was merged. Run --confirm again when its checks are green {RECORDS_CITE}")
                     if queue:  # a queued pull request takes no push, and the queue takes a green head: GitHub showing the heal commit, then its own green run, are waited on outside the lock
                         def heal_waits():
                             wait_healed_head(host, n, heal_sha, branch)
@@ -10234,7 +10297,7 @@ def build_parser():
     p.add_argument("--kind", choices=REVIEW_KINDS, help="with --review-record: the kind of change")
     p.add_argument("--guard", choices=REVIEW_GUARDS, help="with --review-record: whether the change touches a guard or check")
     p.add_argument("--round", action="append", type=round_arg, default=[], metavar="N:ROLE:MODEL:VERDICT", help="with --review-record: one reviewer line; repeat it")
-    p.add_argument("--fix-check", type=fix_verifier_arg, metavar="HEAD:reviewer:MODEL:VERDICT", help="with --review-record: the `Fix check:` line, after the rounds; HEAD is the reviewed head the fix diff starts from; the review log that names HEAD (the newest, or an older one under older_start_record's guards) has no Fix check line or a PASS one; after a PASS one, a head that is a merge of main must be a merge of the base into that Head with no edit beyond git's own merge")
+    p.add_argument("--fix-check", type=fix_verifier_arg, metavar="HEAD:reviewer:MODEL:VERDICT", help="with --review-record: the `Fix check:` line, after the rounds; HEAD is the reviewed head the fix diff starts from; the review log that names HEAD (the newest, or an older one under older_start_record's guards) has no Fix check line or a PASS one; after a PASS one, a head that is a merge must have a second parent on the base or heading another open pull request, or two parents that both descend from that Head, with no edit beyond git's own merge")
     p.add_argument("--grant", type=grant_arg, metavar="TEXT", help="with --review-record: the owner's grant of round 4, `#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT`, with PR the pull request's own number; the rounds must then reach round 4")
     p.add_argument("--accepted", type=accepted_arg, metavar="ID,TIME", help="with --review-record: the owner's acceptance of a negative net value, `RULING_ID,YYYY-MM-DD HH:MM CST|CDT`; prints the `Owner accepted:` line directly before Net value. `merge --reviewed` then reads the record as at Net value zero only at the record's own Head, and only when this checkout's origin/roadmap holds an open, checked ruling named own-<PR>-<letters> for this PR (the ruled store reader's two git starts, only for a negative record with the line)")
     p.add_argument("--net-value", choices=REVIEW_NETS, default="not owed", help="with --review-record: the net value of a guard or check change after the final round (round 3, or 4 with --grant) when that round failed; a passing round, or a passing fix check after any round, owes none")
@@ -10555,14 +10618,14 @@ def run_main(argv, host=None, lock=None, hosts=None):
                     ok = False
                 elif not last["fix"]:
                     ok = True
-                else:  # a fix after a FAIL fix is refused. After a PASS fix, a plain commit takes a further fix check; a merge head qualifies only as a merge of the base: the earlier record reads done on its own head (a sonnet PASS Fix check line, no hold), and the head is a merge of the base into that Head
+                else:  # a fix after a FAIL fix is refused. After a PASS fix, a plain commit takes a further fix check; a merge head qualifies only when the earlier record reads done on its own head (a sonnet PASS Fix check line, no hold) and the second parent is on the base or heads another open pull request, or both parents descend from that Head
                     parents, tree = h.commit_read(a.head) if last["fix"][3] == "PASS" else ([], None)
                     plain = last["fix"][3] == "PASS" and len(parents) != 2
                     if not plain and review_state(last, last["head"])[0] != "done":  # after a FAIL Fix check line, or any record that is not done, no merge qualifies
                         parents = []
                     ok = plain or (len(parents) == 2 and h.holds_head_gh(parents[1], info["base"]))
-                    if not ok and len(parents) == 2:  # a lane's merge of another open pull request's current head: drafts count, an older head of that pull request does not. The tree rule below and the done gate above still apply
-                        ok = any(d["number"] != a.pr and d["head"]["sha"] == parents[1] for d in h.open_pulls())
+                    if not ok and len(parents) == 2:  # both parents built on the reviewed head, as a test branch merged back into its lane (unknown ancestry is no descent), or a lane's merge of another open pull request's current head: drafts count, an older head of that pull request does not. The tree rule below and the done gate above still apply
+                        ok = all(ancestor(h.cwd or ".", a.fix_check[0], p) is True for p in parents) or any(d["number"] != a.pr and d["head"]["sha"] == parents[1] for d in h.open_pulls())
                     if ok and plain and ancestor(h.cwd or ".", last["head"], a.head) is False:  # the verifier reads Head..head, so a head that git reads as not holding the Head is refused (real fix commits may lie between). Unknown keeps the rule that held before: a plain head takes the fix check
                         ok = False
                     if ok and not plain and parents[0] != a.fix_check[0]:  # the start may be the earlier reviewed Head with any commits after it (owner, page item 949 A): git's ancestry decides, and the fix diff reads every commit since that Head. When git cannot tell, the old walk over clean merges of main decides
@@ -10585,7 +10648,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                             print(f"merge: --fix-check: whether {a.head[:9]} is git's own merge of the base is unknown ({unread}), so the fix verifier is refused. Fetch both parents of that head into this checkout, then run again. " + REVIEW_CITE, file=sys.stderr)
                             return 2
                 if not ok:
-                    print("merge: --fix-check: the reviewed head must be the Head of an earlier review log on this pull request (the newest one, or an older one when the new record carries its rounds, no later log is unreadable, and no later Fix check from that head FAILed), and that log must have no Fix check line or a PASS one. After a PASS one, the head must descend from that Head (the fix verifier reviews every commit since it). A head that is a merge must also be a merge of the base, or of the current head of another open pull request, and the log must read done, with no edit beyond git's merge; a merge that conflicts may edit its conflicted paths only. A clean merge of main needs no fix verifier. " + REVIEW_CITE, file=sys.stderr)
+                    print("merge: --fix-check: the reviewed head must be the Head of an earlier review log on this pull request (the newest one, or an older one when the new record carries its rounds, no later log is unreadable, and no later Fix check from that head FAILed), and that log must have no Fix check line or a PASS one. After a PASS one, the head must descend from that Head (the fix verifier reviews every commit since it). A head that is a merge must also be a merge of the base, or of the current head of another open pull request, or have two parents that both descend from that Head, and the log must read done, with no edit beyond git's merge; a merge that conflicts may edit its conflicted paths only. A clean merge of main needs no fix verifier. " + REVIEW_CITE, file=sys.stderr)
                     return 2
             say(review_body(a.pr, a.head, a.kind, a.guard, a.round, a.net_value, fix=a.fix_check, grant=a.grant, accepted=a.accepted).rstrip("\n"))
             print("merge: nothing was posted. Post the lines above as a comment on the pull request.", file=sys.stderr)

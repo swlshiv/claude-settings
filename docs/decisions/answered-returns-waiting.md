@@ -55,8 +55,9 @@ The owner's words, Dec 13 CST: "if there's a quesiton on an answreed item, that 
 closed"; "that shouldn't be necessray if i've already picked an answer, it needs to be more complex than that". On the
 mockup, at 15:14: "this is exactly what i was looking for, perfect. good job". He picked the option "Back in its tier".
 
-- Any text sent beside a pick, or beside Mark done, is a follow-up (`followup: true` on the answer). The writer judges
-  whether it asks anything, and closes at once a note that asks nothing.
+- Any text sent beside a pick, or beside Mark done, is a follow-up (`followup: true` on the answer). A note that only
+  gives a reason gets a reply like any follow-up, and the item stays open. Only the owner's "That answers it" closes a
+  follow-up, and only that close needs no written reply (owner approved, Dec 13 CST 22:05).
 - The pick stands and is acted on at once. Only the question stays open. The item is never asked to be picked again.
 - The card waits in "Waiting on triage" with its pick named. A reply brings it back to its tier with the pick shown as
   made, never its options. "Change" opens the options; Send goes only with a different pick.
@@ -91,8 +92,12 @@ text, and a follow-up, are never named.
   receipt with `read`, and delete `answers/<id>` (pinned). Put all three in one `batch` call.
 
 `stale_pages.py` reads the same test (`asks_back`) for `--unread` (`answer-needs-reply`) and for
-`--close-batch`, which requires a reply only for a `choice: "none"` answer that asks back. A task note
-that is not done closes with no reply.
+`--close-batch`. The close does not use that test: it requires a reply for every answer that holds a
+note (not the legacy note, not a park, not a close), for every pick and for a task done or not. A reply already on the
+item does not count, since a wait that ends moves `replied`, so the writer passes the reply text again. Owner, 13:09 CST
+Dec 13: "My problem was that on questions I'd pick an answer and answer the question but in the comments
+area i'd have a follow up comment/question id want answered to and we'd end up losing it, that's the
+whole gripe".
 
 Layer 2, the page. `skills/waiting-page/page.html`:
 

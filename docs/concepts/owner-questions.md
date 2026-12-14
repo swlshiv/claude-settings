@@ -77,7 +77,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 <!-- concept-rulings:begin -->
 Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
 
-Built from records commit cc5d1bf468458b0197c6a6a0af583d40c17852c9
+Built from records commit a91fc87556c1b71d5875c04148b28523a564523b
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -123,7 +123,7 @@ Built from records commit cc5d1bf468458b0197c6a6a0af583d40c17852c9
 - record, 2026-11-25: "A queued send counts only once it is cleared" — questions-go-to-owner, no step
 - record, 2026-11-10: "Queued sends: built, and what checks them" — questions-go-to-owner, no step
 - record, 2026-11-14: "Owner ruling `own-goal-dont-wait-on-me`" — questions-go-to-owner, no step
-- record, no date: "Limits that still wait for the owner." — questions-go-to-owner, no step
+- record, 2026-12-06: "Limits that still wait for the owner." — questions-go-to-owner, no step
 - record, 2026-10-27: "Take a pick that can be undone" — questions-go-to-owner, no step
 - record, 2026-10-27: "A picture in each option" — questions-go-to-owner, no step
 - record, 2026-10-27: "Read standing grants first" — questions-go-to-owner, no step

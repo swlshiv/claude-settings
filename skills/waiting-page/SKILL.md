@@ -473,8 +473,9 @@ report (see the park branch below). A `none` answer on this path gets no new opt
   write `receipts/<id>` with `read` and `filed`. Keep the item `status: "open"`, keep `answers/<id>`, set no `waits`, and set `lastAnswer` to
   the answer's `choice` or `done`, `note`, `at`, `messages` and `followup`. Answer the question as `reply` with `replied`, with
   `--reply-batch` (step 4), passing `--receipt` so `filed` stays; it prints no delete for a follow-up. Reply again to each later message.
-  A `lane` on the item does not move it on the page. A note that asks nothing (a reason only) takes no reply: close the item at once
-  (steps 1 and 2). After a Change (a new `at` and a new pick), undo the old act, act on the new pick and rewrite `lastAnswer`.
+  A `lane` on the item does not move it on the page. A note that only gives a reason gets a reply like any follow-up
+  (`--reply-batch`), and the item stays open. Only the owner's "That answers it" closes a follow-up. After a Change (a new `at` and
+  a new pick), undo the old act, act on the new pick and rewrite `lastAnswer`.
 - That answers it. An answer with `act: "close"` closes the item and routes nothing: the pick was acted on already. Run step 1 and 2's
   `--close-batch` on it. The page hides the item from the press on.
 - Changed. A kept answer with no `act: "park"` or `"close"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
@@ -518,7 +519,7 @@ before the item closes. End of a wait: when the
    and pass its `writes` to one `ArtifactData batch`. The helper refuses an answer whose `at` is before the item's `lastAnswer.at`: a later answer holds the item, so write nothing from the older one. That batch sets `receipts/<id>` (`read` and `filed`, ISO UTC with a trailing `Z`), closes the item and deletes `answers/<id>`.
    Pass each `version` from your `ArtifactData get` results in the version flags, so each write is pinned. With a doc unpinned, the helper still prints the payload, but its first stderr line is `unpinned: <docs>` and the payload says `"pinned": false`: get the version and run it again before the batch.
    An open item with `waits`, or an older open item with `lane` and a `lastAnswer.at` equal to the answer's `at` (routed, awaiting the done report), stays open: the helper exits 2 (`item waits for a done report`) unless the item is already closed (a chat answer closed it) or you pass `--done`, which you do only once the report or the wait's end is in. An item with `lane` and a plain pick closes without `--done`. The helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: before the batch runs and the answer is gone, in the same turn, message that lane with the page URL, the item id and the act, never the answer text. When `--unread` printed a `notify-step-lane` line for the item, message that line's address instead: the step's lane wins over the item's.
-   A plain `update` writes no receipt and leaves the kept answer, so never close with one. A `none` answer with a note is a question: `--reply` carries the written reply, and the helper refuses without it. A `none` answer with a clear
+   A closed item with no receipt reads "Filing pending" on the page, so never close with a plain `update`. An answer with a note (not the legacy note, not `act: "park"` or `"close"`) needs a written reply to that note, whatever the pick and `done`: `--reply` carries it, and the helper refuses without it. A reply already on the item does not count, so pass its text again. An `act: "close"` answer (That answers it) closes with no reply. A `none` answer with a clear
    direction becomes a roadmap step, sent to triage, if the repo has a roadmap (its record branch exists:
    `git rev-parse --verify --quiet origin/<branch>^{commit}` succeeds, with `<branch>` from `record_branch()` in `~/.claude/lint/layout.py`, default `roadmap`). Otherwise it becomes a todo record
    (layout `todo` or `debts`). When the home is a roadmap step, the filed note cites `page item <n>`, which the
