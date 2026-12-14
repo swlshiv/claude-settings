@@ -1706,6 +1706,8 @@ def case_prompt_notes_an_undoable_pick():
           run.prompt()[:300])
     check("prompt: a sentence flags an Input Needed pick that can be undone",
           has_pin(sentences, ("input needed",), ("undo",), ("flag",)), sentences)
+    check("prompt: a sentence flags an Input Needed pick that a standing grant lets the session take, even a merge",
+          has_pin(sentences, ("input needed",), ("flag",), ("grant",), ("merge",)), sentences)
     check("prompt: a sentence has the session ask the consultant when one is reachable, else a refuter",
           has_pin(sentences, (ASK_RULE,), ("consult",), ("reachable",), ("refuter",)), sentences)
     check("prompt: that sentence has the consultant asked before the session takes the pick",
@@ -1719,8 +1721,8 @@ def case_prompt_notes_an_undoable_pick():
 def case_prompt_spares_irreversible_and_goal_picks():
     run = run_hook(UNDOABLE_ASK, answer=OK_ANSWER)
     sentences = rule_sentences(run, UNDOABLE_ASK)
-    check("prompt: never flag a pick that cannot be undone",
-          has_pin(sentences, ("never flag",), ("cannot be undone",)), sentences)
+    check("prompt: never flag a pick that cannot be undone, unless a standing grant covers it",
+          has_pin(sentences, ("never flag",), ("cannot be undone",), ("grant",)), sentences)
     check("prompt: never flag a pick that changes the owner's goal",
           has_pin(sentences, ("never flag",), ("goal",)), sentences)
     check("prompt: never flag work in another repo",
@@ -1739,6 +1741,26 @@ def case_undoable_pick_finding_logs_its_rule():
           run.code == 0 and isinstance(out, dict) and "decision" not in out
           and out.get("hookSpecificOutput", {}).get("additionalContext") == UNDOABLE_FINDING["reason"],
           (run.code, run.out))
+
+
+# The judge gets the standing grants from the one home, the Standing grants section of this repo's .claude/CLAUDE.md,
+# so it can tell a pick that a grant covers from one it cannot take. The case pins the merge grant's sentence,
+# copied word for word from that section: a merge that the merge grant covers is the session's to take.
+GRANTS_FILE = os.path.join(REPO_ROOT, ".claude", "CLAUDE.md")
+MERGE_GRANT = "any session may merge a PR in any of the owner's repos with the merge tool, under every merge check."
+MERGE_PICK = ("Done: the judge reads the grants.\n"
+              "Input Needed: merge my PR now, or re-queue it behind the lane?\n")
+
+
+def case_prompt_carries_the_standing_grants():
+    with open(GRANTS_FILE, encoding="utf-8") as f:
+        _, heading, grants = f.read().partition("## Standing grants")
+    check("claude.md: the Standing grants section holds the merge grant", bool(heading) and MERGE_GRANT in grants,
+          heading)
+    run = run_hook(MERGE_PICK, answer=OK_ANSWER)
+    check("prompt: carries the merge grant as the Standing grants section words it",
+          MERGE_GRANT in run.prompt(), run.prompt()[:300])
+    check("prompt: names the standing grants", "standing grant" in run.prompt().lower(), run.prompt()[:300])
 
 
 # --------------------------------------------------------------------------- c148
@@ -3670,6 +3692,7 @@ CASES = (
     case_prompt_notes_an_undoable_pick,
     case_prompt_spares_irreversible_and_goal_picks,
     case_undoable_pick_finding_logs_its_rule,
+    case_prompt_carries_the_standing_grants,
     case_prompt_flags_a_visual_pick_that_only_links,
     case_prompt_flags_a_thread_reply_to_a_page_comment,
     case_prompt_spares_a_reply_that_rewrote_the_item,
