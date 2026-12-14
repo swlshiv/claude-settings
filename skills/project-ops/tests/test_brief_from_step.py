@@ -139,6 +139,12 @@ def cli(*args):
                          timeout=60)
 
 
+def cli_under(config, *args):
+    """The printer run with its pointer at `config`, so it reads the decision record that config holds, as the guard does."""
+    env = dict(fixture.ENV, CLAUDE_CONFIG_DIR=config)
+    return _nowindow.run([sys.executable, MODULE, *args], capture_output=True, text=True, env=env, timeout=60)
+
+
 def role_args(repo, role, *extra):
     """The printer's arguments for one role's brief on step SLUG, with any extra flags."""
     return [SLUG, "--repo", repo, "--ref", REF, "--role", role] + list(extra)
@@ -922,23 +928,21 @@ class SpawnBriefHead(BriefCase):
 
     def test_spawn_brief_from_the_block_passes_the_real_guard_with_each_marker(self):
         block = self.block()
-        # A guard-marked reviewer runs the round-1 model, per decision `agent-model-cap`; a sonnet spawn with only that marker is refused.
-        for marker, model in (("Guard or check: yes", "haiku"), ("Fix check", "sonnet"), ("Round 2 of 3", "sonnet")):
+        # The reviewer and test-author rows are sonnet (owner, Dec 13 2026), so each marker passes a sonnet reviewer.
+        for marker, model in (("Guard or check: yes", "sonnet"), ("Fix check", "sonnet"), ("Round 2 of 3", "sonnet")):
             with self.subTest(marker=marker, model=model):
                 reason = guard_reason(self.config, spawn_brief(block, marker), model=model)
                 self.assertEqual(reason, "", "the real guard refused a %s reviewer whose first line is %r: %s"
                                  % (model, marker, reason[:200]))
 
-    def test_the_real_guard_refuses_a_sonnet_reviewer_whose_first_line_is_the_guard_marker(self):
+    def test_the_real_guard_allows_a_sonnet_reviewer_whose_first_line_is_the_guard_marker(self):
         reason = guard_reason(self.config, spawn_brief(self.block(), "Guard or check: yes"), model="sonnet")
-        self.assertTrue(reason.startswith("agent-role-model:"),
-                        "the guard marker lifted a sonnet reviewer above the `1 guard` row, which is haiku: %r"
-                        % reason[:200])
+        self.assertEqual(reason, "", "the real guard refused a sonnet reviewer on its sonnet guard row: %r" % reason[:200])
 
-    def test_the_real_guard_refuses_the_same_spawn_without_a_marker(self):
-        reason = guard_reason(self.config, spawn_brief(self.block()))
-        self.assertTrue(reason.startswith("agent-role-model:"),
-                        "the spawn with no marker was not refused by agent-role-model: %r" % reason[:200])
+    def test_the_real_guard_refuses_a_haiku_reviewer_under_the_floor_with_no_marker(self):
+        reason = guard_reason(self.config, spawn_brief(self.block()), model="haiku")
+        self.assertTrue(reason.startswith("agent-model-floor:"),
+                        "the haiku reviewer with no marker was not refused by the model floor: %r" % reason[:200])
 
     def test_block_pasted_whole_into_a_builder_spawn_on_opus_is_refused_with_no_first_line_marker(self):
         pasted = "\n".join(self.block())  # the block verbatim, its marker listing included, and no marker of its own
@@ -947,22 +951,22 @@ class SpawnBriefHead(BriefCase):
                         "the marker listing in the pasted block lifted a builder spawn with no first-line marker: %r"
                         % reason[:200])
 
-    def test_block_pasted_whole_into_a_haiku_reviewer_spawn_is_allowed(self):
+    def test_block_pasted_whole_into_a_sonnet_reviewer_spawn_is_allowed(self):
         pasted = "\n".join(self.block())  # the block verbatim: its marker forms sit inline, none opens a line
-        reason = guard_reason(self.config, pasted, model="haiku", role="reviewer")
+        reason = guard_reason(self.config, pasted, model="sonnet", role="reviewer")
         self.assertEqual(reason, "",
-                         "the real guard refused a haiku reviewer for the pasted block, its marker forms inline: %r"
+                         "the real guard refused a sonnet reviewer for the pasted block, its marker forms inline: %r"
                          % reason[:200])
 
     def test_each_role_brief_passes_the_real_guard_on_its_printed_model(self):
         repo = self.make_repo(step=step_doc())
         for role in ROLES:
             with self.subTest(role=role):
-                as_json = cli(*role_args(repo, role, "--prior-work", PRIOR, "--json"))
+                as_json = cli_under(self.config, *role_args(repo, role, "--prior-work", PRIOR, "--json"))
                 self.assertEqual(as_json.returncode, 0, "--role %s --json did not exit 0 (exit %d)"
                                  % (role, as_json.returncode))
                 meta = role_json(as_json.stdout, self)
-                printed = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                printed = cli_under(self.config, *role_args(repo, role, "--prior-work", PRIOR))
                 self.assertEqual(printed.returncode, 0, "--role %s did not exit 0 (exit %d)"
                                  % (role, printed.returncode))
                 reason = guard_reason(self.config, printed.stdout, model=meta.get("model"),
