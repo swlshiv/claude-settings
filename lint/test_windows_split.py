@@ -67,6 +67,17 @@ LINT_FAMILY = read_lint_family(MERGE_CONFIG)
 SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 5, "checks-guard": 4, "checks-install-checkout": 3, "shell-macos": 2,
                 "checks-merge-git": 2}
 
+# The 28 jobs of checks.yml that held timeout-minutes 75. The 75-minute job cap is removed from each (decision ci-job-caps).
+CAP_75_JOBS = (
+    "checks", "checks-rest", "checks-merge-install", "checks-merge-git",
+    "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3",
+    "shell-macos", "shell-macos-2", "checks-macos", "checks-macos-b", "checks-macos-sweep",
+    "checks-windows-guard", "checks-windows-guard-2", "checks-windows-guard-3", "checks-windows-guard-4", "checks-windows-guard-5",
+    "checks-windows-merge", "checks-windows-merge-2", "checks-windows-merge-3", "checks-windows-merge-4", "checks-windows-merge-5",
+    "checks-windows-merge-6", "checks-windows-merge-7", "checks-windows-merge-8", "checks-windows-merge-9", "checks-windows-merge-10",
+    "checks-windows-sweep",
+)
+
 
 def family(base):
     """The job names of one shard family, base first: `base`, `base-2` ... `base-<n>`, with n from SHARD_COUNTS."""
@@ -511,7 +522,7 @@ def macos_conservation_problems(text):
             if jobs[job]["if"] != old_if:
                 problems.append(f"{job}: job-level if is not {old}'s: {jobs[job]['if']!r}")
             if re.search(r"^    timeout-minutes:[ \t]*75\b", blk, re.M):
-                problems.append(f"{job}: carries timeout-minutes 75, which owner ruling 22:08 CST Dec 13 2026 removes")
+                problems.append(f"{job}: carries the 75-minute job cap, which is removed")
             if (f"          job: {job}\n") not in blk:
                 problems.append(f"{job}: its wake step does not name {job}")
             if not re.search(rf"^      - {re.escape(job)}$", ci_done, re.M):
@@ -3290,14 +3301,14 @@ class ReadyPullShards(unittest.TestCase):
         self.assertEqual(keys.count(SLICE), 1, f"checks-windows-merge runs {SLICE!r} {keys.count(SLICE)} times, want 1")
 
     def test_each_windows_slice_host_job_carries_no_75_cap_and_keeps_its_slice_step(self):
-        # Named failure: a base job that hosts a Windows slice still carries timeout-minutes 75, which owner ruling 22:08 CST Dec 13 2026
-        # removes, or it no longer runs its slice step. The job's net is then GitHub's own limit, and the slice step still runs.
+        # Named failure: a base job that hosts a Windows slice still carries timeout-minutes 75, the job cap that is removed, or it no
+        # longer runs its slice step. The job's net is then GitHub's own limit, and the slice step still runs.
         jobs = windows_jobs(self.text)
         for name, slice_step in SLICE_OF.items():
             with self.subTest(job=name):
                 self.assertIn(name, jobs, f"no {name} job")
                 self.assertIsNone(re.search(r"^    timeout-minutes:[ \t]*75\b", job_block(self.text, name) or "", re.M),
-                                  f"{name} hosts a Windows slice and still carries timeout-minutes 75, which owner ruling 22:08 CST Dec 13 2026 removes")
+                                  f"{name} hosts a Windows slice and still carries timeout-minutes 75, the job cap that is removed")
                 keys = [key(st) for st in jobs[name]["steps"]]
                 self.assertEqual(keys.count(slice_step), 1, f"{name} runs {slice_step!r} {keys.count(slice_step)} times, want 1")
 

@@ -18,7 +18,7 @@ Pinned here:
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
   8. a docs-only change runs exactly the doc steps that list its group, or `any`, with no other step's change.
   9. the six long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, sets its hang seconds and its
-     full-log switch to 1, and drops its step cap; no workflow job carries the 75-minute job cap (owner ruling 22:08 CST Dec 13 2026).
+     full-log switch to 1, and drops its step cap; no workflow job carries the 75-minute job cap (decision ci-job-caps).
      The six short caps, the Windows jobs and the mutation jobs stay as they are.
   10. each mutation shard job (MutateVerdictCache) keeps its saved verdicts across a rerun of the same run: a restore step before
      its shard step and a save step after it, on the folder the shard step names under runner.temp.
@@ -54,7 +54,7 @@ from test_windows_split import (  # noqa: E402  the one home of the `if:` evalua
     run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION, eval_value)
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the six steps' commands and env, the verdict prefix, the job readers
-from test_windows_split import MUTATE_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i)
+from test_windows_split import MUTATE_JOBS, CAP_75_JOBS  # noqa: E402  the eight mutation shard jobs, in shard order (shard i/8 runs in job i); the 28 jobs that held the 75-minute cap
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 from test_ci_scope import runs_suite  # noqa: E402  the one home of the test-suite step reader (SUITE_CMD: a step that runs a test_*.py file)
 
@@ -1686,18 +1686,6 @@ def hang_step(text, job, name):
     return next((st for st in ws.step_blocks(ws.job_block(text, job) or "") if identity(st) == name), None)
 
 
-# The 28 jobs of checks.yml that held timeout-minutes 75 on main. Owner ruling 22:08 CST Dec 13 2026: remove that cap from each.
-FORMERLY_75 = (
-    "checks", "checks-rest", "checks-merge-install", "checks-merge-git",
-    "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3",
-    "shell-macos", "shell-macos-2", "checks-macos", "checks-macos-b", "checks-macos-sweep",
-    "checks-windows-guard", "checks-windows-guard-2", "checks-windows-guard-3", "checks-windows-guard-4", "checks-windows-guard-5",
-    "checks-windows-merge", "checks-windows-merge-2", "checks-windows-merge-3", "checks-windows-merge-4", "checks-windows-merge-5",
-    "checks-windows-merge-6", "checks-windows-merge-7", "checks-windows-merge-8", "checks-windows-merge-9", "checks-windows-merge-10",
-    "checks-windows-sweep",
-)
-
-
 def workflow_job_caps():
     """{(workflow file name, job): its job-level timeout-minutes as written, or None} for every job of every file in .github/workflows.
     A job's block comes from the step parser's one home (ws.job_block); the cap is the one line at four spaces."""
@@ -1714,7 +1702,7 @@ def workflow_job_caps():
 
 class HangStopWrap(unittest.TestCase):
     """The six long CI steps run through bin/verdict, with VERDICT_HANG_SECONDS and VERDICT_FULL_LOG (1) on the step, and no step cap.
-    The six wrapped jobs carry no job-level cap: GitHub's own job limit is their net (decision hang-stop; owner ruling 22:08 CST Dec 13 2026).
+    The six wrapped jobs carry no job-level cap: GitHub's own job limit is their net (decisions hang-stop and ci-job-caps).
     The step parser reads the step keys. A job-level key is read by the one-line match lint/test_windows_split.py uses for a job's
     timeout-minutes, since the step parser has no job-level reader."""
 
@@ -1781,19 +1769,19 @@ class HangStopWrap(unittest.TestCase):
                                   % (job, name, got))
 
     def test_no_workflow_job_carries_the_75_minute_cap(self):
-        # Named failure: a workflow job still carries timeout-minutes 75. Owner ruling 22:08 CST Dec 13 2026 removes that cap. A job with
+        # Named failure: a workflow job still carries timeout-minutes 75, the job cap that is removed. A job with
         # no timeout-minutes gets GitHub's own 360, the net under the hang stop (decision hang-stop).
         # Scope first: the scan reads the jobs of every workflow file, and each job that held the cap is among them.
         jobs = workflow_job_caps()
         self.assertIn((os.path.basename(WORKFLOW), "checks-install-checkout"), jobs, "the scan read no checks.yml job, so it proves nothing")
-        for job in FORMERLY_75:
+        for job in CAP_75_JOBS:
             with self.subTest(job=job):
                 key = (os.path.basename(WORKFLOW), job)
                 self.assertIn(key, jobs, "checks.yml has no %s job" % job)
                 self.assertIsNone(jobs.get(key), "%s still carries timeout-minutes %s: remove it, and GitHub's 360 is its net"
                                   % (job, jobs.get(key)))
         carrying = sorted("%s: %s" % key for key, cap in jobs.items() if cap == "75")
-        self.assertEqual(carrying, [], "these jobs carry the 75-minute cap, which owner ruling 22:08 CST Dec 13 2026 removes: %s"
+        self.assertEqual(carrying, [], "these jobs carry the 75-minute cap, which is removed: %s"
                          % ", ".join(carrying))
 
     def test_exactly_the_six_steps_run_through_verdict(self):
