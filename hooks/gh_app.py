@@ -14,7 +14,6 @@ import calendar
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import time
@@ -211,13 +210,10 @@ def read_args(args):
 
 
 def origin_repo(cwd):
-    """-> OWNER/NAME of the origin of cwd (one git start), or None."""
+    """-> OWNER/NAME of the origin of cwd (one git start, git_reads' own bounded read), or None."""
     import git_reads  # hooks/git_reads.py: the one reader of an origin URL
-    try:
-        r = _nowindow.run(["git", "remote", "get-url", "origin"], cwd=cwd, capture_output=True, text=True, timeout=limits.limit("github-rest-timeout"))
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return None if r.returncode else git_reads.origin_slug(r.stdout)
+    done = git_reads._git(cwd, "remote", "get-url", "origin")
+    return None if done is None or done.returncode else git_reads.origin_slug(done.stdout)
 
 
 def app_read_repo(args, cwd):
