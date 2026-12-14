@@ -58,11 +58,15 @@ def lt_lease():
 LT_CLOUD_HOLDER = lt_lease().holder_id(ROLE_ENV)  # the cloud id cse_ROLEOWN01 as a lease holder: session_ROLEOWN01
 
 
-def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE_NAME, repo="r", lifted=False):
+def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE_NAME, repo="r", lifted=False, page=None,
+                   artifacts=None):
     """A checkout of this run named `name`, with origin set to its own bare repo at <run>/lt-origin-<name>/o/<repo>.git. The bare
     holds lease `lease` (lease/triage by default) taken by `holder`, then given back when `given` or lifted when `lifted`, or no
     ref when `holder` is None. `missing` sets an origin path that is not there, so the lease read fails. `repo` names the bare, so a
-    lease can sit in another repo's checkout. The state `held-self` also gets an agent worktree, the way an agent of the holder runs."""
+    lease can sit in another repo's checkout. The state `held-self` also gets an agent worktree, the way an agent of the holder runs.
+    `page`, a waiting-page URL, writes the checkout's layout extras (`.claude/layout-extras.json`, untracked), so an ArtifactData
+    write to that page is judged as this repo's item write (rule page-writer-only). `artifacts`, a list of registry entries,
+    joins those layout extras, so a registered artifact of the page's repo is named there too."""
     clone = os.path.join(ROOT, "lt-lease-" + name)
     bare = os.path.join(ROOT, "lt-origin-" + name, "o", repo + ".git")
     origin = os.path.join(ROOT, "lt-no-such-remote.git") if missing else bare
@@ -81,6 +85,13 @@ def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE
                 home.give(clone, "origin", lease, holder)
             if lifted:
                 home.lift(clone, "origin", lease)
+        if page:
+            extras = {"kinds": {}, "waiting-page": page}
+            if artifacts:
+                extras["artifacts"] = artifacts
+            os.makedirs(os.path.join(clone, ".claude"), exist_ok=True)
+            with open(os.path.join(clone, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+                json.dump(extras, handle)
         if name == "held-self":
             run_vcs(clone, "worktree", "add", "-q", "-b", "worktree-agent-" + LT_LEASE_AGENT, agent)
     paths = [clone, agent] if name == "held-self" else [clone]

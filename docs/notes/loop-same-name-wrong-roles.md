@@ -1,0 +1,1 @@
+- loop-same-name-wrong-roles: A literal loop and a variable-list loop that bind the same name still pair the wrong roles (#4727 review). Seen: 2026-12-12 x1

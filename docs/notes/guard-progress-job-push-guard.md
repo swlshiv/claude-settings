@@ -1,0 +1,1 @@
+- guard-progress-job-push-guard: PR 4806 (long jobs split, merged): the `checks-guard-progress` job in `.github/workflows/checks.yml` has no push guard at job level. Each of its steps carries one, so nothing runs wrong today. Seen: 2026-12-14 x1

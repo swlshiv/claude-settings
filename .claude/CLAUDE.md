@@ -1,22 +1,12 @@
 # This repo is claude-settings
 
-**Merge queue trial** (first text approved 14:21 CST Dec 12, 2026; owner, 13:53 CST: "all local atm, no cloud").
-`main` has a merge queue, on as a trial since 06:56 CST Dec 12. Cloud sessions stay out and leave the merge to a local session.
-`merge N --confirm` puts a green PR in the queue; once it reads MERGED, a second `merge N --confirm` runs the after-merge steps.
-While the queue is on, only a green run of the live head counts; a lane-lint PASS or a carried proof does not.
-A local session never runs `gh pr merge` and never arms auto-merge by hand. Runbook: `docs/plans/merge-queue-trial-day.md`.
-This note goes when the trial ends.
+**Merges are local for now.** A local session merges with `merge N --confirm` and never runs `gh pr merge`. Cloud sessions stay out, leave the merge to a local session, and never arm auto-merge by hand. Ruling: owner, 2026-12-12 13:53 CST, in decision `merge-needs-current-base`.
 
-This file loads only in sessions on this repo. The root `CLAUDE.md` loads in every repo.
-
-This repo defines how Shivam works in every repo. Its rules, hooks, skills, agents and
-output style load in each session on each repo.
+This repo defines how Shivam works in every repo. Its rules, hooks, skills, agents and output style load in each session on each repo. This file loads only in sessions on this repo.
 
 - Judge each change by its effect on sessions in other repos, not in this repo only.
-- When a session in another repo meets a gap in how Shivam works, the fix belongs here. A gap
-  that only one repo has belongs in that repo.
-- An edit, a review or a question here sets the pattern every session copies. Do each one to
-  that standard.
+- A gap in how Shivam works is fixed here, whichever repo's session meets it. A gap that only one repo has belongs in that repo.
+- Make each edit, review and question here good enough for every session to copy.
 
 ## Standing grants
 
@@ -48,7 +38,7 @@ output style load in each session on each repo.
   `relayed_head_holds` in `merge/merge.py` reads no review record.
 - **Lane draft PR** (owner, 2026-11-12 17:19 CST; changed by owner, 12:58 CST Nov 16, "No now everyone merges",
   and 13:06 CST Nov 20, "let's lock that"; changed by owner, 14:46 CST Nov 23, 2026, ruling Q4 a; changed by owner, 14:11 CST Dec 4, 2026, ruling 100a; ready route corrected to what the merge tool does, 14:28 CST Dec 12, 2026, after the owner asked whether it needs "then gh pr ready" added; a question, not a ruling; routes: `READY_ROUTES` in `merge/merge.py`; ruling Q2). Any lane that a coordinator or another lane started may open its own draft PR. It marks that PR
-  ready after its review, and again after any return to draft, by running `merge N --ready`, then marking it ready: on a computer with `gh pr ready N`, in the cloud with MCP `update_pull_request` and `draft: false`, and never marks another PR ready. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a local lane-lint PASS. The proof may sit under the merge tool's own page-only commits (decision `records-index-at-merge`: all files generated pages; a catalog or concept page only when proven) or clean merges of main; the live head's own run must not be red or unknown. Source:
+  ready after its review, and again after any return to draft, by running `merge N --ready`, then marking it ready: on a computer with `gh pr ready N`, in the cloud with MCP `update_pull_request` and `draft: false`, and never marks another PR ready. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or, where main has no merge queue, a local lane-lint PASS. Where main has no merge queue, the proof may sit under the merge tool's own page-only commits (decision `records-index-at-merge`: all files generated pages; a catalog or concept page only when proven) or clean merges of main; the live head's own run must not be red or unknown. Source:
   decision `draft-until-reviewed` (every PR opens as a draft).
 - **Main merge into handed-in branches** (owner, 2026-11-13 13:12 CST; until withdrawn; changed by owner,
   23:40 CST, waiting-page item 806 d; changed by owner, 14:46 CST Nov 23, 2026, ruling Q4 a). The batch runner may push a plain merge of main into a handed-in draft PR, with no clock rule. A ready PR takes no push: it returns to draft first, and main merges into it only on a conflict. A lane that pushes again to a handed-in draft branch says so first. No rebase,
@@ -61,3 +51,4 @@ output style load in each session on each repo.
   bullet above. The owner has not confirmed that reading. Source: decision `standing-merge-grant`.
 - **Merge in any repo** (owner, 2026-11-15 23:43 CST): any session may merge a PR in any of the owner's repos with the merge tool, under every merge check. The grant covers that wording only (ruling own-913-a-merge-any-repo-grant-line, owner, 2026-11-16 13:34 CST).
 - **Haiku measurement probes** (owner, 2026-12-04 23:12 CST, owner's chat; until withdrawn; typed: "u never need to ask me for such probes man go approved"). Any session may run, without asking the owner first, a short `claude -p` run on the owner's own login with model Haiku, which loads a throwaway mod or plugin through `--plugin-dir` from a scratch folder. Its only purpose is to measure how Claude Code behaves. Run a few such runs per question, each killed within 2 minutes. The run installs nothing into `~/.claude`, changes no setting, and sends nothing to anyone except its one model call. A script with no model call is not this grant. This is a standing grant for that Haiku spend under the keep-going rule (`parallelism-keep-going`). It covers no other model, account, setting or act.
+- **Re-queue a dropped pull request** (owner, 2026-12-12 23:21 CST, relayed in a lane brief; typed: "Why is requeing it my call? you shd just know to have requed it ?"; filing approved at 23:24 CST: "agreed good"). A local session re-queues its own pull request that the merge queue dropped for a failed check or a merge conflict, with the merge tool, under every merge check, once its fix passes, with no ask. It covers only that session's own pull request, and only after its fix passes. It covers no hand dequeue, no cloud session, and no other act.

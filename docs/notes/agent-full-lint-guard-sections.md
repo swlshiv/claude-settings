@@ -1,0 +1,1 @@
+- agent-full-lint-guard-sections: PR 4809 (draft runs edited tests, merged): `hooks/mutants/agent-full-lint.py` does not count `GUARD_SECTIONS` as narrowing a run. Seen: 2026-12-14 x1
