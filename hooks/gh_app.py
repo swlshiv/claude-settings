@@ -3,8 +3,8 @@
 the HTTP method a `gh` call sends. merge/merge.py and the gh shim bin/gh both read it.
 
 The gh shim (bin/gh) hands a Claude session's REST read to `main`: a `gh api` GET of a repo route, `gh run list|view` or `gh pr diff` of a repo that an
-App lists runs with that App's installation token, on the App's own budget. Every other call, and any App read that GitHub refuses (HTTP 401, 403 or
-429, or "Resource not accessible by integration"), runs with the owner's login.
+App lists runs with that App's installation token, on the App's own budget. Every other call, and any App read that GitHub refuses (HTTP 401, 403,
+404 or 429, or "Resource not accessible by integration"), runs with the owner's login.
 
 The Apps are the folders under CLAUDE_GH_APPS_DIR (else ~/.config/claude-gh-apps): key.pem, app.json (app_id, installation_id, repos) and the cache
 token.json that this file writes. An App whose repos list the repo reads it, else the first App that lists "*", else none. The merge tool's own App
@@ -27,7 +27,15 @@ import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.js
 APP_TOKEN_FLOOR = 25 * 60  # a token with less time than this left is minted again
 APP_API_ENV = "CLAUDE_GH_APP_API"  # the API base the mint POSTs to; a test points it at a stub
 APPS_ENV = "CLAUDE_GH_APPS_DIR"  # the folder of App folders
-APP_REFUSED = re.compile(r"\bHTTP[ /](?:\d(?:\.\d)? )?(401|403|429)\b|Resource not accessible by integration")  # gh's "(HTTP 403)", a `-i` status line, an App's own refusal
+
+
+def _refusal(codes):
+    return re.compile(r"\bHTTP[ /](?:\d(?:\.\d)? )?(%s)\b|Resource not accessible by integration" % codes)  # gh's "(HTTP 403)", a `-i` status line, an App's own refusal
+
+
+APP_REFUSED = _refusal("401|403|429")  # the merge tool's own App reads: a 404 is its answer and is not sent again
+SHIM_REFUSED = _refusal("401|403|404|429")  # the shim: a private repo outside an App's installation answers 404, so the owner reads it
+MINT_FAILED_WINDOW = 5 * 60  # after a failed mint, the next mint waits this long (the mint_failed file beside token.json)
 OWNER_ENV = "CLAUDE_GH_OWNER"  # set: every call goes with the owner's login (the merge tool sets it for its run)
 # copy-of: lint/report_guard.py: report_guard loads the guard's whole read side (about 290 ms to import), and a gh call must start fast; the check keeps this list inside its home
 ROUTE_OPTIONS = frozenset({"-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "-q", "--jq", "-t", "--template",
@@ -35,17 +43,35 @@ ROUTE_OPTIONS = frozenset({"-X", "--method", "-f", "-F", "--field", "--raw-field
 REPO_ROUTE = re.compile(r"^/?repos/([^/{}?]+)/([^/{}?]+)(?:[/?]|$)")
 
 
+SHORT_VALUE_FLAGS = "XfFHqtpR"  # `gh api` short flags that take a value: the rest of a cluster such as -iXPOST, else the next word
+
+
 def net_method(args):
-    """-> the HTTP method a `gh` command sends: its LAST -X (or --method), else POST when it passes fields or --input, else GET."""
-    method, fields = None, False
+    """-> the HTTP method a `gh` command sends: its LAST -X (or --method), else POST when it passes fields or --input, else GET. Short flags may be
+    joined (-iXPOST, -XPUT, -X=PUT, -fkey=v)."""
+    method, fields, skip = None, False, False
     for i, a in enumerate(args):
-        if a in ("-X", "--method") and i + 1 < len(args):
-            method = args[i + 1]
-        elif a.startswith("--method="):
-            method = a[len("--method="):]
-        elif a.startswith("-X") and len(a) > 2:
-            method = a[2:].lstrip("=")  # -XPUT or -X=PUT
-        fields = fields or a in ("-f", "-F") or a.split("=")[0] in ("--field", "--raw-field", "--input") or (a[:2] in ("-f", "-F") and len(a) > 2 and a[2] != "-")
+        if skip:  # the value of a flag that takes one: it is no flag itself
+            skip = False
+            continue
+        if a.startswith("--"):
+            if a == "--method" and i + 1 < len(args):
+                method = args[i + 1]
+            elif a.startswith("--method="):
+                method = a[len("--method="):]
+            fields = fields or a.split("=")[0] in ("--field", "--raw-field", "--input")
+            skip = a in ROUTE_OPTIONS and "=" not in a
+        elif a.startswith("-") and len(a) > 1:
+            for j, ch in enumerate(a[1:], 1):
+                if ch not in SHORT_VALUE_FLAGS:
+                    continue  # a flag with no value, such as -i: the next letter of the cluster is a flag too
+                rest = a[j + 1:]
+                if ch == "X":
+                    method = rest.lstrip("=") if rest else (args[i + 1] if i + 1 < len(args) else method)
+                elif ch in "fF":
+                    fields = True
+                skip = not rest
+                break
     return (method or ("POST" if fields else "GET")).upper()
 
 
@@ -142,20 +168,34 @@ def read_token(folder):
         return None
 
 
-def write_token(folder, token, expires):
-    """Cache the token in the folder's token.json: written to a temp file in the folder (mkstemp gives mode 0600), then os.replace, so a reader never
-    sees half a file and two processes that mint at once each leave one whole file. The temp file is removed when the write fails."""
+def write_folder_json(folder, name, data):
+    """Write `data` as folder/name: to a temp file in the folder (mkstemp gives mode 0600), then os.replace, so a reader never sees half a file and
+    two processes that write at once each leave one whole file. The temp file is removed when the write fails."""
     fd, tmp = tempfile.mkstemp(prefix=".token-", dir=folder)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"token": token, "expires": int(expires)}, f)
-        os.replace(tmp, os.path.join(folder, "token.json"))
+            json.dump(data, f)
+        os.replace(tmp, os.path.join(folder, name))
     except BaseException:
         try:
             os.unlink(tmp)
         except OSError:
             pass
         raise
+
+
+def write_token(folder, token, expires):
+    """Cache the token in the folder's token.json (write_folder_json)."""
+    write_folder_json(folder, "token.json", {"token": token, "expires": int(expires)})
+
+
+def mint_failed_lately(folder):
+    """True when a mint in this folder failed under MINT_FAILED_WINDOW ago. A missing or garbled mint_failed file reads as no."""
+    try:
+        with open(os.path.join(folder, "mint_failed"), encoding="utf-8") as f:
+            return 0 <= time.time() - float(json.load(f)["at"]) < MINT_FAILED_WINDOW
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def drop_token(folder, token):
@@ -173,9 +213,19 @@ def app_token(folder, key, app):
     held = read_token(folder)
     if held and held[1] - time.time() >= APP_TOKEN_FLOOR:
         return held[0]
-    token, expires = mint_app_token(app["app_id"], app["installation_id"], key)
+    if mint_failed_lately(folder):
+        raise RuntimeError("a mint failed under %d minutes ago" % (MINT_FAILED_WINDOW // 60))
+    try:
+        token, expires = mint_app_token(app["app_id"], app["installation_id"], key)
+    except Exception:
+        try:
+            write_folder_json(folder, "mint_failed", {"at": time.time()})
+        except OSError:
+            pass  # the marker only saves a mint attempt
+        raise
     try:
         write_token(folder, token, expires)
+        os.unlink(os.path.join(folder, "mint_failed"))
     except OSError:
         pass  # the cache only saves a mint: an unwritable folder never stops a read
     return token
@@ -249,7 +299,7 @@ def run_as_owner(real, args):
 
 def main(real, args):
     """Run `real` (the real gh) with `args`: with an App's token when args are an App read (app_read_repo) and an App reads the repo, else as the owner.
-    A failure that is a refusal (APP_REFUSED) runs the call again as the owner, and a 401 also drops the cached token. Never returns."""
+    A failure that is a refusal (SHIM_REFUSED) runs the call again as the owner, and a 401 also drops the cached token. Never returns."""
     if os.environ.get(OWNER_ENV):
         run_as_owner(real, args)
     token = None
@@ -266,14 +316,14 @@ def main(real, args):
     if not token:
         run_as_owner(real, args)
     r = _nowindow.run([real, *args], env={**os.environ, "GH_TOKEN": token}, capture_output=True)
-    said = (r.stdout + r.stderr).decode("utf-8", "replace").replace(token, "***")
-    refused = APP_REFUSED.search(said) if r.returncode else None
+    out, err = (b.replace(token.encode(), b"***") for b in (r.stdout, r.stderr))  # the bytes that are written carry no token, as merge.py's call does
+    refused = SHIM_REFUSED.search((out + err).decode("utf-8", "replace")) if r.returncode else None
     if refused:
         if refused.group(1) == "401":
             drop_token(folder, token)
         run_as_owner(real, args)
-    sys.stdout.buffer.write(r.stdout)
+    sys.stdout.buffer.write(out)
     sys.stdout.buffer.flush()
-    sys.stderr.buffer.write(r.stderr)
+    sys.stderr.buffer.write(err)
     sys.stderr.buffer.flush()
     sys.exit(r.returncode)
