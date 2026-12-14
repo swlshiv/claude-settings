@@ -8,6 +8,13 @@ import os
 import re
 from typing import Any, Optional
 
+# The two lines the merge tool prints for a pull request that is merged: the merge it made ({n} the pull request, {commit} the
+# first nine characters of the merge commit), and the after-merge run on a pull request the queue merged. merge/merge.py
+# prints them; lint/report_guard.py reads them in a tool result as the turn's landing (rule output-landing-turn-ends-with-report).
+MERGE_DEV_FLAG = "--dev"  # the launcher's own flag (merge/launch.py): it runs the checkout's tree and strips the flag before merge.py parses the rest
+MERGED_AS_LINE = "merge: #{n} merged as {commit}."
+MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running the after-merge steps only."
+
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
 
@@ -34,7 +41,7 @@ REMOTE_OUTWARD_TOOLS = tuple(REMOTE_SERVER + "__" + short for short in (
     "request_computer_folder"))
 
 # The tools that set a check-in: a scheduled wake the session sets for itself. The one home: hooks/stall_watch.py reads
-# a CI-wait check-in from it, and lint/report_guard.py reads the check-in that confirms a queued desktop send.
+# a CI-wait check-in from it, and lint/_transcript.py reads the check-in that clears a queued desktop send.
 CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
 # The desktop app's green check-in, in the order the remedy offers it: CronCreate (with recurring false) first, and
 # ScheduleWakeup where CronCreate is not there. The app has no send_later, and no create_trigger on macOS (measured).
@@ -48,7 +55,7 @@ def checkin_tool(name: str) -> Optional[str]:
     """The short check-in tool name (a CI_CHECKIN_TOOLS entry) that the tool call name `name` is, or None. A check-in is
     a bare name, or a name on the remote server (REMOTE_SERVER + "__" + short). A tool of any other MCP server is no
     check-in, though its short name matches (Neon's database create_trigger). The one reader of a call name for a
-    check-in: hooks/stall_watch.py and lint/report_guard.py call it."""
+    check-in: hooks/stall_watch.py and lint/_transcript.py (`one_time_checkin`) call it."""
     prefix = REMOTE_SERVER + "__"
     short = name[len(prefix):] if name.startswith(prefix) else name
     return short if short in CI_CHECKIN_TOOLS else None

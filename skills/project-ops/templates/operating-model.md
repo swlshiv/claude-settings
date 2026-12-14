@@ -1,7 +1,7 @@
 # Operating model
 
-Paste this into the project instructions. Replace each `<placeholder>`. The roster is not pasted: it lives on the record branch
-(`roster.md` is its form; ruling R22).
+Paste this into the project instructions. Replace each `<placeholder>`. The roster is not pasted: it is derived from the hat leases
+(`roster.md` is its form; decision `lease`, owner pick 15:41 CST Dec 11, 2026).
 
 ## Session tiers
 
@@ -54,8 +54,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   Triage splices the block into the repo's one page and publishes it (skill `roadmap`). Triage reviews the whole roadmap at each batch merge and when the owner
   asks. At each review, triage reads standing sessions' `Recovered:` lines, counts their `Handoff gave:` lines, and brings the no-limit
   rotation ruling (claude-settings decision `session-tiers`) back to the owner if losses repeat.
-  Triage also writes the roster on the record branch (ruling R22, a respawn rewrites every session id at once)
-  and the rulings store, one file per owner ruling, stating each ruling once, in plain words with its date, and keeping his exact words only for a grant (decision `cull-rules`; ruling R59,
+  Triage also writes the rulings store, one file per owner ruling, stating each ruling once, in plain words with its date, and keeping his exact words only for a grant (decision `cull-rules`; ruling R59,
   a ruling governs at once; `lint/ruled_store.py` checks the store).
   It closes the build's stale drafts once, then at each batch (decision `stalled-steps`; step
   `stale-draft-joint-pass`).
@@ -70,7 +69,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   and `--confirm --express` are in the merge tool's usage.
   It runs `merge <pr> --confirm --head <sha>` on the integration PR while it is a draft, with the head
   its CI ran on. That step rebuilds the
-  records page and pushes it. When the draft run of the pushed head shows, the batch runner marks
+  records page and pushes it. A repo that lists the page in `.gitignore` has none to push (claude-settings does: CI writes its page to the `pages` branch). When the draft run of the pushed head shows, the batch runner marks
   the PR ready, so the branch is final at ready (claude-settings
   record `records-index-at-merge`). Then it runs `--confirm --head <sha>` again to merge, with the head
   the ready run ran on. Until the cutover, batches overlap
@@ -85,7 +84,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   terminal, never to a log only. A runner that merges a second checkout runs `~/.claude/bin/merge -C <checkout> <pr> --confirm`,
   never `cd X && merge`, and only when its own record names that checkout's repo (claude-settings record
   `merge-confirm-repo`). It runs the confirm in the foreground (Bash timeout up to 600000), never with
-  `run_in_background`: a background call misses the allow rule and the auto-mode classifier refuses it. It dispatches no deferred step. Each CI or merge alarm wakes it, and it fixes the alarm or brings it to the coordinator (ruling R53). A red job wakes it at once (ruling R50). It runs Sonnet 5.5 at medium effort (ruling R52).
+  `run_in_background`: a background call misses the allow rule and the auto-mode classifier refuses it. It dispatches no deferred step. Each CI or merge alarm wakes it, and it fixes the alarm or brings it to the coordinator (ruling R53). A red job wakes it at once (ruling R50). It runs its `batch runner, in this repo and in child repos` row of decision `agent-model-cap` (ruling R52).
   Its working state (merge queue order, folds and their members, gos, holds with their end events, archive pass) lives in one file on the record branch,
   `plans/runner-state.json` (decision `runner-state-on-record`). The runner cannot push to that branch: triage is its one writer. After each merge the runner sends triage one message with
   `mcp__claude-code-remote__send_message`: `RUNNER-STATE <owner/repo> v<N> after merge #<PR>`, then the whole file as JSON, with `version` one higher than the last. It reads triage's answer (the commit)
@@ -96,7 +95,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   (it fills `repo`, `runner`, `writtenAt`, `afterMerge` and the lists) and sends it as `v1`; triage checks it with `--first`. Any other read error is unknown, never empty: the runner merges nothing and tells the coordinator.
   A committed version below its last sent one means that a merge is missing: it rebuilds that merge from main's log since the file's `afterMerge.commit`
   and sends the next version. Its handoff holds one pointer line and never the list, and before it ends a handoff it runs `python3 skills/project-ops/scripts/check_runner_state.py handoff <file>`.
-  Of the merge work, the runner keeps only the merge itself and the CI wait for it. The merge lock serializes the merge. It hands the rest of that work to agents (Sonnet, the ceiling in decision `agent-model-cap`), and it builds only as rule `roles-orchestrator-never-builds` allows:
+  Of the merge work, the runner keeps only the merge itself and the CI wait for it. The merge lock serializes the merge. It hands the rest of that work to agents (on their rows, with the ceiling of decision `agent-model-cap`), and it builds only as rule `roles-orchestrator-never-builds` allows:
   - Each PR close comes from the PR ledger's replaced lines (decision `pr-ledger`, read by `merge --reviewed`; the act is in decision `session-tiers`, archiving lanes), with its comment: one agent per close. A step close stays with triage.
   - It runs `merge --lane-lint <pr>` once per lane, all lanes in parallel, one agent per lane.
   - Long reads go to agents: `merge --reviewed --root`, and the job minutes of a run. The agent returns the verdict, never the stream.
@@ -162,10 +161,12 @@ parent, or miss a message while busy.
      `role-handoff.md`, with that time. The file names each wait it handed over, the home of
      the open waiting-page items (the items collection, by URL, never each item), and each page to watch. It runs
      `python3 ~/.claude/skills/project-ops/scripts/check_handoff.py <file>` on the file and
-     fixes each problem before the successor starts.
+     fixes each problem before the successor starts. It then gives back its hat lease (`lease give <hat>`), so the successor can take it.
   4. The coordinator archives the old session, then the coordinator starts the successor from the hand-off file
-     and sends triage the new id in the same turn. Triage rewrites the roster line on the record
-     branch (ruling R22). The coordinator sends no broadcast. Sessions read the roster.
+     and sends triage the new id in the same turn. The successor takes its hat lease (`lease take <hat>`) at its
+     start. If the take reads `held` (the dead holder never gave back its lease), the coordinator asks the owner to
+     lift it (`lease lift <hat>`): only give back or the owner's lift ends a standing lease. No roster row is written;
+     the roster is the leases. The coordinator sends no broadcast. Sessions read the roster.
   5. The successor watches each page at once (`ArtifactComments` action `watch`, on each `Watch:` URL),
      before any other act. It reads each page's comments since the time in the hand-off file.
      It rewrites `owner` on each inherited open item to itself. An item's `owner` is the session

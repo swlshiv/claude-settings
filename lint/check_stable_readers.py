@@ -29,7 +29,7 @@ CODE_DIRS = ("hooks", "lint", "merge", "actions")
 CONFIG = ".github/stamp.json"  # glossary-ok: the file the readers read, by its real name; a git path, so forward slashes on every OS (merge/merge.py DEFAULT_CONFIG; a child loads the tree's own merge.py, so this parent does not import it)
 KEYS = {  # the data each reader reads, named in a finding
     "parse_config": CONFIG + " merge block", "ready_job_groups": "merge.readyChecks", "base_job_caps": ".github/workflows",
-    "base_stamp": "kinds", "page_is_generated": "the records page", "pinned_required": "merge.requiredChecks", "cite_form": "cite.form",  # glossary-ok: the reader's name in merge/merge.py
+    "base_stamp": "kinds", "page_is_generated": "the records page", "pinned_required": "merge.requiredChecks", "cite_form": "cite.form", "ignore_clashes": "merge.ignoreChecks and the workflow names",  # glossary-ok: the reader's name in merge/merge.py
 }
 CHANGED = "data_changed"  # the probe's own key: the data files the pull request changes against the base, not a reader
 PROBE_SECONDS, CATALOG_SECONDS = 300, 120  # unmeasured: the longest read is one worktree add and one generator run
@@ -80,6 +80,8 @@ def probe(code_tree, data, base_ref):
         untouched = base_ref and merge.git(data, "diff", "--quiet", base_ref, "HEAD", "--", page)[0] == 0
         if not untouched:
             read("page_is_generated", lambda: merge.page_is_generated(data, merge.git(data, "rev-parse", "HEAD")[1]))
+    if hasattr(merge, "ignore_clashes") and isinstance(cfg, dict):  # the stable copy may predate it: its key is then left out, never an error
+        read("ignore_clashes", lambda: merge.ignore_clashes(data, merge.ignore_checks(copy.deepcopy(cfg))))
     import guard_merge  # noqa: E402  hooks/guard_merge.py of this code tree
     guard_merge._MERGE_MODULE.append(merge)  # its merge_module() would load the live clone's tool: this tree's own is the one under test
     read("pinned_required", lambda: guard_merge.pinned_required(data))
@@ -132,6 +134,15 @@ def compare(stable, head):
     return findings, differences
 
 
+def ignore_clash_findings(head):
+    """One finding for a read of the head's reader merge.ignore_clashes that refused the tree or found an ignored run name that two workflow files share. Never waived: a refusal is not a difference of readers."""
+    got = head.get("ignore_clashes", {})
+    if "error" in got:
+        return [f"ignore_clashes ({KEYS['ignore_clashes']}): the head's reader refuses this tree: {got['error']}"]
+    return [f"ignore_clashes ({KEYS['ignore_clashes']}): {name} is the run name of {', '.join(files)}, so every reader leaves the runs of all of them out of a verdict; give each of the others another name"
+            for name, files in got.get("value", {}).items()]
+
+
 def catalog_finding(stable_tree, head_tree):
     """The stable copy's records generator in check mode on the head tree. -> a finding, or None."""
     cmd = [sys.executable, "-I", os.path.join(stable_tree, "lint", "hook_catalog.py"), "--records-only", "--check", "--root", head_tree]
@@ -175,7 +186,7 @@ def main(argv):
         changed = head.pop(CHANGED, None)
         stable.pop(CHANGED, None)
         found, differences = compare(stable, head)
-        findings += found
+        findings += found + ignore_clash_findings(head)
         if changed is not None and not changed["value"]:
             waived = differences
         else:
