@@ -7,7 +7,7 @@ import {
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
-  accountReading, readSaved, resumeMessage,
+  accountReading, readSaved, resumeMessage, isModPrompt,
   cpuLines, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
@@ -88,8 +88,8 @@ export function register(on) {
     if (!e.agentId) {
       gen++
       tracker.turnStart()
-      // Both run on their own; the hook waits at most GRACE_MS.
-      await soon($, Promise.all([loadReadings($), flush($, false)]))
+      // All run on their own; the hook waits at most GRACE_MS.
+      await soon($, Promise.all([loadReadings($), flush($, false), unmarkStopped($, e.text)]))
     }
     return result
   })
@@ -303,12 +303,13 @@ async function windDown($) {
     const id = await ident($)
     if (!isSessionId(id) || id === staleId) return
     const at = brakeWindDown(brake.rows)
+    const { level } = brakeLevelAt(usageWindows, await $.clock.now()) // null when every window's reset time has passed
     // A reload inside a crossing leaves windFor empty: read the marker first, so its line decides whether the crossing goes on.
     if (windFor !== id && windClear !== id) {
       const marker = await bounded($, $.store.get('brake:' + id))
       if (marker) { windFor = id; windLine = typeof marker.line === 'number' ? marker.line : at }
     }
-    if (typeof usage !== 'number' || (usage < at && !(windFor === id && usage >= Math.min(at, windLine || at)))) {
+    if (level === null || (level < at && !(windFor === id && level >= Math.min(at, windLine || at)))) {
       if (windClear === id) return
       await $.store.delete('brake:' + id)
       windClear = id
@@ -413,6 +414,15 @@ async function markStopped($, id) {
     await bounded($, $.store.set('stopped:' + id, { at: await $.clock.now() }))
     await bounded($, $.store.delete('resume:' + id))
   } catch (err) { note($, 'stop mark not written: ' + (err && err.message)) }
+}
+
+// A turn the person types ends the stop. An empty text is a turn with no typed prompt, such as a continuation.
+async function unmarkStopped($, text) {
+  try {
+    if (!String(text ?? '').trim() || isModPrompt(text)) return
+    const id = await ident($)
+    if (!ended && isSessionId(id) && id !== staleId) await $.store.delete('stopped:' + id)
+  } catch (err) { note($, 'stop mark not cleared: ' + (err && err.message)) }
 }
 
 // The rows marked stopped, and the unmarked ones at or over the wind-down line by the newest reading of their own account.

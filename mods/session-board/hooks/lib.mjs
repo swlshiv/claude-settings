@@ -434,7 +434,7 @@ export const BRAKE_LEVELS = [
     refuses: c => isNewWorkSpawn(c.tool, c.input),
   },
   {
-    at: 92, word: 'hardstop', name: 'hardstop, the saving step',
+    at: 92, word: 'save', name: 'save, the saving step',
     what: "every call is refused, but the main session's git push, status, add or commit and its handoff read and write",
     text: "Saving step: every call is refused, an agent's too, except in the main session one git push, status, add or commit line and the read and write of your own handoff. Commit and push your work, write your handoff, and stop.",
     refuses: c => {
@@ -443,9 +443,9 @@ export const BRAKE_LEVELS = [
     },
   },
   {
-    at: 96, word: 'block', name: 'block',
+    at: 96, word: 'hardstop', name: 'hardstop',
     what: 'every call is refused',
-    text: "Block: every call is refused. Only the person's typed override lifts it.",
+    text: "Hardstop: every call is refused. Only the person's typed override lifts it.",
     refuses: () => true,
   },
 ]
@@ -660,14 +660,19 @@ export const BRAKE_PY = [
 // What `safeStop` returns once the prompt is queued. The wind-down reads it to know the prompt went.
 export const SAFE_STOP_SENT = 'Safe stop sent.'
 
+// How each prompt the mod sends opens, so a turn it started is told from one the person typed.
+const SAFE_STOP_LEAD = 'Safe stop. Finish or park the step you are on.'
+const RESUME_LEAD = 'Resume. The person pressed Resume on /board.'
+export const isModPrompt = text => text.startsWith(SAFE_STOP_LEAD) || text.startsWith(RESUME_LEAD)
+
 // /safe-stop. The text goes to the session as a prompt. The handoff hook's own prompt file holds
 // the rules for the file itself. No handoff writer lives in this mod.
 export const safeStopMessage = (prompt, handoff) =>
-  `Safe stop. Finish or park the step you are on. Start no new work and no new agent. Then follow ${prompt} and write your handoff at ${handoff}: the whole file, replacing any old one, never append. When done, reply with one blockquote that holds bold Done, Deviations and Next, with the branch, the uncommitted files, the unpushed commits and the running agents`
+  `${SAFE_STOP_LEAD} Start no new work and no new agent. Then follow ${prompt} and write your handoff at ${handoff}: the whole file, replacing any old one, never append. When done, reply with one blockquote that holds bold Done, Deviations, Input Needed and Next, with the branch, the uncommitted files, the unpushed commits and the running agents`
 
 // What a session sends itself after a Resume press on /board.
 export const resumeMessage = handoff =>
-  `Resume. The person pressed Resume on /board. Read your handoff at ${handoff} and go on from its next steps.`
+  `${RESUME_LEAD} Read your handoff at ${handoff} and go on from its next steps.`
 
 export function safeStopPlan(text, missing) {
   const steps = ["/safe-stop would: (1) ask the installed handoff hook (hooks/precompact_handoff.py) for this session's handoff and prompt paths; (2) send this session one prompt."]
