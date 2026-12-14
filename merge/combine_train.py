@@ -15,7 +15,8 @@ Its writes are git objects (`git merge-tree`, `git commit-tree`) in the checkout
   with --queue, the queued batches' members are the ready backlog. With no --queue, the members are merge.reviewed_read's rows whose act is `lane lint` (a head with no proof yet; a `batch` row holds a lint PASS or a green rollup and merges alone, stamp first-proof), in
   number order, each at the head its row reads. A row whose pull's base ref is not main drops first (the base filter); the lowest-numbered member left is
   the front PR (session reading, 11:41 CST Nov 20), which merges alone and is never a member. A reviewed draft with a lint PASS on its current head is a member too, unless an open integration PR carries it
-  (merge.ready_batch_numbers). A row of any other act stays out. With or without --queue, a member whose queued head has a failed job, or whose runs cannot be read
+  (merge.ready_batch_numbers). A row of any other act stays out. With or without --queue, a member that is not free (not_free) is no member: it prints `not a member #N`, it is no
+  `Dropped:` line (no clash put it out, so it must not feed the clash rate), and a failed read of read_holds prints unknown, builds nothing and exits 2. With or without --queue, a member whose queued head has a failed job, or whose runs cannot be read
   (named unknown), leaves by name before the count is judged again (owner word, 15:14 CST Nov 25: drop a failing member; merge.Host.batch_member_runs, which reads no run under stamp requiredChecks none and skips a job merge.ignoreChecks names).
   With fewer than two members left (none, or one after the runs' leavers) the run prints `merge alone`, builds nothing and exits 3 (2 when a read was unknown). Otherwise it builds the local branch merge.integration_branch(NAME) from the newest origin/main (one fetch): one no-ff merge commit per kept member,
   in queue order, so the first-parent chain is the build order and each second parent is a member head. A member's live head is read at
@@ -52,7 +53,7 @@ The clash rate is the members a pair clash left out, over the pairs tried (a gro
 A number the tool did not measure prints `unknown` or `n/a (reason)`, never 0 and never a guess.
 Exit: 0 ok, 1 a member left out or a check failed, 2 something unknown or a run that could not start (a git that is not on PATH included), 3 --build merges alone (fewer than two members).
 Cost: per fold, one `git merge-tree` start per member (against main) and per pair tried and one `git commit-tree` start per merge; per round, one ci-job run per job of the checks when they have a home;
-with --lint, one more ci-job run per batch. --build adds two fetches (origin/main, then refs/pull/N/head of the members), one `git ls-remote`, and the gh reads of merge.reviewed_read when it has no --queue; with or without --queue it adds one more fetch of main (load_config in Host.batch_member_runs; fetch_main fetches it again, which this tool leaves as two) and,
+with --lint, one more ci-job run per batch. --build adds two fetches (origin/main, then refs/pull/N/head of the members), one `git ls-remote`, and the gh reads of merge.reviewed_read when it has no --queue; with or without --queue it adds the reads of read_holds and one more fetch of main (load_config in Host.batch_member_runs; fetch_main fetches it again, which this tool leaves as two) and,
 per member of a folded batch, the two gh calls of Host.checks (check runs, statuses; one more `gh run list` when the rows link several runs), none under requiredChecks none. One temporary worktree per batch. Nothing is logged or left running.
 """
 import argparse
@@ -659,7 +660,6 @@ def build(args, heads, members):
     if gone:
         print(f"unknown (the queue file's prs hold no head for {tag(gone)})")
         return 2
-    members_in = len(members)
     branch = merge.integration_branch(args.name)
     if not git(args.root, "rev-parse", "--verify", "-q", f"refs/heads/{branch}")[0]:
         print(f"unknown: the branch {branch} already exists in {args.root}; this run replaces no branch. Pick another --name")
@@ -668,6 +668,20 @@ def build(args, heads, members):
     if why:
         print(f"unknown: {why}")
         return 2
+    holds = read_holds(merge.Host(cwd=args.root))  # the same rule the verdict and the hint judge by
+    why = unread(holds)
+    if why:
+        print(f"unknown: {why}, so no integration branch is built")
+        return 2
+    held = {m: not_free(m, holds) for m in members}
+    for m in members:
+        if held[m]:
+            print(f"not a member #{m}: {held[m]}")
+    members = [m for m in members if not held[m]]
+    if len(members) < 2:
+        print(f"merge alone: {len(members)} of the {len(held)} ready members can join a batch, fewer than two; no integration branch built")
+        return 3
+    members_in = len(members)
     try:  # after the branch check and the fetch of main, so a refused name or a failed fetch reads no run and names itself; a queued build judges its members the same way a list build does
         members, runs_left = merge.Host(cwd=args.root).batch_member_runs(members, heads)
     except Exception as e:  # merge.py's Stop (an unreadable stamp) is not in the tool's allowed merge.py names; any failed read is unknown, never a build
