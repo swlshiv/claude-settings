@@ -162,7 +162,7 @@ MUTANTS_DIR = "hooks/mutants"
 # The section files of GUARD_SUITE, which runs them in its own globals.
 SECTION_GLOB = "tests/guard/*"
 
-# The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
+# The suites checks.yml runs in shard jobs or in a step of their own (glob -> reason).
 HEAVY = {
     GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     SECTION_GLOB: "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",

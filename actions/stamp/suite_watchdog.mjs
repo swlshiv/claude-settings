@@ -1,8 +1,10 @@
 // The watchdog for test_stamp.mjs. Run normally, the suite re-runs itself as a child with piped stdio,
-// so no process under it holds the runner's output pipe. The watchdog sets no time limit: a hang ends
-// under the hang stop of the CI step (decision time-limits-end-hangs-only). After the child closes,
-// normally or not, the watchdog finds each process the suite started that still runs, kills it, names
-// it and exits 1. On a signal it names the running test, kills the process tree and exits 1.
+// so no process under it holds the runner's output pipe. The watchdog sets no time limit on the suite run:
+// in CI a hung suite ends under the hang stop of its step (decision time-limits-end-hangs-only). Its own
+// helper commands are each bounded, and a suite that exited while a process it started still holds its
+// output is stopped after a short wait. After the child closes, normally or not, the watchdog finds each
+// process the suite started that still runs, kills it, names it and exits 1. On a signal it names the
+// running test, kills the process tree and exits 1.
 //
 // What the suite leaves running. The watchdog finds each process the suite started that still runs,
 // by a mark that survives a detach or a dead parent, never by image name or parent pid:

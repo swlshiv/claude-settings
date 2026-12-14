@@ -106,8 +106,8 @@
 # it leaves out prints `not run`, which is no verdict.
 # A step's `if:` reads a needs.scope.outputs flag (== 'true' or != 'false') as true, except under --lint or --scoped with a base: there the repo's
 # .github/scripts/ci-scope.sh runs as CI's scope job runs it (EVENT=pull_request, BASE_SHA the base, PR_HEAD the head, no GREEN_HEAD), and
-# a step whose flag reads false prints skipped, as CI skips it. A script that is missing or fails, or a flag it omits, leaves the step to
-# run (a negated read of that flag too) and prints one `UNKNOWN scope` line (no exit change). Cost: one bash process and one temp file per --lint or --scoped run with a base, 60 s at most.
+# a step whose flag reads false prints skipped, as CI skips it. A script that is missing, fails or hangs, or a flag it omits, leaves the step to
+# run (a negated read of that flag too) and prints one `UNKNOWN scope` line (no exit change). Cost: one bash process and two temp files per --lint or --scoped run with a base; only the hang stop ends the script.
 # --scoped (only with --step and --base; else a usage error, exit 2) reads the same flags for the named steps: merge's ready pass passes it, so
 # a named step whose flag reads false is skipped as CI skips it, and merge reads that one skip as a pass. Without it a named step with a false if: is unknown.
 # !cancelled(), always() and success() read as true,
@@ -197,7 +197,6 @@ from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pa
 import pin_files  # noqa: E402  the one home of the files the ste-lint pin hashes (hooks/pin_files.py)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
-SCOPE_SCRIPT_LIMIT = 60  # seconds the scope script may run. A fail-safe, not a cap on a hang: past it no flag is known and every scope-gated step runs (scope_flags); decision time-limits-end-hangs-only, row "Scope script limit"
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
 PREAMBLE_MARK = "ci-job-preamble-done"
 VERDICT_HANG_LINE = _nowindow.HANG_LINE  # bin/verdict's hang line: the one pattern, in hooks/_nowindow.py
@@ -294,29 +293,18 @@ SCOPE = {"flags": None, "why": None, "unknown": set()}  # flags: {name: "true"|"
 
 def select_suites(top, base):
     """(the set of suites the one selector, `hooks/mutate_guard.py --lint-suites <base>`, picks for the diff base...HEAD, None) or (None, why it could not run).
-    It has no time limit: the hang stop (bin/verdict hang_wait, decision hang-stop) ends it, at $VERDICT_HANG_SECONDS or the default.
-    The merge tool's sh_until_hang has the same shape; ci-job does not import the merge tool, and here stderr is kept for the reason."""
-    verdict = _nowindow.load_verdict()
-    hang = verdict.hang_seconds() if "VERDICT_HANG_SECONDS" in os.environ else _nowindow.HANG_SECONDS_DEFAULT
+    It has no time limit: only the hang stop ends it (bin/verdict run_until_hang, decision hang-stop). stderr is kept apart, for the reason."""
     try:
-        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-            _nowindow.warm_job_api()
-            proc = _nowindow.Popen([sys.executable, os.path.join(os.path.dirname(BIN), "hooks", "mutate_guard.py"), "--lint-suites", base],
-                                   cwd=top, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
-            _nowindow.put_in_job(proc)
-            try:
-                with _nowindow.forward_signals(proc):
-                    code, stopped = verdict.hang_wait(proc, out, hang)
-            except BaseException:  # Ctrl-C to ci-job alone leaves the selector's tree running
-                _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
-                proc.kill()
-                raise
-            out.seek(0), err.seek(0)
-            text, errors = (f.read().decode("utf-8", errors="replace") for f in (out, err))
+        with tempfile.TemporaryFile() as err:
+            code, text, hung = _nowindow.load_verdict().run_until_hang(
+                [sys.executable, os.path.join(os.path.dirname(BIN), "hooks", "mutate_guard.py"), "--lint-suites", base],
+                stderr=err, cwd=top, stdin=subprocess.DEVNULL)
+            err.seek(0)
+            errors = err.read().decode("utf-8", errors="replace")
     except OSError as e:
         return None, str(e)
-    if stopped:
-        return None, "the selector printed nothing and used no CPU for %d s, so the hang stop ended it" % hang
+    if hung:
+        return None, "the selector printed nothing and used no CPU for %d s, so the hang stop ended it" % hung
     if code == 0:
         return set(text.split()), None
     return None, ((text + errors).strip().splitlines() or ["exit %d with no message" % code])[-1]
@@ -341,7 +329,8 @@ def scope_term(m, unknown=" T "):
 
 def scope_flags(top, base_sha, head_ref, head_sha, files=None):
     """(flags, why): the name=value lines the repo's ci-scope.sh writes for this diff, run as CI's scope job runs it on a pull
-    request. (None, why) when the script is missing or fails: no flag is known, and each scope-gated step runs.
+    request. (None, why) when the script is missing, fails or hangs: no flag is known, and each scope-gated step runs. The script has no
+    time limit: only the hang stop ends it (bin/verdict run_until_hang, decision hang-stop).
     files: the paths to read in place of the diff (the script's SCOPE_FILES), which leaves out the guard-inputs pass; the landed-dir rule reads the range's added files."""
     script = os.path.join(top, *SCOPE_SCRIPT.split("/"))
     if not os.path.isfile(script):
@@ -358,14 +347,13 @@ def scope_flags(top, base_sha, head_ref, head_sha, files=None):
     if files:
         env["SCOPE_FILES"] = "\n".join(files)
     try:
-        done = _nowindow.run(argv + [slashed(script)], cwd=top, env=env, capture_output=True, text=True, encoding="utf-8",
-                             stdin=subprocess.DEVNULL, timeout=SCOPE_SCRIPT_LIMIT, tree=True)
-        if done.returncode != 0:
-            return None, ((done.stderr + done.stdout).strip().splitlines() or ["exit %d with no message" % done.returncode])[-1]
+        code, text, hung = _nowindow.load_verdict().run_until_hang(argv + [slashed(script)], cwd=top, env=env, stdin=subprocess.DEVNULL)
+        if hung:
+            return None, "the script printed nothing and used no CPU for %d s, so the hang stop ended it" % hung
+        if code != 0:
+            return None, (text.strip().splitlines() or ["exit %d with no message" % code])[-1]
         with open(out, encoding="utf-8") as f:
             return dict(ln.strip().split("=", 1) for ln in f if "=" in ln), None
-    except subprocess.TimeoutExpired:
-        return None, "the script ran past %d s and was stopped" % SCOPE_SCRIPT_LIMIT
     except (OSError, ValueError) as e:
         return None, str(e)
     finally:

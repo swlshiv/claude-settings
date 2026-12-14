@@ -13,7 +13,8 @@ description: >
   `Known-defect-changed: <id>`. A defect that is MISS or UNKNOWN, or an id that is MISSING or CHANGED, fails the action
   (decision ci-unknown-is-red): that step is the only one that can. Both JSON logs go up as one artifact, `mutation-report`. The caller needs actions/checkout
   with fetch-depth 0 so the history reaches the base. A workflow_dispatch run reads the default branch. A push or a
-  schedule has no batch to report, so the action skips there.
+  schedule has no batch to report, so the action skips there. The action sets no time limit on the run or on a suite:
+  the hang stop of each step ends a hung one. The tool still bounds each mutant of the catch share by its clean run time.
 inputs:
   profile:
     description: "A REPLAY_PROFILES name in hooks/mutate_guard.py: how to read the caller's repository."
@@ -26,14 +27,6 @@ inputs:
     description: Mutants in all. The default is the figure measured for this repository's profile.
     required: false
     default: "10"
-  budget:
-    description: Wall seconds per profile part. When they pass, running suites are killed and each mutant left counts as not run.
-    required: false
-    default: "1800"
-  suite-timeout:
-    description: Seconds before one suite run is killed.
-    required: false
-    default: "180"
 runs:
   using: composite
   steps:
@@ -43,8 +36,6 @@ runs:
         TOOL: ${{ github.action_path }}/../../hooks/mutate_guard.py
         PROFILE: ${{ inputs.profile }}
         LIMIT: ${{ inputs.limit }}
-        BUDGET: ${{ inputs.budget }}
-        SUITE_TIMEOUT: ${{ inputs.suite-timeout }}
         BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
         EVENT: ${{ github.event_name }}
         OUT: ${{ runner.temp }}/mutation-report
@@ -56,13 +47,16 @@ runs:
         set +e
         case "$EVENT" in pull_request|workflow_dispatch) ;; *) echo "mutation-report: no batch pull request, skipped"; exit 0 ;; esac
         mkdir -p "$OUT"
+        # Without --suite-timeout the tool takes a short default of its own, so the step passes GitHub's job limit
+        # (hooks/limits.json github-job-minutes): the job ends there anyway, and the hang stop ends a hung suite.
+        suite_s=$(python3 -c 'import os, sys; sys.path.insert(0, os.path.dirname(os.environ["TOOL"])); import limits; print(limits.limit("github-job-minutes") * 60)')
         status=0
         if ! git rev-parse --verify -q "refs/remotes/origin/$BASE_REF" > /dev/null; then
           git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" || status=2
         fi
         if [ "$status" = 0 ]; then
           python3 "$TOOL" --changed . --profile "$PROFILE" --base "origin/$BASE_REF" --limit "$LIMIT" \
-            --budget "$BUDGET" --suite-timeout "$SUITE_TIMEOUT" --log "$OUT/changed.json" 2>&1 | tee "$OUT/changed.txt"
+            --suite-timeout "$suite_s" --log "$OUT/changed.json" 2>&1 | tee "$OUT/changed.txt"
           status=${PIPESTATUS[0]}
         else
           echo "cannot fetch the base $BASE_REF" | tee "$OUT/changed.txt"
@@ -89,7 +83,6 @@ runs:
         TOOL: ${{ github.action_path }}/../../hooks/mutate_guard.py
         KNOWN_DEFECTS: ${{ inputs.known-defects }}
         PROFILE: ${{ inputs.profile }}
-        SUITE_TIMEOUT: ${{ inputs.suite-timeout }}
         BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
         EVENT: ${{ github.event_name }}
         OUT: ${{ runner.temp }}/mutation-report
@@ -97,8 +90,11 @@ runs:
         set +e  # the summary is written before the step exits with the tool's code
         case "$EVENT" in pull_request|workflow_dispatch) ;; *) echo "mutation-report: no batch pull request, skipped"; exit 0 ;; esac
         mkdir -p "$OUT"
+        # Without --suite-timeout the tool takes a short default of its own, so the step passes GitHub's job limit
+        # (hooks/limits.json github-job-minutes): the job ends there anyway, and the hang stop ends a hung suite.
+        suite_s=$(python3 -c 'import os, sys; sys.path.insert(0, os.path.dirname(os.environ["TOOL"])); import limits; print(limits.limit("github-job-minutes") * 60)')
         python3 "$TOOL" --known-defects "$KNOWN_DEFECTS" --repo . --profile "$PROFILE" --base "origin/$BASE_REF" \
-          --suite-timeout "$SUITE_TIMEOUT" --log "$OUT/known-defects.json" 2>&1 | tee "$OUT/known-defects.txt"
+          --suite-timeout "$suite_s" --log "$OUT/known-defects.json" 2>&1 | tee "$OUT/known-defects.txt"
         status=${PIPESTATUS[0]}
         {
           echo "### Known defects replayed"

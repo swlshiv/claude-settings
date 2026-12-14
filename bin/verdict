@@ -293,7 +293,7 @@ class Quiet:
         self.since = now  # one line per stretch
 def hang_wait(proc, f, hang):
     """Wait for `proc` under the hang stop at N = `hang` seconds (0: no stop), the child's output being the growth of the open file `f`.
-    -> (rc, None), or (HANG_EXIT, the sample) when the stop ended the child's tree. For a caller that watches its own child (bin/hang-shell, merge.py)."""
+    -> (rc, None), or (HANG_EXIT, the sample) when the stop ended the child's tree. For a caller that watches its own child (bin/hang-shell, run_until_hang)."""
     if not hang: return proc.wait(), None
     tick, now = min(120, max(1.0, hang / 4)), time.monotonic()
     watch, quiet, due = {"seen": 0, "quiet": None, "base": None}, Quiet(proc, f, now), now + tick
@@ -307,6 +307,26 @@ def hang_wait(proc, f, hang):
             if tree is None or not hang_stop(proc, f, 0, tree, full=True): continue
             quiet.record(time.monotonic()); return _nowindow.HANG_EXIT, tree
         quiet.record(time.monotonic()); return rc, None
+def run_until_hang(argv, hang=None, stderr=subprocess.STDOUT, **popen):
+    """Start `argv` and wait for it with no time limit, stopped only on a hang: the one home of that run, for a caller that reads the
+    child's output (bin/ci-job, merge.py, lint/check_debt_retire.py). `hang`: N seconds, None for $VERDICT_HANG_SECONDS or the default.
+    The check reads the growth of stdout, with stderr in it unless `stderr` says otherwise (None: the caller's own). `popen`: cwd, env, stdin.
+    -> (exit code, that output as text, N when the stop ended the child's tree else 0). Raises OSError when the child cannot start."""
+    if hang is None:
+        hang = hang_seconds() if "VERDICT_HANG_SECONDS" in os.environ else _nowindow.HANG_SECONDS_DEFAULT
+    with tempfile.TemporaryFile() as out:
+        _nowindow.warm_job_api()
+        proc = _nowindow.Popen(argv, stdout=out, stderr=stderr, **popen)
+        _nowindow.put_in_job(proc)
+        try:
+            with _nowindow.forward_signals(proc):
+                code, sample = hang_wait(proc, out, hang)
+        except BaseException:  # Ctrl-C to the caller alone leaves the child's tree running
+            _nowindow.kill_tree(proc, signal.SIGTERM)
+            proc.kill()
+            raise
+        out.seek(0)
+        return code, out.read().decode("utf-8", errors="replace"), hang if sample is not None else 0
 def main(argv):
 
     for s in (sys.stdout, sys.stderr): s.reconfigure(encoding="utf-8", errors="replace")  # a cp1252 pipe cannot print the excerpt

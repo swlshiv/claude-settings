@@ -40,7 +40,6 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 
 CASES = ("guardset4", "guardset7", "guardset8")
 SUITE = os.path.join("hooks", "test_install_src.sh")
-TIMEOUT = 280  # the three cases run in about 5 s; this is a hang guard
 MANIFEST = "hooks/guard-set.txt"  # the one list of the guard set's files, beside the guard files it adds to
 COPY_AT = 8  # a line naming this many manifest entries is a copy of the list
 INSTALL_SH, INSTALL_PS1, CI_SCOPE = "install.sh", "install.ps1", ".github/scripts/ci-scope.sh"
@@ -151,14 +150,14 @@ def check_readers():
 
 
 def run_cases():
-    """(failing lines, tail to print or '') for the three suite cases."""
+    """(failing lines, tail to print or '') for the three suite cases. No time limit: the step that runs this check is under the hang stop."""
     if not os.path.exists(os.path.join(ROOT, SUITE)):
         return ["%s does not exist" % SUITE], ""
     try:
-        done = _nowindow.run(["sh", SUITE, *CASES], cwd=ROOT, capture_output=True, text=True, timeout=TIMEOUT)
+        done = _nowindow.run(["sh", SUITE, *CASES], cwd=ROOT, capture_output=True, text=True)
     except OSError as e:
         return ["could not run %s: %s" % (SUITE, e)], ""
-    except Exception as e:  # a timeout reads as a failure, never as a pass
+    except Exception as e:  # any other failed read, such as output that does not decode, is a failure, never a pass
         return ["%s did not finish: %s" % (SUITE, e)], ""
     lines = done.stdout.splitlines()
     failing = []

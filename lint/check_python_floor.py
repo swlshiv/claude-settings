@@ -205,8 +205,8 @@ def imports_vermin(cache):
 
 def clear_stale_work_folders(cache):
     """Remove this check's own stage (`.tmp-`) and `.old-` folders that a killed run left beside `cache` and that are
-    older than STALE_AFTER, so no run still uses them. macOS no longer clears
-    them from the temp folder.
+    older than STALE_AFTER. A run that old is taken for dead: no time limit ends
+    a run, so a live install slower than that can lose its stage and fail. macOS no longer clears them from the temp folder.
     Matches only the name mkdtemp makes from `cache`'s own name, and acts only on a real folder."""
     parent = os.path.dirname(cache)
     own = re.compile(re.escape(os.path.basename(cache)) + r"\.(?:tmp|old)-[a-z0-9_]{8}")

@@ -1210,7 +1210,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # The guard suite's path when all four guard shards succeeded, the scope flag says they ran (a shard whose steps all skip reads success), and every shard's tested tree equals the debt step's tree; else empty, and the check runs it.
           DEBT_RETIRE_SHARD_PROVEN: ${{ needs.checks-guard.result == 'success' && needs.checks-guard-2.result == 'success' && needs.checks-guard-3.result == 'success' && needs.checks-guard-4.result == 'success' && needs.scope.outputs.checks_guard == 'true' && steps.debt_proof_tree.outputs.equal == 'true' && steps.debt_proof_tree.outputs.tree != '' && needs.checks-guard.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-2.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-3.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-4.outputs.tree == steps.debt_proof_tree.outputs.tree && 'hooks/test_guard.py' || '' }}
-        # Main's copy of the classifier and the modules it imports (lint/, hooks/) runs, so a PR cannot rewrite the check that judges its own close.
+        # Main's copy of the classifier and the files it loads (lint/, hooks/, bin/verdict) runs, so a PR cannot rewrite the check that judges its own close.
         # The run is more than one lint command, so `ci-job checks --lint` (lane lint, the small base move) never runs it: it reads the PR body, which only CI has (decision debt-close-runs-retire).
         run: |
           [ -n "$BASE_REF" ] || BASE_REF="${GROUP_BASE_REF#refs/heads/}"  # github.base_ref is empty on a merge group run
@@ -1219,7 +1219,7 @@ jobs:
           [ -z "$GITHUB_REPOSITORY" ] || export GH_REPO="$GITHUB_REPOSITORY"  # gh finds the repository from the checkout, and the CLI runs from a scratch folder
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
-          git archive "origin/$BASE_REF" $(git ls-tree --name-only "origin/$BASE_REF" lint hooks) | tar -x -C "$scratch"
+          git archive "origin/$BASE_REF" $(git ls-tree --name-only "origin/$BASE_REF" lint hooks bin/verdict) | tar -x -C "$scratch"
           (cd "$scratch" && python3 lint/check_debt_retire.py --repo "$OLDPWD" --upstream "origin/$BASE_REF" --head "$HEAD_SHA")
 
       # A red job wakes the watching session at once; ci-done names any the step could not.

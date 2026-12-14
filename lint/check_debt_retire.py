@@ -8,7 +8,8 @@ check reads that debt's Retire paragraph from the base and runs what it names, o
 
   runnable  a backticked span that is a test file the head tracks (test_*.py, *_test.py, *.test.mjs, test_*.mjs,
             test_*.sh) runs as one argv, with no shell, from the head folder. Non-zero is red, except exit 77.
-            A missing interpreter, a failed start, or exit 77 (the test says it could not run here) is unknown.
+            A missing interpreter, a failed start, a hang, or exit 77 (the test says it could not run here) is unknown.
+            A test has no time limit: only the hang stop ends it (bin/verdict run_until_hang, decision hang-stop).
             `<file>::<Name>` (a .py file only; Name = `Class` or `Class.test_method`) runs one case as `python3 <file> <Name>`:
             the run's output must hold unittest's `Ran N tests` line with N >= 1, else red ("ran no case"); a missing case is
             red; a run that only skipped is unknown. A file with no unittest.main( call is red at once ("cannot run one case").
@@ -143,7 +144,7 @@ def installed_checkout(wt):
 
 
 def run_span(wt, span):
-    """(kind, text) for one test: red on a non-zero exit, unknown when it could not run (exit 77 too), else None.
+    """(kind, text) for one test: red on a non-zero exit, unknown when it could not run (exit 77 too) or hung, else None.
     A named span (`<file>::<Name>`) runs as `python3 <file> <Name>`: unittest.main() picks the case from argv."""
     path, name = split_span(span)
     argv = list(INTERPRETERS[os.path.splitext(path)[1]])
@@ -154,17 +155,20 @@ def run_span(wt, span):
         return "red", "%s cannot run one case: the file has no unittest.main( call to read the name from argv" % span
     env = {k: v for k, v in os.environ.items() if k not in CHILD_SECRETS}  # the PR head's test code never reads the CLI's token
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONUNBUFFERED"] = "1"  # stdout and stderr are one stream here: a case's own print stays in place, before the real summary
     try:
-        r = _nowindow.run([exe, *argv[1:], path] + ([name] if name else []), cwd=wt, capture_output=True, encoding="utf-8", errors="replace", env=env)
+        code, output, hung = _nowindow.load_verdict().run_until_hang([exe, *argv[1:], path] + ([name] if name else []), cwd=wt, env=env)
     except OSError as e:
         return "unknown", "%s did not start: %s" % (span, e)
-    if r.returncode == CANNOT_RUN:
+    if hung:
+        return "unknown", "%s hung and was stopped: %s %d s" % (span, _nowindow.HANG_WORDS, hung)
+    if code == CANNOT_RUN:
         return "unknown", "%s could not run here, exit %d" % (span, CANNOT_RUN)
-    if r.returncode:
-        tail = " | ".join((r.stdout + r.stderr).strip().splitlines()[-5:])
-        return "red", "%s exited %d%s" % (span, r.returncode, ": " + tail[:400] if tail else "")
+    if code:
+        tail = " | ".join(output.strip().splitlines()[-5:])
+        return "red", "%s exited %d%s" % (span, code, ": " + tail[:400] if tail else "")
     if name is not None:
-        ran, skipped = unittest_counts(r.stdout + r.stderr)
+        ran, skipped = unittest_counts(output)
         if not ran:  # exit 0 proves nothing here: a file that never reaches unittest.main, or Python < 3.12 on a class with no tests, also exits 0
             return "red", "%s ran no case: the output has no unittest `Ran N tests` line with N >= 1" % span
         if skipped >= ran:
