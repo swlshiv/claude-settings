@@ -1208,8 +1208,8 @@ def run_leg(leg, files, hang=None, skip=None):
 
 
 class VerdictWrapLegs(unittest.TestCase):
-    """Each leg's per-file loop, run on stubs. A file that exits 124 prints HANG, not FAIL, and the loop runs on. A file whose
-    path names the bin/ci-job skip value runs without bin/verdict, and each other file runs through it."""
+    """Each leg's per-file loop, run on stubs. A file that exits 124 prints HANG, not FAIL, and the loop runs on. Every listed file runs
+    through bin/verdict, a file whose path names the bin/ci-job skip value too: a mutation suite gets the same hang stop as any file."""
 
     def test_a_file_that_exits_124_prints_hang_not_fail_and_the_loop_runs_on(self):
         hung, ok = PAIR
@@ -1225,7 +1225,7 @@ class VerdictWrapLegs(unittest.TestCase):
                                 "the %s leg stopped at the hung file: %s did not run" % (leg, ok))
                 self.assertNotEqual(proc.returncode, 0, "the %s leg exits 0 with a hung file: a hang is red" % leg)
 
-    def test_a_file_whose_path_names_the_skip_value_runs_without_bin_verdict(self):
+    def test_a_file_whose_path_names_the_skip_value_runs_through_bin_verdict(self):
         plain = PAIR[0]
         skip_file = "lint/test_%s_probe.py" % hang_default_skip()
         for leg in LEG_NAMES:
@@ -1234,13 +1234,12 @@ class VerdictWrapLegs(unittest.TestCase):
                 cmd = LEG_CMD[leg]
                 self.assertEqual(recorded, [f"{cmd} {plain}", f"{cmd} {skip_file}"],
                                  "the %s leg runs other files or another interpreter than the listed pair" % leg)
-                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{cmd} {plain}")],
-                                 "the %s leg wraps the file that names the skip value, or does not wrap %s" % (leg, plain))
+                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{cmd} {plain}"), (HANG_SECONDS, FULL_LOG, f"{cmd} {skip_file}")],
+                                 "the %s leg runs the file that names the skip value without bin/verdict, so it has no hang stop" % leg)
 
-    def test_the_step_takes_its_skip_value_from_bin_ci_job(self):
-        """The sandbox's bin/ci-job names zzskip as HANG_DEFAULT_SKIP: a file whose path holds zzskip runs bare, and a file whose
-        path holds the real constant (read from the real bin/ci-job by hang_default_skip) is wrapped. A step that keeps a literal
-        skip value gets both wrong."""
+    def test_the_skip_value_no_longer_splits_the_listed_files(self):
+        """The sandbox's bin/ci-job names zzskip as HANG_DEFAULT_SKIP. Every listed file runs through bin/verdict, the file whose path holds
+        zzskip and the one whose path holds the real constant (read from the real bin/ci-job by hang_default_skip) alike."""
         real = hang_default_skip()
         self.assertNotIn("zzskip", real, "the real HANG_DEFAULT_SKIP is zzskip: the sandbox value would name the wrapped file too")
         bare, wrapped = "lint/test_zzskip_probe.py", "lint/test_%s_probe.py" % real
@@ -1251,16 +1250,14 @@ class VerdictWrapLegs(unittest.TestCase):
                 cmd = LEG_CMD[leg]
                 self.assertEqual(recorded, [f"{cmd} {f}" for f in files],
                                  "the %s leg runs other files or another interpreter than the listed trio" % leg)
-                want = [f"{cmd} {PAIR[0]}", f"{cmd} {wrapped}"]
+                want = [f"{cmd} {f}" for f in files]
                 got = [c[2] for c in calls]
-                self.assertEqual(got, want,
-                                 "the %s leg's skip ignores bin/ci-job's HANG_DEFAULT_SKIP (zzskip): it wraps %r, want %r"
-                                 % (leg, got, want))
+                self.assertEqual(got, want, "the %s leg runs a listed file without bin/verdict: it wrapped %r, want %r" % (leg, got, want))
 
 
-# Each job's job-level timeout-minutes, written out here as the expected set. None is no cap. Decision time-limits-end-hangs-only
-# removes every time cap: GitHub's own job limit is the net, and the hang shell stops a hang (decision time-limits-end-hangs-only).
-EXPECTED_JOB_CAPS = {"touched": None, "run": None}
+# The jobs of this workflow, written out here as the expected set. No job sets a time cap: the global scan in
+# lint/test_checks_step_scope.py holds every workflow to none (decision time-limits-end-hangs-only).
+EXPECTED_JOBS = ("run", "touched")
 
 
 def job_names(text):
@@ -1269,24 +1266,14 @@ def job_names(text):
     return re.findall(r"^  ([\w-]+):[ \t]*$", m.group(1), re.M) if m else []
 
 
-def job_cap(text, name):
-    """The job-level timeout-minutes of one job as written (`60`), or None when the job has none."""
-    m = re.search(r"^    timeout-minutes:[ \t]*([^\s#]+)", job_block(text, name) or "", re.M)
-    return m.group(1) if m else None
-
-
 class RunJobCap(unittest.TestCase):
     """No job in this workflow sets a time cap, and the workflow's jobs are the set pinned here."""
 
-    def test_no_job_in_the_lane_touched_workflow_sets_a_time_cap(self):
+    def test_the_lane_touched_workflow_has_the_touched_and_run_jobs(self):
+        # Named failure: a job is added to or dropped from the lane-touched workflow, so the jobs this file pins no longer match it.
         text = read_lane()
-        self.assertEqual(sorted(job_names(text)), sorted(EXPECTED_JOB_CAPS),
-                         "the workflow's jobs differ from main's set, so a job was added or dropped without its cap being pinned here")
-        for name, want in sorted(EXPECTED_JOB_CAPS.items()):
-            with self.subTest(job=name):
-                got = job_cap(text, name)
-                self.assertEqual(got, want, "the %s job sets timeout-minutes %s, a time cap decision time-limits-end-hangs-only removes; want %s"
-                                 % (name, got or "none", want or "none"))
+        self.assertEqual(sorted(job_names(text)), sorted(EXPECTED_JOBS),
+                         "the workflow's jobs differ from main's set, so a job was added or dropped without being pinned here")
 
 
 if __name__ == "__main__":
