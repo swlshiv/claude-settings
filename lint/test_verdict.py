@@ -875,6 +875,24 @@ class T(unittest.TestCase):
             self.assertTrue(r.stdout.startswith("PASS "), r.stdout)
             self.assertNotIn("hang stop is off", r.stdout + r.stderr, "the stop-off line printed with the variable unset")
 
+    def test_silent_limit_counts_no_heartbeat_line_as_output(self):
+        """A child that prints only verdict's own heartbeat lines (an inner verdict's `verdict: still running, <N>s, log=<path>`,
+        every 0.5 s) writes no output the silent limit counts, so it is stopped at 2 s and does not reach its end mark. Without
+        this an outer verdict never stops a loop under an inner one (decision hang-stop)."""
+        code = ("import time\n"
+                "for _ in range(12):\n"
+                "    print('verdict: still running, 1s, log=/nowhere/v.log', flush=True)\n"
+                "    time.sleep(0.5)\n"
+                "print('END-MARK', flush=True)\n")
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            log = os.path.join(d, "v.log")
+            r = self.run_bounded(code, log, {"VERDICT_SILENT_SECONDS": "2"})
+            hang = [l for l in r.stdout.splitlines() if l.startswith("HANG ")]
+            self.assertEqual(len(hang), 1, "a child that prints only heartbeat lines was not stopped: " + r.stdout)
+            self.assertEqual(r.returncode, _nowindow.HANG_EXIT, r.stdout)
+            with open(log, encoding="utf-8") as h: full = h.read()
+            self.assertNotIn("END-MARK", full, "the heartbeat-only child ran to its end before the stop")
+
     def test_test_failed_marker_on_exit0_is_fail(self):
         r = run("print('Test Suite All tests')\nprint('** TEST FAILED **')")
         self.assertEqual(r.returncode, 1, r.stdout)
