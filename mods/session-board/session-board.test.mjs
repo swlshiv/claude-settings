@@ -411,6 +411,7 @@ function host(opts) {
     python: null, context: { window: 1000, percent: 42 }, rateLimits: [], env: {}, placed: true,
     hooks: [], beats: [], registered: [], opened: [], logs: [], submitted: [], pythonCalls: [], pythonOpts: [], agentCalls: [], writes: [], gitCalls: [], gitHang: false,
     gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, held: [], gitDelayMs: 0, timers: [], fake: false,
+    files: new Map(), fileWrites: [], hookEnv: {}, hookEnvThrows: false, hookEnvHangs: false, // the mode file (a $.fs write) and the hook env
     ...opts,
   }
   h.store = new Map(opts.seed ?? [])
@@ -439,12 +440,18 @@ function host(opts) {
         return { cancel() { t.live = false } }
       },
     },
+    fs: {
+      exists: async p => h.files.has(p),
+      read: async p => { if (!h.files.has(p)) throw Object.assign(new Error('ENOENT: ' + p), { code: 'ENOENT' }); return h.files.get(p) },
+      write: async (p, data) => { h.fileWrites.push(p); h.files.set(p, String(data)) },
+    },
     session: {
       id: async () => { if (h.hangId) return never(); return h.sid }, cwd: async () => h.cwd, repo: async () => ({ root: h.repoRoot }),
       usage: async () => { if (h.hang) return never(); if (h.usageThrow) throw new Error('usage read failed'); return { context: h.context, rateLimits: h.rateLimits } },
     },
     agent: { list: async () => { if (h.hang) return never(); if (h.agentListThrow) throw new Error('agent list failed'); return h.liveAgents } },
     process: {
+      hookEnv: async () => { if (h.hookEnvHangs) return never(); if (h.hookEnvThrows) throw new Error('hook env unread'); return clone(h.hookEnv) },
       run: async (argv, opts) => {
         if (h.hang) return never()
         if (argv[0] === 'git') {
@@ -1878,6 +1885,9 @@ const WORKFLOW = { script: 'x' }
 await test('usage brake read-out: /brake and /board text show the last reading, its reset, the level in force, the next line and the lines in force; no reading says so', async () => {
   const h = await brakeHost()
   assert.match((await brakeCmd(h, '')).text, /no reading/i, 'read-out before any reading')
+  const bare = (await brakeCmd(h, '')).text
+  for (const [at, word] of [[88, 'workflows'], [90, 'sessions'], [92, 'winddown'], [95, 'hardstop']]) assert.match(bare, new RegExp(`${at}[^\\n]*${word}`), `bare /brake: the ${at} line is named ${word}`)
+  assert.match(bare, /load[^\n]*normal/i, 'bare /brake: the load brake reads normal with no mode file')
   await measure(h, [{ kind: 'seven_day', percentUsed: 91.2, resetsAt: '2027-02-12T19:00:00Z' }])
   const t = (await brakeCmd(h, '')).text
   assert.match(t, /91\.2%/, 'percent'); assert.match(t, /Feb 1[23]/, 'reset day'); assert.match(t, /90%[^\n]*no new session/i, 'level in force')
@@ -1886,6 +1896,10 @@ await test('usage brake read-out: /brake and /board text show the last reading, 
   await measure(h, [{ kind: 'seven_day', percentUsed: 50, resetsAt: 'not a date' }])
   assert.match((await brakeCmd(h, '')).text, /50%/, 'a bad reset time does not hide the percent')
   expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'the read-out changes no refusal: Workflow at 50%')
+  const usage = (await brakeCmd(h, 'usage')).text
+  assert.match(usage, /88[^\n]*workflows/, 'scope: /brake usage lists the usage lines')
+  assert.doesNotMatch(usage, /nothing saved/i, '/brake usage with no numbers is a read-out, not a refused save')
+  assert.equal(h.store.has(LEVELS_KEY), false, '/brake usage with no numbers wrote the store')
 })
 
 await test('usage brake /brake: only the person saves the four lines; they apply at once here and at the next reading in another session', async () => {
@@ -1902,6 +1916,10 @@ await test('usage brake /brake: only the person saves the four lines; they apply
   expectRuns(await attempt(other, 'Workflow', WORKFLOW), 'the other session before its next reading')
   await measure(other, [win('seven_day', 80)])
   expectRefused(await attempt(other, 'Workflow', WORKFLOW), 'the other session at its next reading')
+  assert.match((await brakeCmd(h, 'usage 81 85 90 95', { kind: 'plugin' })).text, /only the person/i, 'the usage spelling: a plugin-origin save is refused')
+  same(h.store.get(LEVELS_KEY)?.levels, [80, 85, 90, 95], 'the usage spelling: a plugin-origin save left the saved lines')
+  assert.match((await brakeCmd(h, 'usage 81 85 90 95')).text, /81 85 90 95/, 'the usage spelling saves four lines')
+  same(h.store.get(LEVELS_KEY)?.levels, [81, 85, 90, 95], 'the usage spelling: saved lines')
 })
 
 await test('usage brake /brake: input that is not four ascending numbers saves nothing and says the lines in force', async () => {
@@ -1910,6 +1928,27 @@ await test('usage brake /brake: input that is not four ascending numbers saves n
     const r = await brakeCmd(h, bad === '' ? 'x' : bad)
     assert.match(r.text, /88 90 92 95/, `reply for "${bad}" names the lines in force`)
     assert.equal(h.store.has(LEVELS_KEY), false, `"${bad}" wrote the store`)
+  }
+  // The one-line form, usage <word> <n>: the control saves first, so each refusal below is one the form makes, not a refused command.
+  const one = await brakeHost()
+  await brakeCmd(one, 'usage sessions 91')
+  same(one.store.get(LEVELS_KEY)?.levels, [88, 91, 92, 95], 'scope: usage sessions 91 saves, the control for the refusals below')
+  for (const bad of ['usage sessions 88', 'usage hardstop 91', 'usage winddown 95', 'usage workflows 91']) {
+    const before = JSON.stringify(one.store.get(LEVELS_KEY))
+    const r = await brakeCmd(one, bad)
+    assert.equal(JSON.stringify(one.store.get(LEVELS_KEY)), before, `"${bad}" changed the saved lines`)
+    assert.match(r.text, /ascend|order/i, `"${bad}": the reply does not say the lines must ascend`)
+  }
+  for (const bad of ['usage turbo 90', 'usage sesions 90', 'usage please set sessions to 90', 'usage 90']) {
+    const before = JSON.stringify(one.store.get(LEVELS_KEY))
+    const r = await brakeCmd(one, bad)
+    assert.equal(JSON.stringify(one.store.get(LEVELS_KEY)), before, `"${bad}" changed the saved lines`)
+    assert.match(r.text, /workflows/, `"${bad}": the reply does not name the words the form takes`)
+  }
+  for (const bad of ['usage sessions 90 please', 'usage sessions 90 92', 'usage hardstop 101', 'usage workflows 0']) {
+    const before = JSON.stringify(one.store.get(LEVELS_KEY))
+    await brakeCmd(one, bad)
+    assert.equal(JSON.stringify(one.store.get(LEVELS_KEY)), before, `"${bad}" changed the saved lines`)
   }
 })
 
@@ -1962,6 +2001,121 @@ await test('usage brake saved lines: moving the wind-down line mid-crossing send
   await measure(h, [win('seven_day', 91)]) // the crossing ends under the line it began at
   await measure(h, [win('seven_day', 93)])
   same(h.submitted.length, 2, 'a new crossing sends once more')
+})
+
+// ---- /brake usage <word> <n> and /brake load. The mode file is the mod's own $.fs write to <config dir>/state/brake-mode.json,
+// the file the reader (guard_load_brake.brake_mode) reads. Only the owner's attended write sets it.
+const LOAD_CFG = '/home/u/.claude'
+const LOAD_FILE = LOAD_CFG + '/state/brake-mode.json'
+const loadHost = (opts = {}) => brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '1' }, ...opts })
+const runs = h => h.pythonCalls.length + h.gitCalls.length + h.agentCalls.length
+const modeFile = h => JSON.parse(h.files.get(LOAD_FILE))
+
+await test('usage brake /brake usage <word> <n>: each word sets its one line, the forgiving words and 93% too; the other three lines stay', async () => {
+  for (const [args, want] of [
+    ['usage workflows 87', [87, 90, 92, 95]],
+    ['usage sessions 91', [88, 91, 92, 95]],
+    ['usage wind down 93%', [88, 90, 93, 95]],
+    ['usage winddown 93', [88, 90, 93, 95]],
+    ['usage hard stop 96', [88, 90, 92, 96]],
+  ]) {
+    const h = await brakeHost()
+    const r = await brakeCmd(h, args)
+    same(h.store.get(LEVELS_KEY)?.levels, want, `${args}: saved lines`)
+    assert.match(r.text, new RegExp(want.join(' ')), `${args}: the reply does not name the lines in force`)
+  }
+  const saved = await brakeHost({ seed: [[LEVELS_KEY, { levels: [60, 70, 80, 90], at: 1 }]] })
+  await brakeCmd(saved, 'usage hard stop 91')
+  same(saved.store.get(LEVELS_KEY)?.levels, [60, 70, 80, 91], 'the one-line edit starts from the saved lines: hard stop 91 on 60/70/80/90')
+  const plugin = await brakeHost()
+  await brakeCmd(plugin, 'usage sessions 91', { kind: 'plugin' })
+  assert.equal(plugin.store.has(LEVELS_KEY), false, 'a plugin-origin one-line save wrote the store')
+})
+
+await test('usage brake /brake load write: the owner\'s attended write sets <config dir>/state/brake-mode.json to exactly {mode, until, id, at}; 8h and 30m set until, no length leaves it null; no process starts', async () => {
+  const h = await loadHost()
+  const before = runs(h)
+  await brakeCmd(h, 'load turbo 8h')
+  assert.ok(h.files.has(LOAD_FILE), `scope: load turbo 8h wrote no file at ${LOAD_FILE}`)
+  const j = modeFile(h)
+  same(Object.keys(j).sort(), ['at', 'id', 'mode', 'until'], 'the mode file keys')
+  assert.equal(j.mode, 'turbo', 'the mode')
+  assert.match(j.until, /(Z|\+00:00)$/, 'until is an ISO UTC instant')
+  assert.equal(Date.parse(j.until), NOW + 8 * 3600_000, 'until is 8 hours after now')
+  assert.equal(j.id, ID, 'id is the session')
+  assert.equal(Date.parse(j.at), NOW, 'at is now')
+  assert.equal(runs(h), before, 'the load write started a process')
+  await brakeCmd(h, 'load light 30m')
+  assert.equal(modeFile(h).mode, 'light', 'load light 30m: the mode')
+  assert.equal(Date.parse(modeFile(h).until), NOW + 30 * 60_000, 'load light 30m: until is 30 minutes after now')
+  await brakeCmd(h, 'load light')
+  assert.equal(modeFile(h).until, null, 'load light with no length: until is null')
+  await brakeCmd(h, 'load normal')
+  assert.equal(modeFile(h).mode, 'normal', 'load normal leaves a file that reads normal')
+  assert.equal(modeFile(h).until, null, 'load normal: until is null')
+})
+
+await test('usage brake /brake load: reads the mode file; no file, or a turbo file whose until has passed, reads normal; a live turbo file names turbo and its end', async () => {
+  const none = await loadHost()
+  assert.match((await brakeCmd(none, 'load')).text, /normal/i, 'scope: /brake load with no mode file names normal')
+  const live = await loadHost({ files: new Map([[LOAD_FILE, JSON.stringify({ mode: 'turbo', until: new Date(NOW + 3600_000).toISOString(), id: ID, at: new Date(NOW).toISOString() })]]) })
+  const lt = (await brakeCmd(live, 'load')).text
+  assert.match(lt, /turbo/i, 'a live turbo file: /brake load names turbo')
+  assert.match(lt, /until/i, 'a live turbo file: /brake load names when the mode ends')
+  const ended = await loadHost({ files: new Map([[LOAD_FILE, JSON.stringify({ mode: 'turbo', until: new Date(NOW - 1000).toISOString(), id: ID, at: new Date(NOW - 3600_000).toISOString() })]]) })
+  const et = (await brakeCmd(ended, 'load')).text
+  assert.match(et, /normal/i, 'a turbo file whose until has passed: /brake load names normal')
+  assert.doesNotMatch(et, /turbo/i, 'a turbo file whose until has passed: /brake load still names turbo')
+})
+
+await test('usage brake /brake load write: refused unless the owner typed it in an attended session; the attended flag is the hook env, not env.get; an unread or missing flag says to type brake turbo', async () => {
+  for (const [label, opts, origin, saysTurbo] of [
+    ['the hook env says not attended while env.get says attended', { hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '0' }, env: { CLAUDE_CONFIG_DIR: LOAD_CFG, CLAUDE_CODE_SESSION_ATTENDED: '1' } }, undefined, false],
+    ['the hook env cannot be read', { hookEnvThrows: true }, undefined, true],
+    ['the hook env has no attended flag', { hookEnv: {} }, undefined, true],
+    ['a plugin wrote the command', {}, { kind: 'plugin' }, false],
+  ]) {
+    const control = await loadHost()
+    await brakeCmd(control, 'load turbo 8h')
+    assert.ok(control.files.has(LOAD_FILE), `scope: the control, with nothing broken, writes the file (before: ${label})`)
+    const h = await loadHost(opts)
+    const r = await brakeCmd(h, 'load turbo 8h', origin)
+    assert.equal(h.files.has(LOAD_FILE), false, `${label}: the mode file was written`)
+    if (saysTurbo) assert.match(r.text, /brake turbo/, `${label}: the reply does not say to type brake turbo`)
+  }
+})
+
+await test('usage brake /brake load write: a mode other than light, turbo or normal, a length other than <n>h or <n>m, or an extra word saves nothing', async () => {
+  const control = await loadHost()
+  await brakeCmd(control, 'load turbo 8h')
+  assert.ok(control.files.has(LOAD_FILE), 'scope: load turbo 8h writes the file, the control for the refusals below')
+  for (const bad of ['load loud 8h', 'load turbo 2d', 'load turbo for a while', 'load turbo 8h please', 'load turbo h']) {
+    const h = await loadHost()
+    await brakeCmd(h, bad)
+    assert.equal(h.files.has(LOAD_FILE), false, `"${bad}" wrote the mode file`)
+  }
+})
+
+await test('usage brake: /brake light, turbo or normal without the word load writes nothing and names the form /brake load', async () => {
+  const control = await loadHost()
+  await brakeCmd(control, 'load turbo 8h')
+  assert.ok(control.files.has(LOAD_FILE), 'scope: load turbo 8h writes the file, the control for the refusals below')
+  for (const mode of ['light', 'turbo', 'normal']) {
+    const h = await loadHost()
+    const r = await brakeCmd(h, mode)
+    assert.equal(h.files.has(LOAD_FILE), false, `/brake ${mode}: wrote the mode file`)
+    assert.match(r.text, /brake load/, `/brake ${mode}: the reply does not give the form /brake load ${mode}`)
+  }
+})
+
+await test('usage brake /brake load write: a cloud session writes no mode file and says it is cloud', async () => {
+  const control = await loadHost()
+  await brakeCmd(control, 'load turbo 8h')
+  assert.ok(control.files.has(LOAD_FILE), 'scope: load turbo 8h writes the file outside a cloud session, the control')
+  const h = await loadHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG, CLAUDE_CODE_REMOTE: 'true' }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_CODE_REMOTE: 'true' } })
+  const r = await brakeCmd(h, 'load turbo 8h')
+  assert.equal(h.files.has(LOAD_FILE), false, 'a cloud session wrote the mode file')
+  assert.match(r.text, /cloud/i, 'the cloud refusal does not say cloud')
 })
 
 const fails = results.filter(r => r.startsWith('FAIL')).length
