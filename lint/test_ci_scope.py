@@ -2400,6 +2400,18 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
         self.assertNotEqual(self.suites_of(got), "all", "control: a hooks module outside the selector's imports is not `all`")
 
+    def test_a_data_or_doc_change_beside_a_code_change_gives_all(self):
+        # Named failure: a code run whose diff also changes a file the selector cannot map (a JSON data file, or a .md under agents/ or
+        # skills/) narrows to the picks of the .py change, so the suite that reads that file (a folder read, a tree walk) does not run.
+        # Each data path is a modification of a file the base holds, paired with a .py change the selector maps. Green control: the
+        # .py change alone narrows the run.
+        for data in ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md"):
+            with self.subTest(data=data):
+                got = run(["hooks/limits.py", data], event="merge_group", base="auto", existing=["hooks/limits.py", data])
+                self.assertEqual(self.suites_of(got), "all", f"a changed path the selector cannot map makes a code run run every suite: {self.suites_of(got)!r}")
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
+        self.assertNotEqual(self.suites_of(got), "all", "control: a .py change alone narrows the run, so the `all` above is the data path's doing")
+
 
 def suite_steps(text, job):
     """(name, if) of each step of `job` that runs a test suite (runs_suite), in file order."""
