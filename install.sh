@@ -1514,7 +1514,9 @@ start_entry_watchdog() {
 # refresh hook passed in CS_HOOK_INPUT; no readable source means startup. Stdin is that same text,
 # or empty when unset, as Claude Code gives a hook its input; it is never this script, which may be the
 # stdin of `bash -s` and would lose its rest to a child that read it. Each entry is bounded by its own
-# timeout field (default 10 seconds), as Claude Code bounds it, so a hung hook cannot hold the refresh.
+# timeout field. An entry with none takes the app's command-hook limit, the row `command-hook-timeout` of
+# "$SRC/hooks/limits.json", as Claude Code bounds it, so a hung hook cannot hold the refresh. A row that cannot be
+# read leaves such an entry with no bound: no typed number stands in for it, and no entry is cut on a guess.
 # CLAUDE_CODE_REMOTE=true keeps the repo's pull hook on its own cloud exit. A failing or cut command is
 # logged and never fails the install. Without jq, the settings block above copied the file whole and
 # dropped nothing, so there is nothing to run here.
@@ -1522,10 +1524,15 @@ if [ "$CLOUD" = 1 ] && command -v jq >/dev/null 2>&1 && [ -f "$SRC/settings.json
   START_SRC=$(printf '%s' "${CS_HOOK_INPUT:-}" \
     | jq -r 'if (.source | type) == "string" then .source else empty end' 2>/dev/null)
   [ -n "$START_SRC" ] || START_SRC=startup
-  if START_CMDS=$(jq -c --arg src "$START_SRC" "$FIRES_JQ"'
+  START_DEFAULT_TMO=$(jq -r '[.rows[]? | select(.id == "command-hook-timeout") | .value
+      | select(type == "number" and . > 0)] | first // empty' "$SRC/hooks/limits.json" 2>/dev/null)
+  case "$START_DEFAULT_TMO" in
+    ''|*[!0-9.]*) START_DEFAULT_TMO=null ;;
+  esac
+  if START_CMDS=$(jq -c --arg src "$START_SRC" --argjson dflt "$START_DEFAULT_TMO" "$FIRES_JQ"'
       [(.hooks.SessionStart // [])[] | select(fires("startup") and fires($src))
        | .hooks[]? | select(.type == "command")
-       | {command, timeout: (if (.timeout | type) == "number" and .timeout > 0 then .timeout else 10 end)}]' \
+       | {command, timeout: (if (.timeout | type) == "number" and .timeout > 0 then .timeout else $dflt end)}]' \
       "$SRC/settings.json" 2>/dev/null) \
      && START_N=$(printf '%s' "$START_CMDS" | jq 'length' 2>/dev/null); then
     :
@@ -1538,7 +1545,9 @@ if [ "$CLOUD" = 1 ] && command -v jq >/dev/null 2>&1 && [ -f "$SRC/settings.json
     START_CMD=$(printf '%s' "$START_CMDS" | jq -r --argjson i "$START_I" '.[$i].command')
     START_TMO=$(printf '%s' "$START_CMDS" | jq -r --argjson i "$START_I" '.[$i].timeout')
     START_RC=0
-    if command -v timeout >/dev/null 2>&1; then
+    if [ "$START_TMO" = null ]; then
+      printf '%s' "${CS_HOOK_INPUT:-}" | CLAUDE_CODE_REMOTE=true sh -c "$START_CMD" || START_RC=$?
+    elif command -v timeout >/dev/null 2>&1; then
       printf '%s' "${CS_HOOK_INPUT:-}" | CLAUDE_CODE_REMOTE=true timeout "$START_TMO" sh -c "$START_CMD" || START_RC=$?
     else
       start_entry_watchdog "$START_TMO" "$START_CMD" || START_RC=$?
