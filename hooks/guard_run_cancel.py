@@ -13,8 +13,8 @@ Rule index:
       actions/runs/<id>/jobs, whose steps come in the same response. A failed read passes, with one stderr line, as
       ready-pr-push does. An owner override lifts it. Quoted and heredoc text that only mentions the command is no cancel.
   rerun-after-body-edit-guard
-      deny. A re-run (`gh run rerun`, a `gh api` POST to a rerun route, or the MCP re-run methods) when the caller's
-      transcript holds a pull request body edit with no later push. No GitHub read. An owner override lifts it.
+      noted, never refused. A re-run (`gh run rerun`, a `gh api` POST to a rerun route, or the MCP re-run methods) when the
+      caller's transcript holds a pull request body edit with no later push gets one context line. No GitHub read.
 """
 import os
 import re
@@ -178,20 +178,21 @@ def judge(tool: str, run: str, repo: str, where: str):
 # A CI re-run after a pull request body edit with no push (rule rerun-after-body-edit-guard).
 # Mistake: a session fixes a red check by editing the pull request body, then re-runs the run. A re-run replays the event of
 # the run it repeats, so a job that reads the body from it (lint/check_debt_retire.py reads GITHUB_EVENT_PATH) judges the old
-# text. Harm: the re-run is red again, and its whole run time is lost. Decision rerun-after-body-edit-guard holds the limits.
-# Cost: a substring test per shell call; only a call that re-runs reads the caller's transcript, once. No GitHub read,
-# process, timer or file.
+# text. Harm: the re-run is red again, and its whole run time is lost. The re-run is never refused, because most jobs read no
+# body: the session gets one context line. Decision rerun-after-body-edit-guard holds the limits.
+# Cost: a substring test per shell call; only a call that re-runs reads the caller's transcript, once, and a context line
+# appends one row to the guard log. No GitHub read, process or timer.
 RERUN_ROUTE = re.compile(r"^(?:https?://[^/\s]+)?/?(?:repos/[^/\s]+/[^/\s]+/)?"
                          r"actions/(?:runs/[^/\s]+/rerun(?:-failed-jobs)?|jobs/[^/\s]+/rerun)/?$")
 PULL_ROUTE = re.compile(r"(?:^|/)pulls/[^/\s]+/?$")
 MCP_RERUN_METHODS = ("rerun_workflow_run", "rerun_failed_jobs")
 MCP_PUSH_TOOLS = ("mcp__github__push_files", "mcp__github__create_or_update_file", "mcp__github__delete_file",
                   "mcp__github__update_pull_request_branch")
-RERUN_REASON = (
-    "Rule (CI runs): this session edited a pull request body and has pushed nothing since. A re-run replays the event of "
-    "the run it repeats, so its jobs read the old body. Remedy: give the pull request a new commit and push it (an empty "
-    "commit will do); the run that starts reads the new body. "
-    "(decision rerun-after-body-edit-guard, a body edit needs a new commit)"
+RERUN_CONTEXT = (
+    "rerun-after-body-edit-guard: this session edited a pull request body and has pushed nothing since. A re-run replays "
+    "the event of the run it repeats, so its jobs read the old body. If a job reads the body, give the pull request a new "
+    "commit and push it (an empty commit will do); the run that starts reads the new body. "
+    "(decision rerun-after-body-edit-guard, a re-run after a body edit reads the old body)"
 )
 
 
@@ -288,8 +289,16 @@ def body_unpushed(call) -> bool:
     return stale
 
 
+def leave_rerun_context(tool: str):
+    """Log the re-run and add its context line (guard_core.CALL_CONTEXT), once per call."""
+    if RERUN_CONTEXT not in guard_core.CALL_CONTEXT:
+        guard_core.record(tool, "noted", "rerun-after-body-edit-guard", "re-run after a body edit")
+        guard_core.CALL_CONTEXT.append(RERUN_CONTEXT)
+
+
 def rerun_shell_hit(call):
-    """Refuse a Bash or PowerShell re-run while a body edit, from the transcript or earlier in this call, has no push."""
+    """Leave the context line on a Bash or PowerShell re-run while a body edit, from the transcript or earlier in this
+    call, has no push."""
     stripped = getattr(call, "stripped", None)
     if not stripped or "rerun" not in stripped:
         return
@@ -301,7 +310,7 @@ def rerun_shell_hit(call):
         if act != "rerun":
             stale = act == "edit"
         elif stale:
-            guard_core.refuse(call.tool, "deny", "rerun-after-body-edit-guard", RERUN_REASON, "re-run after a body edit")
+            leave_rerun_context(call.tool)
 
 
 def shell_hit(call):
@@ -333,10 +342,11 @@ def cancel_shell_hit(call):
 
 
 def hit(call):
-    """Refuse the MCP cancel_workflow_run call, or a re-run method after a body edit, on the same reading as the shell forms."""
+    """Refuse the MCP cancel_workflow_run call, or leave the context line on a re-run method after a body edit, on the same
+    reading as the shell forms."""
     tool_input = call.tool_input if isinstance(call.tool_input, dict) else {}
     if call.tool == MCP_TOOL and tool_input.get("method") in MCP_RERUN_METHODS and body_unpushed(call):
-        guard_core.refuse(call.tool, "deny", "rerun-after-body-edit-guard", RERUN_REASON, "re-run after a body edit")
+        leave_rerun_context(call.tool)
     if call.tool != MCP_TOOL or tool_input.get("method") != MCP_METHOD:
         return
     run, owner, name = str(tool_input.get("run_id", "")), str(tool_input.get("owner", "")), str(tool_input.get("repo", ""))

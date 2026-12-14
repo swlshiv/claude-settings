@@ -525,7 +525,7 @@ Other tools, in `judge` order:
   pr-body-empty-edit-guard
                        deny. Text: hooks/guard_merge.py
   rerun-after-body-edit-guard
-                       deny. Text: hooks/guard_run_cancel.py
+                       noted. One context line, never a refusal. Text: hooks/guard_run_cancel.py
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
   simulator-boot-bypass  deny. Text: hooks/guard_simulator.py

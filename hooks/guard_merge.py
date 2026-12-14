@@ -925,15 +925,16 @@ def _dispatch_run_shown(host, head: str):
 
 # ---- a pull request body left empty or a placeholder (rule pr-body-empty-edit-guard)
 #
-# Mistake: a session sends an empty body, or the lone word PLACEHOLDER, to `gh pr create` or `gh pr edit` (a lane sent
-# "PLACEHOLDER" as #1969's whole body, Nov 8). Harm: the review record and Merge-after lines the body held are lost, and
-# the merge tool and the lane lint read them there. Decision blank-pr-body-refused holds the limits.
+# Mistake: a session sends an empty body, or the lone word PLACEHOLDER, to `gh pr create`, `gh pr edit`, or the MCP
+# create or update tool (a lane sent "PLACEHOLDER" as #1969's whole body, Nov 8). Harm: the lines the merge tool and CI
+# read from the body (`Drops-lines:`, the session link) are lost. Decision blank-pr-body-refused holds the limits.
 # Cost: a substring test per shell call; a call with `gh` and `pr` text is split and tokenized; a `--body-file` call
-# reads at most MESSAGE_FILE_MAX characters of one file. No process, no log beyond a refusal's line, no timer.
+# reads at most MESSAGE_FILE_MAX characters of one file; an MCP create or update call tests its body string. No process,
+# no log beyond a refusal's line, no timer.
 PR_BODY_PLACEHOLDER = "placeholder"
 PR_BODY_REASON = (
     "Rule (Git): this call leaves the pull request body empty or a lone placeholder, so the lines the body holds are lost. "
-    "Remedy: pass the whole new body (read the live one first with gh pr view), or leave the body flag off. "
+    "Remedy: pass the whole new body (read the live one first), or leave the body out of the call. "
     "(decision blank-pr-body-refused, a pull request body is never blanked)"
 )
 
@@ -989,6 +990,16 @@ def pr_body_hit(call):
         found = blank_pr_body(segment, dir_before_segment(segments, number, call.cwd, ends), segments[:number])
         if found:
             guard_core.refuse(call.tool, "deny", "pr-body-empty-edit-guard", PR_BODY_REASON, "gh pr %s" % found)
+
+
+def hit(call):
+    """Refuse an MCP create or update call whose body field is blank (rule pr-body-empty-edit-guard). A call with no body
+    field passes, as a gh call with no body flag does."""
+    if call.tool not in (CREATE_PR_MCP_TOOL, READY_PAGE_MCP_TOOL) or not isinstance(call.tool_input, dict):
+        return
+    body = call.tool_input.get("body")
+    if isinstance(body, str) and _blank_body(body):
+        guard_core.refuse(call.tool, "deny", "pr-body-empty-edit-guard", PR_BODY_REASON, "blank body field")
 
 
 def shell_hit(call):
