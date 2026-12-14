@@ -50,3 +50,10 @@ Open until settled:
 4. Unsaid: whether the Grant row reads only the first line. Any line could refuse role briefs that carry `Grant:`.
 5. The refusal could name the lane whose title holds the topic. Act 5 must also edit the `lane-one-topic` entry in `hooks/guard.py`.
 Lane lean: do act 2 first. It needs no other PR. If no title is recorded, drop the Desktop rows and tell the owner the check covers cloud sends only.
+
+## Check result (act 2), 2026-12-13 18:5x CST: do not build as written
+Owner picked "check first, build only if it can work" (18:53 CST Dec 13). Read from this repo's session transcripts on this Mac, last 3 days.
+- A desktop title can be read: `list_sessions` and `get_session` results hold it.
+- The check would not fire. Of 11,460 sends (`SendMessage` and `send_message`, agent sends included), none has a `Grant:` line and 30 mention `Lane brief:` anywhere; no send to a lane carries it in its first three lines.
+- Most sends to a `local_` id use `SendMessage` (6,912, against 1,034 `send_message`), which this plan does not read.
+
