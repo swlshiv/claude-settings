@@ -33,7 +33,7 @@ Five merges are on main:
 ## Cloud path
 
 - A cloud session arms auto-merge through `mcp__github__enable_pr_auto_merge` itself. The 22:32 CST Dec 11 grant's bar on auto-merge arming binds only the lane that wrote the ruleset. So undo step 1 may find armed PRs.
-- Whether cloud merges stay out past the trial is open. See decision `merge-needs-current-base`, the owner's 13:53 CST Dec 12 line.
+- Cloud merges stay out for now. No ruling says when that ends. See decision `merge-needs-current-base`, the owner's 13:53 CST Dec 12 line.
 
 ## Open notes, not fixed
 

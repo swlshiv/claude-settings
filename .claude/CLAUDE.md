@@ -1,5 +1,7 @@
 # This repo is claude-settings
 
+**Merges are local for now.** A local session merges with `merge N --confirm` and never runs `gh pr merge`. Cloud sessions stay out, leave the merge to a local session, and never arm auto-merge by hand. Ruling: owner, 2026-12-12 13:53 CST, in decision `merge-needs-current-base`.
+
 This file loads only in sessions on this repo. The root `CLAUDE.md` loads in every repo.
 
 This repo defines how Shivam works in every repo. Its rules, hooks, skills, agents and
