@@ -1911,8 +1911,8 @@ class NoLimitOfOurOwn(unittest.TestCase):
     def test_the_scan_reads_each_event_default(self):
         entry = lambda **limit: [{"hooks": [dict(type="command", command="c", **limit)]}]
         self.assertEqual(cut_short({"hooks": {"Stop": entry(timeout=10), "PreToolUse": entry(), "PostToolUse": entry(timeout=3600),
-                                             "UserPromptSubmit": entry(), "SessionEnd": entry(timeout=60)}}),
-                         [("Stop", 10), ("UserPromptSubmit", 30)])
+                                             "UserPromptSubmit": entry(), "SessionEnd": entry(timeout=60) + entry(timeout=30)}}),
+                         [("Stop", 10), ("UserPromptSubmit", 30), ("SessionEnd", 30)])
 
 
 if __name__ == "__main__":
