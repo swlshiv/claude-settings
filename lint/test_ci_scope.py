@@ -3245,6 +3245,13 @@ class FastPrFlag(unittest.TestCase):
         self.assertFalse(split.eval_with(expr, "pull_request", flags, default="false", draft=True),
                          f"a draft on a base with no merge queue passes the rollup: if {expr}, flags {flags}")
 
+    # Named failure: a queue-scoped draft run skips ci-done, so a red draft run posts no wake comment.
+    def test_a_queue_scoped_draft_run_runs_ci_done(self):
+        flags = run(["README.md"], draft=True, rules=QUEUE_RULES)
+        expr = self.job_if("ci-done")
+        self.assertTrue(split.eval_with(expr, "pull_request", flags, default="false", draft=True),
+                        f"ci-done skips a queue-scoped draft run: if {expr}, flags {flags}")
+
     # Control, green on the old script: the queue rule changes pr_full and no other flag.
     def test_the_queue_rule_changes_no_flag_but_pr_full(self):
         for paths in (["README.md"], ["hooks/guard.py"], ["install.sh"]):
