@@ -5,8 +5,9 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-13T15:00:00-06:00",
+  "updatedAt": "2026-12-13T21:13:21-06:00",
   "why": "Four tagged size limits have no flag.",
-  "note": "The four are the ones pull request 4748 tags, named in decision outsider-fixed-numbers. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked).",
-  "source": "lane ready-stage-in-ci message, Dec 13 2026"
+  "note": "The four are the ones pull request 4748 tags, named in decision outsider-fixed-numbers. Filed Dec 13 from lane ready-stage-in-ci's message (relayed, not checked). 21:13 CST Dec 13: back with triage with step fixed-number-limits-census, since its tags point into that table; needs a builder.",
+  "source": "lane ready-stage-in-ci message, Dec 13 2026",
+  "owner": "triage"
 }
