@@ -25294,7 +25294,7 @@ def flow_row(test, out, n=7):
     return branch, sha9, rest.split(":", 1)[0]
 
 class MergeFlow(CloudSession):
-    """The merge flow end to end on the gh shim: a lane posts its review record, marks its draft ready,
+    """The merge flow end to end on the gh shim: the tool posts a lane's review record with --post, the lane marks its draft ready,
     the batch reads the record with --reviewed, and --confirm merges the pull request at the head the record names. The fixture is GhHalf's,
     but its helpers are called unbound, so GhHalf's own cases do not run a second time. One stand-in: merge.Host.ready sends no REST route
     (route pr-ready-gh-api-cloud is unmeasured), so the host's mark is answered here and kept in self.marked."""
@@ -25327,6 +25327,9 @@ class MergeFlow(CloudSession):
     def gh_state(self, key):
         return GhHalf.gh_state(self, key)
 
+    def calls(self):
+        return GhHalf.calls(self)
+
     def gh_host(self):
         host = GhHalf.gh_host(self)
         host.ready = self.mark_ready  # the stand-in named in the class docstring
@@ -25341,19 +25344,34 @@ class MergeFlow(CloudSession):
         """-> (rc, stdout, stderr) of merge on the gh host, as a cloud session: the --role call needs the cloud env, and the role file stays in this case's config dir."""
         out, err = io.StringIO(), io.StringIO()
         with self.cloud():
-            rc = self.run_merge(*argv, host=self.gh_host(), stdout=out, stderr=err)[0]
+            try:
+                rc = self.run_merge(*argv, host=self.gh_host(), stdout=out, stderr=err)[0]
+            except SystemExit as e:  # a usage error exits from argparse: read as its code, as run_args reads it
+                rc = e.code
         return rc, out.getvalue(), err.getvalue()
 
+    def posts(self):
+        """The bodies of the comments the gh shim took on pull request 7, oldest first: each REST POST issues/7/comments."""
+        return [p["body"] for p in self.gh_state("posted") or [] if p["n"] == 7]
+
     def lane_posts(self, body):
-        """The lane's post of its record: the body as --review-record printed it, with the footer GitHub adds."""
+        """A post by hand, with the footer GitHub adds. Only the older-head case posts this way: a lane's record goes through --post."""
         self.gh_host().post_comment(7, body + REVIEW_FOOTER)
 
     def test_a_lane_merges_at_the_head_its_logged_record_names(self):
         head = self.head()
-        rc, record, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head)
-        self.assertEqual(rc, 0, "--review-record was refused: " + record + err)
-        self.assertTrue(record.startswith(REVIEW_MARKER + "\n"), "--review-record did not print the record: " + record + err)
-        self.lane_posts(record)
+        pathlib.Path(self.state, "calls.log").unlink(missing_ok=True)
+        rc, plain, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head)
+        self.assertEqual(rc, 0, "--review-record was refused: " + plain + err)
+        plain_reads = self.calls().count("GET issues/comments")
+        pathlib.Path(self.state, "calls.log").unlink(missing_ok=True)
+
+        rc, record, err = self.call("7", "--review-record", *REVIEW_FLAGS, "--head", head, "--post")
+        posts = self.posts()
+        self.assertEqual(len(posts), 1, f"--review-record --post posted {len(posts)} comments on #7, want 1 (rc {rc}):\n{record}{err}")
+        self.assertEqual(posts[0].rstrip("\n"), posted_body(self, record).rstrip("\n"), "the posted comment is not the printed record:\n" + record)
+        self.assertEqual(rc, 0, "--review-record --post was refused: " + record + err)
+        self.assertLessEqual(self.calls().count("GET issues/comments") - plain_reads, 1, "--post reads the comments more than one time more than a plain run")
 
         rc, out, err = self.call("--role", "lane", "--step", "feat", "7", "--ready")
         self.assertEqual(rc, 0, "the lane's --ready was refused: " + out + err)
