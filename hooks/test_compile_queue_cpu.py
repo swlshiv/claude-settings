@@ -924,7 +924,7 @@ class DiskRefusalTest(unittest.TestCase):
         text = self.refusal((500.0, 926.0), (500.0, 100.0))
         self.assertEqual(text, "", "clear drives refused the take: %r" % text)
 
-    def test_a_drive_under_33_gb_refuses_at_its_15_percent_floor(self):  # red on the old code: the 5% share puts a 30 GB drive's floor at 1.5 GB
+    def test_a_drive_under_33_gb_refuses_at_its_15_percent_floor(self):
         # The floor is min(15% of the drive, 5 GB): on a 30 GB drive the 15% line is the lesser, 4.5 GB.
         text = self.refusal((500.0, 926.0), (4.0, 30.0))
         self.assertIn("4.0 GB free of 30 GB", text, "a 30 GB drive at 4.0 GB free, under its 4.5 GB floor, did not refuse the take: %r" % text)
