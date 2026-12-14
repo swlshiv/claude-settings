@@ -3276,14 +3276,15 @@ class UnreadStale(FolderCase):
     # An act "close" answer ("That answers it") with a note asks nothing back, so --unread does not list it as needing a reply. Its control is the same
     # none question with no act, which asks back and is listed. The receipt is read at the answer's time, so no answer-unread line names it either.
     def test_a_close_act_answer_with_a_note_is_not_listed_as_needing_reply(self):
-        closing = {"item": "colour-pick", "n": 143, "at": EARLY, "choice": "none", "note": "Which shade?", "act": "close"}
-        self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops")], answers=[{"id": "colour-pick", "data": closing}],
+        closing = none_answer_entry("colour-pick", EARLY, "Which shade?")
+        closing["data"].update(n=143, act="close")
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops")], answers=[closing],
                    receipts=[receipt_entry("colour-pick", read=EARLY)])
         rc, out = self.run_unread(codes=(0,))
         self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "an act close answer with a note was listed as needing a reply: " + out)
-        control = dict(closing)
-        del control["act"]
-        self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops")], answers=[{"id": "colour-pick", "data": control}],
+        control = {"id": closing["id"], "data": dict(closing["data"])}
+        del control["data"]["act"]
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops")], answers=[control],
                    receipts=[receipt_entry("colour-pick", read=EARLY)])
         rc, out = self.run_unread()
         self.assertEqual((rc, output_lines(out)), (1, [needs_reply_line("colour-pick", 143, "ops", EARLY)]),
