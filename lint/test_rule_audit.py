@@ -535,8 +535,8 @@ class CitationTests(unittest.TestCase):
     def test_label_through_a_wrapper_of_a_wrapper_resolves(self):
         # A section file may wrap a wrapper: `tgt("label", ...)` over `send(name, ...)` over `add(name, ...)`. The label
         # reaches the registrar two defs down, so a call to the outer def registers the case.
-        # Catches: _label_wrappers reading one level only (943baf49df), so a Case trailer that extends a case registered two
-        # wrappers down reads as no registered case and fails check_red_run.
+        # Catches: _label_wrappers reading one level only, so a Case trailer that extends a case registered two wrappers
+        # down reads as no registered case and fails check_red_run.
         wrap2 = 'def send(name, who):\n    add(name, "deny", who)\n\ndef tgt(name, who):\n    send(name, who)\n\n'
         problem = self.problem(wrap2 + 'tgt("a wrapped case", "x")\n', "a wrapped case")
         self.assertIsNone(problem, "a label two wrappers down does not resolve: %s" % problem)
