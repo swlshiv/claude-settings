@@ -231,6 +231,49 @@ def ll_other_move_check():
     return True, "a move of a file no handoff names is allowed, and the model is not called"
 
 
+def ll_log_lines(config):
+    """The rows of `config`'s guard.log, one string each; none when the log is missing."""
+    try:
+        with open(os.path.join(config, "guard.log"), encoding="utf-8", errors="replace") as handle:
+            return [line.rstrip("\n") for line in handle if line.strip()]
+    except OSError:
+        return []
+
+
+def ll_rule_of(line):
+    """The rule field of a guard.log row: time, tool, decision, rule, matched, then the session."""
+    fields = line.split("\t")
+    return fields[3] if len(fields) > 3 else ""
+
+
+def ll_budget_check():
+    """The judge that reads a removal is granted the app's command-hook-timeout row less an existing judge-margin row. The
+    granted limit is read from the judge-call row the call writes (`limit=`, decision_watch.log_judge_call). A grant of the
+    whole ready budget, about 598.8 s, matches none of those values. A guard process starts a few seconds before the call, so
+    the window is 15 s wide."""
+    import decision_watch as ll_judge
+    import limits as ll_limits
+    config = ll_config("budget", [LL_KEEP, LL_ASK])
+    tool, tool_input, agent_id = ll_removal(config, "a Write")
+    ll_set(verdicts={LL_PHRASE: "kept"})
+    ll_call(config, tool, tool_input, agent_id)
+    calls = fake_claude.count(ll_stub())
+    if calls != 1:
+        return False, "the model was called %d times for a removing write, want 1" % calls
+    rows = [line for line in ll_log_lines(config) if ll_rule_of(line) == ll_judge.JUDGE_CALL_RULE]
+    if len(rows) != 1:
+        return False, "guard.log has %d judge-call rows for the write, want 1" % len(rows)
+    found = re.search(r"limit=([0-9.]+)", rows[0])
+    if not found:
+        return False, "the judge-call row has no limit= field: %s" % rows[0][:120]
+    granted = float(found.group(1))
+    app = float(ll_limits.limit("command-hook-timeout"))
+    margins = [float(row["value"]) for row in ll_limits.rows() if row["id"].startswith("judge-margin-")]
+    if not any(app - margin - 15 <= granted <= app - margin for margin in margins):
+        return False, "the judge was granted %g s, want the app's %g s less an existing judge-margin row" % (granted, app)
+    return True, "the judge is granted %g s: the app's limit less an existing judge-margin row" % granted
+
+
 def ll_service_check():
     """The rule id is never granted in service: override.py refuses the name with its own reason."""
     import override as ll_override_module
@@ -242,6 +285,8 @@ LL_CHECKS = [("handoff-lost-ask: %s that removes a lost ask is refused once, and
               ll_shape_check(_shape)) for _shape in LL_SHAPES_ORDER]
 LL_CHECKS += [
     ("handoff-lost-ask: a move of a file no handoff names is free, and the model is not called", ll_other_move_check),
+    ("handoff-lost-ask: the judge that reads a removal is granted the app's limit less an existing judge-margin row",
+     ll_budget_check),
     ("handoff-lost-ask: a removed line the model marks done passes after one model call", ll_done_check),
     ("handoff-lost-ask: at full size the model is sent the whole handoff and every removed line", ll_full_size_check),
     ("handoff-lost-ask: an owner's override lifts one lost-ask refusal, then the next is refused", ll_override_check),
