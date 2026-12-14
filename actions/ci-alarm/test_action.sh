@@ -164,14 +164,10 @@ jobs:
       - run: echo ok
 YML
 bad=0
-# The alarm's clock (CI_ALARM_NOW, an ISO-8601 UTC instant): its schedule list is bounded to runs created on or after now minus 3 days.
-# Every case reads this clock, so the fixtures dated in January 2026 sit inside the window. A case with other dates sets its own.
-export CI_ALARM_NOW=2026-01-03T00:00:00Z
 t() { # want label [FAIL glob] [EMPTY glob] [text the issue must name] [jobs reads: "none", or the run paths read, in any order]
   # want: green, red, unknown (the verdict and a ::warning::), or unknown-verdict (the verdict alone). Env, per case: ALARM_DIR (a folder
   # whose clear_rule.py is the stub below), JUDGES (the judge calls the run must make), RUN_ARGS_HAS (text the run list call must carry),
   # RUN_EVENTS (the --event value of each run list call, as a list: the calls must be one each, for these events and no other),
-  # RUN_CREATED (the --created of the schedule run list, such as >=YYYY-MM-DD; no other run list carries a --created),
   # ISSUE_CALLS (`none`: no issue call of any kind; else one call such as `issue create` that the calls must include), WARN_HAS (text
   # the ::warning:: line must carry, so an unknown names its cause), WARN_NOT (text no ::warning:: line may carry: alarm.sh's
   # "clear_rule.py failed" is the warning a crash of clear_rule.py leaves, and a crash must not pass as an answer).
@@ -206,9 +202,7 @@ t() { # want label [FAIL glob] [EMPTY glob] [text the issue must name] [jobs rea
     want_calls="$(wc -w <<<"$RUN_EVENTS" | tr -d ' ')"
     if [ "$got_ev" != "$want_ev" ] || [ "$calls" != "$want_calls" ]; then ok=0; extra="$extra; run list calls: [$got_ev] in $calls, want [$want_ev] in $want_calls"; fi
   fi
-  if [ -n "${RUN_CREATED:-}" ]; then  # the age bound: the schedule list alone carries --created, with this value; no other list carries one
-    if ! grep -- '--event schedule' "$tmp/runargs" | grep -qF -- "--created $RUN_CREATED" || [ "$(grep -c -- '--created' "$tmp/runargs")" != 1 ]; then ok=0; extra="$extra; the schedule list's --created is not '$RUN_CREATED', or another list has one"; fi
-  fi
+  if grep -q -- '--created' "$tmp/runargs"; then ok=0; extra="$extra; a run list carries --created: no run list has an age cut"; fi  # every case: the alarm asks each event's runs with no age cut
   if [ -n "${ISSUE_CALLS:-}" ]; then
     if [ "$ISSUE_CALLS" = none ]; then [ -s "$tmp/issues" ] && { ok=0; extra="$extra; issue calls: $(tr '\n' ' ' < "$tmp/issues")"; }
     elif ! grep -qxF -- "$ISSUE_CALLS" "$tmp/issues"; then ok=0; extra="$extra; no issue call '$ISSUE_CALLS'"; fi
@@ -217,11 +211,14 @@ t() { # want label [FAIL glob] [EMPTY glob] [text the issue must name] [jobs rea
   if [ -n "${WARN_NOT:-}" ] && grep -qF -- "$WARN_NOT" <<<"$out"; then ok=0; extra="$extra; a ::warning:: with '$WARN_NOT', so clear_rule.py crashed (stderr: $(head -c 300 "$tmp/err"))"; fi
   if [ "$ok" = 1 ]; then echo "ok   $2"; else echo "FAIL $2 (exit $code, got: $out; jobs reads: $(tr '\n' ' ' < "$tmp/reads"))$extra"; bad=1; fi
 }
-runs_are "$(gh_run ci failure 2025-12-20 u1 push 1)" "$(gh_run ci success 2025-12-19 u0 push 2)"  # 14 days old: a push run has no age bound
-t red latest-red-opens-issue-at-any-age
-# A red schedule run older than 3 days is not judged: a schedule that was dropped ages out of the alarm. The window is CI_ALARM_NOW minus 3 days, in UTC.
+runs_are "$(gh_run ci failure 2026-01-02 u1 push 1)" "$(gh_run ci success 2026-01-01 u0 push 2)"
+t red latest-red-opens-issue
+# A red schedule run from 2025 is judged: the schedule's run list has no age cut, so a weekly schedule's red stays visible.
 runs_are "$(gh_run ci failure 2025-12-20 https://runs/red-old schedule 1)"
-RUN_CREATED=">=2025-12-31" t green red-schedule-older-than-3-days-is-not-judged "" "" "" none
+t red old-red-schedule-run-is-judged "" "" "" none
+# A red push run from 2025 is judged too: the push list has no age cut either.
+runs_are "$(gh_run ci failure 2025-12-20 u1 push 1)" "$(gh_run ci success 2025-12-19 u0 push 2)"
+t red latest-red-push-from-2025-is-judged
 runs_are "$(gh_run ci success 2026-01-02 u1 push 1)" "$(gh_run ci failure 2026-01-01 u0 push 2)"
 jobs_of 1 checks:success
 t green red-then-fixed-is-quiet
@@ -373,7 +370,6 @@ live_pair() {
   jobs_of 41905916525 checks-windows-merge-3:success all-jobs-passed:skipped ci-done:skipped
   serve_real_checks "$(printf '%040x' 41905916525)"
 }
-export CI_ALARM_NOW=2026-11-03T14:30:00Z  # the live cases' runs are dated 2 and 3 November, so they read on their own clock
 live_pair
 t green live-nightly-red-schedule-is-cleared-by-the-newer-push-run-that-passed-its-red-job "" ""
 live_pair
@@ -396,7 +392,6 @@ runs_are "$(gh_run checks success 2026-11-03T14:12:08Z https://runs/skipped-push
 jobs_of 62 checks-windows-merge-3:failure all-jobs-passed:skipped
 jobs_of 63 checks-windows-merge-3:skipped all-jobs-passed:skipped
 t red red-job-skipped-in-the-newer-run-is-red-when-the-workflow-read-fails "api *contents/*" "" https://runs/skipped-schedule-62
-export CI_ALARM_NOW=2026-01-03T00:00:00Z
 
 # --- per-event pages: the alarm asks gh for each event of events.json on its own, a page of 100 each. 100 newer runs of an event no judge reads
 # (Pages builds, event dynamic) cannot push a judged red run off the page, a failed read of one event is unknown and never green, and the events
@@ -408,10 +403,10 @@ t red red-push-run-behind-100-runs-of-an-unjudged-event-is-seen "" "" https://ru
 runs_are "$(gh_run ci success 2026-01-02 u1 push 1)"
 jobs_of 1 checks:success
 FAIL_EVENT=schedule t unknown a-failed-read-of-one-event-is-unknown-never-green
-RUN_EVENTS="push schedule workflow_dispatch" RUN_CREATED=">=2025-12-31" t green run-list-asks-once-for-each-event-events-json-judges
+RUN_EVENTS="push schedule workflow_dispatch" t green run-list-asks-once-for-each-event-events-json-judges
 rm -rf "$tmp/evt"; mkdir -p "$tmp/evt"; cp -R "$here/." "$tmp/evt/"
 jq '. + {"repository_dispatch": "head"}' "$here/events.json" > "$tmp/evt/events.json"
-ALARM_DIR="$tmp/evt" RUN_EVENTS="push repository_dispatch schedule workflow_dispatch" RUN_CREATED=">=2025-12-31" t green run-list-asks-for-an-event-the-events-file-adds
+ALARM_DIR="$tmp/evt" RUN_EVENTS="push repository_dispatch schedule workflow_dispatch" t green run-list-asks-for-an-event-the-events-file-adds
 
 # --- in flight, the one home, and controls: the alarm's verdict is clear_rule.py's judge (judge, judge_main) ---
 # ALARM_DIR's clear_rule.py is this stub: it runs the real file (STUB_REAL) and wraps its judge and judge_main. Each judge call
