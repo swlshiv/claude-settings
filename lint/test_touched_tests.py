@@ -2674,6 +2674,13 @@ class ReachedSuiteList(SelectorBase):
         self.assertIn(self.SUITE, [suite for suite, _ in entries], f"the reached-suite list names no entry for {self.SUITE}: {entries}")
         for suite, paths in entries:
             for pattern in paths:
+                folder, name = os.path.split(pattern)
+                with self.subTest(suite=suite, pattern=pattern, arm="real match"):
+                    self.assertTrue(os.path.isdir(os.path.join(REPO_ROOT, folder or ".")),
+                                    f"the reached-suite path {pattern} of {suite} names no folder of the repo")
+                    names = os.listdir(os.path.join(REPO_ROOT, folder or "."))
+                    self.assertTrue(any(fnmatch.fnmatchcase(entry, name) for entry in names),
+                                    f"the reached-suite path {pattern} of {suite} matches no file of the repo")
                 path = pattern.replace("*", "fixture")
                 with self.subTest(suite=suite, path=path):
                     base = with_checks({suite: GUARD_SUITE_TEXT, path: "old\n"}, linux_checks([suite]))
