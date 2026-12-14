@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit ece5de92374e494ebd4cb3bc9e0ad325c16d1bac
+Built from commit 8442b10c782c6c7086a97acc8295c126fa9856dc
 
 This page lists every record in this repo: the rules in `CLAUDE.md`, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -520,7 +520,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `find-xargs-test-write` | A builder can write a test by mistake through a path that a shell command supplies. | [`docs/debts/find-xargs-test-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/find-xargs-test-write.md) |
 | `fix-verifier-names-all-important` | `review_state` in `merge/merge.py` reads each record's rounds, Fix verifier verdict and Fix verifier model. | [`docs/debts/fix-verifier-names-all-important.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-names-all-important.md) |
 | `fix-verifier-needs-prior-record` | `merge --review-record --fix-check` refuses (exit 2) unless HEAD is the Head of the newest earlier review log comment on the pull request. | [`docs/debts/fix-verifier-needs-prior-record.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-needs-prior-record.md) |
-| `fix-verifier-takes-sibling-merge` | `merge <pr> --review-record --fix-check` accepts a fix head that is a merge of two lane commits. | [`docs/debts/fix-verifier-takes-sibling-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-takes-sibling-merge.md) |
+| `fix-verifier-takes-sibling-merge` | `merge <pr> --review-record --fix-check` accepts a fix head whose second parent is a lane commit the base already holds. | [`docs/debts/fix-verifier-takes-sibling-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-takes-sibling-merge.md) |
 | `fixed-number-name-no-time-word` | The fixed-number scan in `lint/find_time_pinned.py` flags a number bound to a name only when the name holds a time or size word. | [`docs/debts/fixed-number-name-no-time-word.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fixed-number-name-no-time-word.md) |
 | `fixed-number-scan-misses-forms` | The fixed-number scan in `lint/find_time_pinned.py` does not flag these forms of a default number: `timeout = timeout if timeout is not None else 30`, `timeout = x or 30`, `{"timeout": 30}`, `add_argument("--timeout", default=30)`, `t.join(30)`, `wait_for(c, 30)`, `max_wait=30` as a keyword, `timedelta(hours=1)` and `timeout += 30`. | [`docs/debts/fixed-number-scan-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fixed-number-scan-misses-forms.md) |
 | `floor-cache-purged-on-mac` | On a Mac, the Python 3.9 floor check exits 2 and prints "cannot check". | [`docs/debts/floor-cache-purged-on-mac.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/floor-cache-purged-on-mac.md) |
