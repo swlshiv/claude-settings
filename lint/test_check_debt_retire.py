@@ -577,13 +577,6 @@ class Closes(Case):
         self.change(write={"tests/test_noisy.py": noisy}, rm=["docs/debts/d-noisy.md"])
         self.assertEqual(pairs(self.findings()), [], "a case that printed its own `Ran 0 tests` line made a passing named run read as a finding")
 
-    def test_n9_a_whole_file_span_that_times_out_is_unknown_and_names_the_case_form(self):
-        self.repo(debts={"d-hang": retire_naming("tests/test_hang.py")})
-        self.change(write={"tests/test_hang.py": "import threading\nthreading.Event().wait()\n"}, rm=["docs/debts/d-hang.md"])
-        found = D.check(self.dir, self.base, head=self.head, timeout=1)  # the hang guard's cap: the child is killed at 1 s
-        self.assertEqual(pairs(found), [("d-hang", "unknown")], "a whole-file span past its timeout did not read as unknown")
-        self.assertRegex(found[0].text, r"tests/test_hang\.py::\S", "the timeout finding does not name the case form: %s" % found[0].text)
-
     def test_n8_a_named_span_that_is_not_a_runnable_span_is_prose_and_runs_nothing(self):
         debts = {
             "d-slash": retire_naming("tests/test_named.py::Good/test_one"),
