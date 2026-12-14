@@ -2386,12 +2386,12 @@ class MergeGroupBases(unittest.TestCase):
 def runs_on_merge_group(expr):
     """True when an `if:` (a job's or a step's, None for none) can hold on a merge group run, with each scope output true or false.
     A needs read of another job's result is taken as success, and every other job's output reads as the scope output (eval_if
-    sets them all alike)."""
+    sets them all alike). A merge group run's action is checks_requested, which an if: that reads github.event.action needs."""
     if expr is None:
         return True
     e = re.sub(r"needs\.[\w-]+\.result", "'success'", expr)
     e = re.sub(r"needs\.[\w-]+\.outputs\.(\w+)", r"needs.scope.outputs.\1", e)
-    return any(eval_if(e, "merge_group", flag) for flag in ("true", "false"))
+    return any(bool(eval_value(e, "merge_group", flag, action="checks_requested")) for flag in ("true", "false"))
 
 
 if __name__ == "__main__":

@@ -15,16 +15,20 @@ Output names pinned (the `scope` job re-exports them as job outputs):
   records_only_skip  true exactly when the records-only shortcut forced the 13 flags off (RecordsOnlyPush pins it)
   records_only_short_run  true exactly when no test flag is on (RecordsOnlyShortRun pins it; the heavy jobs skip on it)
   DOC_FLAGS  doc_decisions, doc_rules, doc_skills, doc_agents, doc_glossary, doc_map, doc_other, doc_any (DocGroups pins them)
-  pr_full    false on a draft pull_request (env DRAFT=true; no rules read), on a pull_request whose base has a merge_queue rule,
+  pr_full    false on a draft pull_request (env DRAFT=true), on a pull_request whose base has a merge_queue rule,
              and on a schedule whose QUEUE_PROVEN is exactly "true" (the daily's queue proof); true on any other event or value
              and on a failed rules read
              (FastPrFlag pins the draft and queue rules, QueueProvenFlag the daily's proof; the stub gh answers the rules read)
+  draft_unqueued  true only on a draft pull_request whose base is not known to have a merge_queue rule, a failed read included
+             (the rules read runs on every pull_request run, a draft's too; the draft cases of FastPrFlag read it)
 
 Run with:  python3 lint/test_ci_scope.py -v
 """
 import ast
+import json
 import os
 import re
+from collections import defaultdict
 import shutil
 import subprocess
 import tempfile
@@ -39,6 +43,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the script under test into a scratch tree; rm_tree removes the run folder
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_key  # noqa: E402  the one home of the step parser
+import test_green_head as green_reader  # noqa: E402  the one home of a checks run as the runs read lists it (checks_run)
 import test_windows_split as split  # noqa: E402  the one home of the checks.yml reader and the `if:` evaluator (eval_with)
 SCRIPT = os.environ.get("CI_SCOPE") or os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")
 JOB_FLAGS = ["checks_windows", "checks_windows_merge", "checks_windows_rest", "checks_macos", "shell_macos", "pointer_windows"]
@@ -174,9 +179,12 @@ QUEUE_RULES = ('[{"type":"required_status_checks","parameters":{"required_status
                '{"type":"merge_queue","parameters":{"merge_method":"MERGE","max_entries_to_build":5}}]')
 NO_RULES = "[]"  # a base with no rules at all
 GH_STUB = """#!/usr/bin/env bash
-# Test stub for gh. The scope job's rules read answers with the file $GH_STUB_RULES names; a missing file is a failed read.
+# Test stub for gh. The scope job's reads answer from fixture files: the base's rules from $GH_STUB_RULES, the checks workflow's runs
+# from $GH_STUB_RUNS, and a run's jobs from $GH_STUB_JOBS/<run id>.json (draft_proven's read). A missing file is a failed read.
 case "$*" in
   *rules/branches/main*) exec cat "$GH_STUB_RULES" ;;
+  *actions/workflows/*/runs*) exec cat "$GH_STUB_RUNS" ;;
+  *actions/runs/*/jobs*) all="$*"; id=${all#*actions/runs/}; id=${id%%/*}; exec cat "$GH_STUB_JOBS/$id.json" ;;
 esac
 echo "gh stub: unexpected call: $*" >&2
 exit 1
@@ -186,8 +194,10 @@ exit 1
 def run(paths, event="pull_request", base="auto", existing=(), landed=None, head_ref="", green=None,
         green_sibling=False, green_head=None, contents=None, green_contents=None, facts=None, merged=None, moves=None,
         guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES, draft=False,
-        queue_proven=None):
-    """-> {name: 'true'|'false'} the script wrote. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
+        queue_proven=None, pr_action=None, runs=None, jobs=None):
+    """-> {name: 'true'|'false'} the script wrote. `pr_action` is PR_ACTION (a ready run's `ready_for_review`) and sets PR_HEAD to HEAD. `runs`
+    is the checks workflow's run list for the reads of draft_proven (a run whose head_sha is `HEAD` gets this case's head), and `jobs` maps a
+    run id to {job: conclusion}; the run that asks is GITHUB_RUN_ID 9, and PR is 7. Without `runs` that read fails. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
     given, is SCOPE_FILES: the script reads those paths in place of the diff, with the same BASE_SHA range as the other cases. `head_ref` is HEAD_REF,
     empty when not given, so no HEAD_REF of the caller's environment reaches the script. `base` is BASE_SHA: "auto" is the base
     commit (the pull request's base), and "head" (HEAD itself), "green" (the `green` commit) and "sibling" (a commit off the base
@@ -311,9 +321,13 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         env.pop("DRAFT", None)  # a caller's value never reaches the script; only `draft` sets it (the draft run, ci-scope.sh's pr_full)
         if draft:
             env["DRAFT"] = "true"
-        env.pop("PR_HEAD", None)  # a caller's value never reaches the script; only `merged` sets it
-        if merged is not None:
+        env.pop("PR_HEAD", None)  # a caller's value never reaches the script; only `merged` or `pr_action` sets it
+        if merged is not None or pr_action is not None:
             env["PR_HEAD"] = head_sha
+        env.pop("PR_ACTION", None)  # a caller's value never reaches the script; only `pr_action` sets it
+        if pr_action is not None:
+            env["PR_ACTION"] = pr_action
+        env["PR"], env["GITHUB_RUN_ID"] = "7", "9"  # the pull request and the run that asks, which green-head.sh reads for draft_proven
         env.pop("QUEUE_PROVEN", None)  # a caller's value never reaches the script; only `queue_proven` sets it
         if queue_proven is not None:
             env["QUEUE_PROVEN"] = queue_proven
@@ -332,8 +346,19 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         if rules is not None:
             with open(rules_file, "w", encoding="utf-8") as f:
                 f.write(rules)
+        runs_file = os.path.join(stub_dir, "runs.json")  # missing when `runs` is None: the runs read fails, as a gh error does
+        if runs is not None:
+            with open(runs_file, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"workflow_runs": [dict(r, head_sha=head_sha) if r["head_sha"] == "HEAD" else r for r in runs]}))
+        jobs_dir = os.path.join(stub_dir, "jobs")
+        os.makedirs(jobs_dir)
+        for run_id, results in (jobs or {}).items():
+            with open(os.path.join(jobs_dir, f"{run_id}.json"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"jobs": [{"name": n, "status": "completed", "conclusion": c} for n, c in results.items()]}))
         env["PATH"] = stub_dir + os.pathsep + env.get("PATH", "")
         env["GH_STUB_RULES"] = rules_file if rules is not None else os.path.join(stub_dir, "unread.json")  # missing: the read fails
+        env["GH_STUB_RUNS"] = runs_file
+        env["GH_STUB_JOBS"] = jobs_dir
         env["GH_TOKEN"] = "test-token"
         env["REPO"] = "owner/repo"
         env.pop("GH_REPO", None)
@@ -3076,10 +3101,10 @@ class RecordsOnlyShortRun(unittest.TestCase):
         lint = [*split.LINT_FAMILY, split.CHECKS_DEBT_JOB]
         jobs = split.all_jobs(text)
         values = {"records_only_skip": "false", split.SHORT_RUN_OUTPUT: "true"}
-        running = [n for n in heavy if split.eval_value(jobs[n]["if"], "pull_request", "false", values=values)]
+        running = [n for n in heavy if split.eval_value(jobs[n]["if"], "pull_request", "false", values=values, action="synchronize")]
         self.assertEqual(running, [], f"heavy jobs still run on a short run: {running}")
         stopped = [n for n in lint if not split.eval_value(jobs[n]["if"], "pull_request", "false",
-                                                           results={"scope": "success"}, values=values)]
+                                                           results={"scope": "success"}, values=values, action="synchronize")]
         self.assertEqual(stopped, [], f"lint jobs skip on a short run: {stopped}")
 
     def test_a_decision_that_turns_on_the_guard_is_no_short_run(self):
@@ -3197,7 +3222,7 @@ class DataFileReads(unittest.TestCase):
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class FastPrFlag(unittest.TestCase):
-    """The fast-PR flag pr_full (plan D of the queue builds). It is false on a draft pull_request (no rules read) and on a pull_request
+    """The fast-PR flag pr_full (plan D of the queue builds). It is false on a draft pull_request (whatever the rules read says) and on a pull_request
     whose base has a merge_queue rule, read once from the base (the stub gh answers that read). A merge queue run, a base with no queue
     rule and a failed read each keep it true, so a skip the rollup passes is only ever a skip on a draft or a queued pull request."""
 
@@ -3223,13 +3248,34 @@ class FastPrFlag(unittest.TestCase):
         got = run(["README.md"], rules=None)
         self.assertEqual(got.get(PR_FULL), "true", f"a failed rules read: {PR_FULL} is {got.get(PR_FULL)!r}")
 
-    # Named failure: a draft pull request keeps every heavy job, so its run is no fast-PR form. The draft is read from DRAFT alone: a failed
-    # rules read leaves it false too, since the draft run makes no rules read.
+    # Named failure: a draft pull request keeps every heavy job, so its run is no fast-PR form. The draft is read from DRAFT, so a failed
+    # rules read leaves it false too.
     def test_a_draft_pull_request_sets_pr_full_false_whatever_the_rules_read(self):
         for label, rules in (("a plain rule set", PLAIN_RULES), ("a failed rules read", None)):
             with self.subTest(rules=label):
                 got = run(["lint/check_glossary.py"], draft=True, rules=rules)
                 self.assertEqual(got.get(PR_FULL), "false", f"a draft pull request ({label}): {PR_FULL} is {got.get(PR_FULL)!r}")
+
+    def job_if(self, name):
+        with open(split.CHECKS, encoding="utf-8") as f:
+            expr = split.all_jobs(f.read()).get(name, {}).get("if")
+        self.assertIsNotNone(expr, f"checks.yml: {name} has no job-level if")
+        return expr
+
+    # Named failure: a draft on a base with no merge queue passes the rollup, so an unqueued draft counts as proven. The flags are the ones
+    # the script wrote for that draft, so the case holds whatever flag a draft carries.
+    def test_a_draft_on_a_base_with_no_merge_queue_gets_no_rollup_pass(self):
+        flags = run(["README.md"], draft=True, rules=PLAIN_RULES)
+        expr = self.job_if("all-jobs-passed")
+        self.assertFalse(split.eval_with(expr, "pull_request", flags, default="false", draft=True),
+                         f"a draft on a base with no merge queue passes the rollup: if {expr}, flags {flags}")
+
+    # Named failure: a queue-scoped draft run skips ci-done, so a red draft run posts no wake comment.
+    def test_a_queue_scoped_draft_run_runs_ci_done(self):
+        flags = run(["README.md"], draft=True, rules=QUEUE_RULES)
+        expr = self.job_if("ci-done")
+        self.assertTrue(split.eval_with(expr, "pull_request", flags, default="false", draft=True),
+                        f"ci-done skips a queue-scoped draft run: if {expr}, flags {flags}")
 
     # Control, green on the old script: the queue rule changes pr_full and no other flag.
     def test_the_queue_rule_changes_no_flag_but_pr_full(self):
@@ -3275,6 +3321,122 @@ class QueueProvenFlag(unittest.TestCase):
                 proven.pop(PR_FULL, None)
                 unproven.pop(PR_FULL, None)
                 self.assertEqual(proven, unproven, f"the daily's queue proof changes a flag other than {PR_FULL}: {proven} against {unproven}")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class ReadyRunOnTheQueue(unittest.TestCase):
+    """The ready run: a pull_request run with action ready_for_review, once a draft is marked ready. While the base has a merge queue,
+    the draft run before the queue counts only once it is proven (draft_proven, owner 18:49 CST Dec 13 2026). A proven draft leaves the
+    ready run no lint step. An unproven one leaves the lint steps to the ready run, which starts the steps a synchronize run starts. On a base
+    with no queue the ready run starts the lint steps a synchronize run starts, as main does. Flags come from the real scope script."""
+
+    def setUp(self):
+        with open(split.CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+        self.jobs = split.all_jobs(self.text)
+
+    def starts(self, flags, action):
+        """{(lint job, step number): True when that step starts on a pull_request run with this action and these scope flags}."""
+        out = {}
+        for job in [*split.LINT_FAMILY, split.CHECKS_DEBT_JOB]:  # the debt retire job carries the same ready clause (checks.yml:1147)
+            job_if = self.jobs[job]["if"]
+            for n, step in enumerate(step_blocks(job_block(self.text, job) or "")):
+                out[(job, n)] = self.runs(job_if, flags, action) and self.runs(step_key(step, "if"), flags, action)
+        return out
+
+    def runs(self, expr, flags, action):
+        """True when an if: holds on this run. Every needed job reads success, and no if: means the step starts."""
+        if expr is None:
+            return True
+        return bool(split.eval_value(expr, "pull_request", "false", draft=False, values=flags, action=action,
+                                     results=defaultdict(lambda: "success")))
+
+    # On a queued base, the ready run starts its lint steps unless the draft run is proven (draft_proven "true"). A proven draft leaves the
+    # ready run no lint step. Each other row starts the lint steps a synchronize run starts on the same queued base. The some-step check
+    # keeps the control from passing on no steps.
+    def test_a_ready_run_on_a_merge_queue_base_starts_its_lint_steps_only_when_the_draft_run_is_not_proven(self):
+        synced = self.starts(run(["README.md"], rules=QUEUE_RULES), "synchronize")
+        self.assertIn(True, synced.values(), "no lint step starts on a synchronize run on a queued base, so the control checks nothing")
+        green = {"8": {"scope": "success", "all-jobs-passed": "success"}}
+        cases = {
+            "the draft run passed": (True, [self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD")], green),
+            "the draft run is still running": (False, [self.run_of(9, "HEAD", None, "in_progress"),
+                                                       self.run_of(8, "HEAD", None, "in_progress")], {}),
+            "the draft run failed": (False, [self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD", "failure")], green),
+            "no earlier run could be read": (False, None, None),
+        }
+        for label, (proven, runs, jobs) in cases.items():
+            with self.subTest(draft=label):
+                flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES, runs=runs, jobs=jobs)
+                self.assertEqual(flags.get("queued_ready"), "true", f"{label}: queued_ready is {flags.get('queued_ready')!r}")
+                self.assertEqual(flags.get("draft_proven") == "true", proven, f"{label}: draft_proven is {flags.get('draft_proven')!r}")
+                got = self.starts(flags, "ready_for_review")
+                started = sorted(k for k, on in got.items() if on)
+                if proven:
+                    self.assertEqual(started, [], f"{label}: the ready run starts lint steps though the draft run is proven: {started}")
+                else:
+                    self.assertEqual(got, synced, f"{label}: the ready run starts other lint steps than a synchronize run on the same base: {started}")
+
+    # Green control, as main does: with no merge queue the ready run starts the lint steps a synchronize run starts. The some-step check
+    # keeps the control from passing on a family with no step at all.
+    def test_a_ready_run_on_a_base_with_no_merge_queue_starts_the_lint_steps_a_push_starts(self):
+        flags = run(["README.md"], rules=PLAIN_RULES)
+        ready = self.starts(flags, "ready_for_review")
+        self.assertIn(True, ready.values(), "no lint step starts on the ready run, so the control checks nothing")
+        self.assertEqual(ready, self.starts(flags, "synchronize"), "the ready run on a base with no queue starts other lint steps than a push")
+
+    # The ready run's outputs. This run is GITHUB_RUN_ID 9 and its earlier run of this head is 8; `HEAD` in a runs fixture is this case's head.
+    @staticmethod
+    def run_of(run_id, head, conclusion="success", status="completed"):
+        """One pull request run of the checks workflow, as the runs read lists it. The fixture's one home is test_green_head.py."""
+        return green_reader.checks_run(run_id, head, conclusion, status, created=f"2026-12-13T10:00:{run_id:02d}Z")
+
+    # Named failure: a ready run on a queued base writes no queued_ready, so ci-done and the rollup cannot tell it from any other run.
+    def test_a_ready_run_on_a_merge_queue_base_writes_queued_ready_true(self):
+        flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES)
+        self.assertEqual(flags.get("queued_ready"), "true", f"a ready run on a base with a merge queue: queued_ready is {flags.get('queued_ready')!r}")
+
+    # Green control: queued_ready is true on that run only. A ready run on a base with no queue, a synchronize run, a draft and a push do not write it.
+    def test_queued_ready_is_not_true_on_any_other_run(self):
+        for label, kw in (("a ready run on a base with no queue", dict(pr_action="ready_for_review", rules=PLAIN_RULES)),
+                          ("a synchronize run on a queued base", dict(pr_action="synchronize", rules=QUEUE_RULES)),
+                          ("a draft run on a queued base", dict(pr_action="synchronize", draft=True, rules=QUEUE_RULES)),
+                          ("a push to a queued base", dict(event="push", rules=QUEUE_RULES))):
+            with self.subTest(run=label):
+                flags = run(["README.md"], **kw)
+                self.assertNotEqual(flags.get("queued_ready"), "true", f"{label}: queued_ready is {flags.get('queued_ready')!r}")
+
+    # Named failure: the ready run on a queued base passes its skipped lint jobs with no proof that this head passed before.
+    def test_a_ready_run_on_a_merge_queue_base_writes_draft_proven_true_when_the_head_passed_earlier(self):
+        runs = [self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD")]
+        jobs = {"8": {"scope": "success", "all-jobs-passed": "success"}}
+        flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES, runs=runs, jobs=jobs)
+        self.assertEqual(flags.get("draft_proven"), "true", f"the earlier run of this head passed: draft_proven is {flags.get('draft_proven')!r}")
+
+    # Green control: draft_proven is not true unless the newest earlier run of this head is green with its required jobs passed. An unreadable,
+    # failed, running or foreign earlier run, and one whose all-jobs-passed failed, each leave it unset.
+    def test_draft_proven_is_not_true_unless_the_earlier_run_of_this_head_passed(self):
+        green_jobs = {"8": {"scope": "success", "all-jobs-passed": "success"}}
+        cases = {
+            "no earlier run could be read": (None, None),
+            "the earlier run of this head failed": ([self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD", "failure")], green_jobs),
+            "the earlier run of this head is still running": ([self.run_of(9, "HEAD", None, "in_progress"),
+                                                               self.run_of(8, "HEAD", None, "in_progress")], {}),
+            "the earlier run's all-jobs-passed failed": ([self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "HEAD")],
+                                                        {"8": {"scope": "success", "all-jobs-passed": "failure"}}),
+            "the only earlier green run is of another head": ([self.run_of(9, "HEAD", None, "in_progress"), self.run_of(8, "a" * 40)], green_jobs),
+        }
+        for label, (runs, jobs) in cases.items():
+            with self.subTest(earlier=label):
+                flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES, runs=runs, jobs=jobs)
+                self.assertNotEqual(flags.get("draft_proven"), "true", f"{label}: draft_proven is {flags.get('draft_proven')!r}")
+
+    # Named failure: ci-done skips the ready run on a queued base, so that run posts no wake comment.
+    def test_a_ready_run_on_a_merge_queue_base_runs_ci_done(self):
+        flags = run(["README.md"], pr_action="ready_for_review", rules=QUEUE_RULES)
+        expr = self.jobs["ci-done"]["if"]
+        self.assertTrue(split.eval_with(expr, "pull_request", flags, default="false", draft=False, action="ready_for_review"),
+                        f"ci-done skips the ready run on a queued base: if {expr}, flags {flags}")
 
 
 if __name__ == "__main__":

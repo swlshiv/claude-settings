@@ -709,7 +709,7 @@ FLAGS = ["checks_windows", "checks_windows_merge", "checks_windows_rest", "check
 
 
 def eval_value(expr, event, flag_value, draft=False, nightly_skip="", push_skip="", results=None, needs=(), steps=None, values=None,
-               outputs=None):
+               outputs=None, action=None):
     """The value of an `${{ }}` expression, as eval_if reads it. Every scope output reads flag_value, except the outputs named in
     `values` ({output: value}) and the fast-PR flag PR_FULL_FLAG, which reads "true" unless `values` names it (a pull request on a base with
     no merge queue sets it true, ci-scope.sh). With `results` None every status function reads True, as eval_if always has. With `results`
@@ -718,13 +718,18 @@ def eval_value(expr, event, flag_value, draft=False, nightly_skip="", push_skip=
     ({step id: {output: value}}), steps.<id>.outputs.<name> reads that output. With `outputs` ({job: {output: value}}),
     needs.<job>.outputs.<name> reads that job's output. Any other reference raises, so a case never reads
     a value it did not set. Reads only !cancelled(), success(), always(), &&, ||, !, parentheses, == and != on github.event_name,
-    github.event.pull_request.draft, needs.scope.outputs.*, and the skip output of the two skip jobs (nightly_skip and push_skip:
-    the value given, '' when unset, as GitHub reads an output no step set)."""
+    github.event.pull_request.draft, github.event.action (`action`, which an if: that reads it must be given), needs.scope.outputs.*,
+    and the skip output of the two skip jobs (nightly_skip and push_skip: the value given, '' when unset, as GitHub reads an output
+    no step set)."""
     e = expr.strip()
     if e.startswith("${{") and e.endswith("}}"):
         e = e[3:-2]
     from all_jobs_passed_rules import PR_FULL_FLAG  # lazy: that module imports this one (the one home of the flag's name)
     e = e.replace("github.event.pull_request.draft", repr(draft))
+    if action is not None:
+        e = e.replace("github.event.action", repr(action))
+    elif "github.event.action" in e:
+        raise ValueError(f"an if: reads github.event.action, and no action was given: {expr!r}")
     if results is None:
         e = e.replace("!cancelled()", "True").replace("success()", "True").replace("always()", "True")
     else:
@@ -3146,18 +3151,19 @@ def runs_with_condition(job, st, event, flag_value, draft, skip_value):
     return expr is None or eval_if(expr, event, flag_value, draft=draft)
 
 
-def eval_with(expr, event, values, default="false", draft=False):
-    """eval_if with one value per scope flag: `values` maps a flag to its value, and every other flag reads `default`."""
-    return bool(eval_value(expr, event, default, draft=draft, values=values))
+def eval_with(expr, event, values, default="false", draft=False, action=None):
+    """eval_if with one value per scope flag: `values` maps a flag to its value, and every other flag reads `default`.
+    `action` is the event's action (github.event.action), such as ready_for_review; an if: that reads it needs one."""
+    return bool(eval_value(expr, event, default, draft=draft, values=values, action=action))
 
 
-def runs_with_values(job, st, event, values, draft=False):
+def runs_with_values(job, st, event, values, draft=False, action=None):
     """runs_on with one value per scope output (eval_with), the job's own if counted too. It reads the step's raw `if:`, so a
     records-only value in `values` counts."""
-    if job["if"] is not None and not eval_with(job["if"], event, values, draft=draft):
+    if job["if"] is not None and not eval_with(job["if"], event, values, draft=draft, action=action):
         return False
     expr = st.get("if")
-    return expr is None or eval_with(expr, event, values, draft=draft)
+    return expr is None or eval_with(expr, event, values, draft=draft, action=action)
 
 
 class SweepOnReadyPull(unittest.TestCase):
