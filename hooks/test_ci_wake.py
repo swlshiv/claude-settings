@@ -3099,7 +3099,7 @@ class CostTests(unittest.TestCase):
         lock_dir = os.path.join(self.folder, "lock-one-watch")
         waits = []
 
-        def fake_wait(sha, cwd, deadline, repo=""):
+        def fake_wait(sha, cwd, deadline, repo="", any_run=False):
             waits.append(sha)
             return []
 
