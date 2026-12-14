@@ -25406,7 +25406,7 @@ class MergeFlow(CloudSession):
         head = self.head()
         earlier = record_text(head=head, rounds=("Round 1: reviewer, sonnet, FAIL",))
         self.set(issue_comments=[lint_comment(501, head), review_comment(502, 7, earlier)])
-        rc, out, err = self.call("7", "--review-record", "--kind", "normal", "--guard", "no", "--head", head,
+        rc, out, err = self.call("7", "--review-record", "--head", head,
                                  "--round", "1:reviewer:sonnet:FAIL", "--round", "2:reviewer:sonnet:PASS", "--post")
         self.assertEqual(rc, 0, "--review-record --post exited nonzero for a record that adds a round:\n" + out + err)
         posts = self.posts()
