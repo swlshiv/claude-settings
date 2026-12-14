@@ -977,13 +977,17 @@ class ContinueOnErrorAbsent(unittest.TestCase):
         problem = continue_on_error_problem(text)
         self.assertIsNone(problem, problem)
         step = named_run_step(text, WINDOWS_STEP)
+        self.assertIsNotNone(step, f"the run job has no step named {WINDOWS_STEP!r}")
         job = job_block(text, "run")
-        on_step = mutate_block(text, step, "        shell: bash\n", "        shell: bash\n        continue-on-error: true\n")
+        own_shell = re.search(r"^        shell: .*\n", step, re.M)  # the step's own shell line, wrapped by bin/hang-shell or not
+        self.assertIsNotNone(own_shell, f"the step {WINDOWS_STEP!r} has no shell: line to anchor the mutants on")
+        line = own_shell.group(0)
+        on_step = mutate_block(text, step, line, line + "        continue-on-error: true\n")
         on_job = mutate_block(text, job, "    strategy:\n", "    continue-on-error: true\n    strategy:\n")
         for where, mutated in (("on a run step", on_step), ("on the run job", on_job)):
             with self.subTest(where=where):
                 self.assertIsNotNone(continue_on_error_problem(mutated), f"the check passed continue-on-error: true {where}")
-        off = mutate_block(text, step, "        shell: bash\n", "        shell: bash\n        continue-on-error: false\n")
+        off = mutate_block(text, step, line, line + "        continue-on-error: false\n")
         self.assertIsNone(continue_on_error_problem(off), "the check refused continue-on-error: false, which fails nothing")
 
 
