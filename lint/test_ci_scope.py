@@ -15,10 +15,12 @@ Output names pinned (the `scope` job re-exports them as job outputs):
   records_only_skip  true exactly when the records-only shortcut forced the 13 flags off (RecordsOnlyPush pins it)
   records_only_short_run  true exactly when no test flag is on (RecordsOnlyShortRun pins it; the heavy jobs skip on it)
   DOC_FLAGS  doc_decisions, doc_rules, doc_skills, doc_agents, doc_glossary, doc_map, doc_other, doc_any (DocGroups pins them)
-  pr_full    false on a draft pull_request (env DRAFT=true; no rules read), on a pull_request whose base has a merge_queue rule,
+  pr_full    false on a draft pull_request (env DRAFT=true), on a pull_request whose base has a merge_queue rule,
              and on a schedule whose QUEUE_PROVEN is exactly "true" (the daily's queue proof); true on any other event or value
              and on a failed rules read
              (FastPrFlag pins the draft and queue rules, QueueProvenFlag the daily's proof; the stub gh answers the rules read)
+  draft_unqueued  true only on a draft pull_request whose base is not known to have a merge_queue rule, a failed read included
+             (the rules read runs on every pull_request run, a draft's too; the draft cases of FastPrFlag read it)
 
 Run with:  python3 lint/test_ci_scope.py -v
 """
@@ -3197,7 +3199,7 @@ class DataFileReads(unittest.TestCase):
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class FastPrFlag(unittest.TestCase):
-    """The fast-PR flag pr_full (plan D of the queue builds). It is false on a draft pull_request (no rules read) and on a pull_request
+    """The fast-PR flag pr_full (plan D of the queue builds). It is false on a draft pull_request (whatever the rules read says) and on a pull_request
     whose base has a merge_queue rule, read once from the base (the stub gh answers that read). A merge queue run, a base with no queue
     rule and a failed read each keep it true, so a skip the rollup passes is only ever a skip on a draft or a queued pull request."""
 
@@ -3223,8 +3225,8 @@ class FastPrFlag(unittest.TestCase):
         got = run(["README.md"], rules=None)
         self.assertEqual(got.get(PR_FULL), "true", f"a failed rules read: {PR_FULL} is {got.get(PR_FULL)!r}")
 
-    # Named failure: a draft pull request keeps every heavy job, so its run is no fast-PR form. The draft is read from DRAFT alone: a failed
-    # rules read leaves it false too, since the draft run makes no rules read.
+    # Named failure: a draft pull request keeps every heavy job, so its run is no fast-PR form. The draft is read from DRAFT, so a failed
+    # rules read leaves it false too.
     def test_a_draft_pull_request_sets_pr_full_false_whatever_the_rules_read(self):
         for label, rules in (("a plain rule set", PLAIN_RULES), ("a failed rules read", None)):
             with self.subTest(rules=label):
