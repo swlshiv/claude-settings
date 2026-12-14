@@ -842,7 +842,7 @@ NO_POINTER_EXCEPTIONS = (
     ("settings.json", "advisorModel", SETTING_WHY, OWN_NAME, "call scan"),
     ("skills/ci-hygiene/SKILL.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier:other", "prose"),
     ("CLAUDE.md", "A lane is one line of work, run with its own agents, and runs Sonnet", HOLD, "-", "held"),
-    ("CLAUDE.md", "An Explore whose brief's first non-blank line carries the audit marker `Audit:` may run Sonnet or Opus", HOLD, "-", "held"),
+    ("CLAUDE.md", "An Explore whose brief's first non-blank line carries the audit marker `Audit:` may run Sonnet", HOLD, "-", "held"),
     ("CLAUDE.md", "Any other agent runs Opus, Fable, or any model above Sonnet", HOLD, "-", "held"),
     ("CLAUDE.md", "Sonnet is the ceiling, except Plan", SHORTER, "-", "held"),
     ("CLAUDE.md", "Reviewers run Sonnet from round 2 on", HOLD, "-", "held"),
@@ -853,7 +853,7 @@ NO_POINTER_EXCEPTIONS = (
            ("first_sight_silent", "sonnet"), ("cap_lift_value", "sonnet"), ("lift_candidate", "sonnet")) \
   + _words("hooks/guard.py", "the guard refuses a Fable spawn by its name", ("judge", "fable")) \
   + _words("hooks/guard_agent_spawn.py", "the guard ranks a spawn's model by family word, ROLE_ROUND_FALLBACK is its built-in copy of the round rows for an unread record, and role_model_one names Sonnet in the remedy for a role with no row",
-           ("ROLE_ROUND_FALLBACK", "haiku", "sonnet"), ("role_hold_verdict", "fable", "opus"), ("role_model_one", "fable", "opus", "sonnet"),
+           ("ROLE_ROUND_FALLBACK", "sonnet"), ("role_hold_verdict", "fable", "opus"), ("role_model_one", "fable", "opus", "sonnet"),
            ("model_spawn_reason", "fable"), ("opus_without_grant", "fable", "opus")) \
   + _words("hooks/guard_model_cap.py", "it reads a settings file for a cap above Sonnet, the ceiling, and compares the name", ("lift_past_deadline", "sonnet")) \
   + _words("hooks/guard_review_policy.py", "it sorts the table's rows by family to compare them with the guard's role lists", ("role_list_drift", "opus", "haiku")) \

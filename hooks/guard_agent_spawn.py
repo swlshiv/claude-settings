@@ -105,9 +105,12 @@ def step_up_reason(prompt: str, role, model, rounds=None) -> str:
             return "Reviewer fix verifier runs on %s. Spawn it with model %s." % (want.capitalize(), want)
     if role == "reviewer" and review_guard_marked(prompt):
         want = role_round_model(rounds, role, "1", "guard")
-        # A blank model runs the reviewer's role row (its agent file pins haiku), so it is below only a row above haiku.
-        if want and ((not model and ROLE_MODEL_RANK.index(want) > 0)
-                     or (named is not None and named < ROLE_MODEL_RANK.index(want))):
+        # A blank model runs the reviewer's role row, so it is below only a row above that one.
+        ran = named
+        if want and not model:
+            own = (role_model_table(pointer_checkout()) or {}).get(role)
+            ran = role_model_rank(own) if own else None
+        if want and ran is not None and ran < ROLE_MODEL_RANK.index(want):
             return "Reviewer round 1 on a guard or check change runs on %s. Spawn it with model %s." % (want.capitalize(), want)
     return ""
 
@@ -292,13 +295,13 @@ def judge_model_effort(key):
 # model of each round: the key is (role, round, kind), the round a number or "fix verifier", the kind "guard" for a
 # first-round brief with the guard marker and "other" for every other brief. role_round_table is the one reader; the merge tool
 # reads it through the guard's helpers. A row the record lacks, or one whose model has no rank, falls back to
-# ROLE_ROUND_FALLBACK (haiku for a reviewer's `1 guard`, sonnet for later rounds and fix verifier, no row for the builder's third try, which runs its role row, sonnet (owner item 893); no `1 other` entry). Cost: one more read of the record per spawn.
+# ROLE_ROUND_FALLBACK (sonnet for a reviewer's `1 guard`, later rounds and fix verifier, no row for the builder's third try, which runs its role row, sonnet (owner item 893); no `1 other` entry). Cost: one more read of the record per spawn.
 ROLE_ROUND_HEADER = ["role", "round", "model", "effort"]
 ROLE_ROUND_CELL = re.compile(r"(\d+|fix verifier)(?:\s+(guard|other))?$")
 ROLE_ROUND_FIX = "fix verifier"
 ROLE_ROUND_EXACT = ("2",)  # the second round above its row is refused at the step-up, where no override lifts it; a later round above its row falls to the Opus ceiling
 ROLE_ROUND_FALLBACK = dict([(("reviewer", n, "other"), "sonnet") for n in ROLE_REVIEWER_FREE_ROUNDS]
-                           + [(("reviewer", "1", "guard"), "haiku"), (("reviewer", ROLE_ROUND_FIX, "other"), "sonnet")])
+                           + [(("reviewer", "1", "guard"), "sonnet"), (("reviewer", ROLE_ROUND_FIX, "other"), "sonnet")])
 
 
 def _role_record_text(pointer_root):
@@ -691,11 +694,8 @@ MODEL_SPAWN_HEAD = (
     "Rule (configuration): this spawn sets model %s, above its role's model. That model runs only on the owner's own "
     "typed words that name it for this spawn, or his `override`"
 )
-# Opus only: Plan, the designer, the refuter and the Audit: Explore are Opus grants, and none covers Fable.
-MODEL_SPAWN_STANDING = (
-    ", except Plan, the designer, the refuter and an Explore whose brief's first line carries the "
-    "`%s` marker"
-)
+# Opus only: Plan, the designer and the refuter are Opus grants, and none covers Fable.
+MODEL_SPAWN_STANDING = ", except Plan, the designer and the refuter"
 MODEL_SPAWN_TAIL = (
     " (decision agent-model-cap). A step grant lifts the model its words name. Remedy: run this spawn on the role's "
     "model now, and do not ask the owner for the model. If he named a model for this work, say in your report that his "
@@ -705,8 +705,8 @@ MODEL_SPAWN_TAIL = (
 
 def model_spawn_reason(model: str) -> str:
     """The agent-model-cap refusal for a spawn on `model` (Opus or Fable), built from the parts above so the two share one
-    text. Only an Opus spawn names the standing grants and the Audit: marker; no standing grant lifts Fable."""
-    standing = "" if "fable" in model.lower() else MODEL_SPAWN_STANDING % EXPLORE_AUDIT_MARKER
+    text. Only an Opus spawn names the standing grants; no standing grant lifts Fable."""
+    standing = "" if "fable" in model.lower() else MODEL_SPAWN_STANDING
     return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL
 
 
@@ -723,7 +723,7 @@ def opus_spawn_hit(tool: str, tool_input) -> tuple:
     """(model, role, brief_unread) of the first spawn in an Agent, Task or Workflow call that sets Opus with no standing grant,
     or sets Fable, else ("", "", False). `role` is the role the spawn names, "" for none. `brief_unread` is the spawn's BRIEF_UNREAD.
     A standing grant
-    is the role Plan, designer or refuter, or an Explore whose brief's first non-blank line carries EXPLORE_AUDIT_MARKER (decision agent-model-cap).
+    is the role Plan, designer or refuter (decision agent-model-cap).
     It is an Opus grant: a spawn on Fable has none (opus_without_grant). Any other spawn above its role's model is
     refused (decision agent-model-cap), a reviewer on Opus too. The one rule is the same for both models: the refusal is
     lifted by a held model on the spawn's own model, by a step grant whose words name it, or by an override
@@ -742,11 +742,4 @@ def opus_without_grant(tool_input) -> bool:
         return True
     if "opus" not in str(tool_input.get("model") or "").lower():
         return False
-    role, brief = tool_input.get("subagent_type"), tool_input.get("prompt")
-    if role in OPUS_STANDING_ROLES:
-        return False
-    # Only the Explore grant reads the role through role_key, as role_model_check does; the other standing roles
-    # stay exact-case, as they were.
-    if role_key(role) == role_key(EXPLORE_ROLE) and ("audit", None) in marker_hits(brief):
-        return False
-    return True
+    return tool_input.get("subagent_type") not in OPUS_STANDING_ROLES

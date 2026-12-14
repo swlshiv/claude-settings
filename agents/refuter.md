@@ -3,6 +3,7 @@ name: refuter
 description: Reads a Plan agent's plan beside the task brief, or one pick beside its question, options and the session's lean, and nothing else. Tries to refute the premises and find a simpler route. Gives one verdict. Never edits.
 model: opus
 effort: high
+autoCompactWindow: 300000
 disallowedTools: Edit, Write, NotebookEdit, mcp__*
 ---
 
