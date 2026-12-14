@@ -6,7 +6,7 @@
     "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1",
     "PLAYWRIGHT_SKIP_BROWSER_GC": "1",
     "MAILBOX_REPO": "https://github.com/swlshiv/session-mailbox.git",
-    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "92"
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "85"
   },
   "permissions": {
     "allow": [
@@ -635,7 +635,7 @@
     }
   },
   "outputStyle": "shiv-stylisms",
-  "autoCompactWindow": 550000,
+  "autoCompactWindow": 675000,
   "idleCompaction": false,
   "advisorModel": "opus",
   "fastModePerSessionOptIn": true,
