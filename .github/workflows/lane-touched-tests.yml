@@ -49,7 +49,8 @@ jobs:
           fetch-depth: 50
           persist-credentials: false
 
-      # touched-tests.py reads one diff, BASE_SHA...HEAD, so the checkout is shallow (R62). The checkout drops its token, so this step
+      # touched-tests.py diffs from HEAD^1 when HEAD is the merge of the PR with main (else from BASE_SHA), and the depth-50 checkout
+      # holds that parent, so the checkout is shallow (R62). The checkout drops its token, so this step
       # passes it for the fetches only, and the step that runs the PR's code gets none. Fetch the base by sha, then deepen until the two
       # commits share a merge base, and only then fetch it all. A fetch that fails fails the step: an unreadable diff is red, never 0.
       - name: Reach the merge base
