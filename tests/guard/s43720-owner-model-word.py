@@ -350,10 +350,18 @@ add("one rule: a builder spawn on fable with no hold is refused under agent-mode
 # on the old code too; those are controls. The Haiku Explore and the Opus builder are controls under `opus 2h`.
 OMW_KW_SPAWNS = (
     ("an Explore on sonnet with no Audit: line", "Explore", "sonnet", "Find where the model list lives."),
-    ("a test-author on sonnet", "test-author", "sonnet", "Write the failing cases."),
     ("a record-writer on sonnet", "record-writer", "sonnet", "Write the record."),
+)
+# A test-author and a reviewer run sonnet (owner, Dec 13 2026), so their sonnet spawns are at their row: the Opus file
+# holds them to no refusal, and each stays allowed as it is with no file at all.
+OMW_KW_ROW_SPAWNS = (
+    ("a test-author on sonnet", "test-author", "sonnet", "Write the failing cases."),
     ("a round-1 reviewer on sonnet", "reviewer", "sonnet", "Review the diff."),
 )
+for _label, _role, _model, _prompt in OMW_KW_ROW_SPAWNS:
+    add("owner-model-word: a model-less Opus file (a keyword-era file) lets %s through, its row is sonnet" % _label, "allow",
+        tool="Agent", config=omw_hold("kw-any-" + _role, "omw-kw-any-" + _role, None, end=None),
+        session="omw-kw-any-" + _role, transcript=OMW_PLAIN, env=OMW_NOW_ENV, **role_input(_role, _model, _prompt))
 for _label, _role, _model, _prompt in OMW_KW_SPAWNS:
     add("owner-model-word: a model-less Opus file (a keyword-era file) refuses %s under agent-role-model, as on main" % _label, "deny",
         ROLE_MODEL_RULE, tool="Agent", config=omw_hold("kw-any-" + _role, "omw-kw-any-" + _role, None, end=None),
