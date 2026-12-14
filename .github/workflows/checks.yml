@@ -41,6 +41,12 @@ env:
   GIT_CONFIG_KEY_1: maintenance.auto
   GIT_CONFIG_VALUE_1: "false"
 
+# Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
+# shell: names that shell in the same line. No job and no step sets timeout-minutes (decision time-limits-end-hangs-only).
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
 jobs:
   # The daily run's skip job (R61, owner pick b, Nov 12; owner page item 880, 11:53 CST Nov 15; decisions test-strategy-reset and
   # push-skip-on-proven-tree). It says skip only on a day main did not move (owner, 13:44 CST Nov 23, answer a to Q5): the newest
@@ -55,8 +61,6 @@ jobs:
   # no jobs read for the skip; the queue proof adds one runs read and, when the commit has a queue run, one jobs read.
   nightly-skip:
     runs-on: ubuntu-latest
-    # Cap 5 min, unmeasured: the job makes a handful of reads.
-    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
@@ -72,7 +76,7 @@ jobs:
       - name: Decide whether the daily can skip
         id: decide
         if: ${{ github.event_name == 'schedule' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -87,8 +91,6 @@ jobs:
   # left out is not run on main until a later change touches it. The job starts on every event and its steps run on a push only, so it stays on all-jobs-passed's needs like nightly-skip. Reads per push: the PR list, per head its commit, and per matching head its runs; a push that does not skip adds the base search, one push runs read and a jobs read per green run walked past (unmeasured). The base output feeds scope's BASE_SHA on a push.
   push-skip:
     runs-on: ubuntu-latest
-    # Cap 5 min, unmeasured: the job makes a handful of reads.
-    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -128,7 +130,6 @@ jobs:
       - nightly-skip
       - push-skip
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
@@ -181,7 +182,7 @@ jobs:
       - name: Find the newest earlier green head
         id: green
         if: ${{ github.event_name == 'pull_request' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
@@ -191,7 +192,7 @@ jobs:
 
       - name: Detect which jobs and suites this change needs
         id: scope
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         env:
           EVENT: ${{ github.event_name }}
           # A pull request keeps its own base. A push takes the proven base push-skip found (empty when it found none, or when that job
@@ -256,7 +257,6 @@ jobs:
       # The pinned tsc and astro-check on PATH for the fixture suites below that run them (code-check, comment scan).
       - name: Code-check tools
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
         run: |
           npm ci --ignore-scripts --prefix actions/code-check/tools
           echo "$PWD/actions/code-check/tools/node_modules/.bin" >> "$GITHUB_PATH"
@@ -564,7 +564,7 @@ jobs:
       # running reads red too, killed and named; so does a sweep that could not read.
       - name: Opt-in CI template fixture suites
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: |
           bash actions/all-jobs-passed/test_action.sh
           bash actions/ci-alarm/test_action.sh
@@ -661,10 +661,9 @@ jobs:
     needs: [scope]
     # A comment-only delta does not start it: every step here carries the records-only guard, or is setup for one that does. The if is the run guard and the records-only skip alone.
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs, then re-cap from the measured slowest / 0.7. The old `checks` job, before the split into
+    # The old `checks` job, before the split into
     # checks, checks-2 and checks-3, measured n 19 runs, median 38.2 min, slowest 46.4 min (run 46264427148); the per-step medians put this job at about 15 min
     # with its setup. Unmeasured as a job of its own.
-    timeout-minutes: 60 # provisional
     permissions:
       contents: read
       actions: read
@@ -684,7 +683,6 @@ jobs:
 
       # The pinned tsc on PATH for the zero-case suite below (lint/test_zero_case_runs.py), as checks' Code-check tools step puts it. Unnamed: a step name is the key of a ready check.
       - if: ${{ !cancelled() }}
-        timeout-minutes: 5
         run: |
           npm ci --ignore-scripts --prefix actions/code-check/tools
           echo "$PWD/actions/code-check/tools/node_modules/.bin" >> "$GITHUB_PATH"
@@ -826,10 +824,9 @@ jobs:
     needs: [scope]
     # Its job-level if is checks' own, word for word (lint/all_jobs_passed_rules.py DELTA_CLAUSES): a comment-only delta starts it, since its lint steps read the changed text.
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs, then re-cap from the measured slowest / 0.7. The old `checks` job, before the split into
+    # The old `checks` job, before the split into
     # checks, checks-2 and checks-3, measured n 19 runs, median 38.2 min, slowest 46.4 min (run 46264427148); the per-step medians put this job at about 15 min
     # with its setup. Unmeasured as a job of its own.
-    timeout-minutes: 60 # provisional
     permissions:
       contents: read
       actions: read
@@ -1111,8 +1108,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
-    timeout-minutes: 60 # provisional
     permissions:
       contents: read
       actions: read
@@ -1147,8 +1142,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4]
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs. The unproven path runs the whole guard suite itself, and checks-guard's unsplit run measured slowest 27.2 min.
-    timeout-minutes: 60 # provisional
+    # The unproven path runs the whole guard suite itself, and checks-guard's unsplit run measured slowest 27.2 min.
     permissions:
       contents: read
       actions: read
@@ -1244,9 +1238,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs, then re-cap from the measured slowest / 0.7.
+    #
     # These steps summed 542 s (9.0 min) inside the old `checks` job in run 43234925158; about 9.6 min with setup. Unmeasured as a job of its own.
-    timeout-minutes: 60 # provisional
     permissions:
       contents: read
       pull-requests: write
@@ -1471,8 +1464,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
-    timeout-minutes: 60 # provisional
     permissions:
       contents: read
       pull-requests: write
@@ -1625,7 +1616,7 @@ jobs:
 
       - name: PowerShell syntax check, install.ps1
         if: ${{ needs.scope.outputs.code == 'true' }}
-        shell: pwsh
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" pwsh {0}
         run: |
           $e = $null
           [System.Management.Automation.Language.Parser]::ParseFile('install.ps1', [ref]$null, [ref]$e)
@@ -1645,12 +1636,12 @@ jobs:
 
       - name: Record stamp action fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: bash actions/stamp/test_action.sh
 
       - name: Mod and map-skill tests
         if: ${{ !cancelled() && needs.scope.outputs.mods == 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: bash .github/scripts/mod-tests.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -1665,8 +1656,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
-    timeout-minutes: 60 # provisional
     permissions:
       contents: read
       pull-requests: write
@@ -1690,7 +1679,7 @@ jobs:
       # so this step is the suite's only run before merge. The `shell_macos` flag (ci-scope.sh) covers the suite's closure.
       - name: sim-test fixture suite
         if: ${{ (needs.scope.outputs.shell_macos == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: bash lint/test_sim_test.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -1701,7 +1690,7 @@ jobs:
           job: checks-rest-2
 
   # The merge tool and install suites, split off `checks` for wall time: `checks` took 33.4 min in run 41730427997 and
-  # these CI steps took about 16 of them. Each keeps its own `if:`, its shell and its cap. This job has no scope condition of
+  # these CI steps took about 16 of them. Each keeps its own `if:` and its shell. This job has no scope condition of
   # its own, like `checks`: its suites carry the `code` flag.
 
   checks-merge-install:
@@ -1958,8 +1947,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 2/2 of the merge tool git-half suite; see checks-merge-git. provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
-    timeout-minutes: 60 # provisional
+    # Shard 2/2 of the merge tool git-half suite; see checks-merge-git.
     permissions:
       contents: read
       pull-requests: write
@@ -1993,10 +1981,9 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     outputs:
       tree: ${{ steps.shard_tree.outputs.tree }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green shard runs, then re-cap from the measured slowest shard / 0.7.
-    # All 4 shards share one cap. The unsplit suite measured median 21.1, slowest 27.2 min (run 42682869856, attempt 1 ended at the
-    # old 27 min cap; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
-    timeout-minutes: 60 # provisional
+    #
+    # The unsplit suite measured median 21.1, slowest 27.2 min (run 42682869856, attempt 1 ended at the
+    # old 27 min cap then in force; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
     permissions:
       contents: read
       pull-requests: write
@@ -2048,10 +2035,9 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     outputs:
       tree: ${{ steps.shard_tree.outputs.tree }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green shard runs, then re-cap from the measured slowest shard / 0.7.
-    # All 4 shards share one cap. The unsplit suite measured median 21.1, slowest 27.2 min (run 42682869856, attempt 1 ended at the
-    # old 27 min cap; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
-    timeout-minutes: 60 # provisional
+    #
+    # The unsplit suite measured median 21.1, slowest 27.2 min (run 42682869856, attempt 1 ended at the
+    # old 27 min cap then in force; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
     permissions:
       contents: read
       pull-requests: write
@@ -2106,10 +2092,9 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     outputs:
       tree: ${{ steps.shard_tree.outputs.tree }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green shard runs, then re-cap from the measured slowest shard / 0.7.
-    # All 4 shards share one cap. The unsplit suite measured median 21.1, slowest 27.2 min (run 42682869856, attempt 1 ended at the
-    # old 27 min cap; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
-    timeout-minutes: 60 # provisional
+    #
+    # The unsplit suite measured median 21.1, slowest 27.2 min (run 42682869856, attempt 1 ended at the
+    # old 27 min cap then in force; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
     permissions:
       contents: read
       pull-requests: write
@@ -2160,10 +2145,9 @@ jobs:
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     outputs:
       tree: ${{ steps.shard_tree.outputs.tree }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green shard runs, then re-cap from the measured slowest shard / 0.7.
-    # All 4 shards share one cap. The unsplit suite measured median 21.1, slowest 27.2 min (run 42682869856, attempt 1 ended at the
-    # old 27 min cap; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
-    timeout-minutes: 60 # provisional
+    #
+    # The unsplit suite measured median 21.1, slowest 27.2 min (run 42682869856, attempt 1 ended at the
+    # old 27 min cap then in force; its re-run took 27.0). Per-shard time projected at about a quarter, unmeasured.
     permissions:
       contents: read
       pull-requests: write
@@ -2213,8 +2197,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs.
-    timeout-minutes: 60 # provisional
     permissions:
       contents: read
       pull-requests: write
@@ -2231,10 +2213,9 @@ jobs:
           python-version: "3.15"
 
       # The progress beat of hooks/test_guard.py (decision stall-watch), in a job of its own: not a shard of the guard suite
-      # (checks-guard) or of the guard mutation test. Own 8 min cap, so a hang reads red here.
+      # (checks-guard) or of the guard mutation test.
       - name: Guard progress beat suite
         if: ${{ needs.scope.outputs.guard == 'true' && github.event_name != 'push' }}
-        timeout-minutes: 8 # 10 CI runs, 188-306 s each; max 306 s on run 46241395599, which hit the old 5 min cap. 1.5x max is 7.7 min, rounded up.
         run: python3 hooks/test_guard_beat.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -2250,9 +2231,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs, then re-cap from the measured slowest run / 0.7.
-    # It measured 1036.1 s on the Mac, not on a runner, so the Mac time is no cap.
-    timeout-minutes: 60 # provisional
+    #
+    # It measured 1036.1 s on the Mac, not on a runner.
     permissions:
       contents: read
       pull-requests: write
@@ -2290,7 +2270,7 @@ jobs:
         with:
           job: checks-fixtureless
 
-  # The bin/shoot suite, in its own job so that a slow browser install never uses up the cap of the
+  # The bin/shoot suite, in its own job so that a slow browser install never holds up the
   # `checks` lint job. bin/shoot needs Playwright and Chromium, and this runner has neither. The job
   # installs the copy that .github/shoot/package-lock.json pins, through actions/playwright-setup.
   # bin/shoot itself never installs either.
@@ -2298,10 +2278,9 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # 30 (interim, stopgap, owner 12:11 CST Nov 10; decision ci-job-caps). The newest 29 completed push runs on main, latest attempt of each (run 42522167511 to run 43206612905):
+    # The newest 29 completed push runs on main, latest attempt of each (run 42522167511 to run 43206612905):
     # 29 green, slowest 7.9 min (run 42700538152, before the waiting page suite moved out); 3.1 min or less since run 42826151332.
-    # The browser install is the only network step. The stopgap ends with roadmap step time-pinned-tests-go.
-    timeout-minutes: 30
+    # The browser install is the only network step.
     permissions:
       contents: read
       pull-requests: write
@@ -2324,19 +2303,19 @@ jobs:
 
       - name: shoot fixture suite
         if: ${{ needs.scope.outputs.shoot == 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: NODE_PATH="$PWD/.github/shoot/node_modules" node --test lint/test_shoot.mjs
 
       # The export suite's picture cases run check_designs.mjs in Playwright. A case that cannot run fails, so
       # this suite cannot sit in `checks`, which installs no browser. loadPlaywright reads NODE_PATH.
       - name: Waiting page export fixture suite
         if: ${{ needs.scope.outputs.shoot == 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: NODE_PATH="$PWD/.github/shoot/node_modules" python3 skills/waiting-page/test_export_page.py
 
       - name: roadmap page suite
         if: ${{ needs.scope.outputs.shoot == 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: |
           NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/roadmap/tests/page.test.mjs
 
@@ -2347,17 +2326,12 @@ jobs:
         with:
           job: checks-shoot
 
-  # The waiting page suite, split from checks-shoot after it ran 9.5 min there and the job hit its
-  # 10 min cap (decision ci-job-caps). Same install and same scope conditions as checks-shoot.
+  # The waiting page suite, split from checks-shoot after it ran 9.5 min there. Same install and same scope conditions as checks-shoot.
   checks-waiting-page:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # The suite split off checks-shoot. Provisional cap 60: one run so far, 12.7 min and red (run
-    # 42733987294, n=1; an earlier run cut the suite inside checks-shoot at 9.5 min, runs 42708195330
-    # and 42717988296). Re-measure on a green run and at 5 green runs, then set cap = slowest / 0.7,
-    # rounded up (decision ci-job-caps).
-    timeout-minutes: 60
+    # The suite split off checks-shoot.
     permissions:
       contents: read
       pull-requests: write
@@ -2379,7 +2353,7 @@ jobs:
       # ubuntu-latest has both; the first line fails the step at once if one goes missing.
       - name: waiting page suite
         if: ${{ needs.scope.outputs.shoot == 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: |
           python3 --version && git --version
           NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/waiting-page/tests/page.test.mjs skills/waiting-page/tests/test_check_designs.mjs
@@ -2399,9 +2373,6 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Cap 10 min, about 2.4x the slowest of 30 runs, 4.2 min, for install-set.test.ps1 on a slow runner
-    # (decision ci-job-caps).
-    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
@@ -2414,28 +2385,27 @@ jobs:
 
       - name: Pointer encoding test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
-        shell: powershell
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
         run: powershell -NoProfile -File install.test.ps1
 
       - name: Install no-gap test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
-        shell: powershell
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-no-gap.test.ps1
 
       - name: Install set test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
-        shell: powershell
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-set.test.ps1
 
       - name: Memory monitor test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
-        shell: powershell
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/mem-monitor.test.ps1
 
       - name: Install bin eol test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.code == 'true' }}
-        shell: powershell
-        timeout-minutes: 3
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-bin-eol.test.ps1
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -2780,10 +2750,9 @@ jobs:
       # tree killed. A process the suite started and left running reads red too, killed and named with its
       # pid and command line, even on a normal finish; so does a sweep that could not read. Worst case,
       # with every bounded call counted: 180 s cap + 30 s hard stop + 35 s longest blocking call + 10 s
-      # kills + 2 s output drain = 257 s. The CI step's timeout-minutes (300 s) is the backstop.
+      # kills + 2 s output drain = 257 s. The hang stop (decision hang-stop) is the backstop.
       - name: Record stamp engine fixture suite
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() }}
-        timeout-minutes: 5
         run: node actions/stamp/test_stamp.mjs
 
       - name: Record stamp action fixture suite
@@ -2792,7 +2761,7 @@ jobs:
 
       - name: Mod and map-skill tests
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.mods == 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: bash .github/scripts/mod-tests.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -2935,7 +2904,6 @@ jobs:
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     # Cut F moved the guard suite out. Run time since the install.sh leg left is unmeasured; 10 min leaves room.
-    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
@@ -2954,7 +2922,7 @@ jobs:
 
       - name: Report the Windows environment
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: |
           echo "== python --version =="
           python --version
@@ -3022,7 +2990,7 @@ jobs:
 
       - name: install.sh stays off Windows suite
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.code == 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: sh hooks/test_install_windows.sh
 
       # F1 and G1 run session_start.sh, which runs at each Windows session startup and resume. They run with a 30 s
@@ -3030,13 +2998,12 @@ jobs:
       # by name, not the job's 10.
       - name: Session start freshness cases (caseF1, caseG1) suite
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.code == 'true' }}
-        shell: bash
-        timeout-minutes: 3
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: sh hooks/test_install_src.sh caseF1 caseG1
 
       - name: Mod and map-skill tests
         if: ${{ (needs.scope.outputs.checks_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && !cancelled() && needs.scope.outputs.mods == 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: bash .github/scripts/mod-tests.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -3054,14 +3021,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # The step grew from 193 s to 400 s (batch 4), then ran 580 s or more before the 10 min cap cut it (run 41786084869).
-    # Faster slow kills cut the local run 710 s to 651 s (4 jobs). Batch 7's lanes add mutants. On main, the coordinator
-    # measured lane PR 1163 alone at 946 s locally (+236 s) and lane PR 1157 at 768 s (+58 s). If those add up and the
-    # speed-ups carry over, the set nears 945 s locally, about 16 min. A cap-cut step has no upper bound.
-    # Batch 68 run 42608474160 was cancelled at the 25 min cap with 616 of 694 mutants killed and none surviving. The cap
-    # is a stopgap (ci-job-caps) until the split (debt mutate-guard-split, shards); the next green run gives the figure.
-    # One shard holds an eighth of the list: 249 s of fixed start plus 5.8 s a mutant, about 17 min a shard (projected). Provisional 60 min cap until 5 green runs (ci-job-caps, How to measure again item 6).
-    timeout-minutes: 60
+    # One shard holds an eighth of the list: 249 s of fixed start plus 5.8 s a mutant, about 17 min a shard (projected).
     permissions:
       contents: read
       pull-requests: write
@@ -3123,8 +3083,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 2/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
-    timeout-minutes: 60
+    # Shard 2/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
       pull-requests: write
@@ -3186,8 +3145,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 3/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
-    timeout-minutes: 60
+    # Shard 3/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
       pull-requests: write
@@ -3249,8 +3207,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 4/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
-    timeout-minutes: 60
+    # Shard 4/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
       pull-requests: write
@@ -3307,8 +3264,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 5/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
-    timeout-minutes: 60
+    # Shard 5/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
       pull-requests: write
@@ -3365,8 +3321,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 6/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
-    timeout-minutes: 60
+    # Shard 6/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
       pull-requests: write
@@ -3423,8 +3378,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 7/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
-    timeout-minutes: 60
+    # Shard 7/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
       pull-requests: write
@@ -3481,8 +3435,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Shard 8/8 of the guard mutation test; see checks-mutate-guard. Provisional 60 min cap until 5 green runs (ci-job-caps); unmeasured until the first PR run.
-    timeout-minutes: 60
+    # Shard 8/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
       pull-requests: write
@@ -3543,13 +3496,12 @@ jobs:
   # pull request and a dispatch: the catch share and the untested lines in the job summary, and both JSON logs as the `mutation-report`
   # artifact. Its readers are the batch's reviewer and the lane that reads a red run; nothing reads it on a push or a schedule.
   # It reports the catch share of the changed lines and never fails on it. It fails only when a known defect (.github/known-defects.json)
-  # is MISS or UNKNOWN, or a base entry is MISSING from the head list or CHANGED on it. Cap (ci-job-caps): the budget is a wall deadline, so the `--changed` step lasts at most the budget (1800 s, raised from 300 s under the interim stopgap of decision ci-job-caps: a change to hooks/guard.py ran 10 of 10 mutants in 978 s with a 1800 s budget, 1 of 10 at 600 s; step mutation-tests-for-cost) plus
+  # is MISS or UNKNOWN, or a base entry is MISSING from the head list or CHANGED on it. The budget is a wall deadline, so the `--changed` step lasts at most the budget (1800 s: a change to hooks/guard.py ran 10 of 10 mutants in 978 s with a 1800 s budget, 1 of 10 at 600 s; step mutation-tests-for-cost) plus
   # its setup (installs and control runs, before the deadline's mutants), not the 337 s the old start-only budget took on batch 11
   # (59bff081..0497265b, limit 10, suite timeout 180 s). `--known-defects` took 7 s there, with a checkout and setup around
   # 1 min; that run used a profile with no install. `--known-defects` now runs its own install after the `--changed` step removes
-  # its deps: one per lockfile hash, install and link, each up to INSTALL_TIMEOUT (900 s). The 45 min cap covers the measured runs (1800 s budget plus
-  # setup and the known-defects step; interim stopgap). A profile with an install adds up to 900 s
-  # (INSTALL_TIMEOUT) per lockfile hash to each of the two steps, which can pass it. claude_settings has no install. The first
+  # its deps: one per lockfile hash, install and link, each up to INSTALL_TIMEOUT (900 s). A profile with an install adds up to 900 s
+  # (INSTALL_TIMEOUT) per lockfile hash to each of the two steps. claude_settings has no install. The first
   # CI run on a batch with an install replaces the 7 min figure.
   mutation-report:
     runs-on: ubuntu-latest
@@ -3557,7 +3509,6 @@ jobs:
     # The daily clause changes nothing: pr_full is true on every daily (.github/scripts/ci-scope.sh). The job only starts there: its action
     # skips on a schedule, so no report is built (actions/mutation-report/action.yml).
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || github.event_name == 'schedule') }}
-    timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: write
@@ -4160,8 +4111,6 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Cap 60 min, provisional and unmeasured (decision ci-job-caps).
-    timeout-minutes: 60   # provisional
     permissions:
       contents: read
       pull-requests: write
@@ -4195,8 +4144,7 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Cap 60 min, provisional and unmeasured: half the suites of the old job (slowest 31.7 min), so about half the time (decision ci-job-caps).
-    timeout-minutes: 60   # provisional
+    # Half the suites of the old job (slowest 31.7 min), so about half the time.
     permissions:
       contents: read
       pull-requests: write
@@ -4338,8 +4286,6 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Cap 60 min, provisional and unmeasured: see checks-windows-rest (decision ci-job-caps).
-    timeout-minutes: 60   # provisional
     permissions:
       contents: read
       pull-requests: write
@@ -4402,15 +4348,14 @@ jobs:
       # pid and command line, even on a normal finish; so does a sweep that could not read. It runs the
       # tests in a Job Object, and a run that cannot get one fails with "FAIL - no job object". Worst
       # case, with every bounded call counted: 180 s cap + 30 s hard stop + 35 s longest blocking call
-      # + 10 s kills + 2 s output drain = 257 s. The CI step's timeout-minutes (300 s) is the backstop.
+      # + 10 s kills + 2 s output drain = 257 s. The hang stop (decision hang-stop) is the backstop.
       - name: Record stamp engine fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        timeout-minutes: 5
         run: node actions/stamp/test_stamp.mjs
 
       - name: Record stamp action fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        shell: bash
+        shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: bash actions/stamp/test_action.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -4426,8 +4371,6 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Cap 60 min, provisional and unmeasured: see checks-windows-rest (decision ci-job-caps).
-    timeout-minutes: 60   # provisional
     permissions:
       contents: read
       pull-requests: write
@@ -4502,8 +4445,6 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Cap 60 min, provisional and unmeasured: see checks-windows-rest (decision ci-job-caps).
-    timeout-minutes: 60   # provisional
     permissions:
       contents: read
       pull-requests: write
@@ -4548,8 +4489,6 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Cap 60 min, provisional and unmeasured: see checks-windows-rest (decision ci-job-caps).
-    timeout-minutes: 60   # provisional
     permissions:
       contents: read
       pull-requests: write
@@ -4639,7 +4578,6 @@ jobs:
       - checks-windows-sweep
       - checks-windows-sweep-2
     if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false'))) }}
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
@@ -4661,7 +4599,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: [scope]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
-    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write
@@ -4754,7 +4691,6 @@ jobs:
       - all-jobs-passed
       - queue-deferred
     if: ${{ (!cancelled() && github.event_name == 'pull_request') && needs.scope.outputs.records_only_skip != 'true' && ((!github.event.pull_request.draft && needs.scope.outputs.pr_full != 'false') || (github.event.pull_request.draft && needs.scope.outputs.draft_unqueued == 'false') || needs.scope.outputs.queued_ready == 'true') }}
-    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write

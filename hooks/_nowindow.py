@@ -43,6 +43,18 @@ def hang_line(shown, rc, seconds, took, log):
     return f"HANG {shown} rc={rc} {HANG_WORDS} {seconds}s, stopped ({took}) log={log}"
 
 
+def load_verdict():
+    """bin/verdict as a module, loaded by path since it has no .py name: the one home of the hang check, for a caller that watches
+    its own child under it (bin/hang-shell, merge/merge.py)."""
+    import importlib.machinery
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "verdict")
+    loader = importlib.machinery.SourceFileLoader("verdict", path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("verdict", loader))
+    loader.exec_module(module)
+    return module
+
+
 def _stdin_is_data():
     """True when this process's stdin is a pipe or a file: data a child may read, valid with no console."""
     try:

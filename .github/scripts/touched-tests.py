@@ -669,6 +669,34 @@ def one_line_scalar(value):
     return value if value and value[0] not in "#[{|>&*!" and "${{" not in value else None
 
 
+def steps_home():
+    """lint/workflow_steps.py, the one reader of a `shell:` line that wraps its shell in bin/hang-shell, loaded from the checkout this script sits in."""
+    lint = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    import workflow_steps
+    return workflow_steps
+
+
+def shell_name(value):
+    """The shell a step's `shell:` value names, a hang-shell line read as the shell it wraps."""
+    return steps_home().shell_name(value)
+
+
+def defaults_run_the_hang_shell(lines, start):
+    """True when the workflow-level `defaults:` block that ends at line index `start` holds only `run.shell`, a hang-shell line with no shell name: a step that
+    names no shell then runs the runner's own default shell, as it does without the block. Any other default would change how a step reads."""
+    body = []
+    for line in lines[start:]:
+        if line.strip() and not line.lstrip().startswith("#"):
+            if not line.startswith(" "):
+                break
+            body.append(line)
+    if len(body) != 2 or body[0].strip() != "run:" or not body[1].strip().startswith("shell:"):
+        return False
+    return steps_home().is_hang_shell_default(one_line_scalar(body[1].strip()[len("shell:"):]))
+
+
 def ci_jobs(text):
     """{job: (runs-on, [(line, run text, line join)])} for each job under the top-level `jobs:` of a workflow. A hand
     parser: the runner image has no YAML module. `line join` is the step shell's line continuation. A run text is the line's
@@ -689,7 +717,7 @@ def ci_jobs(text):
             fail(f"{CI_PATH} line {i} is indented with a tab")
         m = KEY_LINE.match(line)
         if indent == 0:
-            if m and m["key"] == "defaults":
+            if m and m["key"] == "defaults" and not defaults_run_the_hang_shell(lines, i):
                 fail(f"{CI_PATH} line {i} sets workflow-level defaults, which this cannot read: a default shell would change how a step reads")
             in_jobs = bool(m) and m["key"] == "jobs" and not m["dash"] and one_line_scalar(m["value"]) is None
             job = None
@@ -732,7 +760,7 @@ def ci_jobs(text):
                 fail(f"{CI_PATH} job {job}: cannot read runs-on {m['value']!r}; the OS lists would be unknown")
             jobs[job][0] = runner
         elif m["key"] == "shell" and in_steps and key_col == step_col:
-            jobs[job][2][step_no] = one_line_scalar(m["value"])
+            jobs[job][2][step_no] = shell_name(one_line_scalar(m["value"]))
         elif m["key"] == "run":
             start, body = i, [m["value"] or ""]
             while i < len(lines) and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip(" ")) > key_col):

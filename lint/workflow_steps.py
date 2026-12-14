@@ -22,8 +22,10 @@ def job_re(name):
 
 
 def job_block(text, name):
-    """Raw text of one job: from its `  name:` line to the next job line. None when the job is absent."""
-    m = job_re(re.escape(name)).search(text)
+    """Raw text of one job: from its `  name:` line to the next job line. None when the job is absent. Only text under `jobs:` holds jobs
+    (a top-level `defaults:` has a `  run:` line too); a text with no `jobs:` line is read whole."""
+    top = re.search(r"^jobs:", text, re.M)
+    m = job_re(re.escape(name)).search(text, top.end() if top else 0)
     return m.group(1) if m else None
 
 
@@ -65,10 +67,30 @@ def step_blocks(block):
             if p.startswith("      - ") and not WAKE_STEP.search(p)]
 
 
+# A `shell:` line that runs a step under bin/hang-shell (decision hang-stop): the shell it wraps is the word before the script argument `{0}`.
+# With no word, it is the runner's own default shell, and the line is a workflow's `defaults.run.shell`.
+HANG_SHELL = re.compile(r'python3 -I -c "[^"]*bin/hang-shell[^"]*"(?: (bash|pwsh|powershell))? \{0\}')
+
+
+def shell_name(value):
+    """The shell a `shell:` value names: the one a hang-shell line wraps, else the value as written. None stays None."""
+    m = HANG_SHELL.fullmatch(value or "")
+    return m.group(1) if m and m.group(1) else value
+
+
+def is_hang_shell_default(value):
+    """True when a `shell:` value runs bin/hang-shell with no shell name, so each step that names none runs the runner's own default shell, as without it."""
+    m = HANG_SHELL.fullmatch(value or "")
+    return bool(m) and m.group(1) is None
+
+
 def step_key(step, key):
-    """A step's own `key:` value (`        key:` or inline `      - key:`), or None. Body lines sit deeper."""
+    """A step's own `key:` value (`        key:` or inline `      - key:`), or None. Body lines sit deeper. A `shell:` value reads as
+    the shell it names (shell_name)."""
     m = re.search(rf"^(?:      - |        ){re.escape(key)}:[ \t]*(.*?)[ \t]*$", step, re.M)
-    return m.group(1) if m else None
+    if not m:
+        return None
+    return shell_name(m.group(1)) if key == "shell" else m.group(1)
 
 
 def block_scalar(style, lines, floor):
