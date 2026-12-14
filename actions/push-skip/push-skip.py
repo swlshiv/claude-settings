@@ -23,8 +23,8 @@ of its suites for that merge:
      suites the diff left out are not re-run on main until a later change touches them.
   3. the push commit itself: a merge queue ran it as a group's head before main moved to it. Its newest merge queue run of the calling
      workflow is completed and concluded success, in which all-jobs-passed and every suite job succeeded, judged as form 2 judges
-     a pull request run. A cancelled merge queue run proves nothing (form 2's cancelled run is the cancel-on-close workflow's, which never
-     cancels a queue run). PROOF_EVENTS names the events whose run proves a commit (PR_HEAD_EVENT for a pull request head, PUSH_COMMIT_EVENT for the push commit), and each runs read of a proof run takes its event from it.
+     a pull request run. A cancelled merge queue run proves nothing (form 2's cancelled run is the cancel-on-close workflow's, which
+     cancels a queue run only when the queue deleted its group's branch unmerged). PROOF_EVENTS names the events whose run proves a commit (PR_HEAD_EVENT for a pull request head, PUSH_COMMIT_EVENT for the push commit), and each runs read of a proof run takes its event from it.
 A records-only run (every suite job skipped, scope and all-jobs-passed succeeded) is proven too, unless the fast-PR marker job
 (QUEUE_DEFERRED_JOB) ran: a queued ready run has that shape, and its suites run in the merge queue, so it proves nothing.
 A suite job that the run skipped (conclusion skipped) is proven, never a gap, only when all three hold: its name is a key of the
@@ -69,7 +69,7 @@ RUNNER_STEPS = ("Set up job", "Complete job")  # the steps the runner adds to ev
 PR_HEAD_EVENT = "pull_request"  # the run that proves a pull request head
 PUSH_COMMIT_EVENT = "merge_group"  # the run that proves the push commit itself: the merge queue ran it as a group's head before main moved to it
 PROOF_EVENTS = (PR_HEAD_EVENT, PUSH_COMMIT_EVENT)  # the events whose full run of the workflow proves a commit; each runs read of a proof run takes its event from here
-CANCEL_PROOF_EVENTS = (PR_HEAD_EVENT,)  # only a pull request run is cancelled after its merge (cancel-on-close), so only its cancelled run still proves the head; a merge queue run is in no such group, so a cancelled one means the queue dropped the group
+CANCEL_PROOF_EVENTS = (PR_HEAD_EVENT,)  # only a pull request run is cancelled after its merge (cancel-on-close), so only its cancelled run still proves the head; a merge queue run is cancelled only when the queue dropped or replaced its group and deleted its branch unmerged
 DEFAULT_WORKFLOW = ".github/workflows/checks.yml"
 PAGE = 100
 HERE = os.path.dirname(os.path.abspath(__file__))

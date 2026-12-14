@@ -1,0 +1,1 @@
+- prog-unnameable-run-dash: A run with no nameable program prints as `prog -:` in the log. Seen: 2026-12-13 x1
