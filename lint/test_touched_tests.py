@@ -19,14 +19,12 @@ Output names pinned (the selector writes them to $GITHUB_OUTPUT):
 
 Run with:  python3 lint/test_touched_tests.py -v
 """
-import contextlib
+import ast
 import fnmatch
 import importlib.util
-import io
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -333,14 +331,8 @@ class SelectorBase(unittest.TestCase):
 GUARD_CORE = "hooks/guard_core.py"
 # The owner approved this trigger at 10:03 CST Dec 10, 2026. Its row is explicit, so a list that lacks it fails by name.
 QUESTION_FORM = "hooks/question_form.py"
-# The suite imports guard_core, so the selector reads it as a candidate of that module and logs its HEAVY skip. Its
-# `--families-of` answer comes first and names each file on stderr, so the selector's read never reaches the import.
-GUARD_SUITE_TEXT = ("import sys\n"
-                    "if sys.argv[1:2] == ['--families-of']:  # this suite registers no check\n"
-                    "    for path in sys.argv[2:]:\n"
-                    "        print(path + ': no registered check', file=sys.stderr)\n"
-                    "    sys.exit(1)\n"
-                    "import guard_core  # noqa: E402\n\n\ndef test_guard_core():\n    assert guard_core\n")
+# The suite imports guard_core, so the selector reads it as a candidate of that module and logs its HEAVY skip.
+GUARD_SUITE_TEXT = "import guard_core  # noqa: E402\n\n\ndef test_guard_core():\n    assert guard_core\n"
 
 
 def guard_checks():
@@ -509,11 +501,12 @@ class Selector(SelectorBase):
                          f"the selector's GUARD_TRIGGERS is not the ruled ten paths of decision draft-until-reviewed, ruling 106a: "
                          f"missing {sorted(ruled - set(triggers))}, extra {sorted(set(triggers) - ruled)}")
 
-    def test_each_linux_guard_entry_of_an_edited_section_names_its_file_its_command_and_its_family(self):
+    def test_each_linux_guard_entry_of_an_edited_section_names_its_file_its_command_and_its_section(self):
         """A reached change gets no Linux shard entry, so no shard value (one per shard, GUARD_SHARD as the env) is listed. The
         shape checked is read from the matrix, so it holds whether or not the selector keeps guard_entries. An edited section
-        file's Linux guard-suite entry lists only the suite, runs it with python3, carries GUARD_FAMILY and no other env key, and
-        has a unique name with the ubuntu token the merge tool reads. The entry must exist: an empty list would check nothing."""
+        file's Linux guard-suite entry lists only the suite, runs it with python3, carries GUARD_SECTIONS set to the edited file
+        and no other env key, and has a unique name with the ubuntu token the merge tool reads. The entry must exist: an empty
+        list would check nothing."""
         suite = self.guard_suite()
         section = "tests/guard/s43885-agent-full-lint.py"
         base = {**self.guard_base(), section: "# section 43885\nFAMILY = \"agent-full-lint\"\nx = 0\n"}
@@ -530,8 +523,8 @@ class Selector(SelectorBase):
                 self.assertEqual(entry["files"], [suite], f"the entry {entry['name']} does not list only {suite}: {entry}")
                 self.assertEqual(entry["commands"], {suite: "python3"},
                                  f"the entry {entry['name']} does not name the Linux command of {suite}: {entry}")
-                self.assertEqual(list(entry["env"]), ["GUARD_FAMILY"],
-                                 f"the entry {entry['name']} does not carry GUARD_FAMILY as its only env key: {entry}")
+                self.assertEqual(entry["env"], {"GUARD_SECTIONS": section},
+                                 f"the entry {entry['name']} does not carry GUARD_SECTIONS={section} as its only env: {entry}")
 
     def test_a_guard_trigger_change_keeps_the_heavy_skip_on_windows_and_macos(self):  # control: green on the old code
         suite = self.guard_suite()
@@ -2333,213 +2326,243 @@ class ReachedOnLinux(SelectorBase):
 
 
 
-class SectionFamilySelection(SelectorBase):
-    """A pull request that edits a tests/guard/ section file runs that file's family on Linux and on Windows, with GUARD_FAMILY set
-    to the family. A section takes the family of each FAMILY line in it, and a file with no FAMILY line takes misc
-    (hooks/test_guard.py: _family, and the section loader's default). The suite is hooks/test_guard.py."""
+class SectionFilterSelection(SelectorBase):
+    """A pull request that edits a tests/guard/ section file runs that file alone on Linux and on Windows, with GUARD_SECTIONS
+    set to the file's path: hooks/test_guard.py runs only the checks that file registers. FAMILY lines in a section do not
+    change the entry. The suite is hooks/test_guard.py."""
 
     SUITE = "hooks/test_guard.py"
 
-    def family_entries(self, outputs, os_name):
-        """The GUARD_FAMILY value of each matrix entry of `os_name` that runs the guard suite, in matrix order."""
+    def section_entries(self, outputs, os_name):
+        """The GUARD_SECTIONS value of each matrix entry of `os_name` that runs the guard suite, in matrix order."""
         self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
         found = []
         for entry in self.json_value(outputs["matrix"], "matrix")["include"]:
             if entry.get("os") == os_name and self.SUITE in self.json_list(entry.get("files", "[]"), "files"):
-                found.append(self.json_value(entry.get("env", "{}"), "env").get("GUARD_FAMILY"))
+                found.append(self.json_value(entry.get("env", "{}"), "env").get("GUARD_SECTIONS"))
         return found
 
-    @staticmethod
-    def families_stub(table, exits=None):
-        """A hooks/test_guard.py that answers `--families-of` from `table` ({section name: families}) as the suite's mode does: a
-        stdout line for each name the table holds, and a stderr line for any other file. It exits 1 for such a file, or with
-        `exits` when that is given."""
-        last = "sys.exit(1 if failed else 0)" if exits is None else f"sys.exit({exits})"
-        return ("import os, sys\n"
-                f"TABLE = {table!r}\n"
-                "failed = False\n"
-                "for path in sys.argv[2:]:\n"
-                "    name = os.path.basename(path)\n"
-                "    if TABLE.get(name):\n"
-                "        print('%s\\t%s' % (name, ','.join(TABLE[name])))\n"
-                "    else:\n"
-                "        print('%s: no registered check' % path, file=sys.stderr)\n"
-                "        failed = True\n"
-                + last + "\n")
-
-    def in_folder(self, folder, call, *args):
-        """`call(*args)` from `folder` as the working directory, with its stdout held: the selector's mode runs from there. A call
-        that stops the job fails the case with the reason it gave."""
-        here = os.getcwd()
-        os.chdir(folder)
-        try:
-            with contextlib.redirect_stdout(io.StringIO()):
-                return call(*args)
-        except SystemExit as stop:
-            self.fail(f"the selector stopped the job: {stop}")
-        finally:
-            os.chdir(here)
-
-    def assert_family_runs(self, section, text, families, base=None, table=None):
-        """Editing `section` from `base` to `text` runs each of `families` once on each leg, with GUARD_FAMILY set to it. With no
-        `base`, the edit changes the `x = 1` line of `text` to `x = 0`. The fixture's hooks/test_guard.py answers the mode from
-        `table` (by default `families` for `section`); an empty table names the section on stderr, as the mode does for a file
-        with no check."""
-        if base is None:
-            base = text.replace("x = 1\n", "x = 0\n", 1)
-        if table is None:
-            table = {os.path.basename(section): families}
-        outputs, _ = self.run_outputs({section: base, "hooks/test_guard.py": self.families_stub(table)}, {section: text})
-        for os_name in ("windows-latest", "ubuntu-latest"):
-            with self.subTest(os=os_name):
-                self.assertEqual(sorted(self.family_entries(outputs, os_name)), sorted(families),
-                                 f"the {os_name} leg does not run {self.SUITE} once for each of {families} with GUARD_FAMILY set: "
-                                 f"{outputs.get('matrix')}")
-
-    def test_an_edited_section_file_runs_its_family_on_linux_and_windows(self):
-        self.assert_family_runs("tests/guard/s43885-agent-full-lint.py", '# section 43885\nFAMILY = "agent-full-lint"\nx = 1\n',
-                                ["agent-full-lint"])
-
-    def test_a_section_file_with_no_family_line_runs_the_misc_family(self):
-        self.assert_family_runs("tests/guard/s00442-misc.py", "# section 442\nx = 1\n", ["misc"], table={})
-
-    def test_a_section_file_with_two_family_lines_runs_each_family(self):
-        self.assert_family_runs("tests/guard/s00443-two-families.py",
-                                '# section 443\nFAMILY = "agent-full-lint"\nx = 1\nFAMILY = "sections"\ny = 1\n',
-                                ["agent-full-lint", "sections"])
-
-    def test_a_section_that_sets_its_family_outside_a_family_line_runs_the_families_its_checks_carry(self):
-        """Three real sections take their checks' family from LOG_FAMILY or from a register helper's argument, and none has a
-        FAMILY line. The selector gave each misc, which runs none of their checks, so an edit to one ran no check of its own.
-        An edit to each runs the families the suite registers for its checks (suite_registry). The selector reads every section
-        file in one batched call (families_of_sections): its families must hold each family the suite registers, and the
-        pinned families of the files it gave too few (FamiliesOfMode.PINNED), which the mode is not asked for."""
-        registry = self.suite_registry()
-        for section in ("tests/guard/s39498-fixtureless-fresh.py", "tests/guard/s39500-opt-in-row.py",
-                        "tests/guard/s43810-guards-never-ask.py"):
+    def test_an_edited_section_file_runs_only_itself_on_linux_and_windows(self):
+        """Three shapes of section file: one FAMILY line, two FAMILY lines and none. Each runs its own file alone on each leg."""
+        cases = (("tests/guard/s43885-agent-full-lint.py", '# section 43885\nFAMILY = "agent-full-lint"\nx = 1\n'),
+                 ("tests/guard/s00443-two-families.py",
+                  '# section 443\nFAMILY = "agent-full-lint"\nx = 1\nFAMILY = "sections"\ny = 1\n'),
+                 ("tests/guard/s00442-misc.py", "# section 442\nx = 1\n"))
+        for section, text in cases:
             with self.subTest(section=section):
-                with open(os.path.join(HERE, "..", *section.split("/")), encoding="utf-8") as handle:
-                    text = handle.read()
-                families = registry[os.path.basename(section)]
-                self.assertTrue(families, f"the suite registers no check of {section}, so this case probes nothing")
-                self.assert_family_runs(section, text + "# an edit the selector must read\n", families, base=text)
-        sections = sorted(name for name in os.listdir(os.path.join(REPO_ROOT, "tests", "guard")) if name.endswith(".py"))
-        self.assertTrue(any(registry.values()), "the suite gives no check a family, so this case probes nothing")
-        self.assertEqual(sorted(registry), sections, "the suite did not load every file in tests/guard, so the rest is unseen")
-        selector = self.selector_module()
-        paths = [os.path.join("tests", "guard", name) for name in sections]
-        listed = set(self.in_folder(REPO_ROOT, selector.families_of_sections, paths))
-        registered = {family for families in registry.values() for family in families}
-        pinned = {family for _, families in FamiliesOfMode.PINNED for family in families.split(",")}
-        self.assertLessEqual(registered, listed, f"the selector's families miss {sorted(registered - listed)}, which the suite registers")
-        self.assertLessEqual(pinned, listed, f"the selector's families miss {sorted(pinned - listed)}, pinned for the files it gave too few")
-
-    def test_a_batch_names_misc_for_a_file_the_mode_names_on_stderr_and_no_other(self):
-        """A file the mode names on stderr takes misc. A file the mode lists takes its own families, and no misc."""
-        folder = tempfile.mkdtemp(dir=self.run_dir)
-        os.makedirs(os.path.join(folder, "hooks"))
-        with open(os.path.join(folder, "hooks", "test_guard.py"), "w", encoding="utf-8") as handle:
-            handle.write(self.families_stub({"s1-listed.py": ["alpha", "beta"]}))
-        selector = self.selector_module()
-        listed = ["tests/guard/s1-listed.py"]
-        named = ["tests/guard/s2-named.py"]
-        self.assertEqual(sorted(self.in_folder(folder, selector.families_of_sections, listed)), ["alpha", "beta"],
-                         "a file the mode lists does not take exactly the families it lists")
-        self.assertEqual(sorted(self.in_folder(folder, selector.families_of_sections, listed + named)), ["alpha", "beta", "misc"],
-                         "a file the mode names on stderr does not take misc")
-
-    def test_a_mode_that_exits_two_stops_the_job_even_when_it_listed_each_file(self):
-        """The mode exits 2 after it printed a line for the edited file: the selector exits non-zero and writes no matrix."""
-        section = "tests/guard/s43885-agent-full-lint.py"
-        base = {section: "x = 1\n", "hooks/test_guard.py": self.families_stub({os.path.basename(section): ["agent-full-lint"]}, exits=2)}
-        repo, sha, out = self.fixture(base, {section: "x = 0\n"})
-        r, outputs = self.select(repo, sha, out)
-        self.assertNotEqual(r.returncode, 0, "the selector exits 0 when the mode exits 2 after listing the file")
-        self.assertIn("exited 2", r.stderr, f"the selector does not name the mode's exit: {r.stderr}")
-        self.assertNotIn("matrix", outputs, "the selector wrote a matrix from a mode that exited 2")
-
-    def suite_registry(self):
-        """{section file name: families} from `hooks/test_guard.py --families-of` over every tests/guard file: the families the
-        suite gives each file's checks. A file with no registered check has no stdout line, and its stderr line names it (exit
-        1). Other stderr lines are the suite's load chatter, such as the playwright warning; the exit code still fails a crash."""
-        names = sorted(name for name in os.listdir(os.path.join(REPO_ROOT, "tests", "guard")) if name.endswith(".py"))
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
-        paths = [os.path.join(REPO_ROOT, "tests", "guard", name) for name in names]
-        run = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "hooks", "test_guard.py"), "--families-of", *paths],
-                             cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=300)
-        registry = {}
-        for line in run.stdout.splitlines():
-            name, _, families = line.partition("\t")
-            registry[name] = families.split(",")
-        no_check = ": no registered check"
-        own = [line for line in run.stderr.splitlines() if line.endswith(no_check)]   # the rest is the suite's load chatter
-        for line in own:
-            registry[line[:-len(no_check)]] = []
-        self.assertEqual(run.returncode, 1 if own else 0,
-                         f"the mode exits {run.returncode} with stderr {run.stderr!r}")
-        return registry
+                base = text.replace("x = 1\n", "x = 0\n", 1)
+                outputs, _ = self.run_outputs({section: base, self.SUITE: GUARD_SUITE_TEXT}, {section: text})
+                for os_name in ("windows-latest", "ubuntu-latest"):
+                    self.assertEqual(self.section_entries(outputs, os_name), [section],
+                                     f"the {os_name} leg does not run {section} alone with GUARD_SECTIONS: {outputs.get('matrix')}")
 
 
-class FamiliesOfMode(unittest.TestCase):
-    """hooks/test_guard.py --families-of: one `<file>\\t<families>` stdout line per section file, a stderr line and exit 1 for a
-    file that cannot be read or registers no check, and no check run. The pinned families are what the suite registers for each
-    file. Eleven are the files the selector gives too few families (the F1 files), and one, the fixtureless section, is green.
-    Every run here hides node from PATH, so the suite's load prints the playwright warning on each: that chatter goes to stderr,
-    and stdout holds only the mode's lines."""
+class SectionFilter(unittest.TestCase):
+    """hooks/test_guard.py with GUARD_SECTIONS=<tests/guard files>: the checks the named files registered, and no other.
+    GUARD_SECTIONS_LIST=1 prints the filter's view ("selected: <check>\\t<owning files>\\t<run or skip>") and runs no check,
+    so these cases read every file's view in one child run instead of running each file's checks."""
 
-    PINNED = (
-        ("s02747-shared-tree.py", "ask-alone,shared-tree"),
-        ("s04342-two-worktrees-one-branch.py", "push-delete,two-worktrees-one-branch"),
-        ("s05163-kill.py", "kill,rm-var"),
-        ("s12965-hook-bypass.py", "argv,hook-bypass"),
-        ("s21304-diff.py", "branch-worktree,diff,frozen,octopus-push,push-delete,records-page-ready,shared-tree,stream,"
-                           "two-worktrees-one-branch"),
-        ("s26433-press-link.py", "command-in-item,gh-login-switch,item-field-rendered,option-letter-keys,owner-judge,"
-                                 "press-link,question-departs,rework-off-page"),
-        ("s27664-owner-judge.py", "branch-worktree"),
-        ("s35192-mask-script.py", "mask-script,rm-var"),
-        ("s35555-mask-script.py", "mask-script"),
-        ("s36081-fail-closed.py", "session-log"),
-        ("s43727-ready-hook-budget.py", "ready-mcp-mark-guard,records-page-ready"),
-        ("s39498-fixtureless-fresh.py", "fixtureless"),
-    )
+    SUITE = os.path.join(REPO_ROOT, "hooks", "test_guard.py")
+    GUARD_DIR = os.path.join(REPO_ROOT, "tests", "guard")
+    @staticmethod
+    def literal_names(text):
+        """The check names a section file spells in its code: add("name", ...), LOG_CHECKS_EXTRA.append(("name", ...)),
+        LOG_FAMILY["name"] = ..., LOG_FAMILY.setdefault("name", ...) and LOG_CHECKS = LOG_CHECKS + (("name", ...),). A name held
+        in a module-level string constant is read through it. Read from the parse tree, so a string that holds code (a mutant's
+        text) is no registration. A name with a % or a computed name is not one either, and a registration under an `if` is left
+        out: a branch this host may not take registers nothing here (s16334's skip_case, s25798's Chromium check)."""
+        def plain(node):
+            return isinstance(node, ast.Constant) and isinstance(node.value, str) and "%" not in node.value
+
+        def unconditional(node, under_if=False):
+            under_if = under_if or isinstance(node, ast.If)
+            if not under_if:
+                yield node
+            for child in ast.iter_child_nodes(node):
+                yield from unconditional(child, under_if)
+        tree = ast.parse(text)
+        constants = {}  # module-level NAME = "text": a label held in a name is read through it
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Assign) and plain(stmt.value):
+                constants.update({t.id: stmt.value.value for t in stmt.targets if isinstance(t, ast.Name)})
+        names = []
+
+        def take(node):
+            value = constants.get(node.id) if isinstance(node, ast.Name) else node.value if plain(node) else None
+            if value:
+                names.append(value)
+
+        for node in unconditional(tree):
+            if isinstance(node, ast.Call) and node.args:
+                func, first = node.func, node.args[0]
+                if isinstance(func, ast.Name) and func.id == "add":
+                    take(first)
+                elif (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+                      and (func.value.id, func.attr) in (("LOG_FAMILY", "setdefault"), ("LOG_CHECKS_EXTRA", "append"))):
+                    if func.value.id == "LOG_CHECKS_EXTRA":
+                        first = first.elts[0] if isinstance(first, ast.Tuple) and first.elts else None
+                    take(first)
+            elif (isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store) and isinstance(node.value, ast.Name)
+                  and node.value.id == "LOG_FAMILY"):
+                take(node.slice)
+            elif (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "LOG_CHECKS" for t in node.targets)
+                  and isinstance(node.value, ast.BinOp) and isinstance(node.value.right, ast.Tuple)):
+                for pair in node.value.right.elts:  # LOG_CHECKS = LOG_CHECKS + ((label, check), ...)
+                    if isinstance(pair, ast.Tuple) and pair.elts:
+                        take(pair.elts[0])
+        return names
+
+    # Section files pinned for F5: each owns a check the run selects. The nine the reviewer named, and the twelve the earlier
+    # family listing named.
+    PINNED = ("s02747-shared-tree.py", "s04342-two-worktrees-one-branch.py", "s05163-kill.py", "s12965-hook-bypass.py",
+              "s21304-diff.py", "s26433-press-link.py", "s27664-owner-judge.py", "s35192-mask-script.py",
+              "s35555-mask-script.py", "s36081-fail-closed.py", "s39498-fixtureless-fresh.py", "s43727-ready-hook-budget.py",
+              # the nine the reviewer named for F5 (coordinator, this round)
+              "s23302-builder-test-merge-r3.py", "s23304-builder-test-merge-r4.py", "s23305-builder-test-merge-union.py",
+              "s26657-command-in-item.py", "s26800-gh-login-switch.py", "s33355-misc.py", "s42915-lane-start-held-step.py",
+              "s43420-red-run-commit-chain.py", "s43841-red-run-pushed.py")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.run_dir = _test_temp.run_folder()
+
+    @classmethod
+    def tearDownClass(cls):
+        tracked_tree.rm_tree(cls.run_dir)
 
     @staticmethod
-    def path_without_node():
-        """The PATH with each folder that holds a node taken out, so the suite finds no node: the draft legs' machine, where
-        the page-item-design section prints its playwright warning on load."""
-        return os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if d and not shutil.which("node", path=d))
+    def child_env(**extra):
+        """The caller's environment without the guard's own variables, then `extra`."""
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GUARD_") and key != "MUTATE_ONLY"}
+        env.update(extra)
+        return env
 
-    def run_mode(self, *names):
-        """The mode run over the section files `names`, from the repo root, with the guard's environment variables removed and
-        no node on PATH."""
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GUARD_") and k != "MUTATE_ONLY"}
-        env["PATH"] = self.path_without_node()
-        paths = [os.path.join("tests", "guard", name) for name in names]
-        return subprocess.run([sys.executable, os.path.join("hooks", "test_guard.py"), "--families-of", *paths], cwd=REPO_ROOT,
-                              env=env, capture_output=True, text=True, timeout=300)
+    def list_run(self, names, **extra):
+        """hooks/test_guard.py over `names` in listing mode."""
+        env = self.child_env(GUARD_SECTIONS=",".join(names), GUARD_SECTIONS_LIST="1", **extra)
+        return subprocess.run([sys.executable, self.SUITE], cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=600)
 
-    def test_the_mode_prints_each_pinned_file_with_its_families_and_exits_zero(self):
-        names = [name for name, _ in self.PINNED]
-        run = self.run_mode(*names)
-        self.assertEqual(run.returncode, 0, f"the mode exits {run.returncode} for files that all carry checks: {run.stderr}")
-        self.assertEqual(run.stdout.splitlines(), [f"{name}\t{families}" for name, families in self.PINNED],
-                         "the mode's stdout differs from the families the suite registers for these files, or load chatter reached it")
-        self.assertIn("page-item-design: no node with playwright", run.stderr,
-                      "the load does not reach the playwright warning this case runs under")
+    @staticmethod
+    def owned_by_check(stdout):
+        """check label -> set of owning file names, from the listing's `selected:` lines (label, owners, run or skip)."""
+        owned = {}
+        for line in stdout.splitlines():
+            if line.startswith("selected: "):
+                label, files, _kind = line[len("selected: "):].rsplit("\t", 2)
+                owned[label] = set(files.split(",")) if files else set()
+        return owned
 
-    def test_the_mode_prints_no_line_and_exits_one_for_a_file_with_no_registered_check(self):
-        run = self.run_mode("s00442-misc.py", "s35555-mask-script.py")
-        self.assertEqual(run.returncode, 1, "the mode exits 0 for a file that registers no check")
-        self.assertIn("s00442-misc.py: no registered check", run.stderr.splitlines(),
-                      "the mode does not name the file that registers no check")
-        self.assertEqual(run.stdout.splitlines(), ["s35555-mask-script.py\tmask-script"])
+    def section_folder(self, body):
+        """A temp section folder holding one file, s00001-fixture.py: the header, the names the runner reads after the sections
+        load (ROOT, which s00442 sets; LOG_CHECKS and LOG_CHECKS_EXTRA, which s33355 and s21304 set), then `body`. Returns the
+        file's path."""
+        folder = self.section_files({"s00001-fixture.py": self.SECTION_HEADER + body})
+        return os.path.join(folder, "s00001-fixture.py")
 
-    def test_the_mode_exits_one_and_prints_nothing_for_a_file_it_cannot_read(self):
-        run = self.run_mode("s99999-missing.py")
-        self.assertEqual(run.returncode, 1, "the mode exits 0 for a file it cannot read")
-        self.assertIn("s99999-missing.py: cannot be read", run.stderr)
-        self.assertEqual(run.stdout, "", "the mode prints a line for a file it cannot read")
+    # ROOT and slash are the two names add() reads, as s00442 sets them; LOG_CHECKS and LOG_CHECKS_EXTRA are as s33355 and s21304 set them.
+    SECTION_HEADER = ("# section 1\nROOT = tempfile.mkdtemp()\ndef slash(path):\n    return path.replace(chr(92), \"/\")\n"
+                      "LOG_CHECKS = ()\nLOG_CHECKS_EXTRA = _TaggedLogs([])\n")
+
+    def section_files(self, files):
+        """A temp section folder holding each file, name -> text. Returns the folder."""
+        folder = tempfile.mkdtemp(dir=self.run_dir)
+        for name, text in files.items():
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+        return folder
+
+    def test_every_section_file_runs_each_check_its_source_names_as_a_literal(self):
+        files = sorted(name for name in os.listdir(self.GUARD_DIR) if name.endswith(".py"))
+        run = self.list_run(["tests/guard/" + name for name in files])
+        self.assertEqual(run.returncode, 0, f"the listing of every section file exits {run.returncode}: {run.stdout}{run.stderr}")
+        owned = self.owned_by_check(run.stdout)
+        misses, named = [], 0
+        for name in files:
+            with open(os.path.join(self.GUARD_DIR, name), encoding="utf-8") as handle:
+                literal = self.literal_names(handle.read())
+            for label in literal:
+                named += 1
+                if name not in owned.get(label, set()) and name not in owned.get("log: " + label, set()):
+                    misses.append(f"{name}: {label}")
+        self.assertGreater(named, 500, "the sources name too few checks as literals, so this case probes nothing")
+        self.assertEqual(misses, [], "the filter does not run these checks for the file that names them")
+
+    def test_each_pinned_section_file_owns_at_least_one_check_the_run_selects(self):
+        run = self.list_run(["tests/guard/" + name for name in self.PINNED])
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        owners = set().union(*self.owned_by_check(run.stdout).values())
+        self.assertEqual(sorted(set(self.PINNED) - owners), [], "a pinned section file owns no check the run selects")
+
+    def test_a_section_file_with_no_check_says_so_and_exits_zero(self):
+        run = self.list_run(["tests/guard/s00442-misc.py"])
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("s00442-misc.py: registers no check, so it runs none", run.stdout.splitlines())
+
+    def test_an_unreadable_or_unknown_section_file_exits_nonzero(self):
+        for path in ("tests/guard/s99999-missing.py", "hooks/guard_core.py"):
+            with self.subTest(path=path):
+                run = self.list_run([path])
+                self.assertNotEqual(run.returncode, 0, f"{path} exits 0 as a section file: {run.stdout}")
+
+    def test_a_section_file_whose_text_names_a_registration_nothing_credits_is_refused(self):
+        """A file with no credited check whose text names `sh(` is refused, not passed: the record missed a registration."""
+        path = self.section_folder("NOTE = 'sh(this is only text'\n")
+        run = self.list_run([path], GUARD_SECTION_DIR=os.path.dirname(path))
+        self.assertNotEqual(run.returncode, 0, f"the filter passes a file whose text names a registration: {run.stdout}")
+        self.assertIn("names a registration that no check is credited to", run.stdout, run.stdout + run.stderr)
+
+    def test_a_section_file_whose_checks_all_skip_on_this_system_passes_with_os_forced_to_nt(self):
+        """A section whose one check is a skip under os.name == 'nt', as the real sections write it. With os forced to nt, the
+        filter names the skip and exits 0, and runs no check. The forced name is set after the standard library loads (the
+        suite's own import reads ntpath then), and the section folder is a temp folder, so no real section loads."""
+        path = self.section_folder("if os.name == 'nt':\n    skip_case('fixture: a check that needs ps', 'Windows has no ps')\n"
+                                   "else:\n    add('fixture: a check that runs on posix', 'allow')\n")
+        code = ("import ast, atexit, contextlib, hashlib, io, json, math, os, pathlib, re, runpy, shutil, signal, stat, "
+                "subprocess, sys, tempfile, threading, time, uuid\nos.name = 'nt'\n"
+                "sys.argv = ['hooks/test_guard.py']\nrunpy.run_path('hooks/test_guard.py', run_name='__main__')\n")
+        env = self.child_env(GUARD_SECTION_DIR=os.path.dirname(path), GUARD_SECTIONS=path)
+        run = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=600)
+        self.assertEqual(run.returncode, 0, f"the all-skip section exits {run.returncode} with os forced to nt: {run.stdout}{run.stderr}")
+        self.assertIn("SKIP  fixture: a check that needs ps", run.stdout, run.stdout + run.stderr)
+        self.assertIn("skips on this system", run.stdout)
+
+    def test_a_check_added_by_concatenation_to_LOG_CHECKS_is_credited_to_its_section(self):
+        """A section that extends LOG_CHECKS in place (LOG_CHECKS = LOG_CHECKS + ((label, check),)) registers its check at that
+        line. The check is credited to that section, so a run naming the section selects it."""
+        path = self.section_folder('LOG_CHECKS = LOG_CHECKS + (("fixture: a check added by concatenation", lambda: None),)\n'
+                                   'dict.__setitem__(LOG_FAMILY, "fixture: a check added by concatenation", "shared-tree")  '
+                                   '# a family with no registration, so only the concatenation credits the check\n')
+        run = self.list_run([path], GUARD_SECTION_DIR=os.path.dirname(path))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(self.owned_by_check(run.stdout).get("log: fixture: a check added by concatenation"), {"s00001-fixture.py"},
+                         f"the in-place LOG_CHECKS check is not credited to its section: {run.stdout}")
+
+    def test_a_check_a_helper_registers_is_credited_to_the_caller_as_well(self):
+        """A check that another section file's helper registers is credited to the helper's file and to the file that calls the
+        helper: each section file on the stack registered it. A run that names only the caller selects it."""
+        folder = self.section_files({
+            "s00001-helper.py": self.SECTION_HEADER + 'FAMILY = "shared-tree"\n'
+                                'def register_helper():\n    add("fixture: a check a helper registers", "allow")\n',
+            "s00002-caller.py": "# section 2\nregister_helper()\n"})
+        run = self.list_run([os.path.join(folder, "s00002-caller.py")], GUARD_SECTION_DIR=folder)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(self.owned_by_check(run.stdout).get("fixture: a check a helper registers"),
+                         {"s00001-helper.py", "s00002-caller.py"},
+                         f"the helper's check is not credited to the caller as well: {run.stdout}")
+
+    def test_a_log_family_set_with_setdefault_in_a_second_file_is_credited_to_that_file(self):
+        """A log check that one file appends to LOG_CHECKS and a second file gives its family with LOG_FAMILY.setdefault is
+        registered by both files, so both own it."""
+        folder = self.section_files({
+            "s00001-label.py": self.SECTION_HEADER + 'FAMILY = "shared-tree"\n'
+                               'LOG_CHECKS = LOG_CHECKS + (("fixture: a label two files name", lambda: None),)\n',
+            "s00002-family.py": '# section 2\nLOG_FAMILY.setdefault("fixture: a label two files name", "shared-tree")\n'})
+        run = self.list_run([os.path.join(folder, "s00001-label.py"), os.path.join(folder, "s00002-family.py")],
+                            GUARD_SECTION_DIR=folder)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(self.owned_by_check(run.stdout).get("log: fixture: a label two files name"),
+                         {"s00001-label.py", "s00002-family.py"},
+                         f"the setdefault registration is not credited to its file: {run.stdout}")
 
 
 class JanitorSweepSelection(SelectorBase):
