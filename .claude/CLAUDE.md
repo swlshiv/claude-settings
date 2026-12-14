@@ -7,16 +7,11 @@ While the queue is on, only a green run of the live head counts; a lane-lint PAS
 A local session never runs `gh pr merge` and never arms auto-merge by hand. Runbook: `docs/plans/merge-queue-trial-day.md`.
 This note goes when the trial ends.
 
-This file loads only in sessions on this repo. The root `CLAUDE.md` loads in every repo.
-
-This repo defines how Shivam works in every repo. Its rules, hooks, skills, agents and
-output style load in each session on each repo.
+This repo defines how Shivam works in every repo. Its rules, hooks, skills, agents and output style load in each session on each repo. This file loads only in sessions on this repo.
 
 - Judge each change by its effect on sessions in other repos, not in this repo only.
-- When a session in another repo meets a gap in how Shivam works, the fix belongs here. A gap
-  that only one repo has belongs in that repo.
-- An edit, a review or a question here sets the pattern every session copies. Do each one to
-  that standard.
+- A gap in how Shivam works is fixed here, whichever repo's session meets it. A gap that only one repo has belongs in that repo.
+- Make each edit, review and question here good enough for every session to copy.
 
 ## Standing grants
 
