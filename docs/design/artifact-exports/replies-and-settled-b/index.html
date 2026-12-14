@@ -1,0 +1,793 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><style>:root{color-scheme:light}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replies and settled items</title>
+<style>
+/* Tokens. Spacing on the 4 px step, radius 8 px, colour by role (house tokens.md). */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
+  --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --radius: 8px; --radius-round: 999px;
+  --text-xs: 0.75rem; --text-s: 0.8125rem; --text-m: 0.9375rem; --text-l: 1.0625rem; --text-xl: 1.375rem;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --backdrop: #E9EDEB;
+  --canvas: #F7F8F7;
+  --raised: #FFFFFF;
+  --ink: #16201C;
+  --ink-2: #4E5B56;
+  --line: #D3DBD8;
+  --reply: #2747B8;
+  --reply-soft: #E7ECFA;
+  --on-reply: #FFFFFF;
+  --rec: #17734F;
+  --rec-soft: #E1F1E8;
+  --out: #7A5A12;
+  --out-soft: #F4ECD8;
+  --danger: #A8251C;
+  --danger-soft: #FBE7E5;
+  --new: #8A3FB0;
+  --sample: #FFF3BF;
+  --on-sample: #4A3A00;
+  --shadow: 0 1px 2px rgba(22, 32, 28, 0.08), 0 4px 16px rgba(22, 32, 28, 0.08);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --backdrop: #0C100E; --canvas: #141917; --raised: #1D2421; --ink: #E4EAE7; --ink-2: #9AA8A2;
+    --line: #2E3734; --reply: #9DB1FF; --reply-soft: #222B4A; --on-reply: #0E1530; --rec: #66CFA0;
+    --rec-soft: #183327; --out: #E0B95C; --out-soft: #3A3020; --danger: #FF8A80; --danger-soft: #3D1E1B;
+    --new: #D7A2F0; --sample: #4A3D0A; --on-sample: #FFE9A0;
+    --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --backdrop: #0C100E; --canvas: #141917; --raised: #1D2421; --ink: #E4EAE7; --ink-2: #9AA8A2;
+  --line: #2E3734; --reply: #9DB1FF; --reply-soft: #222B4A; --on-reply: #0E1530; --rec: #66CFA0;
+  --rec-soft: #183327; --out: #E0B95C; --out-soft: #3A3020; --danger: #FF8A80; --danger-soft: #3D1E1B;
+  --new: #D7A2F0; --sample: #4A3D0A; --on-sample: #FFE9A0;
+  --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.35);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--backdrop); color: var(--ink); font: 400 var(--text-m)/1.45 var(--font); }
+button, select, textarea, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--reply); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; }
+
+/* Page chrome: the mockup's own controls, outside the device frames. */
+.chrome { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); max-inline-size: 72rem; margin-inline: auto; }
+.banner { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: baseline; background: var(--sample); color: var(--on-sample); padding: var(--space-2) var(--space-3); border-radius: var(--radius); font-size: var(--text-s); }
+.banner strong { font-weight: 650; }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.row > .what { font-size: var(--text-s); color: var(--ink-2); min-inline-size: 5.5rem; }
+.pill { border: 1px solid var(--line); background: var(--raised); border-radius: var(--radius-round); padding: var(--space-1) var(--space-3); font-size: var(--text-s); }
+.pill[aria-pressed="true"] { background: var(--ink); color: var(--canvas); border-color: var(--ink); }
+.opt { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--radius-round); background: var(--raised); }
+.opt .pick { border: 0; background: none; padding: var(--space-1) var(--space-3); font-size: var(--text-s); font-weight: 600; border-radius: var(--radius-round); }
+.opt .pick[aria-pressed="true"] { background: var(--ink); color: var(--canvas); }
+.opt .hide { border: 0; background: none; padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1); font-size: var(--text-xs); color: var(--ink-2); }
+.restore { font-size: var(--text-s); color: var(--ink-2); }
+.restore button { border: 0; background: none; text-decoration: underline; padding: 0; color: var(--ink); font-size: var(--text-s); }
+.stage { display: flex; flex-wrap: wrap; gap: var(--space-8); justify-content: center; align-items: flex-start; padding: var(--space-4) var(--space-4) var(--space-10); }
+.device { display: flex; flex-direction: column; gap: var(--space-2); }
+.device-name { font-size: var(--text-s); color: var(--ink-2); }
+.frame { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: var(--canvas); box-shadow: var(--shadow); }
+.frame.phone { inline-size: 390px; block-size: 780px; }
+.frame.wide { inline-size: 1100px; block-size: 700px; border-radius: 12px; }
+/* A phone viewport: the phone frame takes the full width, with no border or gutter. */
+@media (max-width: 439px) {
+  .stage { padding-inline: 0; inline-size: 100%; }
+  .device { inline-size: 100%; }
+  .device-name { padding-inline: var(--space-4); }
+  .frame.phone { inline-size: 100%; border: 0; border-radius: 0; box-shadow: none; }
+}
+.empty-page { padding: var(--space-8); text-align: center; color: var(--ink-2); }
+
+/* Shared app parts. */
+.app { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--canvas); }
+.sample-strip { flex: none; background: var(--sample); color: var(--on-sample); font-size: var(--text-xs); text-align: center; padding: 2px var(--space-2); }
+.scroll { overflow-y: auto; overscroll-behavior: contain; }
+.meta { font-size: var(--text-s); color: var(--ink-2); }
+.btn { border: 1px solid var(--line); background: var(--raised); border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-size: var(--text-m); font-weight: 600; min-block-size: 44px; }
+.btn.primary { background: var(--reply); color: var(--on-reply); border-color: var(--reply); }
+.btn.quiet { border-color: transparent; background: none; color: var(--reply); }
+.link { border: 0; background: none; padding: 0; color: var(--reply); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; font-size: inherit; }
+.stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.stack-s { display: flex; flex-direction: column; gap: var(--space-2); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.dot { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--reply); flex: none; }
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.card.reply { background: var(--reply-soft); border-color: transparent; }
+.card.reply.read { background: var(--raised); border-color: var(--line); }
+.card .first { font-size: var(--text-l); font-weight: 650; line-height: 1.3; }
+.card .preview { color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card .body { display: flex; flex-direction: column; gap: var(--space-2); max-inline-size: 60ch; }
+.card-head { display: flex; gap: var(--space-2); align-items: center; }
+.card-head .meta { flex: 1; min-inline-size: 0; }
+.tap { all: unset; display: flex; flex-direction: column; gap: var(--space-2); cursor: pointer; }
+.tap:focus-visible { outline: 2px solid var(--reply); outline-offset: 4px; border-radius: 4px; }
+.q-title { font-size: var(--text-l); font-weight: 650; line-height: 1.3; }
+.q-ctx { color: var(--ink-2); }
+.choices { display: flex; flex-direction: column; gap: var(--space-2); }
+.choice { display: flex; align-items: center; gap: var(--space-3); text-align: start; border: 1px solid var(--line); border-radius: var(--radius); background: var(--canvas); padding: var(--space-2) var(--space-3); min-block-size: 44px; }
+.choice .mark { inline-size: 18px; block-size: 18px; border-radius: 50%; border: 2px solid var(--ink-2); flex: none; }
+.choice.on { border-color: var(--reply); background: var(--reply-soft); }
+.choice.on .mark { border-color: var(--reply); background: radial-gradient(var(--reply) 45%, transparent 50%); }
+.choice .txt { flex: 1; }
+.choice.rec { border-color: var(--rec); }
+.choice .rec-by { font-size: var(--text-xs); color: var(--rec); font-weight: 600; }
+.confirm { display: flex; flex-direction: column; gap: var(--space-2); }
+textarea { border: 1px solid var(--line); border-radius: var(--radius); background: var(--canvas); padding: var(--space-2) var(--space-3); resize: vertical; min-block-size: 44px; inline-size: 100%; }
+select { border: 1px solid var(--line); border-radius: var(--radius); background: var(--canvas); padding: var(--space-2); min-block-size: 44px; }
+.slim { display: flex; align-items: center; gap: var(--space-3); border: 1px dashed var(--line); border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-size: var(--text-s); color: var(--ink-2); }
+.slim span { flex: 1; }
+.state-box { display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; padding: var(--space-6) var(--space-4); }
+.state-box p { max-inline-size: 36ch; }
+.state-box.failed p:first-child { color: var(--danger); font-weight: 600; }
+.skeleton { block-size: 72px; border-radius: var(--radius); background: var(--line); opacity: 0.5; }
+.badge { min-inline-size: 20px; block-size: 20px; padding: 0 6px; border-radius: var(--radius-round); background: var(--reply); color: var(--on-reply); font-size: var(--text-xs); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.badge.muted { background: var(--line); color: var(--ink); }
+.arrived { animation: arrive 700ms cubic-bezier(.2,.8,.2,1); }
+@keyframes arrive { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.b .arrived { animation-name: rise; }
+@keyframes rise { 0% { transform: translateY(320px) scale(.6); opacity: 0; } 60% { opacity: 1; } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .arrived, .b .arrived { animation: none; } }
+.landed, .arrived { outline: 2px solid var(--reply); outline-offset: 2px; }
+.toast { position: absolute; background: var(--ink); color: var(--canvas); border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-size: var(--text-s); box-shadow: var(--shadow); z-index: 5; max-inline-size: 300px; }
+
+/* New labels: dashed outline with a "New: <part>" tag. The labels toggle hides them. */
+.labels-on [data-new] { outline: 1.5px dashed var(--new); outline-offset: -2px; }
+.labels-on [data-new]::after { content: "New: " attr(data-new); position: absolute; inset-block-start: 2px; inset-inline-end: 4px; font-size: 10px; line-height: 1.2; color: var(--new); background: var(--canvas); padding: 1px 4px; border-radius: 4px; pointer-events: none; z-index: 6; }
+[data-new] { position: relative; }
+.dock[data-new], .tabbar[data-new] { position: absolute; }
+
+.who { font-weight: 650; color: var(--ink); }
+.tally[data-new]::after { inset-block-start: auto; inset-block-end: -18px; inset-inline-end: 0; }
+
+/* Concept "Replies first": tabs by type, Replies is the first tab. */
+.a .tab .ico svg { inline-size: 20px; block-size: 20px; }
+.a .main { flex: 1; min-block-size: 0; padding: var(--space-4) var(--space-4) 96px; display: flex; flex-direction: column; gap: var(--space-3); }
+.a .tabbar { position: absolute; inset-inline: 0; inset-block-end: 0; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--raised); border-block-start: 1px solid var(--line); padding: var(--space-1) var(--space-2) var(--space-5); }
+.a .tab { border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--space-2) 0; font-size: var(--text-xs); color: var(--ink-2); min-block-size: 52px; position: relative; }
+.a .tab[aria-current="page"] { color: var(--ink); font-weight: 700; }
+.a .tab .ico { block-size: 22px; display: flex; align-items: center; gap: 4px; font-size: var(--text-m); }
+.a .tab.ask .ico { inline-size: 44px; block-size: 32px; border-radius: var(--radius-round); background: var(--reply); color: var(--on-reply); justify-content: center; font-weight: 700; }
+.a .list-head { display: flex; align-items: baseline; gap: var(--space-2); }
+.a .list-head h1 { font-size: var(--text-xl); font-weight: 700; flex: 1; }
+.a .settled-row { display: flex; flex-direction: column; gap: var(--space-2); padding-block-start: var(--space-2); font-size: var(--text-s); color: var(--ink-2); }
+.a .settled-list { display: flex; flex-direction: column; gap: var(--space-1); }
+.a .settled-list li { display: flex; gap: var(--space-2); align-items: center; }
+.a .settled-list li span { flex: 1; }
+.a ul { list-style: none; margin: 0; padding: 0; }
+.sheet-scrim { position: absolute; inset: 0; background: rgba(0,0,0,0.32); z-index: 7; }
+.sheet { position: absolute; inset-inline: 0; inset-block-end: 0; background: var(--raised); border-radius: 16px 16px 0 0; padding: var(--space-4) var(--space-4) var(--space-6); display: flex; flex-direction: column; gap: var(--space-3); z-index: 8; box-shadow: var(--shadow); }
+.sheet h2 { font-size: var(--text-l); }
+.sheet .grab { inline-size: 40px; block-size: 4px; border-radius: 2px; background: var(--line); align-self: center; }
+.a .out-row { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.a .out-row .kind { font-size: var(--text-xs); color: var(--out); font-weight: 700; }
+/* Laptop frame of "Replies first": rail, list, reading pane. */
+.a.wide .grid3 { flex: 1; min-block-size: 0; display: grid; grid-template-columns: 208px 400px 1fr; }
+.a.wide .rail { border-inline-end: 1px solid var(--line); padding: var(--space-4) var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); position: relative; }
+.a.wide .rail .btn.primary { margin-block-end: var(--space-3); }
+.a.wide .rail .tab { flex-direction: row; justify-content: space-between; padding: var(--space-2) var(--space-3); border-radius: var(--radius); font-size: var(--text-m); min-block-size: 40px; }
+.a.wide .rail .tab[aria-current="page"] { background: var(--reply-soft); }
+.a.wide .listcol { border-inline-end: 1px solid var(--line); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.a.wide .pane { padding: var(--space-8); display: flex; flex-direction: column; gap: var(--space-4); }
+.a.wide .pane .first { font-size: var(--text-xl); font-weight: 700; line-height: 1.25; max-inline-size: 36ch; }
+.a.wide .pane .body { display: flex; flex-direction: column; gap: var(--space-3); max-inline-size: 62ch; }
+.a.wide .row-item { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-3); border-radius: var(--radius); }
+.a.wide .row-item:focus-visible { outline: 2px solid var(--reply); }
+.a.wide .row-item[aria-current="true"] { background: var(--reply-soft); }
+.a.wide .row-item .t { font-weight: 650; display: flex; gap: var(--space-2); align-items: center; }
+.a.wide .row-item .meta { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.a.wide .popover { position: absolute; inset-block-start: 64px; inset-inline-start: var(--space-3); inline-size: 420px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); z-index: 8; }
+.kbd { font-size: var(--text-xs); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--ink-2); }
+
+/* Concept "Whose move": the screen splits by who holds the next move. */
+.b .head { flex: none; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.b .head h1 { font-size: var(--text-xl); font-weight: 750; letter-spacing: -0.01em; }
+.b .head .n { font-size: var(--text-xl); font-weight: 300; color: var(--ink-2); flex: 1; }
+.tally { display: inline-flex; align-items: center; gap: var(--space-2); border: 1px solid var(--line); background: var(--raised); border-radius: var(--radius-round); padding: var(--space-1) var(--space-3); min-block-size: 36px; font-size: var(--text-s); color: var(--ink-2); }
+.tally .marks { display: inline-flex; gap: 3px; align-items: center; }
+.tally .marks i { inline-size: 3px; block-size: 14px; background: var(--rec); border-radius: 2px; display: block; }
+.tally .marks i.five { transform: rotate(-60deg); margin-inline-start: -14px; inline-size: 2px; block-size: 20px; }
+.tally.bump { animation: bump 600ms ease; }
+@keyframes bump { 40% { transform: scale(1.12); background: var(--rec-soft); } }
+@media (prefers-reduced-motion: reduce) { .tally.bump { animation: none; } }
+.b .stream { flex: 1; min-block-size: 0; padding: var(--space-1) var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.b .came-back { font-size: var(--text-xs); color: var(--reply); font-weight: 700; }
+.b .dock { position: relative; flex: none; background: var(--raised); border-block-start: 2px dashed var(--out); padding: var(--space-3) var(--space-4) var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); }
+.b .net-tag { position: absolute; inset-block-start: -11px; inset-inline-start: var(--space-4); background: var(--out); color: var(--raised); font-size: var(--text-xs); font-weight: 700; border-radius: var(--radius-round); padding: 1px var(--space-2); }
+.b .chips { display: flex; gap: var(--space-2); overflow-x: auto; padding-block: var(--space-1); scrollbar-width: none; }
+.b .chip { flex: none; max-inline-size: 220px; display: flex; flex-direction: column; gap: 0; text-align: start; background: var(--out-soft); border: 1px solid transparent; border-radius: var(--radius); padding: var(--space-1) var(--space-3); font-size: var(--text-s); }
+.b .chip b { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b .chip span { color: var(--ink-2); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b .chip.going { animation: pulse 900ms ease infinite; }
+@keyframes pulse { 50% { border-color: var(--reply); background: var(--reply-soft); } }
+@media (prefers-reduced-motion: reduce) { .b .chip.going { animation: none; border-color: var(--reply); } }
+.b .askrow { display: flex; gap: var(--space-2); align-items: flex-end; }
+.b .askrow textarea { flex: 1; resize: none; block-size: 44px; }
+.b .askrow.open textarea { block-size: 88px; }
+.b .to { display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-s); color: var(--ink-2); }
+.b .to select { flex: 1; min-block-size: 36px; padding-block: var(--space-1); }
+.b .tally-pop { position: absolute; inset-block-start: 52px; inset-inline-end: var(--space-4); inline-size: 300px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: var(--space-3) var(--space-4); z-index: 8; display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-s); }
+.b .tally-pop ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.b .tally-pop li { display: flex; gap: var(--space-2); align-items: center; }
+.b .tally-pop li span { flex: 1; }
+.b .follow { display: flex; flex-direction: column; gap: var(--space-2); }
+/* Laptop frame of "Whose move": the net stands up between your side and theirs. */
+.b.wide .split { flex: 1; min-block-size: 0; display: grid; grid-template-columns: 1fr 360px; }
+.b.wide .left { display: flex; flex-direction: column; min-block-size: 0; }
+.b.wide .stream { padding-inline: var(--space-8); }
+.b.wide .stream > * { max-inline-size: 640px; }
+.b.wide .right { position: relative; display: flex; flex-direction: column; min-block-size: 0; background: var(--raised); border-inline-start: 2px dashed var(--out); }
+.b.wide .right .net-tag { inset-block-start: var(--space-4); inset-inline-start: -2px; border-radius: 0 var(--radius-round) var(--radius-round) 0; }
+.b.wide .outlist { flex: 1; min-block-size: 0; padding: var(--space-10) var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.b.wide .outlist .chip { max-inline-size: none; padding: var(--space-2) var(--space-3); }
+.b.wide .outlist .chip b { white-space: normal; }
+.b.wide .askbox { border-block-start: 1px solid var(--line); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.b.wide .askbox textarea { block-size: 88px; resize: none; }
+</style>
+</head>
+<body>
+<div class="chrome">
+  <div class="banner" role="note">
+    <strong>Sample.</strong><span>No figure, name, session or reply on this page is real.</span>
+    <span>Designer: blind. replies-and-settled-blind-1</span>
+  </div>
+  <div class="row" id="opt-row"><span class="what">Option</span></div>
+  <div class="row" id="state-row"><span class="what">State</span></div>
+  <div class="row" id="view-row"><span class="what">View</span></div>
+</div>
+<main class="stage" id="stage"></main>
+
+<script>
+(function () {
+"use strict";
+
+const OPTIONS = [
+  { key: "tabs", name: "Replies first", focus: "opt-replies-first" },
+  { key: "move", name: "Whose move", focus: "opt-whose-move" },
+];
+const STATES = [
+  ["start", "Start"], ["arrive", "A reply arrives"], ["reading", "Reading a reply"], ["ask", "Side question"],
+  ["settled", "Settled, leaving"], ["empty", "Nothing waiting"], ["loading", "Loading"], ["failed", "Read failed"],
+];
+const SESSIONS = ["coordinator", "triage", "batch runner", "lane link-check", "lane docs-tidy"];
+
+function freshModel() {
+  return {
+    questions: [
+      { id: "q1", session: "lane link-check", age: "2 h", title: "Run the link check weekly instead of nightly?",
+        ctx: "The nightly link check found nothing in its last 12 runs. Each run takes 9 minutes of CI.",
+        opts: ["Keep it nightly", "Weekly, on Mondays", "Drop it"], rec: 1, pick: null, note: "", sent: false },
+      { id: "q2", session: "triage", age: "3 h", title: "Which device does a mockup draw first?",
+        ctx: "Two designers drew the laptop first this week. Most visits to this page are on the phone.",
+        opts: ["Phone first", "Laptop first", "Both, side by side"], rec: 0, pick: null, note: "", sent: false },
+      { id: "q3", session: "lane docs-tidy", age: "40 min", title: "Merge the docs tidy-up now, or after a review?",
+        ctx: "The change only moves text. Its checks are green. A review would take about 20 minutes.",
+        opts: ["Merge now", "Wait for a review"], rec: 0, pick: null, note: "", sent: false },
+      { id: "q4", session: "batch runner", age: "1 d", title: "Allow one retry on the slow browser test?",
+        ctx: "It failed 3 times this week on a timeout and passed on the next run each time.",
+        opts: ["Allow one retry", "No retry; fix the cause", "Raise the timeout", "Skip it for now"], rec: 1, pick: null, note: "", sent: false },
+    ],
+    replies: [
+      { id: "r1", session: "coordinator", age: "12 min", unread: true, re: "your side question: why was Tuesday's run slow?",
+        first: "The run was slow because the cache was cold. It is fixed.",
+        body: ["Tuesday's run took 41 minutes. Most of that time went to a cold package cache after the runner image changed.",
+               "The cache key now includes the image version. A new image fills the cache once, and later runs reuse it.",
+               "Wednesday's and Thursday's runs took 11 and 12 minutes. Nothing for you to do."] },
+      { id: "r2", session: "lane notes-rename", age: "35 min", unread: true, re: "your answer “Rename it” to “Rename the notes folder?”",
+        first: "Filed. The folder is renamed and every live link to it is updated.",
+        body: ["The rename landed with 14 links fixed.",
+               "Two links in closed records still point to the old name. They stay as history, so nothing breaks."] },
+    ],
+    out: [
+      { id: "o1", kind: "answer", session: "lane search-tune", age: "20 min", text: "“Cap search results at 50?” You picked: Yes, cap at 50.",
+        replyFirst: "Filed. Search now stops at 50 results and says how many more there were.",
+        replyBody: ["The cap is live on the next build. A line under the results says “12 more” when there are more."] },
+      { id: "o2", kind: "ask", session: "triage", age: "1 h", text: "Can the page show which session is busy right now?",
+        replyFirst: "Yes. Each session line can show busy or idle; it needs one new field.",
+        replyBody: ["Each session already reports when it starts and ends a task. The page can read that and show busy or idle beside the session's name.",
+                    "It is about an hour of work. I have queued it, and it will come to you as a question if the layout needs your pick."] },
+    ],
+    settled: [
+      { id: "s1", first: "Filed. Draft PRs now open for every lane.", session: "coordinator" },
+      { id: "s2", first: "The flaky clock test is fixed.", session: "batch runner" },
+      { id: "s3", first: "Your note about shorter titles is in the style rules.", session: "triage" },
+    ],
+    sel: "r1", open: null, askOpen: false, askText: "", askTo: "Any session", followFor: null, followText: "",
+    toast: null, arrivedId: null, bump: false, tallyOpen: false, settledOpen: false, load: "ok", tab: "replies", seq: 3,
+  };
+}
+
+let M = freshModel();
+const VIEW = { c: "move", s: "start", t: "system", d: "both", labels: true, hidden: new Set(), old: "none" };
+// Notes item 6: with old=search, the settled list gains a field to find older settled replies.
+function oldSearch() {
+  return VIEW.old !== "search" ? "" : `<label class="stack-s" data-new="search older settled"><span class="meta">Older settled replies</span><input type="search" placeholder="Find a settled reply" style="border:1px solid var(--line);border-radius:var(--radius);background:var(--canvas);padding:var(--space-2) var(--space-3);min-block-size:44px"></label>`;
+}
+const timers = new Set();
+function later(ms, fn) { const id = setTimeout(() => { timers.delete(id); fn(); render(); }, ms); timers.add(id); }
+function clearTimers() { timers.forEach(clearTimeout); timers.clear(); }
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const liveReplies = () => M.replies.filter((r) => !r.gone);
+const unreadCount = () => M.replies.filter((r) => r.unread && !r.settling && !r.gone).length;
+const openQuestions = () => M.questions.filter((q) => !q.gone);
+const yourMoveCount = () => M.replies.filter((r) => !r.settling && !r.gone).length + M.questions.filter((q) => !q.sent && !q.gone).length;
+
+/* ---------- Hash and view ---------- */
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get("c") && OPTIONS.some((o) => o.key === p.get("c"))) VIEW.c = p.get("c");
+  if (p.get("s") && STATES.some((s) => s[0] === p.get("s"))) VIEW.s = p.get("s");
+  if (["light", "dark", "system"].includes(p.get("t"))) VIEW.t = p.get("t");
+  if (["phone", "laptop", "both"].includes(p.get("d"))) VIEW.d = p.get("d");
+  else if (window.innerWidth < 1180) VIEW.d = "phone"; // the laptop frame would scroll sideways
+  if (p.get("old") === "search") VIEW.old = "search";
+  if (p.get("labels") === "0") VIEW.labels = false;
+  if (["replies", "questions", "sent"].includes(p.get("tab"))) M.tab = p.get("tab");
+  (p.get("hide") || "").split(",").filter(Boolean).forEach((k) => VIEW.hidden.add(k));
+}
+function writeHash() {
+  const p = new URLSearchParams();
+  p.set("c", VIEW.c); p.set("s", VIEW.s);
+  if (VIEW.t !== "system") p.set("t", VIEW.t);
+  if (VIEW.d !== "both") p.set("d", VIEW.d);
+  if (!VIEW.labels) p.set("labels", "0");
+  if (VIEW.c === "tabs" && M.tab !== "replies") p.set("tab", M.tab);
+  if (VIEW.hidden.size) p.set("hide", [...VIEW.hidden].join(","));
+  if (VIEW.old === "search") p.set("old", "search");
+  history.replaceState(null, "", "#" + p.toString());
+}
+function applyTheme() {
+  if (VIEW.t === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", VIEW.t);
+}
+
+/* Each state is built from a fresh model, so a deep link always opens the same picture. */
+function enterState(s) {
+  clearTimers();
+  const tab = M.tab;
+  M = freshModel();
+  M.tab = tab;
+  VIEW.s = s;
+  if (s === "arrive") {
+    // The still picture shows the reply just landed; "Play: a reply arrives" shows the flight from the tray.
+    const o = M.out.find((x) => x.id === "o2");
+    M.out = M.out.filter((x) => x.id !== "o2");
+    M.replies.unshift({ id: "r9", session: o.session, age: "a moment", unread: true, re: "your side question: " + o.text, first: o.replyFirst, body: o.replyBody });
+    M.arrivedId = "r9"; M.sel = "r9"; M.still = true; M.toast = { where: "arrive", text: "New reply from " + o.session };
+  }
+  if (s === "reading") { M.open = "r1"; M.sel = "r1"; M.replies[0].unread = false; }
+  if (s === "ask") { M.askOpen = true; M.askText = "Is the nightly run still slow on Mondays?"; M.askTo = "coordinator"; }
+  if (s === "settled") { M.replies[0].unread = false; M.replies[0].settling = true; M.bump = true; M.sel = "r2"; }
+  if (s === "empty") { M.questions = []; M.replies = []; M.out = []; M.sel = null; }
+  if (s === "loading") M.load = "loading";
+  if (s === "failed") M.load = "failed";
+}
+
+/* ---------- Model acts ---------- */
+function arrive(outId, delay) {
+  const o = M.out.find((x) => x.id === outId);
+  if (!o) return;
+  o.going = true;
+  later(delay, () => {
+    if (!M.out.includes(o)) return; // the answer was undone before its reply came
+    M.out = M.out.filter((x) => x.id !== outId);
+    const id = "r" + (++M.seq);
+    M.replies.unshift({ id, session: o.session, age: "just now", unread: true,
+      re: o.kind === "ask" ? "your side question: " + o.text.replace(/\?$/, "") + "?" : "your answer " + o.text,
+      first: o.replyFirst, body: o.replyBody });
+    M.arrivedId = id; M.still = false;
+    M.toast = { where: "arrive", text: "New reply from " + o.session };
+    later(3200, () => { if (M.toast && M.toast.where === "arrive") M.toast = null; M.arrivedId = null; });
+  });
+}
+function settle(id) {
+  const r = M.replies.find((x) => x.id === id);
+  if (!r) return;
+  r.settling = true; r.unread = false; M.open = null; M.bump = true;
+  if (M.sel === id) { const next = liveReplies().find((x) => !x.settling); M.sel = next ? next.id : null; }
+  later(6000, () => { if (r.settling) { r.gone = true; M.settled.unshift({ id: r.id, first: r.first, session: r.session }); } M.bump = false; });
+}
+function undoSettle(id) {
+  const r = M.replies.find((x) => x.id === id);
+  if (r) { r.settling = false; r.gone = false; }
+  const s = M.settled.findIndex((x) => x.id === id);
+  if (s >= 0) { const back = M.settled.splice(s, 1)[0]; if (!r) M.replies.unshift({ id: back.id, session: back.session, age: "earlier", unread: false, re: "a reply you settled", first: back.first, body: [] }); }
+}
+function sendAnswer(qid) {
+  const q = M.questions.find((x) => x.id === qid);
+  if (!q || q.pick === null) return;
+  q.sent = true;
+  const id = "o" + (++M.seq);
+  M.out.unshift({ id, kind: "answer", session: q.session, age: "now", text: "“" + q.title + "” You picked: " + q.opts[q.pick] + ".",
+    replyFirst: "Filed. Your pick “" + q.opts[q.pick] + "” holds from today.", replyBody: ["Sample reply. The session that owns this question files your answer and says what changed."] });
+  later(6000, () => { if (q.sent) q.gone = true; });
+  arrive(id, 9000);
+}
+function sendAsk(text, to, reId) {
+  text = text.trim();
+  if (!text) return;
+  const session = to === "Any session" ? "coordinator" : to;
+  const id = "o" + (++M.seq);
+  M.out.unshift({ id, kind: "ask", session, age: "now", text,
+    replyFirst: "Sample reply: a short answer to your question would lead here.",
+    replyBody: ["A session answers each side question in its first line, then adds what it checked."] });
+  M.toast = { where: reId ? reId : "ask", text: "Sent to " + session + ". Its reply comes back to " + (VIEW.c === "tabs" ? "Replies." : "your side.") };
+  later(4000, () => { if (M.toast && M.toast.where !== "arrive") M.toast = null; });
+  arrive(id, 5000);
+}
+
+/* ---------- Shared pieces ---------- */
+// A live arrival plays the motion; a deep-linked still shows the landed reply with a ring and no motion.
+function arrivedCls(r) { return M.arrivedId !== r.id ? "" : M.still ? " landed" : " arrived"; }
+function questionCard(q, opts) {
+  if (q.sent) {
+    return `<div class="slim" role="status" data-q="${q.id}"><span>Sent “${esc(q.opts[q.pick])}” to ${esc(q.session)}.</span><button class="link" data-act="unsend" data-id="${q.id}">Undo</button></div>`;
+  }
+  const choices = q.opts.map((o, i) => `
+    <button class="choice${q.pick === i ? " on" : ""}${q.rec === i ? " rec" : ""}" data-act="pick" data-id="${q.id}" data-i="${i}" aria-pressed="${q.pick === i}">
+      <span class="mark" aria-hidden="true"></span><span class="txt">${esc(o)}</span>${q.rec === i ? `<span class="rec-by">${esc(q.session)}'s pick</span>` : ""}
+    </button>`).join("");
+  const confirm = q.pick === null ? "" : `
+    <div class="confirm">
+      <textarea rows="2" placeholder="Note for ${esc(q.session)} (optional)" data-bind="note" data-id="${q.id}" id="note-${q.id}${opts.sfx}">${esc(q.note)}</textarea>
+      <button class="btn primary" data-act="send" data-id="${q.id}">Send “${esc(q.opts[q.pick])}”</button>
+    </div>`;
+  return `<article class="card" data-q="${q.id}">
+    <div class="card-head"><span class="meta">${esc(q.session)}, ${esc(q.age)} ago</span></div>
+    <h3 class="q-title">${esc(q.title)}</h3>
+    <p class="q-ctx">${esc(q.ctx)}</p>
+    <div class="choices">${choices}</div>${confirm}
+  </article>`;
+}
+function stateBox(kind, opts) {
+  if (kind === "loading") return `<div class="state-box" role="status"><p>Checking for replies and questions…</p><div class="skeleton" style="inline-size:100%"></div><div class="skeleton" style="inline-size:100%"></div></div>`;
+  return `<div class="state-box failed" role="alert"><p>The page could not read your items.</p><p>Counts stay blank until a read works. Nothing here means zero.</p><button class="btn" data-act="retry">Try again</button></div>`;
+}
+
+/* ---------- Concept: Replies first ---------- */
+const ICON = {
+  reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg>',
+  question: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.8 1c0 1.7-2.3 2-2.3 3.5"/><path d="M12 17.5h.01"/></svg>',
+  sent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 20 4l-6 16-3-7z"/></svg>',
+};
+function tabsBar(wide) {
+  const ok = M.load === "ok";
+  const q = M.questions.filter((x) => !x.sent && !x.gone).length;
+  const tabs = [
+    ["replies", "Replies", ok && unreadCount(), ICON.reply],
+    ["questions", "Questions", ok && q, ICON.question],
+    ["sent", "Sent", ok && M.out.length, ICON.sent],
+  ];
+  const tabBtn = ([k, label, n, ico]) => `<button class="tab" data-act="tab" data-tab="${k}" ${M.tab === k ? 'aria-current="page"' : ""}>
+      ${wide ? `<span>${label}</span>${n ? `<span class="badge${k === "replies" ? "" : " muted"}">${n}</span>` : ""}`
+             : `<span class="ico" aria-hidden="true">${ico}${n ? `<span class="badge${k === "replies" ? "" : " muted"}">${n}</span>` : ""}</span><span>${label}</span>`}
+    </button>`;
+  if (wide) return tabs.map(tabBtn).join("");
+  return tabBtn(tabs[0]) + tabBtn(tabs[1]) +
+    `<button class="tab ask" data-act="ask-open" aria-haspopup="dialog"><span class="ico" aria-hidden="true">+</span><span>Ask</span></button>` + tabBtn(tabs[2]);
+}
+function replyCardPhone(r) {
+  if (r.settling) return `<div class="slim" role="status"><span>Settled. It leaves the page.</span><button class="link" data-act="undo" data-id="${r.id}">Undo</button></div>`;
+  const open = M.open === r.id;
+  const follow = M.followFor === r.id ? followBox(r, "-p") : "";
+  return `<article class="card reply${r.unread ? "" : " read"}${arrivedCls(r)}" id="card-${r.id}">
+    <button class="tap" data-act="open" data-id="${r.id}" aria-expanded="${open}">
+      <span class="card-head">${r.unread ? '<span class="dot" aria-label="Unread"></span>' : ""}<span class="meta"><b class="who">${esc(r.session)}</b>, ${esc(r.age)} ago</span></span>
+      <span class="first">${esc(r.first)}</span>
+      <span class="meta">On ${esc(r.re)}</span>
+      ${open ? "" : `<span class="preview">${esc(r.body.join(" "))}</span>`}
+    </button>
+    ${open ? `<div class="body">${r.body.map((p) => `<p>${esc(p)}</p>`).join("")}</div>
+      <div class="cluster"><button class="btn primary" data-act="settle" data-id="${r.id}">Settle</button><button class="btn quiet" data-act="follow" data-id="${r.id}">Ask a follow-up</button></div>${follow}` : ""}
+  </article>`;
+}
+function followBox(r, sfx) {
+  return `<div class="follow"><textarea rows="2" placeholder="Follow-up for ${esc(r.session)}" data-bind="follow" id="follow-${r.id}${sfx}">${esc(M.followText)}</textarea>
+    <div class="cluster"><button class="btn primary" data-act="follow-send" data-id="${r.id}">Send follow-up</button><button class="btn quiet" data-act="follow-close">Close</button></div>
+    ${M.toast && M.toast.where === r.id ? `<p class="meta" role="status">${esc(M.toast.text)}</p>` : ""}</div>`;
+}
+function settledBlock() {
+  if (!M.settled.length || M.load !== "ok") return "";
+  return `<div class="settled-row" id="settled-count" data-new="settled count">
+    <div class="cluster"><span>${M.settled.length} settled today. They clear at midnight.</span>
+    <button class="link" data-act="settled-toggle" aria-expanded="${M.settledOpen}">${M.settledOpen ? "Hide them" : "Show them"}</button></div>
+    ${M.settledOpen ? `<ul class="settled-list">${M.settled.map((s) => `<li><span>${esc(s.first)}</span><button class="link" data-act="undo" data-id="${s.id}">Bring back</button></li>`).join("")}</ul>` : ""}
+    ${oldSearch()}
+  </div>`;
+}
+function tabsListPhone() {
+  if (M.load !== "ok") return stateBox(M.load);
+  if (M.tab === "replies") {
+    const rs = liveReplies();
+    const unread = rs.filter((r) => r.unread || r.settling).length;
+    let html = `<div class="list-head"><h1>Replies</h1><span class="meta">${unreadCount() ? unreadCount() + " unread" : ""}</span></div>`;
+    if (!rs.length) html += `<div class="state-box"><p>No replies yet. When a session answers you, its reply lands here first.</p><button class="btn" data-act="ask-open">Ask a session</button></div>`;
+    html += rs.map(replyCardPhone).join("");
+    return html + settledBlock();
+  }
+  if (M.tab === "questions") {
+    const qs = openQuestions();
+    let html = `<div class="list-head"><h1>Questions</h1></div>`;
+    if (!qs.length) html += `<div class="state-box"><p>No question waits on you. Sessions put new ones here.</p><button class="btn" data-act="tab" data-tab="replies">See replies</button></div>`;
+    return html + qs.map((q) => questionCard(q, { sfx: "-p" })).join("");
+  }
+  let html = `<div class="list-head"><h1>Sent</h1></div><p class="meta">Answers and side questions a session still holds. Each comes back to Replies.</p>`;
+  if (!M.out.length) html += `<div class="state-box"><p>Nothing is out with a session.</p><button class="btn" data-act="ask-open">Ask a session</button></div>`;
+  return html + M.out.map((o) => `<div class="out-row"><span class="kind">${o.kind === "ask" ? "Side question" : "Answer"} to ${esc(o.session)}, ${esc(o.age)}</span><span>${esc(o.text)}</span></div>`).join("");
+}
+function askForm(sfx) {
+  return `<label class="stack-s"><span class="meta">Ask any session. You stay where you are.</span>
+      <textarea rows="4" placeholder="Your question" data-bind="ask" id="ask-text${sfx}">${esc(M.askText)}</textarea></label>
+    <label class="cluster"><span class="meta">To</span><select data-bind="askTo" id="ask-to${sfx}">${["Any session", ...SESSIONS].map((s) => `<option${s === M.askTo ? " selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
+    <div class="cluster"><button class="btn primary" data-act="ask-send">Send question</button><button class="btn quiet" data-act="ask-close">Close; keep draft</button></div>`;
+}
+function conceptTabs(wide) {
+  const labels = VIEW.labels ? " labels-on" : "";
+  if (!wide) {
+    const sheet = M.askOpen ? `<div class="sheet-scrim" data-act="ask-close"></div>
+      <div class="sheet" role="dialog" aria-label="Ask a session" data-new="ask sheet"><div class="grab"></div><h2>Side question</h2>${askForm("-p")}</div>` : "";
+    const toast = M.toast && (M.toast.where === "ask" || M.toast.where === "arrive")
+      ? `<div class="toast" role="status" style="inset-block-end:96px;inset-inline:16px;max-inline-size:none">${esc(M.toast.text)}${M.toast.where === "arrive" && M.tab !== "replies" ? ` <button class="link" style="color:inherit" data-act="tab" data-tab="replies">Open Replies</button>` : ""}</div>` : "";
+    return `<div class="app a phone${labels}">
+      <div class="sample-strip">Sample data</div>
+      <div class="scroll main" data-scroll="a-main" data-new="${M.tab === "replies" ? "Replies tab first" : M.tab + " tab"}">${tabsListPhone()}</div>
+      ${toast}
+      <nav class="tabbar" aria-label="Sections" data-new="tab bar with Ask">${tabsBar(false)}</nav>
+      ${sheet}
+    </div>`;
+  }
+  // Laptop: rail, list, reading pane.
+  let list = "", pane = "";
+  if (M.load !== "ok") { list = stateBox(M.load); pane = ""; }
+  else if (M.tab === "replies") {
+    const rs = liveReplies();
+    list = rs.map((r) => r.settling
+      ? `<div class="slim" role="status"><span>Settled. It leaves the page.</span><buttonclass="link" data-act="undo" data-id="${r.id}">Undo</button></div>`
+      : `<button class="row-item${arrivedCls(r)}" data-act="select" data-id="${r.id}" aria-current="${M.sel === r.id}">
+          <span class="t">${r.unread ? '<span class="dot" aria-label="Unread"></span>' : ""}${esc(r.first)}</span>
+          <span class="meta">${esc(r.session)}, ${esc(r.age)}</span></button>`).join("");
+    if (!rs.length) list = `<div class="state-box"><p>No replies yet. When a session answers you, its reply lands here first.</p><button class="btn" data-act="ask-open">Ask a session</button></div>`;
+    list += settledBlock();
+    const r = M.load !== "ok" ? null : rs.find((x) => x.id === M.sel && !x.settling);
+    pane = r ? `<p class="meta"><b class="who">${esc(r.session)}</b>, ${esc(r.age)} ago. On ${esc(r.re)}</p>
+        <h2 class="first">${esc(r.first)}</h2>
+        <div class="body">${r.body.map((p) => `<p>${esc(p)}</p>`).join("")}</div>
+        <div class="cluster"><button class="btn primary" data-act="settle" data-id="${r.id}">Settle <span class="kbd" style="color:inherit;border-color:currentColor">e</span></button><button class="btn quiet" data-act="follow" data-id="${r.id}">Ask a follow-up</button></div>
+        ${M.followFor === r.id ? followBox(r, "-w") : ""}`
+      : `<p class="meta">Pick a reply to read it here.</p>`;
+  } else if (M.tab === "questions") {
+    const qs = openQuestions();
+    list = qs.map((q) => `<button class="row-item" data-act="select" data-id="${q.id}" aria-current="${M.sel === q.id}">
+        <span class="t">${esc(q.title)}</span><span class="meta">${q.sent ? "Sent" : esc(q.session) + ", " + esc(q.age) + " ago"}</span></button>`).join("");
+    if (!qs.length) list = `<div class="state-box"><p>No question waits on you. Sessions put new ones here.</p><button class="btn" data-act="tab" data-tab="replies">See replies</button></div>`;
+    const q = qs.find((x) => x.id === M.sel) || qs.find((x) => !x.sent);
+    pane = q ? questionCard(q, { sfx: "-w" }) : `<p class="meta">Pick a question to answer it here.</p>`;
+  } else {
+    list = M.out.map((o) => `<div class="out-row"><span class="kind">${o.kind === "ask" ? "Side question" : "Answer"} to ${esc(o.session)}, ${esc(o.age)}</span><span>${esc(o.text)}</span></div>`).join("")
+      || `<div class="state-box"><p>Nothing is out with a session.</p><button class="btn" data-act="ask-open">Ask a session</button></div>`;
+    pane = `<p class="meta">Answers and side questions a session still holds. Each comes back to Replies.</p>`;
+  }
+  const pop = M.askOpen ? `<div class="popover" role="dialog" aria-label="Ask a session" data-new="ask popover"><h2 style="font-size:var(--text-l)">Side question</h2>${askForm("-w")}</div>` : "";
+  const toast = M.toast && (M.toast.where === "ask" || M.toast.where === "arrive") ? `<div class="toast" role="status" style="inset-block-end:16px;inset-inline:12px">${esc(M.toast.text)}</div>` : "";
+  return `<div class="app a wide${labels}">
+    <div class="sample-strip">Sample data</div>
+    <div class="grid3">
+      <nav class="rail" aria-label="Sections" data-new="rail with Ask">
+        <button class="btn primary" data-act="ask-open" aria-haspopup="dialog">Ask a session <span class="kbd" style="color:inherit;border-color:currentColor">/</span></button>
+        ${tabsBar(true)}${toast}${pop}
+      </nav>
+      <div class="scroll listcol" data-scroll="a-list">${list}</div>
+      <div class="scroll pane" data-scroll="a-pane" data-new="reading pane">${pane}</div>
+    </div>
+  </div>`;
+}
+
+/* ---------- Concept: Whose move ---------- */
+function tallyBtn() {
+  if (M.load !== "ok") return "";
+  const n = M.settled.length + M.replies.filter((r) => r.settling).length;
+  let marks = "";
+  for (let i = 1; i <= Math.min(n, 10); i++) marks += i % 5 === 0 ? '<i class="five"></i>' : "<i></i>";
+  return `<button class="tally${M.bump ? " bump" : ""}" id="settled-tally" data-act="tally" aria-expanded="${M.tallyOpen}" aria-label="${n} settled today" data-new="settled tally">
+    <span class="marks" aria-hidden="true">${marks}</span><span>${n} settled</span></button>`;
+}
+function tallyPop() {
+  if (!M.tallyOpen) return "";
+  const items = M.settled.map((s) => `<li><span>${esc(s.first)}</span><button class="link" data-act="undo" data-id="${s.id}">Bring back</button></li>`).join("");
+  return `<div class="tally-pop" role="dialog" aria-label="Settled today"><p class="meta">Settled today. The tally resets at midnight; nothing piles up.</p>
+    ${items ? `<ul>${items}</ul>` : `<p>Nothing settled yet today.</p>`}${oldSearch()}<button class="btn quiet" data-act="tally">Close</button></div>`;
+}
+function moveReply(r, sfx) {
+  if (r.settling) return `<div class="slim" role="status"><span>Settled. One more mark on the tally.</span><button class="link" data-act="undo" data-id="${r.id}">Undo</button></div>`;
+  const open = M.open === r.id;
+  return `<article class="card reply${r.unread ? "" : " read"}${arrivedCls(r)}">
+    <button class="tap" data-act="open" data-id="${r.id}" aria-expanded="${open}">
+      <span class="card-head">${r.unread ? '<span class="dot" aria-label="Unread"></span>' : ""}<span class="meta"><b class="who">${esc(r.session)}</b> replied, ${esc(r.age)} ago</span></span>
+      <span class="first">${esc(r.first)}</span>
+      <span class="meta">On ${esc(r.re)}</span>
+      ${open ? "" : `<span class="preview">${esc(r.body.join(" "))}</span>`}
+    </button>
+    ${open ? `<div class="body">${r.body.map((p) => `<p>${esc(p)}</p>`).join("")}</div>
+      <div class="cluster"><button class="btn primary" data-act="settle" data-id="${r.id}">Settle</button><button class="btn quiet" data-act="follow" data-id="${r.id}">Follow up</button></div>
+      ${M.followFor === r.id ? followBox(r, sfx) : ""}` : ""}
+  </article>`;
+}
+function moveStream(sfx) {
+  if (M.load !== "ok") return stateBox(M.load);
+  const rs = liveReplies();
+  const qs = M.questions.filter((q) => !q.gone);
+  if (!rs.length && !qs.length) return `<div class="state-box"><p>Nothing is your move. Sessions are working on what you sent.</p><button class="btn" data-act="focus-ask">Ask a session something</button></div>`;
+  return rs.map((r) => moveReply(r, sfx)).join("") + qs.map((q) => questionCard(q, { sfx })).join("");
+}
+function outItems() {
+  if (M.load === "loading") return `<span class="meta">Checking…</span>`;
+  if (M.load === "failed") return `<span class="meta">Not known until a read works.</span>`;
+  return M.out.map(chip).join("") || `<span class="meta">Nothing is out with a session.</span>`;
+}
+function chip(o) {
+  return `<div class="chip${o.going ? " going" : ""}" title="${esc(o.text)}"><b>${esc(o.kind === "ask" ? o.text : o.text.replace(/ You picked:.*/, ""))}</b><span>${esc(o.session)}, ${esc(o.age)}${o.going ? ", replying" : ""}</span></div>`;
+}
+function conceptMove(wide) {
+  const labels = VIEW.labels ? " labels-on" : "";
+  const sfx = wide ? "-w" : "-p";
+  const head = `<header class="head"><h1>Your move</h1><span class="n" aria-label="${yourMoveCount()} items">${M.load === "ok" ? yourMoveCount() : "–"}</span>${tallyBtn()}</header>`;
+  const toast = M.toast && M.toast.where === "ask" ? `<p class="meta" role="status">${esc(M.toast.text)}</p>` : "";
+  const askOpen = M.askOpen || !!M.askText;
+  const ask = `<div class="askrow${askOpen ? " open" : ""}"><textarea placeholder="Ask any session" aria-label="Side question" data-bind="ask" data-act="ask-focus" id="ask-text${sfx}">${esc(M.askText)}</textarea>
+      <button class="btn primary" data-act="ask-send">Send</button></div>
+    ${askOpen ? `<label class="to">To <select data-bind="askTo" id="ask-to${sfx}">${["Any session", ...SESSIONS].map((s) => `<option${s === M.askTo ? " selected" : ""}>${esc(s)}</option>`).join("")}</select></label>` : ""}${toast}`;
+  if (!wide) {
+    return `<div class="app b phone${labels}">
+      <div class="sample-strip">Sample data</div>
+      ${head}${tallyPop()}
+      <div class="scroll stream" data-scroll="b-stream" data-new="your side">${moveStream(sfx)}</div>
+      <div class="dock" data-new="their side and ask">
+        <span class="net-tag">With sessions${M.load === "ok" ? ", " + M.out.length : ""}</span>
+        <div class="chips" data-scroll="b-chips">${outItems()}</div>
+        ${ask}
+      </div>
+    </div>`;
+  }
+  return `<div class="app b wide${labels}">
+    <div class="sample-strip">Sample data</div>
+    <div class="split">
+      <div class="left">${head}${tallyPop()}<div class="scroll stream" data-scroll="b-stream" data-new="your side">${moveStream(sfx)}</div></div>
+      <aside class="right" data-new="their side and ask">
+        <span class="net-tag">With sessions${M.load === "ok" ? ", " + M.out.length : ""}</span>
+        <div class="scroll outlist" data-scroll="b-out">${outItems()}</div>
+        <div class="askbox">${ask}<span class="meta">Press <span class="kbd">/</span> from anywhere to ask.</span></div>
+      </aside>
+    </div>
+  </div>`;
+}
+
+/* ---------- Render with kept scroll, focus and drafts ---------- */
+function chromeRender() {
+  const visible = OPTIONS.filter((o) => !VIEW.hidden.has(o.key));
+  if (VIEW.hidden.has(VIEW.c) && visible.length) VIEW.c = visible[0].key;
+  const optRow = document.getElementById("opt-row");
+  optRow.innerHTML = `<span class="what">Option</span>` + visible.map((o) => `<span class="opt"><button class="pick" data-chrome="opt" data-k="${o.key}" aria-pressed="${VIEW.c === o.key}">${o.name}</button><button class="hide" data-chrome="hide" data-k="${o.key}" aria-label="Hide ${o.name}">Hide</button></span>`).join("")
+    + (VIEW.hidden.size ? `<span class="restore">${VIEW.hidden.size} hidden. <button data-chrome="unhide">Show all</button></span>` : "");
+  document.getElementById("state-row").innerHTML = `<span class="what">State</span>` + STATES.map(([k, l]) => `<button class="pill" data-chrome="state" data-k="${k}" aria-pressed="${VIEW.s === k}">${l}</button>`).join("");
+  const vb = (grp, k, l, on) => `<button class="pill" data-chrome="${grp}" data-k="${k}" aria-pressed="${on}">${l}</button>`;
+  document.getElementById("view-row").innerHTML = `<span class="what">View</span>`
+    + vb("d", "phone", "Phone 390", VIEW.d === "phone") + vb("d", "laptop", "Laptop 1100", VIEW.d === "laptop") + vb("d", "both", "Both", VIEW.d === "both")
+    + vb("t", "light", "Light", VIEW.t === "light") + vb("t", "dark", "Dark", VIEW.t === "dark") + vb("t", "system", "System", VIEW.t === "system")
+    + vb("labels", "x", "New labels", VIEW.labels)
+    + vb("old", "x", "Search older settled", VIEW.old === "search")
+    + `<button class="pill" data-chrome="play">Play: a reply arrives</button>`;
+}
+function render() {
+  const stage = document.getElementById("stage");
+  const keep = {};
+  stage.querySelectorAll("[data-scroll]").forEach((el) => { keep[el.closest("[data-dev]").dataset.dev + el.dataset.scroll] = [el.scrollTop, el.scrollLeft]; });
+  const act = document.activeElement;
+  const focusId = act && act.id && stage.contains(act) ? act.id : null;
+  const sel = focusId && "selectionStart" in act ? [act.selectionStart, act.selectionEnd] : null;
+
+  chromeRender();
+  const opt = OPTIONS.find((o) => o.key === VIEW.c);
+  if (!opt || VIEW.hidden.has(opt.key)) { stage.innerHTML = `<p class="empty-page">Every option is hidden. Use Show all to bring them back.</p>`; return; }
+  const draw = VIEW.c === "tabs" ? conceptTabs : conceptMove;
+  const devs = VIEW.d === "both" ? ["phone", "laptop"] : [VIEW.d];
+  stage.innerHTML = `<section id="${opt.focus}" aria-label="${opt.name}" class="stage" style="padding:0">` + devs.map((d) => `
+    <div class="device" data-dev="${d}"><span class="device-name">${opt.name}, ${d === "phone" ? "phone, 390 px" : "laptop, 1100 px"}</span>
+      <div class="frame ${d === "phone" ? "phone" : "wide"}">${draw(d === "laptop")}</div></div>`).join("") + `</section>`;
+
+  stage.querySelectorAll("[data-scroll]").forEach((el) => { const k = keep[el.closest("[data-dev]").dataset.dev + el.dataset.scroll]; if (k) { el.scrollTop = k[0]; el.scrollLeft = k[1]; } });
+  if (focusId) { const el = document.getElementById(focusId); if (el) { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) el.setSelectionRange(sel[0], sel[1]); } }
+  writeHash();
+}
+
+/* ---------- Events ---------- */
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-chrome]");
+  if (c) {
+    const k = c.dataset.k;
+    if (c.dataset.chrome === "opt") { VIEW.c = k; enterState(VIEW.s); }
+    if (c.dataset.chrome === "hide") VIEW.hidden.add(k);
+    if (c.dataset.chrome === "unhide") VIEW.hidden.clear();
+    if (c.dataset.chrome === "state") enterState(k);
+    if (c.dataset.chrome === "d") VIEW.d = k;
+    if (c.dataset.chrome === "t") { VIEW.t = k; applyTheme(); }
+    if (c.dataset.chrome === "labels") VIEW.labels = !VIEW.labels;
+    if (c.dataset.chrome === "old") VIEW.old = VIEW.old === "search" ? "none" : "search";
+    if (c.dataset.chrome === "play") { const o = M.out.find((x) => !x.going); if (o) arrive(o.id, 200); else { M.out.push({ id: "o" + (++M.seq), kind: "ask", session: "batch runner", age: "now", text: "Why did the last merge wait so long?", replyFirst: "It waited for a slow check that is now split in two.", replyBody: ["Sample reply."] }); arrive(M.out[M.out.length - 1].id, 600); } }
+    render(); return;
+  }
+  const a = e.target.closest("[data-act]");
+  if (!a || a.tagName === "TEXTAREA") return;
+  const id = a.dataset.id;
+  switch (a.dataset.act) {
+    case "tab": M.tab = a.dataset.tab; M.toast = M.toast && M.toast.where === "arrive" ? null : M.toast;
+      if (M.tab === "replies") M.sel = (liveReplies().find((r) => !r.settling) || {}).id || null;
+      if (M.tab === "questions") M.sel = (M.questions.find((q) => !q.sent && !q.gone) || {}).id || null; break;
+    case "open": M.open = M.open === id ? null : id; { const r = M.replies.find((x) => x.id === id); if (r) r.unread = false; } break;
+    case "select": M.sel = id; { const r = M.replies.find((x) => x.id === id); if (r) r.unread = false; } break;
+    case "settle": settle(id); break;
+    case "undo": undoSettle(id); break;
+    case "pick": { const q = M.questions.find((x) => x.id === id); q.pick = q.pick === +a.dataset.i ? null : +a.dataset.i; } break;
+    case "send": sendAnswer(id); break;
+    case "unsend": { const q = M.questions.find((x) => x.id === id); q.sent = false; M.out = M.out.filter((o) => !o.text.includes(q.title)); } break;
+    case "ask-open": M.askOpen = true; break;
+    case "ask-close": M.askOpen = false; break;
+    case "ask-send": sendAsk(M.askText, M.askTo); M.askText = ""; M.askOpen = false; break;
+    case "focus-ask": M.askOpen = true; render(); { const t = document.querySelector('[data-bind="ask"]'); if (t) t.focus(); } return;
+    case "follow": M.followFor = M.followFor === id ? null : id; break;
+    case "follow-close": M.followFor = null; break;
+    case "follow-send": { const r = M.replies.find((x) => x.id === id); if (r && M.followText.trim()) { sendAsk(M.followText, r.session, r.id); M.followText = ""; } } break;
+    case "tally": M.tallyOpen = !M.tallyOpen; break;
+    case "settled-toggle": M.settledOpen = !M.settledOpen; break;
+    case "retry": M.load = "loading"; later(900, () => { M.load = "ok"; }); break;
+    default: return;
+  }
+  render();
+});
+document.addEventListener("focusin", (e) => {
+  if (e.target.matches('[data-act="ask-focus"]') && !M.askOpen) { M.askOpen = true; render(); }
+});
+document.addEventListener("input", (e) => {
+  const b = e.target.dataset.bind;
+  if (!b) return;
+  if (b === "ask") M.askText = e.target.value;
+  if (b === "askTo") M.askTo = e.target.value;
+  if (b === "follow") M.followText = e.target.value;
+  if (b === "note") { const q = M.questions.find((x) => x.id === e.target.dataset.id); if (q) q.note = e.target.value; }
+});
+document.addEventListener("change", (e) => { if (e.target.dataset.bind === "askTo") M.askTo = e.target.value; });
+document.addEventListener("keydown", (e) => {
+  const t = e.target;
+  if (e.key === "/" && !/TEXTAREA|INPUT|SELECT/.test(t.tagName)) {
+    e.preventDefault(); M.askOpen = true; render();
+    const el = document.querySelector('[data-dev="laptop"] [data-bind="ask"]') || document.querySelector('[data-bind="ask"]');
+    if (el) el.focus();
+  }
+  if (e.key === "Escape" && M.askOpen) { M.askOpen = false; render(); }
+  // Laptop: "e" settles the reply that is open or selected.
+  if (e.key === "e" && !/TEXTAREA|INPUT|SELECT/.test(t.tagName)) {
+    const id = M.open || (VIEW.c === "tabs" && M.tab === "replies" ? M.sel : null);
+    if (id && M.replies.some((r) => r.id === id && !r.settling)) { settle(id); render(); }
+  }
+});
+window.addEventListener("hashchange", () => { readHash(); applyTheme(); enterState(VIEW.s); render(); });
+
+readHash(); applyTheme(); enterState(VIEW.s); render();
+})();
+</script>
+</body>
+</html>
+
+</body></html>
