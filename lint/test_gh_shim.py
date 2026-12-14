@@ -5,7 +5,7 @@ bin/gh sits ahead of the real gh on PATH. With CLAUDECODE set, a REST read of a 
 (`gh api` GET, `gh run list|view`, `gh pr diff`) runs with a GitHub App installation token that the shim mints
 from that App's folder under CLAUDE_GH_APPS_DIR (key.pem, app.json, token.json). The App is the one whose repos list
 the repo, else the App listing "*", else none. Every other call runs with the owner's login. The merge tool's
-CLAUDE_MERGE_APP_DIR is never read. A refused App read (HTTP 401, 403 or 429, or "Resource not accessible by integration") runs again as the
+CLAUDE_MERGE_APP_DIR is never read. A refused App read (HTTP 401, 403, 404 or 429, or "Resource not accessible by integration") runs again as the
 owner, and a 401 also drops the cached token.
 
 Each case runs `gh` by name through sh, on a PATH the case builds: the shim (only when bin/gh exists), a fake gh
@@ -34,7 +34,7 @@ APP_API_ENV = "CLAUDE_GH_APP_API"  # PROVISIONAL seam: the API base the mint POS
 FAR_FUTURE = "2099-01-01T00:00:00Z"  # expires_at of a token with time left
 EXPIRED = "1970-01-01T00:00:00Z"  # expires_at of a token under the floor
 TOOLS = ("uname", "dirname", "cat", "git", "openssl")  # symlinked onto the case's PATH; sh and python3 are added too
-REFUSALS = ("403", "resource", "429", "401")  # each FAKE_GH_APP_FAIL value a refused App read can get
+REFUSALS = ("403", "resource", "429", "401", "404")  # each FAKE_GH_APP_FAIL value a refused App read can get
 READ = ["api", "-X", "GET", "repos/%s/pulls" % REPO]  # the App's read in most cases
 
 # The real gh's stand-in. It logs the token gh would use (GH_TOKEN, else GITHUB_TOKEN, else "UNSET") and its argv, one line
@@ -47,6 +47,7 @@ case $tok in ghs_test_*)
   case ${FAKE_GH_APP_FAIL-} in
     401) echo 'gh: Bad credentials (HTTP 401)' >&2; exit 1 ;;
     403) echo 'gh: Must have admin rights to Repository. (HTTP 403)' >&2; exit 1 ;;
+    404) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
     429) echo 'gh: API rate limit exceeded for installation ID 77. (HTTP 429)' >&2; exit 1 ;;
     resource) echo 'gh: Resource not accessible by integration (HTTP 403)' >&2; exit 1 ;;
   esac ;;
