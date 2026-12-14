@@ -778,8 +778,9 @@ class BrakeModeCloudTest(unittest.TestCase):
         self.check_mode("turbo")
 
 
-# The mode file /brake load writes through override.py: {"mode", "until", "id", "at"}. until is the writer's isoformat in UTC
-# (+00:00), or null. The reader and the session board's copy both read it at READ_AT, a fixed instant, so no case reads the clock.
+# The mode file: {"mode", "until", "id", "at"}. The session board's mod writes it itself (mods/session-board/hooks/register.mjs,
+# writeMode), with toISOString, so its times end in Z. The owner's typed `brake <mode>` line writes it through override.grant_mode, with
+# +00:00. until is that isoformat, or null. The reader and the session board's copy both read it at READ_AT, a fixed instant, so no case reads the clock.
 MOD_ID = "aaaaaaaa-1111-2222-3333-444444444444"
 READ_AT = datetime(2027, 1, 15, 8, 0, tzinfo=timezone.utc)
 UNTIL_LATER = (READ_AT + timedelta(hours=1)).isoformat()
@@ -864,6 +865,11 @@ class BrakeModeFileTest(unittest.TestCase):
             with self.subTest(typed_line=word):
                 self.assertEqual(got_mine, want, "the typed line gives %r for %r, not %r" % (got_mine, word, want))
                 self.assertEqual(got_theirs, want, "the session board's typed line gives %r for %r, not %r" % (got_theirs, word, want))
+        # The modes each side lists: override.BRAKE_MODES, the list the reader takes, and the session board's copy (lib.mjs). A mode in one
+        # list only fails here, since no probe above names it. `?? null` makes a missing export a value, not a crash.
+        modes_theirs = copy_reads("lib.BRAKE_MODES ?? null", {})
+        self.assertEqual(modes_theirs, list(override.BRAKE_MODES),
+                         "the session board lists the modes %r, override.py lists %r" % (modes_theirs, list(override.BRAKE_MODES)))
 
     def test_the_cpu_limit_of_each_mode_is_the_same_in_the_reader_and_in_the_session_board_copy(self):
         import guard_load_brake  # beside this file: the hooks folder is on sys.path when the file runs
