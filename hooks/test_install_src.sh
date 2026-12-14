@@ -2073,7 +2073,7 @@ skills_case2() {
 # An entry fires on startup when its matcher is "", "*" or missing, or when the matcher, as an anchored regex,
 # matches the source "startup". The expected kept list is read from the repo's settings.json.
 cloud_settings1() {
-  name="cloud_settings1: cloud settings.json keeps the SessionStart entries that do not fire on startup, and its only startup entry is the refresh hook"
+  name="cloud_settings1: cloud settings.json keeps the SessionStart entries that do not fire on startup, and its only startup entry is the refresh hook with no timeout field"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/cloud_settings1-checkout"
   make_checkout "$co" "# cloud_settings1 content"
@@ -2099,6 +2099,9 @@ cloud_settings1() {
   starts=$(jq "$fires"' [.hooks.SessionStart[] | select(fires)] | length' "$cfg/settings.json" 2>/dev/null)
   last=$(jq -r '.hooks.SessionStart[-1].matcher' "$cfg/settings.json" 2>/dev/null)
   tail_cmd=$(jq -r '.hooks.SessionStart[-1].hooks[0].command' "$cfg/settings.json" 2>/dev/null)
+  # The refresh hook carries no timeout field. install.sh runs every dropped startup entry under it, and each of those has
+  # the app's command-hook limit (decision hang-stop), so a cap of ours here would cut a slow entry early.
+  tail_tmo=$(jq -r '(.hooks.SessionStart[-1].hooks[0] // {}) | if has("timeout") then (.timeout | tostring) else "none" end' "$cfg/settings.json" 2>/dev/null)
 
   if [ $rc -ne 0 ]; then
     bad "$name" "install.sh exited $rc: $out"
@@ -2108,6 +2111,8 @@ cloud_settings1() {
     bad "$name" "expected one SessionStart entry that fires on startup, found ${starts:-none}"
   elif [ "$last" != "startup|resume" ]; then
     bad "$name" "the startup entry is not the refresh hook: its matcher is ${last:-none}"
+  elif [ "$tail_tmo" != none ]; then
+    bad "$name" "the refresh hook sets timeout ${tail_tmo:-unreadable}: its entry should carry no timeout field, so the app's command-hook limit applies"
   else
     case "$tail_cmd" in
       'i=$(cat); curl -fsSL '*'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud') ok "$name" ;;
