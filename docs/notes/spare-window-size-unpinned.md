@@ -1,1 +1,0 @@
-- spare-window-size-unpinned: `SPARE_WINDOW` (12 hours, hooks/feedback_guard.py, used by `place_spares`) has a case, `case_spare_covers_only_within_twelve_hours` in hooks/test_feedback_inbox.py. That case pins only that a 24 hour gap blocks and a 2 minute gap passes. A window of 1 hour or 23 hours passes it (read, not run). Seen: 2026-12-13 x1
