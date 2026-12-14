@@ -2291,7 +2291,10 @@ class Host:
             return f". `{RERUN_REMEDY} {r['id']}` re-runs every job of that run on its own commit, which is the base's head (a failed-only re-run is named only for a cancelled run beside a red run in the same verdict)"
         try:
             clear_rule = load_clear_rule()
-            judgment = clear_rule.judge(base_runs(self, base), flows, self.ignore, self.cap_minutes(), jobs_of, text_of)
+            c, out = base_runs(self, base)
+            if c:
+                raise Stop(out)
+            judgment = clear_rule.judge(out, flows, self.ignore, self.cap_minutes(), jobs_of, text_of)
             if failed:
                 raise failed[0]
             if judgment.verdict == "unknown" and not (judgment.unknown or judgment.cancelled):  # a read gave None with no stop recorded: never a green
@@ -6033,17 +6036,17 @@ def red_line(host):
             f"Failing tests: {shown or 'none named'}{why}")
 
 def base_runs(host, base):
-    """-> the runs of `base` of the judged events (`host.BASE_EVENTS`, the keys of events.json), newest first: one page of MAIN_RUNS_READ for each event, asked of GitHub by `event=`. base_state and main_run_verdict read the base here. A failed read of any one event is a Stop, so the verdict is unknown and never green."""
+    """-> (code, runs), as host.api answers: the runs of `base` of the judged events (`host.BASE_EVENTS`, the keys of events.json), newest first: one page of MAIN_RUNS_READ for each event, asked of GitHub by `event=`. base_state and main_run_verdict read the base here. A failed read of any one event gives that read's code and words in place of the runs, so the verdict is unknown and never green."""
     pages = []
     for event in host.BASE_EVENTS:
         c, out = host.api("actions/runs", fields={"branch": base, "event": event, "per_page": MAIN_RUNS_READ})
         if c:
-            raise Stop(out)
+            return c, out
         pages.append(json.loads(out)["workflow_runs"])
     rows = {}  # by id, so a run is judged once and never stands as its own run before
     for r in heapq.merge(*pages, key=lambda r: r["id"], reverse=True):  # each page keeps GitHub's newest-first order; GitHub gives run ids in creation order
         rows.setdefault(r["id"], r)
-    return list(rows.values())
+    return 0, list(rows.values())
 
 def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
     """-> (outcome, line): the verdict on the push run of commit `sha` on `base`, judged against the push run before it. `line` is `main run <sha9>: <outcome>. <detail>`, and `outcome` is one of RUN_OUTCOMES.
@@ -6071,7 +6074,10 @@ def main_run_verdict(host, sha, base=MAIN_RUN_BASE, run_id=None):
         return line(RUN_UNKNOWN, f"{' '.join(str(why).split()) or type(why).__name__} {UNKNOWN_CITE}")
     try:
         clear_rule = load_clear_rule()
-        runs = [r for r in base_runs(host, base) if r["event"] in host.BASE_EVENTS and r["name"] not in host.ignore]
+        c, out = base_runs(host, base)
+        if c:
+            return unknown(out or "Stop")
+        runs = [r for r in out if r["event"] in host.BASE_EVENTS and r["name"] not in host.ignore]
         at = next((i for i, r in enumerate(runs) if (r["id"] == run_id if run_id else r["event"] == "push" and str(r.get("head_sha")).startswith(sha))), None)
         if at is None:
             return line(RUN_UNKNOWN, f"no push run of that commit is among the newest {len(runs)} runs of {base}")
