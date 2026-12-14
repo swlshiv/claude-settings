@@ -213,8 +213,14 @@ t() { # want label [FAIL glob] [EMPTY glob] [text the issue must name] [jobs rea
 }
 runs_are "$(gh_run ci failure 2026-01-02 u1 push 1)" "$(gh_run ci success 2026-01-01 u0 push 2)"
 t red latest-red-opens-issue
-# A red schedule run from 2025 is judged: the schedule's run list has no age cut, so a weekly schedule's red stays visible.
-runs_are "$(gh_run ci failure 2025-12-20 https://runs/red-old schedule 1)"
+# push_page: the newest 100 push runs of pages, a Pages build. No judge reads it, but it takes a place in GitHub's push list, newest first.
+# Created a minute apart, so each run is newer than any 2025 run a case puts below the page.
+push_page() {
+  local i ts
+  for i in $(seq 100 -1 1); do printf -v ts '2026-01-02T%02d:%02d:00Z' $((i / 60)) $((i % 60)); gh_run pages success "$ts" "https://runs/pages-$i" push $((3000 + i)); done
+}
+# A red schedule run from 2025 is judged behind a full page of newer push runs: the schedule list is its own page, so no push run cuts it.
+runs_are "$(push_page)" "$(gh_run ci failure 2025-12-20 https://runs/red-old schedule 1)"
 t red old-red-schedule-run-is-judged "" "" "" none
 # A red push run from 2025 is judged too: the push list has no age cut either.
 runs_are "$(gh_run ci failure 2025-12-20 u1 push 1)" "$(gh_run ci success 2025-12-19 u0 push 2)"
@@ -407,6 +413,12 @@ RUN_EVENTS="push schedule workflow_dispatch" t green run-list-asks-once-for-each
 rm -rf "$tmp/evt"; mkdir -p "$tmp/evt"; cp -R "$here/." "$tmp/evt/"
 jq '. + {"repository_dispatch": "head"}' "$here/events.json" > "$tmp/evt/events.json"
 ALARM_DIR="$tmp/evt" RUN_EVENTS="push repository_dispatch schedule workflow_dispatch" t green run-list-asks-for-an-event-the-events-file-adds
+
+# --- an old run of a non-schedule event is not judged once its push page is full and newer. The page is 100 pushes of pages; the checks push
+# that fell off it is green and sits above a checks dispatch from 2025 that fails. The page's oldest run is newer than the dispatch, so the
+# dispatch is not judged: green, no issue, and no run is read ---
+runs_are "$(push_page)" "$(gh_run checks success 2026-01-01 https://runs/checks-green push 1000)" "$(gh_run checks failure 2025-12-20 https://runs/red-dispatch workflow_dispatch 990)"
+t green old-red-dispatch-behind-a-full-push-page-reads-green "" "" "" none
 
 # --- in flight, the one home, and controls: the alarm's verdict is clear_rule.py's judge (judge, judge_main) ---
 # ALARM_DIR's clear_rule.py is this stub: it runs the real file (STUB_REAL) and wraps its judge and judge_main. Each judge call
