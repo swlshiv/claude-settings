@@ -117,6 +117,7 @@ export function register(on) {
   // The host runs the permission check inside next(): the ask is answered once next() returns.
   on('tool.call', async ($, e, next) => {
     try {
+      // tool.call carries the tool's arguments on `e` itself (`e.command`, `e.file_path`), never `e.input`.
       // The usage brake (rule usage-brake), the rows of BRAKE_LEVELS. Refused here, because only tool.call carries the agent's id: the
       // main loop and each agent are stopped alike. It is part of this hook, not a second registration or a helper: the host
       // refuses a module that registers one event twice without a matcher, or passes $ to an inner function. Under the lowest
@@ -126,7 +127,7 @@ export function register(on) {
         if (typeof usage === 'number' && usage >= brakeLowest(brake.rows)) {
           const id = await ident($)
           const live = brakeLevelAt(usageWindows, await $.clock.now())
-          const refusal = brakeRefusal(live.level, e.tool, e.input, id, e.agentId, brake.rows, live.name)
+          const refusal = brakeRefusal(live.level, e.tool, e, id, e.agentId, brake.rows, live.name)
           if (refusal) {
             const verdict = await brakeLift($, id, e.agentId, e.tool, refusal.matched)
             if (!verdict.lifted) return { deny: refusal.reason + (verdict.offer ? ' ' + verdict.offer : '') }
@@ -142,7 +143,7 @@ export function register(on) {
       const task = e.tool === 'Bash' ? out && out.backgroundTaskId : e.tool === 'Workflow' ? out && out.taskId : undefined
       if (typeof task === 'string') bgTasks.add(task)
       // A stopped task sends no tracked notice. A task that already ended answers "No task found": it is gone too.
-      if (e.tool === 'TaskStop') bgTasks.delete(answered(result) ? stoppedTaskId(out, e.input) : goneTaskId(result))
+      if (e.tool === 'TaskStop') bgTasks.delete(answered(result) ? stoppedTaskId(out, e) : goneTaskId(result))
       if (startsSession(e.tool) && answered(result)) {
         started++
         startedFor = ''
