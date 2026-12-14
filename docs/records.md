@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 252c8877b91a215a470d715b1bfc711934490b8c
+Built from commit 9133a1f21ddb73b175b297ded39195a98e29a688
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -716,7 +716,8 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `renamed-ci-step-wrong-remedy` | When a CI step is renamed, the refusal for a marked copy of a list names the wrong remedy. | [`docs/debts/renamed-ci-step-wrong-remedy.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/renamed-ci-step-wrong-remedy.md) |
 | `repeat-bullet-opener` | A conflict resolution can leave two copies of one bullet in a decision file, with different detail. | [`docs/debts/repeat-bullet-opener.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/repeat-bullet-opener.md) |
 | `repeat-dup-item-id-wrong-home` | Two blocks stamped in the same minute can share an item id. | [`docs/debts/repeat-dup-item-id-wrong-home.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/repeat-dup-item-id-wrong-home.md) |
-| `reply-judge-log-review` | The reply judge logs two new rules, `roles-findings-are-debts-or-notes` and `parallelism-keep-going`, and prints no note for them. | [`docs/debts/reply-judge-log-review.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reply-judge-log-review.md) |
+| `reply-judge-mixed-miskeyed` | A reply-judge reason that names an older and a newer rule id is keyed under the older one. | [`docs/debts/reply-judge-mixed-miskeyed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reply-judge-mixed-miskeyed.md) |
+| `reply-judge-recheck-unfiled` | The owner's recheck of the newer rules' notes is due a week after merge. | [`docs/debts/reply-judge-recheck-unfiled.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reply-judge-recheck-unfiled.md) |
 | `reply-pass-agent-payload-unread` | The reply pass reads the payload's `transcript_path`. | [`docs/debts/reply-pass-agent-payload-unread.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reply-pass-agent-payload-unread.md) |
 | `repo-item-bypasses-stop` | A repo item can clear the repo-send Stop block in two ways. | [`docs/debts/repo-item-bypasses-stop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/repo-item-bypasses-stop.md) |
 | `report-guard-carried-review` | After PR #3388 (the merge tool carries a review log and a lane-lint PASS to a replacement PR by tree sha), the lane Stop hook still reads only a PR's own issue comments. | [`docs/debts/report-guard-carried-review.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/report-guard-carried-review.md) |
@@ -771,6 +772,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `stops-holds-reword-gap` | `stops_hit` judges a `set` and an `update` that carry `stops`, and passes an update or a `str_replace` that carries `holds` alone, since the stored `stops` is unseen. | [`docs/debts/stops-holds-reword-gap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stops-holds-reword-gap.md) |
 | `suite-cap-default-slow-pc` | The stamp suite hits its 180 s default cap on this PC: the 2026-12-04 01:40 CST mutant run hit it, and the control took 204 s. | [`docs/debts/suite-cap-default-slow-pc.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/suite-cap-default-slow-pc.md) |
 | `sweep-reaps-local-stable` | The sweep reaps a local `stable` on main, because its work is on the base. | [`docs/debts/sweep-reaps-local-stable.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sweep-reaps-local-stable.md) |
+| `task-notice-wakes-idle` | A task notification wakes a session that has nothing to do, and the session's turn is the one word "Waiting." The reply judge's waiting rule (`parallelism-keep-going`) flags such a turn, since it names no event. | [`docs/debts/task-notice-wakes-idle.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/task-notice-wakes-idle.md) |
 | `taskstop-leaves-tree` | On Windows, TaskStop of a background Bash ends only its shell. | [`docs/debts/taskstop-leaves-tree.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/taskstop-leaves-tree.md) |
 | `time-pinned-first-line-only` | A finding is keyed to the first line of its statement. | [`docs/debts/time-pinned-first-line-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-first-line-only.md) |
 | `time-pinned-new-test-old-sleep` | `--check --base` fails only on a finding whose own line the branch adds. | [`docs/debts/time-pinned-new-test-old-sleep.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-new-test-old-sleep.md) |
