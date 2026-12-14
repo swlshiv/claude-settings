@@ -1,0 +1,12 @@
+{
+  "id": "prior-work-background-run",
+  "title": "A prior-work search run in the background counts once its output is read",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-14T10:47:57-06:00",
+  "why": "Rule spawn-searches-existing-builds reads a bin/item-search --prior-work result only from the reply of the command that ran it (lint/search_claims.py), so a background run never counts, even once its output is read. Meanwhile fg-bash-while-bg refuses the search in the foreground while other background work runs. Three builder spawns were refused.",
+  "note": "His words 10:47 CST Dec 14, relayed by the compaction sizing chat: \"put it as a step with triage\". The lane's likely fix, not checked: reuse the background --ready output reading in hooks/guard_merge.py. Nothing built; no card open. Kin steps: f29-hold-fg-bash-while-bg-lets, q41-split-the-fg-bash-while-bg.",
+  "source": "message from session Size compaction per lane and role with Shivam, 10:47 CST Dec 14 2026"
+}
