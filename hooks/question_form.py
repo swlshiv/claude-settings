@@ -914,8 +914,12 @@ GH_TOKEN_SET_PS = re.compile(r"\$env:GH_TOKEN ?= ?\$?" + _TOKEN_FROM, re.I)
 GH_TOKEN_CLEAR = re.compile(r"remove-item (?:-path )?env:GH_TOKEN(?: -(?:erroraction|ea) silentlycontinue)?", re.I)
 # The emptiness checks, read as text. The double quotes are required: `[ -n $GH_TOKEN ]` with an empty token is `[ -n ]`, which is true,
 # and a single-quoted `'$GH_TOKEN'` is a fixed string, so neither is a check.
-GH_CHECK_BASH = re.compile(r'\(?\s*(?:\[\[?\s+-n\s+"\$\{?GH_TOKEN\}?"\s+\]\]?|test\s+-n\s+"\$\{?GH_TOKEN\}?")\s*', re.I)
-GH_EXIT_BASH = re.compile(r"\s*exit(?:\s+\d+)?\s*\)*\s*")
+_CHECK_TEST = r'(?:\[\[?\s+-n\s+"\$\{?GH_TOKEN\}?"\s+\]\]?|test\s+-n\s+"\$\{?GH_TOKEN\}?")'
+# The check and its exit are plain segments of the token's own subshell: in `( ... ( [ -n ... ] || exit 1 ) ... )` the exit
+# leaves only the inner subshell, and gh then runs with the token empty.
+GH_CHECK_BASH = re.compile(r"\s*" + _CHECK_TEST + r"\s*", re.I)
+GH_CHECK_NESTED = re.compile(r"[^(]*\(\s*" + _CHECK_TEST, re.I)
+GH_EXIT_BASH = re.compile(r"\s*exit(?:\s+\d+)?\s*")
 GH_CHECK_PS = re.compile(r"if\s*\(\s*(?:-not\s+|!\s*)\$env:GH_TOKEN\s*\)", re.I)
 GH_PS_TOKEN = re.compile(r"\$env:GH_TOKEN", re.I)
 GH_TOKEN_ASSIGN = re.compile(r"(?:export\s+GH_TOKEN|\$env:GH_TOKEN|(?<![\w-])GH_TOKEN)\s*=", re.I)
@@ -1006,6 +1010,13 @@ def _token_refusal(segment, statement, shell) -> str:
         if shell == "a powershell block":
             return "a bash `export GH_TOKEN` in a powershell block: PowerShell takes only `$env:GH_TOKEN = (...)`"
         return "`export GH_TOKEN` outside a ( ... ) subshell: a bare line leaves the token set in the owner's shell"
+    if GH_CHECK_NESTED.match(segment):
+        return ("the emptiness check sits in its own ( ... ) subshell: its exit leaves only that subshell, and gh then "
+                "runs with the token empty. Put `[ -n \"$GH_TOKEN\" ] || exit 1` directly in the token's subshell: `%s`" % shown)
+    if re.search(r"(?<![\w-])remove-item\b", segment, re.I):
+        return "Remove-Item Env:GH_TOKEN takes no flag but `-ErrorAction SilentlyContinue`: `%s`" % shown
+    if re.match(r"\s*throw\b", segment, re.I):
+        return "a throw message that names GH_TOKEN is refused: say `throw 'no token'`: `%s`" % shown
     if GH_TOKEN_UNSET.search(segment):
         return "unset GH_TOKEN is refused: close the bash subshell, or Remove-Item Env:GH_TOKEN in PowerShell"
     if GH_TOKEN_ASSIGN.search(segment):
