@@ -13,6 +13,22 @@ GL_SWITCH = "gh auth switch -u shivinate7"
 GL_DOC = "gh-login-main-protection"
 GL_TITLE = "Protect main on claude-settings"
 
+# The two accepted forms of a token block. `gh auth token` that fails or prints nothing leaves GH_TOKEN empty, and gh
+# then falls back to the machine login, so each form checks the token before its first gh command and stops if it is
+# empty. Bash: the check follows the assignment; `exit` leaves only the subshell. PowerShell: one wrapped statement,
+# because a pasted `throw` line does not stop the lines after it; PowerShell never takes `exit`.
+BASH_CHECK = '[ -n "$GH_TOKEN" ] || exit 1'
+PS_WRAP = ("& { $env:GH_TOKEN = (gh auth token -u %s); if (-not $env:GH_TOKEN) { throw 'no token' }; "
+           "try { %s } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }")
+
+
+def bash_block(login, *cmds):
+    return "( export GH_TOKEN=$(gh auth token -u %s); %s; %s )" % (login, BASH_CHECK, "; ".join(cmds))
+
+
+def ps_block(login, *cmds):
+    return PS_WRAP % (login, "; ".join(cmds))
+
 
 def gl(name, expected, mac, ps, carries=(), **over):
     """One task whose `command` is {powershell, mac}, each judged by its own shell's rules. `mac` is bash
@@ -24,12 +40,10 @@ def gl(name, expected, mac, ps, carries=(), **over):
 
 
 def glt(name, expected, login, *cmds, pre=(), **over):
-    """One task whose block runs `cmds` as `login`, in the two accepted forms: mac is a bash subshell that
-    exports GH_TOKEN, and ps sets it, runs the cmds and unsets it with Remove-Item Env:GH_TOKEN. The `pre`
+    """One task whose block runs `cmds` as `login`, in the two accepted forms (bash_block and ps_block). The `pre`
     lines go before the block in both shells."""
     head = "".join(line + "\n" for line in pre)
-    gl(name, expected, head + "( export GH_TOKEN=$(gh auth token -u %s); %s )" % (login, "; ".join(cmds)),
-       head + "$env:GH_TOKEN = (gh auth token -u %s)\n%s\nRemove-Item Env:GH_TOKEN" % (login, "\n".join(cmds)), **over)
+    gl(name, expected, head + bash_block(login, *cmds), head + ps_block(login, *cmds), **over)
 
 
 # Denies that hold: a gh command with no token login is refused, whatever else the block holds.
@@ -77,18 +91,19 @@ glt("a # open Git Bash line, then cd, then the token, then gh, is allowed", "all
 glt("a lone quote in a comment line before the token is allowed", "allow", "shivinate7",
     "gh pr ready 5", pre=("# Don't forget",))
 gl("a continued gh api after the token is allowed", "allow",
-   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh api -X PATCH \\\n"
-   "  repos/swlshiv/claude-settings/branches/main/protection/required_status_checks \\\n  -f strict=true )",
-   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh api -X PATCH `\n"
-   "  repos/swlshiv/claude-settings/branches/main/protection/required_status_checks `\n"
-   "  -f strict=true\nRemove-Item Env:GH_TOKEN")
+   bash_block("shivinate7", "gh api -X PATCH \\\n"
+              "  repos/swlshiv/claude-settings/branches/main/protection/required_status_checks \\\n  -f strict=true"),
+   ps_block("shivinate7", "gh api -X PATCH `\n"
+            "  repos/swlshiv/claude-settings/branches/main/protection/required_status_checks `\n"
+            "  -f strict=true"))
 glt("a multi-line quoted argument after the token is allowed", "allow", "shivinate7",
     'gh pr comment 5 --body "first\nsecond"')
 glt("a multi-line quoted body that holds gh text, after the token, is allowed", "allow", "shivinate7",
     'gh pr comment 5 --body "first\ngh pr merge 5\nsecond"')
 gl("a lone quote in text after the token is allowed", "allow",
-   "( export GH_TOKEN=$(gh auth token -u shivinate7)\necho Don't\ngh pr ready 5 )",
-   '$env:GH_TOKEN = (gh auth token -u shivinate7)\necho "Don\'t"\ngh pr ready 5\nRemove-Item Env:GH_TOKEN')
+   "( export GH_TOKEN=$(gh auth token -u shivinate7)\n[ -n \"$GH_TOKEN\" ] || exit 1\necho Don't\ngh pr ready 5 )",
+   '& {\n  $env:GH_TOKEN = (gh auth token -u shivinate7)\n  if (-not $env:GH_TOKEN) { throw \'no token\' }\n'
+   '  echo "Don\'t"\n  try { gh pr ready 5 } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }\n}')
 glt("sudo gh after the token is allowed", "allow", "shivinate7", "sudo gh pr ready 5")
 glt("env GH_HOST=x gh after the token is allowed", "allow", "shivinate7", "env GH_HOST=x gh pr ready 5")
 gl("sudo gh with no token login is denied", "deny", "sudo gh pr ready 5", "sudo gh pr ready 5")
@@ -96,16 +111,16 @@ gl("env GH_HOST=x gh with no token login is denied", "deny", "env GH_HOST=x gh p
 gl("a PowerShell Set-Location with a trailing backslash, then gh with no token login, is denied", "deny",
    'cd "/repo/"\ngh pr view 5', r'Set-Location "C:\repo\"' + "\ngh pr view 5")
 gl("a PowerShell Set-Location with a trailing backslash, then the token, then gh, is allowed", "allow",
-   'cd "/repo/"\n( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 5 )',
-   'Set-Location "C:\\repo\\"\n$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 5\nRemove-Item Env:GH_TOKEN')
+   'cd "/repo/"\n' + bash_block("shivinate7", "gh pr view 5"),
+   'Set-Location "C:\\repo\\"\n' + ps_block("shivinate7", "gh pr view 5"))
 gl("a PowerShell cd to a backslash path, then the token, then gh, is allowed", "allow",
-   "cd /Users/me/repo\n( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 5 )",
-   "cd C:\\Users\\me\\repo\n$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 5\nRemove-Item Env:GH_TOKEN")
+   "cd /Users/me/repo\n" + bash_block("shivinate7", "gh pr view 5"),
+   "cd C:\\Users\\me\\repo\n" + ps_block("shivinate7", "gh pr view 5"))
 glt("ssemwal-cdc on a repo not under shivinate7 is allowed", "allow", "ssemwal-cdc",
     "gh api repos/ssemwal-cdc/ops-tools/pulls/5")
 gl("mac on shivinate7 and PowerShell on ssemwal-cdc, each on its own repo, are allowed", "allow",
-   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh api repos/shivinate7/x )",
-   "$env:GH_TOKEN = (gh auth token -u ssemwal-cdc)\ngh api repos/ssemwal-cdc/ops-tools/pulls/5\nRemove-Item Env:GH_TOKEN")
+   bash_block("shivinate7", "gh api repos/shivinate7/x"),
+   ps_block("ssemwal-cdc", "gh api repos/ssemwal-cdc/ops-tools/pulls/5"))
 gl("a gh command in a # comment line is allowed", "allow", "# gh pr ready 5", "# gh pr ready 5")
 gl("a gh command echoed as text is allowed", "allow", 'echo "gh pr list"', 'echo "gh pr list"')
 gl("a command that is only gh auth login is allowed", "allow", "gh auth login", "gh auth login")
@@ -178,8 +193,8 @@ gl("gh auth status alone is allowed", "allow", "gh auth status", "gh auth status
 gl("gh after a closed token subshell is refused: it runs as the machine login", "deny",
    "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 ); gh pr merge 3", "Write-Output done")
 gl("a token subshell with a non-gh command after it is allowed", "allow",
-   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 ); echo done",
-   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN\nWrite-Output done")
+   bash_block("shivinate7", "gh pr view 3") + "; echo done",
+   ps_block("shivinate7", "gh pr view 3") + "\nWrite-Output done")
 
 # Only the subshell form exports the token in bash. A plain line that exports it is refused.
 gl("a bare export of the token on a plain line, then gh, is refused: only the subshell form is accepted", "deny",
@@ -207,23 +222,56 @@ gl("env piped to grep for token beside a token set is refused: it prints the tok
 gl("a token subshell that closes itself, then gh, is refused: the login resets", "deny",
    "( export GH_TOKEN=$(gh auth token -u shivinate7) )\ngh pr merge 3", "Write-Output done")
 gl("a token subshell with gh inside, then a non-gh command, is allowed", "allow",
-   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 )\necho done",
-   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN\nWrite-Output done")
+   bash_block("shivinate7", "gh pr view 3") + "\necho done",
+   ps_block("shivinate7", "gh pr view 3") + "\nWrite-Output done")
 gl("a token block split over lines, then gh after its close, is refused: the login resets", "deny",
    "(\nexport GH_TOKEN=$(gh auth token -u shivinate7)\ngh pr view 3\n)\ngh pr merge 3", "Write-Output done")
 gl("a token block split over lines, then a non-gh command after its close, is allowed", "allow",
-   "(\nexport GH_TOKEN=$(gh auth token -u shivinate7)\ngh pr view 3\n)\necho done",
-   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN\nWrite-Output done")
+   "(\nexport GH_TOKEN=$(gh auth token -u shivinate7)\n[ -n \"$GH_TOKEN\" ] || exit 1\ngh pr view 3\n)\necho done",
+   ps_block("shivinate7", "gh pr view 3") + "\nWrite-Output done")
 gl("a token subshell with no space before its close, then gh, is refused: the login resets", "deny",
    "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3); gh pr merge 3", "Write-Output done")
 gl("a token subshell with no space before its close, then a non-gh command, is allowed", "allow",
-   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3); echo done",
-   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN\nWrite-Output done")
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); [ -n \"$GH_TOKEN\" ] || exit 1; gh pr view 3); echo done",
+   ps_block("shivinate7", "gh pr view 3") + "\nWrite-Output done")
 # set and a bare export list the environment, which holds the token, so each is refused beside a token set.
 gl("set beside a token set is refused: it lists the environment", "deny",
    "( export GH_TOKEN=$(gh auth token -u shivinate7); set; gh pr view 3 )", "Write-Output done")
 gl("a bare export beside a token set is refused: it lists the environment", "deny",
    "( export GH_TOKEN=$(gh auth token -u shivinate7); export; gh pr view 3 )", "Write-Output done")
+
+# The accepted forms: the check comes before the first gh command, and the PowerShell block is one wrapped statement.
+# The one-line forms are allowed by the glt cases above; this one holds the wrapper with its pieces on separate lines.
+gl("the PowerShell wrapper with its pieces on separate lines, and its clear in finally, is allowed", "allow",
+   "echo done",
+   "& {\n  $env:GH_TOKEN = (gh auth token -u shivinate7)\n  if (-not $env:GH_TOKEN) { throw 'no token' }\n"
+   "  try {\n    gh pr ready 5\n    gh pr list\n  } finally {\n    Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue\n  }\n}")
+
+# The token check. An empty token makes gh fall back to the machine login, so a block with no check before its first gh
+# command is refused, and a check that cannot stop, or that comes after gh, does not count.
+gl("a token block with no emptiness check before gh is refused", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr ready 5 )", "Write-Output done")
+gl("a token check placed after the first gh command is refused", "deny",
+   '( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr ready 5; [ -n "$GH_TOKEN" ] || exit 1; gh pr list )',
+   "Write-Output done")
+gl("a token check that cannot stop, with || true, is refused", "deny",
+   '( export GH_TOKEN=$(gh auth token -u shivinate7); [ -n "$GH_TOKEN" ] || true; gh pr ready 5 )', "Write-Output done")
+gl("a token check that cannot stop, with || echo, is refused", "deny",
+   '( export GH_TOKEN=$(gh auth token -u shivinate7); [ -n "$GH_TOKEN" ] || echo x; gh pr ready 5 )', "Write-Output done")
+# The PowerShell block is one wrapped statement: a pasted throw line stops nothing, and PowerShell never takes exit.
+gl("a PowerShell old line form, with no wrap and no throw check, is refused", "deny", "echo done",
+   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr ready 5\nRemove-Item Env:GH_TOKEN")
+gl("a PowerShell wrapper with no throw check is refused", "deny", "echo done",
+   "& { $env:GH_TOKEN = (gh auth token -u shivinate7); try { gh pr ready 5 } "
+   "finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }")
+gl("a PowerShell wrapper with no Remove-Item in finally is refused", "deny", "echo done",
+   "& { $env:GH_TOKEN = (gh auth token -u shivinate7); if (-not $env:GH_TOKEN) { throw 'no token' }; "
+   "try { gh pr ready 5 } finally { Write-Output done } }")
+gl("exit in a PowerShell wrapper is refused: it must throw", "deny", "echo done",
+   "& { $env:GH_TOKEN = (gh auth token -u shivinate7); if (-not $env:GH_TOKEN) { exit 1 }; "
+   "try { gh pr ready 5 } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }")
+gl("a gh command after the PowerShell wrapper's closing brace is refused", "deny", "echo done",
+   ps_block("shivinate7", "gh pr ready 5") + "; gh pr list")
 
 # A decision is not judged: it carries the command, with the form lines and gain and lose, and no token.
 wp_write("gh login switch: a decision that holds a gh command with no token is not judged", "allow", "gh-login-switch",
@@ -242,7 +290,7 @@ wp_write("gh login switch: a str_replace that adds a gh command with no token to
          old_str="step one", new_str="step one\ngh pr merge 5")
 wp_write("gh login switch: a str_replace on command that adds a token, then gh, is allowed", "allow",
          "gh-login-switch", None, action="str_replace", doc_id=GL_DOC, field="command",
-         old_str="step one", new_str="( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr merge 5 )")
+         old_str="step one", new_str=bash_block("shivinate7", "gh pr merge 5"))
 # A token subshell that closes itself does not cover the gh line after it, whichever path writes the text.
 wp_write("gh login switch: a str_replace that adds a token subshell that closes itself, then gh, is denied", "deny",
          "gh-login-switch", None, action="str_replace", doc_id=GL_DOC, field="command",
@@ -257,7 +305,7 @@ wp_write("gh login switch: a str_replace that changes one gh line to another, wi
 # An edit that removes the token from a command that still runs gh is refused.
 wp_write("gh login switch: a str_replace that removes the token and leaves a gh line is denied", "deny",
          "gh-login-switch", None, action="str_replace", doc_id=GL_DOC, field="command",
-         old_str="( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 )", new_str="gh pr view 3")
+         old_str=bash_block("shivinate7", "gh pr view 3"), new_str="gh pr view 3")
 wp_write("gh login switch: a str_replace that adds a gh line beside a gh line, with no token, is denied", "deny",
          "gh-login-switch", None, action="str_replace", doc_id=GL_DOC, field="command",
          old_str="gh pr view 3", new_str="gh pr view 3\ngh pr merge 3")
