@@ -599,9 +599,9 @@ GH_STEP = (  # a gh command left to the owner, with no switch in its block
 def case_owner_gh_step_prompt_names_the_login_switch():
     sentences = run_owner_step_reply("gh login", GH_STEP)
     check("owner step, gh login: a sentence says a gh command left to the owner takes its login through GH_TOKEN from gh auth token, with the default login",
-          has_pin(sentences, ("GH_TOKEN",), ("gh auth token",), ("shivinate7",)), sentences)
+          has_pin(sentences, ("gh_token",), ("gh auth token",), ("shivinate7",)), sentences)
     check("owner step, gh login: a sentence says the Windows block closes with Remove-Item Env:GH_TOKEN",
-          has_pin(sentences, ("Remove-Item Env:GH_TOKEN",)), sentences)
+          has_pin(sentences, ("remove-item env:gh_token",)), sentences)
 
 
 # --------------------------------------------------------------------------- case 5c
