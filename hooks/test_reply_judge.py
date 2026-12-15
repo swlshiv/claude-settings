@@ -3090,6 +3090,13 @@ def case_main_claim_finding_logs_its_rule():
     check("bare claim with reads: the note keeps the reason and adds the correction line, naming no read",
           note_of(run).startswith(BARE_FLAG) and "Correction: my last reply said <the claim>; no read backs it."
           in note_of(run), note_of(run))
+    # An absence claim with no PATH probe is a claim no read backs, so its note asks for the same correction line.
+    run = run_hook(ABSENCE_REPLY, answer=json.dumps({"ok": False, "reason": ABSENCE_FLAG}), transcript=reads,
+                   config=sample_config("absence-claim-correction"), session="absence-claim-correction")
+    note = note_of(run)
+    check("absence claim with reads: the note keeps the reason and asks for a visible correction line, not a quiet fix",
+          isinstance(note, str) and note.startswith(ABSENCE_FLAG)
+          and "correction line" in note.lower() and "quietly" in note.lower(), note)
     run = run_hook(MAIN_CLAIM_REPLY, answer=json.dumps({"ok": False, "reason": BLOCK_REASON}), transcript=reads,
                    config=sample_config("main-claim-other-rule"), session="main-claim-other-rule")
     check("another rule's note with reads: the reason alone, no correction line", note_of(run) == BLOCK_REASON,
@@ -3200,6 +3207,10 @@ STATE_CLAIM_CONTROLS = (  # checks that pass, with the words stored login, domai
     ("command -v found it", "Done: command -v ruff printed /usr/bin/ruff, so the lint step ran."),
 )
 STATE_PROMPT_REPLY = "> **Done**\n> BUILT: the push step, commit abc1234. The push used the default account.\n"
+# An absence finding: a tool reads as missing with no PATH probe, and the judge names it an absence claim in its reason.
+ABSENCE_REPLY = "Done: ruff is not installed on this PC, so the lint step was skipped."
+ABSENCE_FLAG = ("verification-report-unknown-reads: the absence claim that ruff is not installed names no PATH probe in the "
+                "commands that ran; run command -v ruff, where ruff or ruff --version, and say what it printed.")
 
 
 def case_prompt_flags_a_state_claim_with_no_read():
