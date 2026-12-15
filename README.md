@@ -102,7 +102,7 @@ CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet
 CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1
 PLAYWRIGHT_SKIP_BROWSER_GC=1
 MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git
-CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=92
+CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85
 ```
 
 The last three belong to decisions `playwright-install-once`, `session-messages` and
