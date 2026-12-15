@@ -3194,6 +3194,10 @@ STATE_CLAIM_CONTROLS = (  # checks that pass, with the words stored login, domai
     ("stored login check", "Done: the stored login check passes."),
     ("domain name check", "Done: the domain name check passes."),
     ("Case line check", "Done: the Case line check passes."),
+    # Near misses of the absence shapes: the tool is present, so no absence claim and no trigger.
+    ("installed on this PC", "Done: ruff is installed on this PC, so the lint step ran."),
+    ("is on PATH", "Done: ruff is on PATH, so the lint step ran."),
+    ("command -v found it", "Done: command -v ruff printed /usr/bin/ruff, so the lint step ran."),
 )
 STATE_PROMPT_REPLY = "> **Done**\n> BUILT: the push step, commit abc1234. The push used the default account.\n"
 
