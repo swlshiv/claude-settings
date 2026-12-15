@@ -3247,21 +3247,25 @@ def case_prompt_flags_a_state_claim_with_no_read():
           "or a tool result",
           has_pin(sentences, ("never flag", "not flag"), ("state claim",), ("cit",), ("path:line", "command", "tool result")),
           sentences)
+    # The absence demand rides only a prompt with a full Reads list, since the judge sees the commands that ran only
+    # through that list. These pins therefore read a prompt that carries one read: a full list, not a partial one.
+    absence_run = run_hook(ABSENCE_REPLY, answer=OK_ANSWER, transcript=read_records([read_of("hooks/reply_judge.py")]))
+    absence = rule_sentences(absence_run, ABSENCE_REPLY)
     # An absence claim (a tool or program reads as missing) needs a PATH probe in the commands that ran. A failed
     # python -m or a missing wrapper alone does not count.
     check("absence prompt: one sentence flags an absence claim that names no PATH probe in the commands that ran",
-          has_pin(sentences, ("absence claim",), ("path",), ("probe",), ("ran", "run")), sentences)
+          has_pin(absence, ("absence claim",), ("path",), ("probe",), ("ran", "run")), absence)
     check("absence prompt: one sentence names the probes, command -v, where and X --version",
-          has_pin(sentences, ("absence claim",), ("command -v",), ("where",), ("--version",)), sentences)
+          has_pin(absence, ("absence claim",), ("command -v",), ("where",), ("--version",)), absence)
     check("absence prompt: one sentence says a failed python -m X alone does not count",
-          has_pin(sentences, ("python -m",), ("count",)), sentences)
+          has_pin(absence, ("python -m",), ("count",)), absence)
     check("absence prompt: one sentence says a missing wrapper alone does not count",
-          has_pin(sentences, ("wrapper",), ("count",)), sentences)
+          has_pin(absence, ("wrapper",), ("count",)), absence)
     check("absence prompt: one sentence never flags an absence claim that a probe in the commands that ran backs",
-          has_pin(sentences, ("never flag", "not flag"), ("absence claim",), ("probe",)), sentences)
+          has_pin(absence, ("never flag", "not flag"), ("absence claim",), ("probe",)), absence)
     # The judge calls an absence finding an absence claim in its reason: the word the note's correction line keys on.
     check("absence prompt: one sentence tells the judge to call an absence finding an absence claim in its reason",
-          has_pin(sentences, ("absence claim",), ("reason", "there")), sentences)
+          has_pin(absence, ("absence claim",), ("reason", "there")), absence)
 
 
 def case_state_claim_phrases_are_judged_off_sample():
