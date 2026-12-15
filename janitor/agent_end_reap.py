@@ -59,6 +59,9 @@ or a failed read, puts the lock back (the row's `relocked` says whether it took)
 with the cause as the reason. A tree kept for another reason never has a process stopped. The stage stops at
 WORKTREE_SECONDS or HOOK_BUDGET, so the hook stays inside its 60 s timeout.
 
+A SubagentStop with a readable agent transcript also appends one token line to `state/agent-end-tokens.jsonl`
+(`log_tokens`).
+
 Every run appends the raw payload and the decisions to
 `${CLAUDE_CONFIG_DIR:-~/.claude}/state/agent-end-payloads.jsonl`, so the payload fields the docs
 leave unmeasured get measured. The file keeps the last 200 lines. Always exits 0: exit 2 on SubagentStop keeps the agent running.
@@ -185,6 +188,92 @@ def drops_path() -> str:
     return os.path.join(git_reads.config_dir(), "state", "agent-end-drops.jsonl")
 
 
+def append_bounded(path: str, line: str, max_bytes: int) -> None:
+    """Append LINE to PATH. At MAX_BYTES or more PATH first moves to `<path>.old`, replacing any old one.
+    A failed rename is swallowed and the file keeps growing until it works."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        if os.path.getsize(path) >= max_bytes:
+            os.replace(path, path + ".old")  # the one rotation: the next append starts a fresh file
+    except OSError:  # best effort: no file yet, or the rename is refused; the append still runs
+        pass
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
+def tokens_path() -> str:
+    return os.path.join(git_reads.config_dir(), "state", "agent-end-tokens.jsonl")
+
+
+def brief_round(brief: str):
+    """"fix-verifier" for a brief with a fix verifier marker, else the N of its `Round N of 3` marker, else None.
+    A builder's `Try N of 3` is no round. The markers are the guard's own; the guard reads
+    `Round N of 3 (fix check)` as round N, so this reads the suffix behind the guard's line-start round row."""
+    # Imported here, so a missing hook costs the token line and nothing else.
+    from guard_agent_spawn import marker_scan
+    from shared_names import BRIEF_MARKERS, FIX_CHECK_MARKER  # glossary-ok: the name is the code's own
+    found = marker_scan(brief)
+    suffix = r"[ \t]*\(" + re.escape(FIX_CHECK_MARKER) + r"\)"  # glossary-ok: the name is the code's own
+    if any(kind == "fixcheck" for kind, _ in found) or any(  # glossary-ok: the name is the code's own
+            re.search(rx + suffix, brief) for kind, rx, position in BRIEF_MARKERS
+            if kind == "round" and position == "line-start"):
+        return "fix-verifier"
+    return next((int(n) for kind, n in found if kind == "round"), None)
+
+
+def transcript_usage(path: str):
+    """`(brief, model, new_tokens, peak_context)` from one pass over an agent transcript, or None when it
+    holds no usage. One message spans several lines that repeat its usage, so usage counts once per
+    message id."""
+    brief, model, usage = None, None, {}
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for number, line in enumerate(handle):
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            message = entry.get("message") if isinstance(entry, dict) else None
+            if not isinstance(message, dict):
+                continue
+            if entry.get("type") == "user" and brief is None:
+                content = message.get("content")
+                if isinstance(content, list):
+                    content = "\n".join(str(block.get("text", "")) for block in content if isinstance(block, dict))
+                brief = content if isinstance(content, str) else ""
+            elif (entry.get("type") == "assistant" and message.get("model") != "<synthetic>"
+                    and isinstance(message.get("usage"), dict)):
+                usage[message.get("id") or number] = message["usage"]
+                model = message.get("model") or model
+    if not usage:
+        return None
+    new, peak = 0, 0
+    for counts in usage.values():
+        sent = (counts.get("input_tokens") or 0) + (counts.get("cache_creation_input_tokens") or 0)
+        new += sent + (counts.get("output_tokens") or 0)
+        peak = max(peak, sent + (counts.get("cache_read_input_tokens") or 0))
+    return brief or "", model, new, peak
+
+
+def log_tokens(raw: str) -> None:
+    """Append the token line of the ended agent: no brief text and no path. No transcript or no usage writes
+    nothing. Cost, record and reader: decision agent-end-reap-stops-what-a-finished-agent-left, The token log."""
+    payload = json.loads(raw)
+    if payload.get("hook_event_name") != "SubagentStop":
+        return
+    path = payload.get("agent_transcript_path")
+    read = transcript_usage(path) if isinstance(path, str) and path else None
+    if read is None:
+        return
+    brief, model, new, peak = read
+    log_path = tokens_path()
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    with open(log_path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "agent": payload.get("agent_id"),
+            "type": payload.get("agent_type"), "round": brief_round(brief), "model": model,
+            "new_tokens": new, "peak_context": peak}) + "\n")
+
+
 def log(record: dict, replace_run=None, give_up_at=None):
     """Append one line and keep only the last MAX_LOG_LINES. The log is the evidence for the hook
     fields the docs leave open (docs/decisions/agent-end-reap-stops-what-a-finished-agent-left.md).
@@ -255,15 +344,7 @@ def log(record: dict, replace_run=None, give_up_at=None):
         try:
             run = record.get("run")
             drop = json.dumps({"at": at, "run": run if isinstance(run, str) else None, "error": repr(exc)})
-            drops = drops_path()
-            os.makedirs(os.path.dirname(drops), exist_ok=True)
-            try:
-                if os.path.getsize(drops) >= DROPS_MAX_BYTES:
-                    os.replace(drops, drops + ".old")  # the one rotation: the next append starts a fresh file
-            except OSError:  # best effort: no file yet, or the rename is refused; the append still runs
-                pass
-            with open(drops, "a", encoding="utf-8") as handle:
-                handle.write(drop + "\n")
+            append_bounded(drops_path(), drop, DROPS_MAX_BYTES)
         except Exception:  # best effort: the stderr line below stays
             pass
         try:
@@ -844,6 +925,10 @@ def main() -> int:
     # LOG_DONE_BY seconds in, so the hook ends inside its 60 s limit even when the log stays held.
     log({"raw": raw, "run": run, "state": "started"},  # a run the hook timeout kills leaves this row
         give_up_at=started + HOOK_BUDGET)
+    try:
+        log_tokens(raw)  # before the reap, so a run the hook timeout kills there still has its line
+    except Exception:  # fail open: the line is lost, the reap and the hook's exit 0 are not
+        pass
     try:
         record = handle(raw, started)
     except Exception as exc:

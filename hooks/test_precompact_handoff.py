@@ -732,13 +732,12 @@ def case_settings_json():
     path = os.path.join(REPO_ROOT, "settings.json")
     with open(path, "r", encoding="utf-8") as f:
         settings = json.load(f)
-    check("settings: autoCompactWindow is 550000",
-          settings.get("autoCompactWindow") == 550000, "settings: %r" % settings)
+    check("settings: autoCompactWindow is 675000",
+          settings.get("autoCompactWindow") == 675000, "settings: %r" % settings)
     env = settings.get("env", {})
-    # R40, the owner's compaction ruling (13:21 CST, Nov 11, "compaction: A"), sets the
-    # compaction trigger to 92 in the settings env.
-    check("settings: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE is \"92\" (R40)",
-          env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") == "92",
+    # The owner's trigger percent (decision precompact-handoff, rule 1).
+    check("settings: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE is \"85\"",
+          env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") == "85",
           "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: %r" % env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"))
 
     hooks = settings.get("hooks", {})
@@ -765,13 +764,13 @@ def case_settings_json():
           bool(found2), "SessionStart hooks: %r" % session_start)
 
 
-def case_settings_window_reader_reads_550k():
-    """The hook's own window reader, run on the repo's real settings.json, returns 550,000. The pin
+def case_settings_window_reader_reads_675k():
+    """The hook's own window reader, run on the repo's real settings.json, returns 675,000. The pin
     above only reads the value; this case fails when the reader would ignore it."""
     with Env(CLAUDE_CONFIG_DIR=REPO_ROOT, CLAUDE_CODE_AUTO_COMPACT_WINDOW=None):
         got, err = call_under_test("window_limit")
-    expect_value("settings: window_limit reads 550,000 from the repo's settings.json",
-                 got, err, 550000)
+    expect_value("settings: window_limit reads 675,000 from the repo's settings.json",
+                 got, err, 675000)
 
 
 # --------------------------------------------------------------------------- Stop --nudge
@@ -5431,7 +5430,7 @@ def main() -> int:
     case_reorient_failed_state_says_digest_missing()
     case_settings_json()
     case_old_path_forwards_run_and_import()
-    case_settings_window_reader_reads_550k()
+    case_settings_window_reader_reads_675k()
     case_nudge()
     case_nudge_exact_boundary()
     case_nudge_uses_last_assistant_entry_and_sums_cache()
