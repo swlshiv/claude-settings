@@ -1406,6 +1406,10 @@ READ_MCP_WORDS = ("get", "list", "read", "query", "search", "view")
 WRITE_MCP_WORDS = ("write", "create", "update", "delete", "send", "set", "post", "add", "remove", "merge", "push",
                    "resolve", "submit", "edit", "put", "patch", "run", "trigger", "reply", "comment", "fork")
 SHELL_WRITES = ("rm", "mv", "cp", "touch", "mkdir", "tee", "chmod", "ln", "install", "truncate", "dd")
+# A PATH probe: the shell asks whether a tool is on PATH. A probe that finds nothing exits non-zero, and that failure is
+# the proof of an absence claim. `X --version` counts only as the whole command's first word: after `python -m`, `npx` or
+# `uvx` it asks a wrapper, not PATH.
+PATH_PROBE = re.compile(r"\bcommand\s+-v\b|\bwhere(?:\.exe)?\s+\S|\bwhich\s+\S|\bGet-Command\b|\A\s*\S+\s+--version\b", re.I)
 
 
 def source_tokens(source):
@@ -1522,7 +1526,7 @@ def _lint_transcript():
     return _transcript
 
 
-def read_call_texts(records, skip=None, agents=False):
+def read_call_texts(records, skip=None, agents=False, failed_probes=False):
     """The text of each evidence call in `records` (a transcript's records), in order: a read-type tool_use
     (`_is_read`; a shell call must not write) of the main session after the newest `compact_boundary` record (none: the
     whole transcript). The text of a call is the strings of its input, one per line. The one reader of what this
@@ -1531,7 +1535,9 @@ def read_call_texts(records, skip=None, agents=False):
     (`_transcript.SEND_TOOLS`), a Read of the path `skip`, and a call whose result failed
     (`_transcript.failed_tool_use_ids`, over all of `records`). `agents` True counts the reads of an agent's records
     too (the reply judge: a reply may relay what an agent read); the default keeps them out, as the handoff stamp and
-    the question's Based on line need. Reads no file."""
+    the question's Based on line need. `failed_probes` True keeps a failed shell call whose command is a PATH probe
+    (`PATH_PROBE`): a probe that finds nothing exits non-zero, and that is the proof of an absence claim (the reply
+    judge's absence check). Every other failed call stays out. Reads no file."""
     _transcript = _lint_transcript()
     failed = _transcript.failed_tool_use_ids(records)
     texts = []
@@ -1543,8 +1549,11 @@ def read_call_texts(records, skip=None, agents=False):
             continue
         for use in _transcript.tool_uses(rec):
             name, given = use.get("name"), use.get("input")
-            if not isinstance(given, dict) or use.get("id") in failed or name in _transcript.SEND_TOOLS \
-                    or not _is_read(name):
+            if not isinstance(given, dict) or name in _transcript.SEND_TOOLS or not _is_read(name):
+                continue
+            if use.get("id") in failed and not (
+                    failed_probes and name in SHELL_TOOLS and isinstance(given.get("command"), str)
+                    and PATH_PROBE.search(given["command"])):
                 continue
             if name in SHELL_TOOLS and not _shell_reads(given.get("command")):
                 continue

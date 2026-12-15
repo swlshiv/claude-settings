@@ -4913,6 +4913,54 @@ def case_read_call_texts_skips_a_read_of_the_named_path():
     check("skip path: a read of another path is evidence", "docs/todo.md" in joined, "texts %r" % (texts,))
 
 
+def case_read_call_texts_failed_probe_is_out_by_default():
+    """read_call_texts with the default failed_probes: a failed PATH probe (`command -v ruff`) is not evidence, so the
+    handoff's Checked stamp and the question's Based on line read as they did before the flag. A successful probe in
+    the same transcript stays in: the control that the reader does read a probe."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "command -v ruff"}, uid="fp1"),
+             tool_result("", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fp1"),
+             call_line("Bash", {"command": "command -v black"}, uid="fp2"),
+             tool_result("/usr/bin/black", "2026-12-01T10:00:01Z", is_error=False, tool_use_id="fp2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines])
+    check("failed probe by default: a failed command -v ruff is out of the read texts",
+          not any("ruff" in text for text in texts), "texts %r" % (texts,))
+    check("failed probe by default: a successful command -v black is in the read texts (the control)",
+          "command -v black" in texts, "texts %r" % (texts,))
+
+
+def case_read_call_texts_failed_probes_keeps_no_other_failed_shell_call():
+    """read_call_texts with failed_probes True (the reply judge's absence check): a failed PATH probe is kept, and a
+    failed shell call that is no PATH probe (`pytest`, exit 1) stays out. The probe match is the gate, not the flag
+    alone. Head-only: failed_probes is this PR's, so main has no such keyword."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "pytest hooks/test_precompact_handoff.py"}, uid="fq1"),
+             tool_result("1 failed (exit 1)", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fq1"),
+             call_line("Bash", {"command": "command -v ruff"}, uid="fq2"),
+             tool_result("", "2026-12-01T10:00:01Z", is_error=True, tool_use_id="fq2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], failed_probes=True)
+    check("failed probes flag: a failed command -v ruff is kept (the control)",
+          "command -v ruff" in texts, "texts %r" % (texts,))
+    check("failed probes flag: a failed pytest run (exit 1) is out of the read texts",
+          not any("pytest" in text for text in texts), "texts %r" % (texts,))
+
+
+def case_read_call_texts_failed_module_version_is_no_path_probe():
+    """read_call_texts with failed_probes True: a failed `python -m ruff --version` asks Python for a module. It is no
+    PATH probe, so its failure proves nothing about a tool on PATH, and it stays out. A failed `ruff --version` is the
+    tool's own PATH probe and stays in. Head-only: failed_probes is this PR's, so main has no such keyword."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "python -m ruff --version"}, uid="fm1"),
+             tool_result("No module named ruff", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fm1"),
+             call_line("Bash", {"command": "ruff --version"}, uid="fm2"),
+             tool_result("ruff: command not found", "2026-12-01T10:00:01Z", is_error=True, tool_use_id="fm2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], failed_probes=True)
+    check("module version probe: a failed python -m ruff --version is out of the read texts",
+          not any("python -m ruff" in text for text in texts), "texts %r" % (texts,))
+    check("module version probe: a failed ruff --version is kept as a PATH probe",
+          "ruff --version" in texts, "texts %r" % (texts,))
+
+
 # --------------------------------------------------------------------------- the cut file (decision precompact-handoff, item 16)
 # A handoff write's removed lines go to the cut file, which the audit reads through the dropped list. The file keeps every
 # line: a size cap taken from the handoff's own limit would leave out lines the audit needs.
@@ -5508,6 +5556,9 @@ def main() -> int:
     case_backed_premises_forgets_reads_before_a_compact_boundary()
     case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary()
     case_read_call_texts_skips_a_read_of_the_named_path()
+    case_read_call_texts_failed_probe_is_out_by_default()
+    case_read_call_texts_failed_probes_keeps_no_other_failed_shell_call()
+    case_read_call_texts_failed_module_version_is_no_path_probe()
     case_owner_waits_heading_missing_blocks()
     case_owner_waits_refused_act_blocks()
     case_owner_waits_none_with_refusal_blocks()
