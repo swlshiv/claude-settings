@@ -4112,6 +4112,98 @@ def _typed_timeouts(fn):
     return found
 
 
+# A module-scope name counts as a time bound when its name holds one of these words and a number is typed
+# into its value. A pause between two tries is a pace, not a limit: the deadline beside it ends the wait, so
+# it is named here with its reason and left out. Each named exception must still be a constant of its module.
+TIME_NAME_WORDS = ("SECOND", "MINUTE", "TIMEOUT", "BUDGET", "DEADLINE", "WAIT", "DONE_BY")
+NOT_A_TIME_LIMIT = {
+    "LOG_RETRY_SECONDS": "a pause between two tries at the payload log's lock, read or replace",
+    "SETTLE_POLL_SECONDS": "a pause between two reads of the process table while a stopped process exits",
+}
+REAP_MODULES = ("agent_end_reap.py", "session_end_sweep.py")
+# A fixture for the two scans: a bound named only in a comment or a string, a limit read from a call, a count,
+# a name inside a def, a typed bound under a top-level `if`, and two typed numbers passed as a timeout.
+BOUND_SCAN_FIXTURE = (
+    "import os\n"
+    "# WORKTREE_SECONDS = 15, named in a comment only\n"
+    "NOTE = 'HOOK_BUDGET = 45, named in a string only'\n"
+    "LOG_WAIT_SECONDS = limits.seconds('log-wait')\n"
+    "MAX_LOG_LINES = 200\n"
+    "if os.name == 'nt':\n"
+    "    SWEEP_TIMEOUT_SECONDS = 25.0\n"
+    "def handler(now):\n"
+    "    FOUR_SECONDS = 4\n"
+    "    deadline = now + LOG_WAIT_SECONDS\n"
+    "    run(timeout=SWEEP_TIMEOUT_SECONDS)\n"
+    "    run(timeout=2 * 30)\n"
+    "    run(timeout=LOG_WAIT_SECONDS)\n"
+    "    return FOUR_SECONDS\n"
+)
+
+
+def _module_scope_assigns(tree):
+    """Every assignment at module scope, including one under a top-level `if` or `try`. An assignment
+    inside a def or a class is not module scope, so it is not read here."""
+    found, pending = [], list(tree.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            found.append(node)
+        for field in ("body", "orelse", "finalbody", "handlers"):
+            pending.extend(getattr(node, field, None) or [])
+    return found
+
+
+def _names_bound(node):
+    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+    return [target.id for target in targets if isinstance(target, ast.Name)]
+
+
+def _types_a_number(node):
+    return any(_is_number_literal(part) for part in ast.walk(node))
+
+
+def _reads_a_typed_number(node, typed):
+    return any(_is_number_literal(part) or (isinstance(part, ast.Name) and part.id in typed)
+               for part in ast.walk(node))
+
+
+def _typed_time_constants(tree):
+    """`(line, name)` for each module-scope name that holds a time-bound word and a number typed into its
+    value. A value read from a call types nothing, so a limit read from its home is not flagged."""
+    found = []
+    for node in _module_scope_assigns(tree):
+        if node.value is None or not _types_a_number(node.value):
+            continue
+        for name in _names_bound(node):
+            if name not in NOT_A_TIME_LIMIT and any(word in name for word in TIME_NAME_WORDS):
+                found.append((node.lineno, name))
+    return found
+
+
+def _typed_passes(tree):
+    """`(line, text)` for each `timeout=`, `deadline=` or `give_up_at=` keyword whose value holds a typed
+    number, or a module-scope name that holds one, and each assignment to a name with `deadline` in it whose
+    value does the same. A deadline is typed where it is set, so that assignment is read as well."""
+    typed = set()
+    for node in _module_scope_assigns(tree):
+        if node.value is not None and _types_a_number(node.value):
+            typed.update(_names_bound(node))
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg in ("timeout", "deadline", "give_up_at") and _reads_a_typed_number(kw.value, typed):
+                    found.append((kw.lineno, "%s=%s" % (kw.arg, ast.unparse(kw.value))))
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            for name in _names_bound(node):
+                if "deadline" in name and _reads_a_typed_number(node.value, typed):
+                    found.append((node.lineno, "%s = %s" % (name, ast.unparse(node.value))))
+    return found
+
+
 class TypedTimeBoundTests(unittest.TestCase):
     """The sweep's reads set no time bound of their own. A run stops on time only on a hang (decision
     `hang-stop`), so a number typed into one of these calls is a limit nobody set."""
@@ -4132,6 +4224,56 @@ class TypedTimeBoundTests(unittest.TestCase):
         self.assertEqual(typed, [],
                          "a typed time bound is still set in the sweep's reads, so a run can stop on a "
                          "limit nobody set:\n  %s" % "\n  ".join(typed))
+
+    def _reap_trees(self):
+        """Both modules parsed. Each must still define the function this suite reads it through, so a scan
+        that finds nothing is never taken for a pass."""
+        trees, defs = {}, {}
+        for name in REAP_MODULES:
+            with open(os.path.join(HERE, name), encoding="utf-8") as handle:
+                trees[name] = ast.parse(handle.read(), filename=name)
+            defs[name] = {node.name for node in ast.walk(trees[name]) if isinstance(node, ast.FunctionDef)}
+        self.assertIn("reap_worktrees", defs["agent_end_reap.py"],
+                      "agent_end_reap.py no longer defines reap_worktrees, which this case reads it through")
+        self.assertIn("reap_scratchpad", defs["session_end_sweep.py"],
+                      "session_end_sweep.py no longer defines reap_scratchpad, which this case reads it through")
+        return trees
+
+    def test_the_reap_and_sweep_define_no_typed_time_bound_constant(self):
+        """A module-scope time bound with a number typed into its value is a limit nobody set. The bound
+        comes from a hang stop or a row of hooks/limits.json, never from a number in the module."""
+        trees = self._reap_trees()
+        module_names = {name for tree in trees.values() for node in _module_scope_assigns(tree)
+                        for name in _names_bound(node)}
+        missing = sorted(name for name in NOT_A_TIME_LIMIT if name not in module_names)
+        self.assertEqual(missing, [], "NOT_A_TIME_LIMIT names a constant the reap and the sweep no longer "
+                         "define, so the exception is stale; remove it: %s" % missing)
+        typed = ["%s, line %d: %s" % (name, line, const)
+                 for name, tree in trees.items() for line, const in _typed_time_constants(tree)]
+        self.assertEqual(typed, [],
+                         "a time bound is typed into the reap or the sweep, so a run can stop on a limit "
+                         "nobody set:\n  %s" % "\n  ".join(typed))
+
+    def test_the_reap_and_sweep_pass_no_typed_number_as_a_timeout_or_deadline(self):
+        """A timeout, deadline or give_up_at keyword, or a deadline name, that takes a number typed in the
+        source, directly or through a module constant that holds one, passes a limit nobody set."""
+        trees = self._reap_trees()
+        typed = ["%s, line %d: %s" % (name, line, text)
+                 for name, tree in trees.items() for line, text in _typed_passes(tree)]
+        self.assertEqual(typed, [],
+                         "a typed number reaches a timeout or a deadline in the reap or the sweep, so a run "
+                         "can stop on a limit nobody set:\n  %s" % "\n  ".join(typed))
+
+    def test_the_bound_scan_flags_a_typed_bound_and_passes_what_the_rule_allows(self):
+        """The two scans above on a fixture. A bound named in a comment or a string is no code; a value read
+        from a call is not typed; a name inside a def is not module scope. A typed bound under a top-level
+        `if` is module scope, and a timeout that takes one is a typed number."""
+        tree = ast.parse(BOUND_SCAN_FIXTURE, filename="fixture.py")
+        self.assertEqual([name for _, name in _typed_time_constants(tree)], ["SWEEP_TIMEOUT_SECONDS"],
+                         "the constants scan on the fixture does not flag exactly its one typed bound")
+        self.assertEqual(sorted(text for _, text in _typed_passes(tree)),
+                         ["timeout=2 * 30", "timeout=SWEEP_TIMEOUT_SECONDS"],
+                         "the passes scan on the fixture does not flag exactly its two typed numbers passed")
 
 
 # --------------------------------------------------------------------------- the preview cache
