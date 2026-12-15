@@ -7,6 +7,8 @@ import {
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
+  accountReading, readSaved, resumeMessage, isPersonPrompt,
+  cpuLines, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
 
@@ -32,6 +34,8 @@ let startedLoad = true // the bound id's start record is not read yet: true at e
 let startedOwner = '' // the id the count belongs to; '' while none is bound
 let usage = null // the higher all-models window at the last session.measure, or null with no reading
 let usageWindows = [] // each window read then: { kind, percentUsed, resetsAt }
+let own // this session's own last reading, { at, windows }: null when it held no window, undefined before any
+let resuming = false // a resume prompt is being sent
 let brake = { lines: BRAKE_DEFAULT_LINES.slice(), custom: false, rows: BRAKE_LEVELS } // the lines in force, set at each session.measure
 let windLine = 0 // the wind-down line the marker was set under: a crossing ends under the lower of this and the line now
 let windFor = '' // the id whose wind-down marker (store key brake:<id>) is known to be set
@@ -52,6 +56,8 @@ export function register(on) {
         await $.store.delete('sess:' + e.sessionId)
         await $.store.delete('detail:' + e.sessionId)
         await $.store.delete('brake:' + e.sessionId)
+        await $.store.delete('stopped:' + e.sessionId)
+        await $.store.delete('resume:' + e.sessionId)
       }
       if (e.reason === 'clear' || e.reason === 'resume') {
         // The process goes on under a new id and no session.start fires. The heartbeat keeps
@@ -82,8 +88,20 @@ export function register(on) {
     if (!e.agentId) {
       gen++
       tracker.turnStart()
-      await soon($, flush($, false)) // the write runs on its own; the hook waits at most GRACE_MS
+      // All run on their own; the hook waits at most GRACE_MS.
+      await soon($, Promise.all([loadReadings($), flush($, false)]))
     }
+    return result
+  })
+
+  // The stop mark clears on the person's own prompt, by its origin: the turn's text cannot tell it from a prompt the mod or a
+  // notice sent. The prompt enters first, so the store never holds it back, and a prompt that is dropped keeps the mark. No
+  // .catch(next): after next() it would enter the prompt a second time.
+  on('prompt.submit', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      if (isPersonPrompt(e.origin) && !(result && result.drop)) await soon($, unmarkStopped($))
+    } catch (err) { note($, 'stop mark not cleared: ' + (err && err.message)) }
     return result
   })
 
@@ -159,7 +177,7 @@ export function register(on) {
   // call already sees it.
   on('session.measure', async ($, e, next) => {
     try { const r = brakeReading(e.rateLimits); usage = r.level; usageWindows = r.windows } catch { usage = null; usageWindows = [] }
-    await soon($, readLines($))
+    await soon($, Promise.all([readLines($), saveReading($, usageWindows)]))
     const result = await next(e)
     try { await soon($, windDown($)) } catch (err) { note($, 'wind-down failed: ' + (err && err.message)) }
     return result
@@ -217,15 +235,45 @@ export function register(on) {
     }
   })
 
-  // /brake shows the read-out. /brake a b c d saves the four lines in the store, where every session reads them at its next
-  // reading. Only the person saves; a bad line saves nothing.
+  // /brake: both brakes. `usage` shows or saves the five lines (bare numbers save them too), kept in the store where every
+  // session reads them at its next reading. `load` shows or writes the load brake's mode. A change from an origin on the
+  // refusal list (isUserOrigin) is refused, and the load write also needs an attended session (writeMode). Neither check
+  // proves that a person typed the command. A refused input changes nothing.
   on('command.run', { command: 'brake' }, async ($, e) => {
     try {
       const args = String(e.args ?? '').trim()
-      if (!args) return { text: brakeText(await $.clock.now()) }
+      const [head = ''] = args.split(/\s+/)
+      const word = head.toLowerCase()
+      const rest = args.slice(head.length).trim()
+      if (word === 'load') {
+        if (!rest) return { text: await loadText($) }
+        const want = parseLoad(rest)
+        if (!want) return { text: 'brake: nothing written. Say /brake load light, turbo or normal, then a length such as 8h or 30m if you want one.' }
+        if (!isUserOrigin(e.origin)) return { text: `brake: ignored. A command from a plugin, a peer, or a schedule does not switch the load brake. Type brake ${want.said} instead.` }
+        return { text: await writeMode($, want) }
+      }
+      if (parseLoad(word)) return { text: `brake: nothing written. Say /brake load ${parseLoad(rest ? args : word)?.said ?? word}.` }
+      const given = word === 'usage' ? rest : args
+      if (!given) {
+        if (!usageWindows.length) await readLines($) // no reading has read the saved lines yet
+        const usageText = brakeText(await $.clock.now())
+        return { text: args ? usageText : usageText + '\n' + await loadText($) }
+      }
       if (!isUserOrigin(e.origin)) return { text: 'brake: ignored. Only the person sets the lines, not a plugin, a peer, or a schedule.' }
-      const lines = parseLinesText(args)
-      if (!lines) return { text: 'brake: nothing saved. Give four ascending numbers from 1 to 100, such as /brake 88 90 92 95.\n' + brakeText(await $.clock.now()) }
+      const edit = word === 'usage' ? parseLineEdit(given) : null
+      let lines = parseLinesText(given)
+      if (edit) {
+        const next = brakeLines(await bounded($, $.store.get(BRAKE_LEVELS_KEY))).lines // a failed read saves nothing
+        next[edit.row] = edit.n
+        lines = parseLines(next)
+      }
+      if (!lines) {
+        await readLines($)
+        const why = edit
+          ? `The lines must stay in ascending order (${BRAKE_LEVELS.map(r => r.word).join(', ')}), each from 1 to 100.`
+          : `Say /brake usage <word> <n> with one of ${BRAKE_LEVELS.map(r => r.word).join(', ')}, or give five ascending numbers from 1 to 100, such as /brake ${BRAKE_DEFAULT_LINES.join(' ')}.`
+        return { text: `brake: nothing saved. ${why}\n` + brakeText(await $.clock.now()) }
+      }
       await $.store.set(BRAKE_LEVELS_KEY, { levels: lines, at: await $.clock.now() })
       await readLines($)
       return { text: 'Brake lines saved. Every session picks them up at its next reading.\n' + brakeText(await $.clock.now()) }
@@ -255,9 +303,10 @@ export function register(on) {
   })
 }
 
-// At the wind-down row (92%) and over, one /safe-stop prompt per crossing, the same text /safe-stop sends. The marker
-// brake:<id> in the store keeps the crossing across a reload. It clears at the first reading under 92%, so the next
-// crossing sends again; a jump from 80% to 96% is one crossing and sends one prompt.
+// At the wind-down row (88%) and over, one /safe-stop prompt per crossing, the same text /safe-stop sends. The marker
+// brake:<id> in the store keeps the crossing across a reload. It clears at the first reading under the lower of the line
+// it was set under and the line now, so the next crossing sends again; a jump from 80% to 96% is one crossing and sends one prompt. Only a reading of this session's own
+// sends it: a peer's reading wakes no idle session.
 async function windDown($) {
   if (winding) return
   winding = true
@@ -265,12 +314,13 @@ async function windDown($) {
     const id = await ident($)
     if (!isSessionId(id) || id === staleId) return
     const at = brakeWindDown(brake.rows)
+    const { level } = brakeLevelAt(usageWindows, await $.clock.now()) // null when every window's reset time has passed
     // A reload inside a crossing leaves windFor empty: read the marker first, so its line decides whether the crossing goes on.
     if (windFor !== id && windClear !== id) {
       const marker = await bounded($, $.store.get('brake:' + id))
       if (marker) { windFor = id; windLine = typeof marker.line === 'number' ? marker.line : at }
     }
-    if (typeof usage !== 'number' || (usage < at && !(windFor === id && usage >= Math.min(at, windLine || at)))) {
+    if (level === null || (level < at && !(windFor === id && level >= Math.min(at, windLine || at)))) {
       if (windClear === id) return
       await $.store.delete('brake:' + id)
       windClear = id
@@ -296,7 +346,148 @@ async function readLines($) {
   brake = { lines, custom, rows: brakeRows(lines) }
 }
 
+// The reading just taken is this session's own, and is saved for its peers.
+async function saveReading($, windows) {
+  try {
+    const at = await $.clock.now()
+    own = windows.length ? { at, windows } : null
+    const id = await ident($)
+    if (own && !ended && isSessionId(id) && id !== staleId) await $.store.set('usage:' + id, own)
+  } catch (err) { note($, 'usage reading not saved: ' + (err && err.message)) }
+}
+
+// Every saved reading by session id, at most MAX_KEYS. One a day old, or one that holds no reading, is deleted.
+async function savedReadings($) {
+  const out = new Map()
+  const now = await $.clock.now()
+  const keys = (await bounded($, $.store.keys())).filter(k => typeof k === 'string' && k.startsWith('usage:')).slice(-MAX_KEYS)
+  await Promise.all(keys.map(async k => {
+    try {
+      const reading = readSaved(await bounded($, $.store.get(k)))
+      if (reading && now - reading.at <= GC_MS) out.set(k.slice(6), reading)
+      else await $.store.delete(k)
+    } catch { /* one bad key hides one reading */ }
+  }))
+  return out
+}
+
+// The reading in force: this session's own, or a newer one that a peer of the same account saved. Read at turn.start and on
+// each beat, never on a tool call, since an idle session gets no reading. With no reading of its own a session uses none.
+// After a reload it reads its own saved one back first.
+async function loadReadings($) {
+  try {
+    const id = await ident($)
+    if (!isSessionId(id) || id === staleId) return
+    if (own === undefined) {
+      const saved = readSaved(await bounded($, $.store.get('usage:' + id)))
+      if (saved && own === undefined) { own = saved; await readLines($) }
+    }
+    if (!own) return
+    const peers = await savedReadings($)
+    if (!own) return // a reading with no window landed meanwhile
+    usageWindows = accountReading(own, [...peers.values()]).windows
+    usage = Math.max(...usageWindows.map(w => w.percentUsed))
+  } catch (err) { note($, 'usage readings not read: ' + (err && err.message)) }
+}
+
+// A Resume press on any board saves resume:<id>. A session reads only its own, on its beat, and prompts only itself. It
+// waits while its live level is at or over the wind-down line. A send that fails drops the request and keeps the stop mark,
+// so the board still shows Resume.
+async function resume($) {
+  if (resuming) return
+  resuming = true
+  try {
+    const id = await ident($)
+    if (ended || !isSessionId(id) || id === staleId) return
+    if (!(await bounded($, $.store.get('resume:' + id)))) return
+    await readLines($)
+    const { level } = brakeLevelAt(usageWindows, await $.clock.now())
+    if (level !== null && level >= brakeWindDown(brake.rows)) return
+    await $.store.delete('resume:' + id)
+    const { paths, why } = await handoffPaths($, await configFolder($), id, 'plan')
+    if (!paths || Array.from(paths.handoff).length > MAX_PATH) return note($, 'resume not sent, no handoff path: ' + why.join('; '))
+    const sent = await $.prompt.submit({ text: resumeMessage(cleanPath(paths.handoff)) })
+    if (sent && sent.drop) return note($, 'resume dropped: ' + clean(sent.drop, 80))
+    await $.store.delete('stopped:' + id)
+  } catch (err) { note($, 'resume failed: ' + (err && err.message)) } finally { resuming = false }
+}
+
+async function requestResume($, ids) {
+  try {
+    const at = await $.clock.now()
+    for (const id of ids) await $.store.set('resume:' + id, { at })
+  } catch (err) { note($, 'resume request not saved: ' + (err && err.message)) }
+}
+
+// The stop mark (stopped:<id>) the board reads. A new stop drops an older resume request.
+async function markStopped($, id) {
+  try {
+    await bounded($, $.store.set('stopped:' + id, { at: await $.clock.now() }))
+    await bounded($, $.store.delete('resume:' + id))
+  } catch (err) { note($, 'stop mark not written: ' + (err && err.message)) }
+}
+
+async function unmarkStopped($) {
+  try {
+    const id = await ident($)
+    if (!ended && isSessionId(id) && id !== staleId) await $.store.delete('stopped:' + id)
+  } catch (err) { note($, 'stop mark not cleared: ' + (err && err.message)) }
+}
+
+// The rows marked stopped, and the unmarked ones at or over the wind-down line by the newest reading of their own account.
+async function boardMarks($, rows, now) {
+  const stopped = new Set()
+  const untold = new Set()
+  try {
+    await readLines($)
+    const keys = new Set(await bounded($, $.store.keys()))
+    const readings = await savedReadings($)
+    for (const { id } of rows) {
+      if (keys.has('stopped:' + id)) { stopped.add(id); continue }
+      const mine = readings.get(id)
+      if (!mine) continue
+      const { level } = brakeLevelAt(accountReading(mine, [...readings.values()]).windows, now)
+      if (level !== null && level >= brakeWindDown(brake.rows)) untold.add(id)
+    }
+  } catch (err) { note($, 'stop marks not read: ' + (err && err.message)) }
+  return { stopped, untold }
+}
+
 const brakeText = now => brakeReadout(usageWindows, now, brake.lines, brake.custom)
+
+// The load brake's mode in force, its end, and the CPU lines it gives: two file reads, no process.
+async function loadText($) {
+  if ((await $.env.get('CLAUDE_CODE_REMOTE')) === 'true') return 'Load brake: normal (a cloud session always reads normal).'
+  const { config, hooks, win } = await configFolder($)
+  if (!config) return 'Load brake: taken as normal. No config folder was found, so no mode file was read.'
+  let file = ''
+  try { file = await bounded($, $.fs.read(modeFile(config, win))) } catch { /* no file reads normal */ }
+  const { mode, until } = modeInForce(file, await $.clock.now())
+  let cpu = ''
+  try { if (!win) cpu = cpuLines(await bounded($, $.fs.read(hooks + '/limits.json')), mode) } catch { /* the mode alone */ }
+  return `Load brake: ${mode}${until ? `, until ${shortTime(until)}` : ''}.${cpu}`
+}
+
+const modeFile = (config, win) => [config, 'state', 'brake-mode.json'].join(win ? '\\' : '/')
+
+// The mode file, written by the mod itself, only in a session the hook env marks as attended. The attended flag is in the
+// hook env (`claude -p` has "0"); $.env.get does not hold it. An unread flag refuses and names the typed line. The flag
+// does not prove that a person typed the command.
+async function writeMode($, want) {
+  const typed = `Type brake ${want.said} instead.`
+  let env = null
+  try { env = await bounded($, $.process.hookEnv()) } catch { /* unknown: refused below */ }
+  if (env?.CLAUDE_CODE_REMOTE === 'true' || (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true') return 'Load brake: this is a cloud session, which always reads normal. Nothing was written.'
+  const attended = env?.CLAUDE_CODE_SESSION_ATTENDED
+  if (attended !== '1') return `Load brake: nothing written. ${attended === '0' ? 'This session is not attended.' : 'Could not confirm that this session is attended.'} ${typed}`
+  const { config, win } = await configFolder($)
+  if (!config) return `Load brake: nothing written. No config folder was found. ${typed}`
+  const now = await $.clock.now()
+  const id = await ident($)
+  const until = want.ms ? new Date(now + want.ms).toISOString() : null
+  await $.fs.write(modeFile(config, win), JSON.stringify({ mode: want.mode, until, id: isSessionId(id) ? id : null, at: new Date(now).toISOString() }))
+  return await loadText($)
+}
 
 async function startUp($) {
   tracker.reset()
@@ -306,7 +497,7 @@ async function startUp($) {
   startedLoad = true // bindStarted keeps the count for the same id and drops it for another
   lastDetail = ''
   await $.command.register({ name: 'board', description: 'Show every session on this machine: state, update-ready, agents', argumentHint: '[text]' })
-  await $.command.register({ name: 'brake', description: 'Show the usage brake, or set its four lines: /brake 88 90 92 95', argumentHint: '[88 90 92 95]' })
+  await $.command.register({ name: 'brake', description: 'Show both brakes, set the usage lines, or switch the load brake', argumentHint: '[usage [<word> <n> | a b c d e]] | [load [light|turbo|normal] [8h|30m]]' })
   await $.command.register({ name: 'safe-stop', description: 'Reach a stopping point and write this session\'s handoff', argumentHint: '[plan]' })
   await setRepo($)
   if (beat) beat.cancel()
@@ -383,6 +574,8 @@ async function tick($) {
       if (++polls > MAX_POLLS) watching = false // no /board call for 10 beats: stop polling
       else await refreshBoard($)
     }
+    await loadReadings($)
+    await resume($)
   } catch { /* the next beat tries again */ }
 }
 
@@ -500,6 +693,8 @@ async function sweep($, old, live, oldStarts = []) {
     try {
       await $.store.delete('sess:' + id)
       await $.store.delete('detail:' + id)
+      await $.store.delete('stopped:' + id)
+      await $.store.delete('resume:' + id)
       if (id === sid) lastDetail = ''
       else if (sid) await $.store.delete('started:' + id) // this session's own count stays while it lives; an unknown own id deletes none
     } catch { /* the next sweep tries again */ }
@@ -535,7 +730,8 @@ async function readAgents($) {
 async function loadBoard($) {
   const [agents, store, now] = await Promise.all([readAgents($), readEntries($), $.clock.now()])
   const rows = mergeRows(agents.rows, store.entries, now)
-  board = { rows, band: bandText(rows), note: agents.note, now, hidden: store.total - store.read }
+  const marks = await boardMarks($, rows, now)
+  board = { rows, ...marks, band: bandText(rows), note: agents.note, now, hidden: store.total - store.read }
   await sweep($, store.old, agents.ok ? new Set(agents.rows.map(r => r.id)) : null, store.oldStarts)
   if (view.id) await loadDetail($, view.id, rows)
 }
@@ -556,7 +752,8 @@ async function loadDetail($, id, rows) {
 function boardText() {
   if (!board) return 'No board yet.'
   const hidden = board.hidden > 0 ? `+${board.hidden} more entries not read` : ''
-  return [board.band, headerText(80), ...board.rows.map(r => rowText(r, 80)), hidden, board.note].filter(Boolean).join('\n')
+  const mark = id => (board.stopped.has(id) ? ' stopped' : board.untold.has(id) ? ' not told' : '')
+  return [board.band, headerText(80), ...board.rows.map(r => rowText(r, 80) + mark(r.id)), hidden, board.note].filter(Boolean).join('\n')
 }
 
 function paneTree($, e, Box, Text, Button) {
@@ -569,17 +766,23 @@ function paneTree($, e, Box, Text, Button) {
     const back = Button({ key: 'back', label: 'Back to all sessions', hotkey: 'b', onPress: () => { view = { id: null, detail: null }; $.ui.invalidate('ui.render') } })
     return Box({ flexDirection: 'column', children: [...detailLines(row, view.detail, board.now).map(s => line(s)), back, refresh] })
   }
-  const rows = board.rows.slice(0, 40).map((r, i) => Button({
-    key: 'row-' + r.id,
-    label: rowText(r, cols),
-    ...(i < 9 ? { hotkey: String(i + 1) } : {}),
-    onPress: () => { void openSession($, r.id) },
-  }))
+  const rows = board.rows.slice(0, 40).flatMap((r, i) => [
+    Button({
+      key: 'row-' + r.id,
+      label: rowText(r, cols) + (board.untold.has(r.id) ? ' not told' : ''),
+      ...(i < 9 ? { hotkey: String(i + 1) } : {}),
+      onPress: () => { void openSession($, r.id) },
+    }),
+    ...(board.stopped.has(r.id) ? [Button({ key: 'resume-' + r.id, label: 'Resume', onPress: () => { void requestResume($, [r.id]) } })] : []),
+  ])
+  const resumeAll = board.stopped.size
+    ? [Button({ key: 'resume-all', label: 'Resume all stopped', onPress: () => { void requestResume($, [...board.stopped]) } })]
+    : []
   const unseen = Math.max(0, board.rows.length - 40) + Math.max(0, board.hidden)
   const more = unseen > 0 ? [line(`+${unseen} more not shown`, true)] : []
   return Box({
     flexDirection: 'column',
-    children: [line(board.band), line(headerText(cols), true), ...rows, ...more, ...(board.note ? [line(board.note, true)] : []), line('Press a number or a row to open one session.', true), refresh],
+    children: [line(board.band), line(headerText(cols), true), ...rows, ...more, ...(board.note ? [line(board.note, true)] : []), line('Press a number or a row to open one session.', true), ...resumeAll, refresh],
   })
 }
 
@@ -648,6 +851,25 @@ const HANDOFF_PY = [
   'print(json.dumps({"handoff": p.handoff_path(sys.argv[2]), "prompt": p.prompt_path()}))',
 ].join('\n')
 
+// The handoff and prompt paths from the installed handoff hook. { paths, why }: paths is null when no python gave them.
+// mode "plan" makes no folder.
+async function handoffPaths($, { config, hooks }, id, mode) {
+  const why = []
+  for (const py of ['python3', 'python']) {
+    try {
+      // -I: no current-folder or user-site imports. cwd is the config folder, never the session's:
+      // a json.py or datetime.py in a repo must not run.
+      const r = await $.process.run([py, '-I', '-B', '-c', HANDOFF_PY, hooks, id, mode], { ...(config ? { cwd: config } : {}), timeoutMs: 10_000 })
+      const o = r.exitCode === 0 ? JSON.parse(String(r.stdout).trim().split('\n').pop()) : null
+      if (o && typeof o.handoff === 'string' && typeof o.prompt === 'string') return { paths: o, why }
+      why.push(`${py}: ${clean(String(r.stderr).trim().split('\n').pop(), 100) || 'no usable output'}`)
+    } catch (err) {
+      why.push(`${py}: ${clean(err && err.message, 100)}`)
+    }
+  }
+  return { paths: null, why }
+}
+
 // strict: no config folder is a refusal to send. The wind-down passes false: python finds the folder itself.
 async function safeStop($, args, strict = true) {
   const plan = String(args ?? '').trim() === 'plan'
@@ -655,20 +877,7 @@ async function safeStop($, args, strict = true) {
   if (!isSessionId(id)) return safeStopPlan(null, ['this session id'])
   const { config, hooks, win } = await configFolder($)
   if (!config && strict) return safeStopPlan(null, ['the config folder (set CLAUDE_CONFIG_DIR, HOME, or USERPROFILE)'])
-  const why = []
-  let paths = null
-  for (const py of ['python3', 'python']) {
-    try {
-      // -I: no current-folder or user-site imports. cwd is the config folder, never the session's:
-      // a json.py or datetime.py in a repo must not run.
-      const r = await $.process.run([py, '-I', '-B', '-c', HANDOFF_PY, hooks, id, plan ? 'plan' : 'run'], { ...(config ? { cwd: config } : {}), timeoutMs: 10_000 })
-      const o = r.exitCode === 0 ? JSON.parse(String(r.stdout).trim().split('\n').pop()) : null
-      if (o && typeof o.handoff === 'string' && typeof o.prompt === 'string') { paths = o; break }
-      why.push(`${py}: ${clean(String(r.stderr).trim().split('\n').pop(), 100) || 'no usable output'}`)
-    } catch (err) {
-      why.push(`${py}: ${clean(err && err.message, 100)}`)
-    }
-  }
+  const { paths, why } = await handoffPaths($, { config, hooks }, id, plan ? 'plan' : 'run')
   if (!paths) return safeStopPlan(null, [`python with ${hooks}${win ? '\\' : '/'}precompact_handoff.py (${why.join('; ')})`])
   for (const p of [paths.handoff, paths.prompt]) {
     // A path is shown and sent whole or not at all: never a cut path.
@@ -683,5 +892,6 @@ async function safeStop($, args, strict = true) {
   } catch (err) {
     return 'Safe stop: could not send (' + clean(err && err.message, 100) + '). Nothing was sent.'
   }
-  return SAFE_STOP_SENT + ' The prompt is queued until this session is idle. It then rewrites its handoff at ' + handoff + '.'
+  await markStopped($, id)
+  return SAFE_STOP_SENT + ' The prompt is queued until this session is idle. It then writes its handoff at ' + handoff + '.'
 }
