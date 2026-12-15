@@ -3285,17 +3285,20 @@ def read_of(path):
     return ("Read", {"file_path": path})
 
 
-def read_records(reads, sidechain=False, stamp=None):
+def read_records(reads, sidechain=False, stamp=None, failed=()):
     """The transcript records of the session's reads, in order: each (tool name, input) pair as one tool_use record and
     its tool_result. `sidechain` marks the records as an agent's (isSidechain), which the Reads list counts too. `stamp`
-    is an ISO time put on each record, for the order and the compaction cut."""
+    is an ISO time put on each record, for the order and the compaction cut. `failed` holds the indexes of the reads
+    whose result failed (is_error true, the shape a shell call with a non-zero exit leaves)."""
     records = []
     for n, (name, given) in enumerate(reads):
         tu = "toolu_%s_%03d" % ("agent" if sidechain else "main", n)
+        result = {"type": "tool_result", "tool_use_id": tu, "content": "ok"}
+        if n in failed:
+            result.update(content="Exit code 1", is_error=True)
         pair = [{"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "tool_use", "id": tu, "name": name, "input": given}]}},
-            {"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": tu, "content": "ok"}]}}]
+            {"type": "user", "message": {"role": "user", "content": [result]}}]
         for rec in pair:
             if sidechain:
                 rec["isSidechain"] = True
@@ -3455,6 +3458,23 @@ def case_unsampled_finding_on_another_rule_is_ignored():
           run.code == 0 and run.out.strip() == "", run.out)
     check("unsampled other rule: an ok false that names another rule writes no finding line",
           finding_lines(config) == [], finding_lines(config))
+
+
+def case_reads_list_keeps_a_failed_path_probe():
+    # A PATH probe that finds nothing exits 1, and that failed call is the proof an absence claim needs. The Reads list
+    # keeps it, marked failed or not. The probe that succeeded is the control: the list holds it on any code, so a red
+    # here comes from the failed flag and not from the reader's handling of a command -v call.
+    reads = [("Bash", {"command": "command -v ruff"}), ("Bash", {"command": "where ruff"}),
+             ("Bash", {"command": "command -v black"})]
+    run = run_hook(ABSENCE_REPLY, answer=OK_ANSWER, transcript=read_records(reads, failed=(0, 1)))
+    entries = reads_in_prompt(run, ABSENCE_REPLY)
+    check("failed probe: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("failed probe: the Reads list holds command -v ruff, which exited 1",
+          any("command -v ruff" in entry for entry in entries), entries)
+    check("failed probe: the Reads list holds where ruff, which exited 1",
+          any("where ruff" in entry for entry in entries), entries)
+    check("failed probe, control: the Reads list holds command -v black, which succeeded",
+          any("command -v black" in entry for entry in entries), entries)
 
 
 def case_reads_claim_backed_by_a_listed_read_sends_that_read():
@@ -3908,6 +3928,7 @@ CASES = (
     case_reads_list_rides_every_judged_stop,
     case_unsampled_bare_claim_is_flagged_with_the_correction_line,
     case_unsampled_finding_on_another_rule_is_ignored,
+    case_reads_list_keeps_a_failed_path_probe,
     case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap,
     case_readable_transcript_with_no_reads_still_carries_the_sentence,
     case_partial_list_never_says_no_read_backs_it,
