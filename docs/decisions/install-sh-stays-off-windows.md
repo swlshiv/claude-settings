@@ -2,7 +2,7 @@
 
 ## The ruling
 
-owner, 2026-12-15 11:12 CST: install.sh is the one installer on every platform: Mac, Linux, cloud and Windows. On Windows, a thin install.ps1 only starts install.sh under Git Bash. The Git Bash path comes from `find_git_bash()` in `hooks/git_bash.py`. A bare `bash` is never used, because it can be the WSL launcher (bare-bash-on-windows-can-resolve-to-the-wsl-stub, the bare-bash decision).
+owner, 2026-12-15 11:12 CST: install.sh is the one installer on every platform: Mac, Linux, cloud and Windows, with no post-merge hook. On Windows, a thin install.ps1 only starts install.sh under Git Bash.
 
 owner, 2026-12-15 12:10 CST: the speed-up lands first. install.sh swaps its per-file program starts for shell built-ins before any other step in Migration.
 
@@ -54,12 +54,12 @@ Unmeasured:
 - The `reg.exe` PATH write and the `git var GIT_SHELL_PATH` lookup: not built and not run.
 - The oldest Git version that has GIT_SHELL_PATH.
 
-## Settled picks
+## Session picks
 
 Taken by the session after an Opus refuter said revise on the first leans. Recorded 2026-12-15 17:13 CST.
 
 - Windows PATH (pick 1). install.sh writes the user PATH to HKCU\Environment itself on MINGW. It runs `reg.exe` with `MSYS2_ARG_CONV_EXCL='*'`, because Git Bash rewrites `/v` as a path without it. It keeps the REG_EXPAND_SZ type. It compares raw entries, with no `%VAR%` expansion. Gives up: an entry spelled through a variable may be added twice. It keeps the `CLAUDE_SETTINGS_USER_ENV_KEY` test override (install.ps1 lines 177 to 180). It skips its rc-file PATH line on Windows, because Windows PowerShell and cmd do not read that file. The thin install.ps1 does no PATH work. Migration step 3 builds it.
-- Git Bash lookup in the thin install.ps1 (pick 2). The thin install.ps1 asks git: `git var GIT_SHELL_PATH` gives `<Git>/usr/bin/sh.exe`. It takes `<Git>`, two folders above the folder that holds sh.exe, and starts `<Git>\bin\bash.exe`. It does not start `usr\bin\bash.exe`, so uname reports MINGW. When that fails, it stops with a named message. It holds no copy of `find_git_bash()` and uses no Python. Gives up: Git versions too old to have GIT_SHELL_PATH. The oldest such version is unknown.
+- Git Bash lookup in the thin install.ps1 (pick 2). The thin install.ps1 asks git: `git var GIT_SHELL_PATH` gives `<Git>/usr/bin/sh.exe`. It takes `<Git>`, two folders above the folder that holds sh.exe, and starts `<Git>\bin\bash.exe`. It does not start `usr\bin\bash.exe`, so uname reports MINGW. When that fails, it stops with a named message. It never starts a bare `bash`, which can be the WSL launcher (bare-bash-on-windows-can-resolve-to-the-wsl-stub). It holds no copy of `find_git_bash()` and uses no Python. Gives up: Git versions too old to have GIT_SHELL_PATH. The oldest such version is unknown.
 
 ## Migration
 
@@ -72,11 +72,11 @@ Each step is one PR, in this order.
    c. Exit non-zero after a failed link (lines 691 and 1628).
    d. Write the copy marker only after a good run (line 1626).
    e. Fix retired10, a local link-removal bug.
-3. Move the Windows PATH into install.sh (pick 1 under Settled picks). On MINGW, install.sh writes the user PATH as that pick says, and skips its rc-file PATH line on Windows. In this step, move the PATH cases in install.test.ps1 to the bash suite, hooks/test_install_src.sh. Step 5 deletes install.test.ps1, so the move comes first.
+3. Move the Windows PATH into install.sh (pick 1 under Session picks). On MINGW, install.sh writes the user PATH as that pick says, and skips its rc-file PATH line on Windows. In this step, move the PATH cases in install.test.ps1 to the bash suite, hooks/test_install_src.sh. Step 5 deletes install.test.ps1, so the move comes first.
 4. Start Windows from install.ps1 and merge/install_from_main.sh.
-   a. install.ps1 becomes a thin start. It does no PATH work, and it finds Git Bash as pick 2 under Settled picks says. Its old body stays until step 5.
+   a. install.ps1 becomes a thin start. It does no PATH work, and it finds Git Bash as pick 2 under Session picks says. Its old body stays until step 5.
    b. merge/install_from_main.sh runs install.sh on every platform. It stops dispatching to install.ps1.
-   c. install.ps1 stops writing the post-merge hook, and removes one it wrote. post-merge-hook-is-a-fallback is rewritten in the same PR.
+   c. install.ps1 stops writing the post-merge hook, and removes one it wrote. post-merge-hook-is-a-fallback is rewritten in the same PR. This removal is part of the owner's 2026-12-15 11:12 CST ruling (see The ruling).
 5. Delete install.ps1's old body, and its PowerShell suites: install.test.ps1, install-no-gap.test.ps1, install-set.test.ps1, install-bin-eol.test.ps1. Do this only after `hooks/test_install_src.sh` runs on windows-latest and step 3 has moved the PATH cases. Today only two of its cases run there.
 
 Plan: docs/decisions/install-sh-stays-off-windows.md#migration (all)
