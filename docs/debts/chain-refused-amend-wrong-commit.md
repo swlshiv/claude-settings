@@ -1,11 +1,11 @@
-# A refused command chain runs none of its steps, so a later amend hits the wrong commit
+# A refused command leaves a later amend on the wrong commit
 
-**What.** A Bash call of `git commit && git push` that a pre-tool hook refuses runs neither step. A session that then runs `git commit --amend` assumes the commit exists and rewrites the previous HEAD instead (2026-12-15, lane guardset-crlf-windows: it rewrote the merge commit f47749c8ce and pushed it to `claude/beautiful-chatelet-a5a754`). Claude hits it in normal work whenever a push guard (red-run, pipe-hides-git-failure) refuses a chained call. No guard checks that HEAD is the commit the session made before an amend.
+**What.** A shell call of `git commit && git push` that a pre-tool hook refuses runs neither command. A session that then runs `git commit --amend` rewrites the previous HEAD instead (2026-12-15, lane guardset-crlf-windows: it rewrote the merge commit f47749c8ce and pushed it to `claude/beautiful-chatelet-a5a754`). The refusal's own printed remedy led there: see debt `red-run-new-amend-hint`, which holds the remedy text. This debt holds the gap after it: no guard refuses an amend whose target the session did not make (`own_changes` in `hooks/guard_paths.py` reads amend entries only to judge builder test paths). Claude hits it whenever a push guard refuses a chained call.
 
-**Stray branch.** `claude/beautiful-chatelet-a5a754` is still on origin. It holds a flattened copy of old main, so nothing is lost with it. Its delete is refused by `archive-push-gates-delete`, even after the owner typed `override archive-push-gates-delete` once. Whether the override failed because it must stand alone as a message, or because the guard read it too early, is unmeasured. Removing it needs a fresh override, or an archive copy first.
+**Stray branch.** `claude/beautiful-chatelet-a5a754` is on origin. It is a reworded copy of main's tip (tree equal to f47749c8ce), so nothing is lost with it. Its delete was refused by `archive-push-gates-delete` after the owner typed `override archive-push-gates-delete` once. Why the override did not lift it is unmeasured. The owner said to ignore it (13:18 CST, 2026-12-15).
 
-**Where.** `hooks/guard_push_delete.py` holds the delete refusal; the amend step has no guard, and no file for one was looked up.
+**Where.** `hooks/guard_push_delete.py` holds the delete refusal. No file holds an amend guard.
 
 **Decision.** shared-trees-archive-then-delete (root CLAUDE.md rule).
 
-**Retire.** A `git commit --amend` is refused when the commit it rewrites was not made in this session, and the stray branch is deleted.
+**Retire.** A `git commit --amend` is refused when the commit it rewrites was not made in this session.
