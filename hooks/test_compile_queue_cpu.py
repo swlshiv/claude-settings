@@ -971,7 +971,8 @@ class DiskStopRunTest(CompileCpuCase):
                         + proc.stderr.strip())
         child, grand = (int(pid) for pid in open(pidfile, encoding="utf-8").read().split())
         self.assertEqual(proc.returncode, 28, "exit %s, want 28 for a disk stop: %s" % (proc.returncode, proc.stderr.strip()))
-        self.assertFalse(os.path.exists(marker), "the disk stop sent TERM to the tree: a TERM probe ran: " + open(marker).read())
+        self.assertFalse(os.path.exists(marker), "the disk stop sent TERM to the tree: a TERM probe ran: "
+                         + (open(marker).read() if os.path.exists(marker) else ""))
         self.assertTrue(proc_fixture.wait_gone(child, GONE_CAP), "the disk stop did not end the child %d" % child)
         self.assertTrue(proc_fixture.wait_gone(grand, GONE_CAP), "the disk stop did not end the child's child %d" % grand)
 
