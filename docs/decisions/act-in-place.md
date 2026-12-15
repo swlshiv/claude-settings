@@ -24,7 +24,7 @@ Owner, 2026-10-28 13:01 CDT (waiting-page gripe on item 47): when an item asks t
 - Guard rule `gh-login-switch` (`hooks/question_form.py`, run by `hooks/guard.py`) refuses a waiting-page task whose `command` has any of these:
   - a gh command other than `gh auth login|logout|refresh|status|setup-git` with no GH_TOKEN login before it, or after the token's bash subshell or PowerShell `& { ... }` wrapper closed;
   - a gh command before the check that stops on an empty token: bash `[ -n "$GH_TOKEN" ] || exit` (with an optional exit number), PowerShell `if (-not $env:GH_TOKEN) { throw ... }`. A check that cannot stop (`|| true`, `|| echo`), that comes after the first gh command, or that uses `exit` in PowerShell does not count;
-  - a PowerShell gh command outside the wrapper's `try { ... }`;
+  - a PowerShell gh command outside the wrapper's `try { ... }`, and any `exit` inside the wrapper that holds the token;
   - a login outside `GH_DEFAULT_LOGIN` (shivinate7) and `GH_FALLBACK_LOGIN` (ssemwal-cdc), both in `hooks/shared_names.py`;
   - GH_TOKEN set from anything but `$(gh auth token -u <login>)` (PowerShell: `(gh auth token -u <login>)`), or set in the other shell's form, or set in bash outside a `( ... )` subshell, or in PowerShell outside `& { ... }`;
   - any `gh auth switch`, a bare one too, and any other `gh auth` subcommand that can print the token (`token`, `git-credential`, `status -t`);
@@ -32,7 +32,7 @@ Owner, 2026-10-28 13:01 CDT (waiting-page gripe on item 47): when an item asks t
   - a gh command as ssemwal-cdc while the `command` names a `shivinate7/` or `swlshiv/` repo;
   - a PowerShell wrapper that sets `$env:GH_TOKEN` and has no `Remove-Item Env:GH_TOKEN` in its `finally { ... }`, or never closes.
   - Each shell in `command` is judged on its own, with its own reader, and needs its own token in its own form: `powershell` by PowerShell rules and the wrapper form, `mac` by bash rules and the subshell form. Text the reader cannot parse fails closed: it counts as a gh command when it names gh, and is refused when it names the token, or names `gh auth` while a token is set.
-  - A `str_replace` on `command` is judged on its `new_str`, with one excused edit (the next line). The guard cannot see the stored command. The text is read as PowerShell when it names `$env:GH_TOKEN`, else as bash.
+  - A `str_replace` on `command` is judged on its `new_str`, with one excused edit (the next line). The guard cannot see the stored command. The text is read as PowerShell when it names `$env:GH_TOKEN`, else as bash, or as PowerShell when bash cannot read some segment and PowerShell reads every one.
   - The Stop reply judge (`hooks/reply_judge.py`) gets the same rule for chat blocks. It is a sampled model, not a guard. Built against the 2026-10-31 incident below. Landed: 2026-10-31; changed to the per-command token: 2026-12-15.
   - A `str_replace` on `command` is excused from the missing-token reason only, when it only changes a gh command the item already had. That means `old_str` holds a gh command, `new_str` holds no more, and neither holds GH_TOKEN. The token the stored command keeps still stands. Every other reason is judged on `new_str` as for a full write. An edit that adds a `shivinate7/` or `swlshiv/` repo name is refused, because the stored login may be ssemwal-cdc.
   - Cost, as designed: no new process. It runs inside the guard process that every `ArtifactData` call already starts. It writes no file unless it denies.

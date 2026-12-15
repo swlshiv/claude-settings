@@ -1167,9 +1167,13 @@ def _gh_script_hit(guard_core, reading, command, shell="") -> str:
                 printed = _prints_environment(guard_core, tokens)
                 if printed:
                     return "%s beside a GH_TOKEN set can print the token" % printed
-            if powershell and tokens and stack and stack[-1]["kind"] == "check":
+            if powershell and tokens and stack:
                 first = list(guard_core.command_indexes(tokens))[:1]
-                stack[-1]["throws"] = stack[-1]["throws"] or bool(first and guard_core.basename(tokens[first[0]]) == "throw")
+                word = guard_core.basename(tokens[first[0]]) if first else ""
+                if word == "exit" and any(frame["holds"] for frame in stack):
+                    return "exit in the PowerShell wrapper that holds the token: it closes the owner's terminal; use throw"
+                if stack[-1]["kind"] == "check" and word == "throw":
+                    stack[-1]["throws"] = True
             for call in _segment_gh_calls(guard_core, segment, tokens):
                 if call is not None and list(call[1:2]) == ["auth"]:
                     hit = _gh_auth_hit(call)
@@ -1257,7 +1261,7 @@ def gh_login_hit(data) -> str:
         if not isinstance(text, str) or not (GH_WORD.search(text) or GH_TOKEN_WORD.search(text)):
             continue
         import guard_core
-        # A string that sets `$env:GH_TOKEN` is PowerShell's: its wrapper is read as PowerShell, never as bash.
+        # A string that names `$env:GH_TOKEN` is PowerShell's: its wrapper is read as PowerShell, never as bash.
         reader = shell or ("powershell" if GH_PS_TOKEN.search(text) else "")
         hit = _gh_script_hit(guard_core, _command_reading(guard_core, reader, text), text, reader)
         if hit:
