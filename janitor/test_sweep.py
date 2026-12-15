@@ -53,6 +53,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import guard  # noqa: E402
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
 
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
@@ -11619,12 +11620,11 @@ class SimulatorTierActTests(unittest.TestCase):
 # inside these cases:
 #   sweep._now                  zero-argument callable, seconds. `main` reads it once when the pass
 #                               starts. The deadline is that reading plus the budget.
-#   sweep.JUDGE_BUDGET_SECONDS  the budget for the WHOLE pass: the idle sort, the judging, the
-#                               removals, the branch loop, the folder scans and reaps, and the
-#                               process reaps. Not the judging alone.
+# The budget is for the WHOLE pass: the idle sort, the judging, the removals, the branch loop, the
+# folder scans and reaps, and the process reaps. Not the judging alone.
 # A deadline comes only from an explicit `--deadline-seconds N`, the time left that
-# session_end_sweep.py passes. The budget is N minus a tail, never more than JUDGE_BUDGET_SECONDS
-# (12 s in the product). A run with no `--deadline-seconds` has no deadline and judges every tree
+# session_end_sweep.py passes. The budget is N minus the tail row `session-end-min-useful-sweep`
+# of hooks/limits.json, with no cap of its own (decision hang-stop). A run with no `--deadline-seconds` has no deadline and judges every tree
 # and every phase, however late the clock is: the scheduled `--confirm`, a person's bare
 # `--confirm`, `--attended`, or a plain preview (only the SessionEnd run has a deadline).
 # In the SessionEnd run, one deadline covers every phase in TIMED_PHASES. Each phase checks the
@@ -11661,25 +11661,26 @@ TIMED_PHASES = (
 
 @contextlib.contextmanager
 def _no_deadline():
-    """A pass whose clock never reaches its deadline."""
-    with mock.patch.object(sweep, "_now", lambda: 0.0, create=True), \
-            mock.patch.object(sweep, "JUDGE_BUDGET_SECONDS", 1e9, create=True):
-        yield
-
-
-@contextlib.contextmanager
-def _clock_and_budget(clock, budget):
-    """The seams read CLOCK[0], a mutable list the test advances."""
-    with mock.patch.object(sweep, "_now", lambda: clock[0], create=True), \
-            mock.patch.object(sweep, "JUDGE_BUDGET_SECONDS", budget, create=True):
+    """A pass whose clock stays at 0. Its argv gives no `--deadline-seconds`, so it has no deadline."""
+    with mock.patch.object(sweep, "_now", lambda: 0.0, create=True):
         yield
 
 
 @contextlib.contextmanager
 def _clock_only(clock):
-    """The clock seam alone: the product's own JUDGE_BUDGET_SECONDS stays in force."""
+    """The seam reads CLOCK[0], a mutable list the test advances. A deadline comes only from the pass's argv."""
     with mock.patch.object(sweep, "_now", lambda: clock[0], create=True):
         yield
+
+
+# The tail the SessionEnd run keeps back from its deadline. It is the row of hooks/limits.json, read here and
+# never typed, so a change to the row moves every case below with it.
+DEADLINE_TAIL = float(limits.limit("session-end-min-useful-sweep"))
+
+
+def deadline_for(budget):
+    """The `--deadline-seconds` value that leaves BUDGET seconds of judging: the budget plus the tail row."""
+    return str(budget + DEADLINE_TAIL)
 
 
 def _recording(events, now, phase, real, runs, clock, idle_tick):
@@ -11758,7 +11759,7 @@ class SweepFinishesTests(unittest.TestCase):
             self.trees[name] = path
         self.oldest_first = [name for name, _ in sorted(TREE_IDLE_HOURS, key=lambda t: -t[1])]
 
-    def run_pass(self, argv, clock=None, budget=None, tick=10.0, idle_tick=0.0, extra=None):
+    def run_pass(self, argv, clock=None, tick=10.0, idle_tick=0.0, extra=None):
         """One `sweep.main` pass. Returns (git argv calls, result dicts, tree names in the order the
         pass judged them). CLOCK, when given, is a mutable [seconds]; each judged tree adds TICK
         seconds and each idle read adds IDLE_TICK, so the clock passes the deadline after a fixed
@@ -11780,12 +11781,7 @@ class SweepFinishesTests(unittest.TestCase):
         def capture(found, confirm, out=None):
             results.extend(found)
 
-        if clock is None:
-            seams = _no_deadline()
-        elif budget is None:
-            seams = _clock_only(clock)
-        else:
-            seams = _clock_and_budget(clock, budget)
+        seams = _no_deadline() if clock is None else _clock_only(clock)
         with _watch_git(calls), _timed_git(self.git_reads, clock), _process_table({}), \
                 _machine_quiet(), seams, \
                 (extra or contextlib.nullcontext()), \
@@ -11836,7 +11832,7 @@ class SweepFinishesTests(unittest.TestCase):
     def test_a_pass_past_its_deadline_stops_judging_and_reports_the_rest_not_judged(self):
         # Budget 15 s, 10 s a judged tree: the clock reads 0, then 10, then 20. The pass judges two.
         clock = [0.0]
-        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=15.0, tick=10.0)
+        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", deadline_for(15.0)], clock=clock, tick=10.0)
         self.assertEqual(len(results), 1, "the pass reported %d roots, not 1" % len(results))
         self.assertEqual(len(judged), 2, "a 15 s budget at 10 s a tree judges 2 trees; the pass "
                                          "judged %r" % judged)
@@ -11868,8 +11864,8 @@ class SweepFinishesTests(unittest.TestCase):
         # read costs 10 s of the 15 s budget, so the second read ends the budget. No idle read may
         # start at or past the deadline. The rest of the pass is "not judged"; every folder stays.
         clock = [0.0]
-        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET, tick=0.0,
-                                                idle_tick=10.0)
+        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock,
+                                                tick=0.0, idle_tick=10.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
         self.assertTrue(any(phase == "idle read" for phase, _t in self.events),
@@ -11931,7 +11927,7 @@ class SweepFinishesTests(unittest.TestCase):
         extra = mock.patch.multiple(sweep, find_dead_rooted=mock.Mock(return_value=[dead_rooted]),
                                     print_grace_period_report=mock.Mock())
         clock = [0.0]
-        _calls, results, _judged = self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET,
+        _calls, results, _judged = self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock,
                                                  tick=10.0, extra=extra)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
@@ -11946,7 +11942,7 @@ class SweepFinishesTests(unittest.TestCase):
     def test_no_removal_starts_past_the_deadline(self):
         # Budget 15 s, 10 s a judged tree: the first removal starts at 10 s, the second at 20 s.
         clock = [0.0]
-        _calls, results, _judged = self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET,
+        _calls, results, _judged = self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock,
                                                  tick=10.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
@@ -12000,7 +11996,7 @@ class SweepFinishesTests(unittest.TestCase):
     def test_no_git_read_in_a_tree_folder_starts_past_the_deadline(self):
         # Trees 3 to 5 are reached only after two judged trees tick the clock past the deadline.
         clock = [0.0]
-        self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET, tick=10.0)
+        self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock, tick=10.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
         late = self.tree_reads_at_or_after(BUDGET)
@@ -12009,7 +12005,7 @@ class SweepFinishesTests(unittest.TestCase):
 
     def test_no_husk_or_trash_scan_starts_past_the_deadline(self):
         clock = [0.0]
-        self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET, tick=10.0)
+        self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock, tick=10.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
         late = _starts_at_or_after(self.events, ("husk scan", "trash scan"), BUDGET)
@@ -12028,7 +12024,7 @@ class SweepFinishesTests(unittest.TestCase):
         require(verdict[0] is True, "the trash folder is not reapable on this machine: %r"
                 % (verdict,))
         clock = [0.0]
-        self.run_pass(["--confirm", "--deadline-seconds", "1000"], clock=clock, budget=BUDGET, tick=0.0, idle_tick=20.0)
+        self.run_pass(["--confirm", "--deadline-seconds", deadline_for(BUDGET)], clock=clock, tick=0.0, idle_tick=20.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
         late = _starts_at_or_after(self.events, ("trash reap",), BUDGET)
@@ -12039,7 +12035,7 @@ class SweepFinishesTests(unittest.TestCase):
         # One branch merged into main and checked out nowhere, so the branch loop has work to do.
         run_vcs(self.repo, "branch", "lane-done", "main")
         clock = [0.0]
-        _calls, results, judged = self.run_pass(argv, clock=clock, budget=BUDGET, tick=10.0)
+        _calls, results, judged = self.run_pass(argv, clock=clock, tick=10.0)
         self.assertGreaterEqual(clock[0], BUDGET, "the pass never reached its deadline, so this "
                                                   "case proved nothing")
         self.assert_one_root(results)
@@ -12068,19 +12064,6 @@ class SweepFinishesTests(unittest.TestCase):
         # The scheduled job and a person's bare `--confirm` send this argv. Only a run that passes
         # --deadline-seconds (the SessionEnd run) has a deadline.
         self.assert_a_person_run_has_no_deadline(["--confirm"])
-
-    def test_a_session_end_budget_is_capped_at_12_seconds(self):
-        # N is far above the cap, so the 12 s cap is the only bound. The product's own budget
-        # constant stays in force (clock seam only). A read at 12 s or later must not start.
-        clock = [0.0]
-        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", "1000"],
-                                                clock=clock, tick=10.0)
-        self.assertGreaterEqual(clock[0], 12.0, "the pass never reached 12 s, so this case "
-                                                "proved nothing")
-        late = self.tree_reads_at_or_after(12.0)
-        self.assertEqual(late, [], "a 1000 s budget read a tree at or past the 12 s cap: %r"
-                         % (late,))
-        self.assert_unjudged_trees_kept(results, judged)
 
     def test_a_session_end_budget_is_its_value_minus_a_tail(self):
         # N is 10 s and the second tree read starts at 9.99 s. A budget of exactly N would let that
@@ -12120,30 +12103,17 @@ class SweepFinishesTests(unittest.TestCase):
                          "a %s budget read a tree folder" % (value,))
 
     def test_a_nan_deadline_has_no_time_left_and_judges_no_tree(self):
-        # `nan - 7.5` is nan, and min(12, nan) is 12, so only the NaN branch makes the budget 0.
+        # `_judge_seconds` gives a NaN no time left, so only its NaN branch makes the budget 0.
         # A NaN is no time left, never no deadline.
         self.assert_no_tree_judged("nan")
 
     def test_a_negative_deadline_has_no_time_left_and_judges_no_tree(self):
         self.assert_no_tree_judged("-5")
 
-    def test_a_7_5_second_deadline_is_all_tail_so_its_budget_is_zero(self):
-        self.assert_no_tree_judged("7.5")
-
-    def test_a_25_second_deadline_gives_a_12_second_budget(self):
-        # 25 minus the 7.5 s tail is 17.5 s, so the 12 s cap is the bound. A 6 s tick puts the tree
-        # reads at 0, 6, 12 and 18 s: 0 and 6 start, 12 is refused. A 17.5 s budget would start the
-        # read at 12 s, and a 10 s tick cannot tell 12 s from 17.5 s.
-        clock = [0.0]
-        _calls, results, judged = self.run_pass(["--confirm", "--deadline-seconds", "25"],
-                                                clock=clock, tick=6.0)
-        self.assertGreaterEqual(clock[0], 12.0, "the pass never reached 12 s, so this case "
-                                                "proved nothing")
-        self.assertEqual(len(judged), 2, "a 25 s deadline judged %r; its budget is 12 s, so 2 "
-                                         "trees start before 12 s" % (judged,))
-        late = self.tree_reads_at_or_after(12.0)
-        self.assertEqual(late, [], "a 25 s deadline read a tree at or past 12 s: %r" % (late,))
-        self.assert_unjudged_trees_kept(results, judged)
+    def test_a_deadline_of_the_tail_row_has_no_time_left(self):
+        # The tail row is the whole deadline, so the budget is 0. The row's own text is passed, so no
+        # number is typed here.
+        self.assert_no_tree_judged(str(DEADLINE_TAIL))
 
 
 # --------------------------------------------------------------------------- fast sweep on big repos
