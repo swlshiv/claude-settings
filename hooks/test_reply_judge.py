@@ -3176,6 +3176,15 @@ STATE_CLAIM_JUDGED = (  # (shape, reply): each shape of STATE_CLAIM, and its cur
     ("says nothing true", "Done: the trailer check says nothing true, so the push is refused."),
     ("can say nothing true", "Done: a Case: line can say nothing true, so the trailer is refused."),
     ("cannot say anything true", "Done: a Case: line cannot say anything true, so the trailer is refused."),
+    # Absence wording: a tool or program reads as missing, so the claim needs a PATH probe. The incident row quotes the
+    # error and states the claim outside the quotes, so only the unquoted claim can trigger.
+    ("not installed, error quoted", 'Done: python -m ruff printed "No module named ruff", so ruff is not installed on this PC.'),
+    ("is not on PATH", "Done: ruff is not on PATH here, so the lint step was skipped."),
+    ("No module named", "Done: the lint step stopped at No module named ruff, so it was skipped."),
+    ("command not found", "Done: ruff: command not found, so the lint step was skipped."),
+    ("is not on this machine", "Done: ruff is not on this machine, so the lint step was skipped."),
+    ("is not on this PC", "Done: ruff is not on this PC, so the lint step was skipped."),
+    ("capitals, Not Installed", "Done: Ruff Is Not Installed On This PC, so the lint step was skipped."),
 )
 STATE_CLAIM_QUOTED = (  # the claim sits inside quotes: the owner's words, not the session's claim
     ("straight quotes", 'Done: the owner wrote "GCM has no stored login here", so the lane took it as the task.'),
