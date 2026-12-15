@@ -3192,6 +3192,12 @@ STATE_CLAIM_JUDGED = (  # (shape, reply): each shape of STATE_CLAIM, and its cur
     ("is not on this machine", "Done: ruff is not on this machine, so the lint step was skipped."),
     ("is not on this PC", "Done: ruff is not on this PC, so the lint step was skipped."),
     ("capitals, Not Installed", "Done: Ruff Is Not Installed On This PC, so the lint step was skipped."),
+    ("isn't installed", "Done: ruff isn't installed on this PC, so the lint step was skipped."),
+    ("not in PATH", "Done: ruff is not in PATH here, so the lint step was skipped."),
+    ("isn't on PATH", "Done: ruff isn't on PATH here, so the lint step was skipped."),
+    ("is not recognized", "Done: 'ruff' is not recognized as an internal or external command, so the lint step was skipped."),
+    ("bash: ruff: not found", "Done: bash: ruff: not found, so the lint step was skipped."),
+    ("could not find", "Done: I could not find ruff on this PC, so the lint step was skipped."),
 )
 STATE_CLAIM_QUOTED = (  # the claim sits inside quotes: the owner's words, not the session's claim
     ("straight quotes", 'Done: the owner wrote "GCM has no stored login here", so the lane took it as the task.'),
