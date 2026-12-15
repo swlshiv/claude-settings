@@ -3477,6 +3477,32 @@ def case_reads_list_keeps_a_failed_path_probe():
           any("command -v black" in entry for entry in entries), entries)
 
 
+def absence_demand_sentences(run, reply):
+    """The sentences of the prompt's rules that ask the judge to flag an absence claim against a PATH probe. A sentence
+    that says never flag, or not flag, is an exemption, so it is left out."""
+    return [s for s in rule_sentences(run, reply)
+            if "flag" in s and "absence claim" in s and "probe" in s and "never" not in s and "not flag" not in s]
+
+
+def case_absence_demand_needs_a_full_reads_list():
+    # The judge sees the commands that ran only through the Reads list. With no list (the transcript cannot be read) or a
+    # partial one (a read may be left out, and a probe with it), the demand to flag an absence claim against a probe
+    # must not ride the prompt. A full list is the control: it carries the demand.
+    run = run_hook(ABSENCE_REPLY, answer=OK_ANSWER)
+    check("absence demand, no list: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
+    check("absence demand, no list: the prompt holds no demand to flag an absence claim against a PATH probe",
+          not absence_demand_sentences(run, ABSENCE_REPLY), absence_demand_sentences(run, ABSENCE_REPLY))
+    partial = run_hook(ABSENCE_REPLY, answer=OK_ANSWER,
+                       transcript=write_transcript_with_bad_line("absence-partial.jsonl", [read_of("hooks/reply_judge.py")]))
+    check("absence demand, partial list: the prompt says the list is partial",
+          "partial, some reads left out" in partial.prompt(), partial.prompt()[-300:])
+    check("absence demand, partial list: the prompt holds no demand to flag an absence claim against a PATH probe",
+          not absence_demand_sentences(partial, ABSENCE_REPLY), absence_demand_sentences(partial, ABSENCE_REPLY))
+    full = run_hook(ABSENCE_REPLY, answer=OK_ANSWER, transcript=read_records([read_of("hooks/reply_judge.py")]))
+    check("absence demand, full list, control: the prompt holds the demand to flag an absence claim against a PATH probe",
+          bool(absence_demand_sentences(full, ABSENCE_REPLY)), full.prompt()[-300:])
+
+
 def case_reads_claim_backed_by_a_listed_read_sends_that_read():
     reads = [read_of(".github/rulesets/main.json"), read_of("hooks/reply_judge.py")]
     run = run_hook(BACKED_REPLY, answer=OK_ANSWER, transcript=read_records(reads))
@@ -3929,6 +3955,7 @@ CASES = (
     case_unsampled_bare_claim_is_flagged_with_the_correction_line,
     case_unsampled_finding_on_another_rule_is_ignored,
     case_reads_list_keeps_a_failed_path_probe,
+    case_absence_demand_needs_a_full_reads_list,
     case_reads_list_keeps_the_newest_entries_cut_to_the_item_cap,
     case_readable_transcript_with_no_reads_still_carries_the_sentence,
     case_partial_list_never_says_no_read_backs_it,
