@@ -4265,6 +4265,22 @@ class TypedTimeBoundTests(unittest.TestCase):
                          "a time bound is typed into the reap or the sweep, so a run can stop on a limit "
                          "nobody set:\n  %s" % "\n  ".join(typed))
 
+    # The two bounds janitor/sweep.py types itself for the SessionEnd run: the judging budget, and the tail kept back
+    # from the caller's deadline. Each bounds a run, so a number typed for it is a limit nobody set (decision
+    # hang-stop). REAP_MODULES does not read sweep.py: its other time names are idle ages and a throttle window.
+    RUN_BOUND_NAMES = ("JUDGE_BUDGET_SECONDS", "DEADLINE_TAIL_SECONDS")
+
+    def test_the_sweep_run_bounds_are_not_typed_numbers(self):
+        """A run bound that janitor/sweep.py types as a number at module scope. The name may be gone, or bound to a
+        read of a row: a value read from a call types nothing, so the constants scan passes it."""
+        with open(os.path.join(HERE, "sweep.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename="sweep.py")
+        typed = ["%s, line %d" % (name, line)
+                 for line, name in _typed_time_constants(tree) if name in self.RUN_BOUND_NAMES]
+        self.assertEqual(typed, [],
+                         "janitor/sweep.py types a SessionEnd run's time bound as a number, so a run can stop on a "
+                         "limit nobody set: %s" % ", ".join(typed))
+
     def test_the_reap_and_sweep_pass_no_typed_number_as_a_timeout_or_deadline(self):
         """A timeout, deadline or give_up_at keyword, or a deadline name, that takes a number typed in the
         source, directly or through a module constant that holds one, passes a limit nobody set."""
