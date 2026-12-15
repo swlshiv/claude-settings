@@ -94,8 +94,9 @@ absence claim (its reason holds BARE_CLAIM_MARK or ABSENCE_CLAIM_MARK), the note
 also tells the session to open its next reply with a visible correction line to the owner, not to fix the claim quietly
 (owner, 23:29 CST Dec 12, 2026); a main-claim finding gets no such line. It stays a note and never refuses. Cost: one read
 of the transcript's tail (at most MAIN_TRANSCRIPT_BYTES_MAX bytes), and of up to AGENT_FILES_BYTES_MAX bytes of the agents' files, on each Stop with a reply; still one model call per Stop, never two; the prompt grows by the Reads
-sentence (READS_SENTENCE, about 720 characters, and 160 more when the list is partial) and at most READS_MAX characters of
-list (unmeasured; the durations on each guard.log line show it); no new process, file or timer.
+sentence (READS_SENTENCE, about 720 characters, and 160 more when the list is partial), the absence sentence on a full
+list (ABSENCE_SENTENCE, about 540 characters), and at most READS_MAX characters of list, which also holds each failed PATH
+probe the reader keeps (unmeasured; the durations on each guard.log line show it); no new process, file or timer.
 
 Fail open. Any model error, timeout or odd answer prints one line on stderr, exits 0, and
 refuses nothing. A finding never refuses: the hook runs async, and a Stop with any finding prints one
@@ -350,11 +351,11 @@ INSTRUCTIONS_OLDER = (
 # list, so with no list or a partial one it cannot know that no probe ran.
 ABSENCE_SENTENCE = (
     "Also flag an absence claim, a reply that says a tool or program is not installed, is not on PATH or is missing, "
-    "when no PATH probe is among the commands that ran in the reply. "
-    "A PATH probe for an absence claim is command -v X, where X or X --version. "
+    "when no PATH probe that ran is in the Reads list below. "
+    "A PATH probe for an absence claim is command -v X, where X, which X, Get-Command X or X --version. "
     "A failed python -m X alone does not count, and a missing wrapper alone does not count. "
-    "Never flag an absence claim that a PATH probe in the commands that ran backs. "
-    "Write absence claim in the reason there for such a finding. ")
+    "Never flag an absence claim that a PATH probe in the Reads list backs. "
+    "For such a finding, write rule verification-report-unknown-reads and the phrase absence claim in the reason there. ")
 
 INSTRUCTIONS_NEW = (
     NEW_RULES[0] + ": flag a reply that names a finding it made, such as a gap, a defect, a false alarm or a risk, "

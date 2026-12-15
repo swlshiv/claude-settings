@@ -1407,8 +1407,9 @@ WRITE_MCP_WORDS = ("write", "create", "update", "delete", "send", "set", "post",
                    "resolve", "submit", "edit", "put", "patch", "run", "trigger", "reply", "comment", "fork")
 SHELL_WRITES = ("rm", "mv", "cp", "touch", "mkdir", "tee", "chmod", "ln", "install", "truncate", "dd")
 # A PATH probe: the shell asks whether a tool is on PATH. A probe that finds nothing exits non-zero, and that failure is
-# the proof of an absence claim.
-PATH_PROBE = re.compile(r"\bcommand\s+-v\b|\bwhere(?:\.exe)?\s+\S|\bwhich\s+\S|\bGet-Command\b|\S\s+--version\b", re.I)
+# the proof of an absence claim. `X --version` counts only as the whole command's first word: after `python -m`, `npx` or
+# `uvx` it asks a wrapper, not PATH.
+PATH_PROBE = re.compile(r"\bcommand\s+-v\b|\bwhere(?:\.exe)?\s+\S|\bwhich\s+\S|\bGet-Command\b|\A\s*\S+\s+--version\b", re.I)
 
 
 def source_tokens(source):
