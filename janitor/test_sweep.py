@@ -4113,8 +4113,8 @@ def _typed_timeouts(fn):
 
 
 class TypedTimeBoundTests(unittest.TestCase):
-    """The sweep's reads that time out at 60 s set no bound of their own. A run stops on time only
-    on a hang (decision `hang-stop`), so a number typed into one of these calls is a limit nobody set."""
+    """The sweep's reads set no time bound of their own. A run stops on time only on a hang (decision
+    `hang-stop`), so a number typed into one of these calls is a limit nobody set."""
 
     NAMED = ("sim_read_devices", "sim_tier", "_open_file_holders", "_open_files_under",
              "_all_cwds_macos", "_read_all_cwds_macos")
@@ -5667,7 +5667,8 @@ class AgentEndLogReadTests(unittest.TestCase):
 
 class AgentEndReapBatchTests(unittest.TestCase):
     """janitor/agent_end_reap.py reads every process's cwd in ONE batch call, never one call per
-    pid: about 1,300 pids at 27 ms each overrun the 60 s hook timeout. The fake table answers
+    pid: about 1,300 pids at 27 ms each take about 35 s in one hook run. No limit of ours stops that
+    run; the app's own hook limit applies. The fake table answers
     `lsof` only (macOS cwd read), and counts every `lsof` call. A per-pid read carries `-p PID`,
     a batch read does not."""
 
