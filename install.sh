@@ -292,7 +292,7 @@ STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
 # The launcher settings.json runs in place of guard.py. It is no guard module (no guard_ name), yet it carries the
 # stamp, so its landing logs the id. install.ps1 holds the same name ($LauncherName).
 LAUNCHER_NAME='launch_guard.py'
-STAMP_CR="$(printf '\r')"
+CR_CHAR="$(printf '\r')"   # one CR: the stage_file stamp line keeps one before its end, list_line_clean removes them
 INSTALL_FAILED=0
 # mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s (the budget of Move-OverFile in install.ps1), because
 # Windows refuses a rename over a file a running reader holds open. The last try's stderr is printed.
@@ -759,7 +759,7 @@ retire_recorded() {
 # list_line_clean LINE: sets LL_OUT to LINE with every CR removed, any # comment cut off and the outer blanks
 # trimmed. The result of `tr -d '\r' | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//'`, with no process start.
 list_line_clean() {
-  LL_OUT=${1//"$STAMP_CR"/}
+  LL_OUT=${1//"$CR_CHAR"/}
   LL_OUT=${LL_OUT%%\#*}
   LL_OUT=${LL_OUT#"${LL_OUT%%[![:space:]]*}"}
   LL_OUT=${LL_OUT%"${LL_OUT##*[![:space:]]}"}
@@ -1007,7 +1007,7 @@ gen_abort() {
 stage_file() {
   case "$1" in
     */guard.py|*/guard_*.py|*/"$LAUNCHER_NAME")
-      sed "s/^$STAMP_PLACEHOLDER\($STAMP_CR\{0,1\}\)\$/INSTALL_ID = \"$INSTALL_ID_VALUE\"\1/" "$1" > "$2" ;;
+      sed "s/^$STAMP_PLACEHOLDER\($CR_CHAR\{0,1\}\)\$/INSTALL_ID = \"$INSTALL_ID_VALUE\"\1/" "$1" > "$2" ;;
     *) cp "$1" "$2" ;;
   esac
 }
