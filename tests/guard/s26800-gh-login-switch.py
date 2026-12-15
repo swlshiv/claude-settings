@@ -203,6 +203,28 @@ gl("printenv beside a token set is refused: it prints the token", "deny",
 gl("env piped to grep for token beside a token set is refused: it prints the token", "deny",
    "( export GH_TOKEN=$(gh auth token -u shivinate7); env | grep -i token; gh pr view 3 )", "Write-Output done")
 
+# A token segment closes itself, so the login resets: a gh command after it runs as the machine login.
+gl("a token subshell that closes itself, then gh, is refused: the login resets", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7) )\ngh pr merge 3", "Write-Output done")
+gl("a token subshell with gh inside, then a non-gh command, is allowed", "allow",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 )\necho done",
+   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN\nWrite-Output done")
+gl("a token block split over lines, then gh after its close, is refused: the login resets", "deny",
+   "(\nexport GH_TOKEN=$(gh auth token -u shivinate7)\ngh pr view 3\n)\ngh pr merge 3", "Write-Output done")
+gl("a token block split over lines, then a non-gh command after its close, is allowed", "allow",
+   "(\nexport GH_TOKEN=$(gh auth token -u shivinate7)\ngh pr view 3\n)\necho done",
+   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN\nWrite-Output done")
+gl("a token subshell with no space before its close, then gh, is refused: the login resets", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3); gh pr merge 3", "Write-Output done")
+gl("a token subshell with no space before its close, then a non-gh command, is allowed", "allow",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3); echo done",
+   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN\nWrite-Output done")
+# set and a bare export list the environment, which holds the token, so each is refused beside a token set.
+gl("set beside a token set is refused: it lists the environment", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); set; gh pr view 3 )", "Write-Output done")
+gl("a bare export beside a token set is refused: it lists the environment", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); export; gh pr view 3 )", "Write-Output done")
+
 # A decision is not judged: it carries the command, with the form lines and gain and lose, and no token.
 wp_write("gh login switch: a decision that holds a gh command with no token is not judged", "allow", "gh-login-switch",
          {"id": GL_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "title": "Protect main on claude-settings?",
@@ -221,6 +243,10 @@ wp_write("gh login switch: a str_replace that adds a gh command with no token to
 wp_write("gh login switch: a str_replace on command that adds a token, then gh, is allowed", "allow",
          "gh-login-switch", None, action="str_replace", doc_id=GL_DOC, field="command",
          old_str="step one", new_str="( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr merge 5 )")
+# A token subshell that closes itself does not cover the gh line after it, whichever path writes the text.
+wp_write("gh login switch: a str_replace that adds a token subshell that closes itself, then gh, is denied", "deny",
+         "gh-login-switch", None, action="str_replace", doc_id=GL_DOC, field="command",
+         old_str="step one", new_str="( export GH_TOKEN=$(gh auth token -u shivinate7) )\ngh pr merge 3")
 wp_write("gh login switch: a str_replace on command with no gh text is allowed", "allow",
          "gh-login-switch", None, action="str_replace", doc_id=GL_DOC, field="command",
          old_str="step one", new_str="step two")
