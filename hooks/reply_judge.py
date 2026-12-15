@@ -247,9 +247,12 @@ STOPWORDS = frozenset(
 # The gh login clause of output-never-hand-off-doable-step (decision act-in-place): a gh command runs as
 # whichever login is active on the owner's computer.
 GH_SWITCH_SENTENCE = ("A block that hands the owner a gh command takes its login, after any cd, through GH_TOKEN from "
-                      "gh auth token -u %s, scoped to the block (a bash subshell, or PowerShell that ends with "
-                      "Remove-Item Env:GH_TOKEN), and uses %s only for a repo %s cannot reach; "
-                      "flag a block with no such login, and a block with gh auth switch or one that prints the token. "
+                      "gh auth token -u %s, scoped to the block, and stops when the token is empty, because an empty "
+                      "GH_TOKEN makes gh run as the machine login (bash: a subshell with a [ -n \"$GH_TOKEN\" ] || exit 1 "
+                      "check before the first gh command; PowerShell: one & { ... } statement that throws when the token "
+                      "is empty and ends with Remove-Item Env:GH_TOKEN in a finally), and uses %s only for a repo %s "
+                      "cannot reach; flag a block with no such login or no stop on an empty token, and a block with "
+                      "gh auth switch or one that prints the token. "
                       % (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_DEFAULT_LOGIN))
 
 INSTRUCTIONS_OLDER = (

@@ -888,14 +888,21 @@ def command_in_item_hit(data) -> str:
 GH_LOGINS = (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN)
 GH_LOGIN_REASON = ("A gh command handed to the owner runs as whichever gh login is active on his computer, and "
                    "`gh auth switch` changes that login for every session and terminal there. Take the login "
-                   "through GH_TOKEN, scoped to the block, before the first gh command: in bash the subshell "
-                   "`( export GH_TOKEN=$(gh auth token -u %s); gh ...; gh ... )`, never a bare `export` line; in PowerShell "
-                   "`$env:GH_TOKEN = (gh auth token -u %s)`, the gh commands, then `Remove-Item Env:GH_TOKEN`. "
+                   "through GH_TOKEN, scoped to the block, before the first gh command. If `gh auth token` fails, "
+                   "GH_TOKEN stays empty and gh falls back to that machine login, so the block checks the token and stops. "
+                   "Bash: the subshell `( export GH_TOKEN=$(gh auth token -u %s); [ -n \"$GH_TOKEN\" ] || exit 1; gh ...; gh ... )`, "
+                   "never a bare `export` line. PowerShell 5.1: one wrapped statement `& { $env:GH_TOKEN = (gh auth token -u %s); "
+                   "if (-not $env:GH_TOKEN) { throw 'no token' }; try { gh ...; gh ... } finally "
+                   "{ Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }`, never `exit`. "
                    "Each shell takes only its own form. Use `gh auth token -u %s` instead only for a repo %s cannot reach. "
                    "Never print the token: no `echo $GH_TOKEN`, no bare `gh auth token`, no `gh auth status -t`, "
                    "no `set`, `set -x`, `printenv`, `env` or bare `export` beside the token."
                    % (GH_DEFAULT_LOGIN, GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_DEFAULT_LOGIN))
 GH_NO_TOKEN = "gh command with no GH_TOKEN login before it"
+# An empty GH_TOKEN makes gh fall back to the machine login, so the first gh command needs a check that stops first.
+GH_NO_CHECK_BASH = "gh command before a check that stops when GH_TOKEN is empty: `[ -n \"$GH_TOKEN\" ] || exit 1`"
+GH_NO_CHECK_PS = ("gh command before `if (-not $env:GH_TOKEN) { throw ... }` in the wrapper "
+                  "(PowerShell stops on throw, never on exit)")
 GH_WORD = re.compile(r"(?<![\w-])gh(?![\w-])")
 GH_TOKEN_WORD = re.compile(r"GH_TOKEN", re.I)
 GH_AUTH_TOKEN = re.compile(r"(?<![\w-])gh(?:\.exe)?\s+auth\s+token(?![\w-])", re.I)
@@ -904,7 +911,13 @@ GH_AUTH_WORDS = re.compile(r"(?<![\w-])gh(?:\.exe)?\s+auth(?![\w-])", re.I)
 _TOKEN_FROM = r"\(gh auth token (?:-u|--user) ([\w-]+)\)"
 GH_TOKEN_SET_BASH = re.compile(r"export GH_TOKEN=\$" + _TOKEN_FROM, re.I)
 GH_TOKEN_SET_PS = re.compile(r"\$env:GH_TOKEN ?= ?\$?" + _TOKEN_FROM, re.I)
-GH_TOKEN_CLEAR = re.compile(r"remove-item (?:-path )?env:GH_TOKEN", re.I)
+GH_TOKEN_CLEAR = re.compile(r"remove-item (?:-path )?env:GH_TOKEN(?: -(?:erroraction|ea) silentlycontinue)?", re.I)
+# The emptiness checks, read as text. The double quotes are required: `[ -n $GH_TOKEN ]` with an empty token is `[ -n ]`, which is true,
+# and a single-quoted `'$GH_TOKEN'` is a fixed string, so neither is a check.
+GH_CHECK_BASH = re.compile(r'\(?\s*(?:\[\[?\s+-n\s+"\$\{?GH_TOKEN\}?"\s+\]\]?|test\s+-n\s+"\$\{?GH_TOKEN\}?")\s*', re.I)
+GH_EXIT_BASH = re.compile(r"\s*exit(?:\s+\d+)?\s*\)*\s*")
+GH_CHECK_PS = re.compile(r"if\s*\(\s*(?:-not\s+|!\s*)\$env:GH_TOKEN\s*\)", re.I)
+GH_PS_TOKEN = re.compile(r"\$env:GH_TOKEN", re.I)
 GH_TOKEN_ASSIGN = re.compile(r"(?:export\s+GH_TOKEN|\$env:GH_TOKEN|(?<![\w-])GH_TOKEN)\s*=", re.I)
 GH_TOKEN_UNSET = re.compile(r"(?<![\w-])unset\s+GH_TOKEN", re.I)
 # gh auth subcommands that print no token. Any other (token, switch, git-credential, an unknown one) is refused.
@@ -914,8 +927,12 @@ GH_DEFAULT_REPO_PREFIXES = tuple(owner + "/" for owner in (GH_DEFAULT_LOGIN, SET
 
 
 def _shell_reading(guard_core, script):
-    """[(segment, its tokens or None when the reader cannot parse it)] for one script type."""
-    return [(segment, guard_core.segment_tokens(segment)) for segment in guard_core.split_segments(script)]
+    """[(segment, its tokens or None when the reader cannot parse it, what closed it: `;`, `||`, newline ...)]
+    for one script type."""
+    ends = []
+    segments = guard_core.split_segments(script, ends)
+    return [(segment, guard_core.segment_tokens(segment), ends[i] if i < len(ends) else "")
+            for i, segment in enumerate(segments)]
 
 
 def _segment_gh_calls(guard_core, segment, tokens):
@@ -932,7 +949,7 @@ def _segment_gh_calls(guard_core, segment, tokens):
 
 def _gh_calls(guard_core, reading):
     """Each gh command of one shell's `reading`, in order (see _segment_gh_calls)."""
-    for segment, tokens in reading:
+    for segment, tokens, _end in reading:
         yield from _segment_gh_calls(guard_core, segment, tokens)
 
 
@@ -978,8 +995,13 @@ def _token_refusal(segment, statement, shell) -> str:
     shown = " ".join(segment.split())[:80]
     if statement:
         if statement[0] == "clear":
+            if shell == "a powershell block":
+                return "Remove-Item Env:GH_TOKEN outside the finally of the `& { ... }` wrapper that holds the token"
             return "Remove-Item Env:GH_TOKEN in %s: only PowerShell takes that form" % shell
         if statement[2]:
+            if shell == "a powershell block":
+                return ("a PowerShell `$env:GH_TOKEN` set outside `& { ... }`, or inside another set: the block is one "
+                        "wrapped statement that throws when the token is empty and clears it in finally")
             return "a PowerShell `$env:GH_TOKEN` set in %s: bash takes only the ( export ... ) subshell" % shell
         if shell == "a powershell block":
             return "a bash `export GH_TOKEN` in a powershell block: PowerShell takes only `$env:GH_TOKEN = (...)`"
@@ -1028,39 +1050,114 @@ def _gh_auth_hit(call) -> str:
     return ""
 
 
+def _ps_items(guard_core, reading):
+    """The PowerShell reading as a flat list: ("seg", text, tokens, end) for the text between braces, then
+    ("open",) and ("close",) for each `{` and `}` outside quotes. gh, the token set and the clear sit inside
+    `& { ... try { ... } finally { ... } }`, where guard_core's command reader sees no command after `try {`.
+    A segment the reader cannot parse stays whole, so it is judged as before."""
+    items = []
+    for segment, tokens, end in reading:
+        cuts = [(i, char) for i, char, quote in guard_core.walk_quotes(segment) if char in "{}" and not quote]
+        if tokens is None or not cuts:
+            items.append(("seg", segment, tokens, end))
+            continue
+        start = 0
+        for index, char in cuts + [(len(segment), "")]:
+            piece = segment[start:index]
+            if piece.strip():
+                items.append(("seg", piece, guard_core.segment_tokens(guard_core.PowerShellScript(piece)),
+                              end if not char else ""))
+            if char:
+                items.append(("open",) if char == "{" else ("close",))
+            start = index + 1
+    return items
+
+
+def _brace_frame(head):
+    """The frame a PowerShell `{` opens, by the text before it: the wrapper after `&`, `try`, `finally`, the
+    throw check's `if (-not $env:GH_TOKEN)`, or any other block."""
+    text = head.strip()
+    kind = "other"
+    if re.search(r"(?<!&)&$", text):
+        kind = "wrap"
+    elif re.search(r"(?:^|[\s;])try$", text, re.I):
+        kind = "try"
+    elif re.search(r"(?:^|[\s;])finally$", text, re.I):
+        kind = "finally"
+    elif GH_CHECK_PS.fullmatch(text):
+        kind = "check"
+    return {"kind": kind, "holds": False, "cleared": False, "throws": False}
+
+
 def _gh_script_hit(guard_core, reading, command, shell="") -> str:
     """The matched text when one shell's `reading` of `command` breaks rule gh-login-switch. `shell` is
-    "powershell", "mac" or "" (a str_replace string, which takes either form). It refuses: a gh command
-    other than a quiet `gh auth ...` with no GH_TOKEN login before it, or after the token's bash subshell
-    closed or its PowerShell Remove-Item ran; a login outside GH_LOGINS; GH_TOKEN set from anything but
-    `gh auth token -u <login>`, or in the other shell's form, or in bash outside a `( ... )` subshell; any
+    "powershell", "mac" or "" (a str_replace string read as bash). It refuses: a gh command other than a
+    quiet `gh auth ...` with no GH_TOKEN login before it, or after the token's bash subshell closed or its
+    PowerShell wrapper closed; a gh command before a check that stops when the token is empty (bash
+    `[ -n "$GH_TOKEN" ] || exit`, PowerShell `if (-not $env:GH_TOKEN) { throw ... }`), because an empty
+    token makes gh run as the machine login; a PowerShell gh command outside the wrapper's `try`; a login
+    outside GH_LOGINS; GH_TOKEN set from anything but `gh auth token -u <login>`, or in the other shell's
+    form, or in bash outside a `( ... )` subshell, or in PowerShell outside `& { ... }`; any
     `gh auth switch`; any print of the token (`gh auth token`, `gh auth status -t`, an echo, `set -x`,
     `printenv`, `env`); GH_FALLBACK_LOGIN while `command` names a repo of the GH_DEFAULT_LOGIN or the
-    SETTINGS_ORG account; a PowerShell `$env:GH_TOKEN` set that no `Remove-Item Env:GH_TOKEN` follows.
-    A segment the reader cannot parse counts as a gh command when the word gh is in it, and refuses when
-    it names the token, or names `gh auth` beside a set token: the check fails closed there."""
+    SETTINGS_ORG account; a PowerShell wrapper that holds the token and has no `Remove-Item Env:GH_TOKEN`
+    in its `finally`. A segment the reader cannot parse counts as a gh command when the word gh is in it,
+    and refuses when it names the token, or names `gh auth` beside a set token: the check fails closed there."""
+    powershell = shell == "powershell"
     default_repo = next((prefix for prefix in GH_DEFAULT_REPO_PREFIXES if prefix in command.lower()), "")
     uses_token = bool(GH_TOKEN_WORD.search(command))
     login, token_depth, depth = "", 0, 0
-    powershell_open = False
-    for segment, tokens in reading:
+    checked, awaiting_exit, head = False, False, ""   # the empty-token check passed; its `||` seen; PowerShell text before a `{`
+    stack = []   # PowerShell: the open braces, as _brace_frame frames
+    shown = {"mac": "a mac block", "powershell": "a powershell block"}.get(shell, "this text")
+    items = _ps_items(guard_core, reading) if powershell else [("seg", s, t, e) for s, t, e in reading]
+    for item in items:
+        if item[0] == "open":
+            stack.append(_brace_frame(head))
+            head = ""
+            continue
+        if item[0] == "close":
+            head = ""
+            frame = stack.pop() if stack else {"kind": "", "holds": False}
+            if frame["kind"] == "check" and frame["throws"] and login and stack and stack[-1]["kind"] == "wrap":
+                checked = True
+            if frame["kind"] == "wrap" and frame["holds"]:
+                if not frame["cleared"]:
+                    return "PowerShell GH_TOKEN set with no Remove-Item Env:GH_TOKEN in the finally of its wrapper"
+                login, checked = "", False
+            continue
+        _, segment, tokens, end = item
+        if awaiting_exit:   # the segment after `[ -n "$GH_TOKEN" ] ||` stops the subshell only when it is exit
+            checked = checked or bool(GH_EXIT_BASH.fullmatch(segment))
+            awaiting_exit = False
+        if powershell and segment.strip():
+            head = segment
         opens = closes = 0
-        if shell != "powershell":
+        if not powershell:
             opens, closes = _subshell_moves(guard_core, segment)
         depth += opens
         if GH_TOKEN_WORD.search(segment) or GH_AUTH_TOKEN.search(segment):
             statement = _token_statement(guard_core, tokens)
-            if statement and statement[0] == "clear" and shell != "mac":
-                login, powershell_open = "", False
+            if powershell and login and stack and stack[-1]["kind"] == "wrap" and GH_CHECK_PS.fullmatch(segment.strip()):
+                pass   # the condition of the throw check, read at its `{`
+            elif not powershell and login and end == "||" and GH_CHECK_BASH.fullmatch(segment):
+                awaiting_exit = True
+            elif statement and statement[0] == "clear":
+                if not (powershell and len(stack) > 1 and stack[-1]["kind"] == "finally" and stack[-2]["holds"]):
+                    return _token_refusal(segment, statement, shown)
+                stack[-2]["cleared"], login = True, ""
             else:
-                if not statement or statement[0] == "clear" or (statement[2] and shell == "mac") \
-                        or (not statement[2] and (shell == "powershell" or depth < 1)):
-                    return _token_refusal(segment, statement, {"mac": "a mac block", "powershell": "a powershell block"}.get(shell, "this text"))
+                if not statement or statement[2] != powershell:
+                    return _token_refusal(segment, statement, shown)
+                if powershell and (login or not stack or stack[-1]["kind"] != "wrap"):
+                    return _token_refusal(segment, statement, shown)
+                if not powershell and depth < 1:
+                    return _token_refusal(segment, statement, shown)
                 if statement[1] not in GH_LOGINS:
                     return "gh auth token for %s, a login outside the pair" % statement[1]
-                login = statement[1]
-                if statement[2]:
-                    powershell_open = True
+                login, checked = statement[1], False
+                if powershell:
+                    stack[-1]["holds"] = True
                 else:
                     token_depth = depth
         else:
@@ -1070,6 +1167,9 @@ def _gh_script_hit(guard_core, reading, command, shell="") -> str:
                 printed = _prints_environment(guard_core, tokens)
                 if printed:
                     return "%s beside a GH_TOKEN set can print the token" % printed
+            if powershell and tokens and stack and stack[-1]["kind"] == "check":
+                first = list(guard_core.command_indexes(tokens))[:1]
+                stack[-1]["throws"] = stack[-1]["throws"] or bool(first and guard_core.basename(tokens[first[0]]) == "throw")
             for call in _segment_gh_calls(guard_core, segment, tokens):
                 if call is not None and list(call[1:2]) == ["auth"]:
                     hit = _gh_auth_hit(call)
@@ -1078,13 +1178,17 @@ def _gh_script_hit(guard_core, reading, command, shell="") -> str:
                     continue
                 if not login:
                     return GH_NO_TOKEN
+                if not checked:
+                    return GH_NO_CHECK_PS if powershell else GH_NO_CHECK_BASH
+                if powershell and not any(frame["kind"] == "try" for frame in stack):
+                    return "gh command outside the try of the wrapper: a failure there leaves the token set"
                 if login == GH_FALLBACK_LOGIN and default_repo:
                     return "gh command as %s on a %s repo" % (GH_FALLBACK_LOGIN, default_repo)
         depth = max(0, depth - closes)
         if token_depth and depth < token_depth:   # the subshell that held the token is closed
-            login, token_depth = "", 0
-    if powershell_open:
-        return "PowerShell GH_TOKEN set with no Remove-Item Env:GH_TOKEN after it"
+            login, token_depth, checked = "", 0, False
+    if any(frame["holds"] for frame in stack):
+        return "PowerShell GH_TOKEN set in a wrapper that never closes"
     return ""
 
 
@@ -1095,9 +1199,9 @@ def _command_reading(guard_core, shell, text):
     if shell == "powershell":
         return _shell_reading(guard_core, guard_core.PowerShellScript(text))
     reading = _shell_reading(guard_core, guard_core.PosixScript(text))
-    if not shell and any(tokens is None for _, tokens in reading):
+    if not shell and any(tokens is None for _, tokens, _end in reading):
         powershell = _shell_reading(guard_core, guard_core.PowerShellScript(text))
-        if all(tokens is not None for _, tokens in powershell):
+        if all(tokens is not None for _, tokens, _end in powershell):
             return powershell
     return reading
 
@@ -1153,7 +1257,9 @@ def gh_login_hit(data) -> str:
         if not isinstance(text, str) or not (GH_WORD.search(text) or GH_TOKEN_WORD.search(text)):
             continue
         import guard_core
-        hit = _gh_script_hit(guard_core, _command_reading(guard_core, shell, text), text, shell)
+        # A string that sets `$env:GH_TOKEN` is PowerShell's: its wrapper is read as PowerShell, never as bash.
+        reader = shell or ("powershell" if GH_PS_TOKEN.search(text) else "")
+        hit = _gh_script_hit(guard_core, _command_reading(guard_core, reader, text), text, reader)
         if hit:
             return "%s: %s" % (shell, hit) if shell else hit
     return ""
