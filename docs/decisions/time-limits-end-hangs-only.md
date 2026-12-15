@@ -170,3 +170,7 @@ Docs only. This record adds no process, file, timer or log. Each cost line in th
 
 Kind: process
 Home: hooks/limits.json
+
+## Owner ruling: no cap on the caseF4/caseF6 run
+
+Owner, 13:10 CST, 2026-12-15, in lane guardset-crlf-windows: "delete the cap on the time". The 180 s `timeout` on the caseF4/caseF6 run in `lint/check_unknown_reads_contract.py` is removed. That run timed out on the owner's Windows PC (197 s measured). A hang there ends at the job cap. Owner, 13:46 CST, 2026-12-15: "leave it bare for now, there's other work to do to caps outside of ur purview". The steps stay unwrapped; wrapping them in `bin/verdict` is other work on caps, not this lane.
