@@ -42,7 +42,7 @@ Source: a side session's census and probes, on the owner's Windows PC, 2026-12-1
 - install.sh with its MINGW exit removed: exit 0. It landed the same files as install.ps1, plus `bin/rm`: 558 links against 557.
 - Rerun: install.sh 915 s at about 94% CPU. install.ps1 24 s. install.sh starts about 4,500 subprocesses a run: basename 2,199, readlink 1,116, tr 585.
 - The post-merge hook fires on an `--ff-only` merge.
-- HKCU\Environment writes from the app's Bash are not redirected by MSIX. This conflicts with an older Excel case on the same PC: an add-in key written from the app's Bash on 2026-10-19 did not reach Excel. Cause unmeasured.
+- HKCU\Environment writes from the app's Bash are not redirected by MSIX (probe, 2026-12-15).
 - One shard of 40 of `hooks/test_install_src.sh`, on Windows: 6 cases in 3645 s (about 61 min). 2 pass, 4 fail. `case1`, `guardsw1` and `mergepin2` are cloud or dispatch cases. `retired10` fails on a local link-removal bug (Migration step 2e).
 
 Unmeasured:
