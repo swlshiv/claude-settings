@@ -8281,7 +8281,8 @@ class AgentEndSettleEndsOnNoProgressTests(unittest.TestCase):
         cls.reap, cls.sweep = agent_end_reap, sweep
 
     def run_settle(self, answers):
-        """stop_and_settle on a tree named /tree, with the stop sent to ALIVE. Returns the reason, the reads taken and
+        """stop_and_settle on a tree named /tree, with the stop sent to ALIVE. ANSWERS is a list, one answer per read
+        with the last repeating, or a function of the read number (1 up). Returns the reason, the reads taken and
         the decision the settle wrote."""
         taken = []
 
@@ -8289,6 +8290,8 @@ class AgentEndSettleEndsOnNoProgressTests(unittest.TestCase):
             taken.append(path)
             if len(taken) > self.HANG_GUARD_READS:
                 return set(), []
+            if callable(answers):
+                return answers(len(taken)), []
             return answers[min(len(taken), len(answers)) - 1], []
 
         clock = _VirtualClock()
@@ -8314,6 +8317,29 @@ class AgentEndSettleEndsOnNoProgressTests(unittest.TestCase):
         reason, _reads, decision = self.run_settle([{self.ALIVE}, set()])
         self.assertIsNone(reason, "a process that exited after the stop still kept its tree: %r" % (reason,))
         self.assertEqual(decision.get("signalled"), ["sent"])
+
+    def test_a_survivor_with_a_fresh_pid_on_every_read_ends_the_settle_within_a_few_reads(self):
+        """A new pid is not progress. The survivor never goes, so the settle ends on the first re-read with no progress
+        on the first-read set, a few reads in. The stub answers empty past HANG_GUARD_READS, so a build that churns
+        on fails this case on its read count, not by hanging."""
+        reason, reads, _decision = self.run_settle(lambda read: {self.ALIVE, 9000 + read})
+        self.assertLessEqual(reads, 3, "the settle read the table %d times with pid %d alive and a fresh pid on every "
+                                       "read: a new pid kept it going, not a re-read with no progress"
+                             % (reads, self.ALIVE))
+        self.assertIsNotNone(reason, "a process still alive after the settle kept nothing: the tree would be reaped")
+        self.assertTrue(str(reason).startswith("process-inside"), "the keep reason is %r, want process-inside" % (reason,))
+        self.assertIn(str(self.ALIVE), str(reason), "the keep reason does not name pid %d: %r" % (self.ALIVE, reason))
+
+    def test_a_process_exiting_on_read_3_is_waited_for_then_the_settle_stops_on_the_survivor(self):
+        """Progress, then stop. Pid 4301 goes on read 2 and pid 4302 on read 3, so each of those reads shows progress
+        and the settle reads on. Read 4 shows none, and the settle ends there, keeping the survivor only."""
+        reason, reads, _decision = self.run_settle([{4301, 4302, self.ALIVE}, {4302, self.ALIVE}, {self.ALIVE}])
+        self.assertEqual(reads, 4, "the settle read the table %d times, not 4: a process that exits on read 3 was not "
+                                   "waited for, or the settle went on past a read with no progress" % reads)
+        self.assertTrue(str(reason).startswith("process-inside"), "the keep reason is %r, want process-inside" % (reason,))
+        self.assertIn(str(self.ALIVE), str(reason), "the keep reason does not name the survivor %d: %r"
+                      % (self.ALIVE, reason))
+        self.assertNotIn("4302", str(reason), "the keep reason names pid 4302, which exited on read 3: %r" % (reason,))
 
 
 class AgentEndLeastRecentFirstTests(_AgentEndFixture):
@@ -11849,6 +11875,18 @@ class SweepFinishesTests(unittest.TestCase):
         removed = [n for n, d in decisions.items() if d["action"] == "reap" and not d.get("error")]
         self.assertLessEqual(len(removed), len(judged),
                              "the pass removed %r, more than the %r it judged" % (removed, judged))
+
+    def test_the_judge_budget_is_the_deadline_less_the_tail_with_no_cap_of_ours(self):
+        # A deadline of 40 s leaves 40 s less the tail row for judging. At 10 s a tree, a tree starts at each of 0, 10,
+        # 20 and 30 s; each start before the budget's end is judged. A 12 s cap of ours would judge only the 0 s and
+        # 10 s trees, so this case is red under that cap.
+        clock = [0.0]
+        _calls, _results, judged = self.run_pass(["--confirm", "--deadline-seconds", "40"], clock=clock, tick=10.0)
+        budget = 40.0 - DEADLINE_TAIL
+        expected = [t for t in (0, 10, 20, 30, 40) if t < budget]
+        self.assertEqual(len(judged), len(expected), "a %g s judge budget (40 s deadline less the tail row) at 10 s a "
+                                                     "tree judges %d trees; the pass judged %d: %r"
+                         % (budget, len(expected), len(judged), judged))
 
     def test_the_oldest_idle_tree_is_judged_first(self):
         listed = [os.path.basename(e["path"]) for e in sweep.parse_worktree_list(self.repo) or []
