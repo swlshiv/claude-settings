@@ -893,7 +893,7 @@ GH_LOGIN_REASON = ("A gh command handed to the owner runs as whichever gh login 
                    "`$env:GH_TOKEN = (gh auth token -u %s)`, the gh commands, then `Remove-Item Env:GH_TOKEN`. "
                    "Each shell takes only its own form. Use `gh auth token -u %s` instead only for a repo %s cannot reach. "
                    "Never print the token: no `echo $GH_TOKEN`, no bare `gh auth token`, no `gh auth status -t`, "
-                   "no `set -x`, `printenv` or `env` beside the token."
+                   "no `set`, `set -x`, `printenv`, `env` or bare `export` beside the token."
                    % (GH_DEFAULT_LOGIN, GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_DEFAULT_LOGIN))
 GH_NO_TOKEN = "gh command with no GH_TOKEN login before it"
 GH_WORD = re.compile(r"(?<![\w-])gh(?![\w-])")
@@ -909,9 +909,6 @@ GH_TOKEN_ASSIGN = re.compile(r"(?:export\s+GH_TOKEN|\$env:GH_TOKEN|(?<![\w-])GH_
 GH_TOKEN_UNSET = re.compile(r"(?<![\w-])unset\s+GH_TOKEN", re.I)
 # gh auth subcommands that print no token. Any other (token, switch, git-credential, an unknown one) is refused.
 GH_AUTH_QUIET = ("login", "logout", "refresh", "status", "setup-git")
-# A segment's leading `(` and trailing ` )` marks, which open and close a bash subshell.
-SUBSHELL_OPENS = re.compile(r"\s*((?:\(\s*)+)")
-SUBSHELL_CLOSES = re.compile(r"((?:\s\)\s*)+)$")
 # The repo prefixes the fallback login cannot reach: the person's own account and the org that now owns the repos.
 GH_DEFAULT_REPO_PREFIXES = tuple(owner + "/" for owner in (GH_DEFAULT_LOGIN, SETTINGS_ORG))
 
@@ -937,6 +934,23 @@ def _gh_calls(guard_core, reading):
     """Each gh command of one shell's `reading`, in order (see _segment_gh_calls)."""
     for segment, tokens in reading:
         yield from _segment_gh_calls(guard_core, segment, tokens)
+
+
+def _subshell_moves(guard_core, segment):
+    """(opens, closes) of the bash subshells one segment opens and closes. Only a `(` or `)` outside
+    quotes counts, and a `$( ... )` pair counts for neither. A `)` with no `(` before it in the segment
+    closes a subshell an earlier segment opened."""
+    stack, opens, closes = [], 0, 0
+    for index, char, quote in guard_core.walk_quotes(segment):
+        if quote:
+            continue
+        if char == "(":
+            command_substitution = index > 0 and segment[index - 1] == "$"
+            stack.append(command_substitution)
+            opens += not command_substitution
+        elif char == ")":
+            closes += not stack.pop() if stack else 1
+    return opens, closes
 
 
 def _token_statement(guard_core, tokens):
@@ -981,7 +995,7 @@ def _token_refusal(segment, statement, shell) -> str:
 
 def _prints_environment(guard_core, tokens) -> str:
     """The command in one segment's tokens that dumps the environment or traces commands, or "". Beside a
-    GH_TOKEN set each one can print the token: `set -x`, `printenv`, a bare `env`, `export -p`,
+    GH_TOKEN set each one can print the token: `set -x`, a bare `set`, `printenv`, a bare `env` or `export`, `export -p`,
     `declare -x`, and PowerShell's `Get-ChildItem Env:`."""
     if [t for t in tokens if t not in ("(", ")")] == ["env"]:   # command_indexes names no command for a bare env
         return "env"
@@ -989,8 +1003,10 @@ def _prints_environment(guard_core, tokens) -> str:
         word, args = guard_core.basename(tokens[i]), [a for a in tokens[i + 1:] if a != ")"]
         if word == "printenv":
             return word
-        if word == "set" and any(a == "xtrace" or (a.startswith("-") and "x" in a) for a in args):
-            return "set -x"
+        if word == "set" and (not args or any(a == "xtrace" or (a.startswith("-") and "x" in a) for a in args)):
+            return "set -x" if args else "set"
+        if word == "export" and not args:
+            return "export"
         if word in ("export", "declare", "typeset") and any(a in ("-p", "-x") for a in args):
             return word + " " + args[0]
         if word in ("gci", "dir", "ls", "get-childitem", "get-item", "gi") and any(a.lower().startswith("env:") for a in args):
@@ -1028,46 +1044,45 @@ def _gh_script_hit(guard_core, reading, command, shell="") -> str:
     login, token_depth, depth = "", 0, 0
     powershell_open = False
     for segment, tokens in reading:
+        opens = closes = 0
         if shell != "powershell":
-            opens = SUBSHELL_OPENS.match(segment)
-            depth += opens.group(1).count("(") if opens else 0
+            opens, closes = _subshell_moves(guard_core, segment)
+        depth += opens
         if GH_TOKEN_WORD.search(segment) or GH_AUTH_TOKEN.search(segment):
             statement = _token_statement(guard_core, tokens)
             if statement and statement[0] == "clear" and shell != "mac":
                 login, powershell_open = "", False
-                continue
-            if not statement or statement[0] == "clear" or (statement[2] and shell == "mac") \
-                    or (not statement[2] and (shell == "powershell" or depth < 1)):
-                return _token_refusal(segment, statement, {"mac": "a mac block", "powershell": "a powershell block"}.get(shell, "this text"))
-            if statement[1] not in GH_LOGINS:
-                return "gh auth token for %s, a login outside the pair" % statement[1]
-            login = statement[1]
-            if statement[2]:
-                powershell_open = True
             else:
-                token_depth = depth
-            continue
-        if tokens is None and login and GH_AUTH_WORDS.search(segment):
-            return "text the reader cannot parse names gh auth beside a token set: `%s`" % " ".join(segment.split())[:80]
-        if uses_token and tokens is not None:
-            printed = _prints_environment(guard_core, tokens)
-            if printed:
-                return "%s beside a GH_TOKEN set can print the token" % printed
-        for call in _segment_gh_calls(guard_core, segment, tokens):
-            if call is not None and list(call[1:2]) == ["auth"]:
-                hit = _gh_auth_hit(call)
-                if hit:
-                    return hit
-                continue
-            if not login:
-                return GH_NO_TOKEN
-            if login == GH_FALLBACK_LOGIN and default_repo:
-                return "gh command as %s on a %s repo" % (GH_FALLBACK_LOGIN, default_repo)
-        if shell != "powershell":
-            closes = SUBSHELL_CLOSES.search(segment)
-            depth = max(0, depth - (closes.group(1).count(")") if closes else 0))
-            if token_depth and depth < token_depth:   # the subshell that held the token is closed
-                login, token_depth = "", 0
+                if not statement or statement[0] == "clear" or (statement[2] and shell == "mac") \
+                        or (not statement[2] and (shell == "powershell" or depth < 1)):
+                    return _token_refusal(segment, statement, {"mac": "a mac block", "powershell": "a powershell block"}.get(shell, "this text"))
+                if statement[1] not in GH_LOGINS:
+                    return "gh auth token for %s, a login outside the pair" % statement[1]
+                login = statement[1]
+                if statement[2]:
+                    powershell_open = True
+                else:
+                    token_depth = depth
+        else:
+            if tokens is None and login and GH_AUTH_WORDS.search(segment):
+                return "text the reader cannot parse names gh auth beside a token set: `%s`" % " ".join(segment.split())[:80]
+            if uses_token and tokens is not None:
+                printed = _prints_environment(guard_core, tokens)
+                if printed:
+                    return "%s beside a GH_TOKEN set can print the token" % printed
+            for call in _segment_gh_calls(guard_core, segment, tokens):
+                if call is not None and list(call[1:2]) == ["auth"]:
+                    hit = _gh_auth_hit(call)
+                    if hit:
+                        return hit
+                    continue
+                if not login:
+                    return GH_NO_TOKEN
+                if login == GH_FALLBACK_LOGIN and default_repo:
+                    return "gh command as %s on a %s repo" % (GH_FALLBACK_LOGIN, default_repo)
+        depth = max(0, depth - closes)
+        if token_depth and depth < token_depth:   # the subshell that held the token is closed
+            login, token_depth = "", 0
     if powershell_open:
         return "PowerShell GH_TOKEN set with no Remove-Item Env:GH_TOKEN after it"
     return ""
