@@ -39,11 +39,11 @@ deletes a folder only when each check gives a confirmed yes. Any read that canno
 - A `buildDirs` value that is not a list of strings deletes nothing, defaults included. `sweep.read_optout` is the one reader of
   `.claude/janitor.json`.
 - Windows deletes the same as macOS and Linux (owner, 2026-10-12). `sweep.is_link` is the one link test.
-- The hook stops its build-folder scan after 20 s and keeps what it did not reach. The hook's own limit is 60 s.
+- The hook stops its build-folder scan after 20 s and keeps what it did not reach. No limit of ours cuts the hook. The app's own limit for SubagentStop applies.
 - The sweep deletes leftover trash only in registered, non-primary worktrees directly under `.claude/worktrees`.
 
 Reason: native agents built the iOS app in their own worktrees. The disk filled and `native-check` failed with ENOSPC. The daily
-janitor skips registered worktrees, so this reap is the only tier that frees their build folders. Governing records: `agent-end-reap-stops-what-a-finished-agent-left` (the process reap; its checks and 60 s timeout apply here),
+janitor skips registered worktrees, so this reap is the only tier that frees their build folders. Governing records: `agent-end-reap-stops-what-a-finished-agent-left` (the process reap; its checks apply here, and the app's own limit for SubagentStop applies),
 `the-janitor-is-one-machine-wide-sweep` (its `huskNames` key covers unregistered folders only, so it is not reused),
 `unattended-sweep-stops-proven-orphans`.
 
