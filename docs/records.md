@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 1b1122d9345c599a160d2af8e5ed9b5597626a55
+Built from commit f47749c8ce39dc879487072c47313508f5eae1b9
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -466,7 +466,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-checks-after-call` | Every started session runs two checks on itself. | [`docs/decisions/start-checks-after-call.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-checks-after-call.md) |
 | `start-session-not-pretooluse` | Owner, typed in the triage chat 00:12 CST Nov 14, 2026 (ruling `own-809-reopen-hook-card`, item 809 reopened): "Reopen 809." No PreToolUse matcher in `settings.json` lists `mcp__ccd_session__start_session`, and none is a regex or `*` that matches it. | [`docs/decisions/start-session-not-pretooluse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-session-not-pretooluse.md) |
 | `two-worktrees-one-branch` | Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now. | [`docs/decisions/two-worktrees-one-branch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/two-worktrees-one-branch.md) |
-| `usage-brake` | Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%, 88%, 90%, 92%, and 95%". | [`docs/decisions/usage-brake.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/usage-brake.md) |
+| `usage-brake` | Owner, 2026-12-13 21:47 CST: "Yes, build them", the five lines: 82, 85, 88, 92 and 96. | [`docs/decisions/usage-brake.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/usage-brake.md) |
 | `windows-shell-job-keeper` | Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026. | [`docs/decisions/windows-shell-job-keeper.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-shell-job-keeper.md) |
 
 ## Debts
@@ -486,11 +486,13 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `audit-lock-needs-agent-tool` | After a compaction the guard refuses every main-session call until an `Audit:` spawn passes. | [`docs/debts/audit-lock-needs-agent-tool.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/audit-lock-needs-agent-tool.md) |
 | `auto-mode-table-missing-entries` | The "Current entries" table in the auto-mode record has no row for about 25 entries in `settings.json` `autoMode.allow`. | [`docs/debts/auto-mode-table-missing-entries.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/auto-mode-table-missing-entries.md) |
 | `banchi-build-steps` | A pending Banchi step is a line `` 0. `step <slug>` `` in a file in `docs/gates/steps/`. | [`docs/debts/banchi-build-steps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/banchi-build-steps.md) |
+| `bare-env-prints-tokens` | A bare `env` or `printenv` prints every variable, tokens included, into the transcript, and no guard refuses it. | [`docs/debts/bare-env-prints-tokens.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/bare-env-prints-tokens.md) |
 | `base-read-diff-only-check` | A ready check that reads only the diff from the base to the head passes on the merge base of HEAD and origin/<base>, because its diff there is empty. | [`docs/debts/base-read-diff-only-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/base-read-diff-only-check.md) |
 | `bg-end-false-alarms` | The rule splits script names on `:` and `-`, so `build:dev` and `test-watch-ci` read as servers. | [`docs/debts/bg-end-false-alarms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/bg-end-false-alarms.md) |
 | `blind-brief-no-branch-slot` | `skills/design-explore/blind-brief.md` has no branch line, and `hooks/blind_brief.py` has no read of one. | [`docs/debts/blind-brief-no-branch-slot.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/blind-brief-no-branch-slot.md) |
 | `bold-option-keys-missed` | In `OPTION_KEY` of `hooks/question_form.py` and `LABEL_RE` of `lint/report_guard.py`, a bold key at line start (`**a)** x`, `**a** x`) ends the Input Needed section. | [`docs/debts/bold-option-keys-missed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/bold-option-keys-missed.md) |
 | `bookkeeping-phrase-gaps` | `BOOKKEEPING_PHRASE` strips `Lane: owner` and `waiting on (the) owner`. | [`docs/debts/bookkeeping-phrase-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/bookkeeping-phrase-gaps.md) |
+| `brake-heredoc-commit-refused` | At the save line (92%), the main session's `git commit -m "$(cat <<'EOF' ... EOF)"` is refused as a chained command. | [`docs/debts/brake-heredoc-commit-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brake-heredoc-commit-refused.md) |
 | `brief-no-topic-wrong-steer` | Rule `lane-one-topic` (refuses a lane brief for another topic) refuses a marker brief whose `Topic:` it cannot read, such as a missing `Topic:`, a topic in backticks, or no dot after it. | [`docs/debts/brief-no-topic-wrong-steer.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brief-no-topic-wrong-steer.md) |
 | `brief-routes-mutate-file` | A brief that edits `hooks/mutate_guard.py` is not routed to a test-author. | [`docs/debts/brief-routes-mutate-file.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brief-routes-mutate-file.md) |
 | `broken-pr-read-fix-no-recovery` | A fix for a broken PR read is itself a PR. | [`docs/debts/broken-pr-read-fix-no-recovery.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/broken-pr-read-fix-no-recovery.md) |
