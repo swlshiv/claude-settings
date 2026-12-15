@@ -18,6 +18,7 @@ itself, never typed by hand through a shell, the same way hooks/test_guard.py dr
 fixtures.
 """
 import argparse
+import ast
 import concurrent.futures
 import contextlib
 import errno
@@ -4080,6 +4081,57 @@ class AllCwdsMacosTests(unittest.TestCase):
                 self.assertEqual(sweep.processes_in(inside), (None, None))
         finally:
             sweep.sys.platform = real
+
+
+# --------------------------------------------------------------------------- the typed time bounds
+
+
+def _is_number_literal(node):
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        node = node.operand
+    return isinstance(node, ast.Constant) and type(node.value) in (int, float)
+
+
+def _typed_timeouts(fn):
+    """`(line, text)` for each number typed as a `timeout=` keyword or as a number default of a
+    parameter named `timeout` inside FN, read from the parser's tree (a string that holds the word
+    is not a call)."""
+    found = []
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg == "timeout" and _is_number_literal(kw.value):
+                    found.append((kw.lineno, "timeout=%s" % ast.unparse(kw.value)))
+    args = fn.args
+    positional = args.posonlyargs + args.args
+    pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults))
+    pairs += list(zip(args.kwonlyargs, args.kw_defaults))
+    for arg, default in pairs:
+        if arg.arg == "timeout" and default is not None and _is_number_literal(default):
+            found.append((default.lineno, "a default of %s on timeout" % ast.unparse(default)))
+    return found
+
+
+class TypedTimeBoundTests(unittest.TestCase):
+    """The sweep's reads that time out at 60 s set no bound of their own. A run stops on time only
+    on a hang (decision `hang-stop`), so a number typed into one of these calls is a limit nobody set."""
+
+    NAMED = ("sim_read_devices", "sim_tier", "_open_file_holders", "_open_files_under",
+             "_all_cwds_macos", "_read_all_cwds_macos")
+
+    def test_the_sixty_second_reads_set_no_typed_timeout(self):
+        with open(os.path.join(HERE, "sweep.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename="sweep.py")
+        defs = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+        missing = [name for name in self.NAMED if name not in defs]
+        self.assertEqual(missing, [], "janitor/sweep.py has no function this case names: %s" % missing)
+        typed = []
+        for name in self.NAMED:
+            for line, text in _typed_timeouts(defs[name]):
+                typed.append("%s, line %d: %s" % (name, line, text))
+        self.assertEqual(typed, [],
+                         "a typed time bound is still set in the sweep's reads, so a run can stop on a "
+                         "limit nobody set:\n  %s" % "\n  ".join(typed))
 
 
 # --------------------------------------------------------------------------- the preview cache
