@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 8ac729192e94fc3b9c0746d5847acd934dfa418e
+Built from commit cc2f1650db0451514eb97bcbd3385926f584c403
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -507,6 +507,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `carry-source-words` | `SOURCE_RE` accepts only the words git, page and digest as the source of a Recovered item. | [`docs/debts/carry-source-words.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/carry-source-words.md) |
 | `case-new-mixed-folder-refused` | An honest zero-hit `bin/item-search --in lint` or `--in hooks` search over a mixed folder is refused by the case-new-searched guard. | [`docs/debts/case-new-mixed-folder-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/case-new-mixed-folder-refused.md) |
 | `catalog-old-was-colon-flagged` | The overruled-text check in `lint/hook_catalog.py` flags `was:` when the word `old` comes earlier in the same block. | [`docs/debts/catalog-old-was-colon-flagged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/catalog-old-was-colon-flagged.md) |
+| `chain-refused-amend-wrong-commit` | A shell call of `git commit && git push` that a pre-tool hook refuses runs neither command. | [`docs/debts/chain-refused-amend-wrong-commit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/chain-refused-amend-wrong-commit.md) |
 | `checks-miss-stale-claims` | A decision sentence that says what code does can go stale, and no check that can fail judges it. | [`docs/debts/checks-miss-stale-claims.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/checks-miss-stale-claims.md) |
 | `ci-hygiene-snippet-no-push-base` | The push snippet in `skills/ci-hygiene/snippets.md` (section 20) runs the push-skip action but never reads its `base=` output or passes it to the scope step. | [`docs/debts/ci-hygiene-snippet-no-push-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-hygiene-snippet-no-push-base.md) |
 | `ci-job-pass-cache-ignores-index` | The pass cache key in the CI job runner `bin/ci-job` is `tree_key`, a `git add -A` on a temp copy of the index. | [`docs/debts/ci-job-pass-cache-ignores-index.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-pass-cache-ignores-index.md) |
