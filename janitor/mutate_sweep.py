@@ -586,16 +586,12 @@ MUTATIONS = [
     #
     # Spend what remains, not what was guessed: `remaining_sweep_timeout_seconds` must shrink
     # (or refuse to run the sweep at all) as the hook's own elapsed time eats into its budget,
-    # rather than always handing the sweep the fixed SWEEP_TIMEOUT_SECONDS guess. Ignoring
-    # `elapsed_seconds` entirely fails test_too_little_budget_left_returns_none, among others.
+    # rather than always handing the sweep the whole budget. Ignoring `elapsed_seconds` entirely
+    # fails test_too_little_budget_left_returns_none, among others.
     ("budget: the sweep timeout ignores how much of the hook's budget is already spent",
      "session_end_sweep",
-     '    remaining = SESSION_END_CEILING_SECONDS - elapsed_seconds - EXIT_MARGIN_SECONDS\n'
-     '    sweep_timeout = min(SWEEP_TIMEOUT_SECONDS, remaining)\n'
-     '    if sweep_timeout < MIN_USEFUL_SWEEP_SECONDS:\n'
-     '        return None\n'
-     '    return sweep_timeout',
-     '    return SWEEP_TIMEOUT_SECONDS  # MUTANT: elapsed_seconds is never consulted',
+     '    remaining = seconds_left(elapsed_seconds)\n',
+     '    remaining = seconds_left(0.0)  # MUTANT: elapsed_seconds is never consulted\n',
      "test_too_little_budget_left_returns_none"),
 
 
@@ -610,11 +606,13 @@ MUTATIONS = [
      '        or isinstance(elapsed_seconds, bool)\n'
      '        or not math.isfinite(elapsed_seconds)\n'
      '        or elapsed_seconds < 0\n'
+     '        or MIN_USEFUL_SWEEP_SECONDS is None\n'
      '    ):\n'
      '        return None\n'
-     '    remaining = SESSION_END_CEILING_SECONDS - elapsed_seconds - EXIT_MARGIN_SECONDS',
-     '    remaining = SESSION_END_CEILING_SECONDS - elapsed_seconds - EXIT_MARGIN_SECONDS  '
-     '# MUTANT: no validation',
+     '    remaining = seconds_left(elapsed_seconds)\n',
+     '    if MIN_USEFUL_SWEEP_SECONDS is None:\n'
+     '        return None\n'
+     '    remaining = seconds_left(elapsed_seconds)  # MUTANT: no validation\n',
      "test_too_little_budget_left_returns_none"),
 
     # The hook's own reap call, `[sys.executable, SWEEP_PATH, root, "--confirm",
