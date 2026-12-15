@@ -2038,7 +2038,7 @@ def owner_waits_gap(payload):
 # ci_wake.gh_json (5 s bound), cached in the nudge state file for GOAL_PR_TTL seconds; a closed or
 # merged PR is final and stays cached. A running lint is a `--lane-lint <target>` process in the local
 # process table (one `ps`), so a lint in another machine's session is not seen. The whole reminder
-# shares one GOAL_BUDGET, far under the Stop hook's 30 s, so a slow read never costs the checkpoint
+# shares one GOAL_BUDGET, far under the app's own limit for a command hook (600 s, `hooks/limits.json` row `command-hook-timeout`; we set none), so a slow read never costs the checkpoint
 # and owner-wait blocks or the cache write: run_nudge computes those first, and the walk goes silent
 # once the budget is spent.
 GOAL_PR_TTL = 300  # seconds an OPEN, NOTPR or UNKNOWN read is reused
