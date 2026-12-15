@@ -276,6 +276,27 @@ gl("a bash block whose check names $env:GH_TOKEN, then gh, is refused: bash does
    '( export GH_TOKEN=$(gh auth token -u shivinate7); [ -n "$env:GH_TOKEN" ] || exit 1; gh pr ready 5 )',
    "Write-Output done")
 
+# A check that stops only its own inner subshell does not stop the outer one: gh runs after the inner exit with the
+# token empty. The plain form stays allowed (see the bash_block cases above).
+gl("nested subshell check: a check in its own inner subshell, then gh, is refused: exit leaves only the inner one", "deny",
+   '( export GH_TOKEN=$(gh auth token -u shivinate7)\n( [ -n "$GH_TOKEN" ] || exit 1 )\ngh pr list )', "Write-Output done")
+gl("nested subshell check: a check in an inner subshell on one line, then gh, is refused", "deny",
+   '( export GH_TOKEN=$(gh auth token -u shivinate7); ( [ -n "$GH_TOKEN" ] || exit 1 ); gh pr list )', "Write-Output done")
+
+# The PowerShell scanner counts a brace only outside quotes, a comment and a here-string.
+gl("PowerShell brace scan: a wrapper with a brace inside a quoted argument is allowed", "allow", "echo done",
+   "& { $env:GH_TOKEN = (gh auth token -u shivinate7); if (-not $env:GH_TOKEN) { throw 'no token' }; "
+   "try { gh pr view 3 --jq '{a}' } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }")
+gl("PowerShell brace scan: a wrapper with a # } comment line is allowed", "allow", "echo done",
+   "& {\n  $env:GH_TOKEN = (gh auth token -u shivinate7)\n  if (-not $env:GH_TOKEN) { throw 'no token' }\n"
+   "  # }\n  try { gh pr view 3 } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }\n}")
+gl("PowerShell brace scan: a wrapper with a here-string holding a brace is allowed", "allow", "echo done",
+   "& {\n  $env:GH_TOKEN = (gh auth token -u shivinate7)\n  if (-not $env:GH_TOKEN) { throw 'no token' }\n"
+   "  try { gh pr view 3 --body @'\n}\n'@\n  } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }\n}")
+gl("PowerShell brace scan: a gh after a quoted brace that hides the wrapper's real close is refused", "deny", "echo done",
+   "& { $env:GH_TOKEN = (gh auth token -u shivinate7); if (-not $env:GH_TOKEN) { throw 'no token' }; "
+   "try { gh pr view 3 --jq '}' } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }; gh pr merge 3")
+
 # A decision is not judged: it carries the command, with the form lines and gain and lose, and no token.
 wp_write("gh login switch: a decision that holds a gh command with no token is not judged", "allow", "gh-login-switch",
          {"id": GL_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "title": "Protect main on claude-settings?",
