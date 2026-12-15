@@ -57,7 +57,7 @@ The unlock comes first (`sweep.unlock_for_removal`); a failed one stops nothing.
 deepest first, the process table is read again until empty (`stop_and_settle`), and a pid still alive,
 or a failed read, puts the lock back (the row's `relocked` says whether it took) and keeps the tree,
 with the cause as the reason. A tree kept for another reason never has a process stopped. The stage stops at
-WORKTREE_SECONDS or HOOK_BUDGET, so the hook stays inside its 60 s timeout.
+WORKTREE_SECONDS or HOOK_BUDGET, so the hook ends far inside the app's own limit for a command hook (600 s, `hooks/limits.json` row `command-hook-timeout`; we set none).
 
 A SubagentStop with a readable agent transcript also appends one token line to `state/agent-end-tokens.jsonl`
 (`log_tokens`).
@@ -90,7 +90,7 @@ MAX_LOG_LINES = 200  # the payload log keeps the last 200 runs
 LOG_WAIT_SECONDS = 30  # one log() call waits at most this long for the lock, the read and the replace together
 LOG_RETRY_SECONDS = 0.02  # pause between two tries at the lock, the read or the replace
 CURSOR_MAX_CHARS = 4096  # the cursor file holds one path; a longer read is cut
-LOG_DONE_BY = 58  # seconds after the hook started by which the done row stops waiting; the hook's own limit is 60
+LOG_DONE_BY = 58  # seconds after the hook started by which the done row stops waiting; we set no hook limit, the app's own is 600
 
 
 class LogWaitTimeout(OSError):
@@ -377,7 +377,7 @@ def target_worktree(payload: dict):
     return path
 
 
-BATCH_TIMEOUT = 30  # seconds for the one cwd batch read; the hook's own limit is 60
+BATCH_TIMEOUT = 30  # seconds for the one cwd batch read; we set no hook limit, the app's own is 600
 
 
 def tree_root_orphaned(pid: int, target: str, cwd_of=None):
@@ -444,7 +444,7 @@ def cwd_reader(timeout=BATCH_TIMEOUT):
         return None
     cwd_of = sweep.process_cwd
     if sys.platform == "darwin":
-        # One `lsof` for every pid: 1,300 per-pid reads at 27 ms overran the 60 s hook limit.
+        # One `lsof` for every pid: 1,300 per-pid reads at 27 ms add up to about 35 s.
         # A failed batch keeps everything; it never falls back to per-pid reads.
         table = sweep._all_cwds_macos(timeout)
         if table is None:
@@ -510,7 +510,7 @@ def _decide(target: str, payload=None):
     return None, decisions
 
 
-BUILD_SCAN_SECONDS = 20  # the scan stops here and keeps the rest; the hook's own limit is 60
+BUILD_SCAN_SECONDS = 20  # the scan stops here and keeps the rest; we set no hook limit, the app's own is 600
 # The check is inlined on purpose: the child runs after the rename, and `rmtree` refusing a
 # top-level junction is a stdlib promise, not ours. The child cannot import sweep.
 DELETE_CHILD = ("import os, shutil, stat, sys\n"
@@ -565,7 +565,7 @@ def reap_build_dirs(target: str, cwds, stop_at=None):
 
 
 WORKTREE_SECONDS = 15  # budget for the worktree stage; a tree not reached waits for the next agent end
-HOOK_BUDGET = 45  # the stage never runs past this many seconds after the hook started; the hook's own limit is 60
+HOOK_BUDGET = 45  # the stage never runs past this many seconds after the hook started; we set no hook limit, the app's own is 600
 
 
 OWN_TREE_REASON = "own tree: kept for 30 idle min"  # decision when-a-worktree-may-be-removed (own tree waits 30 idle min); a later agent end removes it
@@ -922,7 +922,7 @@ def main() -> int:
     started = time.monotonic()
     run = "%d-%d" % (os.getpid(), time.time_ns())
     # One hook clock: the start row stops waiting where the worktree stage stops, the done row
-    # LOG_DONE_BY seconds in, so the hook ends inside its 60 s limit even when the log stays held.
+    # LOG_DONE_BY seconds in, so the hook ends well inside the app's own limit (600 s) even when the log stays held.
     log({"raw": raw, "run": run, "state": "started"},  # a run the hook timeout kills leaves this row
         give_up_at=started + HOOK_BUDGET)
     try:
