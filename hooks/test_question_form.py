@@ -1383,6 +1383,15 @@ def gh_hit(name, data, deny):
     check(name, bool(got) == deny, "want %s, got %r" % ("deny" if deny else "pass", got))
 
 
+def edit_hit(name, old, new, deny):
+    """gh_edit_hit(old, new) is a non-empty string for a deny and "" for a pass, as gh_hit is for a whole task."""
+    got = call("gh_edit_hit", old, new)
+    if not isinstance(got, str):
+        check(name, False, "want a str, got %r" % (got,))
+        return
+    check(name, bool(got) == deny, "want %s, got %r" % ("deny" if deny else "pass", got))
+
+
 def case_gh_login_hit_direct():
     gh_hit("gh login switch: the incident PATCH with no token login is denied", gh_task(GH_PATCH, GH_PATCH), True)
     gh_hit("gh login switch: a switch after the gh line is denied",
@@ -1522,6 +1531,11 @@ def case_gh_login_hit_direct():
            gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); printenv; gh pr view 3 )", "Write-Output done"), True)
     gh_hit("gh login switch: env piped to grep for token beside a token set is denied",
            gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); env | grep -i token; gh pr view 3 )", "Write-Output done"), True)
+    # The str_replace path judges the new text alone: a token subshell that closes itself does not cover gh after it.
+    edit_hit("gh login switch: a str_replace that adds a token subshell that closes itself, then gh, is denied",
+             "step one", "( export GH_TOKEN=$(gh auth token -u shivinate7) )\ngh pr merge 3", True)
+    edit_hit("gh login switch: a str_replace that adds a token subshell with gh inside is allowed",
+             "step one", "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr merge 3 )", False)
 
 
 def case_gh_login_switch_on_the_page():
