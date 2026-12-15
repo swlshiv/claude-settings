@@ -1,21 +1,85 @@
-# install.sh stays off Windows, install.ps1 is the Windows installer
+# install.sh is the one installer on every platform
 
 ## The ruling
 
-`install.sh` does nothing on Windows. Under a MINGW, MSYS or CYGWIN `uname`, it exits 0 at its top with one line that names `install.ps1`, and it writes nothing. The SessionStart refresh hook does not call it there (owner ruling 2026-10-21).
+owner, 2026-12-15 11:12 CST: install.sh is the one installer on every platform: Mac, Linux, cloud and Windows. On Windows, a thin install.ps1 only starts install.sh under Git Bash. The Git Bash path comes from `find_git_bash()` in `hooks/git_bash.py`. A bare `bash` is never used, because it can be the WSL launcher (bare-bash-on-windows-can-resolve-to-the-wsl-stub, the bare-bash decision).
 
-Reason: the Mac/Linux installer ran on every Windows session start and landed the POSIX-only rm shim.
+owner, 2026-12-15 12:10 CST: the speed-up lands first. install.sh swaps its per-file program starts for shell built-ins before any other step in Migration.
 
-## The Windows update path (known choice, owner ruling 2026-10-21)
+## Why
 
-- The SessionStart refresh in `settings.json` runs on Windows too, in Git Bash. It moves local main to origin/main by fast-forward only, then, when the pin is not at main, runs `merge/install_from_main.sh`, which runs `install.ps1` there and never `install.sh`.
-- After a merge, `merge/install_from_main.sh` moves the pin, then runs `install.ps1` on MINGW (its `uname` case at the end). `install.ps1` makes new links. It only creates a missing pin (its block for decision merge-reinstalls-from-main).
+- The old reason is fixed. install.sh used to land the POSIX rm shim on Windows. It now skips `bin/rm` on Windows, as install.ps1 does (rm-path-wrapper, the rm shim decision). On Windows, the destructive-delete guard holds the line.
+- One installer keeps one set of steps right. Both files hold 24 of the same steps, and 11 of those differ (see Measured).
+
+## Windows update path
+
+Still true after the move:
+
 - Existing files in `~/.claude` update through the pin link.
-- New files appear only after that `install.ps1` run, or a manual one.
-- The post-merge hook exists only on a copy install (decision post-merge-hook-is-a-fallback). It re-copies files, and re-runs `install.ps1` when a pull changed it.
+- New files appear only after an install run, or a manual one.
+- The SessionStart refresh in `settings.json` runs on Windows too, in Git Bash. It fast-forwards local main to origin/main. Then, when the pin is not at origin's stable branch, or at the ref `CLAUDE_SETTINGS_REF` names, it runs `merge/install_from_main.sh` (settings.json SessionStart command at origin/main 9d46552820).
 
+Changes at Migration step 2:
+
+- install.sh runs on Windows. Its MINGW exit at line 24 goes.
+- install.sh sets `MSYS=winsymlinks:nativestrict` before its first `ln`. Without it, Git Bash copies a file where install.sh expects a link.
+
+Changes at Migration step 3:
+
+- `merge/install_from_main.sh` moves the pin, then runs `install.sh` on every platform. Today it runs `install.ps1` on MINGW (its `uname` case, lines 354 to 362).
+- install.ps1 stops making links and the pin. install.sh makes them. Today install.ps1 makes links and creates a missing pin (merge-reinstalls-from-main, the reinstall decision).
+- The post-merge hook is deleted. Today a copy install writes it (post-merge-hook-is-a-fallback, the hook decision).
+
+Departs from: install.ps1 `New-Link` copies a file when a link fails. install.sh on Windows does not copy, because of `nativestrict`. That is unmeasured (see Measured).
+
+## Measured
+
+Source: a side session's census and probes, on the owner's Windows PC, 2026-12-15, at main f47749c8ce.
+
+- Census: 50 steps. 24 are in both files: 13 agree, 11 differ. 19 are in install.sh only: 17 cloud, 1 Mac, 1 general (the MINGW exit). 7 are in install.ps1 only.
+- The 11 that differ: exit status after a failed link; `__pycache__` in the tree hash; per-file landing; settings.json backup and retries; copy marker; guard-set pattern; pointer form; log field order; source lookup; linked-tree refusal; PATH target.
+- Git Bash makes real symlinks only with `MSYS=winsymlinks:nativestrict`. Plain `ln -s` makes a copy.
+- install.sh with its MINGW exit removed: exit 0. It landed the same files as install.ps1, plus `bin/rm`: 558 links against 557.
+- Rerun: install.sh 915 s at about 94% CPU. install.ps1 24 s. install.sh starts about 4,500 subprocesses a run: basename 2,199, readlink 1,116, tr 585.
+- The post-merge hook fires on an `--ff-only` merge.
+- HKCU\Environment writes from the app's Bash are not redirected by MSIX. This conflicts with an older Excel case on the same PC: an add-in key written from the app's Bash on 2026-10-19 did not reach Excel. Cause unmeasured.
+- One shard of 40 of `hooks/test_install_src.sh`, on Windows: 6 cases in 3645 s (about 61 min). 2 pass, 4 fail. `case1`, `guardsw1` and `mergepin2` are cloud or dispatch cases. `retired10` fails on a local link-removal bug (Migration step 2e).
+
+Unmeasured:
+
+- install.sh timing on Mac and Linux.
+- install.sh timing after step 1 (not built yet).
+- The full suite on windows-latest (one shard ran).
+- That `nativestrict` fails a link instead of copying it.
+
+## Open
+
+Two questions for the owner. Neither blocks step 1.
+
+- Windows PATH. install.ps1 edits the user PATH in the registry (HKCU). install.sh writes a PATH line in the Git Bash rc file. Options: (a) the thin install.ps1 keeps the registry edit, and install.sh skips its rc line on Windows; (b) install.sh keeps its rc line, and the registry edit goes. Recommended: (a). Windows PowerShell and cmd do not read the rc file.
+- Git Bash lookup from the thin install.ps1. PowerShell cannot call `find_git_bash()` without Python, and the first install runs before any session. Options: (a) install.ps1 holds a copy of the search order, and a check keeps it equal to `find_git_bash()` (copied-lists-fail, the named-exception rule); (b) install.ps1 calls `hooks/git_bash.py` through Python, and stops with a named message when Python is missing. Recommended: (a).
+
+## Migration
+
+Each step is one PR, in this order.
+
+1. Speed up install.sh. Replace the per-file program starts (basename, readlink, tr; about 4,500 a run) with shell built-ins. Results stay the same. Measure the Windows rerun against 915 s.
+2. Fix install.sh defects. Each fix goes red, then green.
+   a. Remove the MINGW exit at line 24 and set `MSYS=winsymlinks:nativestrict`. Re-point `hooks/test_install_windows.sh`, which asserts the exit.
+   b. Skip `bin/rm` on Windows.
+   c. Exit non-zero after a failed link (lines 691 and 1628).
+   d. Write the copy marker only after a good run (line 1626).
+   e. Fix retired10, a local link-removal bug.
+3. Start Windows from install.ps1 and merge/install_from_main.sh.
+   a. install.ps1 becomes a thin start. Its old body stays until step 4.
+   b. merge/install_from_main.sh runs install.sh on every platform. It stops dispatching to install.ps1.
+   c. install.ps1 stops writing the post-merge hook, and removes one it wrote. post-merge-hook-is-a-fallback is rewritten in the same PR.
+4. Delete install.ps1's old body, and its PowerShell suites: install.test.ps1, install-no-gap.test.ps1, install-set.test.ps1, install-bin-eol.test.ps1. Do this only after `hooks/test_install_src.sh` runs on windows-latest. Today two of its cases do.
+
+Plan: docs/decisions/install-sh-stays-off-windows.md#migration (all)
 Kind: build
-Plan: docs/decisions/install-sh-stays-off-windows.md#the-ruling (all)
 Home: install.sh
-Home: settings.json
 Home: install.ps1
+Home: merge/install_from_main.sh
+Home: hooks/git_bash.py
+Home: settings.json
