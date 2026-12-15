@@ -1494,6 +1494,34 @@ def case_gh_login_hit_direct():
     gh_hit("gh login switch: a bare switch to ssemwal-cdc, then gh api on a shivinate7 repo, is denied",
            gh_task("gh auth switch -u ssemwal-cdc\ngh api repos/shivinate7/x",
                    "gh auth switch -u ssemwal-cdc\ngh api repos/shivinate7/x"), True)
+    gh_hit("gh login switch: gh auth status -t beside a token set is denied: it prints the token",
+           gh_task(*token_pair("shivinate7", "gh auth status -t")), True)
+    gh_hit("gh login switch: gh auth status --show-token beside a token set is denied: it prints the token",
+           gh_task(*token_pair("shivinate7", "gh auth status --show-token")), True)
+    gh_hit("gh login switch: gh auth token with another login beside a token set is denied: it prints a token",
+           gh_task(*token_pair("shivinate7", "gh auth token -u ssemwal-cdc")), True)
+    gh_hit("gh login switch: gh auth status alone is allowed", gh_task("gh auth status", "gh auth status"), False)
+    gh_hit("gh login switch: gh after a closed token subshell is denied: it runs as the machine login",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 ); gh pr merge 3", "Write-Output done"), True)
+    gh_hit("gh login switch: a token subshell with a non-gh command after it is allowed",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 ); echo done",
+                   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN\nWrite-Output done"), False)
+    gh_hit("gh login switch: a bare export of the token on a plain line, then gh, is denied",
+           gh_task("export GH_TOKEN=$(gh auth token -u shivinate7)\ngh pr view 3",
+                   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN"), True)
+    gh_hit("gh login switch: a bash subshell inside a PowerShell block is denied",
+           gh_task("echo done", "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 )"), True)
+    gh_hit("gh login switch: a PowerShell token set inside a mac block is denied",
+           gh_task("$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3", "Write-Output done"), True)
+    gh_hit("gh login switch: an unparsable segment beside a token set is denied: it fails closed",
+           gh_task('( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 "unbalanced ); gh auth switch -u ssemwal-cdc',
+                   "Write-Output done"), True)
+    gh_hit("gh login switch: set -x beside a token set is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); set -x; gh pr view 3 )", "Write-Output done"), True)
+    gh_hit("gh login switch: printenv beside a token set is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); printenv; gh pr view 3 )", "Write-Output done"), True)
+    gh_hit("gh login switch: env piped to grep for token beside a token set is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); env | grep -i token; gh pr view 3 )", "Write-Output done"), True)
 
 
 def case_gh_login_switch_on_the_page():

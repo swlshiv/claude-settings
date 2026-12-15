@@ -162,6 +162,47 @@ gl("ssemwal-cdc on a swlshiv/ settings repo in PowerShell only is refused", "den
    "( export GH_TOKEN=$(gh auth token -u shivinate7); " + GL_PATCH + " )",
    "$env:GH_TOKEN = (gh auth token -u ssemwal-cdc)\n" + GL_PATCH + "\nRemove-Item Env:GH_TOKEN")
 
+# A printed token is refused beside a token set, whatever the flags. gh auth status alone stays allowed.
+gl("gh auth status -t beside a token set is refused: it prints the token", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh auth status -t )",
+   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh auth status -t\nRemove-Item Env:GH_TOKEN")
+gl("gh auth status --show-token beside a token set is refused: it prints the token", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh auth status --show-token )",
+   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh auth status --show-token\nRemove-Item Env:GH_TOKEN")
+gl("gh auth token with another login beside a token set is refused: it prints a token", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh auth token -u ssemwal-cdc )",
+   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh auth token -u ssemwal-cdc\nRemove-Item Env:GH_TOKEN")
+gl("gh auth status alone is allowed", "allow", "gh auth status", "gh auth status")
+
+# A gh command after the token block has closed runs as the machine login, so it is refused.
+gl("gh after a closed token subshell is refused: it runs as the machine login", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 ); gh pr merge 3", "Write-Output done")
+gl("a token subshell with a non-gh command after it is allowed", "allow",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 ); echo done",
+   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN\nWrite-Output done")
+
+# Only the subshell form exports the token in bash. A plain line that exports it is refused.
+gl("a bare export of the token on a plain line, then gh, is refused: only the subshell form is accepted", "deny",
+   "export GH_TOKEN=$(gh auth token -u shivinate7)\ngh pr view 3",
+   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN")
+
+# Each block is judged by its own shell's form: a bash subshell is not a PowerShell set, and the reverse.
+gl("a bash subshell inside a PowerShell block is refused", "deny", "echo done",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 )")
+gl("a PowerShell token set inside a mac block is refused", "deny",
+   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3", "Write-Output done")
+
+# A segment the reader cannot parse fails closed. Printing the environment beside a token set is refused.
+gl("an unparsable segment beside a token set is refused: it fails closed", "deny",
+   '( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 "unbalanced ); gh auth switch -u ssemwal-cdc',
+   "Write-Output done")
+gl("set -x beside a token set is refused: the trace can print the token", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); set -x; gh pr view 3 )", "Write-Output done")
+gl("printenv beside a token set is refused: it prints the token", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); printenv; gh pr view 3 )", "Write-Output done")
+gl("env piped to grep for token beside a token set is refused: it prints the token", "deny",
+   "( export GH_TOKEN=$(gh auth token -u shivinate7); env | grep -i token; gh pr view 3 )", "Write-Output done")
+
 # A decision is not judged: it carries the command, with the form lines and gain and lose, and no token.
 wp_write("gh login switch: a decision that holds a gh command with no token is not judged", "allow", "gh-login-switch",
          {"id": GL_DOC, "n": 928, "kind": "decision", "status": "open", "added": FIXTURE_ADDED, "title": "Protect main on claude-settings?",
