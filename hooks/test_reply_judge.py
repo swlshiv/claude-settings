@@ -3211,6 +3211,9 @@ STATE_CLAIM_CONTROLS = (  # checks that pass, with the words stored login, domai
     ("installed on this PC", "Done: ruff is installed on this PC, so the lint step ran."),
     ("is on PATH", "Done: ruff is on PATH, so the lint step ran."),
     ("command -v found it", "Done: command -v ruff printed /usr/bin/ruff, so the lint step ran."),
+    # The words path and machine name a place, not a tool's state: no absence claim and no trigger.
+    ("not on the path to the release", "Done: the fix is not on the path to the release, so the lane stays open."),
+    ("not on this machine yet", "Done: the commit is not on this machine yet, so the push is still to do."),
 )
 STATE_PROMPT_REPLY = "> **Done**\n> BUILT: the push step, commit abc1234. The push used the default account.\n"
 # An absence finding: a tool reads as missing with no PATH probe, and the judge names it an absence claim in its reason.
