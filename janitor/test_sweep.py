@@ -8341,6 +8341,80 @@ class AgentEndSettleEndsOnNoProgressTests(unittest.TestCase):
                       % (self.ALIVE, reason))
         self.assertNotIn("4302", str(reason), "the keep reason names pid 4302, which exited on read 3: %r" % (reason,))
 
+    def setUp(self):
+        run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, run, True)
+        self.run = run
+
+    def test_a_churning_survivor_ends_the_settle_and_the_stage_relocks_the_tree_and_removes_nothing(self):
+        """The stage around the settle. A survivor that ignores its stop, with a fresh pid on every read, ends the
+        settle within a few reads, and the stage then puts the tree's lock back and removes nothing. The stub answers
+        empty past HANG_GUARD_READS, so a build that churns reads the table empty and reaps the tree: this case fails
+        on its read count, not by hanging."""
+        root = os.path.join(self.run, "churn-root")
+        target = os.path.join(root, ".claude", "worktrees", "ender")
+        agent = os.path.join(root, ".claude", "worktrees", "agent-stuck")
+        entries = [{"path": target, "locked_reason": None},
+                   {"path": agent, "locked_reason": "claude agent agent-stuck (pid %d start Thu Jan 01 00:00:00 2015)"
+                    % self.ALIVE}]
+        reads, relocks, removals = [], [], []
+
+        def processes_in(path):
+            reads.append(path)
+            if len(reads) > self.HANG_GUARD_READS:
+                return set(), []
+            return {self.ALIVE, 9000 + len(reads)}, []
+
+        def decide(where, entry, threshold):
+            return {"action": "reap", "stop_pids": [self.ALIVE], "host_lock": True, "path": entry["path"]}
+
+        def relock(where, path, decision):
+            relocks.append(path)
+            return True
+
+        def remove(where, path, decision):
+            removals.append(path)
+
+        clock = _VirtualClock()
+        stubs = [
+            (self.sweep, "parse_worktree_list", lambda where: entries),
+            (self.sweep, "_is_agent_worktree", lambda where, path: True),
+            (self.sweep, "worktree_idle_seconds", lambda path: 40 * 3600.0),
+            (self.sweep, "decide_agent_end_worktree", decide),
+            (self.sweep, "unlock_for_removal", lambda where, path, decision: True),
+            (self.sweep, "send_signal", lambda pid: "sent"),
+            (self.sweep, "processes_in", processes_in),
+            (self.sweep, "fresh_process_reads", contextlib.nullcontext),
+            (self.sweep, "relock_worktree", relock),
+            (self.sweep, "remove_worktree", remove),
+            (self.reap, "agent_finished", lambda payload, path, stopped: True),
+            (self.reap, "stopped_agents", lambda: {}),
+            (self.reap, "host_is_session_root", lambda decision: True),
+            (self.reap, "build_keep", lambda entry, idle, deadline: ("kept by the stub", [])),
+            (self.reap, "read_cursor", lambda root: None),
+            (self.reap, "write_cursor", lambda root, key: None),
+            (self.reap, "time", clock),
+        ]
+        payload = {"hook_event_name": "SubagentStop", "agent_id": "ender", "cwd": target}
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(self.run, "cfg")}))
+            for owner, name, value in stubs:
+                stack.enter_context(mock.patch.object(owner, name, new=value))
+            result = self.reap.reap_worktrees(target, clock.monotonic() + 10 ** 6, payload)
+        self.assertLessEqual(len(reads), 3, "the stage read the table %d times with pid %d alive and a fresh pid on every "
+                                            "read: the settle did not end on a re-read with no progress"
+                             % (len(reads), self.ALIVE))
+        mine = [r for r in result if _norm_path(str(r.get("path", ""))) == _norm_path(agent)]
+        self.assertEqual(len(mine), 1, "no row for the churning tree: %r" % (result,))
+        self.assertEqual(mine[0].get("action"), "keep", "the churning tree was not kept: %r" % (mine[0],))
+        self.assertTrue(str(mine[0].get("reason")).startswith("process-inside"),
+                        "the keep reason is %r, want process-inside" % (mine[0].get("reason"),))
+        self.assertIs(mine[0].get("relocked"), True,
+                      "the stop kept the tree but its row says relocked %r" % (mine[0].get("relocked"),))
+        self.assertEqual([_norm_path(p) for p in relocks], [_norm_path(agent)],
+                         "the tree's lock was not put back after the settle kept it: %r" % (relocks,))
+        self.assertEqual(removals, [], "the tree was removed while a process survived the stop: %r" % (removals,))
+
 
 class AgentEndLeastRecentFirstTests(_AgentEndFixture):
     """The worktree stage of janitor/agent_end_reap.py resumes each run after the tree the last run judged last.
@@ -11877,16 +11951,16 @@ class SweepFinishesTests(unittest.TestCase):
                              "the pass removed %r, more than the %r it judged" % (removed, judged))
 
     def test_the_judge_budget_is_the_deadline_less_the_tail_with_no_cap_of_ours(self):
-        # A deadline of 40 s leaves 40 s less the tail row for judging. At 10 s a tree, a tree starts at each of 0, 10,
-        # 20 and 30 s; each start before the budget's end is judged. A 12 s cap of ours would judge only the 0 s and
-        # 10 s trees, so this case is red under that cap.
+        # deadline_for(35) passes 35 s plus the tail row, so the judge budget is 35 s: the deadline less the tail. At
+        # 10 s a tree, a tree starts at each of 0, 10, 20 and 30 s; each start before the budget's end is judged. A 12 s
+        # cap of ours would judge only the 0 s and 10 s trees, so this case is red under that cap.
         clock = [0.0]
-        _calls, _results, judged = self.run_pass(["--confirm", "--deadline-seconds", "40"], clock=clock, tick=10.0)
-        budget = 40.0 - DEADLINE_TAIL
+        _calls, _results, judged = self.run_pass(["--confirm", "--deadline-seconds", deadline_for(35.0)], clock=clock,
+                                                 tick=10.0)
+        budget = 35.0
         expected = [t for t in (0, 10, 20, 30, 40) if t < budget]
-        self.assertEqual(len(judged), len(expected), "a %g s judge budget (40 s deadline less the tail row) at 10 s a "
-                                                     "tree judges %d trees; the pass judged %d: %r"
-                         % (budget, len(expected), len(judged), judged))
+        self.assertEqual(len(judged), len(expected), "a 35 s judge budget at 10 s a tree judges %d trees; the pass "
+                                                     "judged %d: %r" % (len(expected), len(judged), judged))
 
     def test_the_oldest_idle_tree_is_judged_first(self):
         listed = [os.path.basename(e["path"]) for e in sweep.parse_worktree_list(self.repo) or []
