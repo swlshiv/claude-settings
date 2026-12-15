@@ -1423,7 +1423,7 @@ role_model_refuse("role-model: round row: a record whose reviewer round 3 row na
                   "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_HAIKU_THREE_CFG,
                   carries=(ROLE_REMEDY, "`Round 2 of 3`"), lacks=ROLE_LACKS + ("`Round 3 of 3`",))
 # The record's first-round row names sonnet, above the reviewer's haiku row, so the first round is among the free rounds. The
-# third-round row names haiku, so a Round 3 of 3 brief is refused under this rule. The refusal then says the test-author runs on
+# third-round row names haiku, so a brief that names the third round is refused under this rule. The refusal then says the test-author runs on
 # its role's model, and no first-round sentence: that sentence holds only while no first-round row is above the reviewer's row.
 ROUND_SONNET_ONE_HAIKU_THREE_POINTER = role_table("roundsonethreehaiku", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD
                                                   + "| reviewer | 1 | sonnet | xhigh |\n| reviewer | 3 | haiku | xhigh |\n")
