@@ -61,8 +61,11 @@ over the reply and runs before the model module loads; a Stop that holds the tri
 rules' prompt, and every other Stop sends the two newer rules' prompt.
 
 State claim: a reply that, outside quoted text, matches STATE_CLAIM ("no stored <word>", "cannot say anything true",
-"says nothing true"; `has_state_claim`) is judged on every Stop too, so the model can check that the reply cites a read
-that backs a claim of tool, check or store state (rule verification-report-unknown-reads). Code finds the phrase; the
+"says nothing true", and absence wording about a tool: "not installed", "not on PATH", "No module named", "command not
+found", "not on this machine/PC"; `has_state_claim`) is judged on every Stop too, so the model can check that the reply
+cites a read that backs a claim of tool, check or store state (rule verification-report-unknown-reads). An absence claim
+needs a PATH probe among the commands that ran (`command -v X`, `where X` or `X --version`); a failed `python -m X` or a
+missing wrapper alone does not count (owner, 12:27 CST Dec 14, 2026). Code finds the phrase; the
 model decides. Cost: no new model call and no new process; the match is one regex over the reply, outside quoted text, and
 on a hit the Stop sends the older rules' prompt instead of the two newer rules' prompt. Hit rate: unmeasured.
 
@@ -84,7 +87,8 @@ not in the main transcript; at most AGENT_FILES_BYTES_MAX bytes of them, and a f
 share a token with the reply come first, then the reads that share content words with it (most shared first), then the newest. A list with a read left out, or with a transcript line that did
 not parse, is partial; the prompt then bars the judge from saying that no read backs a claim, and the correction line says
 the reply named no source. A transcript that cannot be read, or that holds no record that parses, reads unknown: the prompt
-carries no list and no instruction to flag a bare claim, so no note comes of it. When the judge flags a bare claim, the note
+carries no list and no instruction to flag a bare claim, so no note comes of it. When the judge flags a bare claim or an
+absence claim (its reason holds BARE_CLAIM_MARK or ABSENCE_CLAIM_MARK), the note
 also tells the session to open its next reply with a visible correction line to the owner, not to fix the claim quietly
 (owner, 23:29 CST Dec 12, 2026); a main-claim finding gets no such line. It stays a note and never refuses. Cost: one read
 of the transcript's tail (at most MAIN_TRANSCRIPT_BYTES_MAX bytes), and of up to AGENT_FILES_BYTES_MAX bytes of the agents' files, on each Stop with a reply; still one model call per Stop, never two; the prompt grows by the Reads
