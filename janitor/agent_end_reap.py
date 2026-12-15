@@ -790,9 +790,12 @@ SETTLE_POLL_SECONDS = 0.1  # pause between two reads of the process table while 
 def stop_and_settle(path: str, decision: dict, deadline: float):
     """Called only after the unlock succeeded (`sweep.unlock_for_removal`). Signal each pid in
     DECISION["stop_pids"], deepest first, then re-read `sweep.processes_in` until it is empty. The
-    settle ends on an event, never on a clock: a re-read that lists every pid the read before it
-    listed shows no progress (no process has gone), so a process that ignores its stop ends the wait.
-    The first read only sets the baseline, because a signal takes a moment to land. DEADLINE (a
+    settle ends on an event, never on a clock. It tracks only the pids of the first read. A re-read
+    where none of them has gone since the read before shows no progress, so a process that ignores
+    its stop ends the wait. A pid that first shows after the first read is never progress, so a
+    survivor that spawns fresh children cannot keep the settle going. The first read only sets the
+    baseline, because a signal takes a moment to land. Nothing is judged clear while any pid lives:
+    only an empty table returns None. DEADLINE (a
     `time.monotonic` time) is the stage's own end, which the caller sets. Returns None when the table
     came back empty, else the keep reason that names the cause: a process still alive after a read
     with no progress or at the stage's end, or a failed read of the process table. The tree stays
@@ -801,7 +804,8 @@ def stop_and_settle(path: str, decision: dict, deadline: float):
     table, never `pid_alive`: a stopped child nobody has waited on is a zombie, which `pid_alive`
     still reads as alive and `processes_in` does not list."""
     decision["signalled"] = [sweep.send_signal(pid) for pid in decision["stop_pids"]]
-    before = None
+    tracked = None  # pids of the first read
+    before = None  # tracked pids alive at the read before
     while True:
         with sweep.fresh_process_reads():
             inside, _unreadable = sweep.processes_in(path)
@@ -809,10 +813,13 @@ def stop_and_settle(path: str, decision: dict, deadline: float):
             return None
         if inside is None:
             return "unreadable-subject: the process table after the stop"
-        if set(inside) == before or time.monotonic() >= deadline:
+        if tracked is None:
+            tracked = set(inside)
+        alive = tracked & set(inside)
+        if alive == before or time.monotonic() >= deadline:
             return "process-inside: pid %s still alive after the stop" % ", ".join(
                 str(pid) for pid in sorted(inside))
-        before = set(inside)
+        before = alive
         time.sleep(SETTLE_POLL_SECONDS)
 
 

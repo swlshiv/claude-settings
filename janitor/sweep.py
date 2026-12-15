@@ -35,7 +35,7 @@ Usage:
     python3 janitor/sweep.py ROOT --confirm              # actually reap, no deadline
     python3 janitor/sweep.py ROOT --confirm --deadline-seconds N
                                                          # the SessionEnd run: judge no tree later
-                                                         # than min(12 s, N minus 7.5 s) from the
+                                                         # than N minus the tail row (session-end-min-useful-sweep) from the
                                                          # start of the pass. Only a run with this
                                                          # flag has a budget
     python3 janitor/sweep.py --purge                     # preview which tombstones are past 90 days
