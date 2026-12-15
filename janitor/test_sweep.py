@@ -18,6 +18,7 @@ itself, never typed by hand through a shell, the same way hooks/test_guard.py dr
 fixtures.
 """
 import argparse
+import ast
 import concurrent.futures
 import contextlib
 import errno
@@ -4082,6 +4083,57 @@ class AllCwdsMacosTests(unittest.TestCase):
             sweep.sys.platform = real
 
 
+# --------------------------------------------------------------------------- the typed time bounds
+
+
+def _is_number_literal(node):
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        node = node.operand
+    return isinstance(node, ast.Constant) and type(node.value) in (int, float)
+
+
+def _typed_timeouts(fn):
+    """`(line, text)` for each number typed as a `timeout=` keyword or as a number default of a
+    parameter named `timeout` inside FN, read from the parser's tree (a string that holds the word
+    is not a call)."""
+    found = []
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg == "timeout" and _is_number_literal(kw.value):
+                    found.append((kw.lineno, "timeout=%s" % ast.unparse(kw.value)))
+    args = fn.args
+    positional = args.posonlyargs + args.args
+    pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults))
+    pairs += list(zip(args.kwonlyargs, args.kw_defaults))
+    for arg, default in pairs:
+        if arg.arg == "timeout" and default is not None and _is_number_literal(default):
+            found.append((default.lineno, "a default of %s on timeout" % ast.unparse(default)))
+    return found
+
+
+class TypedTimeBoundTests(unittest.TestCase):
+    """The sweep's reads set no time bound of their own. A run stops on time only on a hang (decision
+    `hang-stop`), so a number typed into one of these calls is a limit nobody set."""
+
+    NAMED = ("sim_read_devices", "sim_tier", "_open_file_holders", "_open_files_under",
+             "_all_cwds_macos", "_read_all_cwds_macos")
+
+    def test_the_sixty_second_reads_set_no_typed_timeout(self):
+        with open(os.path.join(HERE, "sweep.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename="sweep.py")
+        defs = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+        missing = [name for name in self.NAMED if name not in defs]
+        self.assertEqual(missing, [], "janitor/sweep.py has no function this case names: %s" % missing)
+        typed = []
+        for name in self.NAMED:
+            for line, text in _typed_timeouts(defs[name]):
+                typed.append("%s, line %d: %s" % (name, line, text))
+        self.assertEqual(typed, [],
+                         "a typed time bound is still set in the sweep's reads, so a run can stop on a "
+                         "limit nobody set:\n  %s" % "\n  ".join(typed))
+
+
 # --------------------------------------------------------------------------- the preview cache
 
 
@@ -5188,17 +5240,24 @@ class AgentEndLogConcurrencyTests(unittest.TestCase):
                 .replace("__DONE_BY__", repr(cls.BOUND_DONE_BY)))
 
     def test_the_real_done_deadline_sits_inside_the_hook_limit(self):
-        """The done row stops waiting at agent_end_reap.LOG_DONE_BY seconds into the hook, and the harness
-        kills the hook at the SubagentStop `timeout` in settings.json. The first must stay inside the second,
-        or the bound case below scales its waits from a deadline the harness never lets the hook reach."""
+        """The done row stops waiting at agent_end_reap.LOG_DONE_BY seconds into the hook. The app kills the hook
+        at the SubagentStop entry's own `timeout` in settings.json when the entry sets one, and otherwise at the
+        app's command-hook limit, the row `command-hook-timeout` of hooks/limits.json. The entry sets no timeout
+        of its own (decision hang-stop). The first must stay inside the limit that applies, or the bound case
+        below scales its waits from a deadline the app never lets the hook reach."""
         import agent_end_reap
+        import limits
         with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as handle:
             settings = json.load(handle)
-        limits = [hook["timeout"] for entry in settings["hooks"]["SubagentStop"] for hook in entry["hooks"]
-                  if "agent_end_reap.py" in hook.get("command", "")]
-        self.assertEqual(len(limits), 1, "want one agent_end_reap.py hook on SubagentStop: %r" % limits)
-        self.assertLess(agent_end_reap.LOG_DONE_BY, limits[0],
-                        "LOG_DONE_BY %s is not inside the hook limit %s" % (agent_end_reap.LOG_DONE_BY, limits[0]))
+        reaps = [hook for entry in settings["hooks"]["SubagentStop"] for hook in entry["hooks"]
+                 if "agent_end_reap.py" in hook.get("command", "")]
+        self.assertEqual(len(reaps), 1, "want one agent_end_reap.py hook on SubagentStop: %r" % reaps)
+        hook_limit = reaps[0].get("timeout", limits.limit(limits.COMMAND_HOOK_ROW))
+        self.assertLess(agent_end_reap.LOG_DONE_BY, hook_limit,
+                        "LOG_DONE_BY %s is not inside the hook limit %s" % (agent_end_reap.LOG_DONE_BY, hook_limit))
+        self.assertNotIn("timeout", reaps[0],
+                         "the SubagentStop reap hook sets its own timeout %r; it must take the app's limit"
+                         % reaps[0].get("timeout"))
 
     def test_a_held_log_lock_keeps_the_hook_inside_its_bound(self):
         """The hook's bound with the payload log lock held for the whole run, where the per-call waits live:
@@ -5608,7 +5667,8 @@ class AgentEndLogReadTests(unittest.TestCase):
 
 class AgentEndReapBatchTests(unittest.TestCase):
     """janitor/agent_end_reap.py reads every process's cwd in ONE batch call, never one call per
-    pid: about 1,300 pids at 27 ms each overrun the 60 s hook timeout. The fake table answers
+    pid: about 1,300 pids at 27 ms each take about 35 s in one hook run. No limit of ours stops that
+    run; the app's own hook limit applies. The fake table answers
     `lsof` only (macOS cwd read), and counts every `lsof` call. A per-pid read carries `-p PID`,
     a batch read does not."""
 
