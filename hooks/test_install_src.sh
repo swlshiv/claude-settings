@@ -4823,6 +4823,7 @@ guardset3() {
 guard_set_modules() {  # $1 "try" prints each flat module a guard file imports in a try block; "closure" prints each flat module the guard reaches through any import, at any depth, transitively; else outside one. One per line
   python3 -I - "$REPO_ROOT" "${1:-outside}" <<'PY'
 import ast, glob, os, sys
+sys.stdout.reconfigure(newline="\n")  # Windows Python writes \r\n; a trailing \r on a name never matches a manifest line
 hooks = os.path.join(sys.argv[1], "hooks")
 mode = sys.argv[2]
 if mode not in ("outside", "try", "closure", "lintclosure"):
