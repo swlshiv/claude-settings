@@ -4927,6 +4927,22 @@ def case_read_call_texts_failed_probe_is_out_by_default():
           "command -v black" in texts, "texts %r" % (texts,))
 
 
+def case_read_call_texts_failed_probes_keeps_no_other_failed_shell_call():
+    """read_call_texts with failed_probes True (the reply judge's absence check): a failed PATH probe is kept, and a
+    failed shell call that is no PATH probe (`pytest`, exit 1) stays out. The probe match is the gate, not the flag
+    alone. Head-only: failed_probes is this PR's, so main has no such keyword."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "pytest hooks/test_precompact_handoff.py"}, uid="fq1"),
+             tool_result("1 failed (exit 1)", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fq1"),
+             call_line("Bash", {"command": "command -v ruff"}, uid="fq2"),
+             tool_result("", "2026-12-01T10:00:01Z", is_error=True, tool_use_id="fq2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], failed_probes=True)
+    check("failed probes flag: a failed command -v ruff is kept (the control)",
+          "command -v ruff" in texts, "texts %r" % (texts,))
+    check("failed probes flag: a failed pytest run (exit 1) is out of the read texts",
+          not any("pytest" in text for text in texts), "texts %r" % (texts,))
+
+
 # --------------------------------------------------------------------------- the cut file (decision precompact-handoff, item 16)
 # A handoff write's removed lines go to the cut file, which the audit reads through the dropped list. The file keeps every
 # line: a size cap taken from the handoff's own limit would leave out lines the audit needs.
@@ -5523,6 +5539,7 @@ def main() -> int:
     case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary()
     case_read_call_texts_skips_a_read_of_the_named_path()
     case_read_call_texts_failed_probe_is_out_by_default()
+    case_read_call_texts_failed_probes_keeps_no_other_failed_shell_call()
     case_owner_waits_heading_missing_blocks()
     case_owner_waits_refused_act_blocks()
     case_owner_waits_none_with_refusal_blocks()
