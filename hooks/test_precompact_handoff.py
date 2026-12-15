@@ -4943,6 +4943,22 @@ def case_read_call_texts_failed_probes_keeps_no_other_failed_shell_call():
           not any("pytest" in text for text in texts), "texts %r" % (texts,))
 
 
+def case_read_call_texts_failed_module_version_is_no_path_probe():
+    """read_call_texts with failed_probes True: a failed `python -m ruff --version` asks Python for a module. It is no
+    PATH probe, so its failure proves nothing about a tool on PATH, and it stays out. A failed `ruff --version` is the
+    tool's own PATH probe and stays in. Head-only: failed_probes is this PR's, so main has no such keyword."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "python -m ruff --version"}, uid="fm1"),
+             tool_result("No module named ruff", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fm1"),
+             call_line("Bash", {"command": "ruff --version"}, uid="fm2"),
+             tool_result("ruff: command not found", "2026-12-01T10:00:01Z", is_error=True, tool_use_id="fm2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], failed_probes=True)
+    check("module version probe: a failed python -m ruff --version is out of the read texts",
+          not any("python -m ruff" in text for text in texts), "texts %r" % (texts,))
+    check("module version probe: a failed ruff --version is kept as a PATH probe",
+          "ruff --version" in texts, "texts %r" % (texts,))
+
+
 # --------------------------------------------------------------------------- the cut file (decision precompact-handoff, item 16)
 # A handoff write's removed lines go to the cut file, which the audit reads through the dropped list. The file keeps every
 # line: a size cap taken from the handoff's own limit would leave out lines the audit needs.
@@ -5540,6 +5556,7 @@ def main() -> int:
     case_read_call_texts_skips_a_read_of_the_named_path()
     case_read_call_texts_failed_probe_is_out_by_default()
     case_read_call_texts_failed_probes_keeps_no_other_failed_shell_call()
+    case_read_call_texts_failed_module_version_is_no_path_probe()
     case_owner_waits_heading_missing_blocks()
     case_owner_waits_refused_act_blocks()
     case_owner_waits_none_with_refusal_blocks()
