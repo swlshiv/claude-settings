@@ -377,9 +377,6 @@ def target_worktree(payload: dict):
     return path
 
 
-BATCH_TIMEOUT = 30  # seconds for the one cwd batch read; we set no hook limit, the app's own is 600
-
-
 def tree_root_orphaned(pid: int, target: str, cwd_of=None):
     """True when the root of PID's in-TARGET process tree is orphaned. False when a live parent
     outside TARGET holds the tree. None when a read could not tell."""
@@ -435,7 +432,7 @@ def decide(target: str, payload=None):
     return _decide(target, payload)
 
 
-def cwd_reader(timeout=BATCH_TIMEOUT):
+def cwd_reader():
     """`(pids, cwd_of)` for every process but this one, or None when the enumeration failed.
     CWD_OF(pid) is that pid's cwd, or None when its own read failed. The batch table is the run's
     shared read (`sweep.shared_process_table`)."""
@@ -446,16 +443,16 @@ def cwd_reader(timeout=BATCH_TIMEOUT):
     if sys.platform == "darwin":
         # One `lsof` for every pid: 1,300 per-pid reads at 27 ms add up to about 35 s.
         # A failed batch keeps everything; it never falls back to per-pid reads.
-        table = sweep._all_cwds_macos(timeout)
+        table = sweep._all_cwds_macos()
         if table is None:
             return None
         cwd_of = sweep._first_cwd_by_pid(table).get
     return [pid for pid in pids if pid != os.getpid()], cwd_of
 
 
-def all_cwds(timeout=BATCH_TIMEOUT):
+def all_cwds():
     """Every readable process cwd, or None when the enumeration failed."""
-    read = cwd_reader(timeout)
+    read = cwd_reader()
     if read is None:
         return None
     pids, cwd_of = read
@@ -510,7 +507,6 @@ def _decide(target: str, payload=None):
     return None, decisions
 
 
-BUILD_SCAN_SECONDS = 20  # the scan stops here and keeps the rest; we set no hook limit, the app's own is 600
 # The check is inlined on purpose: the child runs after the rename, and `rmtree` refusing a
 # top-level junction is a stdlib promise, not ours. The child cannot import sweep.
 DELETE_CHILD = ("import os, shutil, stat, sys\n"
@@ -529,15 +525,14 @@ def reap_build_dirs(target: str, cwds, stop_at=None):
     """Rename each proven build folder in TARGET to a trash name, then start one detached child
     that deletes those and every leftover trash name. Returns the folders renamed. The caller has
     proven the worktree checks; this proves the folder checks: no link, no process cwd inside. The
-    scan stops at BUILD_SCAN_SECONDS or at STOP_AT (a `time.monotonic` time), whichever is first."""
+    scan runs to its end, or stops at STOP_AT (a `time.monotonic` time) when the caller passes one."""
     root = os.path.dirname(os.path.dirname(os.path.dirname(target)))
     names = sweep.build_dir_names(sweep.read_optout(root))
     if names is None:  # bad file: nothing, defaults included
         return []
     if sweep.is_link(target):  # a link as the worktree would send the rename and delete elsewhere
         return []
-    stop = time.monotonic() + BUILD_SCAN_SECONDS
-    builds, trash = sweep.scan_worktree(target, names, stop if stop_at is None else min(stop, stop_at))
+    builds, trash = sweep.scan_worktree(target, names, stop_at)
 
     def busy(folder):
         return any(sweep._cwd_under_checkout(c, folder) for c in cwds)
@@ -689,7 +684,7 @@ def build_keep(entry: dict, idle, deadline: float):
         return "unreadable-subject: edits", None
     if edited < sweep.AGENT_END_IDLE_SECONDS:
         return "recently-edited: newest uncommitted change %d minutes ago" % (edited // 60), None
-    cwds = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))
+    cwds = all_cwds()
     if cwds is None:
         return "unreadable-subject: processes", None
     if any(sweep._cwd_under_checkout(c, path) for c in cwds):
@@ -697,7 +692,7 @@ def build_keep(entry: dict, idle, deadline: float):
     if sweep.table_is_shared():
         # The shared read may be old, and the caller renames folders next: read again, fresh.
         with sweep.fresh_process_reads():
-            again = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))
+            again = all_cwds()
         if again is None:
             return "unreadable-subject: processes", None
         if any(sweep._cwd_under_checkout(c, path) for c in again):
