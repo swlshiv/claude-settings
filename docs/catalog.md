@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit 32b3d87fd8c8b2bc726b82a05327532a07c2e754
+Built from commit 5dbfb3c9b3f2d46986fd0c1e70dc8847526a7d41
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -105,6 +105,7 @@ These numbers are imposed on our runs by an outsider, or picked by the owner. `h
 | `audit-silence-seconds` | 600 | s | owner (owner-picked) | owner, 20:20 CST Dec 9 2026: ten minutes of silence pauses the audit hold (decision precompact-handoff, item 21) | 2026-12-09 |
 | `bash-call-seconds` | 600 | s | Claude Code Bash tool | https://code.claude.com/docs/en/env-vars.md, BASH_MAX_TIMEOUT_MS: "Maximum timeout the model can set for a foreground Bash or PowerShell tool command, in milliseconds (default: 600000, or 10 minutes)." | 2026-12-02 |
 | `command-hook-timeout` | 600 | s | Claude Code hooks | https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: "Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent." | 2026-12-02 |
+| `session-end-hook-timeout-most` | 60 | s | Claude Code hooks | https://code.claude.com/docs/en/hooks.md, SessionEnd: "The overall budget rises automatically to match the highest per-hook `timeout` in your settings files, up to 60 seconds." | 2026-12-14 |
 | `compaction-blocking-margin` | 13000 | tokens | Claude Code compaction | hooks/cc_compaction_baseline.json facts.blocking_margin (Claude Code 2.1.316) and decision precompact-handoff item 1: the hard trigger is the effective window minus 13,000 | 2026-11-01 |
 | `compaction-default-window` | 500000 | tokens | Claude Code compaction | decision precompact-handoff item 1: the compact window defaults to 500,000 when no env or settings value sets it (Claude Code 2.1.316) | 2026-11-01 |
 | `compaction-output-reserve` | 20000 | tokens | Claude Code compaction | hooks/cc_compaction_baseline.json facts.output_reserve (Claude Code 2.1.316) and decision precompact-handoff item 1: E is the window minus min(max output tokens, 20,000) | 2026-11-01 |
