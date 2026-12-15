@@ -226,14 +226,6 @@ class RaisingOrHangingSweepFailsOpen(unittest.TestCase):
             raise RuntimeError("this fake sweep always raises")
         """))
 
-        cls.hanging_started = os.path.join(ROOT, "fake_sweep_hangs.started")
-        cls.hanging_sweep = os.path.join(ROOT, "fake_sweep_hangs.py")
-        write(cls.hanging_sweep, textwrap.dedent("""\
-            import time
-            open(%r, "w").close()  # the start marker: the hook really ran this sweep
-            time.sleep(600)
-        """) % cls.hanging_started)
-
     def test_raising_sweep_still_exits_0(self):
         result = run_hook(
             {"hook_event_name": "SessionEnd", "cwd": self.repo},
@@ -242,24 +234,50 @@ class RaisingOrHangingSweepFailsOpen(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_hanging_sweep_still_exits_0_and_does_not_wait_out_the_hang(self):
-        """The hook is called in-process with 10 s of its ceiling left, and its sweep hangs. The sweep must
-        start, so the case tests the hang and not a skipped sweep, and the hook must return inside the time
-        it had left. The start marker proves the sweep ran. The 3 s slack covers process start and the
-        kill. The case names no margin: the time left is what the hook itself reads."""
+        """The hook is called in-process with 10 s of its ceiling left, and its sweep hangs. The clock is
+        synthetic: the hook reads time only through the module's `time`, so that name is replaced, and no real
+        time passes. The sweep's run is replaced too. It takes the timeout the hook hands it, moves the clock
+        by that much (the kill comes at the timeout) and raises TimeoutExpired, as subprocess.run does. The
+        claims: the hook starts the sweep once, with a number for its timeout, and it returns inside the time
+        it had left on that clock. A timeout that is None, or that reaches past the time left, fails the case.
+        The kill itself is pinned in hooks/test_nowindow.py. The case names no margin: the time left is what
+        the hook itself reads."""
         import session_end_sweep
         time_left = 10.0
+        now = [1000.0]
+        clock = mock.Mock(monotonic=lambda: now[0])
+        real_run = session_end_sweep._nowindow.run
+        sweep_timeouts = []
+
+        def run_or_hang(argv, *args, **kwargs):
+            if argv[1:2] != [session_end_sweep.SWEEP_PATH]:
+                return real_run(argv, *args, **kwargs)  # the scratchpad's `ps` read: a real call, unchanged
+            timeout = kwargs.get("timeout")
+            sweep_timeouts.append(timeout)
+            if isinstance(timeout, (int, float)):
+                now[0] += timeout  # the hang runs until its timeout, and the kill comes then
+            raise subprocess.TimeoutExpired(argv, timeout)
+
         hook = {"hook_event_name": "SessionEnd", "cwd": self.repo}
         cfg = tempfile.mkdtemp(prefix="hang_cfg_", dir=ROOT)
         self.addCleanup(shutil.rmtree, cfg, True)
+        started = now[0]
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": cfg}), \
-                mock.patch.object(session_end_sweep, "SWEEP_PATH", self.hanging_sweep):
-            started = time.monotonic()
-            session_end_sweep.handle(hook, elapsed_seconds=session_end_sweep.SESSION_END_CEILING_SECONDS - time_left)
-            wall = time.monotonic() - started
-        self.assertTrue(os.path.exists(self.hanging_started),
-                        "the hook never started the sweep, so the hang was never tested")
-        self.assertLess(wall, time_left + 3.0,
-                        "the hook took %.2f s with %.1f s left: it waited out the hang" % (wall, time_left))
+                mock.patch.object(session_end_sweep, "time", clock), \
+                mock.patch.object(session_end_sweep, "_nowindow", mock.Mock(run=run_or_hang)):
+            try:
+                session_end_sweep.handle(
+                    hook, elapsed_seconds=session_end_sweep.SESSION_END_CEILING_SECONDS - time_left)
+            except Exception as error:  # the hook never raises: a raise past it is the claim failing
+                self.fail("the hook raised %r instead of returning inside its time" % (error,))
+        self.assertEqual(len(sweep_timeouts), 1,
+                         "the hook started the sweep %d times, want once: the hang was not tested" % len(sweep_timeouts))
+        self.assertIsInstance(sweep_timeouts[0], (int, float),
+                              "the sweep got timeout %r, not a bound, so the hang would run on" % (sweep_timeouts[0],))
+        spent = now[0] - started
+        self.assertLessEqual(spent, time_left,
+                             "the hook returned %.2f s after it started, with %.1f s left: it waited out the hang"
+                             % (spent, time_left))
 
 
 class SweepsOnlyTheEndingSessionsRepository(unittest.TestCase):
