@@ -5240,17 +5240,24 @@ class AgentEndLogConcurrencyTests(unittest.TestCase):
                 .replace("__DONE_BY__", repr(cls.BOUND_DONE_BY)))
 
     def test_the_real_done_deadline_sits_inside_the_hook_limit(self):
-        """The done row stops waiting at agent_end_reap.LOG_DONE_BY seconds into the hook, and the harness
-        kills the hook at the SubagentStop `timeout` in settings.json. The first must stay inside the second,
-        or the bound case below scales its waits from a deadline the harness never lets the hook reach."""
+        """The done row stops waiting at agent_end_reap.LOG_DONE_BY seconds into the hook. The app kills the hook
+        at the SubagentStop entry's own `timeout` in settings.json when the entry sets one, and otherwise at the
+        app's command-hook limit, the row `command-hook-timeout` of hooks/limits.json. The entry sets no timeout
+        of its own (decision hang-stop). The first must stay inside the limit that applies, or the bound case
+        below scales its waits from a deadline the app never lets the hook reach."""
         import agent_end_reap
+        import limits
         with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as handle:
             settings = json.load(handle)
-        limits = [hook["timeout"] for entry in settings["hooks"]["SubagentStop"] for hook in entry["hooks"]
-                  if "agent_end_reap.py" in hook.get("command", "")]
-        self.assertEqual(len(limits), 1, "want one agent_end_reap.py hook on SubagentStop: %r" % limits)
-        self.assertLess(agent_end_reap.LOG_DONE_BY, limits[0],
-                        "LOG_DONE_BY %s is not inside the hook limit %s" % (agent_end_reap.LOG_DONE_BY, limits[0]))
+        reaps = [hook for entry in settings["hooks"]["SubagentStop"] for hook in entry["hooks"]
+                 if "agent_end_reap.py" in hook.get("command", "")]
+        self.assertEqual(len(reaps), 1, "want one agent_end_reap.py hook on SubagentStop: %r" % reaps)
+        hook_limit = reaps[0].get("timeout", limits.limit(limits.COMMAND_HOOK_ROW))
+        self.assertLess(agent_end_reap.LOG_DONE_BY, hook_limit,
+                        "LOG_DONE_BY %s is not inside the hook limit %s" % (agent_end_reap.LOG_DONE_BY, hook_limit))
+        self.assertNotIn("timeout", reaps[0],
+                         "the SubagentStop reap hook sets its own timeout %r; it must take the app's limit"
+                         % reaps[0].get("timeout"))
 
     def test_a_held_log_lock_keeps_the_hook_inside_its_bound(self):
         """The hook's bound with the payload log lock held for the whole run, where the per-call waits live:
