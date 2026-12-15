@@ -4225,8 +4225,8 @@ def _is_toplevel(path: str) -> bool:
 MODES = ("full", "tier1", "branches")
 
 
-# Only the SessionEnd run has a deadline. session_end_sweep.py kills its sweep after min(25 s,
-# the time its hook has left) and passes that number as `--deadline-seconds N`. The budget counts
+# Only the SessionEnd run has a deadline. session_end_sweep.py kills its sweep after the time its
+# hook has left and passes that number as `--deadline-seconds N`. The budget counts
 # from the start of the pass: the pass judges trees until min(JUDGE_BUDGET_SECONDS, N minus
 # DEADLINE_TAIL_SECONDS) seconds after it started. A tree judged at the last moment still costs
 # about 7.5 s, then the branch, leftover-folder and listener work follows, so the tail is that

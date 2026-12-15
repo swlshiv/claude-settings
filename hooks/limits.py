@@ -163,12 +163,13 @@ def field_cap(field, path=None):
     return min(caps) if caps else None
 
 
-def hook_budget(reserve_id):
-    """Seconds a command hook may use: the command-hook-timeout row less the row `reserve_id`, which holds what the hook still
-    needs after its last read. None when either row cannot be read (a missing id, a malformed row or file) or the result is
-    not above 0, so a caller that cannot read its budget refuses (decision guard-hooks-fail-closed)."""
+def hook_budget(reserve_id, base_id=COMMAND_HOOK_ROW):
+    """Seconds a hook may use: the row `base_id` (the command-hook-timeout row unless the caller names the row of its own
+    event) less the row `reserve_id`, which holds what the hook still needs after its last read. None when either row cannot
+    be read (a missing id, a malformed row or file) or the result is not above 0, so a caller that cannot read its budget
+    refuses (decision guard-hooks-fail-closed)."""
     try:
-        budget = float(limit(COMMAND_HOOK_ROW)) - float(limit(reserve_id))
+        budget = float(limit(base_id)) - float(limit(reserve_id))
     except Exception:
         return None
     return budget if budget > 0 else None
