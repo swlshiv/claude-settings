@@ -4235,7 +4235,7 @@ MODES = ("full", "tier1", "branches")
 # worse than none). A row that cannot be read leaves no time to judge (decision hang-stop: this
 # module types no time of its own). The scheduled job and a person's run have no deadline. A tree the
 # pass did not reach is kept ("not judged: deadline") and the next run judges it.
-DEADLINE_TAIL_ROW = "session-end-min-useful-sweep"
+DEADLINE_TAIL_ROW = limits.MIN_USEFUL_SWEEP_ROW  # the id has one home, hooks/limits.py
 _now = time.monotonic  # `main` reads it at a pass's start; the cases replace it with their own clock
 _DEADLINE = None  # a `_now()` time while `main` runs; None means no deadline
 _LAST_RUN = None  # a function while a preview prints its report: a root to its last --confirm run line

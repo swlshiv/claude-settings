@@ -77,7 +77,6 @@ GUARD_GIT_CALL_TIMEOUT_SECONDS = 10.0
 # leaves None, and a None leaves no sweep: the hook still exits 0 (module docstring above).
 CEILING_ROW = "session-end-hook-timeout-most"
 EXIT_MARGIN_ROW = "session-end-exit-margin"
-MIN_USEFUL_SWEEP_ROW = "session-end-min-useful-sweep"
 
 
 def _row_seconds(row_id):
@@ -99,7 +98,7 @@ def _row_budget():
 
 SESSION_END_CEILING_SECONDS = _row_seconds(CEILING_ROW)
 SESSION_END_BUDGET_SECONDS = _row_budget()
-MIN_USEFUL_SWEEP_SECONDS = _row_seconds(MIN_USEFUL_SWEEP_ROW)
+MIN_USEFUL_SWEEP_SECONDS = _row_seconds(getattr(limits, "MIN_USEFUL_SWEEP_ROW", None))  # the id has one home, hooks/limits.py; no `limits` leaves no row and None
 
 
 def seconds_left(elapsed_seconds):

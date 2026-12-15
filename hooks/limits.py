@@ -12,6 +12,7 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 COMMAND_HOOK_ROW = "command-hook-timeout"  # the app's own limit for a command hook: the one home of this id, read by each judge hook
+MIN_USEFUL_SWEEP_ROW = "session-end-min-useful-sweep"  # the least sweep worth starting at SessionEnd, and the tail a deadline pass keeps: the one home of this id, read by janitor/session_end_sweep.py and janitor/sweep.py
 NAMES_OWNER = re.compile(r"\bowner\b", re.IGNORECASE)  # matches the word "owner" alone, so every wording of the owner needs owner_picked
 # Phrases that name a lane, a session or a self-pick as the one who picked the number. They match picker wording only,
 # never the bare words, because an outside source may say "session transcripts" and a note may say "this lane".
