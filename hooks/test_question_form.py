@@ -1364,10 +1364,12 @@ def gh_task(mac, ps, **over):
 
 
 def token_pair(login, *cmds):
-    """(mac, powershell) for one block that runs `cmds` as `login`, in the two accepted forms: a bash subshell
-    that exports GH_TOKEN from `gh auth token -u <login>`, and a PowerShell set that is unset after the cmds."""
-    return ("( export GH_TOKEN=$(gh auth token -u %s); %s )" % (login, "; ".join(cmds)),
-            "$env:GH_TOKEN = (gh auth token -u %s)\n%s\nRemove-Item Env:GH_TOKEN" % (login, "\n".join(cmds)))
+    """(mac, powershell) for one block that runs `cmds` as `login`, in the two accepted forms. Bash: a subshell
+    that exports GH_TOKEN from `gh auth token -u <login>`, checks it is not empty, and exits when it is. PowerShell:
+    one wrapped statement that throws when the token is empty and clears it in finally."""
+    return ("( export GH_TOKEN=$(gh auth token -u %s); [ -n \"$GH_TOKEN\" ] || exit 1; %s )" % (login, "; ".join(cmds)),
+            "& { $env:GH_TOKEN = (gh auth token -u %s); if (-not $env:GH_TOKEN) { throw 'no token' }; "
+            "try { %s } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }" % (login, "; ".join(cmds)))
 
 
 def gh_hit(name, data, deny):
@@ -1477,20 +1479,21 @@ def case_gh_login_hit_direct():
     # Cases for PowerShell paths, gh text in a quoted body, a lone quote, sudo and env.
     # The mac twin of a PowerShell path uses forward slashes: bash reads `"C:\repo\"` as an open quote.
     gh_hit("gh login switch: a PowerShell Set-Location with a trailing backslash, then the token, then gh, is allowed",
-           gh_task('cd "/repo/"\n( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 5 )',
-                   r'Set-Location "C:\repo\"' + "\n$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 5\nRemove-Item Env:GH_TOKEN"),
+           gh_task('cd "/repo/"\n' + token_pair("shivinate7", "gh pr view 5")[0],
+                   r'Set-Location "C:\repo\"' + "\n" + token_pair("shivinate7", "gh pr view 5")[1]),
            False)
     gh_hit("gh login switch: a PowerShell cd to a backslash path, then the token, then gh, is allowed",
-           gh_task("cd /Users/me/repo\n( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 5 )",
-                   r"cd C:\Users\me\repo" + "\n$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 5\nRemove-Item Env:GH_TOKEN"),
+           gh_task("cd /Users/me/repo\n" + token_pair("shivinate7", "gh pr view 5")[0],
+                   r"cd C:\Users\me\repo" + "\n" + token_pair("shivinate7", "gh pr view 5")[1]),
            False)
     gh_hit("gh login switch: a PowerShell Set-Location with a trailing backslash, then gh with no token, is denied",
            gh_task('cd "/repo/"\ngh pr view 5', r'Set-Location "C:\repo\"' + "\ngh pr view 5"), True)
     gh_hit("gh login switch: a multi-line quoted body that holds gh text, after the token, is allowed",
            gh_task(*token_pair("shivinate7", 'gh pr comment 5 --body "first\ngh pr merge 5\nsecond"')), False)
     gh_hit("gh login switch: a lone quote in text after the token is allowed",
-           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7)\necho Don't\ngh pr ready 5 )",
-                   '$env:GH_TOKEN = (gh auth token -u shivinate7)\necho "Don\'t"\ngh pr ready 5\nRemove-Item Env:GH_TOKEN'),
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7)\n[ -n \"$GH_TOKEN\" ] || exit 1\necho Don't\ngh pr ready 5 )",
+                   '& {\n  $env:GH_TOKEN = (gh auth token -u shivinate7)\n  if (-not $env:GH_TOKEN) { throw \'no token\' }\n'
+                   '  echo "Don\'t"\n  try { gh pr ready 5 } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }\n}'),
            False)
     gh_hit("gh login switch: sudo gh after the token is allowed",
            gh_task(*token_pair("shivinate7", "sudo gh pr ready 5")), False)
@@ -1513,8 +1516,8 @@ def case_gh_login_hit_direct():
     gh_hit("gh login switch: gh after a closed token subshell is denied: it runs as the machine login",
            gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 ); gh pr merge 3", "Write-Output done"), True)
     gh_hit("gh login switch: a token subshell with a non-gh command after it is allowed",
-           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 ); echo done",
-                   "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN\nWrite-Output done"), False)
+           gh_task(token_pair("shivinate7", "gh pr view 3")[0] + "; echo done",
+                   token_pair("shivinate7", "gh pr view 3")[1] + "\nWrite-Output done"), False)
     gh_hit("gh login switch: a bare export of the token on a plain line, then gh, is denied",
            gh_task("export GH_TOKEN=$(gh auth token -u shivinate7)\ngh pr view 3",
                    "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr view 3\nRemove-Item Env:GH_TOKEN"), True)
@@ -1535,7 +1538,31 @@ def case_gh_login_hit_direct():
     edit_hit("gh login switch: a str_replace that adds a token subshell that closes itself, then gh, is denied",
              "step one", "( export GH_TOKEN=$(gh auth token -u shivinate7) )\ngh pr merge 3", True)
     edit_hit("gh login switch: a str_replace that adds a token subshell with gh inside is allowed",
-             "step one", "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr merge 3 )", False)
+             "step one", token_pair("shivinate7", "gh pr merge 3")[0], False)
+    # The token check: an empty token falls back to the machine login, so the check must come first and must stop.
+    gh_hit("gh login switch: a token block with no emptiness check before gh is denied",
+           gh_task("( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr ready 5 )", "Write-Output done"), True)
+    gh_hit("gh login switch: a token check placed after the first gh command is denied",
+           gh_task('( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr ready 5; [ -n "$GH_TOKEN" ] || exit 1; gh pr list )',
+                   "Write-Output done"), True)
+    gh_hit("gh login switch: a token check that cannot stop, with || true, is denied",
+           gh_task('( export GH_TOKEN=$(gh auth token -u shivinate7); [ -n "$GH_TOKEN" ] || true; gh pr ready 5 )',
+                   "Write-Output done"), True)
+    gh_hit("gh login switch: a PowerShell old line form, with no wrap and no throw check, is denied",
+           gh_task("echo done", "$env:GH_TOKEN = (gh auth token -u shivinate7)\ngh pr ready 5\nRemove-Item Env:GH_TOKEN"), True)
+    gh_hit("gh login switch: a PowerShell wrapper with no throw check is denied",
+           gh_task("echo done", "& { $env:GH_TOKEN = (gh auth token -u shivinate7); try { gh pr ready 5 } "
+                                "finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }"), True)
+    gh_hit("gh login switch: exit in a PowerShell wrapper is denied: it must throw",
+           gh_task("echo done", "& { $env:GH_TOKEN = (gh auth token -u shivinate7); if (-not $env:GH_TOKEN) { exit 1 }; "
+                                "try { gh pr ready 5 } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }"),
+           True)
+    gh_hit("gh login switch: a gh command after the PowerShell wrapper's closing brace is denied",
+           gh_task("echo done", token_pair("shivinate7", "gh pr ready 5")[1] + "; gh pr list"), True)
+    gh_hit("gh login switch: the PowerShell wrapper with its pieces on separate lines is allowed",
+           gh_task("echo done", "& {\n  $env:GH_TOKEN = (gh auth token -u shivinate7)\n  if (-not $env:GH_TOKEN) { throw 'no token' }\n"
+                                "  try {\n    gh pr ready 5\n  } finally {\n    Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue\n  }\n}"),
+           False)
 
 
 def case_gh_login_switch_on_the_page():
@@ -1551,7 +1578,7 @@ def case_gh_login_switch_on_the_page():
           "new_str": "step one\ngh pr merge 5"}, ("gh-login-switch", None))
     page("gh login switch: a str_replace on command that adds a token, then gh, is allowed", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command", "old_str": "step one",
-          "new_str": "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr merge 5 )"}, None)
+          "new_str": token_pair("shivinate7", "gh pr merge 5")[0]}, None)
     page("gh login switch: a str_replace on command with no gh text is allowed", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command", "old_str": "step one",
           "new_str": "step two"}, None)
@@ -1564,7 +1591,7 @@ def case_gh_login_switch_on_the_page():
     # line with no token beside the line it keeps.
     page("gh login switch: a str_replace that removes the token and leaves a gh line is refused", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "command",
-          "old_str": "( export GH_TOKEN=$(gh auth token -u shivinate7); gh pr view 3 )", "new_str": "gh pr view 3"},
+          "old_str": token_pair("shivinate7", "gh pr view 3")[0], "new_str": "gh pr view 3"},
          ("gh-login-switch", None))
     page("gh login switch: a str_replace that adds a gh line beside a gh line, with no token, is refused",
          "str_replace", {"collection": "items", "doc_id": DOC, "field": "command",
