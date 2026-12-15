@@ -902,5 +902,36 @@ class BrakeModeFileTest(unittest.TestCase):
                                        msg="the copy's full line in mode %r is not the reader's full limit" % mode)
 
 
+class SessionEndBudgetRowsTest(ReaderCase):
+    """The SessionEnd sweep's exit margin and least useful sweep are rows in the real limits.json, and a hook budget
+    is a base row less a reserve row, with the base named by the caller. The real module is loaded from its file."""
+
+    NEW_ROWS = ("session-end-exit-margin", "session-end-min-useful-sweep")
+
+    def real_module(self):
+        self.require_reader()
+        spec = importlib.util.spec_from_file_location("limits_real", LIMITS_PY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_the_real_file_holds_the_two_session_end_rows(self):
+        ids = {row["id"] for row in self.real_module().rows()}
+        missing = [row_id for row_id in self.NEW_ROWS if row_id not in ids]
+        self.assertEqual(missing, [], "limits.json has no row for %s" % ", ".join(missing))
+
+    def test_hook_budget_takes_its_base_row_as_an_argument(self):
+        import inspect
+        module = self.real_module()
+        params = inspect.signature(module.hook_budget).parameters
+        self.assertGreaterEqual(len(params), 2,
+                                "hook_budget takes %d argument(s), so its base row cannot be named: the SessionEnd "
+                                "budget would read command-hook-timeout" % len(params))
+        base, reserve = "session-end-hook-timeout-most", "session-end-exit-margin"
+        want = float(module.limit(base)) - float(module.limit(reserve))
+        self.assertAlmostEqual(module.hook_budget(reserve, base), want,
+                               msg="hook_budget(reserve, base) is not the base row less the reserve row")
+
+
 if __name__ == "__main__":
     unittest.main()

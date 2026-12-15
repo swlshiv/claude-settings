@@ -4121,8 +4121,6 @@ TIME_NAME_WORDS = ("SECOND", "MINUTE", "TIMEOUT", "BUDGET", "DEADLINE", "WAIT", 
 NOT_A_TIME_LIMIT = {
     "LOG_RETRY_SECONDS": "a pause between two tries at the payload log's lock, read or replace",
     "SETTLE_POLL_SECONDS": "a pause between two reads of the process table while a stopped process exits",
-    "SESSION_END_TIMEOUT_MIN_HEADROOM_SECONDS": "the headroom a test requires the SessionEnd timeout to keep "
-    "over the static worst case; no running code reads it",
     "GUARD_GIT_CALL_TIMEOUT_SECONDS": "a copy of the guard's own git timeout, read only into the static "
     "worst-case sum that a test pins to the live guard value",
 }
@@ -5326,7 +5324,6 @@ class AgentEndLogConcurrencyTests(unittest.TestCase):
         sources = {
             "holder": self.HOLDER,
             "writer": self.CHILD.replace("__PRELUDE__", self.lock_prelude(nt=True)),
-            "hook bound": self.hook_bound_child(nt=True),
         }
         for name, source in sources.items():
             with self.subTest(child=name):
@@ -5360,107 +5357,6 @@ class AgentEndLogConcurrencyTests(unittest.TestCase):
             self.assertFalse(os.path.exists(mark), "a later locking call wrote the mark again")
         self.assertEqual(calls, [(7, 2, 1), (7, 0, 1)])
 
-    # The hook, run as its own process with the three waits set small. main() times itself, so interpreter
-    # start-up and host load stay out of the number. A POSIX host forces the Windows branch of _log_lock, so
-    # the msvcrt polling path a Windows host runs is the one measured; a Windows host runs it for real, with
-    # no prelude. The names are assigned, not patched: a build with no such name gets an unused one, so its
-    # waits run at full length and the case goes red.
-    HOOK_BOUND_CHILD = (
-        "import os, sys, time\n"
-        "sys.path.insert(0, __JANITOR__)\n"
-        "import agent_end_reap\n"
-        "__PRELUDE__"
-        "agent_end_reap.LOG_WAIT_SECONDS = __WAIT__\n"
-        "agent_end_reap.HOOK_BUDGET = __BUDGET__\n"
-        "agent_end_reap.LOG_DONE_BY = __DONE_BY__\n"
-        "started = time.monotonic()\n"
-        "code = agent_end_reap.main()\n"
-        "print('ELAPSED %.3f' % (time.monotonic() - started))\n"
-        "sys.exit(code)\n"
-    ).replace("__JANITOR__", repr(os.path.dirname(os.path.abspath(__file__))))  # repr: Windows backslashes
-
-    # The bound case's three waits in seconds, scaled down from agent_end_reap's LOG_WAIT_SECONDS, HOOK_BUDGET
-    # and LOG_DONE_BY. The budget is shorter than the done deadline, and one full wait is longer than both
-    # together (WAIT > BUDGET + DONE_BY), so each way a build can break the shared hook clock ends at a
-    # different time: a done row timed from its own call at BUDGET + DONE_BY, a row that ignores the clock at
-    # WAIT or more.
-    BOUND_WAIT, BOUND_BUDGET, BOUND_DONE_BY = 10.0, 2.0, 3.0
-
-    @classmethod
-    def hook_bound_child(cls, nt=None):
-        """The hook-bound child source for NT (default: this host): no prelude on Windows, the stand-in on POSIX."""
-        nt = cls.ON_NT if nt is None else nt
-        return (cls.HOOK_BOUND_CHILD.replace("__PRELUDE__", "" if nt else cls.LOCK_GIVE_UP_PRELUDE)
-                .replace("__WAIT__", repr(cls.BOUND_WAIT)).replace("__BUDGET__", repr(cls.BOUND_BUDGET))
-                .replace("__DONE_BY__", repr(cls.BOUND_DONE_BY)))
-
-    def test_the_real_done_deadline_sits_inside_the_hook_limit(self):
-        """The done row stops waiting at agent_end_reap.LOG_DONE_BY seconds into the hook. The app kills the hook
-        at the SubagentStop entry's own `timeout` in settings.json when the entry sets one, and otherwise at the
-        app's command-hook limit, the row `command-hook-timeout` of hooks/limits.json. The entry sets no timeout
-        of its own (decision hang-stop). The first must stay inside the limit that applies, or the bound case
-        below scales its waits from a deadline the app never lets the hook reach."""
-        import agent_end_reap
-        import limits
-        with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as handle:
-            settings = json.load(handle)
-        reaps = [hook for entry in settings["hooks"]["SubagentStop"] for hook in entry["hooks"]
-                 if "agent_end_reap.py" in hook.get("command", "")]
-        self.assertEqual(len(reaps), 1, "want one agent_end_reap.py hook on SubagentStop: %r" % reaps)
-        hook_limit = reaps[0].get("timeout", limits.limit(limits.COMMAND_HOOK_ROW))
-        self.assertLess(agent_end_reap.LOG_DONE_BY, hook_limit,
-                        "LOG_DONE_BY %s is not inside the hook limit %s" % (agent_end_reap.LOG_DONE_BY, hook_limit))
-        self.assertNotIn("timeout", reaps[0],
-                         "the SubagentStop reap hook sets its own timeout %r; it must take the app's limit"
-                         % reaps[0].get("timeout"))
-
-    def test_a_held_log_lock_keeps_the_hook_inside_its_bound(self):
-        """The hook's bound with the payload log lock held for the whole run, where the per-call waits live:
-        the Windows branch of _log_lock. Both log calls share the hook's clock, so the hook ends at its done
-        deadline (LOG_DONE_BY, scaled to BOUND_DONE_BY). A done row timed from its own call, after the start
-        row's wait (HOOK_BUDGET, BOUND_BUDGET), ends at BOUND_BUDGET + BOUND_DONE_BY at the earliest. A call
-        that waits its own full LOG_WAIT_SECONDS (BOUND_WAIT) takes at least that. The hook must end before
-        the midpoint between the shared-clock time and the first of those. That leaves half the gap
-        (BOUND_BUDGET / 2 seconds) for host load, and no broken build ends under it. It must exit 0, name
-        the dropped write on stderr, and lose only its own run's rows. Rows from other runs, written before
-        the holder takes the lock, must all survive."""
-        folder = tempfile.mkdtemp(prefix="reap_bound_", dir=ROOT)
-        self.addCleanup(shutil.rmtree, folder, True)
-        state = os.path.join(folder, "state")
-        os.makedirs(state)
-        seeds = ["seed-%d" % n for n in range(3)]
-        with open(os.path.join(state, "agent-end-payloads.jsonl"), "w", encoding="utf-8") as handle:
-            for run in seeds:
-                handle.write(json.dumps({"raw": "{}", "run": run, "state": "done"}) + "\n")
-        release = os.path.join(folder, "release")
-        attempt = os.path.join(folder, "writer-attempted")
-        holder = self.start_holder(folder, attempt, release=release)
-        try:
-            proc = subprocess.run([sys.executable, "-c", self.hook_bound_child()], input="{}",
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                  env=dict(os.environ, CLAUDE_CONFIG_DIR=folder, WRITER_ATTEMPT_MARK=attempt),
-                                  timeout=120)
-        finally:
-            with open(release, "w", encoding="utf-8"):
-                pass  # the holder lets go; the file is this test's own
-            self.stop_holder(holder)
-        marks = [line.split() for line in proc.stdout.splitlines() if line.startswith("ELAPSED ")]
-        self.assertTrue(marks, "the hook printed no ELAPSED line: %s" % proc.stderr)
-        elapsed = float(marks[-1][1])
-        # Timing first. The child's timer starts before main()'s, and each wait loops until its own deadline,
-        # so a shared-clock hook never ends before BOUND_DONE_BY and a broken one never before its own sum.
-        limit = self.BOUND_DONE_BY + self.BOUND_BUDGET / 2
-        self.assertLess(elapsed, limit, "the hook ran %.2f s: the shared hook clock ends it at %.1f s, a done "
-                        "row timed from its own call at %.1f s, a log call that ignores the clock at %.1f s or more"
-                        % (elapsed, self.BOUND_DONE_BY, self.BOUND_BUDGET + self.BOUND_DONE_BY, self.BOUND_WAIT))
-        self.assertGreaterEqual(elapsed, self.BOUND_DONE_BY,
-                                "the hook ended %.2f s in, before its done deadline (%.1f s)"
-                                % (elapsed, self.BOUND_DONE_BY))
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("LogWaitTimeout", proc.stderr)
-        with open(os.path.join(state, "agent-end-payloads.jsonl"), encoding="utf-8") as handle:
-            runs = [json.loads(line).get("run") for line in handle.read().splitlines()]
-        self.assertEqual(runs, seeds, "the hook lost rows that were not its own: %s" % runs)
 
 
 class _BrokenStderr:
@@ -5515,13 +5411,6 @@ class AgentEndLogReadTests(unittest.TestCase):
     def setUpClass(cls):
         import agent_end_reap
         cls.reap = agent_end_reap
-
-    def setUp(self):
-        """A lasting refusal waits LOG_WAIT_SECONDS before its row drops. A short wait keeps each such case fast;
-        the cases pin the drop, not the length of the wait. Restored after each case."""
-        wait = mock.patch.object(self.reap, "LOG_WAIT_SECONDS", 0.3)
-        wait.start()
-        self.addCleanup(wait.stop)
 
     def scoped_log_path(self):
         """A run folder, and the payload log path that CLAUDE_CONFIG_DIR gives under it. The path is
@@ -5611,8 +5500,8 @@ class AgentEndLogReadTests(unittest.TestCase):
         path = self.scoped_log_path()
         seeded = ["seed-%d" % n for n in range(self.reap.MAX_LOG_LINES - 1)]
         self.seed_payload_log(path, seeded)
-        with self.refused_log_reads(path) as refused:
-            self.reap.log({"raw": "{}", "run": "new-run", "state": "done"})
+        with self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
+            self.reap.log({"raw": "{}", "run": "new-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
         with io.open(path, encoding="utf-8") as handle:
             kept = [json.loads(line).get("run") for line in handle.read().splitlines()]
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
@@ -5632,8 +5521,8 @@ class AgentEndLogReadTests(unittest.TestCase):
     def test_a_refused_read_writes_one_drop_row_with_its_run_id(self):
         """A refused read drops the new row. The drop goes to the drops file, with its run id, so a reader sees it."""
         path = self.scoped_log_path()
-        with self.refused_log_reads(path) as refused:
-            self.reap.log({"raw": "{}", "run": "refused-run", "state": "done"})
+        with self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
+            self.reap.log({"raw": "{}", "run": "refused-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
         row = self.assert_one_drop_row(path, "refused-run")
         self.assertIn("PermissionError", row["error"],
@@ -5662,13 +5551,13 @@ class AgentEndLogReadTests(unittest.TestCase):
 
     def test_a_read_refused_past_give_up_at_drops_the_new_row_and_keeps_the_prior_rows(self):
         """A read refused for good drops the new row once give_up_at passes, as one drop row, and every prior row
-        stays. The wait is LOG_WAIT_SECONDS, 5 s here, and give_up_at is 0.2 s ahead, so a read that ignores
-        give_up_at runs past it. The clock is virtual: the case counts the pauses and never waits."""
+        stays. give_up_at is 0.2 s ahead, so a read that ignores give_up_at runs past it. The clock is virtual:
+        the case counts the pauses and never waits."""
         path = self.scoped_log_path()
         seeded = ["seed-%d" % n for n in range(self.reap.MAX_LOG_LINES - 1)]
         self.seed_payload_log(path, seeded)
-        with mock.patch.object(self.reap, "LOG_WAIT_SECONDS", 5), self.virtual_clock() as clock, \
-                self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
+        with self.virtual_clock() as clock, self.refused_log_reads(path) as refused, \
+                contextlib.redirect_stderr(io.StringIO()):
             start = clock.now
             try:
                 self.reap.log({"raw": "{}", "run": "lasting-run", "state": "done"}, give_up_at=start + 0.2)
@@ -5712,6 +5601,47 @@ class AgentEndLogReadTests(unittest.TestCase):
         self.assertIn("LogWaitTimeout", row["error"],
                       "the drop row's error does not name the lock timeout: %r" % row["error"])
 
+    def test_a_lock_refused_for_a_long_virtual_time_still_lands_the_row(self):
+        """The payload log's lock is waited on until the other run lets go, not until a clock says stop. Here the
+        lock refuses every try for 1000 virtual seconds, then grants it: the new row lands and no drop row is written.
+        The clock is virtual, so the case never waits. give_up_at is a hang guard, far past the refusal."""
+        path = self.scoped_log_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        refused = []
+        with self.virtual_clock() as clock:
+            release_at = clock.now + 1000.0
+
+            def held():
+                if clock.now < release_at:
+                    refused.append(clock.now)
+                    return True
+                return False
+
+            if sys.platform.startswith("win"):
+                import msvcrt
+
+                def locking(fd, mode, nbytes):
+                    if mode == msvcrt.LK_NBLCK and held():
+                        raise OSError(errno.EACCES, "payload log lock held by another run (stand-in)")
+                    return None
+
+                patch_lock = mock.patch.object(msvcrt, "locking", new=locking)
+            else:
+                import fcntl
+
+                def flock(handle, flags):
+                    if flags & fcntl.LOCK_NB and held():
+                        raise OSError(errno.EAGAIN, "payload log lock held by another run (stand-in)")
+                    return None
+
+                patch_lock = mock.patch.object(fcntl, "flock", new=flock)
+            with patch_lock, contextlib.redirect_stderr(io.StringIO()):
+                self.reap.log({"raw": "{}", "run": "held-run", "state": "done"}, give_up_at=clock.now + 5000)
+        self.assertTrue(refused, "the lock was never refused, so the case tested nothing")
+        self.assertFalse(os.path.exists(self.drops_file(path)),
+                         "a lock refused for 1000 s dropped the row: the wait ended on a clock, not on the lock")
+        self.assertEqual(self.read_runs(path), ["held-run"], "the row did not land once the lock was granted")
+
     def test_a_failed_replace_writes_one_drop_row_with_its_run_id(self):
         """A replace refused with an error other than PermissionError drops the new row too."""
         path = self.scoped_log_path()
@@ -5749,7 +5679,7 @@ class AgentEndLogReadTests(unittest.TestCase):
         raised = None
         with self.refused_log_reads(path) as refused, mock.patch.object(sys, "stderr", broken):
             try:
-                self.reap.log({"raw": "{}", "run": "broken-run", "state": "done"})
+                self.reap.log({"raw": "{}", "run": "broken-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
             except Exception as exc:
                 raised = exc
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
@@ -5763,9 +5693,9 @@ class AgentEndLogReadTests(unittest.TestCase):
         path = self.scoped_log_path()
         closed = _BrokenStderr(ValueError("I/O operation on closed file (stand-in)"))
         raised = None
-        with self.virtual_clock(), self.refused_log_reads(path) as refused, mock.patch.object(sys, "stderr", closed):
+        with self.virtual_clock() as clock, self.refused_log_reads(path) as refused, mock.patch.object(sys, "stderr", closed):
             try:
-                self.reap.log({"raw": "{}", "run": "closed-run", "state": "done"})
+                self.reap.log({"raw": "{}", "run": "closed-run", "state": "done"}, give_up_at=clock.now + 0.3)
             except Exception as exc:
                 raised = exc
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
@@ -5781,7 +5711,7 @@ class AgentEndLogReadTests(unittest.TestCase):
         raised = None
         with self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
             try:
-                self.reap.log({"raw": "{}", "run": "append-run", "state": "done"})
+                self.reap.log({"raw": "{}", "run": "append-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
             except Exception as exc:
                 raised = exc
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
@@ -5792,8 +5722,8 @@ class AgentEndLogReadTests(unittest.TestCase):
         """The drops file is appended to, not rewritten: the second drop keeps the first row."""
         path = self.scoped_log_path()
         with self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
-            self.reap.log({"raw": "{}", "run": "first-run", "state": "done"})
-            self.reap.log({"raw": "{}", "run": "second-run", "state": "done"})
+            self.reap.log({"raw": "{}", "run": "first-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
+            self.reap.log({"raw": "{}", "run": "second-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
         runs = [row.get("run") for row in self.read_drops(path)]
         self.assertEqual(runs, ["first-run", "second-run"], "the drops file holds runs %r, want both drops in order" % (runs,))
@@ -5812,7 +5742,7 @@ class AgentEndLogReadTests(unittest.TestCase):
             handle.write(seed)
         self.assertEqual(os.path.getsize(drops), 256 * 1024, "control: the seeded drops file is not 256 KiB")
         with self.refused_log_reads(path) as refused, contextlib.redirect_stderr(io.StringIO()):
-            self.reap.log({"raw": "{}", "run": "rotate-run", "state": "done"})
+            self.reap.log({"raw": "{}", "run": "rotate-run", "state": "done"}, give_up_at=time.monotonic() + 0.3)
         self.assertTrue(refused, "the forced PermissionError never reached the log read, so the case tested nothing")
         with io.open(old, "rb") as handle:
             moved = handle.read()
@@ -8317,6 +8247,58 @@ class _StageClock(_VirtualClock):
         return time.strftime(fmt, time.gmtime(self.EPOCH + self.now))
 
 
+class AgentEndSettleEndsOnNoProgressTests(unittest.TestCase):
+    """janitor/agent_end_reap.py stop_and_settle: a stopped tree's settle ends on an event, never on a clock. A process
+    that ignores its stop and stays in the table ends the settle on a re-read with no progress. Each case stands in for
+    the process table and the clock, so no case waits. The table answers each read from a list, the last answer
+    repeating. A read past HANG_GUARD_READS answers empty, so a build that never ends its settle fails the case on an
+    assert, not by hanging the run."""
+
+    HANG_GUARD_READS = 20
+    ALIVE = 4242
+
+    @classmethod
+    def setUpClass(cls):
+        import agent_end_reap
+        import sweep
+        cls.reap, cls.sweep = agent_end_reap, sweep
+
+    def run_settle(self, answers):
+        """stop_and_settle on a tree named /tree, with the stop sent to ALIVE. Returns the reason, the reads taken and
+        the decision the settle wrote."""
+        taken = []
+
+        def processes_in(path):
+            taken.append(path)
+            if len(taken) > self.HANG_GUARD_READS:
+                return set(), []
+            return answers[min(len(taken), len(answers)) - 1], []
+
+        clock = _VirtualClock()
+        decision = {"stop_pids": [self.ALIVE]}
+        with mock.patch.object(self.sweep, "send_signal", new=lambda pid: "sent"), \
+                mock.patch.object(self.sweep, "processes_in", new=processes_in), \
+                mock.patch.object(self.sweep, "fresh_process_reads", new=contextlib.nullcontext), \
+                mock.patch.object(self.reap, "time", clock):
+            reason = self.reap.stop_and_settle("/tree", decision, clock.monotonic() + 10 ** 6)
+        return reason, len(taken), decision
+
+    def test_a_process_that_ignores_its_stop_ends_the_settle_on_a_no_progress_read(self):
+        reason, reads, _decision = self.run_settle([{self.ALIVE}])
+        self.assertLess(reads, self.HANG_GUARD_READS,
+                        "the settle read the table %d times with pid %d alive throughout: it ends on a clock or a "
+                        "hang guard, not on a re-read that shows no progress" % (reads, self.ALIVE))
+        self.assertIsNotNone(reason, "a process still alive after the no-progress reads kept nothing: the tree was reaped")
+        self.assertTrue(str(reason).startswith("process-inside"), "the keep reason is %r, want process-inside" % (reason,))
+        self.assertIn(str(self.ALIVE), str(reason), "the keep reason does not name pid %d: %r" % (self.ALIVE, reason))
+
+    def test_a_process_that_exits_after_its_stop_settles_to_no_keep(self):
+        """The control: the table empties on the first re-read, so the settle returns None and the tree is reaped."""
+        reason, _reads, decision = self.run_settle([{self.ALIVE}, set()])
+        self.assertIsNone(reason, "a process that exited after the stop still kept its tree: %r" % (reason,))
+        self.assertEqual(decision.get("signalled"), ["sent"])
+
+
 class AgentEndLeastRecentFirstTests(_AgentEndFixture):
     """The worktree stage of janitor/agent_end_reap.py resumes each run after the tree the last run judged last.
 
@@ -8418,9 +8400,9 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
         return [os.path.basename(p) for p in paths]
 
     @contextlib.contextmanager
-    def on_clock(self, clock, cost=0.0, budget=None):
+    def on_clock(self, clock, cost=0.0):
         """The reaper runs on CLOCK, with this repo's config folder and git's pinned order. Each tree's decision adds
-        COST seconds to the clock. BUDGET, when given, is the stage budget. The ender holds no process, so none is read."""
+        COST seconds to the clock. The ender holds no process, so none is read."""
         real = sweep.decide_agent_end_worktree
 
         def costly(*args, **kwargs):
@@ -8436,8 +8418,6 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
             stack.enter_context(mock.patch.object(self.reap, "_decide", return_value=(None, [])))
             stack.enter_context(mock.patch.object(self.reap, "all_cwds", return_value=[]))
             stack.enter_context(mock.patch.object(sweep, "decide_agent_end_worktree", new=costly))
-            if budget is not None:
-                stack.enter_context(mock.patch.object(self.reap, "WORKTREE_SECONDS", budget))
             yield
 
     def payload(self, ender):
@@ -8446,16 +8426,13 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
                            "cwd": ender, "session_id": "least-recent-cases"})
 
     def hook_run(self, ender, clock, budget, cost=1.0):
-        """One run through `main`, as the harness runs it, so its row reaches the payload log. Returns the run's
-        tree rows, read back from the log."""
-        with self.on_clock(clock, cost, budget), \
-                mock.patch.object(sys, "stdin", io.StringIO(self.payload(ender))), \
-                contextlib.redirect_stdout(io.StringIO()):
-            code = self.reap.main()
-        self.assertEqual(code, 0, "the hook exited %d" % code)
-        row = self.last_row()
-        self.assertIn("worktrees", row, "the run wrote no tree rows: the stage read no target")
-        return row["worktrees"]
+        """One run of the worktree stage for ENDER, with its deadline BUDGET seconds ahead on CLOCK. The case
+        sets the deadline itself, so no constant in the reaper sets it. Returns the run's tree rows."""
+        payload = json.loads(self.payload(ender))
+        with self.on_clock(clock, cost):
+            rows = self.reap.reap_worktrees(self.reap.target_worktree(payload), clock.now + budget, payload)
+        self.assertTrue(rows, "the run wrote no tree rows: the stage read no target")
+        return rows
 
     def last_row(self):
         return _read_run_log(self.log_file())[-1]
@@ -9511,7 +9488,7 @@ class BuildDirReapTests(unittest.TestCase):
         real = sweep.decide_agent_end_worktree
 
         # The stage clock is a counter, so no case waits in real time. `slow` moves it 2 s past the stage
-        # deadline (WORKTREE_SECONDS is 1 s); a sleep in the stage moves it the same way.
+        # deadline, which this case sets 1 s ahead of the start; a sleep in the stage moves it the same way.
         clock = {"now": 1000.0}
         pinned = mock.MagicMock(wraps=time)
         pinned.monotonic.side_effect = lambda: clock["now"]
@@ -9523,10 +9500,12 @@ class BuildDirReapTests(unittest.TestCase):
             clock["now"] += 2.0
             return decision
 
-        with mock.patch.object(self.reap, "WORKTREE_SECONDS", 1), \
+        payload = {"hook_event_name": "SubagentStop", "agent_id": "bdrEnd", "cwd": ender, "session_id": "bdr-cases"}
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.cfg}), \
                 mock.patch.object(self.reap, "time", pinned), \
                 mock.patch.object(sweep, "decide_agent_end_worktree", new=slow):
-            record = self.run_in_process(ender)
+            record = {"worktrees": self.reap.reap_worktrees(self.reap.target_worktree(payload),
+                                                            clock["now"] + 1.0, payload)}
         self.assert_all_kept(tree, "a tree past the stage deadline lost its build folders")
         self.assertEqual(tree_row(record, tree).get("buildDirsKept"), "budget")
 
