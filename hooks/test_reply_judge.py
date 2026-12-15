@@ -582,8 +582,8 @@ def case_owner_step_carve_outs_in_prompt():
 
 # --------------------------------------------------------------------------- case 5b, the gh login
 # The gh login clause of output-never-hand-off-doable-step: a block that hands the owner a gh command takes
-# its login through GH_TOKEN from `gh auth token -u <login>`, scoped to the block, and a Windows block closes
-# it with Remove-Item Env:GH_TOKEN. The default login is shivinate7; the fallback only where the default has
+# its login through GH_TOKEN from `gh auth token -u <login>`, scoped to the block, stops when the token is empty,
+# and a Windows block closes it with Remove-Item Env:GH_TOKEN. The default login is shivinate7; the fallback only where the default has
 # no access. This is a text pin on a model prompt, so it is weak: it shows the prompt names the token form,
 # not that the judge flags a block that has none.
 
@@ -602,6 +602,8 @@ def case_owner_gh_step_prompt_names_the_login_switch():
           has_pin(sentences, ("gh_token",), ("gh auth token",), ("shivinate7",)), sentences)
     check("owner step, gh login: a sentence says the Windows block closes with Remove-Item Env:GH_TOKEN",
           has_pin(sentences, ("remove-item env:gh_token",)), sentences)
+    check("owner step, gh login: a sentence says the block stops when the token is empty",
+          has_pin(sentences, ("stop",), ("empty",)), sentences)
 
 
 # --------------------------------------------------------------------------- case 5c
