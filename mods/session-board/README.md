@@ -1,6 +1,6 @@
 # session-board
 
-A mod. It adds three commands. `/board` shows the local sessions and agents and what each one is doing. `/brake` shows and sets the usage brake lines. `/safe-stop` checks that a session has no running work before you stop it. It also refuses a question box while the session's own work runs. It draws nothing else. It calls no model.
+A mod. It adds three commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, and sets either one. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. It draws nothing else. It calls no model.
 
 ## /board
 
@@ -19,6 +19,14 @@ One session: agents with status, the last 5 tool calls, files touched, context p
 
 `/board text` prints the same board as plain text. Use it where no pane shows.
 
+## Stopped sessions
+
+- A session that got a safe stop, typed or from the wind-down line, is marked stopped. The mark is the store key `stopped:<sessionId>`. A usage drop and a mod reload keep it. A resume prompt, a session end, a `/clear` and a prompt you submit (origin `composer` or `bridge`) clear it. A turn start clears nothing. The safe-stop prompt, a background notice, a desktop wake note (origin `sdk`), a peer, a schedule and a continuation keep it.
+- The pane puts a Resume button under each stopped row, and one Resume all stopped button. `/board text` writes "stopped" after the row.
+- A press saves a request, the store key `resume:<sessionId>`. It sends no message. Each session reads only its own request on its 30 s beat and sends the resume prompt to itself: read your handoff and go on from its next steps. It waits while its usage level is at or over the wind-down line. A send that fails drops the request and keeps the mark, so press again. A new safe stop drops an older request.
+- A row that is not marked stopped says "not told" while the newest usage reading of its account is at or over the wind-down line. An idle session gets no reading of its own, so no prompt goes to it.
+- A session you restart by typing keeps its mark until one of the clearing events.
+
 ## Update-ready
 
 A session is update-ready when all five hold: no running agents, state is waiting, no permission ask, no unpushed commits, and a clean tree.
@@ -35,6 +43,7 @@ A session is update-ready when all five hold: no running agents, state is waitin
 - `claude agents --json` seeds the list. One call per refresh, 8 s timeout. A session without this mod shows as "no detail".
 - Each session with the mod writes `sess:<sessionId>` to `$.store`. The entry holds repo folder name, branch, and state. It also holds the git counts with their reading time, and the running agent count. It holds spawn counts by agent type, the context percent, and a time stamp. It stays under 1 KB.
 - It also writes `detail:<sessionId>`, under about 3 KB, for the one-session view. The mod writes it again only when its content changes.
+- It saves its own usage reading as `usage:<sessionId>` at each `session.measure` reading: the time, and each window's percent and reset time. The record outlives its session, so peers keep the newest reading. A reading over one day old is deleted when a session next reads them.
 - A heartbeat refreshes the entry every 30 s. The board hides an entry older than 2 minutes, or stamped more than 30 s ahead of now. The session removes both records at session end. A killed session leaves them. The 2-minute rule hides them. An entry older than one day is deleted at the next session start or `/board`, unless `claude agents` lists that session as live. If the list is not available, nothing is deleted.
 - The board reads the 200 newest entries. It says how many more exist.
 - After `/clear` or a resume, the mod writes nothing for the old id and reads the id again on each beat. It writes under the new id when that binds. After session end it writes nothing.
@@ -59,13 +68,14 @@ A session is update-ready when all five hold: no running agents, state is waitin
 It asks this session to reach a stopping point and write its handoff.
 
 1. It runs the installed handoff hook's own path functions (`hooks/precompact_handoff.py`, through `python3` or `python`). It gets the handoff path and the prompt file path. This makes the handoff folder if it is missing.
-2. It sends this session one prompt. The prompt says: finish the step, start no new work, and follow the hook's prompt file. It also says: rewrite the handoff whole, then report branch, uncommitted files, unpushed commits, and running agents.
+2. It sends this session one prompt. The prompt says: finish the step, start no new work, and follow the hook's prompt file. It also says: write your handoff whole, replacing any old one, then reply with one blockquote with bold Done, Deviations, Input Needed and Next: the branch, uncommitted files, unpushed commits and running agents.
+3. It marks the session stopped (see "Stopped sessions").
 
 The prompt is queued until the session is idle. The reply says so. If the host rejects the prompt, the reply says "could not send".
 
 The mod writes no handoff. The session does, by the hook's own rules.
 
-`/safe-stop plan` prints the prompt and sends nothing. If python or the hook is missing, `/safe-stop` prints what is missing and sends nothing.
+`/safe-stop plan` prints the prompt, sends nothing and marks nothing. If python or the hook is missing, `/safe-stop` prints what is missing and sends nothing.
 
 The origin check is a refusal list. A run from a plugin, a peer session, a coordinator, a schedule, or an auto-continuation is refused. Other origins run, such as `unclassified`, `sdk`, and `bridge`. The check does not prove that a person typed the command.
 
@@ -121,15 +131,24 @@ AskUserQuestion is refused while an agent, a background command or a workflow of
 - An unreadable agent list lets the box through, and the debug log and `guard.log` say unknown.
 - Each refusal writes one `guard.log` line through `hooks/guard_core.py`, rule `question-box-while-work`.
 
+## The /brake command
+
+`/brake` shows both brakes: the usage lines below and the load brake's mode.
+
+- `/brake load` shows the mode in force, its end, and the Mac's CPU lines under it (decision `machine-load-brake`, the modes). It reads two files and starts no process.
+- `/brake load light|turbo|normal [<n>h|<n>m]` sets the mode. The mod writes `<config dir>/state/brake-mode.json` itself. It writes only when the command's origin is not on the refusal list (`isUserOrigin`) and `CLAUDE_CODE_SESSION_ATTENDED` is "1" in an attended session. The origin check does not prove that a person typed it (see the origin check under `/safe-stop`). Otherwise it writes nothing, and the typed line `brake <mode>` still works. A cloud session writes nothing.
+- `/brake light`, `/brake turbo` and `/brake normal` without `load` write nothing and name the form.
+
 ## The usage brake
 
-The four lines below are the defaults. `/brake` shows the last reading and reset time of each window, the level in force, the next line and the lines in force (`/board text` shows the same, once a reading exists). `/brake 88 90 92 95` saves four ascending numbers in the store key `brake-levels`; only the person can run it. Each session reads that key at its next `session.measure` reading, so a save reaches every session on the machine, and a missing, bad or out-of-order value gives the defaults. A session at 88% to 92% can still edit that store file: no guard sits on it (decision `usage-brake`, "Saved lines").
+The five lines below are the defaults. `/brake usage` shows each line with its word, the last reading and reset time of each window, the level in force, the next line and the lines in force (`/board text` shows the same, once a reading exists). `/brake usage 82 85 88 92 96`, or `/brake 82 85 88 92 96`, saves five ascending numbers in the store key `brake-levels`. `/brake usage <word> <n>` saves one, with the word `workflows`, `sessions`, `winddown`, `save` or `hardstop`; `wind down`, `hard stop` and `93%` are read too. A save is refused only when its origin is on the refusal list (the origin check under `/safe-stop`). No attended check applies to a save. A refused input saves nothing and says why. Each session reads that key at its next `session.measure` reading, so a save reaches every session on the machine. A missing, bad or out-of-order value gives the defaults, and so does a list that is not five numbers. A session under 92% can still edit that store file: no guard sits on it (decision `usage-brake`, "Saved lines").
 
-On a subscription account, the level is the higher of the all-models `five_hour` and `seven_day` windows of the session's own `session.measure` event. A per-model window and `spend_limit` set no level. An account with neither window never brakes. The rows live in one table, `BRAKE_LEVELS` in `hooks/lib.mjs`, and each row adds to the rows under it.
+On a subscription account, the level is the higher of the all-models `five_hour` and `seven_day` windows of the session's own `session.measure` event. A session also takes a peer's newer saved reading when both `seven_day` windows reset at the same time. It reads them at turn start and on each beat, never on a tool call. A session with no reading of its own uses none. A per-model window and `spend_limit` set no level. An account with neither window never brakes. The rows live in one table, `BRAKE_LEVELS` in `hooks/lib.mjs`, and each row adds to the rows under it.
 
-- At 88%, `Workflow` is refused.
-- At 90%, session starts are refused too. Every `Agent` and `Task` spawn still passes.
-- At 92%, a new-work `Agent` or `Task` spawn is refused too. A reviewer, a refuter, an Explore agent, or a brief that opens with `Round 2 of 3`, `Round 3 of 3` or `Fix check` still passes, so open work can land. The session also gets one `/safe-stop` prompt per crossing. The store key `brake:<id>` keeps it from repeating after a reload, and clears at the first reading under 92%.
-- At 95%, a hard stop: every call is refused, except in the main session: one `git push`, `git status`, `git add` or `git commit` line, and a write to the session's own handoff file. A command that chains a second one is refused. Outside quotes, `;`, `|`, `&`, a backtick, `$(`, a line break and a `<` or `>` redirect chain. A fd duplicate such as `2>&1` or `>&2` does not. Inside double quotes, only a backtick and `$(` chain; single quotes hide everything. So at 95%, a heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused: commit with a plain `-m` instead. The full list, with comments and escapes, is in `chainsCommands` (`hooks/lib.mjs`) and decision `usage-brake`. An agent's call is refused whatever it is. The typed override lifts it.
-- Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start (a second with `python` when `python3` fails). Nothing starts while nothing is refused, except the python the 92% prompt runs once per crossing.
+- At 82%, `Workflow` is refused.
+- At 85%, session starts are refused too. Every `Agent` and `Task` spawn still passes.
+- At 88%, the wind-down, a new-work `Agent` or `Task` spawn is refused too. A reviewer, a refuter, an Explore agent, or a brief that opens with `Round 2 of 3`, `Round 3 of 3` or `Fix check` still passes, so open work can land. The session also gets one `/safe-stop` prompt per crossing, from its own reading only. The store key `brake:<id>` keeps it from repeating after a reload, and clears at the first reading under 88%.
+- At 92%, the saving step: every call is refused, except in the main session: one `git push`, `git status`, `git add` or `git commit` line, and a read or write of the session's own handoff file. Reading the handoff hook's prompt file is refused too. A command that chains a second one is refused. Outside quotes, `;`, `|`, `&`, a backtick, `$(`, a line break and a `<` or `>` redirect chain. A fd duplicate such as `2>&1` or `>&2` does not. Inside double quotes, only a backtick and `$(` chain; single quotes hide everything. So at 92%, a heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused: commit with a plain `-m` instead. The full list, with comments and escapes, is in `chainsCommands` (`hooks/lib.mjs`) and decision `usage-brake`. An agent's call is refused whatever it is.
+- At 96%, the hardstop: every call is refused, the git lines and the handoff too. Only the typed override lifts it.
+- Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start (a second with `python` when `python3` fails). Nothing starts while nothing is refused, except the python the wind-down prompt runs once per crossing.
 - Not known: whether a refusal reaches workflow agents and engine forks. One Haiku run saw it reach an Explore agent. See decision `usage-brake`.
