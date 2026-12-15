@@ -4113,20 +4113,33 @@ def _typed_timeouts(fn):
 
 
 # A module-scope name counts as a time bound when its name holds one of these words and a number is typed
-# into its value. A pause between two tries is a pace, not a limit: the deadline beside it ends the wait, so
-# it is named here with its reason and left out. Each named exception must still be a constant of its module.
+# into its value. A name that bounds no run is named here with its reason and left out, and each such name
+# must still be a constant of its module. Three kinds bound no run: a pause between two tries (the deadline
+# beside it ends the wait), a headroom that only a test reads, and a copy of a guard timeout that feeds only
+# a static sum a test pins.
 TIME_NAME_WORDS = ("SECOND", "MINUTE", "TIMEOUT", "BUDGET", "DEADLINE", "WAIT", "DONE_BY")
 NOT_A_TIME_LIMIT = {
     "LOG_RETRY_SECONDS": "a pause between two tries at the payload log's lock, read or replace",
     "SETTLE_POLL_SECONDS": "a pause between two reads of the process table while a stopped process exits",
+    "SESSION_END_TIMEOUT_MIN_HEADROOM_SECONDS": "the headroom a test requires the SessionEnd timeout to keep "
+    "over the static worst case; no running code reads it",
+    "GUARD_GIT_CALL_TIMEOUT_SECONDS": "a copy of the guard's own git timeout, read only into the static "
+    "worst-case sum that a test pins to the live guard value",
 }
 REAP_MODULES = ("agent_end_reap.py", "session_end_sweep.py")
-# A fixture for the two scans: a bound named only in a comment or a string, a limit read from a call, a count,
-# a name inside a def, a typed bound under a top-level `if`, and two typed numbers passed as a timeout.
+# A fixture for the two scans: a bound named only in a comment, a string or a multi-line string, a `#` inside a
+# string, a lone quote in text, a limit read from a call, a count, a name inside a def, a typed bound under a
+# top-level `if`, and two typed numbers passed as a timeout.
 BOUND_SCAN_FIXTURE = (
     "import os\n"
     "# WORKTREE_SECONDS = 15, named in a comment only\n"
     "NOTE = 'HOOK_BUDGET = 45, named in a string only'\n"
+    "DOC = '''\n"
+    "LIMIT_TIMEOUT_SECONDS = 9\n"
+    "'''\n"
+    "HASH = 'value # not a comment'\n"
+    "APOSTROPHE = \"Don't wait\"\n"
+    "WAIT_NOTE = 'waits 9 seconds'\n"
     "LOG_WAIT_SECONDS = limits.seconds('log-wait')\n"
     "MAX_LOG_LINES = 200\n"
     "if os.name == 'nt':\n"
@@ -4265,9 +4278,9 @@ class TypedTimeBoundTests(unittest.TestCase):
                          "can stop on a limit nobody set:\n  %s" % "\n  ".join(typed))
 
     def test_the_bound_scan_flags_a_typed_bound_and_passes_what_the_rule_allows(self):
-        """The two scans above on a fixture. A bound named in a comment or a string is no code; a value read
-        from a call is not typed; a name inside a def is not module scope. A typed bound under a top-level
-        `if` is module scope, and a timeout that takes one is a typed number."""
+        """The two scans above on a fixture. A bound named in a comment, a string or a multi-line string is no
+        code; a value read from a call is not typed; a name inside a def is not module scope. A typed bound
+        under a top-level `if` is module scope, and a timeout that takes one is a typed number."""
         tree = ast.parse(BOUND_SCAN_FIXTURE, filename="fixture.py")
         self.assertEqual([name for _, name in _typed_time_constants(tree)], ["SWEEP_TIMEOUT_SECONDS"],
                          "the constants scan on the fixture does not flag exactly its one typed bound")
