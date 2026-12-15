@@ -663,7 +663,7 @@ GIT_SRC=0; [ ! -e "$SRC/.git" ] || GIT_SRC=1
 # ship_load SUB: one git read of everything git lists under SUB, kept in ship_*_<SUB> variables. Sets
 # SHIP_RC (git's exit status) and SHIP_LIST (one path per line).
 ship_load() {
-  sl_k=$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')
+  sl_k=${1//[^A-Za-z0-9]/_}
   eval "sl_have=\${ship_have_$sl_k:-}"
   if [ -z "$sl_have" ]; then
     sl_out=$( { git -C "$SRC" ls-files --cached --others --exclude-standard -z -- ":(literal)$1" 2>/dev/null; echo "rc=$?"; } | tr '\0' '\n')
@@ -690,11 +690,12 @@ shipped() {
 # record, so the stale-copy check retries the landing; a local run keeps its exit code.
 land_failed() { FAILED_SUBS="$FAILED_SUBS $1 "; [ "$CLOUD" = 1 ] && INSTALL_FAILED=1; return 0; }
 
-# note_landed SUB NAME SRC: record what this run landed at the destination: a link to SRC, a regular file,
+# note_landed SUB NAME SRC [LINKED]: record what this run landed at the destination: a link to SRC, a regular file,
 # or (skills only) a folder copy. Anything else there, such as a person's own folder at a file name, is not ours.
+# A fourth argument says the caller has just read the link and it holds SRC: the link is not read a second time.
 note_landed() {
   nl_p="$1/$2"; nl_d="$CLAUDE_DIR/$nl_p"
-  if [ -L "$nl_d" ]; then [ "$(readlink "$nl_d")" = "$3" ] || return 0; nl_v="l$TAB$3"
+  if [ -L "$nl_d" ]; then [ -n "${4:-}" ] || [ "$(readlink "$nl_d")" = "$3" ] || return 0; nl_v="l$TAB$3"
   elif [ -d "$nl_d" ]; then [ "$1" = skills ] || return 0; nl_v="d$TAB$(tree_hash "$nl_d")"
   elif [ -f "$nl_d" ]; then nl_v="f$TAB$(sha256_of < "$nl_d")"
   else return 0; fi
@@ -755,6 +756,15 @@ retire_recorded() {
   done
 }
 
+# list_line_clean LINE: sets LL_OUT to LINE with every CR removed, any # comment cut off and the outer blanks
+# trimmed. The result of `tr -d '\r' | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//'`, with no process start.
+list_line_clean() {
+  LL_OUT=${1//"$STAMP_CR"/}
+  LL_OUT=${LL_OUT%%\#*}
+  LL_OUT=${LL_OUT#"${LL_OUT%%[![:space:]]*}"}
+  LL_OUT=${LL_OUT%"${LL_OUT##*[![:space:]]}"}
+}
+
 # retire_listed: first run, no manifest. Act only on names in retired-files.txt (the format of
 # landed-dirs.txt) that main does not ship. A link into $SRC or into the clone it is pinned from is removed; anything else (a real file or folder,
 # a link that points elsewhere or dangles) is moved to backups/retired, never deleted.
@@ -762,7 +772,7 @@ retire_recorded() {
 retire_listed() {
   [ -f "$SRC/retired-files.txt" ] || return 0
   while IFS= read -r lp || [ -n "$lp" ]; do
-    lp=$(printf '%s' "$lp" | tr -d '\r' | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')
+    list_line_clean "$lp"; lp=$LL_OUT
     [ -n "$lp" ] || continue
     case "$lp" in */*) ;; *) continue ;; esac
     protected_name "$lp" && continue
@@ -774,7 +784,7 @@ retire_listed() {
       rm -f "$ld" && log "removed $ld (main no longer ships $lp)" >&2
     elif [ -e "$ld" ] || [ -L "$ld" ]; then
       mkdir -p "$RETIRED_DIR" || { echo PENDING; continue; }
-      lto="$RETIRED_DIR/$(printf '%s' "$lp" | tr / -).$(date +%Y%m%d%H%M%S)"
+      lto="$RETIRED_DIR/${lp//\//-}.$(date +%Y%m%d%H%M%S)"
       [ ! -e "$lto" ] || lto="$lto.$$"
       if mv "$ld" "$lto"; then log "moved $ld to $lto (main no longer ships $lp)" >&2; else echo PENDING; fi
     fi
@@ -843,16 +853,17 @@ land_dir() {
   for f in "$SRC/$sub"/*; do
     [ -f "$f" ] || continue
     # A file git does not list (retired, or ignored) is not landed.
-    shipped "$sub/$(basename "$f")" || continue
-    DEST="$DEST_DIR/$(basename "$f")"
+    fname=${f##*/}
+    shipped "$sub/$fname" || continue
+    DEST="$DEST_DIR/$fname"
     # A person's own folder at a file name is never replaced or removed: a failed landing for this folder.
     # (A first local run backs it up below, as it does any file of the person's.)
     if [ -d "$DEST" ] && [ ! -L "$DEST" ] && [ "$FIRST_LOCAL_RUN" != 1 ]; then
-      log "kept $DEST: a folder of yours sits where the file $sub/$(basename "$f") lands; nothing under $sub is removed this run"
+      log "kept $DEST: a folder of yours sits where the file $sub/$fname lands; nothing under $sub is removed this run"
       land_failed "$sub"; continue
     fi
     if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$f" ]; then
-      LANDED="$LANDED $(basename "$f")"; note_landed "$sub" "$(basename "$f")" "$f"; continue
+      LANDED="$LANDED $fname"; note_landed "$sub" "$fname" "$f" linked; continue
     fi
     # A real file at DEST (not a symlink): on the first local install ever, it is a
     # person's own file, backed up. After that, a real file here is this same
@@ -868,8 +879,8 @@ land_dir() {
       fi
     fi
     ln -sfn "$f" "$DEST" || { land_failed "$sub"; continue; }
-    LANDED="$LANDED $(basename "$f")"
-    note_landed "$sub" "$(basename "$f")" "$f"
+    LANDED="$LANDED $fname"
+    note_landed "$sub" "$fname" "$f"
   done
   [ -n "$LANDED" ] && log "$sub in $DEST_DIR:$LANDED"
 }
@@ -892,7 +903,7 @@ tree_hash() {
     done ) | sha256_of
 }
 sha256_of() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | awk '{print $1}'
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | { read -r sh_hash _ && printf '%s\n' "$sh_hash" || :; }
 }
 
 # Move $1 to the skill backup folder as $2.<time>. A name that is taken gets the pid added.
@@ -915,7 +926,7 @@ backup_skill() {
 move_old_skill_baks() {
   for old in "$DEST_DIR"/*.bak.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]; do
     [ -d "$old" ] && [ ! -L "$old" ] || continue
-    bn=$(basename "$old")
+    bn=${old##*/}
     mkdir -p "$SKILL_BAK_DIR"
     to="$SKILL_BAK_DIR/$bn"
     [ ! -e "$to" ] || to="$to.$$"
@@ -941,12 +952,12 @@ land_skills_dir() {
   LANDED=""
   for d in "$SRC/skills"/*; do
     [ -d "$d" ] || continue
-    name=$(basename "$d")
+    name=${d##*/}
     # A folder with no file git lists (retired, or only ignored files) is not landed.
     shipped "skills/$name" || continue
     DEST="$DEST_DIR/$name"
     if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$d" ]; then
-      LANDED="$LANDED $name"; note_landed skills "$name" "$d"; continue
+      LANDED="$LANDED $name"; note_landed skills "$name" "$d" linked; continue
     fi
     # A real directory at DEST (not a symlink): on the first local install ever, it is a
     # person's own hand-made skill, backed up. After that, a real directory here is this
@@ -1020,7 +1031,7 @@ stage_guard_set() {
   mkdir -p "$sg_dir" || return 1
   for gf in "$1"/guard.py "$1"/guard_*.py; do
     [ -f "$gf" ] || continue
-    stage_file "$gf" "$sg_dir/$(basename "$gf")" || return 1
+    stage_file "$gf" "$sg_dir/${gf##*/}" || return 1
   done
   for sg_name in $sg_names; do
     [ -f "$1/$sg_name" ] || continue
@@ -1041,15 +1052,16 @@ stage_dir() {
   for f in "$SRC/$sd_sub"/*; do
     [ -f "$f" ] || continue
     # A file git does not list (retired, or ignored) is not landed.
-    shipped "$sd_sub/$(basename "$f")" || continue
-    if [ -d "$CLAUDE_DIR/$sd_sub/$(basename "$f")" ] && [ ! -L "$CLAUDE_DIR/$sd_sub/$(basename "$f")" ]; then
-      log "kept $CLAUDE_DIR/$sd_sub/$(basename "$f"): a folder of yours sits where the file $sd_sub/$(basename "$f") lands; nothing under $sd_sub is removed this run"
+    fname=${f##*/}
+    shipped "$sd_sub/$fname" || continue
+    if [ -d "$CLAUDE_DIR/$sd_sub/$fname" ] && [ ! -L "$CLAUDE_DIR/$sd_sub/$fname" ]; then
+      log "kept $CLAUDE_DIR/$sd_sub/$fname: a folder of yours sits where the file $sd_sub/$fname lands; nothing under $sd_sub is removed this run"
       land_failed "$sd_sub"; continue
     fi
-    if ! stage_file "$f" "$GEN_STAGE/$sd_sub/$(basename "$f")"; then
+    if ! stage_file "$f" "$GEN_STAGE/$sd_sub/$fname"; then
       log "could not copy $f into $GEN_STAGE; the old install stays as it was"; gen_abort; return 1
     fi
-    GEN_LINKS="$GEN_LINKS$sd_sub/$(basename "$f")$NL"
+    GEN_LINKS="$GEN_LINKS$sd_sub/$fname$NL"
   done
 }
 
@@ -1059,7 +1071,7 @@ stage_skills_dir() {
   mkdir -p "$GEN_STAGE/skills" || { log "could not make $GEN_STAGE/skills; the old install stays as it was"; gen_abort; return 1; }
   for d in "$SRC/skills"/*; do
     [ -d "$d" ] || continue
-    name=$(basename "$d")
+    name=${d##*/}
     # A folder with no file git lists (retired, or only ignored files) is not landed.
     shipped "skills/$name" || continue
     if ! cp -r "$d" "$GEN_STAGE/skills/$name"; then
@@ -1123,7 +1135,7 @@ gen_skill_copy() {
 gen_link() {
   gl_dest="$CLAUDE_DIR/$1"; gl_to="$GEN_CUR/$1"
   if [ -L "$gl_dest" ] && [ "$(readlink "$gl_dest")" = "$gl_to" ]; then return 0; fi
-  mkdir -p "$(dirname "$gl_dest")" || return 1
+  mkdir -p "${gl_dest%/*}" || return 1
   gl_had=0
   if [ -e "$gl_dest" ] || [ -L "$gl_dest" ]; then gl_had=1; fi
   case "$1" in
@@ -1327,7 +1339,7 @@ if [ "$CLOUD" = 1 ] && ! mkdir -p "$GEN_STAGE"; then
   gen_abort
 fi
 while IFS= read -r sub || [ -n "$sub" ]; do
-  sub=$(printf '%s' "$sub" | tr -d '\r' | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')
+  list_line_clean "$sub"; sub=$LL_OUT
   [ -n "$sub" ] || continue
   if [ "$CLOUD" = 1 ]; then
     [ "$GEN_ABORTED" = 1 ] && continue
