@@ -3227,6 +3227,21 @@ def case_prompt_flags_a_state_claim_with_no_read():
           "or a tool result",
           has_pin(sentences, ("never flag", "not flag"), ("state claim",), ("cit",), ("path:line", "command", "tool result")),
           sentences)
+    # An absence claim (a tool or program reads as missing) needs a PATH probe in the commands that ran. A failed
+    # python -m or a missing wrapper alone does not count.
+    check("absence prompt: one sentence flags an absence claim that names no PATH probe in the commands that ran",
+          has_pin(sentences, ("absence claim",), ("path",), ("probe",), ("ran", "run")), sentences)
+    check("absence prompt: one sentence names the probes, command -v, where and X --version",
+          has_pin(sentences, ("absence claim",), ("command -v",), ("where",), ("--version",)), sentences)
+    check("absence prompt: one sentence says a failed python -m X alone does not count",
+          has_pin(sentences, ("python -m",), ("count",)), sentences)
+    check("absence prompt: one sentence says a missing wrapper alone does not count",
+          has_pin(sentences, ("wrapper",), ("count",)), sentences)
+    check("absence prompt: one sentence never flags an absence claim that a probe in the commands that ran backs",
+          has_pin(sentences, ("never flag", "not flag"), ("absence claim",), ("probe",)), sentences)
+    # The judge calls an absence finding an absence claim in its reason: the word the note's correction line keys on.
+    check("absence prompt: one sentence tells the judge to call an absence finding an absence claim in its reason",
+          has_pin(sentences, ("absence claim",), ("reason", "there")), sentences)
 
 
 def case_state_claim_phrases_are_judged_off_sample():
