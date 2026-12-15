@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 9d465528201c4bef9177efa7d3d9bc4b58775047
+Built from commit 8ac729192e94fc3b9c0746d5847acd934dfa418e
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -567,6 +567,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `fork-step-grants-read-roadmap` | In a fork worktree, the Opus step-grant lookup reads `origin/roadmap`, main's record branch. | [`docs/debts/fork-step-grants-read-roadmap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fork-step-grants-read-roadmap.md) |
 | `fresh-review-round2-pass-stuck` | Some fresh reviews are owed after a passed round 2, for a reason the merge tool cannot read from the records, such as a round that read an older head or a record made by hand. | [`docs/debts/fresh-review-round2-pass-stuck.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fresh-review-round2-pass-stuck.md) |
 | `frozen-dup-in-subshell` | From a frozen working folder (the live pin `<clone>-live`, or `~/.claude/hooks`), the frozen-path rule still refuses `x=$(ls 2>&1)`, `(ls 2>&1)`, a backtick form, and `ls 2>&1&`. | [`docs/debts/frozen-dup-in-subshell.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/frozen-dup-in-subshell.md) |
+| `gh-login-shared-by-sessions` | All Claude sessions on this PC share gh's one active login. | [`docs/debts/gh-login-shared-by-sessions.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-login-shared-by-sessions.md) |
 | `gh-scan-misses-forms` | `bare_gh_starts` in the GhStartsResolve test does not see a `gh` start when the argv is held in a variable. | [`docs/debts/gh-scan-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-scan-misses-forms.md) |
 | `gh-version-unpinned` | Nothing pins or checks the gh version the merge tool reads. | [`docs/debts/gh-version-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-version-unpinned.md) |
 | `green-head-base-not-compared` | `green-head.sh` names the newest earlier green run of the pull request, with no base check. | [`docs/debts/green-head-base-not-compared.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/green-head-base-not-compared.md) |
