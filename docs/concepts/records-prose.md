@@ -87,9 +87,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit aa62ce2f10f944b09a891dbf10ae270a8e48c346
+Built from store commit e946b35122c25c579b5a063ac3b2be2ee887c948
 
-Built from records commit c40e97b627c8dc6b12f235825b98044e59cadc03
+Built from records commit 799a2cfa06192a50146a8d8130a4c0a7168c0a04
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -165,7 +165,7 @@ Built from records commit c40e97b627c8dc6b12f235825b98044e59cadc03
 - record, 2026-10-16: Audit findings are reworked in a fixed order, ruling text: `Owner, 2026-10-16 10:50 CDT.` — audit-rework-order, no step
 - record, 2026-10-17: How a cull runs, ruling text: `Owner ruling, 2026-10-17 11:56 CDT.` — cull-rules, no step
 - record, 2026-10-22: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
-- record, 2026-09-26: Docs-only pull requests skip the full review, ruling text: `A pull request that changes only prose or docs, and touches no rule, guard, check or product code, gets no full review.` — docs-only-prs-skip-review, no step
+- record, 2026-12-11: Docs-only pull requests skip the full review, ruling text: `A pull request that changes only prose or docs, and touches no rule, guard, check or product code, gets no full review.` — docs-only-prs-skip-review, no step
 - record, 2026-11-08: Checks share the clause parser, ruling text: `` The checks that read prose by sentence and clause use one module, `lint/_clause.py`. `` — checks-share-the-clause-parser, no step
 - record, 2026-10-12: "One flat module per rule family; guard.py stays the entry point." — guard-split-by-family, no step
 - record, 2026-11-25: "Family moves should be mechanizable, not one-time." — guard-split-by-family, no step

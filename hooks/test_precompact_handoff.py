@@ -34,6 +34,8 @@ MODULE = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
 sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
 import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
 import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
+sys.path.insert(1, HERE)
+import limits  # noqa: E402  the app's own hook limit (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
 
@@ -4190,11 +4192,11 @@ def goal_calls(c, tool=None, needle=""):
 
 
 def nudge_hook_timeout():
-    """The seconds settings.json gives the Stop hook that runs `--nudge`: the harness kills the hook after them.
-    None when settings.json holds no such hook or it has no timeout."""
+    """The seconds the harness gives the Stop hook that runs `--nudge` before it kills it: its settings.json timeout,
+    or the app's own command-hook limit when the entry sets none. None when settings.json holds no such hook."""
     with open(os.path.join(REPO_ROOT, "settings.json"), "r", encoding="utf-8") as f:
         stop = json.load(f).get("hooks", {}).get("Stop", [])
-    found = [h.get("timeout") for g in stop for h in g.get("hooks", [])
+    found = [h.get("timeout") or limits.limit(limits.COMMAND_HOOK_ROW) for g in stop for h in g.get("hooks", [])
              if "swlshiv_precompaction.py" in h.get("command", "") and "--nudge" in h.get("command", "")]
     return found[0] if found else None
 
@@ -4672,10 +4674,10 @@ def case_goal_order_budget_covers_the_ps():
 def case_goal_order_slow_reads_never_cost_a_block():
     goal_scope()
     hook = nudge_hook_timeout()
-    cost = 4.0  # each read; ten of them outlast the hook, but the budget stops the walk after three
-    ok = isinstance(hook, (int, float)) and hook > GOAL_BUDGET and 10 * cost > hook
-    check("goal order blocks (scope): settings.json gives the nudge Stop hook a timeout that ten 4 s reads outlast "
-          "and the 10 s budget does not", ok, "timeout: %r" % (hook,))
+    cost = 4.0  # each read; the twelve outlast the budget, which stops the walk after three
+    ok = isinstance(hook, (int, float)) and hook > GOAL_BUDGET and 12 * cost > GOAL_BUDGET
+    check("goal order blocks (scope): the nudge Stop hook gets more time than the 10 s budget, which twelve 4 s reads "
+          "outlast", ok, "timeout: %r" % (hook,))
     if not ok:
         return
     cites = list(range(401, 413))  # twelve cites, all merged: the walk reads on until something stops it
@@ -4909,6 +4911,54 @@ def case_read_call_texts_skips_a_read_of_the_named_path():
     joined = "\n".join(texts)
     check("skip path: a read of the skipped path is not evidence", "handoff.md" not in joined, "texts %r" % (texts,))
     check("skip path: a read of another path is evidence", "docs/todo.md" in joined, "texts %r" % (texts,))
+
+
+def case_read_call_texts_failed_probe_is_out_by_default():
+    """read_call_texts with the default failed_probes: a failed PATH probe (`command -v ruff`) is not evidence, so the
+    handoff's Checked stamp and the question's Based on line read as they did before the flag. A successful probe in
+    the same transcript stays in: the control that the reader does read a probe."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "command -v ruff"}, uid="fp1"),
+             tool_result("", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fp1"),
+             call_line("Bash", {"command": "command -v black"}, uid="fp2"),
+             tool_result("/usr/bin/black", "2026-12-01T10:00:01Z", is_error=False, tool_use_id="fp2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines])
+    check("failed probe by default: a failed command -v ruff is out of the read texts",
+          not any("ruff" in text for text in texts), "texts %r" % (texts,))
+    check("failed probe by default: a successful command -v black is in the read texts (the control)",
+          "command -v black" in texts, "texts %r" % (texts,))
+
+
+def case_read_call_texts_failed_probes_keeps_no_other_failed_shell_call():
+    """read_call_texts with failed_probes True (the reply judge's absence check): a failed PATH probe is kept, and a
+    failed shell call that is no PATH probe (`pytest`, exit 1) stays out. The probe match is the gate, not the flag
+    alone. Head-only: failed_probes is this PR's, so main has no such keyword."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "pytest hooks/test_precompact_handoff.py"}, uid="fq1"),
+             tool_result("1 failed (exit 1)", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fq1"),
+             call_line("Bash", {"command": "command -v ruff"}, uid="fq2"),
+             tool_result("", "2026-12-01T10:00:01Z", is_error=True, tool_use_id="fq2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], failed_probes=True)
+    check("failed probes flag: a failed command -v ruff is kept (the control)",
+          "command -v ruff" in texts, "texts %r" % (texts,))
+    check("failed probes flag: a failed pytest run (exit 1) is out of the read texts",
+          not any("pytest" in text for text in texts), "texts %r" % (texts,))
+
+
+def case_read_call_texts_failed_module_version_is_no_path_probe():
+    """read_call_texts with failed_probes True: a failed `python -m ruff --version` asks Python for a module. It is no
+    PATH probe, so its failure proves nothing about a tool on PATH, and it stays out. A failed `ruff --version` is the
+    tool's own PATH probe and stays in. Head-only: failed_probes is this PR's, so main has no such keyword."""
+    mod = under_test()
+    lines = [call_line("Bash", {"command": "python -m ruff --version"}, uid="fm1"),
+             tool_result("No module named ruff", "2026-12-01T10:00:00Z", is_error=True, tool_use_id="fm1"),
+             call_line("Bash", {"command": "ruff --version"}, uid="fm2"),
+             tool_result("ruff: command not found", "2026-12-01T10:00:01Z", is_error=True, tool_use_id="fm2")]
+    texts = mod.read_call_texts([json.loads(line) for line in lines], failed_probes=True)
+    check("module version probe: a failed python -m ruff --version is out of the read texts",
+          not any("python -m ruff" in text for text in texts), "texts %r" % (texts,))
+    check("module version probe: a failed ruff --version is kept as a PATH probe",
+          "ruff --version" in texts, "texts %r" % (texts,))
 
 
 # --------------------------------------------------------------------------- the cut file (decision precompact-handoff, item 16)
@@ -5506,6 +5556,9 @@ def main() -> int:
     case_backed_premises_forgets_reads_before_a_compact_boundary()
     case_read_call_texts_counts_only_the_sessions_reads_after_a_boundary()
     case_read_call_texts_skips_a_read_of_the_named_path()
+    case_read_call_texts_failed_probe_is_out_by_default()
+    case_read_call_texts_failed_probes_keeps_no_other_failed_shell_call()
+    case_read_call_texts_failed_module_version_is_no_path_probe()
     case_owner_waits_heading_missing_blocks()
     case_owner_waits_refused_act_blocks()
     case_owner_waits_none_with_refusal_blocks()

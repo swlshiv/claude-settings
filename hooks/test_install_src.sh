@@ -2073,7 +2073,7 @@ skills_case2() {
 # An entry fires on startup when its matcher is "", "*" or missing, or when the matcher, as an anchored regex,
 # matches the source "startup". The expected kept list is read from the repo's settings.json.
 cloud_settings1() {
-  name="cloud_settings1: cloud settings.json keeps the SessionStart entries that do not fire on startup, and its only startup entry is the refresh hook"
+  name="cloud_settings1: cloud settings.json keeps the SessionStart entries that do not fire on startup, and its only startup entry is the refresh hook with no timeout field"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/cloud_settings1-checkout"
   make_checkout "$co" "# cloud_settings1 content"
@@ -2099,6 +2099,9 @@ cloud_settings1() {
   starts=$(jq "$fires"' [.hooks.SessionStart[] | select(fires)] | length' "$cfg/settings.json" 2>/dev/null)
   last=$(jq -r '.hooks.SessionStart[-1].matcher' "$cfg/settings.json" 2>/dev/null)
   tail_cmd=$(jq -r '.hooks.SessionStart[-1].hooks[0].command' "$cfg/settings.json" 2>/dev/null)
+  # The refresh hook carries no timeout field. install.sh runs every dropped startup entry under it, and each of those has
+  # the app's command-hook limit (decision hang-stop), so a cap of ours here would cut a slow entry early.
+  tail_tmo=$(jq -r '(.hooks.SessionStart[-1].hooks[0] // {}) | if has("timeout") then (.timeout | tostring) else "none" end' "$cfg/settings.json" 2>/dev/null)
 
   if [ $rc -ne 0 ]; then
     bad "$name" "install.sh exited $rc: $out"
@@ -2108,6 +2111,8 @@ cloud_settings1() {
     bad "$name" "expected one SessionStart entry that fires on startup, found ${starts:-none}"
   elif [ "$last" != "startup|resume" ]; then
     bad "$name" "the startup entry is not the refresh hook: its matcher is ${last:-none}"
+  elif [ "$tail_tmo" != none ]; then
+    bad "$name" "the refresh hook sets timeout ${tail_tmo:-unreadable}: its entry should carry no timeout field, so the app's command-hook limit applies"
   else
     case "$tail_cmd" in
       'i=$(cat); curl -fsSL '*'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud') ok "$name" ;;
@@ -2360,30 +2365,48 @@ JSON
   rm -rf "$h"
 }
 
-# An entry with no timeout field gets 10 seconds. Bracketed: an entry that sleeps 6 finishes, one that sleeps 13 is cut.
-# The waits are real, about 16 seconds in all.
+# An entry with no timeout field gets the app's command-hook limit, not 10 seconds (decision hang-stop).
+# install.sh bounds each entry by `timeout BOUND sh -c COMMAND`, so a stub `timeout` on PATH
+# writes its arguments to a log and runs the entry at once: no real wait. The entry's own marker (#ENTRY_...) picks its
+# line. A control entry with timeout 3 must log 3 first; the entry with no timeout must log the command-hook-timeout row
+# of hooks/limits.json, read through its one reader. The stub runs other timeout calls (git's transfer bound) with
+# the real timeout when there is one, so only the entries' bounds change.
 cloud_startup9() {
-  name="cloud_startup9: a run entry with no timeout field finishes when it sleeps 6 seconds and is cut when it sleeps 13"
+  name="cloud_startup9: a run entry with no timeout field is bounded at the app's command-hook limit, and a control entry with timeout 3 at 3"
+  if ! command -v python3 >/dev/null 2>&1; then skip "$name" "python3 not found"; return; fi
   h=$(new_home); co="$work/cloud_startup9-checkout"
+  want=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import limits; print(limits.limit("command-hook-timeout"))' "$REPO_ROOT/hooks") || want=
   cat > "$work/cloud_startup9-settings.json" <<'JSON'
 {"hooks": {"SessionStart": [
-  {"matcher": "startup", "hooks": [{"type": "command", "command": "sleep 6; echo \"MI\"\"D_DONE\" #ENTRY_MID"}]},
-  {"matcher": "startup", "hooks": [{"type": "command", "command": "sleep 13; echo \"LA\"\"TE_DONE\" #ENTRY_LATE"}]},
-  {"matcher": "startup", "hooks": [{"type": "command", "command": "sh \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/mark_b.sh\""}]}
+  {"matcher": "startup", "hooks": [{"type": "command", "command": "echo CTRL_DONE #ENTRY_CTRL", "timeout": 3}]},
+  {"matcher": "startup", "hooks": [{"type": "command", "command": "echo NOTMO_DONE #ENTRY_NOTMO"}]}
 ]}}
 JSON
+  tmo_dir="$work/cloud_startup9-tmo"; mkdir -p "$tmo_dir"
+  tmo_log="$work/cloud_startup9-bounds.txt"; : > "$tmo_log"
+  old_path=$PATH
+  printf '%s\n' '#!/bin/sh' "echo \"\$*\" >> '$tmo_log'" \
+    'case "$*" in *"#ENTRY_"*) shift; exec "$@" ;; esac' \
+    "real=\$(PATH='$old_path' command -v timeout 2>/dev/null) || real=" \
+    'if [ -n "$real" ]; then exec "$real" "$@"; fi' \
+    'shift; exec "$@"' > "$tmo_dir/timeout"
+  chmod +x "$tmo_dir/timeout"
   hookfix_checkout "$co" "$work/cloud_startup9-settings.json"
+  PATH="$tmo_dir:$PATH"
   hookfix_install "$h" "$co"
-  if [ "$rc" -ne 0 ]; then
+  PATH=$old_path
+  ctrl=$(grep -F '#ENTRY_CTRL' "$tmo_log" | cut -d' ' -f1)
+  notmo=$(grep -F '#ENTRY_NOTMO' "$tmo_log" | cut -d' ' -f1)
+  if [ -z "$want" ]; then
+    bad "$name" "hooks/limits.py could not read the command-hook-timeout row"
+  elif [ "$rc" -ne 0 ]; then
     bad "$name" "install.sh exited $rc: $err"
-  elif ! contains "$out" MID_DONE; then
-    bad "$name" "the entry with no timeout field was cut before it finished its 6-second sleep"
-  elif contains "$out" LATE_DONE; then
-    bad "$name" "the entry with no timeout field ran past 13 seconds: no default bound of 10 seconds"
-  elif ! contains "$out" FRESH_B; then
-    bad "$name" "the entry after the cut one did not run"
-  elif ! contains "$out" ENTRY_LATE; then
-    bad "$name" "the cut entry is not named in the install log"
+  elif [ "$ctrl" != 3 ]; then
+    bad "$name" "the control entry with timeout 3 was bounded at '$ctrl', want 3: install.sh does not read its timeout field"
+  elif [ "$notmo" != "$want" ]; then
+    bad "$name" "the entry with no timeout field was bounded at '$notmo', want $want (the command-hook-timeout row): the app's limit should apply, not 10 seconds"
+  elif ! contains "$out" NOTMO_DONE; then
+    bad "$name" "the entry with no timeout field did not run"
   else
     ok "$name"
   fi
