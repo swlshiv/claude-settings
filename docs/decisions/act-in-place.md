@@ -18,23 +18,24 @@ Owner, 2026-10-28 13:01 CDT (waiting-page gripe on item 47): when an item asks t
 - Owner, 2026-10-31 14:55 CDT (see Incidents): "shivinate7 should be the default unless if it's a repo that shivinate7 doesn't have access too of course". The default login is shivinate7. ssemwal-cdc is only for a repo shivinate7 cannot reach.
 - Per-command token. Owner, 11:07 CST Dec 15 2026 (process-only; changes the act of the ruling above): a gh command block handed to the owner takes its login through GH_TOKEN from `gh auth token -u <login>`, scoped to the block. It never runs `gh auth switch -u <login>`.
   - Why: the switch flips one login for every session and terminal on his computer, and nothing flipped it back. A session found it on ssemwal-cdc at 14:51 CST Dec 14 (see Incidents).
-  - Bash: `( export GH_TOKEN=$(gh auth token -u shivinate7); gh ...; gh ... )`. A plain `export GH_TOKEN=$(...)` line is also accepted. PowerShell 5.1: `$env:GH_TOKEN = (gh auth token -u shivinate7)`, the gh commands, then `Remove-Item Env:GH_TOKEN`. A `# open Git Bash` comment and the `cd` may come before the token line. Rule `style-hand-off-runs-as-is` keeps the `cd` first.
-  - A handed block that prints the token is refused: `gh auth token` outside the assignment, `echo $GH_TOKEN`, an `$env:GH_TOKEN` echoed or piped. This is the home of the former note `guard-gh-auth-token-no-rule`, for the blocks the rule reads.
+  - Bash: `( export GH_TOKEN=$(gh auth token -u shivinate7); gh ...; gh ... )`. Bash takes only the subshell: a bare `export` line leaves the token set in the owner's shell, so it is refused. PowerShell 5.1: `$env:GH_TOKEN = (gh auth token -u shivinate7)`, the gh commands, then `Remove-Item Env:GH_TOKEN`. A `# open Git Bash` comment and the `cd` may come before the token line. Rule `style-hand-off-runs-as-is` keeps the `cd` first.
+  - A handed block that prints the token is refused: `gh auth token` outside the assignment, `gh auth status -t`, `echo $GH_TOKEN`, an `$env:GH_TOKEN` echoed or piped, and `set -x`, `printenv`, a bare `env`, `export -p`, `declare -x` or `Get-ChildItem Env:` beside a token set. This is the home of the former note `guard-gh-auth-token-no-rule`, for the blocks the rule reads.
 - Guard rule `gh-login-switch` (`hooks/question_form.py`, run by `hooks/guard.py`) refuses a waiting-page task whose `command` has any of these:
-  - a gh command other than `gh auth ...` with no GH_TOKEN login before it;
+  - a gh command other than `gh auth login|logout|refresh|status|setup-git` with no GH_TOKEN login before it, or after the token's bash subshell closed or its PowerShell `Remove-Item` ran;
   - a login outside `GH_DEFAULT_LOGIN` (shivinate7) and `GH_FALLBACK_LOGIN` (ssemwal-cdc), both in `hooks/shared_names.py`;
-  - GH_TOKEN set from anything but `$(gh auth token -u <login>)` (PowerShell: `(gh auth token -u <login>)`);
-  - any `gh auth switch`, a bare one too;
+  - GH_TOKEN set from anything but `$(gh auth token -u <login>)` (PowerShell: `(gh auth token -u <login>)`), or set in the other shell's form, or set in bash outside a `( ... )` subshell;
+  - any `gh auth switch`, a bare one too, and any other `gh auth` subcommand that can print the token (`token`, `git-credential`, `status -t`);
   - a printed token, as above;
   - a gh command as ssemwal-cdc while the `command` names a `shivinate7/` or `swlshiv/` repo;
   - a PowerShell `$env:GH_TOKEN` set with no `Remove-Item Env:GH_TOKEN` after it.
-  - Each shell in `command` is judged on its own, with its own reader, and needs its own token: `powershell` by PowerShell rules, `mac` by bash rules. Text the reader cannot parse fails closed: it counts as a gh command when it names gh, and is refused when it names the token.
+  - Each shell in `command` is judged on its own, with its own reader, and needs its own token in its own form: `powershell` by PowerShell rules and the `$env:` form, `mac` by bash rules and the subshell form. Text the reader cannot parse fails closed: it counts as a gh command when it names gh, and is refused when it names the token, or names `gh auth` while a token is set.
   - A `str_replace` on `command` is judged on its `new_str`, with one excused edit (the next line). The guard cannot see the stored command. The text is read as bash, or as PowerShell when only PowerShell can read it.
   - The Stop reply judge (`hooks/reply_judge.py`) gets the same rule for chat blocks. It is a sampled model, not a guard. Built against the 2026-10-31 incident below. Landed: 2026-10-31; changed to the per-command token: 2026-12-15.
   - A `str_replace` on `command` is excused from the missing-token reason only, when it only changes a gh command the item already had. That means `old_str` holds a gh command, `new_str` holds no more, and neither holds GH_TOKEN. The token the stored command keeps still stands. Every other reason is judged on `new_str` as for a full write. An edit that adds a `shivinate7/` or `swlshiv/` repo name is refused, because the stored login may be ssemwal-cdc.
   - Cost, as designed: no new process. It runs inside the guard process that every `ArtifactData` call already starts. It writes no file unless it denies.
   - Known limit: no check knows which repos shivinate7 can reach. So it does not judge a token from ssemwal-cdc on another owner's repo.
-  - Known limit: it does not see where a bash subshell closes. A gh command after the closing `)` of the token's subshell passes.
+  - Known limit: the subshell reader counts a leading `(` and a trailing ` )` on each segment. A subshell closed by other means, such as `)` glued to a word or inside a `$(...)` that spans lines, is not seen.
+  - Known limit: the environment dump list is short (`set -x`, `printenv`, `env`, `export -p`, `declare -x`, `Get-ChildItem Env:`). Another way to print the token passes.
   - Known limit: it reads handed blocks only. A session's own Bash call that prints a gh token is not judged by this rule.
 
 Incidents:
