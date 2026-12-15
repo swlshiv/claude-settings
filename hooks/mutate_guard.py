@@ -1334,7 +1334,7 @@ MUTATIONS = [
     ("role-model: the free rounds ignore the one round 1 row, so round 1 drops out of the lifted rounds and the test-author note",
      '(word := role_round_model(rounds, role, n))',
      '(word := role_round_model(None if n == "1" else rounds, role, n))', "guard",
-     'role-model: round 1 free: reviewer on sonnet names round 1 among the free rounds'),
+     'role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is denied with the test-author note'),
     ("role-model: the fix check row loses its line-start anchor, so a reviewer on sonnet with Round 1 of 3 first on line one walks past",
      r'("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER)',
      r'("fixcheck", r"\b" + re.escape(FIX_CHECK_MARKER)', "guard",

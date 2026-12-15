@@ -11,6 +11,8 @@ ROUND_MARKER = "Round N of 3"
 FREE_ROUND_MARKERS = tuple("Round %s of 3" % n for n in _load_guard_module().ROLE_REVIEWER_FREE_ROUNDS)
 # The sentence a reviewer's refusal says about the first round and the test-author, as a literal (never the guard's text).
 ROUND_ONE_SENTENCE = "round 1 and the test-author run on their role's model"
+# The sentence a reviewer's refusal says when the first round has a row above its row: the test-author alone, as a literal.
+TEST_AUTHOR_SENTENCE = "the test-author runs on its role's model"
 # The first-line form a fix check on a later round names: the round marker, then the fix check words.
 ROUND_FIX_FORM = "Round N of 3 (fix check)"
 # The Explore audit marker (shiv, Nov 1 11:43 CST, page item 107, pick a). A literal, not the guard's EXPLORE_AUDIT_MARKER:
@@ -1420,6 +1422,16 @@ ROUND_HAIKU_THREE_CFG = role_config("roundhaikuthree", ROUND_HAIKU_THREE_POINTER
 role_model_refuse("role-model: round row: a record whose reviewer round 3 row names haiku denies a round 3 reviewer on sonnet",
                   "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_HAIKU_THREE_CFG,
                   carries=(ROLE_REMEDY, "`Round 2 of 3`"), lacks=ROLE_LACKS + ("`Round 3 of 3`",))
+# The record's first-round row names sonnet, above the reviewer's haiku row, so the first round is among the free rounds. The
+# third-round row names haiku, so a Round 3 of 3 brief is refused under this rule. The refusal then says the test-author runs on
+# its role's model, and no first-round sentence: that sentence holds only while no first-round row is above the reviewer's row.
+ROUND_SONNET_ONE_HAIKU_THREE_POINTER = role_table("roundsonethreehaiku", ROLE_TABLE_RULES + "\n" + ROUND_TABLE_HEAD
+                                                  + "| reviewer | 1 | sonnet | xhigh |\n| reviewer | 3 | haiku | xhigh |\n")
+ROUND_SONNET_ONE_HAIKU_THREE_CFG = role_config("roundsonethreehaiku", ROUND_SONNET_ONE_HAIKU_THREE_POINTER)
+role_model_refuse("role-model: round 1 free: reviewer on sonnet on Round 3 of 3, with a sonnet round 1 row, is denied with the test-author note",
+                  "reviewer", "sonnet", "Round 3 of 3. Re-check the diff.", config=ROUND_SONNET_ONE_HAIKU_THREE_CFG,
+                  carries=(ROLE_REMEDY, TEST_AUTHOR_SENTENCE, "`Round 1 of 3`", "`Round 2 of 3`"),
+                  lacks=ROLE_LACKS + (ROUND_ONE_SENTENCE,))
 
 # Case 4: with no decision record the round rows read as absent, and the spawn passes on the fallback rows.
 role_model_allow("role-model: no decision record, a reviewer round 1 on sonnet passes silently",
