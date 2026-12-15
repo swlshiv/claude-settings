@@ -879,29 +879,30 @@ def command_in_item_hit(data) -> str:
     return ""
 
 
-# ------------------------------------------------------------------ a gh command switches login first
+# ------------------------------------------------------------------ a gh command takes its login through GH_TOKEN
 #
 # docs/decisions/act-in-place.md, rule `gh-login-switch`, built against a named incident (incident in
 # the record): a task's `command` runs on the owner's computer as whichever gh login is active there.
+# The block takes its login per command through GH_TOKEN from `gh auth token -u <login>`. A
+# `gh auth switch` flips one login for every session and terminal on the computer, so it is refused.
 GH_LOGINS = (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN)
-GH_LOGIN_REASON = ("A gh command handed to the owner runs as whichever gh login is active on his computer. "
-                   "Put `gh auth switch -u %s` in the item's `command` before its first gh command. "
-                   "Switch to %s instead only for a repo %s cannot reach."
-                   % (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_DEFAULT_LOGIN))
-GH_NO_SWITCH = "gh command with no gh auth switch before it"
+GH_LOGIN_REASON = ("A gh command handed to the owner runs as whichever gh login is active on his computer, and "
+                   "`gh auth switch` changes that login for every session and terminal there. Take the login "
+                   "through GH_TOKEN, scoped to the block, before the first gh command: in bash "
+                   "`( export GH_TOKEN=$(gh auth token -u %s); gh ...; gh ... )`; in PowerShell "
+                   "`$env:GH_TOKEN = (gh auth token -u %s)`, the gh commands, then `Remove-Item Env:GH_TOKEN`. "
+                   "Use `gh auth token -u %s` instead only for a repo %s cannot reach. "
+                   "Never print the token: no `echo $GH_TOKEN`, no bare `gh auth token`."
+                   % (GH_DEFAULT_LOGIN, GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, GH_DEFAULT_LOGIN))
+GH_NO_TOKEN = "gh command with no GH_TOKEN login before it"
 GH_WORD = re.compile(r"(?<![\w-])gh(?![\w-])")
+GH_TOKEN_WORD = re.compile(r"GH_TOKEN", re.I)
+GH_AUTH_TOKEN = re.compile(r"(?<![\w-])gh(?:\.exe)?\s+auth\s+token(?![\w-])", re.I)
+# The two statements that set GH_TOKEN, as one segment's tokens joined by a space: bash `export`, PowerShell `$env:`.
+GH_TOKEN_SET = re.compile(r"(?:export GH_TOKEN=\$|\$env:GH_TOKEN ?= ?\$?)\(gh auth token (?:-u|--user) ([\w-]+)\)", re.I)
+GH_TOKEN_CLEAR = re.compile(r"remove-item (?:-path )?env:GH_TOKEN", re.I)
 # The repo prefixes the fallback login cannot reach: the person's own account and the org that now owns the repos.
 GH_DEFAULT_REPO_PREFIXES = tuple(owner + "/" for owner in (GH_DEFAULT_LOGIN, SETTINGS_ORG))
-
-
-def _switch_login(args) -> str:
-    """The login a `gh auth switch` names with -u, --user or --user=, else ""."""
-    for i, arg in enumerate(args):
-        if arg in ("-u", "--user") and i + 1 < len(args):
-            return args[i + 1]
-        if arg.startswith("--user="):
-            return arg[len("--user="):]
-    return ""
 
 
 def _shell_reading(guard_core, script):
@@ -909,37 +910,77 @@ def _shell_reading(guard_core, script):
     return [(segment, guard_core.segment_tokens(segment)) for segment in guard_core.split_segments(script)]
 
 
+def _segment_gh_calls(guard_core, segment, tokens):
+    """Each gh command of one segment, as its tokens from the word gh on. A segment the reader cannot
+    parse that names gh yields None: a gh command, never a token statement."""
+    if tokens is None:
+        if GH_WORD.search(segment):
+            yield None
+        return
+    for i in guard_core.command_indexes(tokens):
+        if guard_core.basename(tokens[i]) in ("gh", "gh.exe"):
+            yield tokens[i:]
+
+
 def _gh_calls(guard_core, reading):
-    """Each gh command of one shell's `reading`, in order, as its tokens from the word gh on. A segment
-    the reader cannot parse that names gh yields None: a gh command, never a switch."""
+    """Each gh command of one shell's `reading`, in order (see _segment_gh_calls)."""
     for segment, tokens in reading:
-        if tokens is None:
-            if GH_WORD.search(segment):
-                yield None
-            continue
-        for i in guard_core.command_indexes(tokens):
-            if guard_core.basename(tokens[i]) in ("gh", "gh.exe"):
-                yield tokens[i:]
+        yield from _segment_gh_calls(guard_core, segment, tokens)
+
+
+def _token_statement(guard_core, tokens):
+    """("set", login), ("clear", "") or None for one segment's tokens: the statement that sets GH_TOKEN
+    from `gh auth token -u <login>` (bash `export`, PowerShell `$env:`), the PowerShell unset, or neither."""
+    at = list(guard_core.command_indexes(tokens or []))
+    if not at:
+        return None
+    rest = list(tokens[at[0]:])
+    while rest and rest[-1] == ")":   # the subshell's own close
+        rest.pop()
+    text = " ".join(rest)
+    found = GH_TOKEN_SET.fullmatch(text)
+    if found:
+        return "set", found.group(1)
+    if GH_TOKEN_CLEAR.fullmatch(text):
+        return "clear", ""
+    return None
 
 
 def _gh_script_hit(guard_core, reading, command) -> str:
-    """The matched text when one shell's `reading` of `command` runs a gh command other than
-    `gh auth ...` with no switch to a login in GH_LOGINS before it, or runs one as GH_FALLBACK_LOGIN
-    while `command` names a repo of the GH_DEFAULT_LOGIN or the SETTINGS_ORG account. A segment the reader cannot parse counts as a gh
-    command when the word gh is in it, and never as a switch: the check fails closed there."""
+    """The matched text when one shell's `reading` of `command` breaks rule gh-login-switch. It
+    refuses: a gh command other than `gh auth ...` with no GH_TOKEN login before it; a login outside
+    GH_LOGINS; GH_TOKEN set from anything but `gh auth token -u <login>`; any `gh auth switch`; any print
+    of the token; GH_FALLBACK_LOGIN while `command` names a repo of the GH_DEFAULT_LOGIN or the
+    SETTINGS_ORG account; a PowerShell `$env:GH_TOKEN` set that no `Remove-Item Env:GH_TOKEN` follows.
+    A segment the reader cannot parse counts as a gh command when the word gh is in it, and refuses when
+    it names the token: the check fails closed there."""
     default_repo = next((prefix for prefix in GH_DEFAULT_REPO_PREFIXES if prefix in command.lower()), "")
     login = ""
-    for call in _gh_calls(guard_core, reading):
-        if call is not None and list(call[1:2]) == ["auth"]:
-            if list(call[2:3]) == ["switch"]:
-                login = _switch_login(list(call[3:]))
+    powershell_open = False
+    for segment, tokens in reading:
+        if GH_TOKEN_WORD.search(segment) or GH_AUTH_TOKEN.search(segment):
+            statement = _token_statement(guard_core, tokens)
+            if not statement:
+                return "GH_TOKEN set from, or the token printed by, `%s`" % " ".join(segment.split())[:80]
+            if statement[0] == "clear":
+                login, powershell_open = "", False
+                continue
+            if statement[1] not in GH_LOGINS:
+                return "gh auth token for %s, a login outside the pair" % statement[1]
+            login = statement[1]
+            powershell_open = tokens[0].lower().startswith("$env:") or powershell_open
             continue
-        if login not in GH_LOGINS:
-            if login:
-                return "gh command after a switch to %s, a login outside the pair" % login
-            return GH_NO_SWITCH
-        if login == GH_FALLBACK_LOGIN and default_repo:
-            return "gh command as %s on a %s repo" % (GH_FALLBACK_LOGIN, default_repo)
+        for call in _segment_gh_calls(guard_core, segment, tokens):
+            if call is not None and list(call[1:2]) == ["auth"]:
+                if list(call[2:3]) == ["switch"]:
+                    return "gh auth switch changes the login for every session"
+                continue
+            if not login:
+                return GH_NO_TOKEN
+            if login == GH_FALLBACK_LOGIN and default_repo:
+                return "gh command as %s on a %s repo" % (GH_FALLBACK_LOGIN, default_repo)
+    if powershell_open:
+        return "PowerShell GH_TOKEN set with no Remove-Item Env:GH_TOKEN after it"
     return ""
 
 
@@ -958,32 +999,30 @@ def _command_reading(guard_core, shell, text):
 
 
 def _gh_counts(text):
-    """(gh commands other than `gh auth ...`, `gh auth switch` commands) in a command string."""
+    """(gh commands other than `gh auth ...`, mentions of GH_TOKEN) in a command string."""
     if not GH_WORD.search(text):
-        return 0, 0
+        return 0, len(GH_TOKEN_WORD.findall(text))
     import guard_core
-    commands = switches = 0
+    commands = 0
     for call in _gh_calls(guard_core, _command_reading(guard_core, "", text)):
-        if call is not None and list(call[1:2]) == ["auth"]:
-            switches += list(call[2:3]) == ["switch"]
-        else:
+        if call is None or list(call[1:2]) != ["auth"]:
             commands += 1
-    return commands, switches
+    return commands, len(GH_TOKEN_WORD.findall(text))
 
 
 def gh_edit_hit(old, new) -> str:
     """The matched text when a str_replace on `command` turns `old` into `new` and leaves a gh command
     that gh_login_hit refuses. The stored command is unseen, so `new` is judged alone, except that the
-    one reason GH_NO_SWITCH is excused for an edit that only changes gh commands `old` already held: it
-    adds no gh command, and it holds no switch in `old` or `new` for the edit to remove or move, so the
-    switch the stored command keeps still stands. Every other reason stands. So does an edit that adds
+    one reason GH_NO_TOKEN is excused for an edit that only changes gh commands `old` already held: it
+    adds no gh command, and it holds no GH_TOKEN in `old` or `new` for the edit to remove or move, so the
+    token the stored command keeps still stands. Every other reason stands. So does an edit that adds
     a repo name of either owner, since the stored login may be GH_FALLBACK_LOGIN."""
     hit = gh_login_hit({"command": new})
-    if hit != GH_NO_SWITCH:
+    if hit != GH_NO_TOKEN:
         return hit
-    old_gh, old_switch = _gh_counts(old)
-    new_gh, new_switch = _gh_counts(new)
-    if not old_gh or new_gh > old_gh or old_switch or new_switch:
+    old_gh, old_token = _gh_counts(old)
+    new_gh, new_token = _gh_counts(new)
+    if not old_gh or new_gh > old_gh or old_token or new_token:
         return hit
     for prefix in GH_DEFAULT_REPO_PREFIXES:
         if new.lower().count(prefix) > old.lower().count(prefix):
@@ -993,7 +1032,7 @@ def gh_edit_hit(old, new) -> str:
 
 def gh_login_hit(data) -> str:
     """The matched text when a task's `command` fails _gh_script_hit in one shell. Each shell of
-    {powershell, mac} is judged on its own and needs its own switch: `powershell` by PowerShell's
+    {powershell, mac} is judged on its own and needs its own token: `powershell` by PowerShell's
     rules, where `\\` is a path character, and `mac` by bash's rules. A `command` held as one string
     is a `str_replace` new_str: bash's rules read it, or PowerShell's when bash cannot read some
     segment and PowerShell reads every one."""
@@ -1005,9 +1044,9 @@ def gh_login_hit(data) -> str:
     else:
         scripts = [("", command)]
     # guard_core holds the one quote-aware shell reader, for bash and PowerShell. It loads only when a
-    # command names gh, so the chat-box path loads nothing more.
+    # command names gh or GH_TOKEN, so the chat-box path loads nothing more.
     for shell, text in scripts:
-        if not isinstance(text, str) or not GH_WORD.search(text):
+        if not isinstance(text, str) or not (GH_WORD.search(text) or GH_TOKEN_WORD.search(text)):
             continue
         import guard_core
         hit = _gh_script_hit(guard_core, _command_reading(guard_core, shell, text), text)

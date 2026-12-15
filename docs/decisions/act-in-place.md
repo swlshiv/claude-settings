@@ -15,17 +15,34 @@ Owner, 2026-10-28 13:01 CDT (waiting-page gripe on item 47): when an item asks t
 - Both rules judge only a call whose `url` is this repo's waiting page (`layout.waiting_page`). Both are built against the named incidents below. They landed 2026-10-29; the shell checks of `command-in-item` landed 2026-10-30.
   - Cost: no new process. They run inside the guard process that every `ArtifactData` call already starts. They write no file unless they deny.
   - Known limit: the guard reads words, not meaning. A press verb outside the list (such as enable auto-merge, select or close) passes. An unnumbered press passes with any link.
-- Owner, 2026-10-31 14:55 CDT (see Incidents): "shivinate7 should be the default unless if it's a repo that shivinate7 doesn't have access too of course". The act: a gh command handed to the owner opens its block with `gh auth switch -u <login>`. The login is shivinate7 by default, and ssemwal-cdc only where shivinate7 has no access. The switch is the first gh line. A `# open Git Bash` comment and the `cd` may come before it. Rule `style-hand-off-runs-as-is` keeps the `cd` first.
-- Guard rule `gh-login-switch` (`hooks/question_form.py`, run by `hooks/guard.py`) refuses a waiting-page task whose `command` runs a gh command other than `gh auth ...`, with no `gh auth switch -u <known login>` before it. It also refuses a command that names `shivinate7/` or `swlshiv/` when a gh command other than `gh auth ...` runs after a switch to `-u ssemwal-cdc`. A switch to ssemwal-cdc with no gh command after it passes. Each shell in `command` is judged on its own, with its own reader, and needs its own switch: `powershell` by PowerShell rules, `mac` by bash rules. A `str_replace` on `command` is judged on its `new_str`, with one excused edit (the next line). The guard cannot see the stored command. The text is read as bash, or as PowerShell when only PowerShell can read it. The known logins are `GH_DEFAULT_LOGIN` (shivinate7) and `GH_FALLBACK_LOGIN` (ssemwal-cdc), in `hooks/shared_names.py`. The Stop reply judge (`hooks/reply_judge.py`) gets the same rule for chat blocks. It is a sampled model, not a guard. Built against the 2026-10-31 incident below. Landed: 2026-10-31.
-  - A `str_replace` on `command` is excused from the missing-switch reason only, when it only changes a gh command the item already had. That means `old_str` holds a gh command, `new_str` holds no more, and neither holds a `gh auth switch`. The switch the stored command keeps still stands. Every other reason is judged on `new_str` as for a full write. An edit that adds a `shivinate7/` or `swlshiv/` repo name is refused, because the stored login may be ssemwal-cdc.
+- Owner, 2026-10-31 14:55 CDT (see Incidents): "shivinate7 should be the default unless if it's a repo that shivinate7 doesn't have access too of course". The default login is shivinate7. ssemwal-cdc is only for a repo shivinate7 cannot reach.
+- Per-command token. Owner, 11:07 CST Dec 15 2026 (process-only; changes the act of the ruling above): a gh command block handed to the owner takes its login through GH_TOKEN from `gh auth token -u <login>`, scoped to the block. It never runs `gh auth switch -u <login>`.
+  - Why: the switch flips one login for every session and terminal on his computer, and nothing flipped it back. A session found it on ssemwal-cdc at 14:51 CST Dec 14 (see Incidents).
+  - Bash: `( export GH_TOKEN=$(gh auth token -u shivinate7); gh ...; gh ... )`. A plain `export GH_TOKEN=$(...)` line is also accepted. PowerShell 5.1: `$env:GH_TOKEN = (gh auth token -u shivinate7)`, the gh commands, then `Remove-Item Env:GH_TOKEN`. A `# open Git Bash` comment and the `cd` may come before the token line. Rule `style-hand-off-runs-as-is` keeps the `cd` first.
+  - A handed block that prints the token is refused: `gh auth token` outside the assignment, `echo $GH_TOKEN`, an `$env:GH_TOKEN` echoed or piped. This is the home of the former note `guard-gh-auth-token-no-rule`, for the blocks the rule reads.
+- Guard rule `gh-login-switch` (`hooks/question_form.py`, run by `hooks/guard.py`) refuses a waiting-page task whose `command` has any of these:
+  - a gh command other than `gh auth ...` with no GH_TOKEN login before it;
+  - a login outside `GH_DEFAULT_LOGIN` (shivinate7) and `GH_FALLBACK_LOGIN` (ssemwal-cdc), both in `hooks/shared_names.py`;
+  - GH_TOKEN set from anything but `$(gh auth token -u <login>)` (PowerShell: `(gh auth token -u <login>)`);
+  - any `gh auth switch`, a bare one too;
+  - a printed token, as above;
+  - a gh command as ssemwal-cdc while the `command` names a `shivinate7/` or `swlshiv/` repo;
+  - a PowerShell `$env:GH_TOKEN` set with no `Remove-Item Env:GH_TOKEN` after it.
+  - Each shell in `command` is judged on its own, with its own reader, and needs its own token: `powershell` by PowerShell rules, `mac` by bash rules. Text the reader cannot parse fails closed: it counts as a gh command when it names gh, and is refused when it names the token.
+  - A `str_replace` on `command` is judged on its `new_str`, with one excused edit (the next line). The guard cannot see the stored command. The text is read as bash, or as PowerShell when only PowerShell can read it.
+  - The Stop reply judge (`hooks/reply_judge.py`) gets the same rule for chat blocks. It is a sampled model, not a guard. Built against the 2026-10-31 incident below. Landed: 2026-10-31; changed to the per-command token: 2026-12-15.
+  - A `str_replace` on `command` is excused from the missing-token reason only, when it only changes a gh command the item already had. That means `old_str` holds a gh command, `new_str` holds no more, and neither holds GH_TOKEN. The token the stored command keeps still stands. Every other reason is judged on `new_str` as for a full write. An edit that adds a `shivinate7/` or `swlshiv/` repo name is refused, because the stored login may be ssemwal-cdc.
   - Cost, as designed: no new process. It runs inside the guard process that every `ArtifactData` call already starts. It writes no file unless it denies.
-  - Known limit: no check knows which repos shivinate7 can reach. So it does not judge a switch to ssemwal-cdc on another owner's repo.
+  - Known limit: no check knows which repos shivinate7 can reach. So it does not judge a token from ssemwal-cdc on another owner's repo.
+  - Known limit: it does not see where a bash subshell closes. A gh command after the closing `)` of the token's subshell passes.
+  - Known limit: it reads handed blocks only. A session's own Bash call that prints a gh token is not judged by this rule.
 
 Incidents:
 
 - 2026-10-28 13:01 CDT, waiting-page item 47: option a asked him to mark home#374 ready and press Merge, with no link to it.
 - Waiting-page item 39: the steps sent him to `plans/c152-stale-branch-deletes.md` for the command.
 - 2026-10-31 14:52 CDT: a session handed the owner a branch-protection PATCH that needs admin. His PC has two gh logins: shivinate7 (owns the repos, admin) and ssemwal-cdc (work, push only). He did not know which login was active until `gh auth switch` printed it.
+- 2026-12-14 14:51 CST: the machine-wide login was ssemwal-cdc, left there by an earlier `gh auth switch`. Nothing flipped it back, so every session and terminal ran gh as ssemwal-cdc.
 - 2026-10-30 14:40 CDT, waiting-page item 78: a bash-only command under "any terminal works" failed in his Windows PowerShell 5.1 on `&&` and `<<<`.
 
 Kind: process
