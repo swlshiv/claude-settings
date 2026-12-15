@@ -272,6 +272,9 @@ gl("exit in a PowerShell wrapper is refused: it must throw", "deny", "echo done"
    "try { gh pr ready 5 } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }")
 gl("a gh command after the PowerShell wrapper's closing brace is refused", "deny", "echo done",
    ps_block("shivinate7", "gh pr ready 5") + "; gh pr list")
+gl("a bash block whose check names $env:GH_TOKEN, then gh, is refused: bash does not test the token", "deny",
+   '( export GH_TOKEN=$(gh auth token -u shivinate7); [ -n "$env:GH_TOKEN" ] || exit 1; gh pr ready 5 )',
+   "Write-Output done")
 
 # A decision is not judged: it carries the command, with the form lines and gain and lose, and no token.
 wp_write("gh login switch: a decision that holds a gh command with no token is not judged", "allow", "gh-login-switch",
@@ -291,6 +294,9 @@ wp_write("gh login switch: a str_replace that adds a gh command with no token to
 wp_write("gh login switch: a str_replace on command that adds a token, then gh, is allowed", "allow",
          "gh-login-switch", None, action="str_replace", doc_id=GL_DOC, field="command",
          old_str="step one", new_str=bash_block("shivinate7", "gh pr merge 5"))
+wp_write("gh login switch: a str_replace on command that adds the PowerShell wrapper with the token, then gh, is allowed",
+         "allow", "gh-login-switch", None, action="str_replace", doc_id=GL_DOC, field="command",
+         old_str="step one", new_str=ps_block("shivinate7", "gh pr view 3"))
 # A token subshell that closes itself does not cover the gh line after it, whichever path writes the text.
 wp_write("gh login switch: a str_replace that adds a token subshell that closes itself, then gh, is denied", "deny",
          "gh-login-switch", None, action="str_replace", doc_id=GL_DOC, field="command",
