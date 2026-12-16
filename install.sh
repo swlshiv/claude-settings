@@ -740,9 +740,9 @@ remove_recorded() {
   fi
 }
 
-# retire_blocked SUB: true when nothing may be removed under SUB this run.
+# retire_blocked SUB: true when nothing may be removed under SUB this run. Only a landing that failed in SUB blocks it
+# (decision install-manifest-prunes), not a failure in another folder.
 retire_blocked() {
-  [ "$INSTALL_FAILED" != 0 ] && return 0
   case "$FAILED_SUBS" in *" $1 "*) return 0 ;; esac
   shipped "$1" "$1" || return 0
   return 1
@@ -862,11 +862,12 @@ land_dir() {
     # The rm shim is not landed on Windows (decision rm-path-wrapper): the destructive-delete guard holds the line there.
     [ "$IS_WINDOWS" = 1 ] && [ "$sub/$fname" = bin/rm ] && continue
     DEST="$DEST_DIR/$fname"
-    # A person's own folder at a file name is never replaced or removed: a failed landing for this folder.
+    # A person's own folder at a file name is never replaced or removed. Nothing under this folder is removed this run,
+    # but a kept folder is the person's choice, not a failure: the run does not exit 1 for it.
     # (A first local run backs it up below, as it does any file of the person's.)
     if [ -d "$DEST" ] && [ ! -L "$DEST" ] && [ "$FIRST_LOCAL_RUN" != 1 ]; then
       log "kept $DEST: a folder of yours sits where the file $sub/$fname lands; nothing under $sub is removed this run"
-      land_failed "$sub"; continue
+      FAILED_SUBS="$FAILED_SUBS $sub "; continue
     fi
     if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$f" ]; then
       LANDED="$LANDED $fname"; note_landed "$sub" "$fname" "$f" linked; continue

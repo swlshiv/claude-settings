@@ -70,9 +70,9 @@ Each step is one PR, in this order.
 2. Fix install.sh defects. Each fix goes red, then green.
    a. Done. Removed the MINGW exit (the `uname` case near the top of install.sh) and set `MSYS=winsymlinks:nativestrict` there for the three Windows unames. Re-pointed `hooks/test_install_windows.sh`, which asserted the exit.
    b. Done. install.sh `land_dir` skips `bin/rm` on Windows.
-   c. Done. A failed link exits non-zero on a local run too: install.sh `land_failed` sets `INSTALL_FAILED` on every run, and the last `exit` reads it. Before this step it set it only when `CLOUD=1`.
+   c. Done. A failed link exits non-zero on a local run too: install.sh `land_failed` sets `INSTALL_FAILED` on every run, and the last `exit` reads it. Before this step it set it only when `CLOUD=1`. A kept folder of the owner's in `land_dir` is no failure: it blocks retiring in that folder only, and a local run with only keeps exits 0. `retire_blocked` reads only the folder's own landing failure.
    d. Done. install.sh writes `COPY_MARKER` only when `INSTALL_FAILED` is 0.
-   e. Checked. `retired10` passes on Windows with `MSYS=winsymlinks:nativestrict` set, with no install.sh change made for it (run 2026-12-15 on the owner's PC).
+   e. Checked. `retired10` (suite function `retired_case10`) passes on Windows when the shell exports `MSYS=winsymlinks:nativestrict`, with no install.sh change made for it (run 2026-12-15 on the owner's PC). The suite's own probe sets no `MSYS`, so without the export it fails.
 3. Move the Windows PATH into install.sh (pick 1 under Session picks). On MINGW, install.sh writes the user PATH as that pick says, and skips its rc-file PATH line on Windows. In this step, move the PATH cases in install.test.ps1 to the bash suite, hooks/test_install_src.sh. Step 5 deletes install.test.ps1, so the move comes first.
 4. Start Windows from install.ps1 and merge/install_from_main.sh.
    a. install.ps1 becomes a thin start. It does no PATH work, it finds Git Bash as pick 2 under Session picks says, and it removes a post-merge hook already written (pick 3 under Session picks). Its old body stays in the file until step 5, but the thin start never reaches it.
