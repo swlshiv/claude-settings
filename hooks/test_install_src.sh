@@ -5377,6 +5377,49 @@ localkeep1() {
   rm -rf "$h"
 }
 
+# retirefail1: a failed landing in agents/ removes no link in agents/ and blocks no retire in skills/. Run 2 has
+# main drop skills/gone-skill and add agents/fresh.md, whose link is refused by make_fake_ln_bin's fail pattern. The
+# skills link must go, and the run must exit non-zero for the refused agents link.
+retirefail1() {
+  name="retirefail1: a failed agents link does not block retiring skills/gone-skill, and the run exits non-zero"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  co="$work/retirefail1-checkout"
+  retired_checkout "$co" retirefail1
+  mkdir -p "$co/skills/gone-skill"; printf 'gone\n' > "$co/skills/gone-skill/SKILL.md"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+  retired_commit "$co" "ship gone-skill and sample agent"
+
+  h=$(new_home); cfg="$h/.claude-cfg"
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  if [ "$rc1" -ne 0 ] || [ ! -L "$cfg/skills/gone-skill" ] || ! grep -q '^skills/gone-skill' "$cfg/backups/install-manifest.txt" 2>/dev/null; then
+    bad "$name" "scope: run 1 did not land skills/gone-skill as a link and record it in the manifest (exit $rc1): $out1"
+    rm -rf "$h"; return
+  fi
+
+  # main drops skills/gone-skill (its link now dangles) and adds agents/fresh.md.
+  git -C "$co" rm -q -r skills/gone-skill
+  printf 'fresh v1\n' > "$co/agents/fresh.md"
+  retired_commit "$co" "main drops gone-skill, adds fresh agent"
+  fake="$work/retirefail1-bin"; make_fake_ln_bin "$fake" '*/agents/*'
+  out2=$(run_local_install "$co" "$h" "$cfg" "$fake"); rc2=$?
+
+  if [ ! -s "$fake/refused" ]; then
+    bad "$name" "scope: the injected ln failure did not happen in run 2, so the case proves nothing: $out2"
+  elif [ "$rc2" -eq 0 ]; then
+    bad "$name" "run 2 exited 0 although its link into agents/ failed: $out2"
+  elif [ -e "$cfg/agents/fresh.md" ] || [ -L "$cfg/agents/fresh.md" ]; then
+    bad "$name" "agents/fresh.md landed although its link was refused"
+  elif [ -e "$cfg/skills/gone-skill" ] || [ -L "$cfg/skills/gone-skill" ]; then
+    bad "$name" "the link to skills/gone-skill survived: a failed landing in agents/ blocked the retire in skills/ (run 2 exit $rc2)"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$fake"
+}
+
 # ---- cloud fetch: a clone of the repo at main, refreshed on resume, the tarball only when the clone fails ----
 # The GitHub repo is a bare repo built here from this repo's own tarball. Every case's HOME gets a
 # .gitconfig from default_home (new_home for a mktemp HOME). A case that clones GitHub sets its own
@@ -7979,6 +8022,7 @@ run win_bin1
 run linkfail_exit1
 run linkfail_marker1
 run localkeep1
+run retirefail1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
