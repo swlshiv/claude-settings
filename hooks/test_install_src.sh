@@ -5336,6 +5336,47 @@ linkfail_marker1() {
   rm -rf "$h" "$fake"
 }
 
+# localkeep1: a second local run that finds the owner's folder at a shipped agent's name keeps the folder, exits 0 and
+# still lands a new agent as a link. The folder is kept by the run that exits 0, not by a failed landing.
+localkeep1() {
+  name="localkeep1: a local run that keeps the owner's folder at agents/sample.md exits 0 and still lands the new agents/fresh.md link"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  co="$work/localkeep1-checkout"
+  make_checkout "$co" "# localkeep1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+
+  # Run 1 is a good local install. Its marker tells run 2 that a real file at a landed name is the owner's own.
+  h=$(new_home); cfg="$h/.claude-cfg"
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  if [ "$rc1" -ne 0 ] || [ ! -e "$cfg/.claude-settings-installed" ] || [ ! -L "$cfg/agents/sample.md" ]; then
+    bad "$name" "scope: run 1 was not a good local install with its marker and agents/sample.md link (exit $rc1): $out1"
+    rm -rf "$h"; return
+  fi
+
+  # The owner's folder replaces the link at agents/sample.md. main adds agents/fresh.md, which run 2 must land.
+  rm -f "$cfg/agents/sample.md"
+  mkdir -p "$cfg/agents/sample.md"; printf 'my own notes\n' > "$cfg/agents/sample.md/notes.txt"
+  printf 'fresh v1\n' > "$co/agents/fresh.md"
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+
+  if [ "$rc2" -ne 0 ]; then
+    bad "$name" "run 2 exited $rc2 with the owner's folder kept at agents/sample.md; a kept folder is not a failed link: $out2"
+  elif [ "$(cat "$cfg/agents/sample.md/notes.txt" 2>/dev/null)" != "my own notes" ]; then
+    bad "$name" "the owner's folder at agents/sample.md was not kept by run 2"
+  elif [ ! -L "$cfg/agents/fresh.md" ]; then
+    bad "$name" "agents/fresh.md did not land as a link in the run that kept the owner's folder: $out2"
+  elif [ "$(normalize_path "$(readlink "$cfg/agents/fresh.md")")" != "$(normalize_path "$co/agents/fresh.md")" ]; then
+    bad "$name" "agents/fresh.md links to [$(readlink "$cfg/agents/fresh.md")], want $co/agents/fresh.md"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- cloud fetch: a clone of the repo at main, refreshed on resume, the tarball only when the clone fails ----
 # The GitHub repo is a bare repo built here from this repo's own tarball. Every case's HOME gets a
 # .gitconfig from default_home (new_home for a mktemp HOME). A case that clones GitHub sets its own
@@ -7937,6 +7978,7 @@ run nested_exempt1
 run win_bin1
 run linkfail_exit1
 run linkfail_marker1
+run localkeep1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
