@@ -5420,6 +5420,46 @@ retirefail1() {
   rm -rf "$h" "$fake"
 }
 
+# linkfail_copy1: a local run whose link to hooks/guard.py fails keeps the copy an earlier copy install left there. The
+# run exits non-zero, and the file keeps its earlier bytes: a copy goes only once its link is in place.
+linkfail_copy1() {
+  name="linkfail_copy1: a local run whose link to hooks/guard.py fails keeps the earlier copy's bytes and exits non-zero"
+  co="$work/linkfail_copy1-checkout"
+  make_checkout "$co" "# linkfail_copy1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf '# guard v1\n' > "$co/hooks/guard.py"
+  ( cd "$co" && git add -A && git commit -q -m guard1 )
+
+  # Run 1 is a copy install: a stub ln copies each file, and a good run writes the install marker.
+  h=$(new_home); cfg="$h/.claude-cfg"
+  copy_bin="$work/linkfail_copy1-copy-bin"; make_fake_ln_bin "$copy_bin"
+  out1=$(run_local_install "$co" "$h" "$cfg" "$copy_bin"); rc1=$?
+  if [ "$rc1" -ne 0 ] || [ ! -e "$cfg/.claude-settings-installed" ] || [ -L "$cfg/hooks/guard.py" ] \
+     || [ "$(cat "$cfg/hooks/guard.py" 2>/dev/null)" != "# guard v1" ]; then
+    bad "$name" "scope: run 1 was not a copy install with its marker and a copy of hooks/guard.py (exit $rc1): $out1"
+    rm -rf "$h" "$copy_bin"; return
+  fi
+
+  # Between the runs main ships guard v2, as a git pull would. Run 2's stub ln refuses the link to hooks/guard.py.
+  printf '# guard v2\n' > "$co/hooks/guard.py"
+  ( cd "$co" && git add -A && git commit -q -m guard2 )
+  fail_bin="$work/linkfail_copy1-fail-bin"; make_fake_ln_bin "$fail_bin" '*/hooks/guard.py'
+  out2=$(run_local_install "$co" "$h" "$cfg" "$fail_bin"); rc2=$?
+
+  if [ ! -s "$fail_bin/refused" ]; then
+    bad "$name" "scope: the injected ln failure did not happen in run 2, so the case proves nothing: $out2"
+  elif [ "$rc2" -eq 0 ]; then
+    bad "$name" "run 2 exited 0 although its link to hooks/guard.py failed: $out2"
+  elif [ ! -f "$cfg/hooks/guard.py" ] || [ -L "$cfg/hooks/guard.py" ]; then
+    bad "$name" "hooks/guard.py was removed before a link was in place: the failed link left no file there"
+  elif [ "$(cat "$cfg/hooks/guard.py")" != "# guard v1" ]; then
+    bad "$name" "hooks/guard.py changed although its link failed: want the earlier copy, got [$(cat "$cfg/hooks/guard.py")]"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$copy_bin" "$fail_bin"
+}
+
 # ---- cloud fetch: a clone of the repo at main, refreshed on resume, the tarball only when the clone fails ----
 # The GitHub repo is a bare repo built here from this repo's own tarball. Every case's HOME gets a
 # .gitconfig from default_home (new_home for a mktemp HOME). A case that clones GitHub sets its own
@@ -8024,6 +8064,7 @@ run linkfail_exit1
 run linkfail_marker1
 run localkeep1
 run retirefail1
+run linkfail_copy1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]

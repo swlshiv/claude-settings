@@ -7,7 +7,8 @@
 #
 #   sh hooks/test_install_windows.sh
 #
-# Windows only (a MINGW, MSYS or CYGWIN uname); elsewhere it prints SKIP and exits 0.
+# Windows only (a MINGW, MSYS or CYGWIN uname); elsewhere it prints SKIP and exits 0. A Windows account that cannot make
+# a native symlink prints SKIP and exits 0 too.
 # INSTALL_SH_UNDER_TEST runs another copy of install.sh, as in hooks/test_install_src.sh. That suite covers the same
 # under a stub uname (win_sh1 to win_sh3), on the Linux checks job and the macOS job in CI.
 
@@ -30,6 +31,16 @@ work=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_
 mkdir -p "$work" || { printf 'FAIL - %s: the run folder could not be made\n' "$NAME"; exit 1; }
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
+
+# A runner that cannot make a native symlink skips. This is the probe of SYMLINK_CAPABLE in hooks/test_install_src.sh, copied
+# because that file runs every case and cannot be sourced here. MSYS=winsymlinks:nativestrict makes ln -s fail rather than copy.
+probe_t="$work/probe-target"; probe_l="$work/probe-link"
+printf 'probe\n' > "$probe_t"
+MSYS=winsymlinks:nativestrict ln -sfn "$probe_t" "$probe_l" 2>/dev/null
+if [ ! -L "$probe_l" ]; then
+  printf 'SKIP - %s: this account cannot create a native symlink (turn on Developer Mode or run elevated on Windows)\n' "$NAME"
+  exit 0
+fi
 
 # A small clone, so a run that does install finds its checkout and never reaches for the network.
 h="$work/home"; co="$work/clone"; bin="$work/bin"
