@@ -63,6 +63,28 @@
       "note": "The most a hook's own timeout field can raise the SessionEnd budget to; the default is 1.5 s. The doc also names the environment variable CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS, which sets the budget with no stated cap."
     },
     {
+      "id": "session-end-exit-margin",
+      "value": 0.872,
+      "unit": "s",
+      "samples": 40,
+      "imposer": "SessionEnd hook start, kill and exit time, measured",
+      "source": "Measured on this Windows PC, 2026-12-15, Python 3.14, n = 40 per part (20 with the machine idle, 20 with 12 CPU-bound processes running on 24 logical CPUs). (i) Each sample runs the SessionEnd command line of settings.json word for word through sh, with CLAUDE_CONFIG_DIR set to the checkout, fed a SessionEnd payload whose cwd names no folder, so the hook does no work. It is timed in the parent with time.monotonic from start to exit: shell start, interpreter start, the hook's imports, its exit. Readings in s, idle then loaded: 0.411, 0.461, 0.197, 0.195, 0.189, 0.368, 0.195, 0.192, 0.19, 0.482, 0.199, 0.229, 0.5, 0.248, 0.226, 0.442, 0.204, 0.411, 0.418, 0.437, 0.367, 0.255, 0.254, 0.28, 0.275, 0.555, 0.226, 0.223, 0.227, 0.222, 0.224, 0.229, 0.222, 0.235, 0.472, 0.326, 0.342, 0.249, 0.433, 0.271; max 0.555. (ii) Each sample starts a child that outlives its timeout through the hook's own _nowindow.run with timeout=1.0 and times the call less 1.0 s: the kill and the wait after a timeout. Readings in s, idle then loaded: 0.221, 0.133, 0.317, 0.292, 0.025, 0.03, 0.025, 0.022, 0.021, 0.043, 0.023, 0.028, 0.024, 0.029, 0.019, 0.275, 0.144, 0.024, 0.041, 0.018, 0.022, 0.022, 0.019, 0.032, 0.027, 0.031, 0.017, 0.017, 0.027, 0.02, 0.029, 0.024, 0.025, 0.187, 0.103, 0.016, 0.028, 0.294, 0.029, 0.026; max 0.317. Over all 40 samples of each part: (i) max 0.555, (ii) max 0.317.",
+      "date": "2026-12-15",
+      "source_kind": "outside-measured",
+      "note": "What the hook's own elapsed reading does not see, after its start reading and after its sweep call: shell start, interpreter start and imports, the kill and wait when the sweep hits its timeout, and the exit. janitor/session_end_sweep.py reads it and subtracts it from the row session-end-hook-timeout-most. The value is max(i) + max(ii), each the max over all 40 samples, so it covers a loaded machine too. Windows only: Mac and cloud are unmeasured. The app starts its own clock before the shell starts, so a slower launch than these samples eats into the sweep's time."
+    },
+    {
+      "id": "session-end-min-useful-sweep",
+      "value": 7.384,
+      "unit": "s",
+      "samples": 40,
+      "imposer": "the session-end sweep's own run time, measured",
+      "source": "Measured on this Windows PC, 2026-12-15, Python 3.14, n = 40 (20 with the machine idle, 20 with 12 CPU-bound processes running on 24 logical CPUs). Each sample makes a fresh throwaway repository with one finished branch (a plain ancestor of main), runs janitor/sweep.py on it as the hook runs it (--confirm --session-end --deadline-seconds 60, output to the null device, CLAUDE_CONFIG_DIR a scratch folder) and times the run from start to exit with time.monotonic. A sample counts only when the sweep removed the branch. Readings in s, idle then loaded: 1.745, 1.726, 1.663, 1.665, 1.574, 1.416, 1.717, 1.689, 1.706, 1.711, 1.727, 1.434, 1.454, 1.703, 1.442, 1.75, 1.701, 1.761, 1.434, 1.698, 2.558, 2.192, 2.807, 2.728, 4.009, 7.384, 4.551, 3.198, 5.684, 2.77, 2.198, 3.028, 2.441, 2.985, 3.016, 2.334, 2.624, 3.276, 2.379, 2.28; max 7.384, median 1.977.",
+      "date": "2026-12-15",
+      "source_kind": "outside-measured",
+      "note": "The least time a sweep needs to finish its pass: the smallest repository that has work to do, so a lower bound. A real repository takes longer. janitor/session_end_sweep.py skips the sweep when less than this is left under its ceiling, because a sweep the app kills part way is worse than none. The value is the max over all 40 samples, so it covers a loaded machine too. Windows only: Mac and cloud are unmeasured."
+    },
+    {
       "id": "compaction-blocking-margin",
       "value": 13000,
       "unit": "tokens",

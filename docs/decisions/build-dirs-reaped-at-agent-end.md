@@ -30,7 +30,7 @@ deletes a folder only when each check gives a confirmed yes. Any read that canno
 6. The reap never follows a link. A link named as a build folder is kept.
 
 - The worktree stage runs the build pass on each tree it keeps (dirty, unpushed, and so on). A tree it removes whole needs no pass.
-- The pass shares the stage deadline (`WORKTREE_SECONDS`, `HOOK_BUDGET`). A tree the deadline does not reach keeps its folders.
+- The pass shares the stage's deadline, which the hook leaves unset (decision `hang-stop`): the stage ends when its queue is done. A caller that sets a deadline keeps the folders of a tree the deadline does not reach.
 - Each tree's row in the payload log carries `buildDirs` (folders renamed) or `buildDirsKept` (why not).
 - Delete in two steps. The reap renames each proven folder to a sibling trash name in the same worktree. Then a detached child
   deletes the trash, and the hook does not wait. Trash a child left follows the same checks: a later reap or the janitor deletes it.
@@ -39,7 +39,7 @@ deletes a folder only when each check gives a confirmed yes. Any read that canno
 - A `buildDirs` value that is not a list of strings deletes nothing, defaults included. `sweep.read_optout` is the one reader of
   `.claude/janitor.json`.
 - Windows deletes the same as macOS and Linux (owner, 2026-10-12). `sweep.is_link` is the one link test.
-- The build-folder scan has no bound of its own. It shares the stage deadline (`WORKTREE_SECONDS`, `HOOK_BUDGET`) and keeps what the deadline does not reach. The app's own limit for SubagentStop applies.
+- The build-folder scan has no bound of its own. It shares the stage's deadline, if a caller sets one, and keeps what that deadline does not reach. The app's own limit for SubagentStop applies.
 - The sweep deletes leftover trash only in registered, non-primary worktrees directly under `.claude/worktrees`.
 
 Reason: native agents built the iOS app in their own worktrees. The disk filled and `native-check` failed with ENOSPC. The daily
