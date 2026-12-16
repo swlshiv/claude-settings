@@ -5348,10 +5348,11 @@ win_replace() {
   printf '%s%s' "$wr_acc" "$wr_rest"
 }
 
-# win_subst TEXT: TEXT with @BINUC@ (the bin dir in upper case), @BIN@ (the bin dir) and @NONASCII@ (one UTF-8 e-acute,
-# printed by octal so the file itself stays ASCII) filled in.
+# win_subst TEXT: TEXT with @BINUC@ (the bin dir in upper case), @BIN@ (the bin dir), @BINFWD@ (the bin dir with / for \)
+# and @NONASCII@ (one UTF-8 e-acute, printed by octal so the file itself stays ASCII) filled in.
 win_subst() {
   ws=$(win_replace "$1" @BINUC@ "$wr_binuc")
+  ws=$(win_replace "$ws" @BINFWD@ "$(printf '%s' "$wr_bin_form" | tr '\\' '/')")
   ws=$(win_replace "$ws" @BIN@ "$wr_bin_form")
   win_replace "$ws" @NONASCII@ "$(printf '\303\251')"
 }
@@ -5391,6 +5392,7 @@ win_path_judge() {
 # person's REG_SZ kind is not checked). Row J asserts pick 1: a %VAR% entry is not expanded, so the bin is added.
 # Rows K to M pin the three skips before the write: a read that fails after it printed a value, a non-ASCII value and a
 # value with a ?. Each writes nothing. The eighth field is the error the read ends with (win_seed's third argument).
+# Row N pins a bin dir already on the Path in forward-slash form (C:/...): it is the same folder, so no second copy.
 winpath_table() {
   while IFS='|' read -r id label sk sd want wk wd se <&3; do
     [ -n "$id" ] || continue
@@ -5413,6 +5415,7 @@ J|REG_EXPAND_SZ %USERPROFILE% entry is not expanded (pick 1): bin appended|REG_E
 K|read prints the value, then fails with another error: no write|REG_EXPAND_SZ|C:\a|none|||Access is denied.
 L|a value with a non-ASCII character: no write|REG_EXPAND_SZ|C:\caf@NONASCII@|none|||
 M|a value with a question mark: no write|REG_EXPAND_SZ|C:\a?|none|||
+N|bin already in forward-slash form: no write|REG_EXPAND_SZ|C:\a;@BINFWD@|none|||
 ROWS
   rm -rf "$work"/winpath-row*
 }
