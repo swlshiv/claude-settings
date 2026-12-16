@@ -87,8 +87,6 @@ OLD_AGE = 2 * 3600
 YOUNG_AGE = 600
 LIVE_THEN_OLD_AGE = 3 * 3600  # made 3 h before the switch that retires it: old by creation, new by retirement
 RETIRED_AGE = 2 * 3600  # retired 2 h ago: past the hour
-INSTALL_GUARD = 180
-PROBE_GUARD = 60
 HOOK_PATH = re.compile(r"\bhooks/([A-Za-z0-9_.-]+\.py)\b")
 GIT_LOCATORS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")
@@ -314,7 +312,8 @@ class SkillPoller:
 
 class Probe:
     """A hook process that prints "started", waits for one input line, then imports its sibling and prints it.
-    Each read blocks on the process, so no clock is read; a watchdog kills the process if it never answers."""
+    Each read blocks on the process, so no clock is read. A probe that never answers is a hang, which the run's
+    hang stop ends. A probe that exits closes its pipe, so a read returns empty and does not block."""
 
     def __init__(self, fixture):
         self.err = open(os.path.join(fixture.root, "probe-err.txt"), "w", encoding="utf-8")
@@ -323,8 +322,6 @@ class Probe:
         self.proc = subprocess.Popen([sys.executable, os.path.join(fixture.cfg, "hooks", "probe_entry.py")],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
                                      env=env, cwd=fixture.home, text=True)
-        self.watchdog = threading.Timer(PROBE_GUARD, self.proc.kill)
-        self.watchdog.start()
 
     def line(self):
         return self.proc.stdout.readline().strip()
@@ -338,7 +335,6 @@ class Probe:
         return self.line()
 
     def close(self):
-        self.watchdog.cancel()
         if self.proc.poll() is None:
             self.proc.kill()
         self.proc.wait()
@@ -493,7 +489,7 @@ class Fixture:
         with open(INSTALL, "rb") as script:
             return subprocess.run([BASH, "-s", "--", "--cloud"], stdin=script, cwd=self.home,
                                   env=self.install_env(fail_cp, fail_switch, mv), capture_output=True,
-                                  text=True, timeout=INSTALL_GUARD)
+                                  text=True)
 
     def fired(self):
         return os.path.exists(self.fired_path)
@@ -506,8 +502,7 @@ class Fixture:
     def guard_import(self):
         return subprocess.run([sys.executable, "-c", CHECK_GUARD, os.path.join(self.cfg, "hooks")],
                               capture_output=True, text=True, cwd=self.home,
-                              env=dict(os.environ, HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg),
-                              timeout=INSTALL_GUARD)
+                              env=dict(os.environ, HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg))
 
     def snapshot(self):
         """Digest of each landed file, read through its links, under the name the link has. A link that
