@@ -72,6 +72,8 @@ REPO_ROOT="$(cd "$HERE/.." && pwd)"
 TRACKED_ROOT=$REPO_ROOT
 # shellcheck source=../testing/tracked_tree.sh
 . "$TRACKED_ROOT/testing/tracked_tree.sh"  # copies what git lists, so no fixture lists files
+# shellcheck source=../testing/reg_stub.sh
+. "$TRACKED_ROOT/testing/reg_stub.sh"  # the reg.exe stub every install run here reaches (install.sh writes the user PATH on Windows)
 INSTALL_SH="${INSTALL_SH_UNDER_TEST:-$REPO_ROOT/install.sh}"
 SESSION_START_SH_DEFAULT="${SESSION_START_SH_UNDER_TEST:-$REPO_ROOT/hooks/session_start.sh}"
 
@@ -152,6 +154,10 @@ work=$(realpwd "$work")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
+# Every case here runs with this reg.exe stub first on PATH. A case env -i keeps PATH, so its install finds the stub and never
+# the real reg.exe. reg_guard1 reads the stub's calls: a call that names the default key means a case ran with no override.
+reg_stub_suite "$work/reg-stub"
+
 # The hook's fetch bound is 2 s by default. A local fetch on a loaded Windows runner can take
 # longer, so a case that expects a behind count would read "freshness unknown" instead. The cases
 # test what prints after the fetch ran, so every hook run here gets a 30 s bound, under the CI
@@ -177,52 +183,13 @@ rm -rf "$probe_dir"
 NO_SYMLINK_REASON="this account cannot create a real symlink (SeCreateSymbolicLinkPrivilege is not held, turn on Developer Mode or run elevated on Windows)"
 
 # A stub uname for one answer: its dir goes first on PATH for the run that needs it. The same dir holds the Windows stubs
-# a faked-Windows run can reach, so no such run reaches the real reg.exe (install.sh writes the user PATH through reg.exe
-# on MINGW, decision install-sh-stays-off-windows, migration step 3):
-#   reg, reg.exe  a registry in DIR/state, one folder per key (<key with \ and : as _>, holding kind and data). Each call's
-#                 argv is one line of DIR/calls: MSYS2_ARG_CONV_EXCL, then each argument, tab-separated. Output and exit codes
-#                 are reg.exe's: CRLF lines, and exit 1 with an ERROR line for a value that is missing.
+# a faked-Windows run can reach: reg and reg.exe, from reg_stub_make (testing/reg_stub.sh), so no such run reaches the real
+# reg.exe (install.sh writes the user PATH through reg.exe on MINGW, decision install-sh-stays-off-windows, migration step 3).
 #   cygpath       cygpath -w PATH prints the C:\ form of a POSIX path, as Git for Windows does.
 make_uname_stub() {
-  mkdir -p "$1/state"
+  reg_stub_make "$1"
   printf '#!/bin/sh\necho %s\n' "$2" > "$1/uname"
   chmod +x "$1/uname"
-  cat > "$1/reg" <<'STUB'
-#!/bin/sh
-d=${0%/*}
-call="MSYS2_ARG_CONV_EXCL=${MSYS2_ARG_CONV_EXCL-unset}"
-for a in "$@"; do call="$call$(printf '\t')$a"; done
-printf '%s\n' "$call" >> "$d/calls"
-op=$1; key=$2
-st="$d/state/$(printf '%s' "$key" | tr '\\:' '__')"
-case "$op" in
-  query)
-    if [ ! -f "$st/data" ]; then
-      printf '\r\n\r\n'
-      printf 'ERROR: The system was unable to find the specified registry key or value.\r\n' >&2
-      exit 1
-    fi
-    printf '\r\n%s\r\n    Path    %s    %s\r\n' "$key" "$(cat "$st/kind")" "$(cat "$st/data")"
-    ;;
-  add)
-    t=; dd=
-    shift 2
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        /t) t=$2; shift ;;
-        /d) dd=$2; shift ;;
-      esac
-      shift
-    done
-    mkdir -p "$st"
-    printf '%s' "$t" > "$st/kind"
-    printf '%s' "$dd" > "$st/data"
-    printf 'The operation completed successfully.\r\n'
-    ;;
-  *) exit 2 ;;
-esac
-STUB
-  cp "$1/reg" "$1/reg.exe"
   cat > "$1/cygpath" <<'STUB'
 #!/bin/sh
 [ "$1" = -w ] || exit 2
@@ -233,7 +200,7 @@ case "$2" in
   *) printf 'C:%s\n' "$(printf '%s' "$2" | tr '/' '\\')" ;;
 esac
 STUB
-  chmod +x "$1/reg" "$1/reg.exe" "$1/cygpath"
+  chmod +x "$1/cygpath"
 }
 
 # Build the tarball once, from this repo's own tracked files, so the curl stub serves
@@ -304,7 +271,7 @@ case1() {
   # Simulate `curl ... | bash -s -- --cloud`: bash reads the script off its own stdin
   # (BASH_SOURCE[0] is then "-", never a real file), exactly like the piped install.
   # The checkout sits under /tmp, so the temp skip is off for this run (see the tempskip cases).
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -337,7 +304,7 @@ case2() {
   # Disable the bounded root search for this case: this container's own /home/user is a
   # real matching checkout, and without this override the search would find it instead
   # of exercising the fallback this case is about.
-  out=$(cd "$scratch" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$scratch" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         GIT_CEILING_DIRECTORIES="$scratch" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -366,7 +333,7 @@ case3() {
   git -C "$co" branch -q -M main
   cp "$INSTALL_SH" "$co/install.sh"
 
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         bash ./install.sh 2>&1)
   rc=$?
 
@@ -400,7 +367,7 @@ origin_case() {
   # Same reason as case2: keep this container's real /home/user checkout out of the
   # rejection cases, so a wrongly-permissive origin match can't be masked by the search.
   # The temp skip is off too: the checkout sits under /tmp, and the accepted rows need it to be picked.
-  out=$(cd "$co" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -460,7 +427,7 @@ case7() {
   # Root list narrowed to the temp $h for this case, standing in for "$HOME": production
   # always includes $HOME itself, this just avoids also scanning the container's real
   # /home/user and /root (which would pass anyway, but would not prove this case's point).
-  out=$(cd "$notacheckout" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$notacheckout" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         GIT_CEILING_DIRECTORIES="$notacheckout" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_SEARCH_ROOTS="$h" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -496,7 +463,7 @@ case8() {
   stub_bin="$work/case8-bin"
   make_curl_stub "$stub_bin"
 
-  out=$(cd "$scratch" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$scratch" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         GIT_CEILING_DIRECTORIES="$scratch" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -558,7 +525,7 @@ pointer_case1() {
 
   # CLAUDE_SETTINGS_SEARCH_ROOTS=$h only scans one level under $h ("Developer"), which
   # is not itself a git toplevel, so the bounded scan cannot find $co on its own here.
-  out=$(cd "$elsewhere" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$elsewhere" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         GIT_CEILING_DIRECTORIES="$elsewhere" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_SEARCH_ROOTS="$h" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -585,7 +552,7 @@ pointer_case2() {
   elsewhere="$work/pointer2-elsewhere"; mkdir -p "$elsewhere"
   stub_bin="$work/pointer2-bin"; make_curl_stub "$stub_bin"
 
-  out=$(cd "$elsewhere" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$elsewhere" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         GIT_CEILING_DIRECTORIES="$elsewhere" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -612,7 +579,7 @@ pointer_case3() {
   elsewhere="$work/pointer3-elsewhere"; mkdir -p "$elsewhere"
   stub_bin="$work/pointer3-bin"; make_curl_stub "$stub_bin"
 
-  out=$(cd "$elsewhere" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$elsewhere" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         GIT_CEILING_DIRECTORIES="$elsewhere" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -640,7 +607,7 @@ pointer_case4() {
   elsewhere="$work/pointer4-elsewhere"; mkdir -p "$elsewhere"
   stub_bin="$work/pointer4-bin"; make_curl_stub "$stub_bin"
 
-  out=$(cd "$elsewhere" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$elsewhere" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         GIT_CEILING_DIRECTORIES="$elsewhere" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -668,7 +635,7 @@ pointer_case5() {
   make_checkout "$co" "# pointer5 content"
   # No seed_pointer call: $cfg does not exist yet, same as a first-ever install.
 
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -697,7 +664,7 @@ pointer_case6() {
   elsewhere="$work/pointer6-elsewhere"; mkdir -p "$elsewhere"
   stub_bin="$work/pointer6-bin"; make_curl_stub "$stub_bin"
 
-  out=$(cd "$elsewhere" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$elsewhere" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         GIT_CEILING_DIRECTORIES="$elsewhere" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -1003,7 +970,7 @@ case10() {
 # requirement on the files under hooks/.
 run_local_install() {
   # $1 = checkout dir, $2 = HOME, $3 = CLAUDE_CONFIG_DIR, $4 = optional dir of stubs put first on PATH
-  ( cd "$1" && env -i PATH="${4:+$4:}$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
+  ( cd "$1" && env -i "$REG_STUB_ENV" PATH="${4:+$4:}$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
 }
 
 prune_case1() {
@@ -1146,10 +1113,10 @@ prune_case6() {
   retired_checkout "$co" prune6
   printf '#!/bin/sh\necho cloud\n' > "$co/hooks/cloud_hook.sh"
 
-  out1=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         bash ./install.sh --cloud 2>&1); rc1=$?
   rm -f "$co/hooks/cloud_hook.sh"
-  out2=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         bash ./install.sh --cloud 2>&1); rc2=$?
 
   if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
@@ -1189,7 +1156,7 @@ retired_checkout() {
 # One install of checkout $1 into home $2, config dir $3. $4 is local or cloud. Prints its output.
 retired_run() {
   if [ "$4" = cloud ]; then
-    ( cd "$1" && env -i PATH="$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash ./install.sh --cloud 2>&1 )
+    ( cd "$1" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash ./install.sh --cloud 2>&1 )
   else
     run_local_install "$1" "$2" "$3"
   fi
@@ -2099,7 +2066,7 @@ skills_case2() {
   mkdir -p "$cfg/skills/my-own"
   printf 'a person wrote this skill by hand\n' > "$cfg/skills/my-own/SKILL.md"
 
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         bash ./install.sh --cloud 2>&1); rc=$?
   bak=$(ls -d "$cfg/backups/skills/"fresh-prose.* 2>/dev/null | head -n1)
   own_content=$(cat "$cfg/skills/my-own/SKILL.md" 2>/dev/null)
@@ -2144,7 +2111,7 @@ cloud_settings1() {
   # reads this checkout's settings.json, so the temp root names a folder that holds nothing. The curl stub
   # answers any fetch that still runs, so no case reaches the network.
   stub_bin="$work/cloud_settings1-bin"; make_curl_stub "$stub_bin"
-  out=$(cd "$co" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash ./install.sh --cloud 2>&1); rc=$?
   fires='def fires: (.matcher // "") as $m | if ($m == "" or $m == "*") then true else ("startup" | test("^(" + $m + ")$")) end;'
   want=$(jq -c "$fires"' [.hooks.SessionStart[] | select(fires | not)]' "$REPO_ROOT/settings.json")
@@ -2186,7 +2153,7 @@ in_order() { case "$1" in *"$2"*"$3"*) return 0 ;; esac; return 1; }
 hk_envrun() {
   hk_co=$1; shift
   hk_so=$(mktemp "$work/hk-out.XXXXXX"); hk_se=$(mktemp "$work/hk-err.XXXXXX")
-  ( cd "$hk_co" && env -i CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" "$@" CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" > "$hk_so" 2> "$hk_se" ); rc=$?
+  ( cd "$hk_co" && env -i "$REG_STUB_ENV" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" "$@" CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" > "$hk_so" 2> "$hk_se" ); rc=$?
   out=$(cat "$hk_so"); err=$(cat "$hk_se")
 }
 # hookfix_checkout DIR [SETTINGS]: a checkout whose settings.json is the file SETTINGS, or else four entries:
@@ -2327,7 +2294,7 @@ cloud_startup5() {
     stub="$work/cloud_startup5-bin"; mkdir -p "$stub"
     printf '#!/bin/sh\ncat "%s"\n' "$co/install.sh" > "$stub/curl"; chmod +x "$stub/curl"
     hk_so=$(mktemp "$work/hk-out.XXXXXX")
-    ( cd "$co" && printf '%s' '{"source":"resume"}' | env -i PATH="$stub:$PATH" HOME="$h" \
+    ( cd "$co" && printf '%s' '{"source":"resume"}' | env -i "$REG_STUB_ENV" PATH="$stub:$PATH" HOME="$h" \
         CLAUDE_CONFIG_DIR="$h/.claude-cfg" CLAUDE_CODE_REMOTE=true CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         sh -c "$refresh" > "$hk_so" 2>&1 ); hook_rc=$?
     hook_out=$(cat "$hk_so")
@@ -2521,7 +2488,7 @@ skills_bak_setup() {
 }
 # SKILLS_BAK_PATH, when set, is the PATH of this run: a case puts a shim folder first on it.
 skills_bak_run() {
-  out=$(cd "$co" && env -i PATH="${SKILLS_BAK_PATH:-$PATH}" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="${SKILLS_BAK_PATH:-$PATH}" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         bash ./install.sh --cloud 2>&1); rc=$?
 }
 
@@ -2785,7 +2752,7 @@ copymode_case1() {
 
   fake_bin="$work/copymode1-bin"
   make_fake_ln_bin "$fake_bin"
-  run1=$(cd "$co" && env -i PATH="$fake_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  run1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$fake_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
          bash ./install.sh 2>&1); rc1=$?
   ino1=$(ls -i "$cfg/settings.json" 2>/dev/null | awk '{print $1}')
 
@@ -2794,7 +2761,7 @@ copymode_case1() {
   printf 'v2\n' > "$co/skills/sample-skill/SKILL.md"
   printf '{"v": 2}\n' > "$co/settings.json"
 
-  run2=$(cd "$co" && env -i PATH="$fake_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  run2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$fake_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
          bash ./install.sh 2>&1); rc2=$?
 
   baks=$(find "$cfg" -name '*.bak.*' ! -name 'settings.json.bak.*' 2>/dev/null)
@@ -3132,7 +3099,7 @@ EOF
 
 # $1 = checkout, $2 = HOME, $3 = CLAUDE_CONFIG_DIR, $4 = stub bin dir placed first on PATH.
 run_with_bin() {
-  ( cd "$1" && env -i PATH="$4:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
+  ( cd "$1" && env -i "$REG_STUB_ENV" PATH="$4:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
 }
 
 orig_case1() {
@@ -3410,7 +3377,7 @@ run_path_install() {
   # The checkouts sit under $work, a temp folder: the temp root names a folder that holds nothing, so install.sh
   # takes the checkout. The curl stub on PATH answers any fetch that still runs, so no case reaches the network.
   [ -e "$work/path-bin/curl" ] || make_curl_stub "$work/path-bin"
-  ( cd "$1" && env -i PATH="$work/path-bin:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" SHELL="$4" \
+  ( cd "$1" && env -i "$REG_STUB_ENV" PATH="$work/path-bin:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" SHELL="$4" \
       CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" ${6:+"$6"} bash ./install.sh ${5:+"$5"} 2>&1 )
 }
 
@@ -3461,7 +3428,7 @@ path_case3() {
   if [ -e "$h/.bashrc" ]; then bad "$name" "fixture precondition failed: ~/.bashrc exists"; rm -rf "$h"; return; fi
   # bash re-creates SHELL at startup, so `env -i bash ./install.sh` would not leave it unset.
   # Unset it inside the shell, assert it is unset (exit 99 if not), then source the installer.
-  out=$( cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$( cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
          bash -c 'unset SHELL; [ -z "${SHELL+x}" ] || exit 99; source ./install.sh' 2>&1 ); rc=$?
   if [ $rc -eq 99 ]; then bad "$name" "fixture precondition failed: SHELL could not be unset"
   elif [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $out"
@@ -3540,13 +3507,13 @@ path_case5_top() {
   g=$(grep -nF "$guard" "$h/.bashrc" | head -n 1 | cut -d: -f1); g=${g:-1}
   above=$(head -n $((g - 1)) "$h/.bashrc" | grep -v '^$')
   kept=$(grep -vxF "$PATH_MARK" "$h/.bashrc" | grep -vxF "$PATH_LINE" | grep -v '^$')
-  got=$(env -i HOME="$h" PATH="$PATH" bash -c 'source "$HOME/.bashrc"; command -v wait-pid' 2>/dev/null)
+  got=$(env -i "$REG_STUB_ENV" HOME="$h" PATH="$PATH" bash -c 'source "$HOME/.bashrc"; command -v wait-pid' 2>/dev/null)
   # Scenario B: an empty home, --cloud under bash: the block is the whole file, and sourcing it still works.
   h2=$(new_home); cfg2="$h2/.claude"
   if [ -e "$h2/.bashrc" ]; then bad "$name" "fixture precondition failed: an empty home already holds ~/.bashrc"; rm -rf "$h" "$h2"; return; fi
   out3=$(run_path_install "$co" "$h2" "$cfg2" /bin/bash --cloud); rc3=$?
   m3=$(grep -cF "$PATH_MARK" "$h2/.bashrc" 2>/dev/null); l3=$(grep -cF "$PATH_LINE" "$h2/.bashrc" 2>/dev/null)
-  got3=$(env -i HOME="$h2" PATH="$PATH" bash -c 'source "$HOME/.bashrc"; command -v wait-pid' 2>/dev/null)
+  got3=$(env -i "$REG_STUB_ENV" HOME="$h2" PATH="$PATH" bash -c 'source "$HOME/.bashrc"; command -v wait-pid' 2>/dev/null)
   # Scenario C: a full-size rc (the guard, then 2000 lines): the block goes above the guard and no line is lost.
   h4=$(new_home); cfg4="$h4/.claude"
   { printf '%s\n' "$guard"; i=0; while [ $i -lt 2000 ]; do printf '# line %s\n' "$i"; i=$((i + 1)); done; } > "$h4/.bashrc"
@@ -3770,7 +3737,7 @@ refuse_check() {
 refuse_wt1() {
   name="refuse_wt1: install.sh run from a linked worktree refuses and writes nothing"
   refuse_fixture refuse_wt1 || { bad "$name" "fixture: git worktree add failed"; return; }
-  out=$(cd "$rw_wt" && env -i PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
+  out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
   rc=$?
   refuse_check "$name" "$rc" "$out"
   rm -rf "$rw_h"
@@ -3779,7 +3746,7 @@ refuse_wt1() {
 refuse_wt2() {
   name="refuse_wt2: install.sh in a linked worktree refuses even when run from the main clone"
   refuse_fixture refuse_wt2 || { bad "$name" "fixture: git worktree add failed"; return; }
-  out=$(cd "$rw_co" && env -i PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash "$rw_wt/install.sh" 2>&1)
+  out=$(cd "$rw_co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash "$rw_wt/install.sh" 2>&1)
   rc=$?
   refuse_check "$name" "$rc" "$out"
   rm -rf "$rw_h"
@@ -3803,7 +3770,7 @@ keep_wt1() {
   cp "$INSTALL_SH" "$co/install.sh"
   git -C "$co" worktree add -q --detach "$wt" >/dev/null 2>&1 \
     || { bad "$name" "fixture: git worktree add failed"; rm -rf "$h"; return; }
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   keep_check "$name" "$rc" "$out" "$cfg" "$h" "$co-live"
   rm -rf "$h"
@@ -3816,7 +3783,7 @@ keep_plain1() {
   make_checkout "$dir" "# keep_plain1 release"
   rm -rf "$dir/.git"
   cp "$INSTALL_SH" "$dir/install.sh"
-  out=$(cd "$dir" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  out=$(cd "$dir" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   keep_check "$name" "$rc" "$out" "$cfg" "$h" "$dir"
   rm -rf "$h"
@@ -3839,7 +3806,7 @@ pinned_wt1() {
   fi
   cp "$INSTALL_SH" "$pin/install.sh"
   for sub in $(landed_dirs); do mkdir -p "$pin/$sub"; done
-  out=$(cd "$pin" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  out=$(cd "$pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   keep_check "$name" "$rc" "$out" "$cfg" "$h" "$pin"
   rm -rf "$h"
@@ -4479,7 +4446,7 @@ pinlive1() {
   for sub in $(landed_dirs); do mkdir -p "$pin/$sub"; done
   seed_pointer "$cfg" "$co"
   ptr=$(cat "$cfg/CLAUDE.md"); snap=$(find "$cfg" | sort)
-  out=$(cd "$pin" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  out=$(cd "$pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   pinlive_check "$name" "$rc" "$out" "$cfg" "$h" "$ptr" "$snap"
   rm -rf "$h"
@@ -4505,7 +4472,7 @@ pinlive2() {
   for sub in $(landed_dirs); do mkdir -p "$pin/$sub"; done
   seed_pointer "$cfg" "$co"
   ptr=$(cat "$cfg/CLAUDE.md"); snap=$(find "$cfg" | sort)
-  out=$(cd "$pin" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  out=$(cd "$pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   pinlive_check "$name" "$rc" "$out" "$cfg" "$h" "$ptr" "$snap"
   rm -rf "$h"
@@ -4568,7 +4535,7 @@ pinmove_run() {
   cfg="$work/$1-cfg"; seed_pointer "$cfg" "$pm_target"
   elsewhere="$work/$1-elsewhere"; mkdir -p "$elsewhere"
   stub_bin="$work/$1-bin"; make_curl_stub "$stub_bin"
-  pm_out=$(cd "$elsewhere" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  pm_out=$(cd "$elsewhere" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         GIT_CEILING_DIRECTORIES="$elsewhere" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   pm_rc=$?
@@ -4724,7 +4691,7 @@ merge_run() {
   mr_path_before=$(realpwd "$mr_link")
   h=$(new_home); write_redirect "$h" "$lp_bare"
   cfg="$work/$1-cfg"; mr_cfg="$cfg"; stub_bin="$work/$1-bin"; make_curl_stub "$stub_bin"
-  mr_out=$(cd "$mr_co" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
+  mr_out=$(cd "$mr_co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
         GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         bash ./merge/install_from_main.sh 2>&1)
   mr_rc=$?
@@ -4841,7 +4808,7 @@ mergepin5() {
   cfg="$work/mergepin5-cfg"; seed_pointer "$cfg" "$lp_pin"
   h=$(new_home); write_redirect "$h" "$lp_bare"
   stub_bin="$work/mergepin5-bin"; make_curl_stub "$stub_bin"
-  out=$(cd "$cwd_co" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$cwd_co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -5237,7 +5204,7 @@ win_sh_case() {
   make_uname_stub "$work/$1-bin" "$2"
   make_msys_ln_bin "$work/$1-bin" "$work/$1-msys"
 
-  out=$(cd "$co" && env -i PATH="$work/$1-bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" ${3:+"MSYS=$3"} \
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$work/$1-bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" ${3:+"MSYS=$3"} \
         bash ./install.sh 2>&1)
   rc=$?
   calls=$(cat "$work/$1-msys" 2>/dev/null | wc -l | tr -d ' ')
@@ -5282,7 +5249,7 @@ win_bin_run() {
   wb_h="$1-home"; wb_cfg="$wb_h/.claude-cfg"; wb_stub="$1-uname"
   mkdir -p "$wb_h"
   make_uname_stub "$wb_stub" "$2"
-  wb_out=$(cd "$1" && env -i PATH="$wb_stub:$PATH" HOME="$wb_h" CLAUDE_CONFIG_DIR="$wb_cfg" bash ./install.sh 2>&1)
+  wb_out=$(cd "$1" && env -i "$REG_STUB_ENV" PATH="$wb_stub:$PATH" HOME="$wb_h" CLAUDE_CONFIG_DIR="$wb_cfg" bash ./install.sh 2>&1)
   wb_rc=$?
 }
 
@@ -5476,7 +5443,7 @@ winpath_rc1() {
   win_fixture winpath-rc1-linux
   lun="$work/winpath-rc1-linux-uname"; make_uname_stub "$lun" Linux
   printf '# my bashrc\n' > "$wr_h/.bashrc"
-  lout=$(cd "$wr_co" && env -i PATH="$lun:$PATH" HOME="$wr_h" CLAUDE_CONFIG_DIR="$wr_cfg" SHELL=/usr/bin/bash \
+  lout=$(cd "$wr_co" && env -i "$REG_STUB_ENV" PATH="$lun:$PATH" HOME="$wr_h" CLAUDE_CONFIG_DIR="$wr_cfg" SHELL=/usr/bin/bash \
     bash ./install.sh 2>&1 </dev/null); lrc=$?
   lmarks=$(grep -cF "$PATH_MARK" "$wr_h/.bashrc")
   rm -rf "$wr_h"
@@ -5502,7 +5469,7 @@ winclean1() {
   printf 'agent v1\n' > "$co/agents/sample.md"
   ( cd "$co" && git add -A && git commit -q -m agents )
   h=$(new_home); cfg="$h/.claude-cfg"
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
   if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $out"
   elif [ ! -L "$cfg/agents/sample.md" ]; then bad "$name" "precondition: agents/sample.md did not land as a link, so land_link did not run"
   elif [ -e "$cfg/.land.cs-new" ]; then bad "$name" "a .land.cs-new folder remains under CLAUDE_DIR after a successful run"
@@ -5521,7 +5488,7 @@ winclean2() {
   ( cd "$co" && git add -A && git commit -q -m agents )
   h=$(new_home); cfg="$h/.claude-cfg"
   fake="$work/winclean2-bin"; make_fake_ln_bin "$fake" '*/.land.cs-new/*'
-  out=$(cd "$co" && env -i PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
   if [ ! -s "$fake/refused" ]; then bad "$name" "the injected ln failure did not happen: no link into .land.cs-new was refused: $out"
   elif [ -e "$cfg/.land.cs-new" ]; then bad "$name" "a .land.cs-new folder remains under CLAUDE_DIR after a run whose links failed"
   else ok "$name"; fi
@@ -5542,7 +5509,7 @@ linkover1() {
   elsewhere="$work/linkover1-elsewhere"; mkdir -p "$elsewhere" "$cfg/skills"
   printf 'keep\n' > "$elsewhere/keep.txt"
   ln -sfn "$elsewhere" "$cfg/skills/sample-skill"
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
   if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $out"
   elif [ ! -L "$cfg/skills/sample-skill" ]; then bad "$name" "skills/sample-skill is not a link after the run"
   elif [ "$(normalize_path "$(readlink "$cfg/skills/sample-skill")")" != "$(normalize_path "$co/skills/sample-skill")" ]; then
@@ -5562,11 +5529,11 @@ linkfail_exit1() {
   printf 'agent v1\n' > "$co/agents/sample.md"
 
   ctl_h=$(new_home); ctl_cfg="$ctl_h/.claude-cfg"
-  ctl_out=$(cd "$co" && env -i PATH="$PATH" HOME="$ctl_h" CLAUDE_CONFIG_DIR="$ctl_cfg" bash ./install.sh 2>&1); ctl_rc=$?
+  ctl_out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$ctl_h" CLAUDE_CONFIG_DIR="$ctl_cfg" bash ./install.sh 2>&1); ctl_rc=$?
 
   h=$(new_home); cfg="$h/.claude-cfg"
   fake="$work/linkfail1-bin"; make_fake_ln_bin "$fake" '*/agents/*'
-  out=$(cd "$co" && env -i PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
 
   if [ "$ctl_rc" -ne 0 ]; then
     bad "$name" "control: the install with no injected failure exited $ctl_rc: $ctl_out"
@@ -5595,7 +5562,7 @@ linkfail_marker1() {
 
   h=$(new_home); cfg="$h/.claude-cfg"
   fake="$work/linkfail-marker1-bin"; make_fake_ln_bin "$fake" '*/agents/*'
-  out1=$(cd "$co" && env -i PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
 
   if [ ! -s "$fake/refused" ]; then
     bad "$name" "the injected ln failure did not happen in run 1, so the case proves nothing: $out1"
@@ -5607,7 +5574,7 @@ linkfail_marker1() {
     # The person's own file appears at the name between the runs. Run 2 has no injected failure.
     mkdir -p "$cfg/agents"
     printf 'my own notes\n' > "$cfg/agents/sample.md"
-    out2=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
+    out2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
     bak_got=$(cat "$cfg"/agents/sample.md.bak.* 2>/dev/null)
     if [ "$rc2" -ne 0 ]; then
       bad "$name" "run 2 exited $rc2: $out2"
@@ -5829,7 +5796,7 @@ cloud_install() {
   [ $# -gt 4 ] && shift 4 || shift $#
   ci_run="bash -s -- --cloud"; ci_in="$INSTALL_SH"
   if [ -n "${CI_INSTALL_FILE:-}" ]; then ci_run="bash $CI_INSTALL_FILE --cloud"; ci_in=/dev/null; fi
-  out=$(cd "$ci_cwd" && env -i PATH="$ci_bin:$PATH" HOME="$ci_home" CLAUDE_CONFIG_DIR="$ci_home/.claude-cfg" \
+  out=$(cd "$ci_cwd" && env -i "$REG_STUB_ENV" PATH="$ci_bin:$PATH" HOME="$ci_home" CLAUDE_CONFIG_DIR="$ci_home/.claude-cfg" \
         CLAUDE_SETTINGS_REF="$ci_ref" GIT_CEILING_DIRECTORIES="$ci_cwd" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         "$@" $ci_run < "$ci_in" 2>&1)
@@ -5958,7 +5925,7 @@ caseK4() {
   mkdir -p "$h" "$scratch"
   make_github_fixture "$fx"; first=$(fixture_sha "$fx")
   write_redirect "$h" "$fx/bare.git"
-  setup_err=$(env -i PATH="$PATH" HOME="$h" git clone -q --depth 1 --branch main \
+  setup_err=$(env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" git clone -q --depth 1 --branch main \
     https://github.com/swlshiv/claude-settings.git "$co" 2>&1)
   if [ "$(git -C "$co" rev-parse HEAD 2>/dev/null)" != "$first" ] \
      || [ "$(git -C "$co" config --get remote.origin.url)" != "https://github.com/swlshiv/claude-settings.git" ]; then
@@ -6193,7 +6160,7 @@ stable_fixture() {
 # default_cloud_install HOME SCRATCH BIN: one cloud install with no CLAUDE_SETTINGS_REF in its environment (env -i
 # clears it), so install.sh takes its default ref. Sets rc and out.
 default_cloud_install() {
-  out=$(cd "$2" && env -i PATH="$3:$PATH" HOME="$1" CLAUDE_CONFIG_DIR="$1/.claude-cfg" \
+  out=$(cd "$2" && env -i "$REG_STUB_ENV" PATH="$3:$PATH" HOME="$1" CLAUDE_CONFIG_DIR="$1/.claude-cfg" \
         GIT_CEILING_DIRECTORIES="$2" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         bash -s -- --cloud < "$INSTALL_SH" 2>&1)
@@ -6319,7 +6286,7 @@ caseP1() {
   fi
   write_redirect "$h" "$fx/bare.git"
   local_stable_clone "$co" "$fx"
-  out=$(cd "$co" && env -i PATH="$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   pin_head=$(git -C "$co-live" rev-parse HEAD 2>/dev/null)
   if [ "$pin_head" != "$stable_sha" ]; then
@@ -6342,7 +6309,7 @@ caseP2() {
   fi
   write_redirect "$h" "$fx/bare.git"
   local_stable_clone "$co" "$fx"
-  out=$(cd "$co" && env -i PATH="$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_REF=main bash ./install.sh 2>&1)
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_REF=main bash ./install.sh 2>&1)
   rc=$?
   pin_head=$(git -C "$co-live" rev-parse HEAD 2>/dev/null)
   if [ "$pin_head" != "$main_sha" ]; then
@@ -6369,7 +6336,7 @@ caseP3() {
     bad "$name" "FIXTURE git worktree add of the pin at local main failed"
     return
   fi
-  out=$(cd "$co" && env -i PATH="$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   if [ "$rc" -eq 0 ]; then
     bad "$name" "install exited 0 with the pin at local main $main_sha, not at origin's stable $stable_sha"
@@ -6402,7 +6369,7 @@ caseP4() {
     bad "$name" "FIXTURE local main and origin's main are both $main_sha; the case cannot tell them apart"
     return
   fi
-  out=$(cd "$co" && env -i PATH="$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   pin_head=$(git -C "$co-live" rev-parse HEAD 2>/dev/null)
   warns=$(printf '%s\n' "$out" | grep -c 'WARN.*stable')
@@ -6434,7 +6401,7 @@ caseP5() {
     bad "$name" "FIXTURE the prune left origin/stable in the clone"
     return
   fi
-  out=$(cd "$co" && env -i PATH="$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   pin_head=$(git -C "$co-live" rev-parse HEAD 2>/dev/null)
   warns=$(printf '%s\n' "$out" | grep -c 'WARN.*stable')
@@ -6610,7 +6577,7 @@ caseK19() {
   # The clone of origin fetched every branch, roadmap included. Remove that ref, so only the install can make it.
   git -C "$co" update-ref -d refs/remotes/origin/roadmap 2>/dev/null || :
   make_git_log_stub "$bin" "$log"
-  out=$(cd "$co" && env -i PATH="$bin:$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$bin:$work/npm-stub:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
   rf_road=$(fetches_of "$log" roadmap)
   rf_now=$(git -C "$co" rev-parse -q --verify refs/remotes/origin/roadmap 2>/dev/null)
   if [ ! -s "$log" ]; then
@@ -6849,7 +6816,7 @@ allow_case() {
 }
 # One piped cloud install from inside $co, with HOME $h. Sets rc and out.
 allow_install() {
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
   rc=$?
@@ -6974,12 +6941,12 @@ move_fixture() {
 # takes the checkout as its folder, as test_action.py runs it. Without it, install.sh is piped, as a cloud setup runs it.
 move_install() {
   if [ "${1:-}" = file ]; then
-    out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+    out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
           CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
           CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_REF=main \
           bash "$co/install.sh" --cloud 2>&1)
   else
-    out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+    out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
           CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
           CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" GIT_CEILING_DIRECTORIES="$work" \
           CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
@@ -7835,7 +7802,7 @@ rows = route_match.read_rows()
 print("module " + route_match.__file__)
 print("rows " + ("none" if rows is None else json.dumps(sorted(str(row.get("id")) for row in rows))))
 PY
-  rc_out=$( cd "$rc_co" && env -i PATH="$PATH" HOME="$rc_h" CLAUDE_CONFIG_DIR="$rc_cfg" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash ./install.sh --cloud 2>&1 ); rc_rc=$?
+  rc_out=$( cd "$rc_co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rc_h" CLAUDE_CONFIG_DIR="$rc_cfg" CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash ./install.sh --cloud 2>&1 ); rc_rc=$?
   if [ "$rc_rc" -ne 0 ]; then bad "$1" "install.sh --cloud exited $rc_rc: $(printf '%s' "$rc_out" | tail -n 3)"; return 1; fi
   if ! grep -q "$ROUTE_PROBE_ROW" "$rc_cfg/hooks/route_rows.json" 2>/dev/null; then
     bad "$1" "the install did not land hooks/route_rows.json with the probe row"; return 1
@@ -7867,7 +7834,7 @@ routecopy_verdict() {
 routecopy1() {
   name="routecopy1: a guard.d/<id>/ copy of route_match finds the install's route rows"
   routecopy_install routecopy1 || return
-  got=$(env -i PATH="$PATH" HOME="$rc_h" python3 -I -B "$ROUTE_PROBE" "$rc_set" 2>&1)
+  got=$(env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rc_h" python3 -I -B "$ROUTE_PROBE" "$rc_set" 2>&1)
   routecopy_verdict "$name" "$got"
   rm -rf "$rc_h"
 }
@@ -7877,7 +7844,7 @@ routecopy1() {
 routecopy1c() {
   name="routecopy1c (control): with GUARD_ROUTE_ROWS naming the install's rows, the guard.d/<id>/ copy reads them"
   routecopy_install routecopy1c || return
-  got=$(env -i PATH="$PATH" HOME="$rc_h" GUARD_ROUTE_ROWS="$rc_cfg/hooks/route_rows.json" python3 -I -B "$ROUTE_PROBE" "$rc_set" 2>&1)
+  got=$(env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rc_h" GUARD_ROUTE_ROWS="$rc_cfg/hooks/route_rows.json" python3 -I -B "$ROUTE_PROBE" "$rc_set" 2>&1)
   routecopy_verdict "$name" "$got"
   rm -rf "$rc_h"
 }
@@ -7915,7 +7882,7 @@ STUB
 }
 
 # xcdd_stub_first DIR: true when `defaults` resolves to DIR's stub under the PATH a run gets.
-xcdd_stub_first() { [ "$(env -i PATH="$1:$PATH" sh -c 'command -v defaults')" = "$1/defaults" ]; }
+xcdd_stub_first() { [ "$(env -i "$REG_STUB_ENV" PATH="$1:$PATH" sh -c 'command -v defaults')" = "$1/defaults" ]; }
 
 # xcdd_checkout DIR: a checkout holding the install.sh under test.
 xcdd_checkout() { make_checkout "$1" "# xcdd checkout"; cp "$INSTALL_SH" "$1/install.sh"; }
@@ -8111,6 +8078,24 @@ xcdd_exit2_missing() {
 # The runner's own HOME is a default home too, so a case that runs git without its own HOME (the
 # session_start.sh cases) gets the same redirect as every other case.
 default_home "$work/runner-home"; HOME="$work/runner-home"; export HOME
+
+# reg_guard1 is not an install case. It fails when a run here could reach the real user Environment key: either the
+# suite stub is not first on PATH, so reg.exe would be the real tool, or a run wrote the default key through the stub,
+# so that run had no CLAUDE_SETTINGS_USER_ENV_KEY override. It reads what the runs before it left, so it runs last.
+reg_guard1() {
+  name="reg_guard1: no run here reaches the real user PATH: the reg.exe stub is first, and no run wrote the default key"
+  first=$(env -i PATH="${PATH:-}" sh -c 'command -v reg.exe' 2>/dev/null)
+  if [ "$first" != "$work/reg-stub/reg.exe" ]; then
+    bad "$name" "reg.exe resolves to [$first], not the suite stub [$work/reg-stub/reg.exe]: a run here would reach the real tool"
+    return
+  fi
+  leaked=$(reg_stub_default_key_calls "$work/reg-stub")
+  if [ -n "$leaked" ]; then
+    bad "$name" "$(printf '%s\n' "$leaked" | grep -c .) stub call(s) named the default key HKCU\\Environment: a run had no CLAUDE_SETTINGS_USER_ENV_KEY override"
+  else
+    ok "$name"
+  fi
+}
 
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
 # No arguments runs every case. lint/check_unknown_reads_contract.py uses it.
@@ -8358,6 +8343,7 @@ run winpath_rc1
 run winclean1
 run winclean2
 run linkover1
+run reg_guard1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
