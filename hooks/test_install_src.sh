@@ -6428,8 +6428,9 @@ caseR3() {
   r345_check "$name" "$h/.claude-cfg/.claude-settings-install.json" || return
   ok "$name"
 }
-# caseR4: a folder of the owner's sits where a shipped file lands. land_dir keeps it and calls land_failed for agents, which
-# sets INSTALL_FAILED, so the record gate sees it. No copy fails, so the run lands everything else.
+# caseR4: a folder of the owner's sits where a shipped file lands. land_dir does not call land_failed on a keep: it records
+# the folder in FAILED_SUBS, so a local run exits 0. The cloud keep is in stage_dir, which calls land_failed, so the record
+# gate sees it. No copy fails, so the run lands everything else.
 caseR4() {
   name="caseR4: a cloud install that keeps the owner's folder at a shipped file's name writes no install record and does not exit 0 quietly"
   fx="$work/r4-fx"; h="$work/r4-home"; scratch="$work/r4-scratch"; bin="$work/r4-bin"
