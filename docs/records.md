@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 66aa880334c558c5bffb2eca484de4e8aeeb1216
+Built from commit 7a18a036f67a76e9fa4f5173e0b824ee1bc5b26e
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -477,6 +477,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `agent-docs-draft-proof-claim` | `agents/builder.md` and `agents/test-author.md` still say the draft pull request's run proves the whole files. | [`docs/debts/agent-docs-draft-proof-claim.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-docs-draft-proof-claim.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-reports-with-live-watcher.md) |
 | `agent-session-tools` | On 2026-11-07 an agent called session tools by mistake. | [`docs/debts/agent-session-tools.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-session-tools.md) |
+| `agents-wait-on-whole-cheap-lints` | On Dec 15-16 a test-author or record-writer waited on a whole `cheap-lints` run before its push four times, though its brief said not to wait. | [`docs/debts/agents-wait-on-whole-cheap-lints.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agents-wait-on-whole-cheap-lints.md) |
 | `aligned-skips-agents-skills` | Round 1 review found `agents/reviewer.md` lines 75-77 copy text of `hold-unsafe-after-round-3` and cite it. | [`docs/debts/aligned-skips-agents-skills.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/aligned-skips-agents-skills.md) |
 | `answered-brief-paths` | The answered-claim check judges only the text fields of SendMessage, the remote send, and create_session. | [`docs/debts/answered-brief-paths.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/answered-brief-paths.md) |
 | `answered-mixed-sentence` | The answered-claim check judges every item number in a sentence against any claim word in that sentence. | [`docs/debts/answered-mixed-sentence.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/answered-mixed-sentence.md) |
@@ -669,6 +670,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `nowindow-git-prompt-hangs` | A git credential prompt on the terminal, from merge/merge.py sh(), has no console to show in, so it would wait with no end. | [`docs/debts/nowindow-git-prompt-hangs.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-git-prompt-hangs.md) |
 | `nowindow-scan-misses-os-system` | lint/check_no_window_spawn.py reads subprocess and Node child_process calls only. | [`docs/debts/nowindow-scan-misses-os-system.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/nowindow-scan-misses-os-system.md) |
 | `old-merge-tool-refuses-stamp` | A merge tool older than this change refuses main's `stamp.json`, which has the unknown fields `keepBranches` and `lintSuites`. | [`docs/debts/old-merge-tool-refuses-stamp.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/old-merge-tool-refuses-stamp.md) |
+| `one-line-guard-vs-pace-report` | The one-line relay guard (rule `output-tracking-turn-one-line`) refused the after-merge report four times on Dec 15. | [`docs/debts/one-line-guard-vs-pace-report.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/one-line-guard-vs-pace-report.md) |
 | `option-freeze-no-backfill` | Guard rule `option-letters-frozen` refuses every write of an open decision that carries `options` but no `shown` and no option ids. | [`docs/debts/option-freeze-no-backfill.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/option-freeze-no-backfill.md) |
 | `opus-ask-exclusion-words` | A plain model ask (a prompt that names Opus or Fable) that names two or more roles, joined to an exclusion the scope read does not list, holds exactly the excluded roles until its stated length, else until the next report or his next typed prompt. | [`docs/debts/opus-ask-exclusion-words.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/opus-ask-exclusion-words.md) |
 | `opus-ask-scheduled-text` | A plain ask (model or override) in text a session or the harness wrote may reach the judge when no gate names that text. | [`docs/debts/opus-ask-scheduled-text.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/opus-ask-scheduled-text.md) |
