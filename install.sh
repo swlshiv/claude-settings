@@ -864,23 +864,54 @@ land_tmp_open() {
 }
 land_tmp_close() { rm -rf "$CLAUDE_DIR/.land.cs-new"; }
 
-# land_link SRC DEST SUB BACKUP_FN: make DEST a link to SRC. The link is made under a temp name in
-# $CLAUDE_DIR/.land.cs-new/SUB (land_tmp_open made it), then renamed over DEST, so a failed link leaves DEST as it was
+# probe_links: once per run, on a Windows uname only, tries one link in a scratch folder under $CLAUDE_DIR. A refused link
+# sets LINKS_OK=0, and the whole run lands copies (land_link), as install.ps1 does with no symlink right (Test-LinksWork,
+# New-Link). The probe reads the exit of `ln -s`, which is expected to fail under nativestrict when no link can be made
+# (unmeasured, see decision install-sh-stays-off-windows). A run that passes the probe links every path, and one refused
+# link stays a failure. Never one probe per file. The probe link and its target are absolute paths in the probe folder,
+# so its arguments name no shipped path and a test stub that copies its target finds it.
+LINKS_OK=1
+LINKS_PROBED=0
+probe_links() {
+  [ "$LINKS_PROBED" = 1 ] && return 0
+  LINKS_PROBED=1
+  [ "$IS_WINDOWS" = 1 ] || return 0
+  pl_dir="$CLAUDE_DIR/.cs-linkprobe.$$"
+  rm -rf "$pl_dir"
+  if mkdir -p "$pl_dir" && : > "$pl_dir/t" && ln -s "$pl_dir/t" "$pl_dir/l" 2>/dev/null; then :
+  else
+    LINKS_OK=0
+    log "no symlink right here (Developer Mode or an administrator is needed), so this run lands copies, as install.ps1 does"
+  fi
+  rm -rf "$pl_dir"
+}
+
+# land_link SRC DEST SUB BACKUP_FN: make DEST a link to SRC (a copy of SRC when probe_links found no symlink right).
+# The link is made under a temp name in $CLAUDE_DIR/.land.cs-new/SUB (land_tmp_open made it), then renamed over DEST,
+# so a failed link leaves DEST as it was
 # (a guard file on a machine with no link rights). The temp folder sits on the same disk as DEST and keeps DEST's last
 # two path parts. A temp link a failed step leaves is removed with the folder, by land_tmp_close.
 # A real file or link at DEST is replaced by the rename (mv_retry: Windows refuses a rename over a file a reader
 # holds open). On a first local run, BACKUP_FN copies a real DEST first, once the link exists. After that, a real
 # file here is this installer's own earlier copy (D: copy-mode-overwrites-no-backup). Returns 1 on any failure.
 # Named exception: a rename cannot replace a folder, so a real folder at DEST is removed after its link exists and
-# its backup is taken; that name has a short gap, once.
+# its backup is taken; that name has a short gap, once. A copy run renames that folder aside instead and puts it
+# back when the new one cannot land, so a rerun has a gap of two renames only. A link
+# at DEST that a copy run replaces is removed first: a link to a folder cannot be renamed over without a link flag.
 land_link() {
-  ll_src="$1"; ll_dest="$2"; ll_tmp="$CLAUDE_DIR/.land.cs-new/$3/${2##*/}"
-  ln -sfn "$ll_src" "$ll_tmp" || return 1
+  ll_src="$1"; ll_dest="$2"; ll_tmp="$CLAUDE_DIR/.land.cs-new/$3/${2##*/}"; ll_aside=""
+  if [ "$LINKS_OK" = 1 ]; then ln -sfn "$ll_src" "$ll_tmp" || return 1; else cp -R "$ll_src" "$ll_tmp" || return 1; fi
   if [ -e "$ll_dest" ] && [ ! -L "$ll_dest" ]; then
     if [ -n "$4" ] && ! "$4" "$ll_dest"; then return 1; fi
-    [ ! -d "$ll_dest" ] || rm -rf "$ll_dest"
+    if [ ! -d "$ll_dest" ]; then :
+    elif [ "$LINKS_OK" = 1 ]; then rm -rf "$ll_dest"
+    else ll_aside="$ll_tmp.old"; mv_retry "$ll_dest" "$ll_aside" || return 1; fi
   fi
-  if [ -L "$ll_dest" ]; then link_over "$ll_tmp" "$ll_dest"; else mv_retry "$ll_tmp" "$ll_dest"; fi
+  if [ "$LINKS_OK" != 1 ]; then
+    [ ! -L "$ll_dest" ] || rm -f "$ll_dest"
+    mv_retry "$ll_tmp" "$ll_dest" || { [ -z "$ll_aside" ] || mv_retry "$ll_aside" "$ll_dest"; return 1; }
+  elif [ -L "$ll_dest" ]; then link_over "$ll_tmp" "$ll_dest"
+  else mv_retry "$ll_tmp" "$ll_dest"; fi
 }
 
 # ---- ~/.claude/agents and ~/.claude/lint --------------------------------------------------------
@@ -896,6 +927,7 @@ land_link() {
 land_dir() {
   sub="$1"
   DEST_DIR="$CLAUDE_DIR/$sub"
+  probe_links
   mkdir -p "$DEST_DIR" || land_failed "$sub"
   land_tmp_open "$sub" || log "could not make $CLAUDE_DIR/.land.cs-new/$sub; a link into $sub fails"
   LANDED=""
@@ -993,6 +1025,7 @@ move_old_skill_baks() {
 # candidate, never backed up, never pruned.
 land_skills_dir() {
   DEST_DIR="$CLAUDE_DIR/skills"
+  probe_links
   mkdir -p "$DEST_DIR" || land_failed skills
   land_tmp_open skills || log "could not make $CLAUDE_DIR/.land.cs-new/skills; a link into skills fails"
   move_old_skill_baks

@@ -29,8 +29,9 @@ Changes at Migration step 4:
 - `merge/install_from_main.sh` moves the pin, then runs `install.sh` on every platform. Today it runs `install.ps1` on MINGW (its `uname` case).
 - install.ps1 stops making links and the pin, because its thin start never reaches the old body. install.sh makes them. Today install.ps1 makes links and creates a missing pin (merge-reinstalls-from-main, the reinstall decision).
 - No installer writes the post-merge hook (session pick, step 4c). The thin start removes a marked one (`Remove-ThinPostMergeHook` in install.ps1; decision `post-merge-hook-is-a-fallback`, the hook decision, rewritten in step 4c).
+- install.sh keeps the copy fallback of install.ps1 (`Test-LinksWork`, `New-Link`, `Install-File`, `Install-Dir`). On a Windows uname, a local run tries one test link in a scratch folder under the Claude folder (`probe_links` in install.sh). If it fails, the whole run lands copies: each file or skill folder is copied under a temp name, then renamed over its name. A rerun replaces a changed copy. The manifest records a copy as a file (a skill folder as a folder hash), and the copy marker rule is the one install.sh already has. If the test link works, every path is linked, and one refused link still fails the run. Mac, Linux and cloud runs never probe.
 
-Departs from: install.ps1 `New-Link` copies a file when a link fails. install.sh on Windows does not copy, because of `nativestrict`. That is unmeasured (see Measured).
+Departs from: install.ps1 `Install-GuardSet` stamps copied guard files and lands them as a set under `hooks/guard.d`, so a guard run sees the old set or the new one (decision `install-hooks-whole`). install.sh in copy mode copies each guard file whole, one at a time, with no stamp and no set folder, so a guard read in the middle of a run can load a mixed set. install.ps1 `Install-Dir` refreshes an earlier skill copy in place. install.sh in copy mode renames the old skill folder aside and the new one in, a gap of two renames on each rerun.
 
 ## Measured
 
@@ -40,7 +41,8 @@ Source: a side session's census and probes, on the owner's Windows PC, 2026-12-1
 - The 11 that differ: exit status after a failed link; `__pycache__` in the tree hash; per-file landing; settings.json backup and retries; copy marker; guard-set pattern; pointer form; log field order; source lookup; linked-tree refusal; PATH target.
 - Git Bash makes real symlinks only with `MSYS=winsymlinks:nativestrict`. Plain `ln -s` makes a copy.
 - install.sh with its MINGW exit removed: exit 0. It landed the same files as install.ps1, plus `bin/rm`: 558 links against 557.
-- Rerun: install.sh 915 s at about 94% CPU. install.ps1 24 s. install.sh starts about 4,500 subprocesses a run: basename 2,199, readlink 1,116, tr 585.
+- Before step 1, a rerun of install.sh started about 4,500 subprocesses: basename 2,199, readlink 1,116, tr 585. install.ps1 took 24 s.
+- Rerun of install.sh on the owner's PC: 380 s before step 1, 57 s after it (body of PR 4890, step 1).
 - The post-merge hook fires on an `--ff-only` merge.
 - HKCU\Environment writes from the app's Bash are not redirected by MSIX (probe, 2026-12-15).
 - One shard of 40 of `hooks/test_install_src.sh`, on Windows: 6 cases in 3645 s (about 61 min). 2 pass, 4 fail. `case1`, `guardsw1` and `mergepin2` are cloud or dispatch cases. `retired10` fails on a local link-removal bug (Migration step 2e).
@@ -48,7 +50,8 @@ Source: a side session's census and probes, on the owner's Windows PC, 2026-12-1
 Unmeasured:
 
 - install.sh timing on Mac and Linux.
-- install.sh timing after step 1 (not built yet).
+- install.sh rerun time on a Windows runner.
+- The copy fallback on a Windows host that refuses a real link. Case `copyfallback1` in `hooks/test_install_src.sh` fakes the refusal with a stub `ln`.
 - The full suite on windows-latest (one shard ran).
 - That `nativestrict` fails a link instead of copying it.
 - A real-registry run of the `reg.exe` PATH write on Windows CI. The write is built on this branch (migration step 3, PR 4897, the pull request for this branch), and the reg.exe stub cases in `hooks/test_install_src.sh` cover it.
@@ -79,7 +82,7 @@ Taken by the session after an Opus refuter said revise on the first leans. Recor
 
 Each step is one PR, in this order.
 
-1. Speed up install.sh. Replace the per-file program starts (basename, readlink, tr; about 4,500 a run) with shell built-ins. Results stay the same. Measure the Windows rerun against 915 s.
+1. Built (PR 4890). Speed up install.sh. Replace the per-file program starts (basename, readlink, tr; about 4,500 a run) with shell built-ins. Results stay the same. The Windows rerun fell from 380 s to 57 s on the owner's PC.
 2. Fix install.sh defects. Each fix goes red, then green.
    a. install.sh has no MINGW exit. It sets `MSYS=winsymlinks:nativestrict` for the three Windows unames, and adds it after a value of the person's own. `hooks/test_install_windows.sh` pins the export; no case yet pins the append.
    b. `land_dir` skips `bin/rm` on Windows.
