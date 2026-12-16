@@ -5200,6 +5200,67 @@ win_sh1() { win_sh_case win_sh1 MINGW64_NT-10.0-26200; }
 win_sh2() { win_sh_case win_sh2 MSYS_NT-10.0-26200; }
 win_sh3() { win_sh_case win_sh3 CYGWIN_NT-10.0-26200; }
 
+# ---- win_bin1: under a Windows uname a local install lands no bin/rm, and lands every other bin file ---------------
+# Migration step 2b of decision install-sh-stays-off-windows: install.sh skips bin/rm on Windows, as install.ps1 does
+# today (the rm shim). The fixture is the repo's whole bin/ folder, so "every other bin file" is the real list. The decoy
+# rm-old has an rm name, so a skip that matches a prefix goes red.
+
+# win_bin_run ROOT UNAME: a checkout at ROOT with the repo's bin/ folder, and a local install under a stub uname UNAME into
+# ROOT-home. Sets wb_rc, wb_out and wb_cfg (the config folder the run wrote).
+win_bin_run() {
+  make_checkout "$1" "# win_bin1 content"
+  cp "$INSTALL_SH" "$1/install.sh"
+  cp -R "$REPO_ROOT/bin/." "$1/bin/"
+  printf '# decoy\n' > "$1/bin/rm-old"
+  ( cd "$1" && git add -A && git commit -q -m bin )
+  wb_h="$1-home"; wb_cfg="$wb_h/.claude-cfg"; wb_stub="$1-uname"
+  mkdir -p "$wb_h"
+  make_uname_stub "$wb_stub" "$2"
+  wb_out=$(cd "$1" && env -i PATH="$wb_stub:$PATH" HOME="$wb_h" CLAUDE_CONFIG_DIR="$wb_cfg" bash ./install.sh 2>&1)
+  wb_rc=$?
+}
+
+# bin_landed PATH SRC: PATH holds SRC as install.sh lands it: a link to SRC, or a copy of its bytes (no symlink rights).
+bin_landed() {
+  if [ -L "$1" ]; then
+    [ "$(normalize_path "$(readlink "$1")")" = "$(normalize_path "$2")" ]
+  elif [ -f "$1" ]; then
+    cmp -s "$2" "$1"
+  else
+    return 1
+  fi
+}
+
+win_bin1() {
+  name="win_bin1: under uname MINGW64 a local install lands no bin/rm, and lands every other bin file"
+  # Control first: under a Linux uname the same fixture lands bin/rm, so a missing bin/rm under Windows is the skip.
+  win_bin_run "$work/win_bin1-linux" Linux
+  if [ "$wb_rc" -ne 0 ]; then
+    bad "$name" "control: the install under uname Linux exited $wb_rc: $wb_out"
+  elif [ ! -e "$wb_cfg/bin/rm" ]; then
+    bad "$name" "control: bin/rm did not land under uname Linux, so the fixture cannot show the Windows skip"
+  else
+    win_bin_run "$work/win_bin1-mingw" MINGW64_NT-10.0-26200
+    cfg="$wb_cfg"
+    missing=""
+    for f in "$work/win_bin1-mingw"/bin/*; do
+      n=${f##*/}
+      [ "$n" = rm ] && continue
+      bin_landed "$cfg/bin/$n" "$f" || missing="$missing $n"
+    done
+    if [ "$wb_rc" -ne 0 ]; then
+      bad "$name" "install.sh under uname MINGW64 exited $wb_rc: $wb_out"
+    elif [ -e "$cfg/bin/rm" ] || [ -L "$cfg/bin/rm" ]; then
+      bad "$name" "bin/rm landed under uname MINGW64"
+    elif [ -n "$missing" ]; then
+      bad "$name" "bin files that did not land under uname MINGW64:$missing"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$work/win_bin1-linux"* "$work/win_bin1-mingw"*
+}
+
 # ---- cloud fetch: a clone of the repo at main, refreshed on resume, the tarball only when the clone fails ----
 # The GitHub repo is a bare repo built here from this repo's own tarball. Every case's HOME gets a
 # .gitconfig from default_home (new_home for a mktemp HOME). A case that clones GitHub sets its own
@@ -7798,6 +7859,7 @@ run xcdd_nodomain
 run xcdd_exit1_other
 run xcdd_exit2_missing
 run nested_exempt1
+run win_bin1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
