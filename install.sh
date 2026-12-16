@@ -20,8 +20,12 @@
 #                               beside its workspace, so it goes with its checkout (see "Xcode DerivedData").
 set -u
 
-# install.ps1 is the Windows installer. Write nothing first.
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "install.sh does not run on Windows. Use install.ps1: powershell -ExecutionPolicy Bypass -File ./install.ps1"; exit 0;; esac
+# Under Git Bash, `ln -s` copies a file unless MSYS says to make a real link, and `nativestrict` makes a link that
+# cannot be made fail where a plain setting would copy. Set before any link is made (decision install-sh-stays-off-windows).
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) IS_WINDOWS=1; MSYS=winsymlinks:nativestrict; export MSYS ;;
+  *) IS_WINDOWS=0 ;;
+esac
 
 REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
@@ -686,9 +690,9 @@ shipped() {
   return 1
 }
 
-# A folder whose landing failed removes nothing this run. A cloud run also exits 1 and writes no install
-# record, so the stale-copy check retries the landing; a local run keeps its exit code.
-land_failed() { FAILED_SUBS="$FAILED_SUBS $1 "; [ "$CLOUD" = 1 ] && INSTALL_FAILED=1; return 0; }
+# A folder whose landing failed removes nothing this run. The run exits 1. A cloud run also writes no install
+# record, so the stale-copy check retries the landing; a local run writes no copy marker.
+land_failed() { FAILED_SUBS="$FAILED_SUBS $1 "; INSTALL_FAILED=1; return 0; }
 
 # note_landed SUB NAME SRC [LINKED]: record what this run landed at the destination: a link to SRC, a regular file,
 # or (skills only) a folder copy. Anything else there, such as a person's own folder at a file name, is not ours.
@@ -855,6 +859,8 @@ land_dir() {
     # A file git does not list (retired, or ignored) is not landed.
     fname=${f##*/}
     shipped "$sub/$fname" || continue
+    # The rm shim is not landed on Windows (decision rm-path-wrapper): the destructive-delete guard holds the line there.
+    [ "$IS_WINDOWS" = 1 ] && [ "$sub/$fname" = bin/rm ] && continue
     DEST="$DEST_DIR/$fname"
     # A person's own folder at a file name is never replaced or removed: a failed landing for this folder.
     # (A first local run backs it up below, as it does any file of the person's.)
@@ -1641,9 +1647,9 @@ if [ "$CLOUD" != 1 ] && [ "$(uname -s)" = Darwin ] && command -v defaults >/dev/
   fi
 fi
 
-# Marks a local install has landed here, so the NEXT local run treats a real file/dir at a
+# Marks a good local install has landed here (no failed link), so the NEXT local run treats a real file/dir at a
 # landed name as its own earlier copy rather than a person's. See the comment above its
 # definition.
-[ "$CLOUD" = 1 ] || : > "$COPY_MARKER"
+[ "$CLOUD" = 1 ] || [ "$INSTALL_FAILED" != 0 ] || : > "$COPY_MARKER"
 
 exit "$INSTALL_FAILED"
