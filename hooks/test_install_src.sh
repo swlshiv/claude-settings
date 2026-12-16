@@ -8408,6 +8408,16 @@ winlink_set3() {
 # the same checkout and stubs with no variable, which links the agents folder on a PC whose symlinks work.
 # winlink_force_prep HOOKS: the agents folder beside HOOKS gets one file, committed with the checkout.
 winlink_force_prep() { mkdir -p "$(dirname "$1")/agents"; printf 'agent v1\n' > "$(dirname "$1")/agents/sample.md"; }
+# lf_text_same A B: A and B hold the same text once every CR is dropped. Its one use is the pin's tie to the LF fixture below.
+lf_text_same() {
+  tr -d '\r' < "$1" > "$work/lf_text_same.a" && tr -d '\r' < "$2" > "$work/lf_text_same.b" && cmp -s "$work/lf_text_same.a" "$work/lf_text_same.b"
+  lt_rc=$?
+  rm -f "$work/lf_text_same.a" "$work/lf_text_same.b"
+  return "$lt_rc"
+}
+# The forced run lands from the pinned checkout $wlc_co-live, which force_main_branch makes possible: git checks that worktree
+# out with the autocrlf of this machine (CRLF here), while the fixture stays LF. So the copy is compared with the pin byte for
+# byte, and the pin is tied to the fixture with CRs dropped.
 winlink_force1() {
   name="winlink_force1: CLAUDE_SETTINGS_FORCE_COPY=1 makes a run under a Windows uname copy agents/sample.md even when links work"
   if [ "$SYMLINK_CAPABLE" != 1 ]; then
@@ -8416,6 +8426,7 @@ winlink_force1() {
   fi
   winlink_checkout winlink_force1 winlink_force_prep
   force_main_branch "$wlc_co"
+  wf_pin="$wlc_co-live"
   h_c=$(new_home); cfg_c="$h_c/.claude-cfg"; stubs_c="$work/winlink_force1-ctl-stubs"
   make_uname_stub "$stubs_c" MINGW64_NT-10.0-26200
   out_c=$(winlink_run "$wlc_co" "$h_c" "$cfg_c" "$stubs_c"); rc_c=$?
@@ -8431,8 +8442,12 @@ winlink_force1() {
     bad "$name" "the forced run exited $rc_f, want 0: $out_f"
   elif [ -L "$cfg_f/agents/sample.md" ]; then
     bad "$name" "agents/sample.md is a link after CLAUDE_SETTINGS_FORCE_COPY=1, want a copy: the variable is not honoured"
-  elif ! cmp -s "$wlc_co/agents/sample.md" "$cfg_f/agents/sample.md"; then
-    bad "$name" "agents/sample.md in the forced run is not the source's bytes"
+  elif [ ! -f "$wf_pin/agents/sample.md" ]; then
+    bad "$name" "scope: the installer did not land from the pinned checkout $wf_pin, which holds no agents/sample.md"
+  elif ! lf_text_same "$wlc_co/agents/sample.md" "$wf_pin/agents/sample.md"; then
+    bad "$name" "scope: the pinned checkout's agents/sample.md has other text than the source, so the pin is not the fixture"
+  elif ! cmp -s "$wf_pin/agents/sample.md" "$cfg_f/agents/sample.md"; then
+    bad "$name" "agents/sample.md in the forced run is not the bytes of the pinned checkout it lands from"
   else
     ok "$name"
   fi
