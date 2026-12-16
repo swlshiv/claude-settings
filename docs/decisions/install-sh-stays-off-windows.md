@@ -51,7 +51,8 @@ Unmeasured:
 - install.sh timing after step 1 (not built yet).
 - The full suite on windows-latest (one shard ran).
 - That `nativestrict` fails a link instead of copying it.
-- The `reg.exe` PATH write and the `git var GIT_SHELL_PATH` lookup: not built and not run.
+- A real-registry run of the `reg.exe` PATH write on Windows CI. The write is built on this branch (migration step 3, PR 4897, the pull request for this branch), and the reg.exe stub cases in `hooks/test_install_src.sh` cover it.
+- The `git var GIT_SHELL_PATH` lookup: not built and not run.
 - The oldest Git version that has GIT_SHELL_PATH.
 
 ## Session picks
