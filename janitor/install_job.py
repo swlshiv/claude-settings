@@ -24,7 +24,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
-sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
+sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))  # also gives the installers `hooks/` modules such as _nowindow
 import guard  # noqa: E402
 
 DEFAULT_HOUR = 3
@@ -37,7 +37,7 @@ def sweep_command(repo_root: str):
 
 
 def add_common_args(parser):
-    """The flags both installers take. Each installer adds its own testing-only output override."""
+    """The flags both installers take. Each installer adds its own testing-only output folder flag."""
     parser.add_argument("--hour", type=int, default=DEFAULT_HOUR, help="local hour, 0-23 (default %d)" % DEFAULT_HOUR)
     parser.add_argument("--minute", type=int, default=DEFAULT_MINUTE,
                         help="local minute, 0-59 (default %d)" % DEFAULT_MINUTE)
@@ -55,7 +55,7 @@ def janitor_dir() -> str:
 
 
 def refuse_if_not_main_checkout(repo_root: str):
-    """Print the refusal and return 1 when REPO_ROOT is a linked worktree or cannot be read.
+    """Print the refusal and return 1 when `repo_root` is a linked worktree or cannot be read.
     Return None when it is an ordinary checkout."""
     worktree = guard.is_worktree(repo_root)
     if worktree is False:
