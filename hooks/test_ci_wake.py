@@ -666,7 +666,7 @@ def run(run_id, name, conclusion, jobs, in_progress_at_list=False, sha=SHA,
         status="completed", ping=False, fail_status=False, in_progress_reads=0,
         appears_at_list=1, unfinished_to_list=0, early_status=None, event="pull_request"):
     out = {"databaseId": run_id, "name": name, "workflowName": name, "headSha": sha,
-           "event": event, "status": status, "conclusion": conclusion,
+           "event": event, "headBranch": "feature", "status": status, "conclusion": conclusion,
            "jobs": jobs, "in_progress_at_list": in_progress_at_list}
     if appears_at_list > 1:
         out["appears_at_list"] = appears_at_list
@@ -3814,18 +3814,19 @@ def case_queued_pr_closed_unmerged_wakes_with_the_eject_cause():
     check("queued PR, closed unmerged: the eject line does not name the decoy's job", "other-pr-unit" not in out, why(res))
 
 
-def case_queued_pr_merged_at_first_read_wakes_with_the_merged_line():
-    """PR already merged, at the watch's first read, on a base with a merge_queue rule (the queue merged it before the
-    watch began): the watch wakes once, exit 2, on a line that says merged as the merge commit and names
-    `run merge 4399 --confirm`. The fake merge verdict is green, so only the merged line can wake it."""
+def case_queued_pr_already_merged_at_watch_start_stays_silent():
+    """PR already merged when the watch starts, on a base with a merge_queue rule: the queue, or the `merge N --confirm`
+    that starts this watch, merged it before the first read. Nothing is left to wait for, so the watch says nothing:
+    exit 0, no output. The fake merge verdict is green. The case does not choose between silence with no merge-tool
+    call and silence after a green verdict, so either fix passes it."""
     env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
     res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN], branch_rules=MERGE_QUEUE_RULES),
                    extra=env, launcher=VERDICT_LAUNCHER)
-    out = "\n".join(res.lines)
-    check("queued PR, merged at first read: exit 2, first line says merged as the merge commit",
-          res.rc == 2 and not res.hung and ("merged as " + MERGE_SHA[:7]) in first_line(res), why(res))
-    check("queued PR, merged at first read: the line names run merge 4399 --confirm",
-          "run merge 4399 --confirm" in out, why(res))
+    check("queued PR, already merged at watch start: the PR is read first",
+          len(pr_reads(res, 4399)) >= 1, why(res))
+    expect_silent("queued PR, already merged at watch start", res)
+    check("queued PR, already merged at watch start: no line says merged as",
+          "merged as" not in "\n".join(res.lines), why(res))
 
 
 def case_queued_pr_watch_judges_the_newest_group_run_only():
@@ -4196,7 +4197,7 @@ def main():
     case_queued_pr_still_queued_at_the_deadline_wakes_still_queued()
     case_queued_pr_with_no_group_run_gives_up_before_the_deadline()
     case_queued_pr_closed_unmerged_wakes_with_the_eject_cause()
-    case_queued_pr_merged_at_first_read_wakes_with_the_merged_line()
+    case_queued_pr_already_merged_at_watch_start_stays_silent()
     case_queued_pr_watch_judges_the_newest_group_run_only()
     case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued()
     case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch()

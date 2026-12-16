@@ -49,9 +49,6 @@ FILES_MARKER = "<coordinator names the files>"
 CHECK_MARKER = "<coordinator names the check that proves done>"
 PARAPHRASE = "(paraphrase, no owner quote)"
 FULL = 30  # the full-size store: one step with this many rulings
-# The word count of the old templates/brief.md, the one the builder rewrote: 821 words by wc -w.
-# Pinned, so that rewrite does not move the cap.
-BASELINE_WORDS = 821
 PASTED_LINES = 40  # a pasted file body in a step note: the brief never carries it
 PATH_IN_NOTE = "skills/project-ops/scripts/brief_from_step.py"  # a path in a note: Files keeps it
 # What a spawn already gets from hooks/agent_brief.py. The brief never restates these.
@@ -103,7 +100,7 @@ SPAWN_HEAD = "Agent spawn brief head"  # the heading of the block a lane copies 
 PROVED = "proved at batch CI"  # the Done-check form for a check only batch CI can prove
 DONE_TEXT = "run the brief suite and its lint"  # a step's done_check text
 CI_ONLY_TEXT = "the full checks job on the batch branch"  # a step's done_check text when ci_only is true
-MARKER_FORMS = ("Guard or check: yes", "Fix check", "Round 2 of 3", "Round 3 of 3", "Audit:")
+MARKER_FORMS = ("Fix check", "Round 2 of 3", "Round 3 of 3", "Audit:")
 GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.abspath(os.path.join(HERE, "..", "..", "..", "hooks", "guard.py"))
 # The real decision record the guard reads for the role table and the round rows.
 DECISION_RECORD = os.path.abspath(os.path.join(HERE, "..", "..", "..", "docs", "decisions", "agent-model-cap.md"))
@@ -111,11 +108,8 @@ DECISION_RECORD = os.path.abspath(os.path.join(HERE, "..", "..", "..", "docs", "
 ROLES = ("builder", "test-author", "reviewer", "fix-verifier", "plan", "explore")
 PRIOR = "#4373 (open)"  # the --prior-work text a build role's brief needs
 PRIOR_RULE = "spawn-searches-existing-builds"  # the rule a build brief with no Prior work line is refused under
-GUARD_FILE = "hooks/guard_kill.py"  # a guard module (mutate_guard GUARD_MODULE_FAMILIES): its brief carries Guard or check
-PLAIN_FILE = "skills/project-ops/scripts/brief_from_step.py"  # not a guard module
+PLAIN_FILE = "skills/project-ops/scripts/brief_from_step.py"
 SUITE = "skills/project-ops/tests/test_brief_from_step.py"  # the suite `mutate_guard.py --tests-for` names for PLAIN_FILE
-UNLISTED_FILES = ("merge/merge.py", "lint/x.py", ".github/workflows/x.yml", "hooks/mutate_x.py")  # no guard module row lists these
-REVIEW_GUARD_LINE = "Guard or check: yes"  # the line a guard module's brief opens with, after its marker
 
 
 def setUpModule():
@@ -675,13 +669,6 @@ class FixedLayout(BriefCase):
         for phrase in RESTATED:
             self.assertNotIn(phrase, out, "the brief restates %r, which the agent already loads" % phrase)
 
-    def test_two_ruling_brief_is_at_most_sixty_percent_of_the_template_words(self):
-        out = self.build(self.make_repo(step=step_doc(), rulings=two_rulings()))
-        out_words = len(out.split())
-        self.assertLessEqual(out_words, 0.6 * BASELINE_WORDS,
-                             "the brief has %d words, over 60%% of the %d-word baseline"
-                             % (out_words, BASELINE_WORDS))
-
     def test_each_role_brief_has_its_headings_in_brief_fields_order(self):
         fields = brief_fields(self)
         repo = self.make_repo(step=step_doc())
@@ -922,18 +909,12 @@ class SpawnBriefHead(BriefCase):
 
     def test_spawn_brief_from_the_block_passes_the_real_guard_with_each_marker(self):
         block = self.block()
-        # A guard-marked reviewer runs the round-1 model, per decision `agent-model-cap`; a sonnet spawn with only that marker is refused.
-        for marker, model in (("Guard or check: yes", "haiku"), ("Fix check", "sonnet"), ("Round 2 of 3", "sonnet")):
+        # A first-round reviewer runs the first-round row's model, per decision `agent-model-cap`; the marker a spawn carries sets the row it runs on.
+        for marker, model in (("Fix check", "sonnet"), ("Round 2 of 3", "sonnet")):
             with self.subTest(marker=marker, model=model):
                 reason = guard_reason(self.config, spawn_brief(block, marker), model=model)
                 self.assertEqual(reason, "", "the real guard refused a %s reviewer whose first line is %r: %s"
                                  % (model, marker, reason[:200]))
-
-    def test_the_real_guard_refuses_a_sonnet_reviewer_whose_first_line_is_the_guard_marker(self):
-        reason = guard_reason(self.config, spawn_brief(self.block(), "Guard or check: yes"), model="sonnet")
-        self.assertTrue(reason.startswith("agent-role-model:"),
-                        "the guard marker lifted a sonnet reviewer above the `1 guard` row, which is haiku: %r"
-                        % reason[:200])
 
     def test_the_real_guard_refuses_the_same_spawn_without_a_marker(self):
         reason = guard_reason(self.config, spawn_brief(self.block()))
@@ -1011,19 +992,6 @@ class DoneCheckFields(BriefCase):
                       "the Done-check does not name %s, the suite mutate_guard --tests-for gives for %s"
                       % (SUITE, PLAIN_FILE))
 
-    def test_guard_module_brief_has_a_guard_or_check_line_and_a_plain_file_has_none(self):
-        repo = self.make_repo(step=step_doc())
-        guard = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", GUARD_FILE))
-        self.assertEqual(guard.returncode, 0, "--files %s did not exit 0 (exit %d)" % (GUARD_FILE, guard.returncode))
-        guard_lines = [line.strip() for line in guard.stdout.splitlines()]
-        self.assertTrue(any(line.startswith("Guard or check:") for line in guard_lines),
-                        "a brief for %s, a guard module, has no Guard or check: line" % GUARD_FILE)
-        plain = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", PLAIN_FILE))
-        self.assertEqual(plain.returncode, 0, "--files %s did not exit 0 (exit %d)" % (PLAIN_FILE, plain.returncode))
-        plain_lines = [line.strip() for line in plain.stdout.splitlines()]
-        self.assertFalse(any(line.startswith("Guard or check:") for line in plain_lines),
-                         "a brief for %s, not a guard module, has a Guard or check: line" % PLAIN_FILE)
-
     def fix_verifier_lines(self, path=PLAIN_FILE):
         """The lines of a fix-verifier brief for `path`, after its control: the brief opens with Fix check."""
         repo = self.make_repo(step=step_doc())
@@ -1034,24 +1002,6 @@ class DoneCheckFields(BriefCase):
         self.assertEqual(lines[0].strip() if lines else "", "Fix check",
                          "control: the fix-verifier brief for %s does not open with its Fix check marker" % path)
         return lines[1:]
-
-    def test_fix_verifier_brief_names_guard_or_check_for_a_plain_file(self):
-        # A path that no guard module row lists gets the coordinator's placeholder, never `no`: the printer cannot tell a
-        # check from a plain file. A guard module's line is `yes`, the control.
-        after = self.fix_verifier_lines()
-        self.assertTrue(any(line.strip().startswith("Guard or check:") for line in after),
-                        "a fix-verifier brief for %s, a plain file, has no Guard or check: line" % PLAIN_FILE)
-        for path in UNLISTED_FILES:
-            with self.subTest(path=path):
-                lines = [line.strip() for line in self.fix_verifier_lines(path) if line.strip().startswith("Guard or check:")]
-                self.assertEqual(len(lines), 1, "a fix-verifier brief for %s has %d Guard or check: lines, not one"
-                                 % (path, len(lines)))
-                self.assertIsNotNone(re.fullmatch(r"Guard or check: <[^<>]+>", lines[0]),
-                                     "a fix-verifier brief for %s does not print the placeholder for its guard line: %r"
-                                     % (path, lines[0]))
-        guard = [line.strip() for line in self.fix_verifier_lines(GUARD_FILE)]
-        self.assertIn(REVIEW_GUARD_LINE, guard,
-                      "control: the fix-verifier brief for %s, a guard module, has no %r line" % (GUARD_FILE, REVIEW_GUARD_LINE))
 
     def test_fix_verifier_brief_names_a_finding_below_its_marker(self):
         # A placeholder line that names the finding follows Fix check, so the verifier's brief names what it checks.

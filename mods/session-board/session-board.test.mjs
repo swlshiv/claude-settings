@@ -411,9 +411,10 @@ function host(opts) {
     python: null, context: { window: 1000, percent: 42 }, rateLimits: [], env: {}, placed: true,
     hooks: [], beats: [], registered: [], opened: [], logs: [], submitted: [], pythonCalls: [], pythonOpts: [], agentCalls: [], writes: [], gitCalls: [], gitHang: false,
     gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, held: [], gitDelayMs: 0, timers: [], fake: false,
+    files: new Map(), fileWrites: [], hookEnv: {}, hookEnvThrows: false, hookEnvHangs: false, // the mode file (a $.fs write) and the hook env
     ...opts,
   }
-  h.store = new Map(opts.seed ?? [])
+  h.store = opts.store ?? new Map(opts.seed ?? []) // a store passed in is shared with another host: two sessions on one machine
   const clone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)))
   const ctor = name => props => ({ name, props })
   const never = () => new Promise(() => {})
@@ -439,12 +440,18 @@ function host(opts) {
         return { cancel() { t.live = false } }
       },
     },
+    fs: {
+      exists: async p => h.files.has(p),
+      read: async p => { if (!h.files.has(p)) throw Object.assign(new Error('ENOENT: ' + p), { code: 'ENOENT' }); return h.files.get(p) },
+      write: async (p, data) => { h.fileWrites.push(p); h.files.set(p, String(data)) },
+    },
     session: {
       id: async () => { if (h.hangId) return never(); return h.sid }, cwd: async () => h.cwd, repo: async () => ({ root: h.repoRoot }),
       usage: async () => { if (h.hang) return never(); if (h.usageThrow) throw new Error('usage read failed'); return { context: h.context, rateLimits: h.rateLimits } },
     },
     agent: { list: async () => { if (h.hang) return never(); if (h.agentListThrow) throw new Error('agent list failed'); return h.liveAgents } },
     process: {
+      hookEnv: async () => { if (h.hookEnvHangs) return never(); if (h.hookEnvThrows) throw new Error('hook env unread'); return clone(h.hookEnv) },
       run: async (argv, opts) => {
         if (h.hang) return never()
         if (argv[0] === 'git') {
@@ -719,6 +726,15 @@ await test('safe-stop: sends one prompt that names the handoff file', async () =
   assert.ok(h.submitted[0].startsWith('Safe stop.') && h.submitted[0].includes(HANDOFF), `sent: ${h.submitted[0]}`)
   assert.ok(out.text.startsWith('Safe stop sent.') && out.text.includes(HANDOFF), `reply: ${out.text}`)
   same(h.pythonCalls[0][h.pythonCalls[0].length - 1], 'run', 'python mode argument')
+  // The prompt: write the handoff at its path, replacing any old one (a session may have none), and reply in one blockquote
+  // with bold Done, Deviations, Input Needed and Next, holding the branch, the uncommitted files, the unpushed commits and the running agents.
+  const sent = h.submitted[0]
+  assert.match(sent, /replac/i, `the prompt does not say an old handoff is replaced: ${sent}`)
+  assert.doesNotMatch(sent, /rewrite/i, `the prompt says rewrite: ${sent}`)
+  assert.doesNotMatch(sent, /one line/i, `the prompt asks for one line: ${sent}`)
+  assert.match(sent, /blockquote/i, `the reply is not asked as a blockquote: ${sent}`)
+  assert.match(sent, /bold[^.]*\bDone\b[^.]*\bDeviations\b[^.]*\bInput Needed\b[^.]*\bNext\b/i, `the reply does not name bold Done, Deviations, Input Needed, Next: ${sent}`)
+  for (const item of [/branch/i, /uncommitted/i, /unpushed/i, /running agents/i]) assert.match(sent, item, `the reply does not ask for ${item}: ${sent}`)
 })
 
 await test('safe-stop: with no python, prints what is missing and sends nothing', async () => {
@@ -1451,7 +1467,7 @@ await test('question box: an earlier deny stands and costs no read', async () =>
 
 // One tool call through the tool.call hook; `answer` is what the rest of the chain returns, or throws.
 async function callTool(h, tool, answer, input = {}) {
-  try { await chain(h, 'tool.call', { tool, input, tool_use_id: 'u-' + tool }, async () => { if (answer instanceof Error) throw answer; return answer }) } catch { /* the call failed */ }
+  try { await chain(h, 'tool.call', { ...input, tool, tool_use_id: 'u-' + tool }, async () => { if (answer instanceof Error) throw answer; return answer }) } catch { /* the call failed */ }
 }
 const STARTED = { result: { content: [{ type: 'text', text: 'session_x started' }] } }
 
@@ -1600,7 +1616,7 @@ await test("question box: GUARD_PY writes one guard.log line through the real gu
   } finally { rmSync(cfg, { recursive: true, force: true }) }
 })
 
-// ---- the usage brake (rule usage-brake): the all-models seven_day reading sets one level, and each refusal names the rule.
+// ---- the usage brake (rule usage-brake): the higher all-models five_hour or seven_day reading sets one level, and each refusal names the rule.
 // session.measure carries the windows. The rows, each adding to the one below: 88 refuses Workflow; 90 adds session
 // starts; 92 adds new-work Agent and Task spawns, and sends one /safe-stop prompt per crossing; 95 refuses every call
 // except one git push, status, add or commit line in the main session, and the handoff write. The thresholds are
@@ -1623,8 +1639,9 @@ async function measure(h, rateLimits) {
 // One tool call as the host runs it: the check, then the call. A brake may stop the call at either step.
 // refused: the check denied it, or the call never reached the tool. why: what the refusal carries.
 async function attempt(h, tool, input = {}, agentId) {
-  const e = { tool, input, tool_use_id: 'u' + ++callN, ...(agentId ? { agentId } : {}) }
-  const verdict = await chain(h, 'tool.check', e, async () => ({ decision: 'allow' }))
+  // The real host puts a tool's arguments beside `tool` on tool.call (`e.command`, `e.file_path`); tool.check carries `input`.
+  const e = { ...input, tool, tool_use_id: 'u' + ++callN, ...(agentId ? { agentId } : {}) }
+  const verdict = await chain(h, 'tool.check', { tool, input, tool_use_id: e.tool_use_id, ...(agentId ? { agentId } : {}) }, async () => ({ decision: 'allow' }))
   if (verdict && verdict.decision === 'deny') return { refused: true, why: JSON.stringify(verdict) }
   let reached = false
   const toolRuns = async () => { reached = true; return { result: { stdout: '', stderr: '', interrupted: false } } }
@@ -1647,75 +1664,104 @@ async function brakeHost(opts = {}) {
   return h
 }
 
-await test('usage brake reader: only seven_day sets the level; an empty list, spend_limit or five_hour alone sets none', async () => {
+await test('usage brake reader: the higher of seven_day and five_hour sets the level; an empty list, spend_limit or a per-model window sets none', async () => {
   const h = await brakeHost()
   expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow before any reading')
   await measure(h, [])
   expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after an empty rateLimits')
-  await measure(h, [win('spend_limit', 150)])
-  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after spend_limit at 150% alone')
-  await measure(h, [win('five_hour', 99)])
-  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after five_hour at 99% alone')
-  await measure(h, [win('five_hour', 99), win('seven_day', 40), win('spend_limit', 150)])
-  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with five_hour at 99% and seven_day at 40%')
-  await measure(h, [win('five_hour', 10), win('seven_day', 87)])
-  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with seven_day at 87%')
-  await measure(h, [win('five_hour', 10), win('seven_day', 88)])
-  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with seven_day at 88% and five_hour at 10%')
-  await measure(h, [win('five_hour', 99), win('seven_day', 88)])
-  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with seven_day at 88% and five_hour at 99%')
+  await measure(h, [win('spend_limit', 150), win('seven_day_opus', 99)])
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after spend_limit and a per-model window alone')
+  await measure(h, [win('five_hour', 10), win('seven_day', 81)])
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with both under 82%')
+  await measure(h, [win('five_hour', 82)])
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with five_hour at 82% alone')
+  await measure(h, [win('five_hour', 99), win('seven_day', 40)])
+  expectRefused(await attempt(h, 'Read', { file_path: '/x' }), 'Read with five_hour at 99% over seven_day at 40%')
+  await measure(h, [win('five_hour', 10), win('seven_day', 82)])
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with seven_day at 82% over five_hour at 10%')
+  await measure(h, [win('five_hour', 10), win('seven_day', 10)])
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after both fall back')
 })
 
-await test('usage brake rows 88 and 90: Workflow is refused from 88%, session starts from 90%; at 87% and 89% they run', async () => {
+await test('usage brake read-out names each window it reads, and the level follows the higher one', async () => {
   const h = await brakeHost()
+  await measure(h, [{ kind: 'five_hour', percentUsed: 91, resetsAt: '2027-02-13T22:30:00Z' }, { kind: 'seven_day', percentUsed: 8, resetsAt: '2027-02-20T15:00:00Z' }])
+  const t = (await fire(h, 'command.run', { command: 'brake', args: '' })).text
+  assert.match(t, /91% of the five-hour limit, resets Feb 1[34]/, 'the five-hour line')
+  assert.match(t, /8% of the seven-day limit, resets Feb 2[01]/, 'the seven-day line')
+  assert.match(t, /88%[^\n]*wind/i, 'level in force follows the higher window')
+})
+
+await test('usage brake reset: a window whose reset time has passed no longer sets the level; a refusal names the window', async () => {
+  const h = await brakeHost()
+  const at = ms => new Date(h.now + ms).toISOString()
+  await measure(h, [{ kind: 'five_hour', percentUsed: 96, resetsAt: at(60000) }, { kind: 'seven_day', percentUsed: 89, resetsAt: at(86400000) }])
+  const hard = await attempt(h, 'Read', { file_path: '/x' })
+  expectRefused(hard, 'Read at 96% before the reset')
+  assert.match(hard.why, /five-hour/, 'the refusal names the window')
+  h.now += 120000
+  expectRuns(await attempt(h, 'Read', { file_path: '/x' }), 'Read after the five-hour reset, with no new reading')
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow still refused by seven_day at 89%')
+  const t = (await fire(h, 'command.run', { command: 'brake', args: '' })).text
+  assert.match(t, /five-hour[^\n]*has reset/i, 'the read-out says the window has reset')
+  assert.match(t, /88%[^\n]*wind/i, 'level in force follows the live window')
+})
+
+await test('usage brake rows 82 and 85: Workflow is refused from 82%, session starts from 85%; at 81% and 84% they run', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 81)])
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 81%')
+  await measure(h, [win('seven_day', 82)])
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 82%')
+  for (const tool of lib.SESSION_START_TOOLS) expectRuns(await attempt(h, tool, {}), `${tool} at 82%`)
+  await measure(h, [win('seven_day', 84)])
+  for (const tool of lib.SESSION_START_TOOLS) expectRuns(await attempt(h, tool, {}), `${tool} at 84%`)
+  await measure(h, [win('seven_day', 85)])
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 85%')
+  for (const tool of lib.SESSION_START_TOOLS) expectRefused(await attempt(h, tool, {}), `${tool} at 85%`)
+})
+
+await test('usage brake rows 85 and 88: every Agent or Task spawn runs at 85% and 87%; at 88% a new-work spawn is refused, but a reviewer, refuter, Explore or a Round 2, Round 3 or Fix check brief runs; at 92% every spawn is refused', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 85)])
+  expectRuns(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 85%')
+  expectRuns(await attempt(h, 'Task', { subagent_type: 'builder', prompt: 'Round 1 of 3\nbuild' }), 'Task builder, brief opens Round 1 of 3, at 85%')
   await measure(h, [win('seven_day', 87)])
-  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 87%')
+  expectRuns(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 87%')
   await measure(h, [win('seven_day', 88)])
-  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 88%')
-  for (const tool of lib.SESSION_START_TOOLS) expectRuns(await attempt(h, tool, {}), `${tool} at 88%`)
-  await measure(h, [win('seven_day', 89)])
-  for (const tool of lib.SESSION_START_TOOLS) expectRuns(await attempt(h, tool, {}), `${tool} at 89%`)
-  await measure(h, [win('seven_day', 90)])
-  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 90%')
-  for (const tool of lib.SESSION_START_TOOLS) expectRefused(await attempt(h, tool, {}), `${tool} at 90%`)
-})
-
-await test('usage brake rows 90 and 92: every Agent or Task spawn runs at 90% and 91%; at 92% a new-work spawn is refused, but a reviewer, refuter, Explore or a Round 2, Round 3 or Fix check brief runs', async () => {
-  const h = await brakeHost()
-  await measure(h, [win('seven_day', 90)])
-  expectRuns(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 90%')
-  expectRuns(await attempt(h, 'Task', { subagent_type: 'builder', prompt: 'Round 1 of 3\nbuild' }), 'Task builder, brief opens Round 1 of 3, at 90%')
-  await measure(h, [win('seven_day', 91)])
-  expectRuns(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 91%')
-  await measure(h, [win('seven_day', 92)])
-  expectRefused(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 92%')
-  expectRefused(await attempt(h, 'Task', { subagent_type: 'builder', prompt: 'Round 1 of 3\nbuild' }), 'Task builder, brief opens Round 1 of 3, at 92%')
-  expectRefused(await attempt(h, 'Agent', { subagent_type: 'builder', prompt: 'Intro\nRound 2 of 3' }), 'Agent builder, Round 2 of 3 on line two, at 92%')
-  for (const type of ['reviewer', 'refuter', 'Explore']) expectRuns(await attempt(h, 'Agent', { subagent_type: type, prompt: 'look' }), `Agent ${type} at 92%`)
-  expectRuns(await attempt(h, 'Task', { subagent_type: 'reviewer', prompt: 'review' }), 'Task reviewer at 92%')
+  expectRefused(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 88%')
+  expectRefused(await attempt(h, 'Task', { subagent_type: 'builder', prompt: 'Round 1 of 3\nbuild' }), 'Task builder, brief opens Round 1 of 3, at 88%')
+  expectRefused(await attempt(h, 'Agent', { subagent_type: 'builder', prompt: 'Intro\nRound 2 of 3' }), 'Agent builder, Round 2 of 3 on line two, at 88%')
+  for (const type of ['reviewer', 'refuter', 'Explore']) expectRuns(await attempt(h, 'Agent', { subagent_type: type, prompt: 'look' }), `Agent ${type} at 88%`)
+  expectRuns(await attempt(h, 'Task', { subagent_type: 'reviewer', prompt: 'review' }), 'Task reviewer at 88%')
   for (const first of ['Round 2 of 3', 'Round 3 of 3', 'Fix check']) {
-    expectRuns(await attempt(h, 'Agent', { subagent_type: 'builder', prompt: `${first}\nfix` }), `Agent builder, brief opens ${first}, at 92%`)
+    expectRuns(await attempt(h, 'Agent', { subagent_type: 'builder', prompt: `${first}\nfix` }), `Agent builder, brief opens ${first}, at 88%`)
   }
+  await measure(h, [win('seven_day', 92)])
+  for (const type of ['reviewer', 'refuter', 'Explore']) expectRefused(await attempt(h, 'Agent', { subagent_type: type, prompt: 'look' }), `Agent ${type} at 92%`)
+  expectRefused(await attempt(h, 'Task', { subagent_type: 'reviewer', prompt: 'review' }), 'Task reviewer at 92%')
+  expectRefused(await attempt(h, 'Agent', { subagent_type: 'builder', prompt: 'Intro\nRound 2 of 3' }), 'Agent builder, Round 2 of 3 at 92%')
 })
 
-await test('usage brake at 92%: one /safe-stop prompt per crossing, the safe-stop text, one store write; a reading under 92% starts a new crossing, a reload inside one sends none, a jump from 80% to 96% sends one', async () => {
+await test('usage brake at 88%: one /safe-stop prompt per crossing, the safe-stop text, one store write; a reading under 88% starts a new crossing, a reload inside one sends none, a jump from 80% to 96% sends one', async () => {
   const h = await brakeHost({ python: pyOk() })
-  await measure(h, [win('seven_day', 91)])
-  same(h.submitted.length, 0, 'wind-down prompts at 91%')
-  const writes = h.writes.length
-  await measure(h, [win('seven_day', 92)])
-  same(h.submitted.length, 1, 'wind-down prompts after the 92% reading')
+  await measure(h, [win('seven_day', 87)])
+  same(h.submitted.length, 0, 'wind-down prompts at 87%')
+  const markWrites = () => h.writes.filter(k => k === 'brake:' + ID).length // the wind-down marker only: other records written at the same reading do not count
+  const writes = markWrites()
+  await measure(h, [win('seven_day', 88)])
+  same(h.submitted.length, 1, 'wind-down prompts after the 88% reading')
   same(h.submitted[0], lib.safeStopMessage(PROMPT, HANDOFF), 'wind-down text is the safe-stop text')
-  same(h.writes.length - writes, 1, 'store writes for the 92% crossing')
-  await measure(h, [win('seven_day', 95)])
-  same(h.submitted.length, 1, 'wind-down prompts after a 95% reading in the same crossing')
-  // The marker brake:<id> clears at the first reading under 92%, so the next reading at 92% is a new crossing.
-  await measure(h, [win('seven_day', 91)])
+  same(markWrites() - writes, 1, 'marker writes for the 88% crossing')
   await measure(h, [win('seven_day', 92)])
-  same(h.submitted.length, 2, 'wind-down prompts after a new 92% crossing')
+  same(h.submitted.length, 1, 'wind-down prompts after a 92% reading in the same crossing')
+  // The marker brake:<id> clears at the first reading under 88%, so the next reading at 88% is a new crossing.
+  await measure(h, [win('seven_day', 87)])
+  await measure(h, [win('seven_day', 88)])
+  same(h.submitted.length, 2, 'wind-down prompts after a new 88% crossing')
   // A reload inside a crossing reads the marker back, so it sends nothing.
   const reloaded = await brakeHost({ python: pyOk(), seed: [...h.store] })
-  await measure(reloaded, [win('seven_day', 95)])
+  await measure(reloaded, [win('seven_day', 92)])
   same(reloaded.submitted.length, 0, 'wind-down prompts after a reload inside the crossing already sent')
   const jump = await brakeHost({ python: pyOk() })
   await measure(jump, [win('seven_day', 80)])
@@ -1723,12 +1769,23 @@ await test('usage brake at 92%: one /safe-stop prompt per crossing, the safe-sto
   same(jump.submitted.length, 1, 'wind-down prompts after a jump from 80% to 96%')
 })
 
-// The git lines the brake lets through at 95%: one command, in the main session. The four verbs share one shape rule.
-const GIT_AT_95 = { push: 'git push origin HEAD:usage-brake-mod', status: 'git status', add: 'git add mods/session-board/hooks/lib.mjs', commit: 'git commit -m "fix"' }
+await test('usage brake at 88%: a window at or over the line whose reset time has passed sends no /safe-stop prompt and marks nothing; the same window still running sends one', async () => {
+  const at = ms => new Date(NOW + ms).toISOString()
+  const control = await brakeHost({ python: pyOk() })
+  await measure(control, [{ kind: 'five_hour', percentUsed: 96, resetsAt: at(3_600_000) }, { kind: 'seven_day', percentUsed: 10, resetsAt: at(3_600_000) }])
+  same(control.submitted.length, 1, 'control: a five-hour window at 96% still running sends the wind-down prompt')
+  const h = await brakeHost({ python: pyOk() })
+  await measure(h, [{ kind: 'five_hour', percentUsed: 96, resetsAt: at(-60_000) }, { kind: 'seven_day', percentUsed: 10, resetsAt: at(3_600_000) }])
+  same(h.submitted.length, 0, 'wind-down prompts for a five-hour window whose reset has passed')
+  assert.equal(h.store.has('brake:' + ID), false, 'a wind-down marker was written for a window whose reset has passed')
+})
+
+// The git lines the brake lets through at 92%: one command, in the main session. The four verbs share one shape rule.
+const GIT_AT_92 = { push: 'git push origin HEAD:usage-brake-mod', status: 'git status', add: 'git add mods/session-board/hooks/lib.mjs', commit: 'git commit -m "fix"' }
 // Refused: a line the shell runs as more than one command. That is a chain character outside quotes (&&, ;, |, a backtick,
 // $(), a newline, a pipe after a fd duplicate), a file redirect (> or <, other than a fd duplicate), and a $( or a
 // backtick inside double quotes. A newline after a comment still ends the line.
-const CHAINED_AT_95 = b => [
+const CHAINED_AT_92 = b => [
   `${b} && echo done`,
   `${b}; echo done`,
   `${b} | tee log`,
@@ -1746,7 +1803,7 @@ const CHAINED_AT_95 = b => [
 // Allowed: one command. A fd duplicate (2>&1, >&2); chain characters inside quotes the shell does not expand, and a line
 // break inside double quotes; a comment with no line break after it; a lone quote inside a quoted word; a # inside a
 // word, such as foo#bar, which is no comment.
-const INERT_AT_95 = b => [
+const INERT_AT_92 = b => [
   `${b} 2>&1`,
   `${b} >&2`,
   `${b} "note; a && b | c"`,
@@ -1759,61 +1816,77 @@ const INERT_AT_95 = b => [
   `${b} foo#bar`,
 ]
 
-await test('usage brake at 95%: every main and agent call is refused, except one git push, status, add or commit line in the main session, and the handoff write; at 94% they run', async () => {
+await test('usage brake at 92%: every main and agent call is refused, except one git push, status, add or commit line and the handoff read and write, in the main session; at 91% they run', async () => {
   const h = await brakeHost()
-  await measure(h, [win('seven_day', 94)])
-  expectRuns(await attempt(h, 'Bash', { command: 'make test' }), 'Bash at 94%')
-  expectRuns(await attempt(h, 'Agent', { subagent_type: 'Explore', prompt: 'look' }, 'agent-1'), 'agent spawn at 94%')
-  await measure(h, [win('seven_day', 95)])
-  expectRefused(await attempt(h, 'Bash', { command: 'make test' }), 'main Bash at 95%')
-  expectRefused(await attempt(h, 'Read', { file_path: '/r/a.ts' }), 'main Read at 95%')
-  expectRefused(await attempt(h, 'Bash', { command: 'make test' }, 'agent-1'), 'agent Bash at 95%')
-  expectRefused(await attempt(h, 'Agent', { subagent_type: 'Explore', prompt: 'look' }, 'agent-1'), 'agent spawn at 95%')
-  expectRefused(await attempt(h, 'Agent', { subagent_type: 'reviewer', prompt: 'look' }), 'main reviewer spawn at 95%')
-  expectRuns(await attempt(h, 'Bash', { command: GIT_AT_95.push }), 'git push at 95%')
-  expectRefused(await attempt(h, 'Bash', { command: GIT_AT_95.push }, 'agent-1'), 'agent git push at 95%')
-  expectRuns(await attempt(h, 'Write', { file_path: HANDOFF, content: '# handoff' }), 'handoff write at 95%')
+  await measure(h, [win('seven_day', 91)])
+  expectRuns(await attempt(h, 'Bash', { command: 'make test' }), 'Bash at 91%')
+  expectRuns(await attempt(h, 'Agent', { subagent_type: 'Explore', prompt: 'look' }, 'agent-1'), 'agent spawn at 91%')
+  await measure(h, [win('seven_day', 92)])
+  expectRefused(await attempt(h, 'Bash', { command: 'make test' }), 'main Bash at 92%')
+  expectRefused(await attempt(h, 'Read', { file_path: '/r/a.ts' }), 'main Read at 92%')
+  expectRefused(await attempt(h, 'Bash', { command: 'make test' }, 'agent-1'), 'agent Bash at 92%')
+  expectRefused(await attempt(h, 'Agent', { subagent_type: 'Explore', prompt: 'look' }, 'agent-1'), 'agent spawn at 92%')
+  expectRefused(await attempt(h, 'Agent', { subagent_type: 'reviewer', prompt: 'look' }), 'main reviewer spawn at 92%')
+  expectRuns(await attempt(h, 'Bash', { command: GIT_AT_92.push }), 'git push at 92%')
+  expectRefused(await attempt(h, 'Bash', { command: GIT_AT_92.push }, 'agent-1'), 'agent git push at 92%')
+  expectRuns(await attempt(h, 'Write', { file_path: HANDOFF, content: '# handoff' }), 'handoff write at 92%')
+  expectRuns(await attempt(h, 'Read', { file_path: HANDOFF }), 'handoff read at 92%')
   for (const verb of ['status', 'add', 'commit']) {
-    expectRuns(await attempt(h, 'Bash', { command: GIT_AT_95[verb] }), `main git ${verb} at 95%`)
-    expectRefused(await attempt(h, 'Bash', { command: GIT_AT_95[verb] }, 'agent-1'), `agent git ${verb} at 95%`)
+    expectRuns(await attempt(h, 'Bash', { command: GIT_AT_92[verb] }), `main git ${verb} at 92%`)
+    expectRefused(await attempt(h, 'Bash', { command: GIT_AT_92[verb] }, 'agent-1'), `agent git ${verb} at 92%`)
   }
-  expectRefused(await attempt(h, 'Bash', { command: 'git diff' }), 'main git diff at 95%')
-  expectRefused(await attempt(h, 'Bash', { command: 'git log -1' }), 'main git log at 95%')
+  expectRefused(await attempt(h, 'Bash', { command: 'git diff' }), 'main git diff at 92%')
+  expectRefused(await attempt(h, 'Bash', { command: 'git log -1' }), 'main git log at 92%')
 })
 
-await test('usage brake at 95%: a git push, status, add or commit line that runs a second command is refused; a fd duplicate, a quoted or commented chain character runs', async () => {
+await test('usage brake at 92%: a git push, status, add or commit line that runs a second command is refused; a fd duplicate, a quoted or commented chain character runs', async () => {
   const h = await brakeHost()
-  await measure(h, [win('seven_day', 95)])
-  expectRefused(await attempt(h, 'Bash', { command: 'make test' }), 'scope: main Bash at 95%')
-  for (const [verb, base] of Object.entries(GIT_AT_95)) {
-    for (const cmd of CHAINED_AT_95(base)) expectRefused(await attempt(h, 'Bash', { command: cmd }), `main git ${verb} at 95%, chained: ${JSON.stringify(cmd)}`)
-    for (const cmd of INERT_AT_95(base)) expectRuns(await attempt(h, 'Bash', { command: cmd }), `main git ${verb} at 95%, no second command: ${JSON.stringify(cmd)}`)
+  await measure(h, [win('seven_day', 92)])
+  expectRefused(await attempt(h, 'Bash', { command: 'make test' }), 'scope: main Bash at 92%')
+  for (const [verb, base] of Object.entries(GIT_AT_92)) {
+    for (const cmd of CHAINED_AT_92(base)) expectRefused(await attempt(h, 'Bash', { command: cmd }), `main git ${verb} at 92%, chained: ${JSON.stringify(cmd)}`)
+    for (const cmd of INERT_AT_92(base)) expectRuns(await attempt(h, 'Bash', { command: cmd }), `main git ${verb} at 92%, no second command: ${JSON.stringify(cmd)}`)
   }
-  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "fix; a && b | c"' }), 'main git commit at 95%, chain characters in a quoted message')
-  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "fix #12; a"' }), 'main git commit at 95%, a # in a quoted message')
-  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "a\nb"' }), 'main git commit at 95%, a line break in a quoted message')
+  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "fix; a && b | c"' }), 'main git commit at 92%, chain characters in a quoted message')
+  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "fix #12; a"' }), 'main git commit at 92%, a # in a quoted message')
+  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "a\nb"' }), 'main git commit at 92%, a line break in a quoted message')
+})
+
+await test('usage brake at 96%: every call is refused, the git lines and the handoff read and write too; at 92% they run; the typed override lifts the refusal', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('seven_day', 92)])
+  expectRuns(await attempt(h, 'Bash', { command: GIT_AT_92.push }), 'git push at 92%')
+  expectRuns(await attempt(h, 'Write', { file_path: HANDOFF, content: '# handoff' }), 'handoff write at 92%')
+  expectRuns(await attempt(h, 'Read', { file_path: HANDOFF }), 'handoff read at 92%')
+  await measure(h, [win('seven_day', 96)])
+  expectRefused(await attempt(h, 'Bash', { command: GIT_AT_92.push }), 'git push at 96%')
+  expectRefused(await attempt(h, 'Write', { file_path: HANDOFF, content: '# handoff' }), 'handoff write at 96%')
+  expectRefused(await attempt(h, 'Read', { file_path: HANDOFF }), 'handoff read at 96%')
+  expectRefused(await attempt(h, 'Bash', { command: 'make test' }), 'main Bash at 96%')
+  h.python = brakePy(true)
+  expectRuns(await attempt(h, 'Bash', { command: GIT_AT_92.push }), 'git push at 96% under an owner override for usage-brake')
 })
 
 await test('usage brake override: an override for usage-brake lifts a refusal; no python starts while nothing is refused, at most one per refusal', async () => {
   const h = await brakeHost()
-  await measure(h, [win('seven_day', 87)])
+  await measure(h, [win('seven_day', 81)])
   const idle = h.pythonCalls.length
-  for (let i = 0; i < 20; i++) expectRuns(await attempt(h, 'Bash', { command: 'ls' }), 'Bash at 87%')
-  same(h.pythonCalls.length - idle, 0, 'python starts at 87%, nothing refused')
-  await measure(h, [win('seven_day', 89)])
+  for (let i = 0; i < 20; i++) expectRuns(await attempt(h, 'Bash', { command: 'ls' }), 'Bash at 81%')
+  same(h.pythonCalls.length - idle, 0, 'python starts at 81%, nothing refused')
+  await measure(h, [win('seven_day', 84)])
   const quiet = h.pythonCalls.length
-  expectRuns(await attempt(h, 'Bash', { command: 'ls' }), 'Bash at 89%')
-  expectRuns(await attempt(h, 'Read', { file_path: '/r/a.ts' }), 'Read at 89%')
-  expectRuns(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 89%')
-  expectRuns(await attempt(h, lib.SESSION_START_TOOLS[0], {}), 'session start at 89%')
-  same(h.pythonCalls.length - quiet, 0, 'python starts at 89%, nothing refused')
-  await measure(h, [win('seven_day', 88)])
+  expectRuns(await attempt(h, 'Bash', { command: 'ls' }), 'Bash at 84%')
+  expectRuns(await attempt(h, 'Read', { file_path: '/r/a.ts' }), 'Read at 84%')
+  expectRuns(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 84%')
+  expectRuns(await attempt(h, lib.SESSION_START_TOOLS[0], {}), 'session start at 84%')
+  same(h.pythonCalls.length - quiet, 0, 'python starts at 84%, nothing refused')
+  await measure(h, [win('seven_day', 82)])
   const before = h.pythonCalls.length
-  for (let i = 0; i < 3; i++) expectRefused(await attempt(h, 'Workflow', { script: 'x' }), `Workflow at 88%, refusal ${i + 1}, no override`)
+  for (let i = 0; i < 3; i++) expectRefused(await attempt(h, 'Workflow', { script: 'x' }), `Workflow at 82%, refusal ${i + 1}, no override`)
   const starts = h.pythonCalls.length - before
   assert.ok(starts <= 3, `python starts for 3 refusals: ${starts}, want at most 3`)
   h.python = brakePy(true)
-  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 88% under an owner override for usage-brake')
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 82% under an owner override for usage-brake')
 })
 
 // Each reading refuses every probe the reading below refuses, and at least one more. A row that refuses nothing new, or
@@ -1824,10 +1897,11 @@ const LADDER_PROBES = [
   ['general-purpose Agent', 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }],
   ['reviewer Agent', 'Agent', { subagent_type: 'reviewer', prompt: 'look' }],
   ['main Bash', 'Bash', { command: 'make test' }],
+  ['main git push', 'Bash', { command: GIT_AT_92.push }],
 ]
-const LEVELS_KEY = 'brake-levels' // the store key /brake writes: { levels: [a, b, c, d], at }
-// Each ladder (the four lines and the rung under the lowest) refuses every probe the rung below refuses, and one more.
-for (const [name, lines, seed] of [['default', [88, 90, 92, 95], []], ['saved', [60, 70, 80, 90], [[LEVELS_KEY, { levels: [60, 70, 80, 90], at: 1 }]]]]) {
+const LEVELS_KEY = 'brake-levels' // the store key /brake writes: { levels: [a, b, c, d, e], at }
+// Each ladder (the five lines and the rung under the lowest) refuses every probe the rung below refuses, and one more.
+for (const [name, lines, seed] of [['default', [82, 85, 88, 92, 96], []], ['saved', [60, 70, 80, 90, 95], [[LEVELS_KEY, { levels: [60, 70, 80, 90, 95], at: 1 }]]]]) {
   await test(`usage brake ladder (${name} lines ${lines.join('/')}): at each rung, every probe the rung below refuses is refused, and at least one more`, async () => {
     const refusedAt = async level => {
       const h = await brakeHost({ seed })
@@ -1854,72 +1928,104 @@ const WORKFLOW = { script: 'x' }
 await test('usage brake read-out: /brake and /board text show the last reading, its reset, the level in force, the next line and the lines in force; no reading says so', async () => {
   const h = await brakeHost()
   assert.match((await brakeCmd(h, '')).text, /no reading/i, 'read-out before any reading')
-  await measure(h, [{ kind: 'seven_day', percentUsed: 91.2, resetsAt: '2026-12-12T19:00:00Z' }])
+  const bare = (await brakeCmd(h, '')).text
+  for (const [at, word] of [[82, 'workflows'], [85, 'sessions'], [88, 'winddown'], [92, 'save'], [96, 'hardstop']]) assert.match(bare, new RegExp(`^\\s*${at} ${word}:`, 'm'), `bare /brake: the ${at} table row is named ${word}`)
+  assert.match(bare, /load[^\n]*normal/i, 'bare /brake: the load brake reads normal with no mode file')
+  await measure(h, [{ kind: 'seven_day', percentUsed: 91.2, resetsAt: '2027-02-12T19:00:00Z' }])
   const t = (await brakeCmd(h, '')).text
-  assert.match(t, /91\.2%/, 'percent'); assert.match(t, /Dec 1[23]/, 'reset day'); assert.match(t, /90%[^\n]*no new session/i, 'level in force')
-  assert.match(t, /92%[^\n]*wind-down/i, 'next line'); assert.match(t, /88 90 92 95/, 'lines in force'); assert.match(t, /default/, 'marks the default')
+  assert.match(t, /91\.2%/, 'percent'); assert.match(t, /Feb 1[23]/, 'reset day'); assert.match(t, /88%[^\n]*wind/i, 'level in force')
+  assert.match(t, /92%[^\n]*save/i, 'next line'); assert.match(t, /82 85 88 92 96/, 'lines in force'); assert.match(t, /default/, 'marks the default')
   assert.match(await boardText(h), /91\.2%/, '/board text carries the read-out')
   await measure(h, [{ kind: 'seven_day', percentUsed: 50, resetsAt: 'not a date' }])
   assert.match((await brakeCmd(h, '')).text, /50%/, 'a bad reset time does not hide the percent')
   expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'the read-out changes no refusal: Workflow at 50%')
+  const usage = (await brakeCmd(h, 'usage')).text
+  assert.match(usage, /82[^\n]*workflows/, 'scope: /brake usage lists the usage lines')
+  assert.doesNotMatch(usage, /nothing saved/i, '/brake usage with no numbers is a read-out, not a refused save')
+  assert.equal(h.store.has(LEVELS_KEY), false, '/brake usage with no numbers wrote the store')
 })
 
-await test('usage brake /brake: only the person saves the four lines; they apply at once here and at the next reading in another session', async () => {
+await test('usage brake /brake: only the person saves the five lines; they apply at once here and at the next reading in another session', async () => {
   const h = await brakeHost()
   const other = await brakeHost({ seed: [] })
   await measure(h, [win('seven_day', 80)]); await measure(other, [win('seven_day', 80)])
   expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 80% on the default lines')
-  assert.match((await brakeCmd(h, '80 85 90 95', { kind: 'plugin' })).text, /only the person/i)
+  assert.match((await brakeCmd(h, '80 84 88 92 96', { kind: 'plugin' })).text, /only the person/i)
   assert.equal(h.store.has(LEVELS_KEY), false, 'a plugin-origin /brake wrote the store')
-  assert.match((await brakeCmd(h, '80 85 90 95')).text, /80 85 90 95/)
-  same(h.store.get(LEVELS_KEY).levels, [80, 85, 90, 95], 'saved lines')
+  assert.match((await brakeCmd(h, '80 84 88 92 96')).text, /80 84 88 92 96/)
+  same(h.store.get(LEVELS_KEY).levels, [80, 84, 88, 92, 96], 'saved lines')
   expectRefused(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 80% right after /brake in this session')
   other.store.set(LEVELS_KEY, h.store.get(LEVELS_KEY)) // one store file on the machine
   expectRuns(await attempt(other, 'Workflow', WORKFLOW), 'the other session before its next reading')
   await measure(other, [win('seven_day', 80)])
   expectRefused(await attempt(other, 'Workflow', WORKFLOW), 'the other session at its next reading')
+  assert.match((await brakeCmd(h, 'usage 81 84 88 92 96', { kind: 'plugin' })).text, /only the person/i, 'the usage spelling: a plugin-origin save is refused')
+  same(h.store.get(LEVELS_KEY)?.levels, [80, 84, 88, 92, 96], 'the usage spelling: a plugin-origin save left the saved lines')
+  assert.match((await brakeCmd(h, 'usage 81 84 88 92 96')).text, /81 84 88 92 96/, 'the usage spelling saves five lines')
+  same(h.store.get(LEVELS_KEY)?.levels, [81, 84, 88, 92, 96], 'the usage spelling: saved lines')
 })
 
 await test('usage brake /brake: input that is not four ascending numbers saves nothing and says the lines in force', async () => {
   const h = await brakeHost()
-  for (const bad of ['90 88 92 95', '88 88 92 95', '88 90 92', '88 90 92 95 99', 'a b c d', '88 90 92 101', '0 90 92 95', '-1 90 92 95', '']) {
+  for (const bad of ['90 85 88 92 96', '82 82 88 92 96', '82 85 88 92', '82 85 88 92 96 99', 'a b c d e', '82 85 88 92 101', '0 85 88 92 96', '-1 85 88 92 96', '']) {
     const r = await brakeCmd(h, bad === '' ? 'x' : bad)
-    assert.match(r.text, /88 90 92 95/, `reply for "${bad}" names the lines in force`)
+    assert.match(r.text, /82 85 88 92 96/, `reply for "${bad}" names the lines in force`)
     assert.equal(h.store.has(LEVELS_KEY), false, `"${bad}" wrote the store`)
+  }
+  // The one-line form, usage <word> <n>: the control saves first, so each refusal below is one the form makes, not a refused command.
+  const one = await brakeHost()
+  await brakeCmd(one, 'usage sessions 84')
+  same(one.store.get(LEVELS_KEY)?.levels, [82, 84, 88, 92, 96], 'scope: usage sessions 84 saves, the control for the refusals below')
+  for (const bad of ['usage sessions 88', 'usage hardstop 87', 'usage winddown 95', 'usage workflows 91', 'usage hardstop 92']) {
+    const before = JSON.stringify(one.store.get(LEVELS_KEY))
+    const r = await brakeCmd(one, bad)
+    assert.equal(JSON.stringify(one.store.get(LEVELS_KEY)), before, `"${bad}" changed the saved lines`)
+    assert.match(r.text, /ascend|order/i, `"${bad}": the reply does not say the lines must ascend`)
+  }
+  for (const bad of ['usage turbo 90', 'usage sesions 90', 'usage please set sessions to 90', 'usage 90', 'usage block 98']) {
+    const before = JSON.stringify(one.store.get(LEVELS_KEY))
+    const r = await brakeCmd(one, bad)
+    assert.equal(JSON.stringify(one.store.get(LEVELS_KEY)), before, `"${bad}" changed the saved lines`)
+    assert.match(r.text, /workflows/, `"${bad}": the reply does not name the words the form takes`)
+  }
+  for (const bad of ['usage sessions 90 please', 'usage sessions 90 92', 'usage hardstop 101', 'usage workflows 0']) {
+    const before = JSON.stringify(one.store.get(LEVELS_KEY))
+    await brakeCmd(one, bad)
+    assert.equal(JSON.stringify(one.store.get(LEVELS_KEY)), before, `"${bad}" changed the saved lines`)
   }
 })
 
-await test('usage brake saved lines: a bad, missing or out-of-order store value falls back to 88/90/92/95, never to no brake; a store read that throws does too', async () => {
-  const bads = [null, 'junk', 5, {}, { levels: 'x' }, { levels: [90, 88, 92, 95] }, { levels: [88, 90, 92] }, { levels: [88, 90, 92, 'a'] }, { levels: [88, 90, 92, 200] }, THROWS]
+await test('usage brake saved lines: a bad, missing or out-of-order store value falls back to 82/85/88/92/96, never to no brake; a store read that throws does too', async () => {
+  const bads = [null, 'junk', 5, {}, { levels: 'x' }, { levels: [90, 85, 88, 92, 96] }, { levels: [82, 85, 88] }, { levels: [82, 85, 88, 92, 'a'] }, { levels: [82, 85, 88, 92, 200] }, THROWS]
   for (const bad of bads) {
     const h = await brakeHost({ seed: [[LEVELS_KEY, bad]] })
-    await measure(h, [win('seven_day', 87)])
-    expectRuns(await attempt(h, 'Workflow', WORKFLOW), `Workflow at 87% with store value ${JSON.stringify(bad)}`)
-    await measure(h, [win('seven_day', 88)])
-    expectRefused(await attempt(h, 'Workflow', WORKFLOW), `Workflow at 88% with store value ${JSON.stringify(bad)}`)
-    await measure(h, [win('seven_day', 95)])
-    expectRefused(await attempt(h, 'Bash', { command: 'make test' }), `Bash at 95% with store value ${JSON.stringify(bad)}`)
+    await measure(h, [win('seven_day', 81)])
+    expectRuns(await attempt(h, 'Workflow', WORKFLOW), `Workflow at 81% with store value ${JSON.stringify(bad)}`)
+    await measure(h, [win('seven_day', 82)])
+    expectRefused(await attempt(h, 'Workflow', WORKFLOW), `Workflow at 82% with store value ${JSON.stringify(bad)}`)
+    await measure(h, [win('seven_day', 92)])
+    expectRefused(await attempt(h, 'Bash', { command: 'make test' }), `Bash at 92% with store value ${JSON.stringify(bad)}`)
   }
 })
 
 await test('usage brake saved lines: read at each reading, so an edit between readings is picked up, and an edit back to bad falls back at once', async () => {
   const h = await brakeHost()
-  await measure(h, [win('seven_day', 85)])
-  expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 85%, default')
-  h.store.set(LEVELS_KEY, { levels: [84, 86, 88, 90], at: 1 })
+  await measure(h, [win('seven_day', 81)])
+  expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 81%, default')
+  h.store.set(LEVELS_KEY, { levels: [80, 83, 88, 92, 96], at: 1 })
   expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'no read between readings')
-  await measure(h, [win('seven_day', 85)])
-  expectRefused(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 85% on 84/86/88/90')
+  await measure(h, [win('seven_day', 81)])
+  expectRefused(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 81% on 80/83/88/92/96')
   h.store.set(LEVELS_KEY, 'broken')
-  await measure(h, [win('seven_day', 85)])
-  expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 85% after the value broke: default 88')
+  await measure(h, [win('seven_day', 81)])
+  expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 81% after the value broke: default 82')
 })
 
 await test('usage brake saved lines: a reload inside a crossing, then the wind-down line raised above the reading, sends no second /safe-stop prompt', async () => {
   const h = await brakeHost({ python: pyOk() })
   await measure(h, [win('seven_day', 93)])
   same(h.submitted.length, 1, 'prompts at 93%')
-  const reloaded = await brakeHost({ python: pyOk(), seed: [...h.store, [LEVELS_KEY, { levels: [88, 90, 94, 96], at: 1 }]] })
+  const reloaded = await brakeHost({ python: pyOk(), seed: [...h.store, [LEVELS_KEY, { levels: [82, 85, 94, 96, 98], at: 1 }]] })
   await measure(reloaded, [win('seven_day', 93)])
   await measure(reloaded, [win('seven_day', 95)])
   same(reloaded.submitted.length, 0, 'prompts after the reload and the raised line')
@@ -1929,18 +2035,425 @@ await test('usage brake saved lines: moving the wind-down line mid-crossing send
   const h = await brakeHost({ python: pyOk() })
   await measure(h, [win('seven_day', 93)])
   same(h.submitted.length, 1, 'prompts at 93% on the default lines')
-  for (const lines of [[88, 90, 94, 96], [88, 90, 91, 95], [88, 90, 92, 95], [88, 90, 94, 96]]) {
+  for (const lines of [[82, 85, 94, 96, 98], [82, 85, 91, 95, 99], [82, 85, 88, 92, 96], [82, 85, 94, 96, 98]]) {
     h.store.set(LEVELS_KEY, { levels: lines, at: 1 })
     await measure(h, [win('seven_day', 93)])
     same(h.submitted.length, 1, `prompts at 93% after the lines became ${lines.join('/')}`)
   }
-  h.store.set(LEVELS_KEY, { levels: [88, 90, 92, 95], at: 1 })
-  await measure(h, [win('seven_day', 91)]) // the crossing ends under the line it began at
+  h.store.set(LEVELS_KEY, { levels: [82, 85, 88, 92, 96], at: 1 })
+  await measure(h, [win('seven_day', 87)]) // the crossing ends under the line it began at
   await measure(h, [win('seven_day', 93)])
   same(h.submitted.length, 2, 'a new crossing sends once more')
 })
 
-const fails = results.filter(r => r.startsWith('FAIL')).length
+// ---- stopping and resuming: the stop mark, the board's Resume buttons, the resume request read on the heartbeat, and the
+// usage reading a session takes from a peer. Sessions on one machine share one store: a peer host is started on the same Map.
+const iso = ms => new Date(NOW + ms).toISOString()
+const seven = (percentUsed, resetsAt = iso(3_600_000)) => ({ kind: 'seven_day', percentUsed, resetsAt })
+const THIRD = 'eeeeeeee-1111-2222-3333-444444444444'
+const handoffOf = id => '/home/u/.claude/handoffs/' + id + '.md'
+const keysNow = h => new Set(h.store.keys())
+const added = (h, before) => [...h.store.keys()].filter(k => !before.has(k)) // the keys written since `before` was taken
+const buttons = tree => kids(tree).filter(n => n.name === 'Button')
+const resumeButton = (tree, id) => buttons(tree).find(n => n.props.label === 'Resume' && String(n.props.key).includes(id))
+const resumeAll = tree => buttons(tree).find(n => n.props.label === 'Resume all stopped')
+const rowButton = (tree, id) => buttons(tree).find(n => n.props.key === 'row-' + id) // the session's own row, so a missing Resume means something
+const openBoard = h => fire(h, 'command.run', { command: 'board', args: '' })
+
+await test('safe-stop: a sent safe stop marks the session stopped, and a plan marks nothing', async () => {
+  const h = await start({ python: pyOk(), env: { HOME: '/home/u' } })
+  const planned = keysNow(h)
+  await safe(h, 'plan')
+  same(added(h, planned), [], 'keys written by a plan')
+  const sent = keysNow(h)
+  await safe(h, '')
+  assert.ok(added(h, sent).length > 0, 'a sent safe stop wrote no stop mark')
+})
+
+await test('stopped mark: a usage drop and a reload keep it, so the board still shows Resume on that row', async () => {
+  const store = new Map()
+  const h = await brakeHost({ python: pyOk(), store })
+  await measure(h, [seven(93)]) // the wind-down sends the stop
+  await measure(h, [seven(10)]) // the usage drops
+  const r = await brakeHost({ python: pyOk(), store }) // a reload: a fresh copy of the module on the same store
+  await openBoard(r)
+  assert.ok(resumeButton(await pane(r), ID), 'no Resume button on the stopped row after a usage drop and a reload')
+})
+
+await test('stopped mark: session end clears it, and so does an end for a resume', async () => {
+  for (const reason of ['other', 'resume']) {
+    const h = await start({ python: pyOk(), env: { HOME: '/home/u' } })
+    await fire(h, 'session.start', {})
+    const before = keysNow(h)
+    await safe(h, '')
+    const mark = added(h, before)
+    assert.ok(mark.length > 0, `${reason}: no stop mark before the end`)
+    await fire(h, 'session.end', { sessionId: ID, reason })
+    same(mark.filter(k => h.store.has(k)), [], `${reason}: stop mark left after the end`)
+  }
+})
+
+// The stop mark clears by the origin of a prompt, through prompt.submit. Only a prompt a person typed clears it: composer and
+// bridge. The host stamps sdk on child-session notes, CI events and auto-resumes, which no person typed, so sdk keeps the mark.
+// The host starts each turn with its text: a prompt the mod sent opens with the plugin's line, and a background notice is a tag.
+// A turn start alone clears nothing.
+const NOTICE = '<task-notification><task-id>bg1</task-id><status>completed</status></task-notification>'
+const PERSON_KINDS = new Set(['composer', 'bridge'])
+const hostTurnText = (kind, text) => (kind === 'plugin' ? 'The session-board plugin sent a message: ' + text : text)
+// The fake prompt.submit: the event goes to the hooks unchanged; the last step starts the turn with the host's text and returns the prompt as it entered.
+const submit = (h, text, kind) => chain(h, 'prompt.submit', { text, wait: false, origin: { kind } }, async e => {
+  await fire(h, 'turn.start', { text: hostTurnText(e.origin.kind, e.text), turnId: 't1' })
+  return { text: e.text, origin: e.origin }
+})
+// A stopped session on its own store, and a board host on that store that reads whether a row still shows Resume.
+async function stoppedRow() {
+  const store = new Map()
+  const s = await brakeHost({ python: pyOk(handoffOf(ID)), store, env: { HOME: '/home/u' } })
+  await safe(s, '')
+  const probe = await brakeHost({ sid: THIRD, store })
+  const resumeShown = async id => {
+    await openBoard(probe)
+    const tree = await pane(probe)
+    assert.ok(rowButton(tree, id), `no row for ${id.slice(0, 8)}, so the Resume check proves nothing`)
+    return Boolean(resumeButton(tree, id))
+  }
+  return { s, resumeShown }
+}
+
+await test('stopped mark: a prompt the person types (composer, bridge) clears it; an sdk prompt (child-session note, CI event, auto-resume), a plugin, notice, peer, schedule or continuation prompt keeps it; a turn start alone clears nothing; Resume all stopped sends the cleared session nothing', async () => {
+  // One prompt per origin, each to its own stopped session. The first row, the person's own, is the green control.
+  const rows = [
+    ['composer prompt', 'composer', 'check the build log'],
+    ['bridge prompt', 'bridge', 'check the build log'],
+    ['sdk prompt (child-session note, CI event, auto-resume)', 'sdk', 'check the build log'],
+    ['safe-stop prompt of the mod', 'plugin', lib.safeStopMessage(PROMPT, handoffOf(ID))],
+    ['resume prompt of the mod', 'plugin', lib.resumeMessage(handoffOf(ID))],
+    ['background notice', 'task-notification', NOTICE],
+    ['peer message', 'peer', 'a message from another session'],
+    ['scheduled prompt', 'scheduled-trigger', 'the scheduled check'],
+    ['auto-continuation', 'auto-continuation', 'continue'],
+  ]
+  for (const [label, kind, text] of rows) {
+    const { s, resumeShown } = await stoppedRow()
+    assert.ok(await resumeShown(ID), `${label}: no Resume on the stopped row before the prompt`)
+    await submit(s, text, kind)
+    const shown = await resumeShown(ID)
+    assert.equal(shown, !PERSON_KINDS.has(kind), PERSON_KINDS.has(kind) ? `${label}: the person's prompt did not clear the stop mark` : `${label}: the prompt cleared the stop mark`)
+  }
+  // A turn start alone, with no prompt before it, clears nothing.
+  const turn = await stoppedRow()
+  assert.ok(await turn.resumeShown(ID), 'a turn start alone: no Resume on the stopped row before the turn start')
+  await fire(turn.s, 'turn.start', { text: 'check the build log', turnId: 't1' })
+  assert.ok(await turn.resumeShown(ID), 'a turn start alone cleared the stop mark')
+  // The person's prompt clears a's mark and b keeps its own; Resume all stopped sends a nothing and sends b its prompt.
+  const store = new Map()
+  const a = await brakeHost({ python: pyOk(handoffOf(ID)), store, env: { HOME: '/home/u' } })
+  await safe(a, '')
+  const b = await brakeHost({ sid: OTHER, python: pyOk(handoffOf(OTHER)), store, env: { HOME: '/home/u' } })
+  await safe(b, '')
+  await submit(a, 'check the build log', 'composer')
+  const c = await brakeHost({ sid: THIRD, store })
+  await openBoard(c)
+  const tree = await pane(c)
+  assert.ok(rowButton(tree, ID), 'no row for the session the person typed in, so the Resume check below proves nothing')
+  assert.ok(!resumeButton(tree, ID), 'Resume still shows on the row the person typed in')
+  assert.ok(resumeButton(tree, OTHER), 'no Resume on the row still stopped')
+  const sent = [a.submitted.length, b.submitted.length]
+  await resumeAll(tree).props.onPress()
+  await settle()
+  await tickBeat(a)
+  await tickBeat(b)
+  same(a.submitted.length, sent[0], 'Resume all stopped sent the session the person typed in a prompt')
+  same(b.submitted.length, sent[1] + 1, 'Resume all stopped: the still-stopped session got no prompt')
+})
+
+await test('usage brake: a session whose own reading is older uses a peer\'s newer reading of its account; another account, an older peer reading and no reading of its own change nothing', async () => {
+  // (a) Same account: the peer's 96% is newer than this session's 40%, so this session's call is refused.
+  let store = new Map()
+  const own = await brakeHost({ store })
+  await measure(own, [seven(40)])
+  const peer = await brakeHost({ sid: OTHER, store })
+  peer.now = NOW + 1000
+  await measure(peer, [seven(96)])
+  await fire(own, 'turn.start', {}) // the turn starts: the peer's reading is loaded here, not on the call
+  expectRefused(await attempt(own, 'Workflow', { script: 'x' }), 'a 40% session while a newer peer reading of its account is 96%')
+  // (b) Another account: the peer's reading is not used.
+  store = new Map()
+  const own2 = await brakeHost({ store })
+  await measure(own2, [seven(40)])
+  const other = await brakeHost({ sid: OTHER, store })
+  other.now = NOW + 1000
+  await measure(other, [seven(96, iso(7_200_000))])
+  await fire(own2, 'turn.start', {})
+  expectRuns(await attempt(own2, 'Workflow', { script: 'x' }), 'a 40% session while a peer on another account reads 96%')
+  // (c) An older peer reading never lowers this session's newer 96%.
+  store = new Map()
+  const older = await brakeHost({ sid: OTHER, store })
+  await measure(older, [seven(10)])
+  const own3 = await brakeHost({ store })
+  own3.now = NOW + 1000
+  await measure(own3, [seven(96)])
+  await fire(own3, 'turn.start', {})
+  expectRefused(await attempt(own3, 'Workflow', { script: 'x' }), 'a 96% session while an older peer reading of its account is 10%')
+  // (d) A session with no reading of its own uses none.
+  store = new Map()
+  const reader = await brakeHost({ sid: OTHER, store })
+  reader.now = NOW + 1000
+  await measure(reader, [seven(96)])
+  const none = await brakeHost({ store })
+  await fire(none, 'turn.start', {})
+  expectRuns(await attempt(none, 'Workflow', { script: 'x' }), 'a session with no reading of its own while a peer reads 96%')
+})
+
+await test('usage brake: a peer reading sets no level once its seven-day window has reset', async () => {
+  const store = new Map()
+  const own = await brakeHost({ store })
+  await measure(own, [seven(40)])
+  const peer = await brakeHost({ sid: OTHER, store })
+  peer.now = NOW + 1000
+  await measure(peer, [seven(96)])
+  await fire(own, 'turn.start', {})
+  expectRefused(await attempt(own, 'Workflow', { script: 'x' }), 'a 40% session while a peer reads 96% in a window that runs')
+  own.now = NOW + 4_000_000 // past the reset at NOW + 3600000, with no new reading from either session
+  await fire(own, 'turn.start', {}) // the turn starts after the reset: the peer's window has reset, so it sets no level
+  expectRuns(await attempt(own, 'Workflow', { script: 'x' }), 'a 40% session after the peer window reset')
+})
+
+await test('board: a stopped row has a Resume button, the pane has Resume all stopped, and a row not stopped has no Resume button', async () => {
+  const store = new Map()
+  const stopped = await brakeHost({ python: pyOk(), store, env: { HOME: '/home/u' } })
+  await safe(stopped, '')
+  const other = await brakeHost({ sid: OTHER, store })
+  await openBoard(other)
+  const tree = await pane(other)
+  assert.ok(resumeButton(tree, ID), 'no Resume button on the stopped row')
+  assert.ok(resumeAll(tree), 'the pane has no Resume all stopped button')
+  assert.ok(!resumeButton(tree, OTHER), 'a row that is not stopped has a Resume button')
+})
+
+// The pane's texts, its button labels included, that say a session was not told to stop.
+async function notToldCount(h) {
+  await openBoard(h)
+  const tree = await pane(h)
+  return [...paneTexts(tree), ...buttons(tree).map(b => b.props.label)].filter(t => /not told/i.test(String(t))).length
+}
+
+await test('board: a session not marked stopped says it was not told while the newest reading of its account is at or over 88%', async () => {
+  // A peer on the same account reads `peerPct`; the peer's own row is stopped at 88% and up, so only this session can say "not told".
+  const told = async (peerPct, peerResets) => {
+    const store = new Map()
+    const c = await brakeHost({ store, python: pyOk() })
+    await measure(c, [seven(40)])
+    const p = await brakeHost({ sid: OTHER, store, python: pyOk() })
+    p.now = NOW + 1000
+    await measure(p, [seven(peerPct, peerResets)])
+    return notToldCount(c)
+  }
+  same(await told(88), 1, 'rows that say not told, with the peer on the same account at 88%')
+  same(await told(87), 0, 'rows that say not told, with the peer on the same account at 87%')
+  same(await told(88, iso(7_200_000)), 0, 'rows that say not told, with the peer on another account at 88%')
+})
+
+await test('resume: a press saves a request; the stopped session reads it on its next beat, deletes it, and submits one resume prompt to itself', async () => {
+  const store = new Map()
+  const s = await brakeHost({ python: pyOk(), store, env: { HOME: '/home/u' } })
+  const beforeStop = keysNow(s)
+  await safe(s, '')
+  const mark = added(s, beforeStop)
+  assert.ok(mark.length > 0, 'no stop mark to resume from')
+  const sent = s.submitted.length
+  await tickBeat(s)
+  same(s.submitted.length, sent, 'prompts from a beat alone, with no press')
+  const c = await brakeHost({ sid: OTHER, store })
+  await openBoard(c)
+  const button = resumeButton(await pane(c), ID)
+  assert.ok(button, 'no Resume button on the stopped row')
+  const beforePress = keysNow(c)
+  await button.props.onPress()
+  await settle()
+  const request = added(c, beforePress)
+  assert.ok(request.length > 0, 'the press saved no request')
+  await tickBeat(c)
+  same(c.submitted.length, 0, 'prompts to the session that pressed')
+  await tickBeat(s)
+  same(s.submitted.length, sent + 1, 'prompts to the stopped session on its beat')
+  const text = s.submitted[sent]
+  assert.match(text, /resume/i, `the prompt does not say resume: ${text}`)
+  assert.ok(text.includes(HANDOFF), `the prompt does not name its own handoff: ${text}`)
+  assert.match(text, /next steps/i, `the prompt does not say go on from its next steps: ${text}`)
+  assert.ok(!text.includes(OTHER), `the prompt names another session: ${text}`)
+  same(mark.concat(request).filter(k => s.store.has(k)), [], 'the stop mark or the request is still there after the resume')
+  await tickBeat(s)
+  same(s.submitted.length, sent + 1, 'prompts on a second beat')
+  same(s.beats.filter(b => b.live).map(b => b.ms), [lib.HEARTBEAT_MS], 'live beats after the resume')
+})
+
+await test('resume: a request waits while the live level is at or over 88%, and goes on the first beat under it', async () => {
+  const store = new Map()
+  const s = await brakeHost({ python: pyOk(), store, env: { HOME: '/home/u' } })
+  await measure(s, [seven(88)]) // the wind-down sends the stop prompt once
+  const stops = s.submitted.length
+  const c = await brakeHost({ sid: OTHER, store })
+  await openBoard(c)
+  const button = resumeButton(await pane(c), ID)
+  assert.ok(button, 'no Resume button on the stopped row')
+  const beforePress = keysNow(s)
+  await button.props.onPress()
+  await settle()
+  const request = added(s, beforePress)
+  assert.ok(request.length > 0, 'the press saved no request')
+  await tickBeat(s)
+  await tickBeat(s)
+  same(s.submitted.length, stops, 'resume prompts at 88%')
+  assert.ok(request.every(k => s.store.has(k)), 'the request was kept at 88%')
+  await measure(s, [seven(87)])
+  await tickBeat(s)
+  same(s.submitted.length, stops + 1, 'resume prompts on the first beat under 88%')
+  assert.match(s.submitted[stops], /resume/i, `the prompt does not say resume: ${s.submitted[stops]}`)
+  same(request.filter(k => s.store.has(k)), [], 'the request left after it was read')
+})
+
+await test('resume all stopped: each stopped session gets its own resume prompt on its beat; a session that is not stopped gets none', async () => {
+  const store = new Map()
+  const a = await brakeHost({ python: pyOk(handoffOf(ID)), store, env: { HOME: '/home/u' } })
+  await safe(a, '')
+  const b = await brakeHost({ sid: OTHER, python: pyOk(handoffOf(OTHER)), store, env: { HOME: '/home/u' } })
+  await safe(b, '')
+  const n = await brakeHost({ sid: THIRD, python: pyOk(handoffOf(THIRD)), store })
+  const sent = [a.submitted.length, b.submitted.length, n.submitted.length]
+  await openBoard(n)
+  const all = resumeAll(await pane(n))
+  assert.ok(all, 'the pane has no Resume all stopped button')
+  await all.props.onPress()
+  await settle()
+  await tickBeat(a)
+  await tickBeat(b)
+  await tickBeat(n)
+  same(a.submitted.length, sent[0] + 1, 'resume prompts to the first stopped session')
+  same(b.submitted.length, sent[1] + 1, 'resume prompts to the second stopped session')
+  same(n.submitted.length, sent[2], 'resume prompts to a session that is not stopped')
+  assert.ok(a.submitted[sent[0]].includes(handoffOf(ID)) && !a.submitted[sent[0]].includes(OTHER), `first prompt names the wrong session: ${a.submitted[sent[0]]}`)
+  assert.ok(b.submitted[sent[1]].includes(handoffOf(OTHER)) && !b.submitted[sent[1]].includes(ID), `second prompt names the wrong session: ${b.submitted[sent[1]]}`)
+})
+
+// ---- /brake usage <word> <n> and /brake load. The mode file is the mod's own $.fs write to <config dir>/state/brake-mode.json,
+// the file the reader (guard_load_brake.brake_mode) reads. Only the owner's attended write sets it.
+const LOAD_CFG = '/home/u/.claude'
+const LOAD_FILE = LOAD_CFG + '/state/brake-mode.json'
+const loadHost = (opts = {}) => brakeHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '1' }, ...opts })
+const runs = h => h.pythonCalls.length + h.gitCalls.length + h.agentCalls.length
+const modeFile = h => JSON.parse(h.files.get(LOAD_FILE))
+
+await test('usage brake /brake usage <word> <n>: each word sets its one line, the forgiving words and 89% too; the other four lines stay', async () => {
+  for (const [args, want] of [
+    ['usage workflows 84', [84, 85, 88, 92, 96]],
+    ['usage sessions 86', [82, 86, 88, 92, 96]],
+    ['usage wind down 89%', [82, 85, 89, 92, 96]],
+    ['usage winddown 89', [82, 85, 89, 92, 96]],
+    ['usage save 94', [82, 85, 88, 94, 96]],
+    ['usage hard stop 94', [82, 85, 88, 92, 94]],
+    ['usage hardstop 98', [82, 85, 88, 92, 98]],
+  ]) {
+    const h = await brakeHost()
+    const r = await brakeCmd(h, args)
+    same(h.store.get(LEVELS_KEY)?.levels, want, `${args}: saved lines`)
+    assert.match(r.text, new RegExp(want.join(' ')), `${args}: the reply does not name the lines in force`)
+  }
+  const saved = await brakeHost({ seed: [[LEVELS_KEY, { levels: [60, 70, 80, 90, 95], at: 1 }]] })
+  await brakeCmd(saved, 'usage save 91')
+  same(saved.store.get(LEVELS_KEY)?.levels, [60, 70, 80, 91, 95], 'the one-line edit starts from the saved lines: save 91 on 60/70/80/90/95')
+  const plugin = await brakeHost()
+  await brakeCmd(plugin, 'usage sessions 84', { kind: 'plugin' })
+  assert.equal(plugin.store.has(LEVELS_KEY), false, 'a plugin-origin one-line save wrote the store')
+})
+
+await test('usage brake /brake load write: the owner\'s attended write sets <config dir>/state/brake-mode.json to exactly {mode, until, id, at}; 8h and 30m set until, no length leaves it null; no process starts', async () => {
+  const h = await loadHost()
+  const before = runs(h)
+  await brakeCmd(h, 'load turbo 8h')
+  assert.ok(h.files.has(LOAD_FILE), `scope: load turbo 8h wrote no file at ${LOAD_FILE}`)
+  const j = modeFile(h)
+  same(Object.keys(j).sort(), ['at', 'id', 'mode', 'until'], 'the mode file keys')
+  assert.equal(j.mode, 'turbo', 'the mode')
+  assert.match(j.until, /(Z|\+00:00)$/, 'until is an ISO UTC instant')
+  assert.equal(Date.parse(j.until), NOW + 8 * 3600_000, 'until is 8 hours after now')
+  assert.equal(j.id, ID, 'id is the session')
+  assert.equal(Date.parse(j.at), NOW, 'at is now')
+  assert.equal(runs(h), before, 'the load write started a process')
+  await brakeCmd(h, 'load light 30m')
+  assert.equal(modeFile(h).mode, 'light', 'load light 30m: the mode')
+  assert.equal(Date.parse(modeFile(h).until), NOW + 30 * 60_000, 'load light 30m: until is 30 minutes after now')
+  await brakeCmd(h, 'load light')
+  assert.equal(modeFile(h).until, null, 'load light with no length: until is null')
+  await brakeCmd(h, 'load normal')
+  assert.equal(modeFile(h).mode, 'normal', 'load normal leaves a file that reads normal')
+  assert.equal(modeFile(h).until, null, 'load normal: until is null')
+})
+
+await test('usage brake /brake load: reads the mode file; no file, or a turbo file whose until has passed, reads normal; a live turbo file names turbo and its end', async () => {
+  const none = await loadHost()
+  assert.match((await brakeCmd(none, 'load')).text, /normal/i, 'scope: /brake load with no mode file names normal')
+  const live = await loadHost({ files: new Map([[LOAD_FILE, JSON.stringify({ mode: 'turbo', until: new Date(NOW + 3600_000).toISOString(), id: ID, at: new Date(NOW).toISOString() })]]) })
+  const lt = (await brakeCmd(live, 'load')).text
+  assert.match(lt, /turbo/i, 'a live turbo file: /brake load names turbo')
+  assert.match(lt, /until/i, 'a live turbo file: /brake load names when the mode ends')
+  const ended = await loadHost({ files: new Map([[LOAD_FILE, JSON.stringify({ mode: 'turbo', until: new Date(NOW - 1000).toISOString(), id: ID, at: new Date(NOW - 3600_000).toISOString() })]]) })
+  const et = (await brakeCmd(ended, 'load')).text
+  assert.match(et, /normal/i, 'a turbo file whose until has passed: /brake load names normal')
+  assert.doesNotMatch(et, /turbo/i, 'a turbo file whose until has passed: /brake load still names turbo')
+})
+
+await test('usage brake /brake load write: refused unless the owner typed it in an attended session; the attended flag is the hook env, not env.get; an unread or missing flag says to type brake turbo', async () => {
+  for (const [label, opts, origin, saysTurbo] of [
+    ['the hook env says not attended while env.get says attended', { hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '0' }, env: { CLAUDE_CONFIG_DIR: LOAD_CFG, CLAUDE_CODE_SESSION_ATTENDED: '1' } }, undefined, false],
+    ['the hook env cannot be read', { hookEnvThrows: true }, undefined, true],
+    ['the hook env has no attended flag', { hookEnv: {} }, undefined, true],
+    ['a plugin wrote the command', {}, { kind: 'plugin' }, false],
+  ]) {
+    const control = await loadHost()
+    await brakeCmd(control, 'load turbo 8h')
+    assert.ok(control.files.has(LOAD_FILE), `scope: the control, with nothing broken, writes the file (before: ${label})`)
+    const h = await loadHost(opts)
+    const r = await brakeCmd(h, 'load turbo 8h', origin)
+    assert.equal(h.files.has(LOAD_FILE), false, `${label}: the mode file was written`)
+    if (saysTurbo) assert.match(r.text, /brake turbo/, `${label}: the reply does not say to type brake turbo`)
+  }
+})
+
+await test('usage brake /brake load write: a mode other than light, turbo or normal, a length other than <n>h or <n>m, or an extra word saves nothing', async () => {
+  const control = await loadHost()
+  await brakeCmd(control, 'load turbo 8h')
+  assert.ok(control.files.has(LOAD_FILE), 'scope: load turbo 8h writes the file, the control for the refusals below')
+  for (const bad of ['load loud 8h', 'load turbo 2d', 'load turbo for a while', 'load turbo 8h please', 'load turbo h']) {
+    const h = await loadHost()
+    await brakeCmd(h, bad)
+    assert.equal(h.files.has(LOAD_FILE), false, `"${bad}" wrote the mode file`)
+  }
+})
+
+await test('usage brake: /brake light, turbo or normal without the word load writes nothing and names the form /brake load', async () => {
+  const control = await loadHost()
+  await brakeCmd(control, 'load turbo 8h')
+  assert.ok(control.files.has(LOAD_FILE), 'scope: load turbo 8h writes the file, the control for the refusals below')
+  for (const mode of ['light', 'turbo', 'normal']) {
+    const h = await loadHost()
+    const r = await brakeCmd(h, mode)
+    assert.equal(h.files.has(LOAD_FILE), false, `/brake ${mode}: wrote the mode file`)
+    assert.match(r.text, /brake load/, `/brake ${mode}: the reply does not give the form /brake load ${mode}`)
+  }
+})
+
+await test('usage brake /brake load write: a cloud session writes no mode file and says it is cloud', async () => {
+  const control = await loadHost()
+  await brakeCmd(control, 'load turbo 8h')
+  assert.ok(control.files.has(LOAD_FILE), 'scope: load turbo 8h writes the file outside a cloud session, the control')
+  const h = await loadHost({ env: { CLAUDE_CONFIG_DIR: LOAD_CFG, CLAUDE_CODE_REMOTE: 'true' }, hookEnv: { CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_CODE_REMOTE: 'true' } })
+  const r = await brakeCmd(h, 'load turbo 8h')
+  assert.equal(h.files.has(LOAD_FILE), false, 'a cloud session wrote the mode file')
+  assert.match(r.text, /cloud/i, 'the cloud refusal does not say cloud')
+})
+
+const fails =results.filter(r => r.startsWith('FAIL')).length
 console.log(results.join('\n'))
 console.log(`session-board pins: ${results.length - fails} pass, ${fails} fail of ${results.length}`)
 if (fails || results.length === 0) process.exitCode = 1

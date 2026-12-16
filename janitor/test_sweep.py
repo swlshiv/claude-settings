@@ -18,6 +18,7 @@ itself, never typed by hand through a shell, the same way hooks/test_guard.py dr
 fixtures.
 """
 import argparse
+import ast
 import concurrent.futures
 import contextlib
 import errno
@@ -4082,6 +4083,57 @@ class AllCwdsMacosTests(unittest.TestCase):
             sweep.sys.platform = real
 
 
+# --------------------------------------------------------------------------- the typed time bounds
+
+
+def _is_number_literal(node):
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        node = node.operand
+    return isinstance(node, ast.Constant) and type(node.value) in (int, float)
+
+
+def _typed_timeouts(fn):
+    """`(line, text)` for each number typed as a `timeout=` keyword or as a number default of a
+    parameter named `timeout` inside FN, read from the parser's tree (a string that holds the word
+    is not a call)."""
+    found = []
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg == "timeout" and _is_number_literal(kw.value):
+                    found.append((kw.lineno, "timeout=%s" % ast.unparse(kw.value)))
+    args = fn.args
+    positional = args.posonlyargs + args.args
+    pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults))
+    pairs += list(zip(args.kwonlyargs, args.kw_defaults))
+    for arg, default in pairs:
+        if arg.arg == "timeout" and default is not None and _is_number_literal(default):
+            found.append((default.lineno, "a default of %s on timeout" % ast.unparse(default)))
+    return found
+
+
+class TypedTimeBoundTests(unittest.TestCase):
+    """The sweep's reads set no time bound of their own. A run stops on time only on a hang (decision
+    `hang-stop`), so a number typed into one of these calls is a limit nobody set."""
+
+    NAMED = ("sim_read_devices", "sim_tier", "_open_file_holders", "_open_files_under",
+             "_all_cwds_macos", "_read_all_cwds_macos")
+
+    def test_the_sixty_second_reads_set_no_typed_timeout(self):
+        with open(os.path.join(HERE, "sweep.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename="sweep.py")
+        defs = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+        missing = [name for name in self.NAMED if name not in defs]
+        self.assertEqual(missing, [], "janitor/sweep.py has no function this case names: %s" % missing)
+        typed = []
+        for name in self.NAMED:
+            for line, text in _typed_timeouts(defs[name]):
+                typed.append("%s, line %d: %s" % (name, line, text))
+        self.assertEqual(typed, [],
+                         "a typed time bound is still set in the sweep's reads, so a run can stop on a "
+                         "limit nobody set:\n  %s" % "\n  ".join(typed))
+
+
 # --------------------------------------------------------------------------- the preview cache
 
 
@@ -5188,17 +5240,24 @@ class AgentEndLogConcurrencyTests(unittest.TestCase):
                 .replace("__DONE_BY__", repr(cls.BOUND_DONE_BY)))
 
     def test_the_real_done_deadline_sits_inside_the_hook_limit(self):
-        """The done row stops waiting at agent_end_reap.LOG_DONE_BY seconds into the hook, and the harness
-        kills the hook at the SubagentStop `timeout` in settings.json. The first must stay inside the second,
-        or the bound case below scales its waits from a deadline the harness never lets the hook reach."""
+        """The done row stops waiting at agent_end_reap.LOG_DONE_BY seconds into the hook. The app kills the hook
+        at the SubagentStop entry's own `timeout` in settings.json when the entry sets one, and otherwise at the
+        app's command-hook limit, the row `command-hook-timeout` of hooks/limits.json. The entry sets no timeout
+        of its own (decision hang-stop). The first must stay inside the limit that applies, or the bound case
+        below scales its waits from a deadline the app never lets the hook reach."""
         import agent_end_reap
+        import limits
         with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as handle:
             settings = json.load(handle)
-        limits = [hook["timeout"] for entry in settings["hooks"]["SubagentStop"] for hook in entry["hooks"]
-                  if "agent_end_reap.py" in hook.get("command", "")]
-        self.assertEqual(len(limits), 1, "want one agent_end_reap.py hook on SubagentStop: %r" % limits)
-        self.assertLess(agent_end_reap.LOG_DONE_BY, limits[0],
-                        "LOG_DONE_BY %s is not inside the hook limit %s" % (agent_end_reap.LOG_DONE_BY, limits[0]))
+        reaps = [hook for entry in settings["hooks"]["SubagentStop"] for hook in entry["hooks"]
+                 if "agent_end_reap.py" in hook.get("command", "")]
+        self.assertEqual(len(reaps), 1, "want one agent_end_reap.py hook on SubagentStop: %r" % reaps)
+        hook_limit = reaps[0].get("timeout", limits.limit(limits.COMMAND_HOOK_ROW))
+        self.assertLess(agent_end_reap.LOG_DONE_BY, hook_limit,
+                        "LOG_DONE_BY %s is not inside the hook limit %s" % (agent_end_reap.LOG_DONE_BY, hook_limit))
+        self.assertNotIn("timeout", reaps[0],
+                         "the SubagentStop reap hook sets its own timeout %r; it must take the app's limit"
+                         % reaps[0].get("timeout"))
 
     def test_a_held_log_lock_keeps_the_hook_inside_its_bound(self):
         """The hook's bound with the payload log lock held for the whole run, where the per-call waits live:
@@ -5608,7 +5667,8 @@ class AgentEndLogReadTests(unittest.TestCase):
 
 class AgentEndReapBatchTests(unittest.TestCase):
     """janitor/agent_end_reap.py reads every process's cwd in ONE batch call, never one call per
-    pid: about 1,300 pids at 27 ms each overrun the 60 s hook timeout. The fake table answers
+    pid: about 1,300 pids at 27 ms each take about 35 s in one hook run. No limit of ours stops that
+    run; the app's own hook limit applies. The fake table answers
     `lsof` only (macOS cwd read), and counts every `lsof` call. A per-pid read carries `-p PID`,
     a batch read does not."""
 
@@ -5835,6 +5895,175 @@ class AgentEndReapTests(unittest.TestCase):
                 raws = [json.loads(line)["raw"] for line in handle.read().splitlines()]
         self.assertEqual(len(denied), 1, "the injected PermissionError was never reached")
         self.assertIn("payload 3", raws)
+
+    # The token log (decision agent-end-reap-stops-what-a-finished-agent-left, "The token log"). Each case runs one
+    # SubagentStop payload through main(), as the hook does. The agent id names no worktree, so the reap stays out.
+    USAGE_A = {"input_tokens": 10, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 100, "output_tokens": 7}
+    USAGE_B = {"input_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 300, "output_tokens": 9}
+
+    def token_folder(self):
+        """A fresh folder under this run's temp root. It holds the config dir the case sets for main()."""
+        folder = tempfile.mkdtemp(prefix="tokens_", dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, folder, True)
+        return folder
+
+    def end_agent(self, folder, transcript):
+        """Runs one SubagentStop payload through main() with CLAUDE_CONFIG_DIR at FOLDER. A None TRANSCRIPT leaves
+        agent_transcript_path out of the payload. Returns main()'s exit code."""
+        payload = {"hook_event_name": "SubagentStop", "agent_id": "tokagent01", "agent_type": "general-purpose",
+                   "cwd": self.repo}
+        if transcript is not None:
+            payload["agent_transcript_path"] = transcript
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": folder}), \
+                mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))):
+            return self.reap.main()
+
+    def token_lines(self, folder):
+        """The token log's lines as written, or [] when no log exists, so a missing log fails a count, not a read."""
+        path = os.path.join(folder, "state", "agent-end-tokens.jsonl")
+        if not os.path.exists(path):
+            return []
+        with io.open(path, encoding="utf-8") as handle:
+            return handle.read().splitlines()
+
+    def write_transcript(self, folder, entries):
+        """An agent transcript under FOLDER, one JSON line per entry. Returns its path."""
+        path = os.path.join(folder, "agent-transcripts", "agent-tok-%s.jsonl" % uuid.uuid4().hex[:10])
+        write(path, "".join(json.dumps(entry) + "\n" for entry in entries))
+        return path
+
+    @staticmethod
+    def brief_entry(text):
+        return {"type": "user", "message": {"role": "user", "content": text}}
+
+    @staticmethod
+    def reply_entry(message_id, usage=None):
+        message = {"id": message_id, "role": "assistant", "model": "claude-haiku-5-5",
+                   "content": [{"type": "text", "text": "done"}]}
+        if usage is not None:
+            message["usage"] = usage
+        return {"type": "assistant", "message": message}
+
+    @contextlib.contextmanager
+    def counted_opens(self, names):
+        """Yields a list that gets (basename, mode) for each open() the reaper makes on a file whose basename is in
+        NAMES. Each open goes on to the real one."""
+        real_open = io.open
+        opened = []
+
+        def counting_open(file, mode="r", *args, **kwargs):
+            name = os.path.basename(str(file))
+            if name in names:
+                opened.append((name, mode))
+            return real_open(file, mode, *args, **kwargs)
+
+        with mock.patch.object(self.reap, "open", new=counting_open, create=True):
+            yield opened
+
+    def test_an_agent_end_reads_its_transcript_once_and_appends_one_token_line(self):
+        """One agent end reads its transcript once and appends one token line."""
+        folder = self.token_folder()
+        transcript = self.write_transcript(folder, [self.brief_entry("review the diff"),
+                                                    self.reply_entry("msg-1", self.USAGE_A)])
+        with self.counted_opens({os.path.basename(transcript), "agent-end-tokens.jsonl"}) as opened:
+            self.assertEqual(self.end_agent(folder, transcript), 0)
+        reads = [mode for name, mode in opened if name == os.path.basename(transcript)]
+        appends = [mode for name, mode in opened if name == "agent-end-tokens.jsonl" and "a" in mode]
+        with self.subTest(arm="transcript reads"):
+            self.assertEqual(len(reads), 1, "one agent end read its transcript %d times, want 1" % len(reads))
+        with self.subTest(arm="token log appends"):
+            self.assertEqual(len(appends), 1, "one agent end made %d appends to the token log, want 1" % len(appends))
+        lines = self.token_lines(folder)
+        with self.subTest(arm="token log lines"):
+            self.assertEqual(len(lines), 1, "one agent end wrote %d token lines, want 1" % len(lines))
+
+    def test_a_message_that_repeats_its_usage_counts_once(self):
+        """A message whose usage repeats on two lines counts once in the token line."""
+        folder = self.token_folder()
+        transcript = self.write_transcript(folder, [
+            self.brief_entry("review the diff"),
+            self.reply_entry("msg-1", self.USAGE_A),
+            self.reply_entry("msg-1", self.USAGE_A),  # a second line of the same message, with the same usage
+            self.reply_entry("msg-2", self.USAGE_B)])
+        self.assertEqual(self.end_agent(folder, transcript), 0)
+        lines = self.token_lines(folder)
+        self.assertEqual(len(lines), 1, "one agent end wrote %d token lines, want 1" % len(lines))
+        line = json.loads(lines[0])
+        # msg-1 counts 10 + 5 + 7 = 22 once, msg-2 counts 20 + 0 + 9 = 29: 51. Its peak is msg-2's 20 + 0 + 300.
+        with self.subTest(arm="new_tokens"):
+            self.assertEqual(line["new_tokens"], 51,
+                             "new_tokens is %r, want 51: each message counts once" % line["new_tokens"])
+        with self.subTest(arm="peak_context"):
+            self.assertEqual(line["peak_context"], 320, "peak_context is %r, want 320" % line["peak_context"])
+
+    def test_an_agent_end_whose_transcript_holds_no_usage_writes_no_token_line(self):
+        """An agent end whose transcript holds no usage writes no token line."""
+        folder = self.token_folder()
+        transcript = self.write_transcript(folder, [self.brief_entry("review the diff"), self.reply_entry("msg-1")])
+        self.assertEqual(self.end_agent(folder, transcript), 0)
+        self.assertEqual(self.token_lines(folder), [],
+                         "an agent end whose transcript holds no usage wrote a token line")
+
+    def test_an_agent_end_with_no_transcript_writes_no_token_line(self):
+        """An agent end with no transcript writes no token line and exits 0."""
+        for arm in ("the payload has no agent_transcript_path", "the transcript file does not exist"):
+            with self.subTest(arm=arm):
+                folder = self.token_folder()
+                transcript = None if arm.startswith("the payload") else os.path.join(folder, "gone.jsonl")
+                self.assertEqual(self.end_agent(folder, transcript), 0,
+                                 "an agent end with %s did not exit 0" % arm)
+                self.assertEqual(self.token_lines(folder), [], "an agent end with %s wrote a token line" % arm)
+
+    def test_a_token_line_holds_no_brief_text_and_no_path(self):
+        """The token line holds its fields, each with the value of the agent that ended, and no brief text or
+        transcript path. The brief's first line is a round marker, so the round field has a value to check."""
+        folder = self.token_folder()
+        brief_mark = "BRIEF-MARK-%s" % uuid.uuid4().hex[:12]
+        transcript = self.write_transcript(folder, [self.brief_entry("Round 2 of 3\nreview the diff. %s" % brief_mark),
+                                                    self.reply_entry("msg-1", self.USAGE_A)])
+        self.assertEqual(self.end_agent(folder, transcript), 0)
+        lines = self.token_lines(folder)
+        self.assertEqual(len(lines), 1, "one agent end wrote %d token lines, want 1" % len(lines))
+        line = lines[0]
+        for arm, leaked in (("brief text", brief_mark), ("transcript path", transcript),
+                            ("transcript file name", os.path.basename(transcript))):
+            with self.subTest(arm=arm):
+                self.assertNotIn(leaked, line, "the token line holds the %s: %s" % (arm, line))
+        record = json.loads(line)
+        with self.subTest(arm="keys"):
+            # copy-of: janitor/agent_end_reap.py: the product builds the token line inline, so no constant can be read; the decision names these seven fields
+            self.assertEqual(sorted(record), sorted(["at", "agent", "type", "round", "model",
+                                                     "new_tokens", "peak_context"]),
+                             "the token line's keys are %r" % sorted(record))
+        for field, want in (("agent", "tokagent01"), ("type", "general-purpose"),
+                            ("round", 2), ("model", "claude-haiku-5-5")):
+            with self.subTest(arm=field):
+                self.assertEqual(record.get(field), want,
+                                 "the token line's %s is %r, want %r" % (field, record.get(field), want))
+        with self.subTest(arm="at"):
+            # A shape check only: the stamp is the end time, and no case reads the clock or its offset.
+            self.assertRegex(str(record.get("at")), r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4}$",
+                             "the token line's at is %r" % record.get("at"))
+
+    def test_the_round_field_follows_the_brief_marker(self):
+        """The round field is the round a brief names, `fix-verifier` for a fix check, and None for a builder's
+        try."""
+        arms = (
+            ("Round N of 3 (fix check) brief", "Round 2 of 3 (fix check)\nreview the fix", "fix-verifier"),
+            ("Fix check brief", "Fix check\nreview the fix", "fix-verifier"),
+            ("Try N of 3 brief", "Try 2 of 3\nbuild the fix", None),
+            ("Round N of 3 brief", "Round 2 of 3\nreview the diff", 2),
+        )
+        for arm, brief, want in arms:
+            with self.subTest(arm=arm):
+                folder = self.token_folder()
+                transcript = self.write_transcript(folder, [self.brief_entry(brief),
+                                                            self.reply_entry("msg-1", self.USAGE_A)])
+                self.assertEqual(self.end_agent(folder, transcript), 0)
+                lines = self.token_lines(folder)
+                self.assertEqual(len(lines), 1, "one agent end wrote %d token lines, want 1" % len(lines))
+                round_field = json.loads(lines[0]).get("round")
+                self.assertEqual(round_field, want, "the %s logged round %r, want %r" % (arm, round_field, want))
 
 
 MISSING = object()  # payload_extra's value for a payload with no background_tasks field

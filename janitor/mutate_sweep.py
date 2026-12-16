@@ -974,14 +974,14 @@ MUTATIONS = [
     # The re-read before a removal runs only where the shared table is on (macOS), so its case reads darwin.
     ('build dirs: the build pass uses no fresh process read',
      'agent_end_reap',
-     '            again = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))',
+     '            again = all_cwds()',
      '            again = []',
      'test_a_build_started_during_the_hook_keeps_its_build_folders_on_macos',
      "posix"),
     # The first read is the only process read where sharing is off (Linux). Its case runs on this platform.
     ('build dirs: the first process read is skipped where sharing is off',
      'agent_end_reap',
-     '    cwds = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))',
+     '    cwds = all_cwds()',
      '    cwds = []',
      'test_a_build_started_during_the_hook_keeps_its_build_folders',
      "linux"),
