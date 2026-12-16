@@ -295,9 +295,8 @@ if [ -n "$SRC" ] && is_linked_worktree "$SRC"; then
 fi
 
 # The id of this run, and the stamp it puts in the guard files: stage_file (cloud) replaces the whole placeholder
-# line in guard.py and guard_*.py with it, the same stamp install.ps1 and its post-merge hook write, so
-# hooks/guard.py can tell a half-installed set from a whole one. STAMP_PLACEHOLDER is the same literal as
-# $StampPlaceholder in install.ps1 (sh cannot share that code); an optional CR before the line end is kept.
+# line in guard.py and guard_*.py with it, so hooks/guard.py can tell a half-installed set from a whole one.
+# STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an optional CR before the line end is kept.
 INSTALL_ID_VALUE="$(date +%Y%m%d%H%M%S)$$"
 STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
 # The launcher settings.json runs in place of guard.py. It is no guard module (no guard_ name), yet it carries the
@@ -317,7 +316,7 @@ mv_retry() {
 
 # ---- one install at a time, one start line and one end line in the install log --------------------
 # Decision install-hooks-whole. The lock is a file made with noclobber, so only one run makes
-# it. install.ps1 and its post-merge hook take the same file, so the three paths wait on each other.
+# it. install.ps1 starts this script, so it takes the same file; the session-start refresh re-runs install.sh and waits on it too.
 # A run waits CLAUDE_SETTINGS_LOCK_WAIT seconds (default 60), then prints one line and exits 1 with
 # nothing written. A lock file older than 10 minutes is a dead run's: it is removed.
 # ponytail: age is the only stale test, because the lock holders live in different pid spaces
@@ -914,8 +913,8 @@ land_refresh() {
 # Named exception: a rename cannot replace a folder, so a real folder at DEST is removed after its link exists and
 # its backup is taken; that name has a short gap, once. A copy run does the same on its first run (the backup is a
 # copy, so the old folder goes aside and is removed with the temp folder), and a rerun refreshes the folder in place
-# (land_refresh). A link at DEST that a copy run replaces is removed first: a link to a folder cannot be renamed over
-# without a link flag.
+# (land_refresh). A link to a folder at DEST that a copy run replaces is removed first: it cannot be renamed over
+# without a link flag. A link to a file is not removed; the rename replaces it in one step, so the file is never absent.
 land_link() {
   ll_src="$1"; ll_dest="$2"; ll_tmp="$CLAUDE_DIR/.land.cs-new/$3/${2##*/}"; ll_aside=""
   if [ "$LINKS_OK" != 1 ] && [ -d "$ll_src" ] && [ -d "$ll_dest" ] && [ ! -L "$ll_dest" ] && [ -z "$4" ]; then
@@ -931,7 +930,7 @@ land_link() {
     else ll_aside="$ll_tmp.old"; mv_retry "$ll_dest" "$ll_aside" || return 1; fi
   fi
   if [ "$LINKS_OK" != 1 ]; then
-    [ ! -L "$ll_dest" ] || rm -f "$ll_dest"
+    [ ! -L "$ll_dest" ] || [ ! -d "$ll_dest" ] || rm -f "$ll_dest"
     mv_retry "$ll_tmp" "$ll_dest" || { [ -z "$ll_aside" ] || mv_retry "$ll_aside" "$ll_dest"; return 1; }
   elif [ -L "$ll_dest" ]; then link_over "$ll_tmp" "$ll_dest"
   else mv_retry "$ll_tmp" "$ll_dest"; fi
@@ -1140,8 +1139,8 @@ gen_abort() {
 }
 
 # stage_file SRC DEST: DEST is in the stage, which no reader sees yet, so it is written in place. In guard.py and
-# guard_*.py and the launcher only, the whole placeholder line gets this run's id, the same stamp install.ps1 and its post-merge
-# hook write, so hooks/guard.py can tell a half-installed set from a whole one. No other line is touched.
+# guard_*.py and the launcher only, the whole placeholder line gets this run's id, so hooks/guard.py can tell a half-installed
+# set from a whole one. No other line is touched.
 # STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
 # optional CR before the line end is kept.
 stage_file() {
