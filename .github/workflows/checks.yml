@@ -1639,6 +1639,10 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: pwsh -NoProfile -File install.test.ps1
 
+      - name: Thin start test, install-thin-start.test.ps1
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: pwsh -NoProfile -File install-thin-start.test.ps1
+
       - name: Record stamp engine fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: node actions/stamp/test_stamp.mjs
