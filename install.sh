@@ -866,7 +866,8 @@ land_tmp_close() { rm -rf "$CLAUDE_DIR/.land.cs-new"; }
 
 # probe_links: once per run, on a Windows uname only, tries one link in a scratch folder under $CLAUDE_DIR. A refused link
 # sets LINKS_OK=0, and the whole run lands copies (land_link), as install.ps1 does with no symlink right (Test-LinksWork,
-# New-Link). The probe reads the exit of `ln -s`, which is expected to fail under nativestrict when no link can be made
+# New-Link). CLAUDE_SETTINGS_FORCE_COPY=1 (exactly 1, as New-Link reads it) does the same, with no probe.
+# The probe reads the exit of `ln -s`, which is expected to fail under nativestrict when no link can be made
 # (unmeasured, see decision install-sh-stays-off-windows). A run that passes the probe links every path, and one refused
 # link stays a failure. Never one probe per file. The probe link and its target are absolute paths in the probe folder,
 # so its arguments name no shipped path and a test stub that copies its target finds it.
@@ -876,6 +877,11 @@ probe_links() {
   [ "$LINKS_PROBED" = 1 ] && return 0
   LINKS_PROBED=1
   [ "$IS_WINDOWS" = 1 ] || return 0
+  if [ "${CLAUDE_SETTINGS_FORCE_COPY:-}" = 1 ]; then
+    LINKS_OK=0
+    log "CLAUDE_SETTINGS_FORCE_COPY=1, so this run lands copies, as install.ps1 does"
+    return 0
+  fi
   pl_dir="$CLAUDE_DIR/.cs-linkprobe.$$"
   rm -rf "$pl_dir"
   if mkdir -p "$pl_dir" && : > "$pl_dir/t" && ln -s "$pl_dir/t" "$pl_dir/l" 2>/dev/null; then :
