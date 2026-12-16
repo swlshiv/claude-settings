@@ -5322,7 +5322,7 @@ win_seed() {
   st="$wr_bin/state/$(printf '%s' "$wr_key" | tr '\\:' '__')"
   rm -rf "$st"
   if [ -n "$1" ]; then mkdir -p "$st"; printf '%s' "$1" > "$st/kind"; printf '%s' "$2" > "$st/data"; fi
-  if [ -n "$1" ] && [ -n "$3" ]; then printf '%s' "$3" > "$st/error"; fi
+  if [ -n "$1" ] && [ -n "${3:-}" ]; then printf '%s' "${3:-}" > "$st/error"; fi
 }
 
 # win_install [ARG]: one install under the Windows stub, the stub dir first on PATH, no stdin. ARG, when given, is the
