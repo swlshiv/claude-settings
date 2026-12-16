@@ -226,7 +226,12 @@ STUB
   cat > "$1/cygpath" <<'STUB'
 #!/bin/sh
 [ "$1" = -w ] || exit 2
-printf 'C:%s\n' "$(printf '%s' "$2" | tr '/' '\\')"
+case "$2" in
+  /[A-Za-z]/*)
+    drive=${2#/}; drive=${drive%%/*}; rest=${2#/$drive}
+    printf '%s:%s\n' "$(printf '%s' "$drive" | tr 'a-z' 'A-Z')" "$(printf '%s' "$rest" | tr '/' '\\')" ;;
+  *) printf 'C:%s\n' "$(printf '%s' "$2" | tr '/' '\\')" ;;
+esac
 STUB
   chmod +x "$1/reg" "$1/reg.exe" "$1/cygpath"
 }
@@ -5218,8 +5223,10 @@ guardset2() {
 # Migration step 2a of decision install-sh-stays-off-windows: install.sh has no MINGW exit, and it sets MSYS before its
 # first ln. Without MSYS, Git Bash copies a file where install.sh expects a link. The fixture has one shipped file in a
 # landed folder, so there is a link call to read MSYS from.
+# $3 (optional) is a preset MSYS value; $4 (default winsymlinks:nativestrict) is what every link must see.
 win_sh_case() {
-  name="$1: install.sh under uname $2 runs, and every link it makes runs with MSYS=winsymlinks:nativestrict"
+  want=${4:-winsymlinks:nativestrict}
+  name="$1: install.sh under uname $2 runs, and every link it makes runs with MSYS=$want"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/$1-checkout"
   make_checkout "$co" "# repo CLAUDE.md $1"
   git -C "$co" branch -q -M main
@@ -5230,11 +5237,11 @@ win_sh_case() {
   make_uname_stub "$work/$1-bin" "$2"
   make_msys_ln_bin "$work/$1-bin" "$work/$1-msys"
 
-  out=$(cd "$co" && env -i PATH="$work/$1-bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
+  out=$(cd "$co" && env -i PATH="$work/$1-bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" ${3:+"MSYS=$3"} \
         bash ./install.sh 2>&1)
   rc=$?
   calls=$(cat "$work/$1-msys" 2>/dev/null | wc -l | tr -d ' ')
-  other=$(grep -v '^winsymlinks:nativestrict$' "$work/$1-msys" 2>/dev/null | head -n 1)
+  other=$(grep -vxF -- "$want" "$work/$1-msys" 2>/dev/null | head -n 1)
 
   if [ $rc -ne 0 ]; then
     bad "$name" "exit $rc, want 0: $out"
@@ -5243,7 +5250,7 @@ win_sh_case() {
   elif [ "${calls:-0}" -eq 0 ]; then
     bad "$name" "install.sh made no link call, so MSYS was never read"
   elif [ -n "$other" ]; then
-    bad "$name" "a link ran with MSYS=$other, want winsymlinks:nativestrict"
+    bad "$name" "a link ran with MSYS=$other, want $want"
   elif [ ! -e "$cfg/agents/sample.md" ]; then
     bad "$name" "agents/sample.md did not land"
   else
@@ -5254,6 +5261,10 @@ win_sh_case() {
 win_sh1() { win_sh_case win_sh1 MINGW64_NT-10.0-26200; }
 win_sh2() { win_sh_case win_sh2 MSYS_NT-10.0-26200; }
 win_sh3() { win_sh_case win_sh3 CYGWIN_NT-10.0-26200; }
+# A value the person set is kept, and winsymlinks:nativestrict is added after it, not in place of it.
+win_msys_keep1() { win_sh_case win_msys_keep1 MINGW64_NT-10.0-26200 foo "foo winsymlinks:nativestrict"; }
+# A preset value that already holds winsymlinks:nativestrict is not doubled.
+win_msys_once1() { win_sh_case win_msys_once1 MINGW64_NT-10.0-26200 winsymlinks:nativestrict; }
 
 # ---- win_bin1: under a Windows uname a local install lands no bin/rm, and lands every other bin file ---------------
 # Migration step 2b of decision install-sh-stays-off-windows: install.sh skips bin/rm on Windows, as install.ps1 does
@@ -5314,6 +5325,231 @@ win_bin1() {
     fi
   fi
   rm -rf "$work/win_bin1-linux"* "$work/win_bin1-mingw"*
+}
+
+# ---- winpath_*: a local install under a Windows uname puts <CLAUDE_DIR>/bin on the user PATH through reg.exe, and
+# writes no rc-file PATH line. Migration step 3 of decision install-sh-stays-off-windows, pick 1. The check is the
+# stub's own record: the reg.exe argv (tab-separated, one line per call) and the value it holds. The rows are
+# install.test.ps1's PATH cases (Join-BinPath, Set-UserBinPath), run as installs.
+
+# win_fixture NAME: a local checkout with the repo's bin/ folder, a fresh HOME, and a Windows stub dir (uname MINGW64).
+# Sets wr_co, wr_h, wr_cfg, wr_bin, wr_key, wr_envkey (empty: no override), wr_bin_form (the bin dir as cygpath -w
+# prints it) and wr_binuc (the same in upper case).
+win_fixture() {
+  wr_co="$work/$1-checkout"
+  make_checkout "$wr_co" "# $1 content"
+  cp "$INSTALL_SH" "$wr_co/install.sh"
+  cp -R "$REPO_ROOT/bin/." "$wr_co/bin/"
+  ( cd "$wr_co" && git add -A && git commit -q -m fixture )
+  wr_h=$(new_home); wr_cfg="$wr_h/.claude-cfg"
+  wr_bin="$work/$1-uname"
+  make_uname_stub "$wr_bin" MINGW64_NT-10.0-26200
+  wr_key='HKCU\Environment'; wr_envkey=
+  wr_bin_form=$("$wr_bin/cygpath" -w "$wr_cfg/bin")
+  wr_binuc=$(printf '%s' "$wr_bin_form" | tr 'a-z' 'A-Z')
+}
+
+# win_seed KIND DATA: the user Path value the stub holds under wr_key. An empty KIND holds no value.
+win_seed() {
+  st="$wr_bin/state/$(printf '%s' "$wr_key" | tr '\\:' '__')"
+  rm -rf "$st"
+  if [ -n "$1" ]; then mkdir -p "$st"; printf '%s' "$1" > "$st/kind"; printf '%s' "$2" > "$st/data"; fi
+}
+
+# win_install: one local install under the Windows stub, the stub dir first on PATH, no stdin.
+win_install() {
+  if [ -n "$wr_envkey" ]; then
+    wr_out=$(cd "$wr_co" && env -i PATH="$wr_bin:$PATH" HOME="$wr_h" CLAUDE_CONFIG_DIR="$wr_cfg" SHELL=/usr/bin/bash \
+      CLAUDE_SETTINGS_USER_ENV_KEY="$wr_envkey" bash ./install.sh 2>&1 </dev/null); wr_rc=$?
+  else
+    wr_out=$(cd "$wr_co" && env -i PATH="$wr_bin:$PATH" HOME="$wr_h" CLAUDE_CONFIG_DIR="$wr_cfg" SHELL=/usr/bin/bash \
+      bash ./install.sh 2>&1 </dev/null); wr_rc=$?
+  fi
+}
+
+# win_replace TEXT TOKEN VALUE: TEXT with each TOKEN replaced by VALUE, in plain sh (no sed escaping).
+win_replace() {
+  wr_rest=$1; wr_acc=""
+  while :; do
+    case "$wr_rest" in
+      *"$2"*) wr_acc="$wr_acc${wr_rest%%"$2"*}$3"; wr_rest=${wr_rest#*"$2"} ;;
+      *) break ;;
+    esac
+  done
+  printf '%s%s' "$wr_acc" "$wr_rest"
+}
+
+# win_subst TEXT: TEXT with @BINUC@ (the bin dir in upper case) and @BIN@ (the bin dir) filled in.
+win_subst() {
+  ws=$(win_replace "$1" @BINUC@ "$wr_binuc")
+  win_replace "$ws" @BIN@ "$wr_bin_form"
+}
+
+# win_adds FILE: each reg.exe add in the stub's record, as KEY, KIND and DATA (tab-separated), one line per call.
+win_adds() {
+  awk -F'\t' '$2 == "add" { k = ""; d = ""; for (i = 3; i <= NF; i++) { if ($i == "/t") k = $(i + 1); if ($i == "/d") d = $(i + 1) }; printf "%s\t%s\t%s\n", $3, k, d }' "$1" 2>/dev/null
+}
+win_count() { awk 'NF { n++ } END { print n + 0 }'; }
+
+# win_path_judge NAME WANT WANT_KIND WANT_DATA: judges the last win_install by its exit code, the reg.exe argv it sent
+# and the value it wrote. WANT none: no reg.exe add. WANT write: one add to wr_key with WANT_KIND (any skips the kind)
+# and WANT_DATA. Each failure names one cause.
+win_path_judge() {
+  if [ "$wr_rc" -ne 0 ]; then bad "$1" "install.sh exited $wr_rc: $wr_out"; return; fi
+  bad_env=$(awk -F'\t' '$1 != "MSYS2_ARG_CONV_EXCL=*"' "$wr_bin/calls" 2>/dev/null | head -n 1)
+  if [ -n "$bad_env" ]; then bad "$1" "a reg.exe call ran without MSYS2_ARG_CONV_EXCL=*: $bad_env"; return; fi
+  adds=$(win_adds "$wr_bin/calls"); n=$(printf '%s' "$adds" | win_count)
+  if [ "$2" = none ]; then
+    if [ "$n" -ne 0 ]; then bad "$1" "reg.exe add ran, want none: $adds"; else ok "$1"; fi
+    return
+  fi
+  if [ "$n" -ne 1 ]; then bad "$1" "reg.exe add ran $n times, want 1"; return; fi
+  k=$(printf '%s' "$adds" | cut -f1); kind=$(printf '%s' "$adds" | cut -f2); data=$(printf '%s' "$adds" | cut -f3)
+  if [ "$k" != "$wr_key" ]; then bad "$1" "reg.exe add went to $k, want $wr_key"
+  elif [ "$3" != any ] && [ "$kind" != "$3" ]; then bad "$1" "reg.exe add wrote kind $kind, want $3"
+  elif [ "$data" != "$4" ]; then bad "$1" "reg.exe add wrote [$data], want [$4]"
+  else ok "$1"; fi
+}
+
+# winpath_table: one install per row, each judged alone. Rows C, D and E pin "already present, no write"; the old
+# code writes nothing, so they pass there, and the write rows give the red. Row I asserts only the entries (the
+# person's REG_SZ kind is not checked). Row J asserts pick 1: a %VAR% entry is not expanded, so the bin is added.
+winpath_table() {
+  while IFS='|' read -r id label sk sd want wk wd <&3; do
+    [ -n "$id" ] || continue
+    win_fixture "winpath-row$id"
+    win_seed "$sk" "$(win_subst "$sd")"
+    win_install
+    win_path_judge "winpath_table row $id: $label" "$want" "$wk" "$(win_subst "$wd")"
+    rm -rf "$wr_h"
+  done 3<<'ROWS'
+A|entry with %VAR% kept literal, bin appended as REG_EXPAND_SZ|REG_EXPAND_SZ|%TEMP%\x;C:\a|write|REG_EXPAND_SZ|%TEMP%\x;C:\a;@BIN@
+B|missing value: bin alone as REG_EXPAND_SZ|||write|REG_EXPAND_SZ|@BIN@
+C|bin already in the middle: no write|REG_EXPAND_SZ|C:\a;@BIN@;C:\b|none||
+D|bin already in upper case: no write|REG_EXPAND_SZ|C:\a;@BINUC@|none||
+E|bin with a trailing backslash: no write|REG_EXPAND_SZ|C:\a;@BIN@\|none||
+F|bin-old is a sibling, not a match: bin appended|REG_EXPAND_SZ|C:\a;@BIN@-old|write|REG_EXPAND_SZ|C:\a;@BIN@-old;@BIN@
+G|trailing ; gives no ;;|REG_EXPAND_SZ|C:\a;|write|REG_EXPAND_SZ|C:\a;@BIN@
+H|empty value: bin alone, no leading ;|REG_EXPAND_SZ||write|REG_EXPAND_SZ|@BIN@
+I|REG_SZ %USERPROFILE% entry is a literal: bin appended, kind not checked|REG_SZ|%USERPROFILE%\.claude\bin|write|any|%USERPROFILE%\.claude\bin;@BIN@
+J|REG_EXPAND_SZ %USERPROFILE% entry is not expanded (pick 1): bin appended|REG_EXPAND_SZ|%USERPROFILE%\.claude\bin|write|REG_EXPAND_SZ|%USERPROFILE%\.claude\bin;@BIN@
+ROWS
+  rm -rf "$work"/winpath-row*
+}
+
+# winpath_twice1: a run that writes the PATH and a second run over the same value. The first run must write, so the
+# second run's silence is not an empty pass.
+winpath_twice1() {
+  name="winpath_twice1: a second local install under a Windows uname writes the user PATH no second time"
+  win_fixture winpath-twice1
+  win_seed REG_EXPAND_SZ 'C:\a'
+  win_install; rc1=$wr_rc; out1=$wr_out
+  n1=$(win_adds "$wr_bin/calls" | win_count)
+  rm -f "$wr_bin/calls"
+  win_install; rc2=$wr_rc; out2=$wr_out
+  n2=$(win_adds "$wr_bin/calls" | win_count)
+  if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ]; then bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ "$n1" -ne 1 ]; then bad "$name" "the first run made $n1 reg.exe adds, want 1, so the second run proves nothing"
+  elif [ "$n2" -ne 0 ]; then bad "$name" "the second run made $n2 reg.exe adds, want 0"
+  else ok "$name"; fi
+  rm -rf "$wr_h"
+}
+
+# winpath_override1: CLAUDE_SETTINGS_USER_ENV_KEY (PowerShell form HKCU:\...) moves the write to that key, in reg form.
+winpath_override1() {
+  name="winpath_override1: with CLAUDE_SETTINGS_USER_ENV_KEY set, the PATH write goes to that key and the HKCU Environment key is never touched"
+  win_fixture winpath-override1
+  wr_key='HKCU\Software\claude-settings-test-override1'
+  wr_envkey='HKCU:\Software\claude-settings-test-override1'
+  win_seed REG_EXPAND_SZ 'C:\a'
+  win_install
+  envtouch=$(awk -F'\t' '$3 == "HKCU\\Environment"' "$wr_bin/calls" 2>/dev/null | head -n 1)
+  if [ -n "$envtouch" ]; then bad "$name" "install.sh touched HKCU Environment with the override set: $envtouch"
+  else win_path_judge "$name" write REG_EXPAND_SZ "C:\\a;$wr_bin_form"; fi
+  rm -rf "$wr_h"
+}
+
+# winpath_rc1: the control is a Linux uname, whose install writes the PATH line to ~/.bashrc. The MINGW64 run must
+# leave the same ~/.bashrc byte for byte.
+winpath_rc1() {
+  name="winpath_rc1: under uname MINGW64 a local install writes no PATH line to ~/.bashrc, where uname Linux does"
+  win_fixture winpath-rc1-linux
+  lun="$work/winpath-rc1-linux-uname"; make_uname_stub "$lun" Linux
+  printf '# my bashrc\n' > "$wr_h/.bashrc"
+  lout=$(cd "$wr_co" && env -i PATH="$lun:$PATH" HOME="$wr_h" CLAUDE_CONFIG_DIR="$wr_cfg" SHELL=/usr/bin/bash \
+    bash ./install.sh 2>&1 </dev/null); lrc=$?
+  lmarks=$(grep -cF "$PATH_MARK" "$wr_h/.bashrc")
+  rm -rf "$wr_h"
+  win_fixture winpath-rc1-mingw
+  printf '# my bashrc\n' > "$wr_h/.bashrc"
+  cp "$wr_h/.bashrc" "$work/winpath-rc1-before"
+  win_install
+  if [ "$lrc" -ne 0 ] || [ "${lmarks:-0}" -ne 1 ]; then
+    bad "$name" "control: uname Linux exited $lrc with $lmarks PATH marks in ~/.bashrc, want 0 and 1: $lout"
+  elif [ "$wr_rc" -ne 0 ]; then bad "$name" "install.sh under uname MINGW64 exited $wr_rc: $wr_out"
+  elif ! cmp -s "$wr_h/.bashrc" "$work/winpath-rc1-before"; then bad "$name" "install.sh under uname MINGW64 changed ~/.bashrc"
+  else ok "$name"; fi
+  rm -rf "$wr_h" "$work/winpath-rc1-before"
+}
+
+# winclean1: a successful local run leaves no .land.cs-new folder under CLAUDE_DIR. The precondition is a shipped
+# file that landed through a link, so the land_link path ran.
+winclean1() {
+  name="winclean1: a successful local run leaves no .land.cs-new folder under CLAUDE_DIR"
+  co="$work/winclean1-checkout"
+  make_checkout "$co" "# winclean1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+  ( cd "$co" && git add -A && git commit -q -m agents )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $out"
+  elif [ ! -L "$cfg/agents/sample.md" ]; then bad "$name" "precondition: agents/sample.md did not land as a link, so land_link did not run"
+  elif [ -e "$cfg/.land.cs-new" ]; then bad "$name" "a .land.cs-new folder remains under CLAUDE_DIR after a successful run"
+  else ok "$name"; fi
+  rm -rf "$h" "$co"
+}
+
+# winclean2: every link into .land.cs-new fails, so the run fails, and the folder must still go. The ln stub
+# refuses only the links into .land.cs-new; the precondition is that at least one was refused.
+winclean2() {
+  name="winclean2: a run whose links into .land.cs-new all fail leaves no .land.cs-new folder under CLAUDE_DIR"
+  co="$work/winclean2-checkout"
+  make_checkout "$co" "# winclean2 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+  ( cd "$co" && git add -A && git commit -q -m agents )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  fake="$work/winclean2-bin"; make_fake_ln_bin "$fake" '*/.land.cs-new/*'
+  out=$(cd "$co" && env -i PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  if [ ! -s "$fake/refused" ]; then bad "$name" "the injected ln failure did not happen: no link into .land.cs-new was refused: $out"
+  elif [ -e "$cfg/.land.cs-new" ]; then bad "$name" "a .land.cs-new folder remains under CLAUDE_DIR after a run whose links failed"
+  else ok "$name"; fi
+  rm -rf "$h" "$co" "$fake"
+}
+
+# linkover1: a link at a shipped skill name that points at another folder is replaced by the shipped link. The other
+# folder must keep its own entry only: a rename onto a link to a folder moves the new link inside that folder.
+linkover1() {
+  name="linkover1: a link at a shipped skill name that points at another folder is replaced by the shipped link, and that folder gains nothing"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then skip "$name" "$NO_SYMLINK_REASON"; return; fi
+  co="$work/linkover1-checkout"
+  make_checkout "$co" "# linkover1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$co/skills/sample-skill"; printf '# sample skill\n' > "$co/skills/sample-skill/SKILL.md"
+  ( cd "$co" && git add -A && git commit -q -m skills )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  elsewhere="$work/linkover1-elsewhere"; mkdir -p "$elsewhere" "$cfg/skills"
+  printf 'keep\n' > "$elsewhere/keep.txt"
+  ln -sfn "$elsewhere" "$cfg/skills/sample-skill"
+  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then bad "$name" "install.sh exited $rc: $out"
+  elif [ ! -L "$cfg/skills/sample-skill" ]; then bad "$name" "skills/sample-skill is not a link after the run"
+  elif [ "$(normalize_path "$(readlink "$cfg/skills/sample-skill")")" != "$(normalize_path "$co/skills/sample-skill")" ]; then
+    bad "$name" "skills/sample-skill links to $(readlink "$cfg/skills/sample-skill"), want the checkout's skill"
+  elif [ "$(ls -A "$elsewhere")" != keep.txt ]; then bad "$name" "the folder the old link pointed at gained an entry: $(ls -A "$elsewhere" | tr '\n' ' ')"
+  else ok "$name"; fi
+  rm -rf "$h" "$co" "$elsewhere"
 }
 
 # linkfail_exit1: a local run whose link into agents/ fails exits non-zero. The control is the same checkout
@@ -8113,6 +8349,15 @@ run linkfail_marker1
 run localkeep1
 run retirefail1
 run linkfail_copy1
+run win_msys_keep1
+run win_msys_once1
+run winpath_table
+run winpath_twice1
+run winpath_override1
+run winpath_rc1
+run winclean1
+run winclean2
+run linkover1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
