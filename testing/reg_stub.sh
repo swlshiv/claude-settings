@@ -8,9 +8,10 @@
 #                              REG_STUB_ENV, the environment override an install run needs (see below)
 #   reg_stub_default_key_calls <dir>   prints each call in <dir>/calls that names the default user Environment key
 #
-# The stub's registry is <dir>/state, one folder per key (<key with \ and : as _>, holding kind and data). Each call's
-# argv is one line of <dir>/calls: the MSYS2_ARG_CONV_EXCL value, then each argument, tab-separated. Output and exit codes
-# are reg.exe's: CRLF lines, and exit 1 with an ERROR line for a value that is missing.
+# The stub's registry is <dir>/state, one folder per key (<key with \ and : as _>, holding kind and data, and error when
+# a read must fail after it printed the value). Each call's argv is one line of <dir>/calls: the MSYS2_ARG_CONV_EXCL value,
+# then each argument, tab-separated. Output and exit codes are reg.exe's: CRLF lines, and exit 1 with an ERROR line for a
+# value that is missing. A key with an error file prints its value, then the error on stderr, and exits 1.
 #
 # REG_STUB_ENV is the override: `CLAUDE_SETTINGS_USER_ENV_KEY=` with a key that no one reads. A case puts "$REG_STUB_ENV" in
 # its `env -i` line, because env -i drops the caller's environment, and so drops the override too.
@@ -33,6 +34,10 @@ case "$op" in
       exit 1
     fi
     printf '\r\n%s\r\n    Path    %s    %s\r\n' "$key" "$(cat "$st/kind")" "$(cat "$st/data")"
+    if [ -f "$st/error" ]; then
+      printf 'ERROR: %s\r\n' "$(cat "$st/error")" >&2
+      exit 1
+    fi
     ;;
   add)
     t=; dd=

@@ -5316,11 +5316,13 @@ win_fixture() {
   wr_binuc=$(printf '%s' "$wr_bin_form" | tr 'a-z' 'A-Z')
 }
 
-# win_seed KIND DATA: the user Path value the stub holds under wr_key. An empty KIND holds no value.
+# win_seed KIND DATA [ERROR]: the user Path value the stub holds under wr_key. An empty KIND holds no value. ERROR, when
+# given, is the error the read ends with after it prints the value (the stub's error file).
 win_seed() {
   st="$wr_bin/state/$(printf '%s' "$wr_key" | tr '\\:' '__')"
   rm -rf "$st"
   if [ -n "$1" ]; then mkdir -p "$st"; printf '%s' "$1" > "$st/kind"; printf '%s' "$2" > "$st/data"; fi
+  if [ -n "$1" ] && [ -n "$3" ]; then printf '%s' "$3" > "$st/error"; fi
 }
 
 # win_install: one local install under the Windows stub, the stub dir first on PATH, no stdin.
@@ -5346,10 +5348,12 @@ win_replace() {
   printf '%s%s' "$wr_acc" "$wr_rest"
 }
 
-# win_subst TEXT: TEXT with @BINUC@ (the bin dir in upper case) and @BIN@ (the bin dir) filled in.
+# win_subst TEXT: TEXT with @BINUC@ (the bin dir in upper case), @BIN@ (the bin dir) and @NONASCII@ (one UTF-8 e-acute,
+# printed by octal so the file itself stays ASCII) filled in.
 win_subst() {
   ws=$(win_replace "$1" @BINUC@ "$wr_binuc")
-  win_replace "$ws" @BIN@ "$wr_bin_form"
+  ws=$(win_replace "$ws" @BIN@ "$wr_bin_form")
+  win_replace "$ws" @NONASCII@ "$(printf '\303\251')"
 }
 
 # win_adds FILE: each reg.exe add in the stub's record, as KEY, KIND and DATA (tab-separated), one line per call.
@@ -5367,7 +5371,11 @@ win_path_judge() {
   if [ -n "$bad_env" ]; then bad "$1" "a reg.exe call ran without MSYS2_ARG_CONV_EXCL=*: $bad_env"; return; fi
   adds=$(win_adds "$wr_bin/calls"); n=$(printf '%s' "$adds" | win_count)
   if [ "$2" = none ]; then
-    if [ "$n" -ne 0 ]; then bad "$1" "reg.exe add ran, want none: $adds"; else ok "$1"; fi
+    # A none row proves nothing unless the install read the value: a run that never reached the read adds nothing too.
+    queries=$(awk -F'\t' '$2 == "query"' "$wr_bin/calls" 2>/dev/null | win_count)
+    if [ "$n" -ne 0 ]; then bad "$1" "reg.exe add ran, want none: $adds"
+    elif [ "$queries" -eq 0 ]; then bad "$1" "no reg.exe query ran, so the absence of an add proves nothing"
+    else ok "$1"; fi
     return
   fi
   if [ "$n" -ne 1 ]; then bad "$1" "reg.exe add ran $n times, want 1"; return; fi
@@ -5381,11 +5389,13 @@ win_path_judge() {
 # winpath_table: one install per row, each judged alone. Rows C, D and E pin "already present, no write"; the old
 # code writes nothing, so they pass there, and the write rows give the red. Row I asserts only the entries (the
 # person's REG_SZ kind is not checked). Row J asserts pick 1: a %VAR% entry is not expanded, so the bin is added.
+# Rows K to M pin the three skips before the write: a read that fails after it printed a value, a non-ASCII value and a
+# value with a ?. Each writes nothing. The eighth field is the error the read ends with (win_seed's third argument).
 winpath_table() {
-  while IFS='|' read -r id label sk sd want wk wd <&3; do
+  while IFS='|' read -r id label sk sd want wk wd se <&3; do
     [ -n "$id" ] || continue
     win_fixture "winpath-row$id"
-    win_seed "$sk" "$(win_subst "$sd")"
+    win_seed "$sk" "$(win_subst "$sd")" "$se"
     win_install
     win_path_judge "winpath_table row $id: $label" "$want" "$wk" "$(win_subst "$wd")"
     rm -rf "$wr_h"
@@ -5400,6 +5410,9 @@ G|trailing ; gives no ;;|REG_EXPAND_SZ|C:\a;|write|REG_EXPAND_SZ|C:\a;@BIN@
 H|empty value: bin alone, no leading ;|REG_EXPAND_SZ||write|REG_EXPAND_SZ|@BIN@
 I|REG_SZ %USERPROFILE% entry is a literal: bin appended, kind not checked|REG_SZ|%USERPROFILE%\.claude\bin|write|any|%USERPROFILE%\.claude\bin;@BIN@
 J|REG_EXPAND_SZ %USERPROFILE% entry is not expanded (pick 1): bin appended|REG_EXPAND_SZ|%USERPROFILE%\.claude\bin|write|REG_EXPAND_SZ|%USERPROFILE%\.claude\bin;@BIN@
+K|read prints the value, then fails with another error: no write|REG_EXPAND_SZ|C:\a|none|||Access is denied.
+L|a value with a non-ASCII character: no write|REG_EXPAND_SZ|C:\caf@NONASCII@|none|||
+M|a value with a question mark: no write|REG_EXPAND_SZ|C:\a?|none|||
 ROWS
   rm -rf "$work"/winpath-row*
 }
