@@ -20,10 +20,17 @@
 #                               beside its workspace, so it goes with its checkout (see "Xcode DerivedData").
 set -u
 
-# Under Git Bash, `ln -s` copies a file unless MSYS says to make a real link, and `nativestrict` makes a link that
-# cannot be made fail where a plain setting would copy. Set before any link is made (decision install-sh-stays-off-windows).
+# Under Git Bash, `ln -s` copies a file unless MSYS says to make a real link. `nativestrict` makes a link that cannot be
+# made fail where a plain setting would copy: expected from the Cygwin MSYS docs, unmeasured here. A value of the person's
+# own stays, with this setting added after it. Set before any link is made (decision install-sh-stays-off-windows).
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) IS_WINDOWS=1; MSYS=winsymlinks:nativestrict; export MSYS ;;
+  MINGW*|MSYS*|CYGWIN*)
+    IS_WINDOWS=1
+    case " ${MSYS:-} " in
+      *" winsymlinks:nativestrict "*) ;;
+      *) MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict" ;;
+    esac
+    export MSYS ;;
   *) IS_WINDOWS=0 ;;
 esac
 
@@ -840,6 +847,37 @@ fi
 printf '%s\n' "$POINTER" > "$TARGET_MD"
 log "wrote $TARGET_MD -> $POINTER"
 
+# land_bak_file PATH: a copy of a person's own file or folder, beside it, as PATH.bak.<time>. A copy, never a move:
+# the name keeps its content until land_link renames the new link over it.
+land_bak_file() {
+  BAK="$1.bak.$(date +%Y%m%d%H%M%S)"
+  cp -pR "$1" "$BAK" || { log "could not back up $1 to $BAK"; return 1; }
+  log "existing $1 copied to $BAK"
+}
+land_bak_skill() { backup_skill "$1" "${1##*/}" copy; }
+
+# land_link SRC DEST SUB BACKUP_FN: make DEST a link to SRC. The link is made under a temp name in
+# $CLAUDE_DIR/.land.cs-new/SUB, then renamed over DEST, so a failed link leaves DEST as it was (a guard file on a
+# machine with no link rights). The temp folder sits on the same disk as DEST and keeps DEST's last two path parts.
+# A real file or link at DEST is replaced by the rename (mv_retry: Windows refuses a rename over a file a reader
+# holds open). On a first local run, BACKUP_FN copies a real DEST first, once the link exists. After that, a real
+# file here is this installer's own earlier copy (D: copy-mode-overwrites-no-backup). Returns 1 on any failure.
+# Named exception: a rename cannot replace a folder, so a real folder at DEST is removed after its link exists and
+# its backup is taken; that name has a short gap, once.
+land_link() {
+  ll_src="$1"; ll_dest="$2"; ll_root="$CLAUDE_DIR/.land.cs-new"; ll_tmp="$ll_root/$3/${2##*/}"
+  rm -rf "$ll_root"
+  if ! mkdir -p "$ll_root/$3" || ! ln -sfn "$ll_src" "$ll_tmp"; then rm -rf "$ll_root"; return 1; fi
+  if [ -e "$ll_dest" ] && [ ! -L "$ll_dest" ]; then
+    if [ -n "$4" ] && ! "$4" "$ll_dest"; then rm -rf "$ll_root"; return 1; fi
+    [ ! -d "$ll_dest" ] || rm -rf "$ll_dest"
+  fi
+  if [ -L "$ll_dest" ]; then link_over "$ll_tmp" "$ll_dest"; else mv_retry "$ll_tmp" "$ll_dest"; fi
+  ll_rc=$?
+  rm -rf "$ll_root"
+  return $ll_rc
+}
+
 # ---- ~/.claude/agents and ~/.claude/lint --------------------------------------------------------
 # agents/: one file per role (builder, reviewer). lint/: the STE linter and the report guard.
 # Local: per-file symlink. Cloud: stage_dir copies into the generation and gen_link links.
@@ -877,16 +915,9 @@ land_dir() {
     # person's own file, backed up. After that, a real file here is this same
     # installer's own earlier copy (`ln -sfn` fell back to copying it on a
     # no-symlink-rights machine): replace it, no backup (D: copy-mode-overwrites-no-backup).
-    if [ -e "$DEST" ] && [ ! -L "$DEST" ]; then
-      if [ "$FIRST_LOCAL_RUN" = 1 ]; then
-        BAK="$DEST.bak.$(date +%Y%m%d%H%M%S)"
-        mv "$DEST" "$BAK"
-        log "existing $DEST moved to $BAK"
-      else
-        rm -f "$DEST"
-      fi
-    fi
-    ln -sfn "$f" "$DEST" || { land_failed "$sub"; continue; }
+    ll_bak=""
+    [ "$FIRST_LOCAL_RUN" != 1 ] || ll_bak=land_bak_file
+    land_link "$f" "$DEST" "$sub" "$ll_bak" || { land_failed "$sub"; continue; }
     LANDED="$LANDED $fname"
     note_landed "$sub" "$fname" "$f"
   done
@@ -971,14 +1002,9 @@ land_skills_dir() {
     # person's own hand-made skill, backed up. After that, a real directory here is this
     # same installer's own earlier copy, from a no-symlink-rights machine where `ln -sfn`
     # fell back to copying it: replace it, no backup (D: copy-mode-overwrites-no-backup).
-    if [ -e "$DEST" ] && [ ! -L "$DEST" ]; then
-      if [ "$FIRST_LOCAL_RUN" = 1 ]; then
-        backup_skill "$DEST" "$name"
-      else
-        rm -rf "$DEST"
-      fi
-    fi
-    ln -sfn "$d" "$DEST" || { land_failed skills; continue; }
+    ll_bak=""
+    [ "$FIRST_LOCAL_RUN" != 1 ] || ll_bak=land_bak_skill
+    land_link "$d" "$DEST" skills "$ll_bak" || { land_failed skills; continue; }
     LANDED="$LANDED $name"
     note_landed skills "$name" "$d"
   done
