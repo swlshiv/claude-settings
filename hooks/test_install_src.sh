@@ -8224,17 +8224,19 @@ mvretry3() {
 # copy_of REL SRC_DIR CFG: CFG/REL is a regular file, not a link, with the bytes of SRC_DIR/REL.
 copy_of() { [ -f "$3/$1" ] && [ ! -L "$3/$1" ] && cmp -s "$2/$1" "$3/$1"; }
 copyfallback1() {
-  name="copyfallback1: under a Windows uname with every symlink refused, a local run lands each shipped file as a copy with its bytes, exits 0, and a rerun after a source change updates the copies"
+  name="copyfallback1: under a Windows uname with every symlink refused, a local run lands each shipped file as a copy with its bytes, exits 0 and probes for a link once; a rerun after a source change updates the copies, drops a file the source dropped, and never renames the skill folder away"
   co="$work/copyfallback1-checkout"
   make_checkout "$co" "# copyfallback1 content"
   cp "$INSTALL_SH" "$co/install.sh"
   mkdir -p "$co/skills/sample-skill"
   printf 'agent v1\n' > "$co/agents/sample.md"
   printf 'skill v1\n' > "$co/skills/sample-skill/SKILL.md"
+  printf 'old v1\n' > "$co/skills/sample-skill/old.md"
   ( cd "$co" && git add -A && git commit -q -m copyfallback1 )
   h=$(new_home); cfg="$h/.claude-cfg"
   uname_bin="$work/copyfallback1-uname"; make_uname_stub "$uname_bin" MINGW64_NT-10.0-26200
   ln_bin="$work/copyfallback1-ln"; make_fake_ln_bin "$ln_bin" '*'
+  mv_bin="$work/copyfallback1-mv"
 
   # Control: the same checkout under the same faked uname, with a working ln, exits 0. So a red below is the refused link.
   ctl_h=$(new_home)
@@ -8243,10 +8245,13 @@ copyfallback1() {
 
   out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
   refused1=0; [ -f "$ln_bin/refused" ] && refused1=$(wc -l < "$ln_bin/refused" | tr -d ' ')
+  probes1=$(grep -c cs-linkprobe "$ln_bin/refused" 2>/dev/null); probes1=${probes1:-0}
   if [ "$ctl_rc" -ne 0 ]; then
     bad "$name" "control: with a working ln, the faked Windows uname run exited $ctl_rc, want 0: $ctl_out"
   elif [ "$refused1" -lt 1 ]; then
     bad "$name" "scope: ln refused no link in run 1, so the case proves nothing: $out1"
+  elif [ "$probes1" -ne 1 ]; then
+    bad "$name" "run 1 probed for a link $probes1 times, want 1: the probe runs once per run"
   elif [ "$rc1" -ne 0 ]; then
     bad "$name" "run 1 exited $rc1, want 0: $out1"
   elif ! copy_of agents/sample.md "$co" "$cfg"; then
@@ -8258,19 +8263,142 @@ copyfallback1() {
   else
     printf 'agent v2\n' > "$co/agents/sample.md"
     printf 'skill v2\n' > "$co/skills/sample-skill/SKILL.md"
-    ( cd "$co" && git add -A && git commit -q -m copyfallback2 )
-    out2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
-    if [ "$rc2" -ne 0 ]; then
+    ( cd "$co" && git rm -q skills/sample-skill/old.md && git add -A && git commit -q -m copyfallback2 )
+    # The rename stub refuses every rename onto the skill name. A refresh in place makes none, so the name never goes absent.
+    make_mv_flaky_bin "$mv_bin" '*/skills/sample-skill' 100
+    out2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$mv_bin:$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
+    if [ -s "$mv_bin/refused" ]; then
+      bad "$name" "run 2 renamed onto skills/sample-skill, which the stub refused: the folder was swapped, not refreshed in place, so its name went absent during the run"
+    elif [ "$rc2" -ne 0 ]; then
       bad "$name" "run 2 exited $rc2, want 0: $out2"
     elif ! copy_of agents/sample.md "$co" "$cfg"; then
       bad "$name" "run 2: agents/sample.md is not a regular file with the v2 bytes under $cfg"
     elif ! copy_of skills/sample-skill/SKILL.md "$co" "$cfg"; then
       bad "$name" "run 2: skills/sample-skill/SKILL.md is not a regular file with the v2 bytes under $cfg"
+    elif [ -e "$cfg/skills/sample-skill/old.md" ]; then
+      bad "$name" "run 2 left skills/sample-skill/old.md, which the source dropped"
     else
       ok "$name"
     fi
   fi
-  rm -rf "$h" "$co" "$uname_bin" "$ln_bin"
+  rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$mv_bin"
+}
+
+# ---- winlink_set1..3: a copy-mode run under a Windows uname, with every link refused, lands the guard set whole and stamped ----
+# The stub dir holds the uname (with the reg and cygpath stubs) and a refuse-all ln, so the run reaches no real link. Copy
+# mode stages the guard set (land_guard_set_open, stage_guard_set), and every flat file it lands is a stamped or plain copy.
+# winlink_stubs DIR: the Windows stubs in DIR, and an ln that refuses every call (each one is logged to DIR/refused).
+winlink_stubs() { make_uname_stub "$1" MINGW64_NT-10.0-26200; make_fake_ln_bin "$1" '*'; }
+# winlink_run CO HOME CFG STUBS: one install.sh run in checkout CO, with the stub dir STUBS first on PATH.
+winlink_run() {
+  ( cd "$1" && env -i "$REG_STUB_ENV" PATH="$4:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
+}
+# winlink_checkout NAME PREP: a checkout at $work/NAME-checkout whose hooks/ holds guard.py and guard_x.py, each with the
+# placeholder line a stamp replaces, then PREP's edit of hooks/ (the manifest), committed. Sets wlc_co to the checkout.
+winlink_checkout() {
+  wlc_co="$work/$1-checkout"
+  make_checkout "$wlc_co" "# $1 content"
+  cp "$INSTALL_SH" "$wlc_co/install.sh"
+  printf '# INSTALL_ID = "uninstalled"\n# guard one\n' > "$wlc_co/hooks/guard.py"
+  printf '# INSTALL_ID = "uninstalled"\n# guard x\n' > "$wlc_co/hooks/guard_x.py"
+  "$2" "$wlc_co/hooks"
+  ( cd "$wlc_co" && git add -A && git commit -q -m "$1" )
+}
+# winlink_want SRC ID OUT: OUT is SRC with its placeholder line replaced by INSTALL_ID = "ID", the bytes a stamp must give.
+winlink_want() { sed "s/^# INSTALL_ID = \"uninstalled\"\$/INSTALL_ID = \"$2\"/" "$1" > "$3"; }
+# winlink_id CFG: the INSTALL_ID the flat hooks/guard.py of config folder CFG carries, or nothing.
+winlink_id() { sed -n 's/^INSTALL_ID = "\([^"]*\)".*/\1/p' "$1/hooks/guard.py" 2>/dev/null | head -n1; }
+
+# winlink_set1: the flat guard files and the guard.d/<id> set are stamped copies of the source, and the set holds the manifest module.
+winlink_set1() {
+  name="winlink_set1: a copy-mode run under a Windows uname with every link refused lands hooks/guard.py and guard_x.py stamped with its id, and hooks/guard.d/<id> holds the same stamped files and the manifest module"
+  winlink_checkout winlink_set1 guardset_probe_prep
+  h=$(new_home); cfg="$h/.claude-cfg"; stubs="$work/winlink_set1-stubs"; winlink_stubs "$stubs"
+  out=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc=$?
+  refused=0; [ -f "$stubs/refused" ] && refused=$(wc -l < "$stubs/refused" | tr -d ' ')
+  id=$(winlink_id "$cfg")
+  want="$work/winlink_set1-want"; bad_file=""
+  if [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: no link was refused, so the copy mode never ran: $out"
+  elif [ "$rc" -ne 0 ]; then
+    bad "$name" "install.sh exited $rc, want 0: $out"
+  elif [ -z "$id" ]; then
+    bad "$name" "hooks/guard.py has no INSTALL_ID line after the run"
+  elif [ -L "$cfg/hooks/guard.py" ]; then
+    bad "$name" "hooks/guard.py is a link, want a stamped copy"
+  elif [ ! -d "$cfg/hooks/guard.d/$id" ]; then
+    bad "$name" "hooks/guard.d/$id is missing: the guard set was not staged under this run's id"
+  else
+    for m in guard.py guard_x.py zz_manifest_probe.py; do
+      winlink_want "$wlc_co/hooks/$m" "$id" "$want"
+      cmp -s "$want" "$cfg/hooks/$m" || { bad_file="hooks/$m"; break; }
+      cmp -s "$want" "$cfg/hooks/guard.d/$id/$m" || { bad_file="hooks/guard.d/$id/$m"; break; }
+    done
+    if [ -n "$bad_file" ]; then
+      bad "$name" "$bad_file is not the source with its placeholder stamped as INSTALL_ID = \"$id\""
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$stubs" "$want"
+}
+
+# winlink_set2: a second run keeps the set of the run before it and removes the older sets in hooks/guard.d.
+winlink_set2() {
+  name="winlink_set2: a second copy-mode run keeps the guard set of the run before it, removes the older sets it finds in hooks/guard.d, and stamps a new id"
+  winlink_checkout winlink_set2 guardset_probe_prep
+  h=$(new_home); cfg="$h/.claude-cfg"; stubs="$work/winlink_set2-stubs"; winlink_stubs "$stubs"
+  out1=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc1=$?
+  id1=$(winlink_id "$cfg")
+  if [ "$rc1" -ne 0 ] || [ -z "$id1" ] || [ ! -d "$cfg/hooks/guard.d/$id1" ]; then
+    bad "$name" "scope: run 1 did not land a guard set (exit $rc1): $out1"
+  else
+    mkdir -p "$cfg/hooks/guard.d/20000101000000999" "$cfg/hooks/guard.d/20000101000000998"
+    out2=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc2=$?
+    id2=$(winlink_id "$cfg")
+    kept=$(ls -A "$cfg/hooks/guard.d" | sort | tr '\n' ' ')
+    want=$(printf '%s\n%s\n' "$id1" "$id2" | sort | tr '\n' ' ')
+    if [ "$rc2" -ne 0 ]; then
+      bad "$name" "run 2 exited $rc2, want 0: $out2"
+    elif [ -z "$id2" ] || [ "$id2" = "$id1" ]; then
+      bad "$name" "run 2 did not stamp a new id: [$id2] after [$id1]"
+    elif [ "$kept" != "$want" ]; then
+      bad "$name" "hooks/guard.d holds [$kept], want [$want]: the previous set stays one run and the older sets go"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$stubs"
+}
+
+# winlink_set3: a guard set that cannot be staged lands no guard file and fails the run. The control is the same checkout with
+# one manifest entry, which stages and exits 0, so the failure is the empty manifest and nothing else.
+winlink_set3() {
+  name="winlink_set3: a copy-mode run whose guard set cannot be staged lands no hooks/guard.py or guard_*.py, leaves no guard.d set, and exits 1"
+  h_ok=$(new_home); ok_cfg="$h_ok/.claude-cfg"; ok_stubs="$work/winlink_set3-ok-stubs"; winlink_stubs "$ok_stubs"
+  winlink_checkout winlink_set3-ok guardset_probe_prep; ok_co="$wlc_co"
+  ok_out=$(winlink_run "$ok_co" "$h_ok" "$ok_cfg" "$ok_stubs"); ok_rc=$?
+
+  h=$(new_home); cfg="$h/.claude-cfg"; stubs="$work/winlink_set3-stubs"; winlink_stubs "$stubs"
+  winlink_checkout winlink_set3 guardset_empty_prep
+  out=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc=$?
+  refused=0; [ -f "$stubs/refused" ] && refused=$(wc -l < "$stubs/refused" | tr -d ' ')
+  landed=$(ls -A "$cfg/hooks" 2>/dev/null | grep -E '^guard(_.*)?\.py$' | tr '\n' ' ')
+  guardd=$(ls -A "$cfg/hooks/guard.d" 2>/dev/null | tr '\n' ' ')
+  if [ "$ok_rc" -ne 0 ]; then
+    bad "$name" "control: the same checkout with one manifest entry exited $ok_rc, want 0: $ok_out"
+  elif [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: no link was refused in the failing run, so the copy mode never ran: $out"
+  elif [ "$rc" -ne 1 ]; then
+    bad "$name" "the run with an empty guard-set manifest exited $rc, want 1: $out"
+  elif [ -n "$landed" ]; then
+    bad "$name" "guard files landed although the guard set was not staged: $landed"
+  elif [ -n "$guardd" ]; then
+    bad "$name" "hooks/guard.d holds [$guardd] after a failed stage, want none"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$h_ok" "$stubs" "$ok_stubs"
 }
 
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
@@ -8524,6 +8652,9 @@ run mvretry1
 run mvretry2
 run mvretry3
 run copyfallback1
+run winlink_set1
+run winlink_set2
+run winlink_set3
 run reg_check1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
