@@ -5414,6 +5414,7 @@ win_cloud_path1() {
 # Rows K to M pin the three skips before the write: a read that fails after it printed a value, a non-ASCII value and a
 # value with a ?. Each writes nothing. The eighth field is the error the read ends with (win_seed's third argument).
 # Row N pins a bin dir already on the Path in forward-slash form (C:/...): it is the same folder, so no second copy.
+# Row O pins an empty entry: a value ending in ;; keeps both ; and the bin dir follows them with no extra ;.
 winpath_table() {
   while IFS='|' read -r id label sk sd want wk wd se <&3; do
     [ -n "$id" ] || continue
@@ -5437,6 +5438,7 @@ K|read prints the value, then fails with another error: no write|REG_EXPAND_SZ|C
 L|a value with a non-ASCII character: no write|REG_EXPAND_SZ|C:\caf@NONASCII@|none|||
 M|a value with a question mark: no write|REG_EXPAND_SZ|C:\a?|none|||
 N|bin already in forward-slash form: no write|REG_EXPAND_SZ|C:\a;@BINFWD@|none|||
+O|an empty entry is kept byte for byte: bin appended after it|REG_EXPAND_SZ|C:\a;;|write|REG_EXPAND_SZ|C:\a;;@BIN@
 ROWS
   rm -rf "$work"/winpath-row*
 }
