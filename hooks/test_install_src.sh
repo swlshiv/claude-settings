@@ -8401,6 +8401,41 @@ winlink_set3() {
   rm -rf "$h" "$h_ok" "$stubs" "$ok_stubs"
 }
 
+# winlink_force1: CLAUDE_SETTINGS_FORCE_COPY=1 forces copy mode even when links work, as install.ps1 honours it. The control is
+# the same checkout and stubs with no variable, which links the agents folder on a PC whose symlinks work.
+# winlink_force_prep HOOKS: the agents folder beside HOOKS gets one file, committed with the checkout.
+winlink_force_prep() { mkdir -p "$(dirname "$1")/agents"; printf 'agent v1\n' > "$(dirname "$1")/agents/sample.md"; }
+winlink_force1() {
+  name="winlink_force1: CLAUDE_SETTINGS_FORCE_COPY=1 makes a run under a Windows uname copy agents/sample.md even when links work"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  winlink_checkout winlink_force1 winlink_force_prep
+  force_main_branch "$wlc_co"
+  h_c=$(new_home); cfg_c="$h_c/.claude-cfg"; stubs_c="$work/winlink_force1-ctl-stubs"
+  make_uname_stub "$stubs_c" MINGW64_NT-10.0-26200
+  out_c=$(winlink_run "$wlc_co" "$h_c" "$cfg_c" "$stubs_c"); rc_c=$?
+  h_f=$(new_home); cfg_f="$h_f/.claude-cfg"; stubs_f="$work/winlink_force1-stubs"
+  make_uname_stub "$stubs_f" MINGW64_NT-10.0-26200
+  out_f=$(cd "$wlc_co" && env -i "$REG_STUB_ENV" CLAUDE_SETTINGS_FORCE_COPY=1 PATH="$stubs_f:$PATH" HOME="$h_f" \
+    CLAUDE_CONFIG_DIR="$cfg_f" bash ./install.sh 2>&1); rc_f=$?
+  if [ "$rc_c" -ne 0 ]; then
+    bad "$name" "scope: the control run exited $rc_c, want 0: $out_c"
+  elif [ ! -L "$cfg_c/agents/sample.md" ]; then
+    bad "$name" "scope: the control run with links working and no force variable did not link agents/sample.md: $out_c"
+  elif [ "$rc_f" -ne 0 ]; then
+    bad "$name" "the forced run exited $rc_f, want 0: $out_f"
+  elif [ -L "$cfg_f/agents/sample.md" ]; then
+    bad "$name" "agents/sample.md is a link after CLAUDE_SETTINGS_FORCE_COPY=1, want a copy: the variable is not honoured"
+  elif ! cmp -s "$wlc_co/agents/sample.md" "$cfg_f/agents/sample.md"; then
+    bad "$name" "agents/sample.md in the forced run is not the source's bytes"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h_c" "$h_f" "$stubs_c" "$stubs_f"
+}
+
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
 # No arguments runs every case. lint/check_unknown_reads_contract.py uses it.
 ONLY=" $* "
@@ -8655,6 +8690,7 @@ run copyfallback1
 run winlink_set1
 run winlink_set2
 run winlink_set3
+run winlink_force1
 run reg_check1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
