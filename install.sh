@@ -296,7 +296,8 @@ fi
 
 # The id of this run, and the stamp it puts in the guard files: stage_file (cloud) replaces the whole placeholder
 # line in guard.py and guard_*.py with it, so hooks/guard.py can tell a half-installed set from a whole one.
-# STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an optional CR before the line end is kept.
+# STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
+# optional CR before the line end is kept.
 INSTALL_ID_VALUE="$(date +%Y%m%d%H%M%S)$$"
 STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
 # The launcher settings.json runs in place of guard.py. It is no guard module (no guard_ name), yet it carries the
@@ -316,7 +317,8 @@ mv_retry() {
 
 # ---- one install at a time, one start line and one end line in the install log --------------------
 # Decision install-hooks-whole. The lock is a file made with noclobber, so only one run makes
-# it. install.ps1 starts this script, so it takes the same file; the session-start refresh re-runs install.sh and waits on it too.
+# it. install.ps1 starts this script, so it takes the same file; the session-start refresh re-runs install.sh
+# and waits on it too.
 # A run waits CLAUDE_SETTINGS_LOCK_WAIT seconds (default 60), then prints one line and exits 1 with
 # nothing written. A lock file older than 10 minutes is a dead run's: it is removed.
 # ponytail: age is the only stale test, because the lock holders live in different pid spaces
