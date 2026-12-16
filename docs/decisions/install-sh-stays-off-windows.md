@@ -58,7 +58,17 @@ Unmeasured:
 
 Taken by the session after an Opus refuter said revise on the first leans. Recorded 2026-12-15 17:13 CST.
 
-- Windows PATH (pick 1). install.sh writes the user PATH to HKCU\Environment itself on MINGW. It runs `reg.exe` with `MSYS2_ARG_CONV_EXCL='*'`, because Git Bash rewrites `/v` as a path without it. It keeps the REG_EXPAND_SZ type. It compares raw entries, with no `%VAR%` expansion, folding case and reading `/` as `\`. It keeps every existing entry byte for byte, empty ones too. Gives up: an entry spelled through a variable may be added twice. It writes nothing in two cases: a read that fails with anything but no-such-value, and a value with a non-ASCII character or a `?`, which reg.exe may have changed on reading. It matches no-such-value by its English text, so a localized Windows writes nothing. A `--cloud` run writes no Windows PATH. It keeps the `CLAUDE_SETTINGS_USER_ENV_KEY` test override, which install.ps1 reads. It skips its rc-file PATH line on Windows, because Windows PowerShell and cmd do not read that file. The thin install.ps1 does no PATH work. Migration step 3 builds it.
+- Windows PATH (pick 1). install.sh writes the user PATH to HKCU\Environment itself on MINGW. It runs `reg.exe` with `MSYS2_ARG_CONV_EXCL='*'`, because Git Bash rewrites `/v` as a path without it. It keeps the value's type, REG_SZ or REG_EXPAND_SZ, and writes a missing value as REG_EXPAND_SZ. It compares raw entries, with no `%VAR%` expansion, folding case and reading `/` as `\`. It keeps every existing entry byte for byte, empty ones too. Gives up: an entry spelled through a variable may be added twice. It writes nothing in these cases, in `win_user_path` in install.sh:
+  - `cygpath -w` fails or prints nothing. The bin folder has no Windows name.
+  - `reg.exe query` exits non-zero, with any text other than the English no-such-value text. A localized Windows takes this case for a missing Path value.
+  - `reg.exe query` exits 0 but prints no Path line.
+  - The Path value is not REG_SZ or REG_EXPAND_SZ.
+  - The Path value has a non-ASCII or control character, or a `?`. reg.exe may have changed it on reading.
+  - An entry already is the bin folder, after folding case, reading `/` as `\` and dropping trailing `\`. A rerun takes this case.
+  - `reg.exe add` fails. Nothing changes.
+  - A `--cloud` run never calls it.
+
+  It keeps the `CLAUDE_SETTINGS_USER_ENV_KEY` test override, which install.ps1 reads. It skips its rc-file PATH line on Windows, because Windows PowerShell and cmd do not read that file. The thin install.ps1 does no PATH work. Migration step 3 builds it.
 - Git Bash lookup in the thin install.ps1 (pick 2). The thin install.ps1 asks git: `git var GIT_SHELL_PATH` gives `<Git>/usr/bin/sh.exe`. It takes `<Git>`, two folders above the folder that holds sh.exe, and starts `<Git>\bin\bash.exe`. It does not start `usr\bin\bash.exe`, so uname reports MINGW. When that fails, it stops with a named message. It never starts a bare `bash`, which can be the WSL launcher (bare-bash-on-windows-can-resolve-to-the-wsl-stub). It holds no copy of `find_git_bash()` and uses no Python. Gives up: Git versions too old to have GIT_SHELL_PATH. The oldest such version is unknown.
 - Post-merge hook removal (pick 3). Recorded 2026-12-15 18:18 CST. install.ps1 removes a post-merge hook it already wrote, and stops writing one. The owner's 11:12 CST ruling says only that there is no post-merge hook. Removing hooks already written is this pick. Migration steps 4a and 4c carry it.
 
