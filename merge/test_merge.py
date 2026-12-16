@@ -5198,7 +5198,7 @@ try:
             if S.get("runs_fail"):
                 raise Refused(S["runs_fail"])
             runs = [{"id": rid, "name": n, "status": st, "conclusion": c or None, "head_sha": params["head_sha"], "head_branch": "feat",
-                     "workflow_id": wf, "event": "pull_request", "html_url": "https://github.com/o/r/actions/runs/%d" % rid}
+                     "workflow_id": wf, "event": "pull_request", "created_at": S.get("runs_created", "2026-10-01T23:00:00Z"), "html_url": "https://github.com/o/r/actions/runs/%d" % rid}
                     for n, st, c, rid, wf in next_runs(params["head_sha"])]
             finish(one({"total_count": len(runs), "workflow_runs": runs}, jq), 0, include)
         runs = S.get("base_runs", [])
@@ -21629,7 +21629,7 @@ class QueueHintReads(Env):
         self.assertEqual(seen[0], [7], "the hint's set is %r, want [7]: the comment read dropped the record #7 posted today" % (seen[0],))
 
 class RouteCostLine(Env):
-    """The one stderr line a run ends with, `merge: gh calls N: <method> <route>: <count>, ...` (merge.route_cost_line), from a run that builds its own
+    """The one stderr line a run ends with, `merge: gh calls N (owner A, App B; owner by phase: ...): <method> <route>: <count>, ...` (merge.route_cost_line), from a run that builds its own
     real Host, so the Host's route counts reach it: the gh shim answers, and the line counts the calls by route, biggest first. Not a GhHalf subclass:
     the GhHalf tests must not run twice."""
     set, calls = GhHalf.set, GhHalf.calls
@@ -21652,13 +21652,106 @@ class RouteCostLine(Env):
         lines = [x for x in err.getvalue().splitlines() if x.startswith("merge: gh calls ")]
         self.assertEqual(len(lines), 1, "a run that made gh calls printed %d gh-call lines on stderr, want one: %s" % (len(lines), err.getvalue()))
         self.assertEqual(err.getvalue().splitlines()[-1], lines[0], "the gh-call line is not the run's last stderr line: %s" % err.getvalue())
-        m = re.fullmatch(r"merge: gh calls (\d+): ([A-Z]+ \S+: \d+(?:, [A-Z]+ \S+: \d+)*)", lines[0])
-        self.assertIsNotNone(m, "the gh-call line is not `merge: gh calls N: <method> <route>: <count>, ...`: " + lines[0])
-        total = int(m.group(1))
-        routes = [(method, route, int(count)) for method, route, count in re.findall(r"([A-Z]+) (\S+?): (\d+)", m.group(2))]
+        m = re.fullmatch(r"merge: gh calls (\d+) \(owner (\d+), App (\d+); owner by phase: ([^()]*)\): ([A-Z]+ \S+: \d+(?:, [A-Z]+ \S+: \d+)*)", lines[0])
+        self.assertIsNotNone(m, "the gh-call line is not `merge: gh calls N (owner A, App B; owner by phase: <name> k, ..., none j): <method> <route>: <count>, ...`: " + lines[0])
+        total, owner, app = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        self.assertEqual(owner + app, total, "the owner's and the App's calls do not add up to the total %d: %s" % (total, lines[0]))
+        self.assertEqual(app, 0, "a run with no App folder counted App calls: " + lines[0])
+        phases = [(name, int(k)) for name, k in (p.rsplit(" ", 1) for p in m.group(4).split(", "))]
+        self.assertEqual(phases[-1][0], "none", "the owner's calls by phase do not end with none: " + lines[0])
+        self.assertEqual(sum(k for _n, k in phases), owner, "the owner's calls by phase do not add up to the owner's %d: %s" % (owner, lines[0]))
+        named = [k for _n, k in phases[:-1]]
+        self.assertEqual(named, sorted(named, reverse=True), "the phases are not biggest first: " + lines[0])
+        started = set(re.findall(r"merge: phase (\S+): start", out.getvalue()))
+        self.assertTrue({n for n, _k in phases[:-1]} <= started, "a phase in the line never started in this run: %s (started: %s)" % (lines[0], sorted(started)))
+        routes = [(method, route, int(count)) for method, route, count in re.findall(r"([A-Z]+) (\S+?): (\d+)", m.group(5))]
         self.assertEqual(sum(c for _m, _r, c in routes), total, "the per-route counts do not add up to the total %d: %s" % (total, lines[0]))
         self.assertEqual([c for _m, _r, c in routes], sorted((c for _m, _r, c in routes), reverse=True), "the routes are not biggest first: " + lines[0])
         self.assertEqual(total, len(self.calls().splitlines()), "the line counts %d gh calls, the shim logged %d: %s" % (total, len(self.calls().splitlines()), lines[0]))
+
+class RouteCostSplit(unittest.TestCase):
+    """route_cost_line's split of a run's gh calls by who paid (the owner's login, or the App's token) and, for the owner's calls, by the phase each one was
+    made in (merge.timed_phase). Each case makes its calls through Host.gh on a hand-built Host, with merge.sh answering from a list, so the counts are the
+    ones a run keeps: an App call is `app=True`, and a refused App read is sent again as the owner by a second call, as Host.api does."""
+    replies = RateLimitWait.replies  # merge.sh answers each gh call with the next reply (the last one again)
+    FILES = ["api", "repos/o/r/pulls/7/files", "-X", "GET"]
+    PULLS = ["api", "repos/o/r/pulls", "-X", "GET"]
+    COMMENTS = ["api", "repos/o/r/issues/comments", "-X", "GET"]
+    OK = (0, "[]")
+    FORBIDDEN = (1, "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n\r\n{\"message\":\"Resource not accessible by integration\"}")
+    NET = (1, "error connecting to api.github.com")  # a network error: gh's retry takes it, up to NET_RETRIES times
+    TOKEN = "ghs_test_split"
+
+    def setUp(self):
+        super().setUp()
+        self.host = merge.Host(repo="o/r", pause=lambda s: None)
+
+    @contextlib.contextmanager
+    def phase(self, name):
+        """merge.timed_phase, with its start and end lines kept out of the test's output."""
+        with contextlib.redirect_stdout(io.StringIO()), merge.timed_phase(name):
+            yield
+
+    def line(self):
+        return merge.route_cost_line([self.host])
+
+    def test_the_line_splits_the_calls_by_who_paid_and_by_the_phase_of_each_owner_call(self):
+        self.replies(self.OK)
+        for _ in range(3):
+            with self.phase("prove"):
+                self.host.gh(self.FILES)
+        for _ in range(2):
+            with self.phase("lock"):
+                self.host.gh(self.COMMENTS)
+        self.host.gh(self.PULLS)  # the owner's, outside any phase
+        with self.phase("prove"):
+            for _ in range(2):
+                self.host.gh(self.FILES, token=self.TOKEN, app=True)  # the App's, in the same phase: the owner's split leaves them out
+        self.assertEqual(self.line(), "merge: gh calls 8 (owner 6, App 2; owner by phase: prove 3, lock 2, none 1): GET pulls/{n}/files: 5, GET issues/comments: 2, GET pulls: 1")
+
+    def test_a_run_with_no_app_call_says_app_0(self):
+        self.replies(self.OK)
+        self.host.gh(self.PULLS)
+        self.host.gh(self.PULLS)
+        self.assertEqual(self.line(), "merge: gh calls 2 (owner 2, App 0; owner by phase: none 2): GET pulls: 2")
+
+    def test_an_app_read_refused_and_sent_again_counts_once_as_app_and_once_as_owner(self):
+        self.replies(self.FORBIDDEN, self.OK)
+        self.host.gh(self.FILES, token=self.TOKEN, app=True)  # the App's reply is 403: gh does not send it again itself
+        self.host.gh(self.FILES)  # sent again as the owner
+        self.assertEqual(self.line(), "merge: gh calls 2 (owner 1, App 1; owner by phase: none 1): GET pulls/{n}/files: 2")
+
+    def test_a_retried_call_counts_every_try_for_the_one_who_paid(self):
+        self.replies(self.NET, self.NET, self.OK, self.NET, self.NET, self.OK)
+        self.host.gh(self.PULLS)  # the owner's: two network errors, then a reply, so three calls
+        self.host.gh(self.PULLS, token=self.TOKEN, app=True)  # the App's: three calls
+        self.assertEqual(self.line(), "merge: gh calls 6 (owner 3, App 3; owner by phase: none 3): GET pulls: 6")
+
+    def test_the_phases_are_listed_biggest_first_and_none_last(self):
+        self.replies(self.OK)
+        with self.phase("lock"):
+            self.host.gh(self.FILES)
+        with self.phase("prove"):
+            for _ in range(4):
+                self.host.gh(self.FILES)
+        with self.phase("merge-call"):
+            for _ in range(2):
+                self.host.gh(self.FILES)
+        self.host.gh(self.FILES)  # outside any phase
+        self.assertEqual(self.line(), "merge: gh calls 8 (owner 8, App 0; owner by phase: prove 4, merge-call 2, lock 1, none 1): GET pulls/{n}/files: 8")
+
+    def test_a_call_after_a_phase_ends_or_raises_counts_under_none(self):
+        self.replies(self.OK)
+        with self.phase("prove"):
+            self.host.gh(self.PULLS)
+            self.host.gh(self.PULLS)
+        with self.assertRaises(RuntimeError):
+            with self.phase("lock"):
+                self.host.gh(self.PULLS)
+                raise RuntimeError("the phase stopped")
+        self.host.gh(self.PULLS)  # after the phase that stopped: no phase is active
+        self.host.gh(self.PULLS)
+        self.assertEqual(self.line(), "merge: gh calls 5 (owner 5, App 0; owner by phase: prove 2, lock 1, none 2): GET pulls: 5")
 
 class MergeRoleCheck(CloudSession):
     """A cloud session's `merge <pr> --confirm` runs only when the session's merge role is one the merge tool accepts: a lane's role record, or a batch runner's or a coordinator's hat lease (merge/merge.py MERGE_ROLES; decision session-tiers).
@@ -35917,7 +36010,7 @@ class AppTokenReads(Env):
         h = self.new_host()
         sha = sha_of(7)
         routes = ("pulls/7/files", "issues/comments", "issues/7/events", f"commits/{sha}", f"commits/{sha}/check-runs",
-                  f"commits/{sha}/status", f"commits/{sha}/pulls", "compare/main...feat")
+                  f"commits/{sha}/status", f"commits/{sha}/pulls", "compare/main...feat", "actions/runs")
         for rel in routes:
             with self.subTest(route=rel):
                 h.api(rel)
@@ -36216,6 +36309,136 @@ class AppTokenReads(Env):
             with self.assertRaises(urllib.error.URLError, msg="a POST that timed out did not raise: the mint returned as if it had a token"):
                 merge.mint_app_token(4242, 77, key)
 
+
+RUNS_CREATED = "2026-10-01T23:00:00Z"  # the createdAt of every run these cases read: the fake gh's default, which RunsViaApp.setUp also sets
+OLD_RUN_FIELDS = ("status", "conclusion", "name", "workflowDatabaseId", "databaseId", "createdAt", "event")  # what `gh run list --json` asked for: the row shape Host.runs keeps
+
+def rest_runs_page(rows):
+    """-> the JSON of one page of `GET repos/{repo}/actions/runs`. Each row is (name, status, conclusion, run id, workflow id). A run that has not
+    concluded gives a conclusion of None, as REST does."""
+    return json.dumps({"total_count": len(rows), "workflow_runs": [
+        {"id": rid, "workflow_id": wf, "name": n, "status": st, "conclusion": c, "event": "pull_request", "created_at": RUNS_CREATED,
+         "head_sha": sha_of(7), "head_branch": "feat"} for n, st, c, rid, wf in rows]})
+
+def old_run_rows(rows):
+    """-> the row dicts Host.runs must return for the same rows, as `gh run list` gave them: REST's names mapped to the old fields."""
+    return [{"status": st, "conclusion": c, "name": n, "workflowDatabaseId": wf, "databaseId": rid, "createdAt": RUNS_CREATED, "event": "pull_request"}
+            for n, st, c, rid, wf in rows]
+
+class RunsViaApp(Env):
+    """Host.runs reads a head's workflow runs with `GET repos/{repo}/actions/runs` (head_sha, per_page 100) through Host.api, so the App's token carries
+    the read when the App folder lists the repo (decision gh-api-budget), and `gh run list` is not called. The rows keep the old shape, an ignored name is
+    dropped, and a head is read once. A refused App read is sent again as the owner, and a failed owner read is a Stop. The App's reply is a runs page
+    (AppFixture.pages); the owner's is the fake gh's runs, which answer the REST route as well as `gh run list`."""
+    set, calls, gh_host, gh_state = GhHalf.set, GhHalf.calls, GhHalf.gh_host, GhHalf.gh_state
+    gh_api_argv = GhApiBudget.gh_api_argv
+
+    def setUp(self):
+        super().setUp()
+        gh_case_setup(self)
+        self.set(runs_created=RUNS_CREATED)  # the createdAt of the fake gh's REST rows and of its run list
+
+    def app(self, repos=(APP_REPO,)):
+        app = AppFixture(self, repos)
+        app.write()
+        app.start()
+        return app
+
+    def new_host(self, ignore=None):
+        return self.gh_host(repo=APP_REPO, ignore=ignore)
+
+    def runs_reads(self, sent):
+        return [a for a in sent if route_rel(a) == "actions/runs"]
+
+    def test_the_runs_read_is_a_rest_read_sent_with_the_app_token_and_no_run_list(self):
+        app = self.app()
+        app.pages["actions/runs"] = [rest_runs_page([("build", "completed", "success", 101, 5)])]
+        sent = self.gh_api_argv(app=app)
+        sha = sha_of(7)
+        h = self.new_host()
+        h.api("pulls/7/files")  # scope: the App is on, so an allowlisted read carries its token
+        self.assertTrue(is_app_token(sent[-1].token), "scope: the App read of pulls/7/files was sent with " + repr(sent[-1].token))
+        h.runs(sha)
+        reads = self.runs_reads(sent)
+        self.assertEqual(len(reads), 1, f"the head's runs were read {len(reads)} times through the REST route, want once")
+        read = reads[0]
+        self.assertTrue(is_app_token(read.token), "the runs read was sent with " + repr(read.token) + ", not the App token")
+        self.assertIn(f"head_sha={sha}", read, "the runs read does not ask for the head: " + " ".join(read))
+        self.assertIn("per_page=100", read, "the runs read does not ask for a page of 100: " + " ".join(read))
+        self.assertIn("-X", read, "the runs read names no method: " + " ".join(read))
+        self.assertEqual(read[read.index("-X") + 1], "GET", "the runs read is not a GET: " + " ".join(read))
+        self.assertNotIn("run list", self.calls(), "the head's runs were read through gh run list: " + self.calls())
+
+    def test_the_rows_keep_the_old_shape_an_ignored_name_is_dropped_and_a_head_is_read_once(self):
+        app = self.app()
+        page = [("build", "completed", "success", 101, 5), ("lint", "completed", "failure", 102, 6), ("docs", "completed", "success", 103, 7)]
+        app.pages["actions/runs"] = [rest_runs_page(page)]
+        sent = self.gh_api_argv(app=app)
+        h = self.new_host(ignore={"docs": "a docs-only run that no required check reads"})
+        sha = sha_of(7)
+        rows = h.runs(sha)
+        again = h.runs(sha)
+        reads = self.runs_reads(sent)
+        self.assertEqual(len(reads), 1, f"the head's runs were read {len(reads)} times, want once: the second call is the memo's")
+        self.assertTrue(is_app_token(reads[0].token), "the runs read was sent with " + repr(reads[0].token) + ", not the App token")
+        self.assertEqual(len(rows), 2, "the ignored run was not dropped, or a row went missing: " + repr(rows))
+        self.assertEqual(set(rows[0]), set(OLD_RUN_FIELDS), "the rows do not have the old fields: " + repr(sorted(rows[0])))
+        self.assertEqual(rows, old_run_rows(page[:2]), "the rows are not the old shape of the REST runs: " + repr(rows))
+        self.assertEqual(again, rows, "the second call returned other rows than the first")
+
+    def test_an_empty_page_and_a_page_of_a_hundred_come_back_whole(self):
+        app = self.app()
+        sent = self.gh_api_argv(app=app)
+        sha = sha_of(7)
+        full = [(f"job-{k}", "completed", "success", 1000 + k, 50) for k in range(100)]
+        for label, page in (("empty", []), ("a hundred", full)):
+            with self.subTest(page=label):
+                app.pages["actions/runs"] = [rest_runs_page(page)]
+                before = len(sent)
+                rows = self.new_host().runs(sha)
+                reads = self.runs_reads(sent[before:])
+                self.assertEqual(len(reads), 1, f"the {label} page was read {len(reads)} times through REST, want once")
+                self.assertTrue(is_app_token(reads[0].token), "the runs read was sent with " + repr(reads[0].token) + ", not the App token")
+                self.assertEqual(len(rows), len(page), f"the {label} page returned {len(rows)} rows, want {len(page)}")
+                self.assertEqual(rows, old_run_rows(page), f"the {label} page is not the old shape")
+
+    def test_an_app_401_403_or_429_on_the_runs_read_is_sent_again_as_the_owner(self):
+        app = self.app()
+        sha = sha_of(7)
+        self.set(sha_runs={sha: [("owner-build", "completed", "success", 201, 9)]})  # the owner's runs for this head, as the fake gh answers them
+        sent = self.gh_api_argv(app=app)
+        owner_rows = old_run_rows([("owner-build", "completed", "success", 201, 9)])
+        for code in (401, 403, 429):
+            with self.subTest(status=code):
+                app.status = {"actions/runs": code}
+                before, waits, buf = len(sent), len(self.paused), io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        rows = self.new_host().runs(sha)
+                except Exception as e:  # the App's refusal must not stop the read: a failed case, with its cause
+                    self.fail(f"the App's {code} stopped the runs read instead of sending it to the owner: {type(e).__name__}: {' '.join(str(e).split())[:160]}")
+                reads = self.runs_reads(sent[before:])
+                self.assertEqual([is_app_token(a.token) for a in reads], [True, False],
+                                 f"an App {code} on the runs read was not sent again once, with no token: {[a.token for a in reads]}")
+                self.assertEqual(rows, owner_rows, f"the owner's re-sent read after an App {code} did not return the owner's runs: {rows!r}")
+                lines = printed_lines(buf)
+                self.assertEqual(len(lines), 1, f"an App {code} on the runs read printed {len(lines)} lines, want one: {lines}")
+                self.assertIn("actions/runs", lines[0], f"the line does not name the route: {lines[0]}")
+                if code == 429:
+                    self.assertEqual(self.paused[waits:], [], f"an App 429 waited before the owner's read went out: {self.paused[waits:]}")
+        app.status = {}
+
+    def test_a_failed_owner_read_of_the_runs_raises_stop_and_is_the_rest_read(self):
+        self.set(runs_fail=NOT_FOUND)  # the fake gh fails each runs read with this reply, the REST route and `gh run list` alike
+        sha = sha_of(7)
+        sent = self.gh_api_argv(app=None)
+        h = self.new_host()
+        with self.assertRaises(merge.Stop):
+            h.runs(sha)
+        reads = self.runs_reads(sent)
+        self.assertEqual(len(reads), 1, f"the failed runs read was not the REST read: {len(reads)} REST reads, and gh run list: {self.calls()!r}")
+        self.assertIn(f"head_sha={sha}", reads[0], "the failed REST read does not ask for the head: " + " ".join(reads[0]))
+        self.assertNotIn("run list", self.calls(), "the failed runs read went through gh run list: " + self.calls())
 
 class AuditPrs(Env):
     """`merge --audit-prs`: one line per open pull request from the bulk open-PR list and one repo-wide comment read, then the calls of each route

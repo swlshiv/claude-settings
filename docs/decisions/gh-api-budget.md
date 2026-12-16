@@ -60,7 +60,7 @@ The shim: each `gh` call of a Claude session starts at most one `sh`, and none s
 ## Not built
 
 - A hook that counts every `gh` call of every session (the loop hook). It would run on every tool call (rule `outcomes-mechanize-rules`). It waits for an incident that this tool's counts cannot answer.
-- GraphQL. A cloud session refuses it (HTTP 403), and this tool sends none.
+- GraphQL through the App. The merge tool sends GraphQL for the merge queue alone: `Host.enqueue`, `Host.dequeue` and `Host.queue_write` (the mutations) and `Host.queue_entries` (the read), all through `Host.gh` on the owner's login. A cloud session refuses GraphQL (HTTP 403), so `confirm` never sends it there.
 - A change to `hooks/ci_wake.py`. Its back-off is the owner's ruling (`ci-wait-reads-run-status`).
 
 Tests: the shim's suite `lint/test_gh_shim.py` (classes `GhAppRoutes`, `GhAppPicks`, `GhOwnerCalls`, `GhPassThrough`, `GhAppTokenCache`, `GhAppTokenRace`), class `GhShimHome` in `hooks/test_nowindow.py`, and in `merge/test_merge.py` classes `AppTokenReads`, `GhApiBudget`, `AuditPrs`, `ConfirmBatchHint`, `QueueHintReads`, `ReviewedList`, `RepoDirFlag`, `RouteCostLine`, `GhStderrHint` and `GhStderrHintLock` in `merge/test_merge.py`.
