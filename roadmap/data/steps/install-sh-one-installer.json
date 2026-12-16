@@ -1,0 +1,12 @@
+{
+  "id": "install-sh-one-installer",
+  "title": "install.sh is the one installer on every platform: install.ps1 and its post-merge hook are deleted",
+  "status": "doing",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-15T20:23:14-06:00",
+  "why": "Two installers (install.sh and install.ps1) drift apart; the installer-spine lane measured 11 of 24 steps differing (its census, relayed).",
+  "note": "Route C is decided: PR 4889 merged 19:57 CST Dec 15 (GitHub REST), rewriting decision install-sh-stays-off-windows so install.sh is the one installer. PR 4890, the install.sh speed-up, merged 19:35 CST (REST). Left, per lane installer-spine (relayed, unchecked): migration steps 4c and 5, which delete install.ps1's body and its post-merge hook. Draft PR 4847 (build/page-next) conflicts with main in install.sh, and most of its install.ps1 edits sit in code those steps delete; the lane asks its owner to put the installer change in install.sh only and merge main before going ready. Not routed to that owner (Triage is paused). The conflict is not checked here.",
+  "source": "message from lane installer-spine (session One installer: plan and refute), Dec 15 2026; PR states read by triage from GitHub REST 20:22 CST"
+}
