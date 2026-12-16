@@ -357,6 +357,19 @@ def reg_stub(folder):
     return done.stdout
 
 
+REG_ENV = None  # the reg stub's override, read once per run by reg_env_once
+
+
+def reg_env_once():
+    """The override reg_stub returns, read once per run from a stub folder outside every world. A restore copies a world
+    whose stub files are already there, so it must not write them again: a rewrite changes the mtimes that
+    installed() compares."""
+    global REG_ENV
+    if REG_ENV is None:
+        REG_ENV = reg_stub(os.path.join(ROOT, "reg-env"))
+    return REG_ENV
+
+
 class Fixture:
     """One world under the run folder: a bare origin with a seed, a fake HOME, and the shims. With restore, the world
     is a copy of another one (installed() makes that copy), and nothing is built."""
@@ -387,7 +400,7 @@ class Fixture:
             if os.path.lexists(self.root):
                 shutil.rmtree(self.root)
             shutil.copytree(restore, self.root, symlinks=True)
-            self.reg_env = reg_stub(self.stub_dir)
+            self.reg_env = reg_env_once()
             return
         os.makedirs(self.home)
         for folder in (self.cp_dir, self.mv_dir, self.stub_dir):
