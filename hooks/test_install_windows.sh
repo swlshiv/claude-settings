@@ -29,7 +29,13 @@ esac
 work=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' "$REPO_ROOT/lint") || work=""
 [ -n "$work" ] || { printf 'FAIL - %s: lint/_test_temp.py made no run folder\n' "$NAME"; exit 1; }
 mkdir -p "$work" || { printf 'FAIL - %s: the run folder could not be made\n' "$NAME"; exit 1; }
-cleanup() { rm -rf "$work"; }
+# install.sh writes the user PATH to the key CLAUDE_SETTINGS_USER_ENV_KEY names. This run names a throwaway key under
+# HKCU\Software, so the real HKCU\Environment Path is never written. Exit deletes that key, and nothing else.
+envkey=
+cleanup() {
+  [ -z "$envkey" ] || MSYS2_ARG_CONV_EXCL='*' reg.exe delete "HKCU\\Software\\claude-settings-test-${work##*/}" /f >/dev/null 2>&1
+  rm -rf "$work"
+}
 trap cleanup EXIT
 
 # A runner that cannot make a native symlink skips. This is the probe of SYMLINK_CAPABLE in hooks/test_install_src.sh, copied
@@ -61,7 +67,8 @@ log="$work/msys.log"
 printf '#!/bin/sh\necho "${MSYS-unset}" >> "%s"\nexec "%s" "$@"\n' "$log" "$real_ln" > "$bin/ln"
 chmod +x "$bin/ln"
 
-out=$(cd "$co" && env -i PATH="$bin:$PATH" HOME="$h" timeout 60 bash ./install.sh 2>&1)
+envkey='HKCU:\Software\claude-settings-test-'"${work##*/}"
+out=$(cd "$co" && env -i PATH="$bin:$PATH" HOME="$h" CLAUDE_SETTINGS_USER_ENV_KEY="$envkey" timeout 60 bash ./install.sh 2>&1)
 rc=$?
 calls=$(cat "$log" 2>/dev/null | wc -l | tr -d ' ')
 other=$(grep -v '^winsymlinks:nativestrict$' "$log" 2>/dev/null | head -n 1)
