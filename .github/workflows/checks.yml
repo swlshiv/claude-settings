@@ -1639,7 +1639,7 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: pwsh -NoProfile -File install.test.ps1
 
-      - name: Thin start test, install-thin-start.test.ps1
+      - name: Install thin start suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: pwsh -NoProfile -File install-thin-start.test.ps1
 
@@ -2443,6 +2443,11 @@ jobs:
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-set.test.ps1
+
+      - name: Install thin start suite (Windows PowerShell 5.1)
+        if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File install-thin-start.test.ps1
 
       - name: Memory monitor test, Windows PowerShell 5.1
         if: ${{ (needs.scope.outputs.pointer_windows == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) && needs.scope.outputs.code == 'true' }}

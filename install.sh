@@ -1526,6 +1526,7 @@ PATH_BLOCK=$(printf '%s\n%s' "$PATH_MARK" 'export PATH="$HOME/.claude/bin:$PATH"
 # nothing, so a person's PATH is never replaced by one entry. A --cloud run never calls it: a cloud copy writes no user PATH.
 win_user_path() {
   wu_key=${CLAUDE_SETTINGS_USER_ENV_KEY:-'HKCU:\Environment'}
+  case "$wu_key" in HKCU\\*) wu_key=${wu_key#HKCU} ;; esac   # an override in reg form (HKCU\...) is read as it is
   wu_key=${wu_key#HKCU:}; wu_key="HKCU\\${wu_key#\\}"
   wu_bin=$(cygpath -w "$CLAUDE_DIR/bin") && [ -n "$wu_bin" ] || { log "could not name $CLAUDE_DIR/bin as a Windows path; it is not on your user PATH"; return 0; }
   wu_out=$(MSYS2_ARG_CONV_EXCL='*' reg.exe query "$wu_key" /v Path 2>&1); wu_rc=$?
@@ -1571,10 +1572,10 @@ EOF
   # Every existing entry stays as it was, empty ones too: one ; joins the bin dir, and a value that already ends in ;
   # takes it as that ;.
   case "$wu_cur" in "") wu_new=$wu_bin ;; *\;) wu_new="$wu_cur$wu_bin" ;; *) wu_new="$wu_cur;$wu_bin" ;; esac
-  if MSYS2_ARG_CONV_EXCL='*' reg.exe add "$wu_key" /v Path /t "$wu_kind" /d "$wu_new" /f >/dev/null 2>&1; then
+  if wu_err=$(MSYS2_ARG_CONV_EXCL='*' reg.exe add "$wu_key" /v Path /t "$wu_kind" /d "$wu_new" /f 2>&1); then
     log "added $wu_bin to your user PATH; a new session picks it up"
   else
-    log "could not write Path under $wu_key; $wu_bin is not on your user PATH"
+    log "could not write Path under $wu_key; $wu_bin is not on your user PATH: $wu_err"
   fi
 }
 
