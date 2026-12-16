@@ -8383,7 +8383,10 @@ winlink_set3() {
   winlink_checkout winlink_set3 guardset_empty_prep
   out=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc=$?
   refused=0; [ -f "$stubs/refused" ] && refused=$(wc -l < "$stubs/refused" | tr -d ' ')
-  landed=$(ls -A "$cfg/hooks" 2>/dev/null | grep -E '^guard(_.*)?\.py$' | tr '\n' ' ')
+  landed=""
+  for gf in "$cfg/hooks/guard.py" "$cfg/hooks/guard_"*.py; do
+    if [ -e "$gf" ] || [ -L "$gf" ]; then landed="$landed${gf##*/} "; fi
+  done
   guardd=$(ls -A "$cfg/hooks/guard.d" 2>/dev/null | tr '\n' ' ')
   if [ "$ok_rc" -ne 0 ]; then
     bad "$name" "control: the same checkout with one manifest entry exited $ok_rc, want 0: $ok_out"
