@@ -525,15 +525,17 @@ def rr_below_control_case():
     return True, "the printed commands below the tip, run in a copy, leave the lane clean"
 
 
-RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal names a --force-with-lease= push "
-                      "and does not send the session to the owner")
+RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal names a --force-with-lease= push, "
+                      "does not send the session to the owner, and names no default branch as a push target")
 LOG_FAMILY[RR_REWRITTEN_LABEL] = FAMILY
+from guard_push_delete import DEFAULT_BRANCH_FALLBACK  # noqa: E402  the default branch names (hooks/guard_push_delete.py)
 
 
 def rr_rewritten_remedy_case():
-    """A flagged commit on a branch rewritten since its push. The refusal names the lease push that follows the reword, and
-    does not send the session to the owner. Why: the owner ruled that a reword of a pushed commit on a rewritten branch needs
-    no owner word (ruling, owner, 12:16 CST Dec 14, 2026), and the lease push refuses to overwrite a newer remote."""
+    """A flagged commit on a branch rewritten since its push. The refusal names the lease push that follows the reword, does
+    not send the session to the owner, and names no default branch as a push target (a push of main is the shape the guard
+    denies). Why: the owner ruled that a reword of a pushed commit on a rewritten branch needs no owner word (ruling, owner,
+    12:16 CST Dec 14, 2026), and the lease push refuses to overwrite a newer remote."""
     materialize(RR_REWRITTEN)
     rewritten = run_vcs(RR_REWRITTEN, "merge-base", "--is-ancestor", "origin/topic", "HEAD")
     if rewritten.returncode != 1:
@@ -546,7 +548,12 @@ def rr_rewritten_remedy_case():
         return False, "the refusal for a rewritten branch does not name --force-with-lease=: %s" % remedy[:120]
     if "owner" in remedy.lower():
         return False, "the refusal for a rewritten branch sends the session to the owner: %s" % remedy[:120]
-    return True, "the refusal for a rewritten branch names --force-with-lease= and does not mention the owner"
+    for name in DEFAULT_BRANCH_FALLBACK:
+        named = re.search(r"(?:=|:|refs/heads/)%s\b" % re.escape(name), remedy)
+        if named:
+            return False, ("the refusal for a rewritten branch names the default branch %r as a push target (%r): %s"
+                           % (name, named.group(0), remedy[:120]))
+    return True, "the refusal for a rewritten branch names --force-with-lease=, not the owner, and no default branch"
 
 
 RR_SHELL_NEUTRAL_LABEL = ("red-run: each git command a refusal prints starts with `git` and ends in no caret, so cmd.exe, "
