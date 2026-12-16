@@ -705,7 +705,7 @@
       "mechanism": {
         "kind": "guard",
         "ref": "gh-login-switch",
-        "reason": "Guard rule gh-login-switch refuses a waiting-page task whose command runs gh with no gh auth switch to a known login before it (decision act-in-place). In a chat reply the Stop reply judge (hooks/reply_judge.py, a model, never blocks) flags a block that hands the owner a gh command with no such switch, and files the finding under the id output-never-hand-off-doable-step, because JUDGED_RULES and its prompt name only that id."
+        "reason": "Guard rule gh-login-switch refuses a waiting-page task whose command runs gh with no GH_TOKEN from gh auth token -u <known login> before it, or with no check before gh that stops when the token is empty, or runs gh auth switch, or prints the token (decision act-in-place). In a chat reply the Stop reply judge (hooks/reply_judge.py, a model, never blocks) flags a block that hands the owner a gh command with no such login or no stop on an empty token, and files the finding under the id output-never-hand-off-doable-step, because JUDGED_RULES and its prompt name only that id."
       }
     },
     "style-hand-off-one-shell": {

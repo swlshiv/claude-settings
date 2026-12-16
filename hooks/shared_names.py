@@ -132,8 +132,8 @@ BRIEF_MARKERS = (
     ("fixcheck", r"^[ \t]*" + re.escape(FIX_CHECK_MARKER) + r"\b", "first-line"),
 )
 
-# The owner's two gh logins on his computer. A gh command handed to him switches to the default first;
-# the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
+# The owner's two gh logins on his computer. A gh command handed to him takes its login through GH_TOKEN,
+# the default first; the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
 GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page
