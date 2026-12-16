@@ -545,7 +545,7 @@ $AgentCopied = $false
 $AgentFailed = $false
 
 # One home for every symlink try. CLAUDE_SETTINGS_FORCE_COPY=1 makes it throw, so copy mode
-# runs on any machine (install-no-gap.test.ps1).
+# runs on any machine.
 function New-Link([string]$Path, [string]$Target) {
     if ($env:CLAUDE_SETTINGS_FORCE_COPY -eq '1') { throw 'symlink forced off by CLAUDE_SETTINGS_FORCE_COPY' }
     try { New-Item -ItemType SymbolicLink -Path $Path -Target $Target -ErrorAction Stop | Out-Null; return }
