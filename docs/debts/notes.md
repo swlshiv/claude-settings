@@ -830,7 +830,6 @@
 - heartbeat-starved-reads-stopped: a live holder starved 1 s or more reads as stopped, a false green only when the kill also failed. Decision: c95. Fix: none — rare and harmless. Until: 2026-11-21
 - kill-holder-rekills-dead-pids: kill_holder and the atexit stop_holders kill each pid again, dead or not; a recycled pid inside that seconds-wide window could be killed. Decision: c95. Fix: none — rare and harmless. Until: 2026-11-22
 - scratchpad-reap-reads-ps: ScratchpadReap reads liveness with ps, not the heartbeat; the reap is POSIX-only and needs ps to find orphans. Decision: c95. Fix: none — owner decides. Until: 2026-11-23
-- hook-bound-case-1s-slack: janitor/test_sweep.py's hook-bound case allows 4.0 s on an expected 3.0 s; a stall over 1 s in main() on a loaded runner reads red. Decision: c95. Fix: none — rare and harmless. Until: 2026-11-25
 - lock1sh-first-holder-unproven: hooks/test_install_src.sh lock1sh does not prove install A took the lock first; under load B can go first and the case passes uncontested. Decision: c95. Fix: none — rare and harmless. Until: 2026-11-26
 - win-lk-lock-regression-uncovered: on Windows the holder holds 5 s, under LK_LOCK's own 10 s give-up, so only the POSIX stand-in can catch an LK_LOCK regression. Decision: c95. Fix: none — needs a Windows run. Until: 2026-11-19
 - sendmessage-state-skips-at-cap: hooks/test_sendmessage_state.py still skips (NOT-RUN) when a slow runner reaches its harness cap; the step's goal says never skipped. Decision: c95. Fix: none — rare and harmless. Until: 2026-11-20
