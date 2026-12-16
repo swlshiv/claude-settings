@@ -155,7 +155,7 @@ cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
 # Every case here runs with this reg.exe stub first on PATH. A case env -i keeps PATH, so its install finds the stub and never
-# the real reg.exe. reg_guard1 reads the stub's calls: a call that names the default key means a case ran with no override.
+# the real reg.exe. reg_check1 reads the stub's calls: a call that names the default key means a case ran with no override.
 reg_stub_suite "$work/reg-stub"
 
 # The hook's fetch bound is 2 s by default. A local fetch on a loaded Windows runner can take
@@ -8079,11 +8079,11 @@ xcdd_exit2_missing() {
 # session_start.sh cases) gets the same redirect as every other case.
 default_home "$work/runner-home"; HOME="$work/runner-home"; export HOME
 
-# reg_guard1 is not an install case. It fails when a run here could reach the real user Environment key: either the
+# reg_check1 is not an install case. It fails when a run here could reach the real user Environment key: either the
 # suite stub is not first on PATH, so reg.exe would be the real tool, or a run wrote the default key through the stub,
 # so that run had no CLAUDE_SETTINGS_USER_ENV_KEY override. It reads what the runs before it left, so it runs last.
-reg_guard1() {
-  name="reg_guard1: no run here reaches the real user PATH: the reg.exe stub is first, and no run wrote the default key"
+reg_check1() {
+  name="reg_check1: no run here reaches the real user PATH: the reg.exe stub is first, and no run wrote the default key"
   first=$(env -i PATH="${PATH:-}" sh -c 'command -v reg.exe' 2>/dev/null)
   if [ "$first" != "$work/reg-stub/reg.exe" ]; then
     bad "$name" "reg.exe resolves to [$first], not the suite stub [$work/reg-stub/reg.exe]: a run here would reach the real tool"
@@ -8343,7 +8343,7 @@ run winpath_rc1
 run winclean1
 run winclean2
 run linkover1
-run reg_guard1
+run reg_check1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
