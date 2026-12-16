@@ -55,6 +55,7 @@ sys.path.insert(0, os.path.join(REPO, "testing"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import tracked_tree  # noqa: E402  copies what git lists under a folder (testing/tracked_tree.py)
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 
 ROOT = _test_temp.run_folder()
 WORLD_NAME = "gen1-world"  # the one root, and HOME, that the gen-1 install runs at: its links are absolute
@@ -63,6 +64,8 @@ GEN1 = None  # the manifest of that world, read once per run (FirstInstall.insta
 INSTALL = os.path.join(REPO, "install.sh")
 REAL_CP = shutil.which("cp") or "cp"
 REAL_MV = shutil.which("mv") or "mv"
+REG_STUB_SH = os.path.join(REPO, "testing", "reg_stub.sh")  # the one home of the reg.exe stub, shared with the shell suites
+BASH = find_git_bash() or "bash"  # never the System32 WSL launcher on Windows: the install and the stub run under Git Bash
 from shared_names import SETTINGS_REPO  # noqa: E402  the settings repo's one home (hooks/shared_names.py)
 REPO_URL = "https://github.com/" + SETTINGS_REPO + ".git"
 REF = "stable"
@@ -342,6 +345,18 @@ class Probe:
         self.err.close()
 
 
+def reg_stub(folder):
+    """Writes the reg.exe stub into folder through testing/reg_stub.sh, and returns the override that helper names
+    (REG_STUB_ENV). install.sh writes the user PATH through reg.exe on Windows, so every install run here takes this stub
+    and this override, and never reaches the real tool or the real user Environment key."""
+    done = subprocess.run([BASH, "-c", '. "$1" && reg_stub_suite "$2" && printf %s "$REG_STUB_ENV"', "reg-stub",
+                           REG_STUB_SH.replace(os.sep, "/"), folder.replace(os.sep, "/")],
+                          capture_output=True, text=True)
+    if done.returncode or "=" not in done.stdout:
+        raise RuntimeError("testing/reg_stub.sh did not write its stub: %s" % done.stderr.strip())
+    return done.stdout
+
+
 class Fixture:
     """One world under the run folder: a bare origin with a seed, a fake HOME, and the shims. With restore, the world
     is a copy of another one (installed() makes that copy), and nothing is built."""
@@ -372,10 +387,12 @@ class Fixture:
             if os.path.lexists(self.root):
                 shutil.rmtree(self.root)
             shutil.copytree(restore, self.root, symlinks=True)
+            self.reg_env = reg_stub(self.stub_dir)
             return
         os.makedirs(self.home)
         for folder in (self.cp_dir, self.mv_dir, self.stub_dir):
             os.makedirs(folder)
+        self.reg_env = reg_stub(self.stub_dir)
         write_file(self.gitconfig, GITCONFIG % (self.origin, REPO_URL))
         write_file(os.path.join(self.cp_dir, "cp"), CP_SHIM, mode=0o755)
         write_file(os.path.join(self.mv_dir, "mv"), MV_SHIM, mode=0o755)
@@ -446,6 +463,8 @@ class Fixture:
                    SHIM_CFG=self.cfg, SHIM_COUNT=self.cp_count, SHIM_LOG=self.cp_log,
                    SHIM_MV_LOG=self.mv_log, SHIM_FIRED=self.fired_path, SHIM_GAP=self.gap_path,
                    SHIM_REAL_CP=REAL_CP, SHIM_REAL_MV=REAL_MV)
+        reg_key, _, reg_value = self.reg_env.partition("=")
+        env[reg_key] = reg_value
         if fail_cp:
             env["SHIM_FAIL_CP"] = str(fail_cp)
         if fail_switch:
@@ -459,7 +478,7 @@ class Fixture:
             if os.path.exists(path):
                 os.remove(path)
         with open(INSTALL, "rb") as script:
-            return subprocess.run(["bash", "-s", "--", "--cloud"], stdin=script, cwd=self.home,
+            return subprocess.run([BASH, "-s", "--", "--cloud"], stdin=script, cwd=self.home,
                                   env=self.install_env(fail_cp, fail_switch, mv), capture_output=True,
                                   text=True, timeout=INSTALL_GUARD)
 
