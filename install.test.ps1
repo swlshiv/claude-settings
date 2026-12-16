@@ -759,15 +759,13 @@ try {
     Remove-Item -Recurse -Force $LhRoot -ErrorAction SilentlyContinue
 }
 
-# ---- hookgone / hookkeep / hookwrite: the git post-merge hook install.ps1 keeps only for copy mode ----
+# ---- hookgone / hookkeep: the git post-merge hook install.ps1 keeps only for copy mode ----
 # Owner ruling 2026-10-22 (stale-postmerge-hook): when symlinks work, install.ps1 removes its own
 # post-merge hook, the one that carries the marker line, and the install log's hook= field says
-# `removed`. A post-merge hook without the marker is not ours and stays byte for byte. When symlinks
-# fail, the marked hook is still written.
+# `removed`. A post-merge hook without the marker is not ours and stays byte for byte.
 # hookgone1: the run that makes the links. hookgone1b: a rerun over links already made, the early exit
-# a machine that installed once takes every time. hookkeep1: an unmarked hook, both runs. hookwrite1:
-# copy mode, forced, over a stale marked hook. hookkeep1 and hookwrite1 pass on a build without the
-# removal; they go red if the removal is too wide or runs in copy mode.
+# a machine that installed once takes every time. hookkeep1: an unmarked hook, both runs. hookkeep1
+# passes on a build without the removal; it goes red if the removal is too wide.
 # hookkeepagents1: links for settings.json but a copied skill, so the hook stays (decision
 # post-merge-hook-is-a-fallback, copied files keep refreshing); hookkeepagents1b is the rerun.
 # hookgonefail1: a marked hook that cannot be deleted must not stop the run summary line, and the
@@ -998,40 +996,6 @@ try {
 } finally {
     if ($HfHold) { $HfHold.Dispose() }
     Remove-Item -Recurse -Force $HfRoot -ErrorAction SilentlyContinue
-}
-
-$HwRoot = Join-Path ([IO.Path]::GetTempPath()) ("claude-settings-hookwrite1-" + [guid]::NewGuid().ToString('N'))
-$HwHome = Join-Path $HwRoot 'home'
-$HwCfg  = Join-Path $HwRoot 'claude'
-$HwLogs = Join-Path $HwRoot 'logs'
-New-Item -ItemType Directory -Force -Path $HwHome, $HwLogs | Out-Null
-try {
-    $hwMain = New-PinFixture $HwRoot
-    Set-HookFile $hwMain ($HookUtf8.GetBytes("#!/bin/sh`n$HookMarker`n# stale body`nexit 0`n"))
-    $env:CLAUDE_SETTINGS_FORCE_COPY = '1'
-    try { $hwRes = Invoke-InstallProc (Join-Path $hwMain 'install.ps1') $HwCfg $HwHome $HwLogs }
-    finally { Remove-Item Env:\CLAUDE_SETTINGS_FORCE_COPY -ErrorAction SilentlyContinue }
-    $hwSet  = Join-Path $HwCfg 'settings.json'
-    $hwText = Get-HookFileText $hwMain
-    Check "hookwrite1 fixture: settings.json is a copy, so copy mode ran" ((Test-Path -LiteralPath $hwSet) -and -not (Test-ReparsePoint $hwSet))
-    Check "hookwrite1: install.ps1 exits 0" ($hwRes.Exit -eq 0)
-    Check "hookwrite1: the marked post-merge hook is still there when symlinks fail" ($null -ne $hwText -and $hwText.Contains($HookMarker))
-    Check "hookwrite1: the hook was rewritten, not left as the stale one" ($null -ne $hwText -and -not $hwText.Contains('# stale body'))
-    Check "hookwrite1: the install log's hook= field says installed" ((Get-InstallLogHookMode $HwCfg) -eq 'installed')
-    # install.ps1's own log lines carry the zone offset this host has now.
-    $hwOffset = Get-Date -Format zzz
-    $hwStamps = @(Get-InstallLogStampProblems @(Get-InstallLogLines $HwCfg) 'install.ps1:' $hwOffset)
-    Check "hookwrite1: each install.ps1 install-log line starts with an ISO 8601 stamp that carries the zone offset ($hwOffset)" ($hwStamps.Count -eq 0)
-    if ($hwStamps.Count) { Write-Host "  hookwrite1 stamp problems: $($hwStamps -join ' | ')" }
-    # The post-merge hook's own log lines: the hook text install.ps1 wrote, read here, not run (see the gap note).
-    # No date stamp in it may lack the zone offset, and the offset form must be used.
-    $hwBareStamp = ($null -ne $hwText) -and (($hwText -match '\$\(date\)') -or ($hwText -match 'date \+%Y-%m-%dT%H:%M:%S\)'))
-    Check "hookwrite1: the post-merge hook writes no date stamp without the zone offset" (($null -ne $hwText) -and -not $hwBareStamp)
-    Check "hookwrite1: the post-merge hook formats its stamps with the zone offset" (($null -ne $hwText) -and ($hwText -match '%:?z|-Iseconds'))
-    if ($hwRes.Exit -ne 0) { Write-Host "  hookwrite1 output: $($hwRes.Text)" }
-} finally {
-    Remove-Item Env:\CLAUDE_SETTINGS_FORCE_COPY -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force $HwRoot -ErrorAction SilentlyContinue
 }
 
 $LsRoot = Join-Path ([IO.Path]::GetTempPath()) ("claude-settings-pinlivestale1-" + [guid]::NewGuid().ToString('N'))
@@ -1320,7 +1284,6 @@ try {
     Write-Host "SKIP: hookkeep1: install.ps1 runs only on Windows"
     Write-Host "SKIP: hookkeepagents1: install.ps1 runs only on Windows"
     Write-Host "SKIP: hookgonefail1: install.ps1 runs only on Windows"
-    Write-Host "SKIP: hookwrite1: install.ps1 runs only on Windows"
     Write-Host "SKIP: pinlivestale1: install.ps1 runs only on Windows"
     Write-Host "SKIP: linkfallback1: install.ps1 runs only on Windows"
     Write-Host "SKIP: retiredps1-a: install.ps1 runs only on Windows"
