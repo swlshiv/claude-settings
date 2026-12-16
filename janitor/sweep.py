@@ -35,7 +35,7 @@ Usage:
     python3 janitor/sweep.py ROOT --confirm              # actually reap, no deadline
     python3 janitor/sweep.py ROOT --confirm --deadline-seconds N
                                                          # the SessionEnd run: judge no tree later
-                                                         # than min(12 s, N minus 7.5 s) from the
+                                                         # than N minus the tail row (session-end-min-useful-sweep) from the
                                                          # start of the pass. Only a run with this
                                                          # flag has a budget
     python3 janitor/sweep.py --purge                     # preview which tombstones are past 90 days
@@ -79,6 +79,7 @@ REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import git_reads  # noqa: E402  (the preview cache patches the reads where they live; no guard module loads)
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 try:
     import proc_env  # the one home of the exec-environment tag read (hooks/proc_env.py)
 except ImportError:  # a hook never dies for a missing helper; with no read, no pid is marked and nothing is stopped
@@ -4225,18 +4226,29 @@ def _is_toplevel(path: str) -> bool:
 MODES = ("full", "tier1", "branches")
 
 
-# Only the SessionEnd run has a deadline. session_end_sweep.py kills its sweep after min(25 s,
-# the time its hook has left) and passes that number as `--deadline-seconds N`. The budget counts
-# from the start of the pass: the pass judges trees until min(JUDGE_BUDGET_SECONDS, N minus
-# DEADLINE_TAIL_SECONDS) seconds after it started. A tree judged at the last moment still costs
-# about 7.5 s, then the branch, leftover-folder and listener work follows, so the tail is that
-# 7.5 s. The scheduled job and a person's run have no budget. A tree the pass did not reach is
-# kept ("not judged: deadline") and the next run judges it.
-JUDGE_BUDGET_SECONDS = 12
-DEADLINE_TAIL_SECONDS = 7.5
+# Only the SessionEnd run has a deadline. session_end_sweep.py kills its sweep after the time its
+# hook has left (the ceiling and margin rows of hooks/limits.json) and passes that number as
+# `--deadline-seconds N`. The pass judges trees until N minus a tail after it started, with no cap
+# of its own: it uses the time left. The tail is the row `session-end-min-useful-sweep`, the least
+# time a sweep needs to finish its pass, which the branch, leftover-folder and listener work that
+# follows the last judged tree needs too, so the kill never lands part way (a sweep cut part way is
+# worse than none). A row that cannot be read leaves no time to judge (decision hang-stop: this
+# module types no time of its own). The scheduled job and a person's run have no deadline. A tree the
+# pass did not reach is kept ("not judged: deadline") and the next run judges it.
+DEADLINE_TAIL_ROW = limits.MIN_USEFUL_SWEEP_ROW  # the id has one home, hooks/limits.py
 _now = time.monotonic  # `main` reads it at a pass's start; the cases replace it with their own clock
 _DEADLINE = None  # a `_now()` time while `main` runs; None means no deadline
 _LAST_RUN = None  # a function while a preview prints its report: a root to its last --confirm run line
+
+
+def _judge_seconds(n: float) -> float:
+    """Seconds after a pass starts that it may judge trees, given N seconds left: N less the tail row.
+    A NaN or a tail that cannot be read is no time left, never no deadline."""
+    try:
+        tail = float(limits.limit(DEADLINE_TAIL_ROW))
+    except Exception:
+        return 0
+    return 0 if n != n else n - tail
 
 
 def _past_deadline() -> bool:
@@ -4750,11 +4762,11 @@ def main(argv=None) -> int:
     parser.add_argument("--deadline-seconds", type=float, metavar="N",
                          help="the SessionEnd run only: N is the time left before the caller kills "
                               "this sweep. The budget counts from the start of the pass: it "
-                              "judges no tree later than min(%d s, N minus %s s) from then. Only a "
-                              "run with this flag has a budget (session_end_sweep.py passes it). "
-                              "Without it there is none: the scheduled job and a person's run, "
-                              "with or without --confirm, judge every tree"
-                              % (JUDGE_BUDGET_SECONDS, DEADLINE_TAIL_SECONDS))
+                              "judges no tree later than N minus the row %s of hooks/limits.json "
+                              "from then. Only a run with this flag has a budget "
+                              "(session_end_sweep.py passes it). Without it there is none: the "
+                              "scheduled job and a person's run, with or without --confirm, judge "
+                              "every tree" % DEADLINE_TAIL_ROW)
     parser.add_argument("--purge", action="store_true",
                          help="purge tombstones past 90 days instead of sweeping")
     parser.add_argument("--restore-log", metavar="PATH",
@@ -4835,8 +4847,7 @@ def main(argv=None) -> int:
     # job and a person's run judge everything. A NaN is no
     # time left, never no deadline: it compares false against every clock reading.
     n = args.deadline_seconds
-    _DEADLINE = None if n is None else _now() + (
-        0 if n != n else min(JUDGE_BUDGET_SECONDS, n - DEADLINE_TAIL_SECONDS))
+    _DEADLINE = None if n is None else _now() + _judge_seconds(n)
     try:
         with shared_process_table():  # the whole run reads the cwd table once
             return _sweep_roots(args, roots, restore_log_path, mode)

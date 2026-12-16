@@ -342,6 +342,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from shared_names import GH_DEFAULT_LOGIN, MERGED_AS_LINE, MERGED_BY_QUEUE_LINE, SETTINGS_REPO  # noqa: E402  the owner's login and the two merged lines (hooks/shared_names.py)
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.py); the gh shim reads it too
+from gh_app import APP_TOKEN_FLOOR, net_method  # noqa: E402,F401
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
 from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
@@ -702,19 +704,6 @@ def rate_wait(headers, n, now):
     if after is None or after <= 0:
         after = reset - now if reset is not None and headers.get("x-ratelimit-remaining") == "0" else 0
     return min(math.ceil(after) if after > 0 else RATE_LADDER[min(n, len(RATE_LADDER)) - 1], RATE_LADDER[-1])  # whole seconds, rounded up
-
-def net_method(args):
-    """-> the HTTP method a `gh` command sends: its LAST -X (or --method), else POST when it passes fields or --input, else GET."""
-    method, fields = None, False
-    for i, a in enumerate(args):
-        if a in ("-X", "--method") and i + 1 < len(args):
-            method = args[i + 1]
-        elif a.startswith("--method="):
-            method = a[len("--method="):]
-        elif a.startswith("-X") and len(a) > 2:
-            method = a[2:].lstrip("=")  # -XPUT or -X=PUT
-        fields = fields or a in ("-f", "-F") or a.split("=")[0] in ("--field", "--raw-field", "--input") or (a[:2] in ("-f", "-F") and len(a) > 2 and a[2] != "-")
-    return (method or ("POST" if fields else "GET")).upper()
 
 def retry_net(call, pause, retries=NET_RETRIES, what="the call", now=time.time, before_wait=None, method="GET", idempotent=False, landed=None, final=None):
     """-> (code, output, retries used). `final()` true after a call: that reply stands, with no wait and no retry. The output has no `gh api -i` header block. Runs `call` again after `pause(wait)` while it fails with a network
@@ -1413,7 +1402,6 @@ APP_CITE = "(decision gh-api-budget, an allowlisted read uses the App's token an
 APP_READS = False  # main() alone turns it on, for its run: a hook or a script that loads this file mints nothing
 APP_ROUTES = re.compile(r"pulls|pulls/\d+/files|issues/comments|issues/\d+/events|commits/[^/]+(?:/(?:check-runs|status|pulls))?|compare/.+")  # fullmatch of a route under the repo; never pulls/{n}
 APP_REFUSED = re.compile(r"HTTP/\d(?:\.\d)? (401|403|429)\b")  # .match: the status line of a `-i` reply
-APP_TOKEN_FLOOR = 25 * 60  # a token with less time than this left is minted again
 _APP_TOKENS = {}  # App folder -> (token, expires epoch), or None after a failed mint, which is not tried again
 _APP_LOCK = threading.Lock()  # reads in threads share one mint
 
@@ -1422,24 +1410,8 @@ def reset_app_state():
     _APP_TOKENS.clear()
 
 def mint_app_token(app_id, installation_id, key_path):
-    """-> (token, expires epoch) of a new installation token. openssl signs the JWT from the key's path and urllib sends it, so no key and no token
-    reaches argv, output or a log. Raises on failure."""
-    import base64, urllib.request  # here: a hook that loads this file never mints, so it does not pay for these imports
-
-    def part(data):
-        return base64.urlsafe_b64encode(data).rstrip(b"=")
-    cut = limits.limit("github-rest-timeout")  # read at the mint, never at import: a tree with no limits file still loads this file
-    now = int(time.time())
-    claims = {"iat": now - 60, "exp": now + 540, "iss": str(app_id)}  # GitHub refuses a JWT that lives over 10 minutes; iat is back 60 s for clock drift
-    signed = part(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()) + b"." + part(json.dumps(claims).encode())
-    c, signature = sh(["openssl", "dgst", "-sha256", "-sign", key_path], input=signed, raw=True, timeout=cut)
-    if c:
-        raise RuntimeError("openssl could not sign with the App key")
-    headers = {"Authorization": "Bearer " + (signed + b"." + part(signature)).decode(), "Accept": "application/vnd.github+json", "User-Agent": "claude-merge"}
-    request = urllib.request.Request(f"https://api.github.com/app/installations/{int(installation_id)}/access_tokens", method="POST", headers=headers)
-    with urllib.request.urlopen(request, timeout=cut) as reply:
-        made = json.load(reply)
-    return made["token"], calendar.timegm(time.strptime(made["expires_at"], "%Y-%m-%dT%H:%M:%SZ"))
+    """-> (token, expires epoch) of a new installation token (gh_app.mint_app_token), with openssl run through sh so its timeout holds."""
+    return gh_app.mint_app_token(app_id, installation_id, key_path, sign=sh, agent="claude-merge")
 
 def app_token(host, rel):
     """-> the App's token for a GET of route `rel` by `host`, or None when the read goes with the owner's login. The App folder is CLAUDE_MERGE_APP_DIR,
@@ -1447,18 +1419,18 @@ def app_token(host, rel):
     if not APP_READS or _READ_DEADLINE is not None or not APP_ROUTES.fullmatch(rel):
         return None
     folder = os.environ.get("CLAUDE_MERGE_APP_DIR") or os.path.join(os.path.expanduser("~"), ".config", "claude-merge-app")
-    key, config = os.path.join(folder, "key.pem"), os.path.join(folder, "app.json")
-    if not (os.path.isfile(key) and os.path.isfile(config)):
+    files = gh_app.app_files(folder)
+    if not files:
         return None
+    key, config = files
     with _APP_LOCK:
         held = _APP_TOKENS.get(folder, ())
         if held is None:
             return None
         try:
-            with open(config, encoding="utf-8") as f:
-                app = json.load(f)
+            app = gh_app.read_app_json(config)
             repo = host.named_repo()
-            if not repo or repo.lower() not in [r.lower() for r in app["repos"]]:
+            if not repo or not gh_app.lists_repo(app, repo):
                 return None
             if not held or held[1] - time.time() < APP_TOKEN_FLOOR:
                 held = _APP_TOKENS[folder] = mint_app_token(app["app_id"], app["installation_id"], key)
@@ -10662,10 +10634,16 @@ def main(argv, host=None, lock=None, hosts=None):
     global APP_READS
     HOSTS_MADE.clear()
     before, APP_READS = APP_READS, True  # the App reads for this run alone
+    owner_before = os.environ.get(gh_app.OWNER_ENV)
+    os.environ[gh_app.OWNER_ENV] = "1"  # the gh shim passes each call of this run through as it came: the tool picks its own App reads (app_token)
     try:
         return run_main(argv, host, lock, hosts)
     finally:
         APP_READS = before
+        if owner_before is None:
+            os.environ.pop(gh_app.OWNER_ENV, None)
+        else:
+            os.environ[gh_app.OWNER_ENV] = owner_before
         line = None if "--audit-prs" in argv else route_cost_line(HOSTS_MADE)
         if line:
             print(line, file=sys.stderr)
