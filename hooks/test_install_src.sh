@@ -5300,6 +5300,42 @@ linkfail_exit1() {
   rm -rf "$h" "$ctl_h" "$fake"
 }
 
+# linkfail_marker1: a local first run whose link fails writes no install marker, so the next local run still
+# backs up a person's own file at that name. The marker tells a later run that its real files are its own copies.
+linkfail_marker1() {
+  name="linkfail-marker1: a local run whose link fails writes no install marker, so the next run backs up a person's own agents/sample.md"
+  co="$work/linkfail-marker1-checkout"
+  make_checkout "$co" "# linkfail-marker1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+
+  h=$(new_home); cfg="$h/.claude-cfg"
+  fake="$work/linkfail-marker1-bin"; make_fake_ln_bin "$fake" '*/agents/*'
+  out1=$(cd "$co" && env -i PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+
+  if [ ! -s "$fake/refused" ]; then
+    bad "$name" "the injected ln failure did not happen in run 1, so the case proves nothing: $out1"
+  elif [ -e "$cfg/agents/sample.md" ] || [ -L "$cfg/agents/sample.md" ]; then
+    bad "$name" "run 1: agents/sample.md landed although its link was refused"
+  elif [ -e "$cfg/.claude-settings-installed" ]; then
+    bad "$name" "run 1, whose link into agents/ failed, wrote the install marker (exit $rc1)"
+  else
+    # The person's own file appears at the name between the runs. Run 2 has no injected failure.
+    mkdir -p "$cfg/agents"
+    printf 'my own notes\n' > "$cfg/agents/sample.md"
+    out2=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
+    bak_got=$(cat "$cfg"/agents/sample.md.bak.* 2>/dev/null)
+    if [ "$rc2" -ne 0 ]; then
+      bad "$name" "run 2 exited $rc2: $out2"
+    elif [ "$bak_got" != "my own notes" ]; then
+      bad "$name" "run 2 did not back up the person's own agents/sample.md: $out2"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$fake"
+}
+
 # ---- cloud fetch: a clone of the repo at main, refreshed on resume, the tarball only when the clone fails ----
 # The GitHub repo is a bare repo built here from this repo's own tarball. Every case's HOME gets a
 # .gitconfig from default_home (new_home for a mktemp HOME). A case that clones GitHub sets its own
@@ -7900,6 +7936,7 @@ run xcdd_exit2_missing
 run nested_exempt1
 run win_bin1
 run linkfail_exit1
+run linkfail_marker1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
