@@ -1504,8 +1504,9 @@ RED_RUN_BELOW_FIX = (
 # push is safe off the default branch (decision stale-safe-force-push) and needs no owner.
 RED_RUN_PUSHED_FIX = (
     "These commits were pushed before, and the branch has been rewritten since. Reword each flagged commit with "
-    "the Red-run trailer, then push with --force-with-lease=<ref>:<sha>, where <sha> is the remote's current "
-    "sha of that branch: the push is refused if the remote moved. Use it off the default branch only."
+    "the Red-run trailer, then push with git push --force-with-lease=<ref>:<sha> origin HEAD:<branch>, where <sha> "
+    "is the remote's current sha of that branch: the push is refused if the remote moved. Use it off the default "
+    "branch only."
 )
 # A lone commit that has not landed: nothing is pushed or amended yet, so the fix is the same commit with the trailer.
 RED_RUN_COMMIT_REASON = (
