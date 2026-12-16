@@ -1520,7 +1520,7 @@ OCTOPUS_PUSH_REASON = (
 OCTOPUS_PUSH_STALE = (" The remote's tracking refs could not be refreshed, so a merge the remote already holds may show as new."
                       " Run `git fetch <remote>` and push again. If that merge is still listed, redo it as two-parent merges.")
 # {hint} is check_silent_undo's own hint line (`hint_line`), so the wording lives in that one home. The remedy is a new commit
-# or a reworded message that is not pushed yet: no session rewrites a commit it has pushed. A key line with no ` -- <reason>`
+# or a reworded message that is not pushed yet: this remedy needs an unpushed commit. A key line with no ` -- <reason>`
 # names no path, so no trailer excuses it and an empty commit cannot clear it: only rewording its own message can.
 DROPS_LINES_PUSH_REASON = (
     "Rule (Git, drops-lines-trailer; decision silent-undo-check-design): this push would send a commit with a Drops-lines line git does not read. "
