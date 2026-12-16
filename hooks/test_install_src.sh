@@ -2692,11 +2692,17 @@ EOF
   chmod +x "$1/ln"
 }
 
+# make_fake_ln_bin DIR [FAIL_PATTERN]: a stub `ln` that copies instead of linking. With FAIL_PATTERN, a call
+# whose arguments match it fails with exit 1 and appends its arguments to DIR/refused; every other call copies.
 make_fake_ln_bin() {
   stub_bin="$1"
   mkdir -p "$stub_bin"
-  cat > "$stub_bin/ln" <<'EOF'
-#!/bin/sh
+  {
+    echo '#!/bin/sh'
+    if [ -n "${2-}" ]; then
+      printf 'case "$*" in\n  %s) echo "$*" >> "%s/refused"; echo "ln: injected failure" >&2; exit 1 ;;\nesac\n' "$2" "$stub_bin"
+    fi
+    cat <<'EOF'
 # usage: ln -sfn <target> <linkname>  (flags ignored; copies instead of linking)
 last1=""; last2=""
 for a in "$@"; do
@@ -2711,6 +2717,7 @@ target="$last1"; dest="$last2"
 rm -rf "$dest"
 cp -R "$target" "$dest"
 EOF
+  } > "$stub_bin/ln"
   chmod +x "$stub_bin/ln"
 }
 
@@ -5259,6 +5266,38 @@ win_bin1() {
     fi
   fi
   rm -rf "$work/win_bin1-linux"* "$work/win_bin1-mingw"*
+}
+
+# linkfail_exit1: a local run whose link into agents/ fails exits non-zero. The control is the same checkout
+# with no injected failure, which exits 0 and lands the agent file, so a non-zero exit is the failed link.
+linkfail_exit1() {
+  name="linkfail1: a local run whose link into agents/ fails exits non-zero and lands no agents/sample.md"
+  co="$work/linkfail1-checkout"
+  make_checkout "$co" "# linkfail1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+
+  ctl_h=$(new_home); ctl_cfg="$ctl_h/.claude-cfg"
+  ctl_out=$(cd "$co" && env -i PATH="$PATH" HOME="$ctl_h" CLAUDE_CONFIG_DIR="$ctl_cfg" bash ./install.sh 2>&1); ctl_rc=$?
+
+  h=$(new_home); cfg="$h/.claude-cfg"
+  fake="$work/linkfail1-bin"; make_fake_ln_bin "$fake" '*/agents/*'
+  out=$(cd "$co" && env -i PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+
+  if [ "$ctl_rc" -ne 0 ]; then
+    bad "$name" "control: the install with no injected failure exited $ctl_rc: $ctl_out"
+  elif [ ! -e "$ctl_cfg/agents/sample.md" ]; then
+    bad "$name" "control: agents/sample.md did not land with no injected failure, so the fixture cannot show the failure"
+  elif [ ! -s "$fake/refused" ]; then
+    bad "$name" "the injected ln failure did not happen: the stub refused no link into agents/, so the case proves nothing: $out"
+  elif [ -e "$cfg/agents/sample.md" ] || [ -L "$cfg/agents/sample.md" ]; then
+    bad "$name" "agents/sample.md landed although its link was refused"
+  elif [ "$rc" -eq 0 ]; then
+    bad "$name" "a local run exited 0 although its link into agents/ failed: $out"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$ctl_h" "$fake"
 }
 
 # ---- cloud fetch: a clone of the repo at main, refreshed on resume, the tarball only when the clone fails ----
@@ -7860,6 +7899,7 @@ run xcdd_exit1_other
 run xcdd_exit2_missing
 run nested_exempt1
 run win_bin1
+run linkfail_exit1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
