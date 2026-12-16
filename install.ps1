@@ -1,6 +1,6 @@
 # Start install.sh under Git Bash (Windows local sessions). install.sh is the one installer on every platform.
 #
-#   Run from the clone:   powershell -ExecutionPolicy Bypass -File .\install.ps1 [install.sh arguments]
+#   Run once from the clone: powershell -ExecutionPolicy Bypass -File .\install.ps1 [install.sh arguments]
 #
 # What it does (decision install-sh-stays-off-windows, migration step 4a):
 #   1. asks git where Git Bash is: `git var GIT_SHELL_PATH` gives <Git>/usr/bin/sh.exe, and <Git>\bin\bash.exe is the bash
