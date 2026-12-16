@@ -1523,7 +1523,7 @@ PATH_BLOCK=$(printf '%s\n%s' "$PATH_MARK" 'export PATH="$HOME/.claude/bin:$PATH"
 # byte for byte. Entries are compared raw, with no %VAR% expansion, so an entry spelled through a variable may leave the
 # folder added twice. CLAUDE_SETTINGS_USER_ENV_KEY (HKCU:\... form, as install.ps1 reads it) moves the key, for tests.
 # The bin dir is added only when the value was read: a read that failed for any reason but "no such value" writes
-# nothing, so a person's PATH is never replaced by one entry.
+# nothing, so a person's PATH is never replaced by one entry. A --cloud run never calls it: a cloud copy writes no user PATH.
 win_user_path() {
   wu_key=${CLAUDE_SETTINGS_USER_ENV_KEY:-'HKCU:\Environment'}
   wu_key=${wu_key#HKCU:}; wu_key="HKCU\\${wu_key#\\}"
@@ -1554,10 +1554,11 @@ EOF
   wu_odd=$(printf '%s' "$wu_cur" | LC_ALL=C tr -d ' -~')
   case "$wu_cur" in *\?*) wu_odd="?" ;; esac
   [ -z "$wu_odd" ] || { log "Path under $wu_key has characters reg.exe may have changed on reading; left as it is, so $wu_bin is not on your user PATH"; return 0; }
-  # Compared folded to lower case with trailing backslashes dropped: Windows paths do not differ by case.
-  wu_want=$(printf '%s' "$wu_bin" | tr 'A-Z' 'a-z')
+  # Compared folded to lower case, with / read as \ and trailing backslashes dropped: Windows paths do not differ by
+  # case or slash, and install.ps1's Join-BinPath folds case and drops a trailing \ the same way.
+  wu_want=$(printf '%s' "$wu_bin" | tr 'A-Z/' 'a-z\\')
   while :; do case "$wu_want" in *\\) wu_want=${wu_want%\\} ;; *) break ;; esac; done
-  wu_rest=$(printf '%s' "$wu_cur" | tr 'A-Z' 'a-z')
+  wu_rest=$(printf '%s' "$wu_cur" | tr 'A-Z/' 'a-z\\')
   while :; do
     case "$wu_rest" in
       *\;*) wu_ent=${wu_rest%%;*}; wu_rest=${wu_rest#*;}; wu_more=1 ;;
@@ -1567,9 +1568,9 @@ EOF
     [ "$wu_ent" != "$wu_want" ] || return 0
     [ "$wu_more" = 1 ] || break
   done
-  wu_new=$wu_cur
-  while :; do case "$wu_new" in *\;) wu_new=${wu_new%\;} ;; *) break ;; esac; done
-  if [ -n "$wu_new" ]; then wu_new="$wu_new;$wu_bin"; else wu_new=$wu_bin; fi
+  # Every existing entry stays as it was, empty ones too: one ; joins the bin dir, and a value that already ends in ;
+  # takes it as that ;.
+  case "$wu_cur" in "") wu_new=$wu_bin ;; *\;) wu_new="$wu_cur$wu_bin" ;; *) wu_new="$wu_cur;$wu_bin" ;; esac
   if MSYS2_ARG_CONV_EXCL='*' reg.exe add "$wu_key" /v Path /t "$wu_kind" /d "$wu_new" /f >/dev/null 2>&1; then
     log "added $wu_bin to your user PATH; a new session picks it up"
   else
@@ -1578,7 +1579,7 @@ EOF
 }
 
 if [ "$IS_WINDOWS" = 1 ]; then
-  win_user_path
+  [ "$CLOUD" = 1 ] || win_user_path
 elif ! grep -qsF "$PATH_MARK" "$RC"; then
   if [ "$CLOUD" = 1 ]; then
     rc_file=$RC
