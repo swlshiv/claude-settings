@@ -573,6 +573,7 @@ MAIN_STEPS = [
     'No-window spawn check',
     'PowerShell syntax check, install.ps1',
     'Pointer encoding test, install.test.ps1',
+    'Install thin start suite',
     'STE lint',
     'STE lint action fixture suite',
     'Playwright setup action suite',
