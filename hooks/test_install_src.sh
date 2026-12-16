@@ -8284,6 +8284,69 @@ copyfallback1() {
   rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$mv_bin"
 }
 
+# ---- copystall1: a copy-mode rerun under a Windows uname with every link refused keeps every hooks name present through a stalled rename ----
+# Run 1 lands the set as copies. Run 2 refreshes it from changed sources, with the make_swap_bin mv stall before its second guard
+# rename, and reads every hooks name while the stall holds. A landing that removes its destination before the rename (the mutant
+# rm -rf "$ll_dest" in land_link's copy-mode branch) leaves that name absent for the whole stall. The shipped rename never does.
+copystall1() {
+  name="copystall1: a copy-mode rerun under a Windows uname with every link refused holds every hooks name present while a guard rename is stalled, and lands the new copies"
+  co="$work/copystall1-checkout"
+  make_checkout "$co" "# copystall1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf '# guard one v1\n' > "$co/hooks/guard.py"
+  printf '# guard two v1\n' > "$co/hooks/guard_core.py"
+  printf '# plain hook v1\n' > "$co/hooks/notify.sh"
+  ( cd "$co" && git add -A && git commit -q -m copystall1 )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  uname_bin="$work/copystall1-uname"; make_uname_stub "$uname_bin" MINGW64_NT-10.0-26200
+  ln_bin="$work/copystall1-ln"; make_fake_ln_bin "$ln_bin" '*'
+  swap_bin="$work/copystall1-swap"; make_swap_bin "$swap_bin"
+  ev="$work/copystall1-events"; : > "$ev"
+  names=""; for f in "$co"/hooks/*; do names="$names ${f##*/}"; done
+
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+  refused1=0; [ -f "$ln_bin/refused" ] && refused1=$(wc -l < "$ln_bin/refused" | tr -d ' ')
+  stale1=""; for f in $names; do copy_of "hooks/$f" "$co" "$cfg" || stale1="$stale1 $f"; done
+
+  printf '# guard one v2\n' > "$co/hooks/guard.py"
+  printf '# guard two v2\n' > "$co/hooks/guard_core.py"
+  printf '# plain hook v2, longer\n' > "$co/hooks/notify.sh"
+  ( cd "$co" && git add -A && git commit -q -m copystall2 )
+  # Run 2 uses the shims. Its mv holds once, SWAP_PAUSE seconds, before the second guard rename, and logs "paused" first.
+  ( cd "$co" && env -i "$REG_STUB_ENV" PATH="$swap_bin:$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" SWAP_EVENTS="$ev" SWAP_PAUSE=6 bash ./install.sh ) > "$work/copystall1-run2" 2>&1 &
+  p2=$!
+  # Bounded poll until run 2 is held, then read every hooks name while the hold lasts.
+  n=0
+  while ! grep -q '^paused' "$ev" && kill -0 "$p2" 2>/dev/null && [ "$n" -lt 3000 ]; do
+    n=$((n + 1))
+    sleep 0.05
+  done
+  held=$(grep -c '^paused' "$ev")
+  absent=""; for f in $names; do [ -e "$cfg/hooks/$f" ] || absent="$absent $f"; done
+  resumed=$(grep -c '^resumed' "$ev")
+  wait "$p2"; rc2=$?
+  stale2=""; for f in $names; do copy_of "hooks/$f" "$co" "$cfg" || stale2="$stale2 $f"; done
+
+  if [ "$rc1" -ne 0 ] || [ -n "$stale1" ]; then
+    bad "$name" "setup: run 1 exit $rc1, or a hooks name did not land as a copy of its source:$stale1: $out1"
+  elif [ "$refused1" -lt 1 ]; then
+    bad "$name" "scope: ln refused no link in run 1, so the run took no copy path and the case proves nothing"
+  elif [ "$held" -lt 1 ]; then
+    bad "$name" "precondition: the stall never fired, so the case proves nothing; run 2 exit $rc2: $(tail -n 3 "$work/copystall1-run2")"
+  elif [ "$resumed" -ne 0 ]; then
+    bad "$name" "precondition: the stall ended during the read, so the read proves nothing"
+  elif [ -n "$absent" ]; then
+    bad "$name" "hooks name(s) absent while the guard rename was held:$absent"
+  elif [ "$rc2" -ne 0 ]; then
+    bad "$name" "run 2 exit $rc2: $(tail -n 3 "$work/copystall1-run2")"
+  elif [ -n "$stale2" ]; then
+    bad "$name" "run 2 did not land the new copies of:$stale2"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$swap_bin" "$ev" "$work/copystall1-run2"
+}
+
 # ---- winlink_set1..3: a copy-mode run under a Windows uname, with every link refused, lands the guard set whole and stamped ----
 # The stub dir holds the uname (with the reg and cygpath stubs) and a refuse-all ln, so the run reaches no real link. Copy
 # mode stages the guard set (land_guard_set_open, stage_guard_set), and every flat file it lands is a stamped or plain copy.
@@ -8705,6 +8768,7 @@ run mvretry1
 run mvretry2
 run mvretry3
 run copyfallback1
+run copystall1
 run winlink_set1
 run winlink_set2
 run winlink_set3
