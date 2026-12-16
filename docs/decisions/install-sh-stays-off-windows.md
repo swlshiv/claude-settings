@@ -72,7 +72,7 @@ Each step is one PR, in this order.
    b. `land_dir` skips `bin/rm` on Windows.
    c. A failed link exits non-zero on a local run: `land_failed` sets `INSTALL_FAILED` on every run, and the last `exit` reads it. A kept folder of the owner's in `land_dir` is no failure: it blocks retiring in that folder only, and a local run with only keeps exits 0. On a local run `retire_blocked` reads only the folder's own landing failure; a cloud run with any failure still removes nothing.
    d. install.sh writes `COPY_MARKER` only when `INSTALL_FAILED` is 0.
-   e. `retired10` (suite function `retired_case10`) passes on Windows with the `nativestrict` export and no change made for it.
+   e. `retired10` (suite function `retired_case10`) passes on Windows with the `nativestrict` export.
    f. A local link is made under a temp name (`land_link`), then renamed over its name. A failed link leaves the file there as it was. The first-run backup of a person's file is a copy taken before the rename. A real folder at the name is the one case with a gap: a rename cannot replace a folder.
 3. Move the Windows PATH into install.sh (pick 1 under Session picks). On MINGW, install.sh writes the user PATH as that pick says, and skips its rc-file PATH line on Windows. In this step, move the PATH cases in install.test.ps1 to the bash suite, hooks/test_install_src.sh. Step 5 deletes install.test.ps1, so the move comes first.
 4. Start Windows from install.ps1 and merge/install_from_main.sh.

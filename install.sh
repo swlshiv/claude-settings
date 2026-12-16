@@ -856,26 +856,31 @@ land_bak_file() {
 }
 land_bak_skill() { backup_skill "$1" "${1##*/}" copy; }
 
+# land_tmp_open SUB / land_tmp_close: the temp folder $CLAUDE_DIR/.land.cs-new/SUB that land_link makes its links in.
+# land_dir and land_skills_dir open it once and close it once, so a run starts no program per file for it.
+land_tmp_open() {
+  rm -rf "$CLAUDE_DIR/.land.cs-new"
+  mkdir -p "$CLAUDE_DIR/.land.cs-new/$1" || return 1
+}
+land_tmp_close() { rm -rf "$CLAUDE_DIR/.land.cs-new"; }
+
 # land_link SRC DEST SUB BACKUP_FN: make DEST a link to SRC. The link is made under a temp name in
-# $CLAUDE_DIR/.land.cs-new/SUB, then renamed over DEST, so a failed link leaves DEST as it was (a guard file on a
-# machine with no link rights). The temp folder sits on the same disk as DEST and keeps DEST's last two path parts.
+# $CLAUDE_DIR/.land.cs-new/SUB (land_tmp_open made it), then renamed over DEST, so a failed link leaves DEST as it was
+# (a guard file on a machine with no link rights). The temp folder sits on the same disk as DEST and keeps DEST's last
+# two path parts. A temp link a failed step leaves is removed with the folder, by land_tmp_close.
 # A real file or link at DEST is replaced by the rename (mv_retry: Windows refuses a rename over a file a reader
 # holds open). On a first local run, BACKUP_FN copies a real DEST first, once the link exists. After that, a real
 # file here is this installer's own earlier copy (D: copy-mode-overwrites-no-backup). Returns 1 on any failure.
 # Named exception: a rename cannot replace a folder, so a real folder at DEST is removed after its link exists and
 # its backup is taken; that name has a short gap, once.
 land_link() {
-  ll_src="$1"; ll_dest="$2"; ll_root="$CLAUDE_DIR/.land.cs-new"; ll_tmp="$ll_root/$3/${2##*/}"
-  rm -rf "$ll_root"
-  if ! mkdir -p "$ll_root/$3" || ! ln -sfn "$ll_src" "$ll_tmp"; then rm -rf "$ll_root"; return 1; fi
+  ll_src="$1"; ll_dest="$2"; ll_tmp="$CLAUDE_DIR/.land.cs-new/$3/${2##*/}"
+  ln -sfn "$ll_src" "$ll_tmp" || return 1
   if [ -e "$ll_dest" ] && [ ! -L "$ll_dest" ]; then
-    if [ -n "$4" ] && ! "$4" "$ll_dest"; then rm -rf "$ll_root"; return 1; fi
+    if [ -n "$4" ] && ! "$4" "$ll_dest"; then return 1; fi
     [ ! -d "$ll_dest" ] || rm -rf "$ll_dest"
   fi
   if [ -L "$ll_dest" ]; then link_over "$ll_tmp" "$ll_dest"; else mv_retry "$ll_tmp" "$ll_dest"; fi
-  ll_rc=$?
-  rm -rf "$ll_root"
-  return $ll_rc
 }
 
 # ---- ~/.claude/agents and ~/.claude/lint --------------------------------------------------------
@@ -892,6 +897,7 @@ land_dir() {
   sub="$1"
   DEST_DIR="$CLAUDE_DIR/$sub"
   mkdir -p "$DEST_DIR" || land_failed "$sub"
+  land_tmp_open "$sub" || log "could not make $CLAUDE_DIR/.land.cs-new/$sub; a link into $sub fails"
   LANDED=""
   for f in "$SRC/$sub"/*; do
     [ -f "$f" ] || continue
@@ -921,6 +927,7 @@ land_dir() {
     LANDED="$LANDED $fname"
     note_landed "$sub" "$fname" "$f"
   done
+  land_tmp_close
   [ -n "$LANDED" ] && log "$sub in $DEST_DIR:$LANDED"
 }
 
@@ -987,6 +994,7 @@ move_old_skill_baks() {
 land_skills_dir() {
   DEST_DIR="$CLAUDE_DIR/skills"
   mkdir -p "$DEST_DIR" || land_failed skills
+  land_tmp_open skills || log "could not make $CLAUDE_DIR/.land.cs-new/skills; a link into skills fails"
   move_old_skill_baks
   LANDED=""
   for d in "$SRC/skills"/*; do
@@ -1008,6 +1016,7 @@ land_skills_dir() {
     LANDED="$LANDED $name"
     note_landed skills "$name" "$d"
   done
+  land_tmp_close
   [ -n "$LANDED" ] && log "skills in $DEST_DIR:$LANDED"
 }
 # ---- cloud: one generation per run (decision install-hooks-whole) ------------------------------------
@@ -1143,11 +1152,11 @@ link_over_flag() {
 link_over() {
   if [ -L "$2" ]; then
     lo_flag=$(link_over_flag)
-    [ -n "$lo_flag" ] || return 1
+    [ -n "$lo_flag" ] || { log "could not replace the link $2: mv has no no-target-directory flag"; return 1; }
     LINK_OVER_FLAG=$lo_flag
-    mv "$lo_flag" "$1" "$2" || return 1
+    mv "$lo_flag" "$1" "$2" || { log "could not replace the link $2"; return 1; }
   else
-    mv -f "$1" "$2" || return 1
+    mv -f "$1" "$2" || { log "could not replace $2"; return 1; }
   fi
 }
 
@@ -1507,7 +1516,70 @@ fi
 case "${SHELL:-}" in *zsh) RC="$HOME/.zshrc" ;; *) RC="$HOME/.bashrc" ;; esac
 PATH_MARK='# claude-settings: ~/.claude/bin on PATH'
 PATH_BLOCK=$(printf '%s\n%s' "$PATH_MARK" 'export PATH="$HOME/.claude/bin:$PATH"')
-if ! grep -qsF "$PATH_MARK" "$RC"; then
+
+# Windows: the user PATH lives in the registry, not in an rc file (Windows PowerShell and cmd do not read ~/.bashrc), so
+# a Windows run adds ~/.claude/bin there (decision install-sh-stays-off-windows, pick 1). reg.exe runs with
+# MSYS2_ARG_CONV_EXCL='*': without it Git Bash rewrites /v as a path. The value keeps its kind and its other entries
+# byte for byte. Entries are compared raw, with no %VAR% expansion, so an entry spelled through a variable may leave the
+# folder added twice. CLAUDE_SETTINGS_USER_ENV_KEY (HKCU:\... form, as install.ps1 reads it) moves the key, for tests.
+# The bin dir is added only when the value was read: a read that failed for any reason but "no such value" writes
+# nothing, so a person's PATH is never replaced by one entry.
+win_user_path() {
+  wu_key=${CLAUDE_SETTINGS_USER_ENV_KEY:-'HKCU:\Environment'}
+  wu_key=${wu_key#HKCU:}; wu_key="HKCU\\${wu_key#\\}"
+  wu_bin=$(cygpath -w "$CLAUDE_DIR/bin") && [ -n "$wu_bin" ] || { log "could not name $CLAUDE_DIR/bin as a Windows path; it is not on your user PATH"; return 0; }
+  wu_out=$(MSYS2_ARG_CONV_EXCL='*' reg.exe query "$wu_key" /v Path 2>&1); wu_rc=$?
+  wu_cr=$(printf '\r'); wu_cur=""; wu_kind=""; wu_seen=0
+  while IFS= read -r wu_line; do
+    wu_line=${wu_line%"$wu_cr"}
+    case "$wu_line" in
+      "    "[Pp][Aa][Tt][Hh]"    "REG_*)
+        wu_rest=${wu_line#"    "[Pp][Aa][Tt][Hh]"    "}
+        wu_kind=${wu_rest%%" "*}; wu_cur=${wu_rest#"$wu_kind"}; wu_cur=${wu_cur#"    "}; wu_seen=1 ;;
+    esac
+  done <<EOF
+$wu_out
+EOF
+  if [ "$wu_rc" -ne 0 ]; then
+    case "$wu_out" in
+      *"unable to find the specified registry"*) wu_seen=0; wu_kind=REG_EXPAND_SZ; wu_cur="" ;;
+      *) log "could not read $wu_key; $wu_bin is not on your user PATH: $wu_out"; return 0 ;;
+    esac
+  elif [ "$wu_seen" != 1 ]; then
+    log "could not read Path under $wu_key; $wu_bin is not on your user PATH"; return 0
+  fi
+  case "$wu_kind" in REG_SZ|REG_EXPAND_SZ) ;; *) log "Path under $wu_key is $wu_kind, not REG_SZ or REG_EXPAND_SZ; left as it is"; return 0 ;; esac
+  # reg.exe prints through the console code page, so a non-ASCII entry can come back changed (a ? stands for what did not
+  # fit), and writing it back would change the person's entry. Unmeasured on a real non-ASCII PATH: the guard skips the write.
+  wu_odd=$(printf '%s' "$wu_cur" | LC_ALL=C tr -d ' -~')
+  case "$wu_cur" in *\?*) wu_odd=? ;; esac
+  [ -z "$wu_odd" ] || { log "Path under $wu_key has characters reg.exe may have changed on reading; left as it is, so $wu_bin is not on your user PATH"; return 0; }
+  # Compared folded to lower case with trailing backslashes dropped: Windows paths do not differ by case.
+  wu_want=$(printf '%s' "$wu_bin" | tr 'A-Z' 'a-z')
+  while :; do case "$wu_want" in *\\) wu_want=${wu_want%\\} ;; *) break ;; esac; done
+  wu_rest=$(printf '%s' "$wu_cur" | tr 'A-Z' 'a-z')
+  while :; do
+    case "$wu_rest" in
+      *\;*) wu_ent=${wu_rest%%;*}; wu_rest=${wu_rest#*;}; wu_more=1 ;;
+      *) wu_ent=$wu_rest; wu_rest=""; wu_more=0 ;;
+    esac
+    while :; do case "$wu_ent" in *\\) wu_ent=${wu_ent%\\} ;; *) break ;; esac; done
+    [ "$wu_ent" != "$wu_want" ] || return 0
+    [ "$wu_more" = 1 ] || break
+  done
+  wu_new=$wu_cur
+  while :; do case "$wu_new" in *\;) wu_new=${wu_new%\;} ;; *) break ;; esac; done
+  if [ -n "$wu_new" ]; then wu_new="$wu_new;$wu_bin"; else wu_new=$wu_bin; fi
+  if MSYS2_ARG_CONV_EXCL='*' reg.exe add "$wu_key" /v Path /t "$wu_kind" /d "$wu_new" /f >/dev/null 2>&1; then
+    log "added $wu_bin to your user PATH; a new session picks it up"
+  else
+    log "could not write Path under $wu_key; $wu_bin is not on your user PATH"
+  fi
+}
+
+if [ "$IS_WINDOWS" = 1 ]; then
+  win_user_path
+elif ! grep -qsF "$PATH_MARK" "$RC"; then
   if [ "$CLOUD" = 1 ]; then
     rc_file=$RC
     [ ! -L "$RC" ] || rc_file=$(readlink -f "$RC" 2>/dev/null) || rc_file=
