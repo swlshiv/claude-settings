@@ -525,17 +525,23 @@ def rr_below_control_case():
     return True, "the printed commands below the tip, run in a copy, leave the lane clean"
 
 
-RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal names a --force-with-lease= push, "
-                      "does not send the session to the owner, and names no default branch")
+RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal names a --force-with-lease= push with a remote "
+                      "and refspec, names no branch switch, cherry-pick or pull request, does not send the session to the "
+                      "owner, and names no default branch")
 LOG_FAMILY[RR_REWRITTEN_LABEL] = FAMILY
 from guard_push_delete import DEFAULT_BRANCH_FALLBACK  # noqa: E402  the default branch names (hooks/guard_push_delete.py)
+# What a rewritten-branch remedy never names: the RR_BELOW_LACKS words but `--force`, which the lease push's flag contains,
+# plus bare `checkout` and the replacement pull request.
+RR_REWRITTEN_LACKS = tuple(word for word in RR_BELOW_LACKS if word not in ("--force", "git checkout")) + (
+    "checkout", "pull request")
 
 
 def rr_rewritten_remedy_case():
-    """A flagged commit on a branch rewritten since its push. The refusal names the lease push that follows the reword, does
-    not send the session to the owner, and names no default branch (a push of main is the shape the guard
-    denies). Why: the owner ruled that a reword of a pushed commit on a rewritten branch needs no owner word (ruling, owner,
-    12:16 CST Dec 14, 2026), and the lease push refuses to overwrite a newer remote."""
+    """A flagged commit on a branch rewritten since its push. The refusal names the lease push that follows the reword, with
+    the remote and refspec the force-push guard allows. It names no branch switch, cherry-pick or pull request, does not
+    send the session to the owner, and names no default branch (a push of main is the shape the guard denies). Why: the
+    owner ruled that a reword of a pushed commit on a rewritten branch needs no owner word (ruling, owner, 12:16 CST Dec 14,
+    2026), and the lease push refuses to overwrite a newer remote."""
     materialize(RR_REWRITTEN)
     rewritten = run_vcs(RR_REWRITTEN, "merge-base", "--is-ancestor", "origin/topic", "HEAD")
     if rewritten.returncode != 1:
@@ -553,7 +559,14 @@ def rr_rewritten_remedy_case():
         if named:
             return False, ("the refusal for a rewritten branch names the default branch %r (%r): %s"
                            % (name, named.group(0), remedy[:120]))
-    return True, "the refusal for a rewritten branch names --force-with-lease=, not the owner, and no default branch"
+    for word in RR_REWRITTEN_LACKS:
+        if word in remedy:
+            return False, "the refusal for a rewritten branch names %r, which no refusal names: %s" % (word, remedy[:120])
+    if not re.search(r"--force-with-lease=\S+ +origin +\S+", remedy):
+        return False, ("the lease push for a rewritten branch has no remote and refspec after --force-with-lease=, "
+                       "which the force-push guard denies: %s" % remedy[:120])
+    return True, ("the refusal for a rewritten branch names --force-with-lease= with origin and a refspec, names no "
+                  "branch switch, cherry-pick or pull request, and no default branch")
 
 
 RR_SHELL_NEUTRAL_LABEL = ("red-run: each git command a refusal prints starts with `git` and ends in no caret, so cmd.exe, "
