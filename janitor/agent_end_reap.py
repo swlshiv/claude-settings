@@ -56,8 +56,8 @@ unmarked). Another agent's marker, or an unmarked process no marked one descends
 The unlock comes first (`sweep.unlock_for_removal`); a failed one stops nothing. Pids are signalled
 deepest first, the process table is read again until it is empty or a read shows no pid of the first read gone
 since the read before; a new pid never counts as progress (`stop_and_settle`), and a pid still alive, or a failed read, puts the lock back (the row's `relocked`
-says whether it took) and keeps the tree, with the cause as the reason. A tree kept for another reason never
-has a process stopped. The stage sets no time limit of its own (decision `hang-stop`): it ends when the queue is
+says whether it took) and keeps the tree, with the cause as the reason. A tree kept for another reason has no
+process stopped by this stage; `handle` may already have signalled `_decide`'s orphan pids in it. The stage sets no time limit of its own (decision `hang-stop`): it ends when the queue is
 done, and the app's own limit for a command hook (600 s, `hooks/limits.json` row `command-hook-timeout`; we set none) stops a hang.
 
 A SubagentStop with a readable agent transcript also appends one token line to `state/agent-end-tokens.jsonl`
