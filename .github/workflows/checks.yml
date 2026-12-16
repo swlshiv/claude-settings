@@ -2960,8 +2960,8 @@ jobs:
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    # Cut F moved the guard suite out. Run time since the install.sh leg left is unmeasured; 10 min leaves room.
-    timeout-minutes: 10
+    # The job cap sits above the 20 min cap of the install.sh Windows cases step. Run time is unmeasured, so the cap is provisional (decision ci-job-caps).
+    timeout-minutes: 60 # provisional
     permissions:
       contents: read
       pull-requests: write
