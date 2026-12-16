@@ -13,10 +13,10 @@
 # never touched. SESSION_START_SH lets a case point at a different copy of
 # the hook, the same way GUARD_UNDER_TEST works in hooks/test_guard.py.
 #
-# Linux and macOS only. Under a Windows uname install.sh exits at its top, so a full run on Windows
-# is red by design. On Windows CI it runs only cases that never start install.sh: caseF1 and caseG1
-# (their own capped step), and caseF4 and caseF6 (through lint/check_unknown_reads_contract.py).
-# Windows has its own test, under the real Git Bash uname: hooks/test_install_windows.sh.
+# The whole suite runs on Linux and macOS in CI. On Windows CI, checks.yml names the cases it runs.
+# The win_sh cases expect install.sh to run under a Windows uname, with MSYS=winsymlinks:nativestrict set for its
+# links (migration step 2a of decision install-sh-stays-off-windows). Windows has its own test, under the real Git
+# Bash uname: hooks/test_install_windows.sh.
 
 set -u
 
@@ -2678,11 +2678,31 @@ skills_bak10() {
 # settings.json is written in place: a repeat run backs it up only when its content differs from what
 # the last install wrote (a user or app edit), and keeps only the newest settings.json.bak.*. Skill
 # and agent copies still leave no .bak entries.
+# The real ln, captured before any stub dir goes first on PATH.
+REAL_LN=$(command -v ln)
+# make_msys_ln_bin DIR LOG: an ln that appends to LOG the MSYS value each call sees (unset when MSYS is not exported),
+# then runs the real ln. The check reads the environment each link ran in, never install.sh's log text.
+make_msys_ln_bin() {
+  mkdir -p "$1"
+  cat > "$1/ln" <<EOF
+#!/bin/sh
+echo "\${MSYS-unset}" >> "$2"
+exec "$REAL_LN" "\$@"
+EOF
+  chmod +x "$1/ln"
+}
+
+# make_fake_ln_bin DIR [FAIL_PATTERN]: a stub `ln` that copies instead of linking. With FAIL_PATTERN, a call
+# whose arguments match it fails with exit 1 and appends its arguments to DIR/refused; every other call copies.
 make_fake_ln_bin() {
   stub_bin="$1"
   mkdir -p "$stub_bin"
-  cat > "$stub_bin/ln" <<'EOF'
-#!/bin/sh
+  {
+    echo '#!/bin/sh'
+    if [ -n "${2-}" ]; then
+      printf 'case "$*" in\n  %s) echo "$*" >> "%s/refused"; echo "ln: injected failure" >&2; exit 1 ;;\nesac\n' "$2" "$stub_bin"
+    fi
+    cat <<'EOF'
 # usage: ln -sfn <target> <linkname>  (flags ignored; copies instead of linking)
 last1=""; last2=""
 for a in "$@"; do
@@ -2697,6 +2717,7 @@ target="$last1"; dest="$last2"
 rm -rf "$dest"
 cp -R "$target" "$dest"
 EOF
+  } > "$stub_bin/ln"
   chmod +x "$stub_bin/ln"
 }
 
@@ -5145,34 +5166,38 @@ guardset2() {
   rm -rf "$h"
 }
 
-# ---- win_sh1, win_sh2, win_sh3: install.sh does nothing under a Windows uname ---------------------------
-# install.ps1 is the Windows installer. Run by hand under MINGW, MSYS or CYGWIN, install.sh stops at its top:
-# exit 0, one line naming install.ps1, nothing written (no config dir, no log, no lock, no rc-file line, no
-# pinned checkout).
+# ---- win_sh1, win_sh2, win_sh3: install.sh runs under a Windows uname, MSYS=winsymlinks:nativestrict on its links ----
+# Migration step 2a of decision install-sh-stays-off-windows: install.sh has no MINGW exit, and it sets MSYS before its
+# first ln. Without MSYS, Git Bash copies a file where install.sh expects a link. The fixture has one shipped file in a
+# landed folder, so there is a link call to read MSYS from.
 win_sh_case() {
-  name="$1: install.sh under uname $2 exits 0 at once, names install.ps1, and writes nothing"
+  name="$1: install.sh under uname $2 runs, and every link it makes runs with MSYS=winsymlinks:nativestrict"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/$1-checkout"
   make_checkout "$co" "# repo CLAUDE.md $1"
   git -C "$co" branch -q -M main
   cp "$INSTALL_SH" "$co/install.sh"
+  # Committed: on main install.sh lands from its pinned checkout, which holds only what main tracks.
+  printf '# sample\n' > "$co/agents/sample.md"
+  ( cd "$co" && git add -A && git commit -q -m sample )
   make_uname_stub "$work/$1-bin" "$2"
+  make_msys_ln_bin "$work/$1-bin" "$work/$1-msys"
 
   out=$(cd "$co" && env -i PATH="$work/$1-bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         bash ./install.sh 2>&1)
   rc=$?
-  left=$(home_entries "$h" | head -n 1)
-  lines=$(printf '%s\n' "$out" | wc -l | tr -d ' ')
+  calls=$(cat "$work/$1-msys" 2>/dev/null | wc -l | tr -d ' ')
+  other=$(grep -v '^winsymlinks:nativestrict$' "$work/$1-msys" 2>/dev/null | head -n 1)
 
   if [ $rc -ne 0 ]; then
     bad "$name" "exit $rc, want 0: $out"
-  elif ! printf '%s' "$out" | grep -q 'install\.ps1'; then
-    bad "$name" "output does not name install.ps1: $out"
-  elif [ "$lines" -ne 1 ]; then
-    bad "$name" "output is $lines lines, want one: $out"
-  elif [ -n "$left" ]; then
-    bad "$name" "wrote under HOME: $left"
-  elif [ -e "$co-live" ]; then
-    bad "$name" "made the pinned checkout $co-live"
+  elif [ ! -f "$cfg/CLAUDE.md" ]; then
+    bad "$name" "install.sh did not run: no pointer at $cfg/CLAUDE.md: $out"
+  elif [ "${calls:-0}" -eq 0 ]; then
+    bad "$name" "install.sh made no link call, so MSYS was never read"
+  elif [ -n "$other" ]; then
+    bad "$name" "a link ran with MSYS=$other, want winsymlinks:nativestrict"
+  elif [ ! -e "$cfg/agents/sample.md" ]; then
+    bad "$name" "agents/sample.md did not land"
   else
     ok "$name"
   fi
@@ -5181,6 +5206,259 @@ win_sh_case() {
 win_sh1() { win_sh_case win_sh1 MINGW64_NT-10.0-26200; }
 win_sh2() { win_sh_case win_sh2 MSYS_NT-10.0-26200; }
 win_sh3() { win_sh_case win_sh3 CYGWIN_NT-10.0-26200; }
+
+# ---- win_bin1: under a Windows uname a local install lands no bin/rm, and lands every other bin file ---------------
+# Migration step 2b of decision install-sh-stays-off-windows: install.sh skips bin/rm on Windows, as install.ps1 does
+# today (the rm shim). The fixture is the repo's whole bin/ folder, so "every other bin file" is the real list. The decoy
+# rm-old has an rm name, so a skip that matches a prefix goes red.
+
+# win_bin_run ROOT UNAME: a checkout at ROOT with the repo's bin/ folder, and a local install under a stub uname UNAME into
+# ROOT-home. Sets wb_rc, wb_out and wb_cfg (the config folder the run wrote).
+win_bin_run() {
+  make_checkout "$1" "# win_bin1 content"
+  cp "$INSTALL_SH" "$1/install.sh"
+  cp -R "$REPO_ROOT/bin/." "$1/bin/"
+  printf '# decoy\n' > "$1/bin/rm-old"
+  ( cd "$1" && git add -A && git commit -q -m bin )
+  wb_h="$1-home"; wb_cfg="$wb_h/.claude-cfg"; wb_stub="$1-uname"
+  mkdir -p "$wb_h"
+  make_uname_stub "$wb_stub" "$2"
+  wb_out=$(cd "$1" && env -i PATH="$wb_stub:$PATH" HOME="$wb_h" CLAUDE_CONFIG_DIR="$wb_cfg" bash ./install.sh 2>&1)
+  wb_rc=$?
+}
+
+# bin_landed PATH SRC: PATH holds SRC as install.sh lands it: a link to SRC, or a copy of its bytes (no symlink rights).
+bin_landed() {
+  if [ -L "$1" ]; then
+    [ "$(normalize_path "$(readlink "$1")")" = "$(normalize_path "$2")" ]
+  elif [ -f "$1" ]; then
+    cmp -s "$2" "$1"
+  else
+    return 1
+  fi
+}
+
+win_bin1() {
+  name="win_bin1: under uname MINGW64 a local install lands no bin/rm, and lands every other bin file"
+  # Control first: under a Linux uname the same fixture lands bin/rm, so a missing bin/rm under Windows is the skip.
+  win_bin_run "$work/win_bin1-linux" Linux
+  if [ "$wb_rc" -ne 0 ]; then
+    bad "$name" "control: the install under uname Linux exited $wb_rc: $wb_out"
+  elif [ ! -e "$wb_cfg/bin/rm" ]; then
+    bad "$name" "control: bin/rm did not land under uname Linux, so the fixture cannot show the Windows skip"
+  else
+    win_bin_run "$work/win_bin1-mingw" MINGW64_NT-10.0-26200
+    cfg="$wb_cfg"
+    missing=""
+    for f in "$work/win_bin1-mingw"/bin/*; do
+      n=${f##*/}
+      [ "$n" = rm ] && continue
+      bin_landed "$cfg/bin/$n" "$f" || missing="$missing $n"
+    done
+    if [ "$wb_rc" -ne 0 ]; then
+      bad "$name" "install.sh under uname MINGW64 exited $wb_rc: $wb_out"
+    elif [ -e "$cfg/bin/rm" ] || [ -L "$cfg/bin/rm" ]; then
+      bad "$name" "bin/rm landed under uname MINGW64"
+    elif [ -n "$missing" ]; then
+      bad "$name" "bin files that did not land under uname MINGW64:$missing"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$work/win_bin1-linux"* "$work/win_bin1-mingw"*
+}
+
+# linkfail_exit1: a local run whose link into agents/ fails exits non-zero. The control is the same checkout
+# with no injected failure, which exits 0 and lands the agent file, so a non-zero exit is the failed link.
+linkfail_exit1() {
+  name="linkfail1: a local run whose link into agents/ fails exits non-zero and lands no agents/sample.md"
+  co="$work/linkfail1-checkout"
+  make_checkout "$co" "# linkfail1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+
+  ctl_h=$(new_home); ctl_cfg="$ctl_h/.claude-cfg"
+  ctl_out=$(cd "$co" && env -i PATH="$PATH" HOME="$ctl_h" CLAUDE_CONFIG_DIR="$ctl_cfg" bash ./install.sh 2>&1); ctl_rc=$?
+
+  h=$(new_home); cfg="$h/.claude-cfg"
+  fake="$work/linkfail1-bin"; make_fake_ln_bin "$fake" '*/agents/*'
+  out=$(cd "$co" && env -i PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+
+  if [ "$ctl_rc" -ne 0 ]; then
+    bad "$name" "control: the install with no injected failure exited $ctl_rc: $ctl_out"
+  elif [ ! -e "$ctl_cfg/agents/sample.md" ]; then
+    bad "$name" "control: agents/sample.md did not land with no injected failure, so the fixture cannot show the failure"
+  elif [ ! -s "$fake/refused" ]; then
+    bad "$name" "the injected ln failure did not happen: the stub refused no link into agents/, so the case proves nothing: $out"
+  elif [ -e "$cfg/agents/sample.md" ] || [ -L "$cfg/agents/sample.md" ]; then
+    bad "$name" "agents/sample.md landed although its link was refused"
+  elif [ "$rc" -eq 0 ]; then
+    bad "$name" "a local run exited 0 although its link into agents/ failed: $out"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$ctl_h" "$fake"
+}
+
+# linkfail_marker1: a local first run whose link fails writes no install marker, so the next local run still
+# backs up a person's own file at that name. The marker tells a later run that its real files are its own copies.
+linkfail_marker1() {
+  name="linkfail-marker1: a local run whose link fails writes no install marker, so the next run backs up a person's own agents/sample.md"
+  co="$work/linkfail-marker1-checkout"
+  make_checkout "$co" "# linkfail-marker1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+
+  h=$(new_home); cfg="$h/.claude-cfg"
+  fake="$work/linkfail-marker1-bin"; make_fake_ln_bin "$fake" '*/agents/*'
+  out1=$(cd "$co" && env -i PATH="$fake:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+
+  if [ ! -s "$fake/refused" ]; then
+    bad "$name" "the injected ln failure did not happen in run 1, so the case proves nothing: $out1"
+  elif [ -e "$cfg/agents/sample.md" ] || [ -L "$cfg/agents/sample.md" ]; then
+    bad "$name" "run 1: agents/sample.md landed although its link was refused"
+  elif [ -e "$cfg/.claude-settings-installed" ]; then
+    bad "$name" "run 1, whose link into agents/ failed, wrote the install marker (exit $rc1)"
+  else
+    # The person's own file appears at the name between the runs. Run 2 has no injected failure.
+    mkdir -p "$cfg/agents"
+    printf 'my own notes\n' > "$cfg/agents/sample.md"
+    out2=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
+    bak_got=$(cat "$cfg"/agents/sample.md.bak.* 2>/dev/null)
+    if [ "$rc2" -ne 0 ]; then
+      bad "$name" "run 2 exited $rc2: $out2"
+    elif [ "$bak_got" != "my own notes" ]; then
+      bad "$name" "run 2 did not back up the person's own agents/sample.md: $out2"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$fake"
+}
+
+# localkeep1: a second local run that finds the owner's folder at a shipped agent's name keeps the folder, exits 0 and
+# still lands a new agent as a link. The folder is kept by the run that exits 0, not by a failed landing.
+localkeep1() {
+  name="localkeep1: a local run that keeps the owner's folder at agents/sample.md exits 0 and still lands the new agents/fresh.md link"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  co="$work/localkeep1-checkout"
+  make_checkout "$co" "# localkeep1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+
+  # Run 1 is a good local install. Its marker tells run 2 that a real file at a landed name is the owner's own.
+  h=$(new_home); cfg="$h/.claude-cfg"
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  if [ "$rc1" -ne 0 ] || [ ! -e "$cfg/.claude-settings-installed" ] || [ ! -L "$cfg/agents/sample.md" ]; then
+    bad "$name" "scope: run 1 was not a good local install with its marker and agents/sample.md link (exit $rc1): $out1"
+    rm -rf "$h"; return
+  fi
+
+  # The owner's folder replaces the link at agents/sample.md. main adds agents/fresh.md, which run 2 must land.
+  rm -f "$cfg/agents/sample.md"
+  mkdir -p "$cfg/agents/sample.md"; printf 'my own notes\n' > "$cfg/agents/sample.md/notes.txt"
+  printf 'fresh v1\n' > "$co/agents/fresh.md"
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+
+  if [ "$rc2" -ne 0 ]; then
+    bad "$name" "run 2 exited $rc2 with the owner's folder kept at agents/sample.md; a kept folder is not a failed link: $out2"
+  elif [ "$(cat "$cfg/agents/sample.md/notes.txt" 2>/dev/null)" != "my own notes" ]; then
+    bad "$name" "the owner's folder at agents/sample.md was not kept by run 2"
+  elif [ ! -L "$cfg/agents/fresh.md" ]; then
+    bad "$name" "agents/fresh.md did not land as a link in the run that kept the owner's folder: $out2"
+  elif [ "$(normalize_path "$(readlink "$cfg/agents/fresh.md")")" != "$(normalize_path "$co/agents/fresh.md")" ]; then
+    bad "$name" "agents/fresh.md links to [$(readlink "$cfg/agents/fresh.md")], want $co/agents/fresh.md"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# retirefail1: a failed landing in agents/ removes no link in agents/ and blocks no retire in skills/. Run 2 has
+# main drop skills/gone-skill and add agents/fresh.md, whose link is refused by make_fake_ln_bin's fail pattern. The
+# skills link must go, and the run must exit non-zero for the refused agents link.
+retirefail1() {
+  name="retirefail1: a failed agents link does not block retiring skills/gone-skill, and the run exits non-zero"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  co="$work/retirefail1-checkout"
+  retired_checkout "$co" retirefail1
+  mkdir -p "$co/skills/gone-skill"; printf 'gone\n' > "$co/skills/gone-skill/SKILL.md"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+  retired_commit "$co" "ship gone-skill and sample agent"
+
+  h=$(new_home); cfg="$h/.claude-cfg"
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  if [ "$rc1" -ne 0 ] || [ ! -L "$cfg/skills/gone-skill" ] || ! grep -q '^skills/gone-skill' "$cfg/backups/install-manifest.txt" 2>/dev/null; then
+    bad "$name" "scope: run 1 did not land skills/gone-skill as a link and record it in the manifest (exit $rc1): $out1"
+    rm -rf "$h"; return
+  fi
+
+  # main drops skills/gone-skill (its link now dangles) and adds agents/fresh.md.
+  git -C "$co" rm -q -r skills/gone-skill
+  printf 'fresh v1\n' > "$co/agents/fresh.md"
+  retired_commit "$co" "main drops gone-skill, adds fresh agent"
+  fake="$work/retirefail1-bin"; make_fake_ln_bin "$fake" '*/agents/*'
+  out2=$(run_local_install "$co" "$h" "$cfg" "$fake"); rc2=$?
+
+  if [ ! -s "$fake/refused" ]; then
+    bad "$name" "scope: the injected ln failure did not happen in run 2, so the case proves nothing: $out2"
+  elif [ "$rc2" -eq 0 ]; then
+    bad "$name" "run 2 exited 0 although its link into agents/ failed: $out2"
+  elif [ -e "$cfg/agents/fresh.md" ] || [ -L "$cfg/agents/fresh.md" ]; then
+    bad "$name" "agents/fresh.md landed although its link was refused"
+  elif [ -e "$cfg/skills/gone-skill" ] || [ -L "$cfg/skills/gone-skill" ]; then
+    bad "$name" "the link to skills/gone-skill survived: a failed landing in agents/ blocked the retire in skills/ (run 2 exit $rc2)"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$fake"
+}
+
+# linkfail_copy1: a local run whose link to hooks/guard.py fails keeps the copy an earlier copy install left there. The
+# run exits non-zero, and the file keeps its earlier bytes: a copy goes only once its link is in place.
+linkfail_copy1() {
+  name="linkfail_copy1: a local run whose link to hooks/guard.py fails keeps the earlier copy's bytes and exits non-zero"
+  co="$work/linkfail_copy1-checkout"
+  make_checkout "$co" "# linkfail_copy1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf '# guard v1\n' > "$co/hooks/guard.py"
+  ( cd "$co" && git add -A && git commit -q -m guard1 )
+
+  # Run 1 is a copy install: a stub ln copies each file, and a good run writes the install marker.
+  h=$(new_home); cfg="$h/.claude-cfg"
+  copy_bin="$work/linkfail_copy1-copy-bin"; make_fake_ln_bin "$copy_bin"
+  out1=$(run_local_install "$co" "$h" "$cfg" "$copy_bin"); rc1=$?
+  if [ "$rc1" -ne 0 ] || [ ! -e "$cfg/.claude-settings-installed" ] || [ -L "$cfg/hooks/guard.py" ] \
+     || [ "$(cat "$cfg/hooks/guard.py" 2>/dev/null)" != "# guard v1" ]; then
+    bad "$name" "scope: run 1 was not a copy install with its marker and a copy of hooks/guard.py (exit $rc1): $out1"
+    rm -rf "$h" "$copy_bin"; return
+  fi
+
+  # Between the runs main ships guard v2, as a git pull would. Run 2's stub ln refuses the link to hooks/guard.py.
+  printf '# guard v2\n' > "$co/hooks/guard.py"
+  ( cd "$co" && git add -A && git commit -q -m guard2 )
+  fail_bin="$work/linkfail_copy1-fail-bin"; make_fake_ln_bin "$fail_bin" '*/hooks/guard.py'
+  out2=$(run_local_install "$co" "$h" "$cfg" "$fail_bin"); rc2=$?
+
+  if [ ! -s "$fail_bin/refused" ]; then
+    bad "$name" "scope: the injected ln failure did not happen in run 2, so the case proves nothing: $out2"
+  elif [ "$rc2" -eq 0 ]; then
+    bad "$name" "run 2 exited 0 although its link to hooks/guard.py failed: $out2"
+  elif [ ! -f "$cfg/hooks/guard.py" ] || [ -L "$cfg/hooks/guard.py" ]; then
+    bad "$name" "hooks/guard.py was removed before a link was in place: the failed link left no file there"
+  elif [ "$(cat "$cfg/hooks/guard.py")" != "# guard v1" ]; then
+    bad "$name" "hooks/guard.py changed although its link failed: want the earlier copy, got [$(cat "$cfg/hooks/guard.py")]"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$copy_bin" "$fail_bin"
+}
 
 # ---- cloud fetch: a clone of the repo at main, refreshed on resume, the tarball only when the clone fails ----
 # The GitHub repo is a bare repo built here from this repo's own tarball. Every case's HOME gets a
@@ -6155,10 +6433,10 @@ caseR2() {
 
 # ---- caseR3, caseR4, caseR5: a cloud install whose landing fails writes no install record and does not exit 0 quietly ----
 # r345_check NAME REC: the install that just ran (rc, out) left no record at REC, and it either exited non-zero or said it
-# will retry. Calls bad() and returns 1 at the first miss. The record gate reads INSTALL_FAILED only, and a failed landing
-# (land_failed) sets FAILED_SUBS only, so a run whose landing failed writes the record at the tip and exits 0.
+# will retry. Calls bad() and returns 1 at the first miss. The record gate reads INSTALL_FAILED, and land_failed sets
+# INSTALL_FAILED too (cloud and local alike), so a run whose landing failed exits 1 and writes no record.
 r345_check() {
-  if [ -f "$2" ]; then bad "$1" "a landing failed, yet the install wrote the record at the tip (exit $rc): the record gate reads INSTALL_FAILED, and land_failed sets FAILED_SUBS only"; return 1; fi
+  if [ -f "$2" ]; then bad "$1" "a landing failed, yet the install wrote the record at the tip (exit $rc): the record gate reads INSTALL_FAILED, and land_failed sets it too"; return 1; fi
   if [ "$rc" -eq 0 ] && ! printf '%s\n' "$out" | grep -qi 'will retry'; then bad "$1" "a landing failed, yet the install exited 0 with no record and no retry line (install problems: $(install_problems))"; return 1; fi
   return 0
 }
@@ -6190,8 +6468,9 @@ caseR3() {
   r345_check "$name" "$h/.claude-cfg/.claude-settings-install.json" || return
   ok "$name"
 }
-# caseR4: a folder of the owner's sits where a shipped file lands. land_dir keeps it and calls land_failed for agents. No
-# copy fails, so the run lands everything else and the record gate sees no INSTALL_FAILED.
+# caseR4: a folder of the owner's sits where a shipped file lands. land_dir does not call land_failed on a keep: it records
+# the folder in FAILED_SUBS, so a local run exits 0. The cloud keep is in stage_dir, which calls land_failed, so the record
+# gate sees it. No copy fails, so the run lands everything else.
 caseR4() {
   name="caseR4: a cloud install that keeps the owner's folder at a shipped file's name writes no install record and does not exit 0 quietly"
   fx="$work/r4-fx"; h="$work/r4-home"; scratch="$work/r4-scratch"; bin="$work/r4-bin"
@@ -7780,6 +8059,12 @@ run xcdd_nodomain
 run xcdd_exit1_other
 run xcdd_exit2_missing
 run nested_exempt1
+run win_bin1
+run linkfail_exit1
+run linkfail_marker1
+run localkeep1
+run retirefail1
+run linkfail_copy1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]

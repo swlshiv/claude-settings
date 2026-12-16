@@ -20,8 +20,19 @@
 #                               beside its workspace, so it goes with its checkout (see "Xcode DerivedData").
 set -u
 
-# install.ps1 is the Windows installer. Write nothing first.
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "install.sh does not run on Windows. Use install.ps1: powershell -ExecutionPolicy Bypass -File ./install.ps1"; exit 0;; esac
+# Under Git Bash, `ln -s` copies a file unless MSYS says to make a real link. `nativestrict` makes a link that cannot be
+# made fail where a plain setting would copy: expected from the Cygwin MSYS docs, unmeasured here. A value of the person's
+# own stays, with this setting added after it. Set before any link is made (decision install-sh-stays-off-windows).
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    IS_WINDOWS=1
+    case " ${MSYS:-} " in
+      *" winsymlinks:nativestrict "*) ;;
+      *) MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict" ;;
+    esac
+    export MSYS ;;
+  *) IS_WINDOWS=0 ;;
+esac
 
 REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
@@ -686,9 +697,9 @@ shipped() {
   return 1
 }
 
-# A folder whose landing failed removes nothing this run. A cloud run also exits 1 and writes no install
-# record, so the stale-copy check retries the landing; a local run keeps its exit code.
-land_failed() { FAILED_SUBS="$FAILED_SUBS $1 "; [ "$CLOUD" = 1 ] && INSTALL_FAILED=1; return 0; }
+# A folder whose landing failed removes nothing this run. The run exits 1. A cloud run also writes no install
+# record, so the stale-copy check retries the landing; a local run writes no copy marker.
+land_failed() { FAILED_SUBS="$FAILED_SUBS $1 "; INSTALL_FAILED=1; return 0; }
 
 # note_landed SUB NAME SRC [LINKED]: record what this run landed at the destination: a link to SRC, a regular file,
 # or (skills only) a folder copy. Anything else there, such as a person's own folder at a file name, is not ours.
@@ -736,9 +747,10 @@ remove_recorded() {
   fi
 }
 
-# retire_blocked SUB: true when nothing may be removed under SUB this run.
+# retire_blocked SUB: true when nothing may be removed under SUB this run. A cloud run with any failure removes
+# nothing. A local run is blocked only by a landing that failed in SUB (decision install-manifest-prunes).
 retire_blocked() {
-  [ "$INSTALL_FAILED" != 0 ] && return 0
+  [ "$CLOUD" = 1 ] && [ "$INSTALL_FAILED" != 0 ] && return 0
   case "$FAILED_SUBS" in *" $1 "*) return 0 ;; esac
   shipped "$1" "$1" || return 0
   return 1
@@ -835,6 +847,37 @@ fi
 printf '%s\n' "$POINTER" > "$TARGET_MD"
 log "wrote $TARGET_MD -> $POINTER"
 
+# land_bak_file PATH: a copy of a person's own file or folder, beside it, as PATH.bak.<time>. A copy, never a move:
+# the name keeps its content until land_link renames the new link over it.
+land_bak_file() {
+  BAK="$1.bak.$(date +%Y%m%d%H%M%S)"
+  cp -pR "$1" "$BAK" || { log "could not back up $1 to $BAK"; return 1; }
+  log "existing $1 copied to $BAK"
+}
+land_bak_skill() { backup_skill "$1" "${1##*/}" copy; }
+
+# land_link SRC DEST SUB BACKUP_FN: make DEST a link to SRC. The link is made under a temp name in
+# $CLAUDE_DIR/.land.cs-new/SUB, then renamed over DEST, so a failed link leaves DEST as it was (a guard file on a
+# machine with no link rights). The temp folder sits on the same disk as DEST and keeps DEST's last two path parts.
+# A real file or link at DEST is replaced by the rename (mv_retry: Windows refuses a rename over a file a reader
+# holds open). On a first local run, BACKUP_FN copies a real DEST first, once the link exists. After that, a real
+# file here is this installer's own earlier copy (D: copy-mode-overwrites-no-backup). Returns 1 on any failure.
+# Named exception: a rename cannot replace a folder, so a real folder at DEST is removed after its link exists and
+# its backup is taken; that name has a short gap, once.
+land_link() {
+  ll_src="$1"; ll_dest="$2"; ll_root="$CLAUDE_DIR/.land.cs-new"; ll_tmp="$ll_root/$3/${2##*/}"
+  rm -rf "$ll_root"
+  if ! mkdir -p "$ll_root/$3" || ! ln -sfn "$ll_src" "$ll_tmp"; then rm -rf "$ll_root"; return 1; fi
+  if [ -e "$ll_dest" ] && [ ! -L "$ll_dest" ]; then
+    if [ -n "$4" ] && ! "$4" "$ll_dest"; then rm -rf "$ll_root"; return 1; fi
+    [ ! -d "$ll_dest" ] || rm -rf "$ll_dest"
+  fi
+  if [ -L "$ll_dest" ]; then link_over "$ll_tmp" "$ll_dest"; else mv_retry "$ll_tmp" "$ll_dest"; fi
+  ll_rc=$?
+  rm -rf "$ll_root"
+  return $ll_rc
+}
+
 # ---- ~/.claude/agents and ~/.claude/lint --------------------------------------------------------
 # agents/: one file per role (builder, reviewer). lint/: the STE linter and the report guard.
 # Local: per-file symlink. Cloud: stage_dir copies into the generation and gen_link links.
@@ -855,12 +898,15 @@ land_dir() {
     # A file git does not list (retired, or ignored) is not landed.
     fname=${f##*/}
     shipped "$sub/$fname" || continue
+    # The rm shim is not landed on Windows (decision rm-path-wrapper): the destructive-delete guard holds the line there.
+    [ "$IS_WINDOWS" = 1 ] && [ "$sub/$fname" = bin/rm ] && continue
     DEST="$DEST_DIR/$fname"
-    # A person's own folder at a file name is never replaced or removed: a failed landing for this folder.
+    # A person's own folder at a file name is never replaced or removed. Nothing under this folder is removed this run,
+    # but a kept folder is the person's choice, not a failure: the run does not exit 1 for it.
     # (A first local run backs it up below, as it does any file of the person's.)
     if [ -d "$DEST" ] && [ ! -L "$DEST" ] && [ "$FIRST_LOCAL_RUN" != 1 ]; then
       log "kept $DEST: a folder of yours sits where the file $sub/$fname lands; nothing under $sub is removed this run"
-      land_failed "$sub"; continue
+      FAILED_SUBS="$FAILED_SUBS $sub "; continue
     fi
     if [ -L "$DEST" ] && [ "$(readlink "$DEST")" = "$f" ]; then
       LANDED="$LANDED $fname"; note_landed "$sub" "$fname" "$f" linked; continue
@@ -869,16 +915,9 @@ land_dir() {
     # person's own file, backed up. After that, a real file here is this same
     # installer's own earlier copy (`ln -sfn` fell back to copying it on a
     # no-symlink-rights machine): replace it, no backup (D: copy-mode-overwrites-no-backup).
-    if [ -e "$DEST" ] && [ ! -L "$DEST" ]; then
-      if [ "$FIRST_LOCAL_RUN" = 1 ]; then
-        BAK="$DEST.bak.$(date +%Y%m%d%H%M%S)"
-        mv "$DEST" "$BAK"
-        log "existing $DEST moved to $BAK"
-      else
-        rm -f "$DEST"
-      fi
-    fi
-    ln -sfn "$f" "$DEST" || { land_failed "$sub"; continue; }
+    ll_bak=""
+    [ "$FIRST_LOCAL_RUN" != 1 ] || ll_bak=land_bak_file
+    land_link "$f" "$DEST" "$sub" "$ll_bak" || { land_failed "$sub"; continue; }
     LANDED="$LANDED $fname"
     note_landed "$sub" "$fname" "$f"
   done
@@ -963,14 +1002,9 @@ land_skills_dir() {
     # person's own hand-made skill, backed up. After that, a real directory here is this
     # same installer's own earlier copy, from a no-symlink-rights machine where `ln -sfn`
     # fell back to copying it: replace it, no backup (D: copy-mode-overwrites-no-backup).
-    if [ -e "$DEST" ] && [ ! -L "$DEST" ]; then
-      if [ "$FIRST_LOCAL_RUN" = 1 ]; then
-        backup_skill "$DEST" "$name"
-      else
-        rm -rf "$DEST"
-      fi
-    fi
-    ln -sfn "$d" "$DEST" || { land_failed skills; continue; }
+    ll_bak=""
+    [ "$FIRST_LOCAL_RUN" != 1 ] || ll_bak=land_bak_skill
+    land_link "$d" "$DEST" skills "$ll_bak" || { land_failed skills; continue; }
     LANDED="$LANDED $name"
     note_landed skills "$name" "$d"
   done
@@ -1641,9 +1675,9 @@ if [ "$CLOUD" != 1 ] && [ "$(uname -s)" = Darwin ] && command -v defaults >/dev/
   fi
 fi
 
-# Marks a local install has landed here, so the NEXT local run treats a real file/dir at a
+# Marks a good local install has landed here (no failed link), so the NEXT local run treats a real file/dir at a
 # landed name as its own earlier copy rather than a person's. See the comment above its
 # definition.
-[ "$CLOUD" = 1 ] || : > "$COPY_MARKER"
+[ "$CLOUD" = 1 ] || [ "$INSTALL_FAILED" != 0 ] || : > "$COPY_MARKER"
 
 exit "$INSTALL_FAILED"
