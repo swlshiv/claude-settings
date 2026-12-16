@@ -2368,7 +2368,7 @@ class Host:
         """The workflow runs of `sha`, less the ignored ones. Kept in the GET memo for the run, so superseded, head_state and run_state read a head's
         list once; any write through api clears it, and a merge under the lock (use_memo off) reads it fresh. A failed read is never kept.
         One REST read, `GET actions/runs` with head_sha and per_page 100, through api: the App's token carries it (APP_ROUTES), a refusal goes again as the owner. REST's names
-        are mapped to the fields `gh run list` gave, which the callers read; created_at and event are for the idle red rule (idle_prs.py)."""
+        are mapped to the fields `gh run list` gave, which the callers read (a run in progress has a null conclusion in REST, and "" from gh run list); created_at and event are for the idle red rule (idle_prs.py)."""
         key = ("runs", sha)
         if self.use_memo and key in self.memo:
             return list(self.memo[key])
@@ -2376,7 +2376,7 @@ class Host:
         try:
             if c:
                 raise ValueError(out)
-            runs = [{"status": r["status"], "conclusion": r["conclusion"], "name": r["name"], "workflowDatabaseId": r["workflow_id"],
+            runs = [{"status": r["status"], "conclusion": r["conclusion"] or "", "name": r["name"], "workflowDatabaseId": r["workflow_id"],
                      "databaseId": r["id"], "createdAt": r["created_at"], "event": r["event"]} for r in json.loads(out)["workflow_runs"]]
         except (ValueError, KeyError, TypeError):
             raise Stop("GET actions/runs failed " + READ_CITE + ": " + out)
