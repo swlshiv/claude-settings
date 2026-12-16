@@ -2005,7 +2005,7 @@ def sim_read_devices():
     """Every simulator as {udid, name, state, deviceTypeIdentifier, runtime}; None if unreadable."""
     try:
         answer = _nowindow.run(["xcrun", "simctl", "list", "devices", "--json"],
-                                capture_output=True, text=True, timeout=60)
+                                capture_output=True, text=True)
         if answer.returncode != 0:
             return None
         groups = json.loads(answer.stdout)["devices"]
@@ -2124,7 +2124,7 @@ def sim_tier(confirm, record_path=None):
             if confirm:
                 try:
                     run = _nowindow.run(["xcrun", "simctl", "shutdown", udid],
-                                         capture_output=True, text=True, timeout=60)
+                                         capture_output=True, text=True)
                     if run.returncode != 0:
                         decision["error"] = "exit %d" % run.returncode
                 except Exception as exc:
@@ -2209,7 +2209,7 @@ def _open_file_holders(path: str):
                 holders.append(pid)
         return holders
     try:
-        answer = _nowindow.run(["lsof", "-Fp", "+D", path], capture_output=True, text=True, timeout=60)
+        answer = _nowindow.run(["lsof", "-Fp", "+D", path], capture_output=True, text=True)
     except Exception:
         return None
     if answer.returncode not in (0, 1):
@@ -2227,7 +2227,7 @@ def _open_files_under(roots):
     for root in roots:
         argv += ["+D", root]
     try:
-        answer = _nowindow.run(argv, capture_output=True, text=True, timeout=60)
+        answer = _nowindow.run(argv, capture_output=True, text=True)
     except Exception:
         return None
     if answer.returncode not in (0, 1):
@@ -2808,7 +2808,7 @@ def fresh_process_reads():
             _CWD_SHARE = saved
 
 
-def _all_cwds_macos(timeout=60):
+def _all_cwds_macos(timeout=None):
     """The cwd table: the run's shared read when one is active (`shared_process_table`), else one read."""
     if _RUN is not None:
         return _memo("cwds", _read_all_cwds_macos)
@@ -2821,7 +2821,7 @@ def _all_cwds_macos(timeout=60):
         return share["table"]
 
 
-def _read_all_cwds_macos(timeout=60):
+def _read_all_cwds_macos(timeout=None):
     """Every process's cwd as [(pid, cwd)], from ONE `lsof -d cwd -Fpn` (the per-pid read cost
     about 25 s per call on a real machine). `None` when lsof could not answer: any exit code
     but 0 or 1 (1 means some process was not readable, the same out-of-scope case as a

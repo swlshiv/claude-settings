@@ -70,8 +70,8 @@ except (TypeError, ValueError):
 #   GUARD_GIT_CALL_TIMEOUT_SECONDS is pinned live. HookBudgetFitsUnderItsHostCeiling reads
 #   `git_reads._git`'s own source and goes red when the two drift apart.
 #   SESSION_END_CEILING_SECONDS is pinned while settings.json carries the SessionEnd entry
-#   (timeout 55): HookBudgetFitsUnderItsHostCeiling reads that timeout. The hook is armed. If the
-#   entry is ever absent, those arms skip and this number rests on the hand-sync comment alone.
+#   (timeout 60, above this ceiling so the sweep ends first): HookBudgetFitsUnderItsHostCeiling reads
+#   that timeout. The hook is armed. If the entry is ever absent, those arms skip and this number rests on the hand-sync comment alone.
 #   See docs/decisions/session-end-sweep-is-disarmed-until-liveness-is-proven.md.
 GUARD_GIT_CALL_TIMEOUT_SECONDS = 10.0
 SESSION_END_CEILING_SECONDS = 55.0
@@ -92,8 +92,9 @@ HOOK_WORST_CASE_SECONDS = RESOLVE_ROOT_WORST_CASE_SECONDS + SWEEP_TIMEOUT_SECOND
 #
 #   With the defaults above (10 * 2 + 25), that is 45 seconds. settings.json's SessionEnd entry
 # for this hook must set a timeout STRICTLY GREATER than HOOK_WORST_CASE_SECONDS, with margin for
-# process-start and interpreter-import overhead neither number above counts; it sets 55, a
-# 10-second margin over the 45-second worst case. The scratchpad reap (up to REAP_PS_TIMEOUT_SECONDS
+# process-start and interpreter-import overhead neither number above counts; it sets 60, a
+# 15-second margin over the 45-second worst case, and above SESSION_END_CEILING_SECONDS (55), so the
+# sweep ends first. The scratchpad reap (up to REAP_PS_TIMEOUT_SECONDS
 # + REAP_CWD_TIMEOUT_SECONDS = 15 s) runs first and is NOT in that 45: its time counts as elapsed,
 # so remaining_sweep_timeout_seconds shortens the sweep to fit. The true worst case is
 # 15 + 20 + (55 - 3 - 35 = 17) = 52 s, which is
