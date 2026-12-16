@@ -26,6 +26,9 @@ function Check([string]$name, [bool]$ok) {
 }
 function Skip([string]$name, [string]$why) { Write-Host "SKIP: $name ($why)" }
 function Get-Norm([string]$p) { return ([string]$p -replace '\\', '/').TrimEnd('/') }
+# The long form of an existing path. PowerShell expands an 8.3 short name (SHIVAM~1) in Get-Item, but a child that prints
+# its own path keeps the long name, so both sides of a comparison go through this. A missing path comes back as given.
+function Get-LongPath([string]$p) { if (Test-Path -LiteralPath $p) { return (Get-Item -LiteralPath $p).FullName }; return [string]$p }
 function Write-Utf8([string]$Path, [string]$Text) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path) | Out-Null
     [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding $false))
@@ -137,6 +140,8 @@ function Invoke-Start($fx, [string[]]$StartArgs, [bool]$CopyMode = $false) {
         foreach ($a in $StartArgs) { $argLine += " `"$a`"" }
         $p = Start-Process -FilePath $PsHost -ArgumentList $argLine -WorkingDirectory $fx.Clone -NoNewWindow -PassThru `
             -RedirectStandardOutput (Join-Path $fx.Root 'child.out') -RedirectStandardError (Join-Path $fx.Root 'child.err')
+        # Windows PowerShell 5.1 reads ExitCode as null after WaitForExit(ms) unless the Handle was read before the wait.
+        $null = $p.Handle
         if (-not $p.WaitForExit($CapMs)) { $p.Kill(); return -1 }
         return $p.ExitCode
     } finally {
@@ -163,7 +168,8 @@ $rc   = Invoke-Start $fx @('--cloud', 'beta')
 $argv = Read-Argv $fx
 Check 'start1: the start runs bash.exe under the Git root that git var names (the recorder ran)' ($null -ne $argv)
 if ($null -ne $argv) {
-    Check 'start1: the first argument names the clone''s install.sh, by full path or by its name run in the clone' (((Get-Norm $argv[0]) -eq (Get-Norm (Join-Path $fx.Clone 'install.sh'))) -or ($argv[0] -ieq 'install.sh'))
+    $wantSh = Get-Norm (Get-LongPath (Join-Path $fx.Clone 'install.sh'))
+    Check 'start1: the first argument names the clone''s install.sh, by full path or by its name run in the clone' (((Get-Norm (Get-LongPath $argv[0])) -eq $wantSh) -or ($argv[0] -ieq 'install.sh'))
     Check 'start1: the arguments after install.sh pass through in order' (($argv.Count -eq 3) -and ($argv[1] -eq '--cloud') -and ($argv[2] -eq 'beta'))
 }
 Check 'start1: the exit code is the recorder''s exit code, 0' ($rc -eq 0)
