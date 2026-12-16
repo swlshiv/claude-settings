@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit cc2f1650db0451514eb97bcbd3385926f584c403
+Built from commit 211c0f2b2a9a171bb81b6d9b0ba21f943797d951
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -106,7 +106,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `style-hand-off-cleanup` | Access that made a thing can remove it: a thing you made, you clean up yourself. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `style-hand-off-irreversible` | "Can't" and "shouldn't" differ. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `style-hand-off-runs-as-is` | When the act is mine, give the most direct way: the exact button path, or each command as its own fenced block. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
-| `style-hand-off-gh-login` | A gh command block opens, after its `cd`, with `gh auth switch -u shivinate7`, or `-u ssemwal-cdc` where shivinate7 has no access (decision `act-in-place`: the owner acts where he reads). | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
+| `style-hand-off-gh-login` | A gh command block takes its login, after its `cd`, through GH_TOKEN from `gh auth token -u shivinate7`, scoped to the block, or `-u ssemwal-cdc` where shivinate7 has no access, and stops when the token is empty (an empty GH_TOKEN makes gh run as the machine login). | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `style-hand-off-one-shell` | On Windows, a pasted block is PowerShell 5.1-safe. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `style-offer-screen-takeover` | Where a screen tool can do it, offer to take over the screen. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `style-press-has-link` | An option or step that asks the owner to press in a web app carries a link to that exact page, on the option or task that presses. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
