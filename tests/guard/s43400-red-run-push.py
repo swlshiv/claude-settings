@@ -3,8 +3,8 @@ FAMILY = "red-run"  # the push check on test commits (rule red-run, decision red
 
 # A Bash `git push` is refused when a commit the push sends adds lines to a test path and carries no valid
 # Red-run trailer. A valid trailer is `Red-run: <command> -> <N> failed on <sha>` (N 1 or more, sha 7 or more hex
-# digits) or `Red-run: none: <reason>`. A refusal names only acts the guard allows with no force push. The check
-# runs one `git log` per push and no diff.
+# digits) or `Red-run: none: <reason>`. A refusal names only acts the guard allows: no force push, except the lease
+# push that a rewritten branch is told to run (rr_rewritten_remedy_case). The check runs one `git log` per push and no diff.
 RR_RULE = "red-run"
 RR_TEST = "hooks/test_x.py"
 RR_TEST_TEXT = "def test_x():\n    assert 1 == 1\n"
@@ -17,7 +17,8 @@ RR_ZERO_LINE = "Red-run: pytest x -> 0 failed on abc1234"
 RR_NOARROW_LINE = "Red-run: pytest x failed"
 RR_SHORTSHA_LINE = "Red-run: pytest x -> 1 failed on abc12"
 # The acts a refusal must never name: the replacement route of the old CLI remedy, which needs a branch switch,
-# a cherry-pick and a replacement pull request, and a force push.
+# a cherry-pick and a replacement pull request, and a force push (the lease push of a rewritten branch is the one
+# exception, rr_rewritten_remedy_case).
 RR_REMEDY_LACKS = ("git switch", "cherry-pick", "replacement PR", "--force")
 
 RRROOT = os.path.join(ROOT, "redrun")                  # one folder per run, under the run folder
@@ -524,14 +525,15 @@ def rr_below_control_case():
     return True, "the printed commands below the tip, run in a copy, leave the lane clean"
 
 
-RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal says the owner must reword the commits, "
-                      "and prints no git command")
+RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal names a --force-with-lease= push "
+                      "and does not send the session to the owner")
 LOG_FAMILY[RR_REWRITTEN_LABEL] = FAMILY
 
 
 def rr_rewritten_remedy_case():
-    """A flagged commit on a branch rewritten since its push. The refusal says the owner must reword it and prints no git
-    command. Why: a reword would rewrite pushed history, which no session does (RED_RUN_PUSHED_FIX)."""
+    """A flagged commit on a branch rewritten since its push. The refusal names the lease push that follows the reword, and
+    does not send the session to the owner. Why: the owner ruled that a reword of a pushed commit on a rewritten branch needs
+    no owner word (ruling, owner, 12:16 CST Dec 14, 2026), and the lease push refuses to overwrite a newer remote."""
     materialize(RR_REWRITTEN)
     rewritten = run_vcs(RR_REWRITTEN, "merge-base", "--is-ancestor", "origin/topic", "HEAD")
     if rewritten.returncode != 1:
@@ -540,11 +542,11 @@ def rr_rewritten_remedy_case():
     if got != "deny" or RR_RULE not in reason:
         return False, "a push of a rewritten branch is %s, want deny under %s: %s" % (got, RR_RULE, reason[:100])
     remedy = reason.split("Remedy:", 1)[-1]
-    if "owner" not in remedy:
-        return False, "the refusal for a rewritten branch does not say the owner must act: %s" % remedy[:120]
-    if re.search(r"\bgit\b", remedy):
-        return False, "the refusal for a rewritten branch names git, which prints a command: %s" % remedy[:120]
-    return True, "the refusal for a rewritten branch says the owner must reword, and prints no git command"
+    if "--force-with-lease=" not in remedy:
+        return False, "the refusal for a rewritten branch does not name --force-with-lease=: %s" % remedy[:120]
+    if "owner" in remedy.lower():
+        return False, "the refusal for a rewritten branch sends the session to the owner: %s" % remedy[:120]
+    return True, "the refusal for a rewritten branch names --force-with-lease= and does not mention the owner"
 
 
 RR_SHELL_NEUTRAL_LABEL = ("red-run: each git command a refusal prints starts with `git` and ends in no caret, so cmd.exe, "
