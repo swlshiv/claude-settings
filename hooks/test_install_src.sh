@@ -8218,6 +8218,61 @@ mvretry3() {
   rm -rf "$h" "$co" "$work/mvretry3-stuck-bin" "$work/mvretry3-free-bin"
 }
 
+# ---- copyfallback1: under a Windows uname with every symlink refused, a local run lands copies -----------------------
+# install.ps1 falls back to a copy when a link cannot be made (CLAUDE_SETTINGS_FORCE_COPY, New-Link). install.sh must do the
+# same under a Windows uname, or a refused link fails the run. The claim is Windows only: a refused link on Linux still fails the run.
+# copy_of REL SRC_DIR CFG: CFG/REL is a regular file, not a link, with the bytes of SRC_DIR/REL.
+copy_of() { [ -f "$3/$1" ] && [ ! -L "$3/$1" ] && cmp -s "$2/$1" "$3/$1"; }
+copyfallback1() {
+  name="copyfallback1: under a Windows uname with every symlink refused, a local run lands each shipped file as a copy with its bytes, exits 0, and a rerun after a source change updates the copies"
+  co="$work/copyfallback1-checkout"
+  make_checkout "$co" "# copyfallback1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$co/skills/sample-skill"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+  printf 'skill v1\n' > "$co/skills/sample-skill/SKILL.md"
+  ( cd "$co" && git add -A && git commit -q -m copyfallback1 )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  uname_bin="$work/copyfallback1-uname"; make_uname_stub "$uname_bin" MINGW64_NT-10.0-26200
+  ln_bin="$work/copyfallback1-ln"; make_fake_ln_bin "$ln_bin" '*'
+
+  # Control: the same checkout under the same faked uname, with a working ln, exits 0. So a red below is the refused link.
+  ctl_h=$(new_home)
+  ctl_out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$uname_bin:$PATH" HOME="$ctl_h" CLAUDE_CONFIG_DIR="$ctl_h/.claude-cfg" bash ./install.sh 2>&1); ctl_rc=$?
+  rm -rf "$ctl_h"
+
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+  refused1=0; [ -f "$ln_bin/refused" ] && refused1=$(wc -l < "$ln_bin/refused" | tr -d ' ')
+  if [ "$ctl_rc" -ne 0 ]; then
+    bad "$name" "control: with a working ln, the faked Windows uname run exited $ctl_rc, want 0: $ctl_out"
+  elif [ "$refused1" -lt 1 ]; then
+    bad "$name" "scope: ln refused no link in run 1, so the case proves nothing: $out1"
+  elif [ "$rc1" -ne 0 ]; then
+    bad "$name" "run 1 exited $rc1, want 0: $out1"
+  elif ! copy_of agents/sample.md "$co" "$cfg"; then
+    bad "$name" "run 1: agents/sample.md is not a regular file with its bytes under $cfg"
+  elif ! copy_of skills/sample-skill/SKILL.md "$co" "$cfg"; then
+    bad "$name" "run 1: skills/sample-skill/SKILL.md is not a regular file with its bytes under $cfg"
+  elif [ -L "$cfg/skills/sample-skill" ]; then
+    bad "$name" "run 1: skills/sample-skill is a link, want a copy of the folder"
+  else
+    printf 'agent v2\n' > "$co/agents/sample.md"
+    printf 'skill v2\n' > "$co/skills/sample-skill/SKILL.md"
+    ( cd "$co" && git add -A && git commit -q -m copyfallback2 )
+    out2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
+    if [ "$rc2" -ne 0 ]; then
+      bad "$name" "run 2 exited $rc2, want 0: $out2"
+    elif ! copy_of agents/sample.md "$co" "$cfg"; then
+      bad "$name" "run 2: agents/sample.md is not a regular file with the v2 bytes under $cfg"
+    elif ! copy_of skills/sample-skill/SKILL.md "$co" "$cfg"; then
+      bad "$name" "run 2: skills/sample-skill/SKILL.md is not a regular file with the v2 bytes under $cfg"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$co" "$uname_bin" "$ln_bin"
+}
+
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
 # No arguments runs every case. lint/check_unknown_reads_contract.py uses it.
 ONLY=" $* "
@@ -8468,6 +8523,7 @@ run linkover1
 run mvretry1
 run mvretry2
 run mvretry3
+run copyfallback1
 run reg_check1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
