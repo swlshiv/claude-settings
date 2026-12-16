@@ -1534,7 +1534,7 @@ win_user_path() {
     wu_line=${wu_line%"$wu_cr"}
     case "$wu_line" in
       "    "[Pp][Aa][Tt][Hh]"    "REG_*)
-        wu_rest=${wu_line#"    "[Pp][Aa][Tt][Hh]"    "}
+        wu_rest=${wu_line#????????????}   # the 12 characters of 4 spaces, Path, 4 spaces
         wu_kind=${wu_rest%%" "*}; wu_cur=${wu_rest#"$wu_kind"}; wu_cur=${wu_cur#"    "}; wu_seen=1 ;;
     esac
   done <<EOF
@@ -1552,7 +1552,7 @@ EOF
   # reg.exe prints through the console code page, so a non-ASCII entry can come back changed (a ? stands for what did not
   # fit), and writing it back would change the person's entry. Unmeasured on a real non-ASCII PATH: the guard skips the write.
   wu_odd=$(printf '%s' "$wu_cur" | LC_ALL=C tr -d ' -~')
-  case "$wu_cur" in *\?*) wu_odd=? ;; esac
+  case "$wu_cur" in *\?*) wu_odd="?" ;; esac
   [ -z "$wu_odd" ] || { log "Path under $wu_key has characters reg.exe may have changed on reading; left as it is, so $wu_bin is not on your user PATH"; return 0; }
   # Compared folded to lower case with trailing backslashes dropped: Windows paths do not differ by case.
   wu_want=$(printf '%s' "$wu_bin" | tr 'A-Z' 'a-z')
