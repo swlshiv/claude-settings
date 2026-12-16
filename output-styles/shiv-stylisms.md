@@ -70,9 +70,15 @@ Short and plain are one goal. Never trade one for the other.
   runs as is: it starts with its `cd` (Git Bash: after the comment `# open Git Bash`), has no
   blank lines, and needs no admin. The block sits outside
   the report blockquote, and the report names it in one line.<!-- rule:style-hand-off-runs-as-is -->
-- A gh command block opens, after its `cd`, with
-  `gh auth switch -u shivinate7`, or `-u ssemwal-cdc` where shivinate7 has no access (decision
-  `act-in-place`: the owner acts where he reads).<!-- rule:style-hand-off-gh-login -->
+- A gh command block takes its login, after its `cd`, through GH_TOKEN from
+  `gh auth token -u shivinate7`, scoped to the block, or `-u ssemwal-cdc` where shivinate7 has no access,
+  and stops when the token is empty (an empty GH_TOKEN makes gh run as the machine login). Bash:
+  `( export GH_TOKEN=$(gh auth token -u shivinate7); [ -n "$GH_TOKEN" ] || exit 1; gh ...; gh ... )`.
+  PowerShell 5.1, one wrapped statement: `& { $env:GH_TOKEN = (gh auth token -u shivinate7);
+  if (-not $env:GH_TOKEN) { throw 'no token' }; try { gh ...; gh ... } finally
+  { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue } }`, with the parts on one line or on lines
+  inside the braces. Never `exit` in PowerShell, never `gh auth switch`, and never print the token
+  (decision `act-in-place`: the owner acts where he reads).<!-- rule:style-hand-off-gh-login -->
 - On Windows, a pasted block is PowerShell
   5.1-safe. A Mac block is bash or zsh. Never mix shells in one block.<!-- rule:style-hand-off-one-shell -->
 - Where a screen tool can do it,
