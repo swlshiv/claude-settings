@@ -13,10 +13,10 @@
 # never touched. SESSION_START_SH lets a case point at a different copy of
 # the hook, the same way GUARD_UNDER_TEST works in hooks/test_guard.py.
 #
-# Linux and macOS only. Under a Windows uname install.sh exits at its top, so a full run on Windows
-# is red by design. On Windows CI it runs only cases that never start install.sh: caseF1 and caseG1
-# (their own capped step), and caseF4 and caseF6 (through lint/check_unknown_reads_contract.py).
-# Windows has its own test, under the real Git Bash uname: hooks/test_install_windows.sh.
+# The whole suite runs on Linux and macOS in CI. On Windows CI, checks.yml names the cases it runs.
+# The win_sh cases expect install.sh to run under a Windows uname, with MSYS=winsymlinks:nativestrict set for its
+# links (migration step 2a of decision install-sh-stays-off-windows). Windows has its own test, under the real Git
+# Bash uname: hooks/test_install_windows.sh.
 
 set -u
 
@@ -2678,6 +2678,20 @@ skills_bak10() {
 # settings.json is written in place: a repeat run backs it up only when its content differs from what
 # the last install wrote (a user or app edit), and keeps only the newest settings.json.bak.*. Skill
 # and agent copies still leave no .bak entries.
+# The real ln, captured before any stub dir goes first on PATH.
+REAL_LN=$(command -v ln)
+# make_msys_ln_bin DIR LOG: an ln that appends to LOG the MSYS value each call sees (unset when MSYS is not exported),
+# then runs the real ln. The check reads the environment each link ran in, never install.sh's log text.
+make_msys_ln_bin() {
+  mkdir -p "$1"
+  cat > "$1/ln" <<EOF
+#!/bin/sh
+echo "\${MSYS-unset}" >> "$2"
+exec "$REAL_LN" "\$@"
+EOF
+  chmod +x "$1/ln"
+}
+
 make_fake_ln_bin() {
   stub_bin="$1"
   mkdir -p "$stub_bin"
@@ -5145,34 +5159,38 @@ guardset2() {
   rm -rf "$h"
 }
 
-# ---- win_sh1, win_sh2, win_sh3: install.sh does nothing under a Windows uname ---------------------------
-# install.ps1 is the Windows installer. Run by hand under MINGW, MSYS or CYGWIN, install.sh stops at its top:
-# exit 0, one line naming install.ps1, nothing written (no config dir, no log, no lock, no rc-file line, no
-# pinned checkout).
+# ---- win_sh1, win_sh2, win_sh3: install.sh runs under a Windows uname, MSYS=winsymlinks:nativestrict on its links ----
+# Migration step 2a of decision install-sh-stays-off-windows: install.sh has no MINGW exit, and it sets MSYS before its
+# first ln. Without MSYS, Git Bash copies a file where install.sh expects a link. The fixture has one shipped file in a
+# landed folder, so there is a link call to read MSYS from.
 win_sh_case() {
-  name="$1: install.sh under uname $2 exits 0 at once, names install.ps1, and writes nothing"
+  name="$1: install.sh under uname $2 runs, and every link it makes runs with MSYS=winsymlinks:nativestrict"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/$1-checkout"
   make_checkout "$co" "# repo CLAUDE.md $1"
   git -C "$co" branch -q -M main
   cp "$INSTALL_SH" "$co/install.sh"
+  # Committed: on main install.sh lands from its pinned checkout, which holds only what main tracks.
+  printf '# sample\n' > "$co/agents/sample.md"
+  ( cd "$co" && git add -A && git commit -q -m sample )
   make_uname_stub "$work/$1-bin" "$2"
+  make_msys_ln_bin "$work/$1-bin" "$work/$1-msys"
 
   out=$(cd "$co" && env -i PATH="$work/$1-bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         bash ./install.sh 2>&1)
   rc=$?
-  left=$(home_entries "$h" | head -n 1)
-  lines=$(printf '%s\n' "$out" | wc -l | tr -d ' ')
+  calls=$(cat "$work/$1-msys" 2>/dev/null | wc -l | tr -d ' ')
+  other=$(grep -v '^winsymlinks:nativestrict$' "$work/$1-msys" 2>/dev/null | head -n 1)
 
   if [ $rc -ne 0 ]; then
     bad "$name" "exit $rc, want 0: $out"
-  elif ! printf '%s' "$out" | grep -q 'install\.ps1'; then
-    bad "$name" "output does not name install.ps1: $out"
-  elif [ "$lines" -ne 1 ]; then
-    bad "$name" "output is $lines lines, want one: $out"
-  elif [ -n "$left" ]; then
-    bad "$name" "wrote under HOME: $left"
-  elif [ -e "$co-live" ]; then
-    bad "$name" "made the pinned checkout $co-live"
+  elif [ ! -f "$cfg/CLAUDE.md" ]; then
+    bad "$name" "install.sh did not run: no pointer at $cfg/CLAUDE.md: $out"
+  elif [ "${calls:-0}" -eq 0 ]; then
+    bad "$name" "install.sh made no link call, so MSYS was never read"
+  elif [ -n "$other" ]; then
+    bad "$name" "a link ran with MSYS=$other, want winsymlinks:nativestrict"
+  elif [ ! -e "$cfg/agents/sample.md" ]; then
+    bad "$name" "agents/sample.md did not land"
   else
     ok "$name"
   fi
