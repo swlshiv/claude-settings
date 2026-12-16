@@ -6309,10 +6309,10 @@ caseR2() {
 
 # ---- caseR3, caseR4, caseR5: a cloud install whose landing fails writes no install record and does not exit 0 quietly ----
 # r345_check NAME REC: the install that just ran (rc, out) left no record at REC, and it either exited non-zero or said it
-# will retry. Calls bad() and returns 1 at the first miss. The record gate reads INSTALL_FAILED only, and a failed landing
-# (land_failed) sets FAILED_SUBS only, so a run whose landing failed writes the record at the tip and exits 0.
+# will retry. Calls bad() and returns 1 at the first miss. The record gate reads INSTALL_FAILED, and land_failed sets
+# INSTALL_FAILED too (cloud and local alike), so a run whose landing failed exits 1 and writes no record.
 r345_check() {
-  if [ -f "$2" ]; then bad "$1" "a landing failed, yet the install wrote the record at the tip (exit $rc): the record gate reads INSTALL_FAILED, and land_failed sets FAILED_SUBS only"; return 1; fi
+  if [ -f "$2" ]; then bad "$1" "a landing failed, yet the install wrote the record at the tip (exit $rc): the record gate reads INSTALL_FAILED, and land_failed sets it too"; return 1; fi
   if [ "$rc" -eq 0 ] && ! printf '%s\n' "$out" | grep -qi 'will retry'; then bad "$1" "a landing failed, yet the install exited 0 with no record and no retry line (install problems: $(install_problems))"; return 1; fi
   return 0
 }
@@ -6344,8 +6344,8 @@ caseR3() {
   r345_check "$name" "$h/.claude-cfg/.claude-settings-install.json" || return
   ok "$name"
 }
-# caseR4: a folder of the owner's sits where a shipped file lands. land_dir keeps it and calls land_failed for agents. No
-# copy fails, so the run lands everything else and the record gate sees no INSTALL_FAILED.
+# caseR4: a folder of the owner's sits where a shipped file lands. land_dir keeps it and calls land_failed for agents, which
+# sets INSTALL_FAILED, so the record gate sees it. No copy fails, so the run lands everything else.
 caseR4() {
   name="caseR4: a cloud install that keeps the owner's folder at a shipped file's name writes no install record and does not exit 0 quietly"
   fx="$work/r4-fx"; h="$work/r4-home"; scratch="$work/r4-scratch"; bin="$work/r4-bin"
