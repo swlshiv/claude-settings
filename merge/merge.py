@@ -644,16 +644,24 @@ HOSTS_MADE = []  # every real Host this run made (Host.__init__), so route_cost_
 QUEUE_COMMENT_DAYS = 7  # time-pinned-ok: the window only sets how far back the advisory queue hint reads, and no merge check reads it; the queue hint reads no review record or lint comment older than this (comment_floor)
 
 def route_cost_line(hosts):
-    """-> one line, `merge: gh calls N: <method> <route>: <count>, ...` (the biggest route first), summed over `hosts`; None when no call was made. The run's cost,
-    printed once at its end by main (decision gh-api-budget, attribution)."""
-    totals = {}
+    """-> one line, `merge: gh calls N (owner A, App B; owner by phase: <name> k, ..., none j): <method> <route>: <count>, ...`, summed over `hosts`; None when no call was made.
+    The routes and the phases are biggest first, and `none` (the owner's calls made outside any timed_phase) ends the phase list, with a 0 when it has none. A refused App read that
+    went again as the owner is one App call and one owner call. Printed once at the run's end by main (decision gh-api-budget, attribution)."""
+    totals, app, phases = {}, 0, {}
     for h in hosts:
         for key, count in getattr(h, "route_counts", {}).items():
             totals[key] = totals.get(key, 0) + count
+        app += getattr(h, "app_calls", 0)
+        for name, count in getattr(h, "phase_counts", {}).items():
+            phases[name] = phases.get(name, 0) + count
     if not totals:
         return None
+    total = sum(totals.values())
     ranked = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
-    return f"merge: gh calls {sum(totals.values())}: " + ", ".join(f"{method} {route}: {count}" for (method, route), count in ranked)
+    named = sorted(phases.items(), key=lambda kv: (-kv[1], kv[0]))
+    owner = total - app
+    by_phase = ", ".join([f"{name} {count}" for name, count in named] + [f"none {owner - sum(phases.values())}"])
+    return f"merge: gh calls {total} (owner {owner}, App {app}; owner by phase: {by_phase}): " + ", ".join(f"{method} {route}: {count}" for (method, route), count in ranked)
 
 def comment_floor(h, pulls, now):
     """-> the `since` of reviewed_read's one repo-wide comment read: the oldest open pull request's creation. When host `h` carries a `hint_days` window (combine_hint sets it for the queue hint), the newer of that and `now` minus the window, so one old open pull request does not
@@ -876,6 +884,8 @@ def say(*lines):
         enc = sys.stdout.encoding or "ascii"
         print(text.encode(enc, "backslashreplace").decode(enc), flush=True)
 
+_PHASE = None  # the name of the timed_phase now running, or None outside one: Host.count_call files the owner's calls under it
+
 @contextlib.contextmanager
 def timed_phase(name):
     """Print a start line and an end line around one phase of a merge run, so a run shows where its time went (decision merge-phase-timing).
@@ -889,12 +899,16 @@ def timed_phase(name):
         except (OSError, ValueError):
             pass
 
+    global _PHASE
+    before, _PHASE = _PHASE, name
     timing(f"merge: phase {name}: start")
     try:
         yield
     except BaseException:
+        _PHASE = before
         timing(f"merge: phase {name}: stopped after {round(time.time() - t0)} s")
         raise
+    _PHASE = before  # a phase's end line and what follows count under the phase that held this one, or none
     timing(f"merge: phase {name}: done in {round(time.time() - t0)} s")
 
 # ------------------------------------------------------------------ the stall-watch beat
@@ -1400,7 +1414,7 @@ def sort_status_pointer(c, notes):
 # from the owner's.
 APP_CITE = "(decision gh-api-budget, an allowlisted read uses the App's token and budget)"
 APP_READS = False  # main() alone turns it on, for its run: a hook or a script that loads this file mints nothing
-APP_ROUTES = re.compile(r"pulls|pulls/\d+/files|issues/comments|issues/\d+/events|commits/[^/]+(?:/(?:check-runs|status|pulls))?|compare/.+")  # fullmatch of a route under the repo; never pulls/{n}
+APP_ROUTES = re.compile(r"pulls|pulls/\d+/files|issues/comments|issues/\d+/events|commits/[^/]+(?:/(?:check-runs|status|pulls))?|compare/.+|actions/runs")  # fullmatch of a route under the repo; never pulls/{n}
 APP_REFUSED = re.compile(r"HTTP/\d(?:\.\d)? (401|403|429)\b")  # .match: the status line of a `-i` reply
 _APP_TOKENS = {}  # App folder -> (token, expires epoch), or None after a failed mint, which is not tried again
 _APP_LOCK = threading.Lock()  # reads in threads share one mint
@@ -1471,6 +1485,8 @@ class Host:
         self.origin_name = None  # OWNER/NAME of the origin of cwd, read once by named_repo; "" when it names none
         self.memo = {}  # (route, query, flags) -> the reply of this run's GET, kept until any write (api)
         self.route_counts = {}  # (method, route template) -> gh calls made, retries included (route_template)
+        self.app_calls = 0  # of those, the calls sent with the App's token
+        self.phase_counts = {}  # phase name -> the owner's calls made inside that timed_phase; an owner call outside any phase is in no entry (route_cost_line reads it as none)
         HOSTS_MADE.append(self)
         self.rules_read = None  # (base, the base's rules list) from the newest read of rules/branches/<base>: ruleset_names and queue_rule share it
         self.head_rows = {}  # head sha -> the check rows of head_state's newest read of it, so confirm reads whether a job ran without a second read (ran_job)
@@ -1497,18 +1513,22 @@ class Host:
         def app_refused():
             return app and bool(APP_REFUSED.match(raw[0]))
         c, out, self.net_retries = retry_net(call, self.pause, NET_RETRIES if _READ_DEADLINE is None else 0, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, net_method(args), idempotent, landed, app_refused)
-        self.count_call(args, 1 + self.net_retries)
+        self.count_call(args, 1 + self.net_retries, app)
         if "-i" in args:
             self.note_budget(split_headers(raw[0])[0], app)  # the reply's own header block: no call is made to read the budget
         if is_net(c, out) and not app_refused():
             raise NetStop(f"network error from `gh {' '.join(args[:2])}`, still failing after {self.net_retries} retries. Nothing was reverted. Run again.\n{out}")
         return c, raw[0] if "-i" in args else out
 
-    def count_call(self, args, calls):
+    def count_call(self, args, calls, app=False):
         """Add `calls` to the count of the route `args` names: the audit's reader (`merge --audit-prs`) prints the counts. A `gh api` call counts under its method and route
-        template, any other gh call under its first two words."""
+        template, any other gh call under its first two words. `app`: the calls were the App's, counted in app_calls; the owner's go under the phase now running (_PHASE), if any."""
         key = (net_method(args), route_template(args[1])) if args[:1] == ["api"] and len(args) > 1 else ("gh", " ".join(args[:2]))
         self.route_counts[key] = self.route_counts.get(key, 0) + calls
+        if app:
+            self.app_calls += calls
+        elif _PHASE is not None:
+            self.phase_counts[_PHASE] = self.phase_counts.get(_PHASE, 0) + calls
 
     def note_budget(self, headers, app=False):
         """Keep the budget a reply's headers name. A reply with no header block (a transport error) leaves the last one in place; a header that is missing
@@ -2346,15 +2366,20 @@ class Host:
 
     def runs(self, sha):
         """The workflow runs of `sha`, less the ignored ones. Kept in the GET memo for the run, so superseded, head_state and run_state read a head's
-        list once; any write through api clears it, and a merge under the lock (use_memo off) reads it fresh. A failed read is never kept."""
+        list once; any write through api clears it, and a merge under the lock (use_memo off) reads it fresh. A failed read is never kept.
+        One REST read, `GET actions/runs` with head_sha and per_page 100, through api: the App's token carries it (APP_ROUTES), a refusal goes again as the owner. REST's names
+        are mapped to the fields `gh run list` gave, which the callers read; created_at and event are for the idle red rule (idle_prs.py)."""
         key = ("runs", sha)
         if self.use_memo and key in self.memo:
             return list(self.memo[key])
-        c, out = self.gh(["run", "list", *self._repo_args(), "--commit", sha, "--limit", "100", "--json", "status,conclusion,name,workflowDatabaseId,databaseId,createdAt,event"], self.cwd)  # createdAt and event: the idle red rule reads a head's age from this one call (idle_prs.py)
+        c, out = self.api("actions/runs", fields={"head_sha": sha, "per_page": 100}, memo=False)
         try:
-            runs = json.loads(out)
-        except ValueError:
-            raise Stop("gh run list failed " + READ_CITE + ": " + out)
+            if c:
+                raise ValueError(out)
+            runs = [{"status": r["status"], "conclusion": r["conclusion"], "name": r["name"], "workflowDatabaseId": r["workflow_id"],
+                     "databaseId": r["id"], "createdAt": r["created_at"], "event": r["event"]} for r in json.loads(out)["workflow_runs"]]
+        except (ValueError, KeyError, TypeError):
+            raise Stop("GET actions/runs failed " + READ_CITE + ": " + out)
         runs = [r for r in runs if r["name"] not in self.ignore]
         if self.use_memo and not c:
             self.memo[key] = runs
