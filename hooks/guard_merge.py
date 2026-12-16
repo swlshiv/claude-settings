@@ -1499,11 +1499,13 @@ RED_RUN_BELOW_FIX = (
     "-m \"<subject>\" -m \"Red-run: ...\"`, then `git -c sequence.editor=true -c core.editor=false rebase -i "
     "--autosquash --rebase-merges <sha>~1`, then `git push`."
 )
-# A branch rewritten since it was pushed: the remote holds an earlier form of the flagged commits, so a reword
-# changes pushed history, which no session does.
+# A branch rewritten since it was pushed: the remote holds an earlier form of the flagged commits, so the reword
+# changes pushed history. A lease that names the remote sha refuses when the remote moved, so the reword plus that
+# push is safe off the default branch (decision stale-safe-force-push) and needs no owner.
 RED_RUN_PUSHED_FIX = (
-    "These commits were pushed before, and the branch has been rewritten since, so a reword would rewrite "
-    "pushed history. This needs the owner: ask the owner to reword them."
+    "These commits were pushed before, and the branch has been rewritten since. Reword each flagged commit with "
+    "the Red-run trailer, then push with --force-with-lease=<ref>:<sha>, where <sha> is the remote's current "
+    "sha of that branch: the push is refused if the remote moved. Use it off the default branch only."
 )
 # A lone commit that has not landed: nothing is pushed or amended yet, so the fix is the same commit with the trailer.
 RED_RUN_COMMIT_REASON = (
@@ -1788,7 +1790,7 @@ def red_run_reason(matched, commit=False):
     the first two lines of check_red_run's own (`REMEDY`); the third names a branch switch, which a refusal never
     names. A flagged commit that is not the tip (a commit under a merge at the tip included) prints the trailer line
     of `REMEDY` and RED_RUN_BELOW_FIX in place of the amend, which reaches only the tip. A rewritten branch
-    (`rewritten`) prints RED_RUN_PUSHED_FIX alone: no command rewrites pushed history."""
+    (`rewritten`) prints RED_RUN_PUSHED_FIX alone: the reword, then a --force-with-lease=<ref>:<sha> push, and no printed command."""
     try:
         found, tip, rewritten = matched
         found = [tuple(row) for row in found]
