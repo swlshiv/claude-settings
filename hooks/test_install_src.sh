@@ -8136,6 +8136,88 @@ reg_check1() {
   fi
 }
 
+# ---- mvretry1, mvretry2, mvretry3: a landing rename that fails is retried (mv_retry in install.sh) -----------------------
+# mv_retry retries a rename 25 times at 0.1 s, because Windows refuses a rename over a file a reader holds open. A first
+# local landing renames a new link over a name that does not exist yet, so mv_retry is the only retry on that path.
+# make_mv_flaky_bin DIR DEST_GLOB FAILS: a mv stub. Its first FAILS calls whose destination (the last argument) matches
+# DEST_GLOB are refused, one line each in DIR/refused. Every other call, and every call after the count, runs the real
+# mv, so FAILS 0 is a plain mv that a rerun can use.
+make_mv_flaky_bin() {
+  mkdir -p "$1"
+  cat > "$1/mv" <<EOF
+#!/bin/sh
+for a in "\$@"; do d="\$a"; done
+case "\$d" in
+  $2)
+    n=0; [ -f "$1/refused" ] && n=\$(wc -l < "$1/refused" | tr -d ' ')
+    if [ "\$n" -lt $3 ]; then echo "\$d" >> "$1/refused"; echo "mv: injected transient failure" >&2; exit 1; fi ;;
+esac
+exec "$REAL_MV" "\$@"
+EOF
+  chmod +x "$1/mv"
+}
+
+# mvretry_case NAME SHIPPED_REL DEST_GLOB: a first local run whose landing rename of SHIPPED_REL is refused twice, then
+# allowed, lands the file and exits 0. The refusals are counted, and the content is read back through the landed name.
+mvretry_case() {
+  name="$1: a landing rename of $2 refused twice, then allowed, lands it and exits 0"
+  co="$work/$1-checkout"
+  make_checkout "$co" "# $1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$(dirname "$co/$2")"
+  printf 'v1\n' > "$co/$2"
+  ( cd "$co" && git add -A && git commit -q -m "$1" )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  flaky="$work/$1-bin"; make_mv_flaky_bin "$flaky" "$3" 2
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$flaky:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  refused=0; [ -f "$flaky/refused" ] && refused=$(wc -l < "$flaky/refused" | tr -d ' ')
+  got=$(cat "$cfg/$2" 2>/dev/null)
+  if [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: the injected rename failure never happened, so the case proves nothing: $out"
+  elif [ "$rc" -ne 0 ]; then
+    bad "$name" "install.sh exited $rc, want 0: $out"
+  elif [ "$refused" -ne 2 ]; then
+    bad "$name" "the rename was refused $refused time(s), want exactly 2"
+  elif [ "$got" != v1 ]; then
+    bad "$name" "$cfg/$2 reads [$got] after the retry, want [v1]"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$co" "$flaky"
+}
+mvretry1() { mvretry_case mvretry1 agents/sample.md '*/agents/sample.md'; }
+# The skill row: a skill folder is landed by one rename of the folder, so the same retry covers it.
+mvretry2() { mvretry_case mvretry2 skills/sample-skill/SKILL.md '*/skills/sample-skill'; }
+
+# mvretry3: the rerun twin of the retired skill-recover cases. A skill folder whose landing rename is refused on every
+# try fails run 1 with a non-zero exit. A rerun with the rename allowed lands the skill and exits 0.
+mvretry3() {
+  name="mvretry3: a skill folder whose landing rename is refused on every try fails run 1, and a rerun with the rename allowed lands it"
+  co="$work/mvretry3-checkout"
+  make_checkout "$co" "# mvretry3 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$co/skills/sample-skill"
+  printf 'v1\n' > "$co/skills/sample-skill/SKILL.md"
+  ( cd "$co" && git add -A && git commit -q -m skill1 )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  stuck="$work/mvretry3-stuck-bin"; make_mv_flaky_bin "$stuck" '*/skills/sample-skill' 100
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stuck:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+  refused1=0; [ -f "$stuck/refused" ] && refused1=$(wc -l < "$stuck/refused" | tr -d ' ')
+  if [ "$refused1" -lt 1 ]; then
+    bad "$name" "scope: run 1 never refused the skill rename, so the case proves nothing: $out1"
+  elif [ "$rc1" -eq 0 ]; then
+    bad "$name" "run 1 exited 0 although the skill rename was refused on every try: $out1"
+  else
+    free="$work/mvretry3-free-bin"; make_mv_flaky_bin "$free" '*/skills/sample-skill' 0
+    out2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$free:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
+    got=$(cat "$cfg/skills/sample-skill/SKILL.md" 2>/dev/null)
+    if [ "$rc2" -ne 0 ]; then bad "$name" "run 2 exited $rc2 after the rename was allowed: $out2"
+    elif [ "$got" != v1 ]; then bad "$name" "run 2 left the skill reading [$got], want [v1]"
+    else ok "$name"; fi
+  fi
+  rm -rf "$h" "$co" "$work/mvretry3-stuck-bin" "$work/mvretry3-free-bin"
+}
+
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
 # No arguments runs every case. lint/check_unknown_reads_contract.py uses it.
 ONLY=" $* "
@@ -8383,6 +8465,9 @@ run win_cloud_path1
 run winclean1
 run winclean2
 run linkover1
+run mvretry1
+run mvretry2
+run mvretry3
 run reg_check1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
