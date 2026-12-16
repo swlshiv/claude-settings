@@ -312,8 +312,8 @@ class SkillPoller:
 
 class Probe:
     """A hook process that prints "started", waits for one input line, then imports its sibling and prints it.
-    Each read blocks on the process, so no clock is read. A probe that never answers is a hang, which the run's
-    hang stop ends. A probe that exits closes its pipe, so a read returns empty and does not block."""
+    Each read blocks on the process, so no clock is read. A probe that never answers is a hang: the touched
+    run's hang stop ends it, and the full-suite step's job cap ends it there. A probe that exits closes its pipe, so a read returns empty and does not block."""
 
     def __init__(self, fixture):
         self.err = open(os.path.join(fixture.root, "probe-err.txt"), "w", encoding="utf-8")
