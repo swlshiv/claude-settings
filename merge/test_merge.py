@@ -80,6 +80,10 @@ os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(run_folder(), "config")
 # The App folder (key.pem, app.json) is one that does not exist, under this run's folder: no App key is read and no App token is minted, and no
 # child run reads the owner's key. A case that needs the App sets its own folder (AppFixture).
 os.environ["CLAUDE_MERGE_APP_DIR"] = os.path.join(run_folder(), "app-none")
+# The gh shim's App folder and mint seam, pinned the same way: bin/gh is found through ~/.claude/bin whatever PATH says (hooks/_nowindow.py),
+# so a merge child that runs a gh read could reach a real App without these. The folder is missing and the port is closed.
+os.environ["CLAUDE_GH_APPS_DIR"] = os.path.join(HERE, "claude-gh-apps-none")
+os.environ["CLAUDE_GH_APP_API"] = "http://127.0.0.1:9"
 
 def windows_slice(x):
     """Mark a test or a leaf class as Windows-specific. MERGE_TESTS=windows-slice runs only these.
@@ -35304,7 +35308,10 @@ class TouchesRead(Env):
     def test_an_os_error_from_a_read_is_unknown_with_no_traceback(self):
         no_gh = os.path.join(self.t, "no-gh")  # a PATH with no gh on it: the read's program cannot start
         os.makedirs(no_gh)
-        with unittest.mock.patch.dict(os.environ, {"PATH": no_gh}):
+        home = os.path.join(self.t, "home")  # an empty HOME: a machine with the gh shim at ~/.claude/bin/gh starts that shim instead, and it exits 127, not with an OSError
+        os.makedirs(home)
+        with unittest.mock.patch.dict(os.environ, {"PATH": no_gh, "HOME": home}):
+            self.assertEqual(merge.resolve_program("gh"), "gh", "the case needs a gh that nothing finds: the lookup found a program, so the read would not fail to start")
             try:
                 rc, out, err = self.run_args("--touches", "--file", TOUCH_GUARD, host=merge.Host(pause=lambda s: None))
             except OSError as e:
@@ -36152,8 +36159,10 @@ class AppTokenReads(Env):
             calls.append((list(args), k))
             return real_sh(args, *a, **k)
         out = io.StringIO()
-        with unittest.mock.patch("urllib.request.urlopen", fake_urlopen), unittest.mock.patch.object(merge, "sh", spy_sh), \
-                unittest.mock.patch("time.time", lambda: fixed), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        with unittest.mock.patch.dict(os.environ), unittest.mock.patch("urllib.request.urlopen", fake_urlopen), \
+                unittest.mock.patch.object(merge, "sh", spy_sh), unittest.mock.patch("time.time", lambda: fixed), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            os.environ.pop(merge.gh_app.APP_API_ENV, None)  # the file pins the mint seam to a closed port; this case asserts the real host, and urlopen is faked, so no request leaves
             token, _expires = merge.mint_app_token(4242, 77, key)
 
         def finite(t):
