@@ -3951,13 +3951,13 @@ pinoff3() {
 # and one install runs at a time. Copy mode is `install.sh --cloud`: only that path stamps each guard
 # file with its INSTALL_ID through put_file, so only that path can show a mix. install.sh has no
 # seam, so a `mv` shim first on PATH holds an install between two guard landings. That is the stall a
-# held file makes on Windows (install-set.test.ps1 uses a share lock). The shim logs each guard landing
+# held file makes on Windows. The shim logs each guard landing
 # with its build. The stall outlasts guard.py's own load wait (_LOAD_WAIT_SECONDS, read from guard.py),
 # so a guard that still fails after that wait is a crash a user would see.
 TMO=""; command -v timeout >/dev/null 2>&1 && TMO="timeout 150"
 
 # The two files the install-set cases share: the probe that prints the INSTALL_IDs the guard loads, and
-# the guard payload, a plain `ls`. install-set.test.ps1 has the same probe (Get-LoadedId).
+# the guard payload, a plain `ls`.
 install_set_setup() {
   cat > "$work/loaded-ids.py" <<'EOF'
 import runpy, sys
@@ -3971,7 +3971,7 @@ EOF
 
 # A guard fixture at build $2 in clone folder $1: install.sh, the landed-dirs list, the install files, and
 # every hook module from this repo (testing/tracked_tree.sh), with a "# build $2" line appended to guard.py
-# and each guard_*.py. The rest stay unstamped. Mirrors New-Clone in install-set.test.ps1.
+# and each guard_*.py. The rest stay unstamped.
 make_guard_clone() {
   mkdir -p "$1/hooks"
   cp "$INSTALL_SH" "$1/install.sh"
@@ -5140,7 +5140,7 @@ guardset12() {
 
 # A manifest with no entry leaves the guard set unwritten and the run failed (decision install-hooks-whole: the set lands whole).
 # The set's files are guard.py's imports, so a set built from no entry would land a guard that cannot import. A manifest that is
-# missing is not pinned here: fixtures that write a guard.py by hand (install-no-gap.test.ps1) carry none.
+# missing is not pinned here: fixtures that write a guard.py by hand carry none.
 guardset_refused() {  # $1 the case id, $2 its name, $3 the prep, $4 what the manifest is
   name=$2
   guardset_install "$1" "$3"
