@@ -176,11 +176,59 @@ fi
 rm -rf "$probe_dir"
 NO_SYMLINK_REASON="this account cannot create a real symlink (SeCreateSymbolicLinkPrivilege is not held, turn on Developer Mode or run elevated on Windows)"
 
-# A stub uname for one answer: its dir goes first on PATH for the run that needs it.
+# A stub uname for one answer: its dir goes first on PATH for the run that needs it. The same dir holds the Windows stubs
+# a faked-Windows run can reach, so no such run reaches the real reg.exe (install.sh writes the user PATH through reg.exe
+# on MINGW, decision install-sh-stays-off-windows, migration step 3):
+#   reg, reg.exe  a registry in DIR/state, one folder per key (<key with \ and : as _>, holding kind and data). Each call's
+#                 argv is one line of DIR/calls: MSYS2_ARG_CONV_EXCL, then each argument, tab-separated. Output and exit codes
+#                 are reg.exe's: CRLF lines, and exit 1 with an ERROR line for a value that is missing.
+#   cygpath       cygpath -w PATH prints the C:\ form of a POSIX path, as Git for Windows does.
 make_uname_stub() {
-  mkdir -p "$1"
+  mkdir -p "$1/state"
   printf '#!/bin/sh\necho %s\n' "$2" > "$1/uname"
   chmod +x "$1/uname"
+  cat > "$1/reg" <<'STUB'
+#!/bin/sh
+d=${0%/*}
+call="MSYS2_ARG_CONV_EXCL=${MSYS2_ARG_CONV_EXCL-unset}"
+for a in "$@"; do call="$call$(printf '\t')$a"; done
+printf '%s\n' "$call" >> "$d/calls"
+op=$1; key=$2
+st="$d/state/$(printf '%s' "$key" | tr '\\:' '__')"
+case "$op" in
+  query)
+    if [ ! -f "$st/data" ]; then
+      printf '\r\n\r\n'
+      printf 'ERROR: The system was unable to find the specified registry key or value.\r\n' >&2
+      exit 1
+    fi
+    printf '\r\n%s\r\n    Path    %s    %s\r\n' "$key" "$(cat "$st/kind")" "$(cat "$st/data")"
+    ;;
+  add)
+    t=; dd=
+    shift 2
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        /t) t=$2; shift ;;
+        /d) dd=$2; shift ;;
+      esac
+      shift
+    done
+    mkdir -p "$st"
+    printf '%s' "$t" > "$st/kind"
+    printf '%s' "$dd" > "$st/data"
+    printf 'The operation completed successfully.\r\n'
+    ;;
+  *) exit 2 ;;
+esac
+STUB
+  cp "$1/reg" "$1/reg.exe"
+  cat > "$1/cygpath" <<'STUB'
+#!/bin/sh
+[ "$1" = -w ] || exit 2
+printf 'C:%s\n' "$(printf '%s' "$2" | tr '/' '\\')"
+STUB
+  chmod +x "$1/reg" "$1/reg.exe" "$1/cygpath"
 }
 
 # Build the tarball once, from this repo's own tracked files, so the curl stub serves
