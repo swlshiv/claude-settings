@@ -740,9 +740,10 @@ remove_recorded() {
   fi
 }
 
-# retire_blocked SUB: true when nothing may be removed under SUB this run. Only a landing that failed in SUB blocks it
-# (decision install-manifest-prunes), not a failure in another folder.
+# retire_blocked SUB: true when nothing may be removed under SUB this run. A cloud run with any failure removes
+# nothing. A local run is blocked only by a landing that failed in SUB (decision install-manifest-prunes).
 retire_blocked() {
+  [ "$CLOUD" = 1 ] && [ "$INSTALL_FAILED" != 0 ] && return 0
   case "$FAILED_SUBS" in *" $1 "*) return 0 ;; esac
   shipped "$1" "$1" || return 0
   return 1
