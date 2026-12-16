@@ -42,11 +42,12 @@ if (-not $RunDir) { Write-Host 'FAIL: run folder: lint/_test_temp.py made no run
 New-Item -ItemType Directory -Force -Path $RunDir | Out-Null
 
 # The recorder that stands in for Git Bash's bash.exe. It writes its argv, one argument a line, to argv.txt beside
-# itself, and exits 0. A missing argv.txt means it never ran. Windows compiles it once with Add-Type; elsewhere it is a
-# sh script. The recorder needs Windows PowerShell 5.1 to compile, so on pwsh for Windows no case can run.
+# itself, then exits with the number in rc.txt beside itself, or 0 when that file is absent. A missing argv.txt means it
+# never ran. Windows compiles it once with Add-Type; elsewhere it is a sh script. The recorder needs Windows PowerShell
+# 5.1 to compile, so on pwsh for Windows no case can run.
 $CanRecord = (-not $IsWin) -or ($PSVersionTable.PSEdition -eq 'Desktop')
 $RecorderExe = Join-Path $RunDir 'recorder-bash.exe'
-$RecorderSh  = "#!/bin/sh`nd=`$(dirname `"`$0`")`n: > `"`$d/argv.txt`"`nfor a in `"`$@`"; do printf '%s\n' `"`$a`" >> `"`$d/argv.txt`"; done`nexit 0`n"
+$RecorderSh  = "#!/bin/sh`nd=`$(dirname `"`$0`")`n: > `"`$d/argv.txt`"`nfor a in `"`$@`"; do printf '%s\n' `"`$a`" >> `"`$d/argv.txt`"; done`nrc=0`n[ -f `"`$d/rc.txt`" ] && rc=`$(cat `"`$d/rc.txt`")`nexit `"`$rc`"`n"
 $GitSh       = "#!/bin/sh`nd=`$(dirname `"`$0`")`nif [ `"`$1 `$2`" = `"var GIT_SHELL_PATH`" ] && [ -f `"`$d/shell.txt`" ]; then cat `"`$d/shell.txt`"; exit 0; fi`nexit 1`n"
 $GitCmd      = (@('@echo off',
                   'if "%~1 %~2"=="var GIT_SHELL_PATH" if exist "%~dp0shell.txt" (type "%~dp0shell.txt" & exit /b 0)',
@@ -59,7 +60,10 @@ public static class ArgvRecorder {
     public static int Main(string[] args) {
         string dir = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
         File.WriteAllLines(Path.Combine(dir, "argv.txt"), args, new UTF8Encoding(false));
-        return 0;
+        string rcFile = Path.Combine(dir, "rc.txt");
+        int rc;
+        if (File.Exists(rcFile)) { rc = int.Parse(File.ReadAllText(rcFile).Trim()); } else { rc = 0; }
+        return rc;
     }
 }
 '@
@@ -161,9 +165,10 @@ if (-not $CanRecord) {
     Skip 'all cases' 'pwsh on Windows cannot compile the bash.exe recorder; run under Windows PowerShell 5.1'
 } else {
 
-# ---- start1: git names Git Bash, so the start runs <Git>\bin\bash.exe with install.sh and the arguments --------------
+# ---- start1: git names Git Bash, so the start runs <Git>\bin\bash.exe with install.sh and the arguments, and exits with its code
 $fx = New-Fixture 'start1'
 Set-GitShell $fx
+Write-Utf8 (Join-Path $fx.Bin 'rc.txt') "7`n"
 $rc   = Invoke-Start $fx @('--cloud', 'beta')
 $argv = Read-Argv $fx
 Check 'start1: the start runs bash.exe under the Git root that git var names (the recorder ran)' ($null -ne $argv)
@@ -172,7 +177,7 @@ if ($null -ne $argv) {
     Check 'start1: the first argument names the clone''s install.sh, by full path or by its name run in the clone' (((Get-Norm (Get-LongPath $argv[0])) -eq $wantSh) -or ($argv[0] -ieq 'install.sh'))
     Check 'start1: the arguments after install.sh pass through in order' (($argv.Count -eq 3) -and ($argv[1] -eq '--cloud') -and ($argv[2] -eq 'beta'))
 }
-Check 'start1: the exit code is the recorder''s exit code, 0' ($rc -eq 0)
+Check 'start1: the exit code is the recorder''s exit code, 7' ($rc -eq 7)
 
 # ---- start2: the start does no PATH work: the throwaway key and the real user Path are left as they were -------------
 $fx = New-Fixture 'start2'
