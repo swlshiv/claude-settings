@@ -3188,6 +3188,20 @@ class CrossMeasure(LaneFixture):
         self.assertIn(CONCEPT_PAGE, text, "the refusal does not name the concept page: " + text)
         self.assertEqual(lints, 0, "the ci-job lint ran beside the refusal: " + text)
 
+    def test_a_concept_page_whose_merged_tree_cannot_be_read_still_refuses_in_the_wide_scopes(self):  # the keep: a page that cannot be read is a clash, never a pass
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7), concept_text(BLOCK_LANE8))
+        inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
+        self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the case probes nothing")
+        self.assertEqual(outside, 0, "precondition: %d conflict marker(s) lie outside the block, so the case probes a hand-text clash" % outside)
+        # git names the page, but the tree it names is not in the clone, so the page cannot be read
+        self.fault_merge_tree(head, sib, (1, "%s\0%s\0" % ("0" * 40, CONCEPT_PAGE)))
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a concept page whose merged tree cannot be read did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a concept page whose merged tree cannot be read stopped in scope %s: %s" % (scope, stop))
+
     def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
         head = self.own_writes({"shared-a.txt": "lane 7\n"})
         sib = self.pr_writes(8, {"shared-a.txt": "lane 8\n"}, lane_body(OTHER))  # another session's open PR: the same file, edited
