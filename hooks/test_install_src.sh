@@ -278,7 +278,7 @@ case1() {
 
   # Simulate `curl ... | bash -s -- --cloud`: bash reads the script off its own stdin
   # (BASH_SOURCE[0] is then "-", never a real file), exactly like the piped install.
-  # The checkout sits under /tmp, so the temp skip is off for this run (see the tempskip cases).
+  # The checkout sits under $work, under TMPDIR where set; env -i drops TMPDIR, so the temp skip is off (see the tempskip cases).
   out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
@@ -376,7 +376,7 @@ origin_case() {
 
   # Same reason as case2: keep this container's real /home/user checkout out of the
   # rejection cases, so a wrongly-permissive origin match can't be masked by the search.
-  # The temp skip is off too: the checkout sits under /tmp, and the accepted rows need it to be picked.
+  # The temp skip is off too: env -i drops TMPDIR, and the checkout sits under $work, so the accepted rows need the skip off to be picked.
   out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         CLAUDE_SETTINGS_REF=main bash -s -- --cloud < "$INSTALL_SH" 2>&1)
@@ -699,9 +699,9 @@ pointer_case6() {
 }
 
 # ---- tempskip cases: the source search skips a candidate under a temp folder or a scratchpad ---------
-# CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces the production temp list for one run; unset means the
-# production list. Each case names its own temp folder, since its fixtures sit under $work, and $work is under
-# /tmp. The scratchpad component rule does not depend on the list.
+# CLAUDE_SETTINGS_TEMP_ROOTS (space-separated) replaces only the fixed roots (/tmp and the like) for one run; TMPDIR
+# always counts. Each case names its own temp folder, since its fixtures sit under $work, and $work sits under TMPDIR
+# where set. The scratchpad component rule does not depend on the list.
 
 # under_root DIR ROOT: true when DIR's physical path sits under ROOT's. A case checks its fixture's place first.
 under_root() { ur_d=$(realpwd "$1"); ur_r=$(realpwd "$2"); case "$ur_d" in "$ur_r"/*) return 0 ;; esac; return 1; }
@@ -2425,8 +2425,9 @@ contains() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 # True when $1 holds the text $2, and then the text $3 after it.
 in_order() { case "$1" in *"$2"*"$3"*) return 0 ;; esac; return 1; }
 # hk_envrun CHECKOUT [NAME=VALUE...]: one piped cloud install of CHECKOUT under `env -i` with the given
-# assignments, as the setup script runs it. The temp skip is off (the checkout sits under /tmp) unless a given
-# assignment sets it. Sets rc, out (stdout only) and err (stderr only).
+# assignments, as the setup script runs it. The temp skip is off (the checkout sits under $work, under TMPDIR where set)
+# unless a given assignment sets it; env -i drops TMPDIR, so the TMPDIR check finds nothing. Sets rc, out (stdout only)
+# and err (stderr only).
 hk_envrun() {
   hk_co=$1; shift
   hk_so=$(mktemp "$work/hk-out.XXXXXX"); hk_se=$(mktemp "$work/hk-err.XXXXXX")
@@ -6106,8 +6107,9 @@ home_entries() { find "$1" -mindepth 1 ! -path "$1/.gitconfig" 2>/dev/null; }
 # stub folder $3, and the ref $4. Not given or empty means main, the recovery ref, so each case that
 # checks clone mechanics names the ref it tests. The default ref (no CLAUDE_SETTINGS_REF) is stable: caseK12.
 # Arguments past the fourth are VAR=VALUE pairs for this run; they come last, so they win over the
-# defaults. The temp-folder skip is off (the fixtures sit under $work, under /tmp) unless a VAR=VALUE
-# argument sets it. Sets rc and out. CI_INSTALL_FILE, when set, runs that file by path (bash FILE --cloud), so the
+# defaults. The temp-folder skip is off (the fixtures sit under $work, under TMPDIR where set) unless a VAR=VALUE
+# argument sets it. env -i drops TMPDIR unless a case passes it, so the TMPDIR check finds nothing here.
+# CLAUDE_SETTINGS_TEMP_ROOTS=$work/no-such-temp-root still turns the skip off: it replaces the fixed roots (/tmp and the like). Sets rc and out. CI_INSTALL_FILE, when set, runs that file by path (bash FILE --cloud), so the
 # install's SCRIPT_DIR is the file's own folder; piped, SCRIPT_DIR is empty. The path is a mktemp folder under $work,
 # with no space in it, so $ci_run is left unquoted.
 cloud_install() {
