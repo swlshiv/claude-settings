@@ -39,8 +39,11 @@ function Write-Utf8([string]$Path, [string]$Text) {
 function Get-Python {
     foreach ($c in @('python3', 'python', 'py')) {
         if (-not (Get-Command $c -ErrorAction SilentlyContinue)) { continue }
-        & $c -I -c 'pass' | Out-Null
-        if ($LASTEXITCODE -eq 0) { return $c }
+        # A candidate that cannot launch throws here under $ErrorActionPreference = 'Stop'; the next one is tried.
+        try {
+            & $c -I -c 'pass' | Out-Null
+            if ($LASTEXITCODE -eq 0) { return $c }
+        } catch { continue }
     }
     return $null
 }
