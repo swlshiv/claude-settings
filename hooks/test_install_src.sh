@@ -7393,27 +7393,31 @@ caseM2i() {
   ok "$name"
 }
 
-# caseM21 (pin of a gap): an ignored file where a move adds a folder of the same name. checkout_ignored_clash checks only the exact
-# added path, so a file at a parent path is not seen. Today git removes the ignored file, the folder lands, and no WARN names it.
-# The case pins that. A change that refuses such a move turns it red, and the pin is then a decision to make, not a bug to keep.
+# caseM21: an ignored file where a move adds a folder of the same name. git would remove the file to make the folder, so the
+# path is a clash as an exact one is. The move is refused: the file keeps its content, the checkout stays where it was, and one
+# WARN names the file, as caseM2i does for an ignored file on an exact path.
 caseM21() {
-  name="caseM21 (pin): an ignored file where a move adds a folder of the same name: git removes it, the move lands, no WARN names it"
+  name="caseM21: an ignored file where a move adds a folder of the same name: the move is refused, the file keeps its content, a WARN names it"
   move_fixture m21
   mkdir -p "$fx/src/probe"
   printf 'added under probe\n' > "$fx/src/probe/x"
   git -C "$fx/src" add probe/x
   git -C "$fx/src" -c user.email=t@example.com -c user.name=t commit -q -m "add probe/x"
   git -C "$fx/src" push -q "$fx/bare.git" HEAD:refs/heads/main
-  m21_want=$(fixture_sha "$fx")
   printf 'mine\n' > "$co/probe"
   printf 'probe\n' >> "$co/.git/info/exclude"
+  if [ -n "$(git -C "$co" status --porcelain)" ]; then bad "$name" "FIXTURE the ignored file shows in git status"; return; fi
   move_install
   if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
-  if [ "$(git -C "$co" rev-parse HEAD)" != "$m21_want" ]; then
-    bad "$name" "HEAD is $(git -C "$co" rev-parse HEAD), want main $m21_want: the move did not land"; return
+  if [ -d "$co/probe" ]; then bad "$name" "removed: probe is now a folder"; return; fi
+  if [ ! -e "$co/probe" ]; then bad "$name" "the ignored file probe is gone"; return; fi
+  if [ "$(cat "$co/probe")" != mine ]; then bad "$name" "overwritten: probe holds [$(cat "$co/probe")]"; return; fi
+  if [ "$(git -C "$co" rev-parse HEAD)" != "$old" ]; then
+    bad "$name" "the checkout moved from [$old] to [$(git -C "$co" rev-parse HEAD)] over an ignored file"; return
   fi
-  if [ ! -f "$co/probe/x" ]; then bad "$name" "probe/x did not land under the folder that replaced the ignored file"; return; fi
-  if printf '%s\n' "$out" | grep -q 'WARN.*probe'; then bad "$name" "a WARN names probe: $(printf '%s\n' "$out" | grep 'WARN.*probe' | head -n 1)"; return; fi
+  if ! printf '%s\n' "$out" | grep -q 'WARN.*probe\([^/]\|$\)'; then
+    bad "$name" "no WARN names the ignored file probe: $(install_problems)"; return
+  fi
   ok "$name"
 }
 
