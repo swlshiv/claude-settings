@@ -37837,6 +37837,16 @@ class TakeOut(Env):
         self.assertEqual(rc, 1, text)
 
 
+class QueueCiteWording(unittest.TestCase):
+    def test_the_queue_cite_does_not_call_the_queue_a_trial(self):
+        """The merge queue stands (decision merge-needs-current-base, section "The queue (on, standing)"), so the cite that every queue refusal
+        prints must not call it a one-day trial."""
+        cite = merge.QUEUE_CITE.lower()
+        self.assertIn("merge-needs-current-base", cite, "scope: QUEUE_CITE does not name the queue decision: " + merge.QUEUE_CITE)  # so an empty cite cannot pass the wording checks
+        for word in ("trial", "one-day"):
+            self.assertNotIn(word, cite, "QUEUE_CITE calls the queue %r, but the queue stands: %s" % (word, merge.QUEUE_CITE))
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--sigchild":
         # A run that holds the lock in its merge call for a minute, for a signal to reach. It prints READY once it holds the lock.
