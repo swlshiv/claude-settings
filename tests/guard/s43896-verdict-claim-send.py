@@ -199,7 +199,8 @@ vc_shell("a blockquoted forecast in a heredoc mail send is quoted, not a claim",
          "bin/mail send --to peer-lane --kind inform <<'EOF'\n> The guard will refuse it.\n\nAgreed.\nEOF", expected="allow")
 
 
-# Log checks: a run's stderr. The send is written as the harness writes it, with the guard's own environment.
+# Checks run after the cases. The first two read a run's stderr; the copy checks hold the guard's copies to their homes.
+# The send is written as the harness writes it, with the guard's own environment.
 def vc_guard_run(payload):
     """The guard's stdout and its non-blank stderr lines for one payload, run as the suite runs it."""
     env = dict(os.environ)
@@ -235,9 +236,28 @@ def vc_no_read_check():
     return True, "a send with no forecast word reads no transcript and prints nothing"
 
 
+def vc_opener_check():
+    """The guard's opener pattern copies ten words of lint/_clause.py's tuples. Each copied word must still be one of them."""
+    import _clause
+    import guard_send_verdict
+    match = re.search(r"\(\?:([^)]*)\)", guard_send_verdict._OPENER.pattern)
+    if match is None:
+        return False, "scope: the guard's _OPENER holds no (?:...) alternation to read the words from"
+    words = match.group(1).split("|")
+    if len(words) != 10:
+        return False, "scope: the guard's _OPENER holds %d words, not the ten this check reads: %r" % (len(words), words)
+    homes = set(_clause._DO) | set(_clause._MODALS) | set(_clause._BE)
+    for word in words:
+        if word not in homes:
+            return False, ("the guard's opener word %r is in no lint/_clause.py tuple (_DO, _MODALS, _BE), so the copy "
+                           "drifted from its home" % word)
+    return True, "the guard's ten opener words are lint/_clause.py words"
+
+
 VC_LOG_CHECKS = (
     ("verdict-claim-send: an unreadable transcript allows the forecast and prints one stderr line", vc_unreadable_check),
     ("verdict-claim-send: a send with no forecast word reads no transcript and prints nothing", vc_no_read_check),
+    ("verdict-claim-copy: the guard's ten opener words are lint/_clause.py words", vc_opener_check),
 )
 # LOG_CHECKS_EXTRA joined LOG_CHECKS in section 40805, so these join LOG_CHECKS directly, with their family set here.
 for _label, _check in VC_LOG_CHECKS:
