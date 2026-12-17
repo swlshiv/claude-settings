@@ -475,8 +475,11 @@ def merge_import_exits_case():
     for sub in (hooks, os.path.join(folder, "merge"), os.path.join(folder, "lint"), os.path.join(folder, "cfg")):
         os.makedirs(sub, exist_ok=True)
     copy_guard_family(hooks)
-    # Read at run time, so a fix to the real tool is the one this case judges.
-    shutil.copy(os.path.join(HERE, "..", "merge", "merge.py"), os.path.join(folder, "merge", "merge.py"))
+    # Read at run time, so a fix to the real tool is the one this case judges. merge.py and each family file it loads by path
+    # come along (testing/merge_tool_copy.py reads the list from merge.py's load_family calls).
+    sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+    import merge_tool_copy  # noqa: E402  the merge tool and the family files it loads by path (testing/merge_tool_copy.py)
+    merge_tool_copy.copy_merge_tool(os.path.join(HERE, ".."), folder)
     env = dict(os.environ)
     env.pop("CLAUDE_CODE_REMOTE", None)
     env.pop("PYTHONPATH", None)
