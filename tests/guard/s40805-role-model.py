@@ -1649,6 +1649,19 @@ PW_OUT_SELECT20 = "".join(line + "\r\n" for line in PW_OUT_LONG_LINES[:20])  # `
 PW_OUT_LAST_LINE = PW_OUT_LONG_LINES[-1]  # `| tail -1`: the last line alone, no sources line
 PW_OUT_TAIL_TWO = "\n".join(PW_OUT_LONG_LINES[-2:])  # `| tail -2`: the second sources line, then the last line
 
+# Closest matches: a run with no hit prints its closest steps and records, and its last line names the first step. The sources
+# lines stay plain, so an older guard still counts the run (lint/test_item_search.py measures each shape).
+PW_OUT_CLOSEST = ("sources searched: 9/9\nclosest step: beta-step: Feed the stale lanes.\n"
+                  "closest record: docs/decisions/feed-queue.md: Feed the queue later.\n"
+                  "sources searched: 9/9\n0 hits in docs/decisions for prune (closest: beta-step)")
+PW_NONE_PRUNE_CLOSEST = "Prior work: none found for prune (closest: beta-step, unrelated because it only holds the lanes)"
+PW_NONE_PRUNE_CLOSEST_NESTED = "Prior work: none found for prune (closest: beta-step, unrelated because it holds the lanes (not the feed))"
+PW_NONE_PRUNE_CLOSEST_ALPHA = "Prior work: none found for prune (closest: alpha-beta-step, unrelated because it only holds the lanes)"
+PW_NONE_PRUNE_CLOSEST_PREFIX = "Prior work: none found for prune (closest: beta-step-2, unrelated because it only holds the lanes)"
+# A run that showed 100 of its 150 hits: the unshown-hits line sits before the closing sources line.
+PW_OUT_MORE = ("sources searched: 9/9\ndocs/decisions/feed.md:1: Prune the feed.\nshowing 100 of 150\n"
+               "sources searched: 9/9\n150 hits in docs/decisions for prune")
+
 
 PW_LINES = {
     "unsearched": pw_session(),
@@ -1758,6 +1771,8 @@ PW_LINES = {
     "pipe-cut-select": pw_session(pw_powershell("pw97", "bin/item-search --prior-work prune stale | Select-Object -First 20",
                                                 PW_OUT_SELECT20)),
     "pipe-cut-tail-1": pw_session(pw_bash("pw98", "bin/item-search --prior-work prune stale | tail -1", PW_OUT_LAST_LINE)),
+    "prune-closest": pw_session(pw_bash("pw99", "bin/item-search --prior-work prune", PW_OUT_CLOSEST)),
+    "prune-more": pw_session(pw_bash("pw100", "bin/item-search --prior-work prune", PW_OUT_MORE)),
 }
 
 
@@ -2256,6 +2271,30 @@ add("prior-work: a builder spawn whose Prior work line names a pull request is a
 add("prior-work: a builder spawn whose Prior work line names an unreadable store by its path is allowed when the run printed it unknown",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-unknown-notes"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: docs/notes"))
+
+
+# ---- closest matches (decision spawn-searches-existing-builds): a none over a run that printed a closest step names its closest id,
+# and a none over a run that showed only part of its hits is refused. A none over a run with no closest step needs no id (the
+# none-allowed cases above).
+add("prior-work: a builder spawn whose none found for prune is refused without the closest id when its --prior-work run printed a closest step",
+    "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE))
+add("prior-work: a builder spawn whose none found for prune names the closest id and says why it is unrelated is allowed",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST))
+add("prior-work: a builder spawn whose none found for prune names the closest id, with a parenthesis inside its why, is allowed",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_NESTED))
+# An id that holds the closest id as a part (`alpha-beta-step`) or as a prefix (`beta-step-2`) names another step, so the none is refused.
+add("prior-work: a builder spawn whose none found for prune names alpha-beta-step, not the closest beta-step, is refused",
+    "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_ALPHA))
+add("prior-work: a builder spawn whose none found for prune names beta-step-2, not the closest beta-step, is refused",
+    "deny", PW_RULE, carries=("closest",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-closest"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE_CLOSEST_PREFIX))
+add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run showed only part of its hits",
+    "deny", PW_RULE, carries=(("showing", "not shown"),), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-more"),
+    **role_input("builder", "sonnet", PW_BRIEF_ONE_ROOT + "\n" + PW_NONE_PRUNE))
 
 
 # ---- the depth rule (decision shared-savings-every-surface, Read A): a none's every term needs its roots in the run, and the run
