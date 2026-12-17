@@ -1,0 +1,11 @@
+{
+  "id": "own-notes-all-three-no-letter",
+  "at": "2026-12-17T09:21:00-06:00",
+  "title": "His 'all three' on the three notes questions names no option letter",
+  "ruling": "Owner, typed in lane backlog-health's chat (relayed by that lane, message 09:27 CST Dec 17): at 09:21 CST \"all three\", about page items 1181, 1185 and 1186, and at 09:26 CST \"aren't those picks and three pieces of the build one and the same\". His words name no option letter, so no letter is recorded. The lane reads them as his picks at the leans (1185 b, 1186 a, 1181 c); at 09:2x CST the lane told him it was not sure that reading was right, and he asked whether he had already answered these on the page (he had not: no answer is saved there). The three items stay open until he confirms with letters.",
+  "quote": "all three",
+  "source": "Message from lane backlog-health to triage, 09:27 CST Dec 17 2026, quoting the owner typed in its chat; the lane's own chat (read by triage 09:3x CST Dec 17) shows the lane doubts its reading (relayed; the picks are the lane's reading, not his).",
+  "status": "open",
+  "supersedes_none": "process-only until he names letters; adds to ruling own-notes-tracked-not-solved",
+  "step": "notes-expiry-has-an-actor"
+}
