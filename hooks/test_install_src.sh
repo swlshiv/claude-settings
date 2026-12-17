@@ -2522,12 +2522,15 @@ playwright_checkout() {
 # playwright_local CO HOME NAME UNAME [VAR=VALUE]...: a local install of CO under the uname stub UNAME, with npm and npx stubs
 # first on PATH. LOCALAPPDATA is HOME/LocalAppData, not the Windows fallback HOME/AppData/Local, so a line that names the
 # fallback fails. Each VAR=VALUE is set for that install's child process only: the install reads it, and this shell never
-# sets it. env -i strips every other variable.
+# sets it. env -i strips every other variable. A defaults that fails and writes nothing comes first on PATH, so a macOS
+# install never reads or writes the real Xcode preference.
 # Sets pw_out (stdout and stderr), pw_rc and pw_calls (the npx stub's record).
 playwright_local() {
   pl_co="$1"; pl_h="$2"; pl_name="$3"; pl_uname="$4"; shift 4
   pw_bin="$work/$pl_name-uname"; pw_npm="$work/$pl_name-npm"
   make_uname_stub "$pw_bin" "$pl_uname"
+  printf '#!/bin/sh\nexit 1\n' > "$pw_bin/defaults"
+  chmod +x "$pw_bin/defaults"
   npm_stub_bin "$pw_npm"
   mkdir -p "$pl_h/AppData/Local" "$pl_h/LocalAppData"
   pw_out=$(cd "$pl_co" && env -i "$REG_STUB_ENV" PATH="$pw_bin:$pw_npm:$PATH" HOME="$pl_h" CLAUDE_CONFIG_DIR="$pl_h/.claude-cfg" \
@@ -2616,6 +2619,27 @@ tools_playwright4() {
       bad "$name" "$land_n lines say where the browsers land, not one"
     elif ! contains "$land_line" "$want"; then
       bad "$name" "the line '$land_line' does not name $want, the folder in PLAYWRIGHT_BROWSERS_PATH"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# ---- playwright, macOS: with no PLAYWRIGHT_BROWSERS_PATH, the browsers line names the macOS default folder under HOME ----
+# Its branch is Darwin, which no other playwright case reaches: each of them runs under a Windows uname.
+tools_playwright5() {
+  name="tools_playwright5: a macOS install logs one line that names HOME/Library/Caches/ms-playwright, the macOS default"
+  h=$(new_home); co="$work/tools_playwright5-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright5 Darwin
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$h/Library/Caches/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $h/Library/Caches/ms-playwright, the macOS default"
     else
       ok "$name"
     fi
@@ -8782,6 +8806,7 @@ run tools_playwright1
 run tools_playwright2
 run tools_playwright3
 run tools_playwright4
+run tools_playwright5
 run skills_bak1
 run skills_bak2
 run skills_bak3
