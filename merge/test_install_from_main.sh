@@ -105,7 +105,8 @@ payload_files() {
 
 # Fake clone at $1 on branch main, with one commit. $2 is stub (marker installers), link (marker installers that
 # also link the config dir's settings.json, cases 68 to 70), file (a marker installer that writes the config dir's
-# settings.json in place, a regular file, case 68) or payload (the real install.sh and its manifest).
+# settings.json in place, a regular file, case 68), peek (a marker installer that records the lock while the helper holds
+# it, case 83) or payload (the real install.sh and its manifest).
 # autocrlf is off: this host sets it on, and that would turn the scripts into CRLF.
 live_clone() {
   mkdir -p "$1"
@@ -123,6 +124,9 @@ live_clone() {
   elif [ "$2" = file ]; then
     file_installer "$1"
     printf '{"clone": "%s"}\n' "$(basename "$1")" > "$1/settings.json"
+  elif [ "$2" = peek ]; then
+    stub_installers "$1"
+    peek_installer "$1"
   else
     stub_installers "$1"
   fi
@@ -152,6 +156,19 @@ printf ran > "$here/ran-sh.txt"
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 mkdir -p "$cfg"
 cat "$here/settings.json" > "$cfg/settings.json"
+EOF
+}
+
+# The marker installer for peek: it records the lock file's first line and the token the helper passed it, while the
+# helper holds the lock (the helper runs its installer under its own lock). The two values go to $HOME, outside the
+# pinned checkout, so the helper's checkout move cannot touch them.
+peek_installer() {
+  cat > "$1/install.sh" <<'EOF'
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+printf ran > "$here/ran-sh.txt"
+head -n 1 "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.claude-settings-install.lock" > "$HOME/peek-lock.txt" 2>/dev/null
+printf '%s\n' "${CLAUDE_SETTINGS_LOCK_TOKEN:-}" > "$HOME/peek-token.txt"
 EOF
 }
 
@@ -2732,7 +2749,43 @@ EOF
   fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81 case82"
+# ---- Case 83: a lock older than ten minutes is broken, and the helper takes it under its own id ----------
+# case82's shims refuse the break. This case has none, so the break must succeed. The helper then holds the lock under its
+# own id while its installer runs (the peek installer records what it sees), and no .stale file or lock is left at exit.
+case83() {
+  name="case83: a lock older than 10 minutes is broken and the helper takes it: exit 0, its installer sees the helper's id in the lock, no .stale file is left, the lock is gone at exit"
+  d="$work/case83"; h="$d/home"; mkdir -p "$h/.claude-cfg"
+  live_clone "$d/clone" peek
+  pin_at_main "$d/clone"
+  lock="$h/.claude-cfg/.claude-settings-install.lock"; log="$h/.claude-cfg/claude-settings-install.log"
+  printf '19990101000000777\n' > "$lock"; touch -t 202001010000 "$lock"
+  if [ -z "$(find "$lock" -mmin +10 2>/dev/null)" ]; then bad "$name" "precondition: the lock is not older than 10 minutes, so the run breaks nothing"; return; fi
+  ( cd "$d/clone" && exec env HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" CLAUDE_SETTINGS_LOCK_WAIT=1 MSYS=winsymlinks:nativestrict \
+      bash "$SCRIPT" ) > "$d/run.out" 2>&1 &
+  pid=$!
+  n=0
+  while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 400 ]; do n=$((n + 1)); sleep 0.05; done
+  ended=yes
+  if kill -0 "$pid" 2>/dev/null; then ended=no; kill "$pid" 2>/dev/null; fi
+  wait "$pid" 2>/dev/null; rc=$?
+  out=$(cat "$d/run.out")
+  run_id=$(sed -n 's/.*install_from_main\.sh: start id=\([^ ]*\).*/\1/p' "$log" 2>/dev/null | head -n 1)
+  seen=$(cat "$h/peek-lock.txt" 2>/dev/null)
+  token=$(cat "$h/peek-token.txt" 2>/dev/null)
+  stale=$(find "$h/.claude-cfg" -name '*.stale.*' 2>/dev/null)
+
+  if [ "$ended" = no ]; then bad "$name" "the helper spun past 20 s on a stale lock: $out"
+  elif [ "$rc" -ne 0 ]; then bad "$name" "exit $rc, want 0: $out"
+  elif [ -z "$run_id" ]; then bad "$name" "no start line names the run's id, so the case proves nothing: $(cat "$log" 2>/dev/null)"
+  elif [ "$token" != "$run_id" ]; then bad "$name" "the installer got token [$token], want the run's id [$run_id]"
+  elif [ "$seen" != "$run_id" ]; then bad "$name" "the lock held [$seen] while the installer ran, want the run's id [$run_id]"
+  elif [ -n "$stale" ]; then bad "$name" "a .stale file is left behind: $stale"
+  elif [ -e "$lock" ]; then bad "$name" "the lock is still there after the run: $(cat "$lock")"
+  else ok "$name"
+  fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81 case82 case83"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }
