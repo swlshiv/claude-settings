@@ -1,0 +1,1 @@
+- queue-wake-run-list-no-branch: The queue wake's `gh run list --limit 100` in `hooks/ci_wake.py` has no branch filter, so the 100-run window may hold other branches' runs. Seen: 2026-12-12 x1

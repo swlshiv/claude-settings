@@ -1,0 +1,55 @@
+name: full-run-alarm
+
+# Judges a finished scheduled or dispatched `checks` run on main, after one rerun of its failed jobs (ruling own-1015-a-rerun-first;
+# ruling own-1155-b-wire-alarm-and-fix-lane). A job inside checks.yml would judge its own run, which has not finished, so checks.yml
+# wires no alarm. zizmor flags workflow_run as dangerous because it can run with a pull request's code or secrets. It is safe here:
+# the job's `if:` passes only a schedule or dispatch run on main, no step runs code from the triggering run or reads its artifacts,
+# and the checkout takes the default branch's commit (what workflow_run runs at). The only run value in a script is the run's
+# numeric id.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [checks]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  alarm:
+    runs-on: ubuntu-latest
+    # Starts on every `checks` run, whatever the event, and is skipped unless the run is a schedule or a dispatch on main.
+    if: ${{ (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.head_branch == 'main' }}
+    # One group, never cancelling: two overlapping alarm runs queue, so they cannot both open an issue.
+    concurrency:
+      group: full-run-alarm
+      cancel-in-progress: false
+    timeout-minutes: 5 # provisional (decision ci-job-caps, rule 6): one rerun call and the alarm's reads, unmeasured as a job of its own.
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+    steps:
+      # Needed for the local action below; the default branch only, no token kept.
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      # Rerun first: a red full run at attempt 1 gets one rerun of its failed jobs, and the rerun's own completion calls this workflow
+      # again at attempt 2, which judges it. A flake clears on the rerun; a real red stays red and alarms then.
+      # continue-on-error keeps a failed rerun from ending the job first: the alarm step below reads this step's outcome.
+      - name: Rerun the failed jobs once
+        id: rerun
+        continue-on-error: true
+        if: ${{ (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out') && github.event.workflow_run.run_attempt == 1 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run rerun ${{ github.event.workflow_run.id }} --failed
+
+      # The one step to replace when the wake route lands. It opens or comments on one issue, "CI red on main"; it wakes no session.
+      # A failure at attempt 1 is skipped when its rerun started: that rerun ends with its own call of this workflow. A failed rerun
+      # starts no attempt 2, so the step runs for it here.
+      - name: Alarm on a red main
+        if: ${{ (github.event.workflow_run.conclusion != 'failure' && github.event.workflow_run.conclusion != 'timed_out') || github.event.workflow_run.run_attempt != 1 || steps.rerun.outcome == 'failure' }}
+        uses: $/actions/ci-alarm
+        with:
+          reader: claude-settings Coordinator

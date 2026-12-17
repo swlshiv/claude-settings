@@ -314,5 +314,28 @@ class CostTests(unittest.TestCase):
         self.assertEqual(schedules, [NS + "ScheduleByDay"], "the calendar trigger repeats by day; got %r" % schedules)
 
 
+class BothInstallersUseTheOneSharedCore(unittest.TestCase):
+    """What to run, the default time and the worktree refusal have one home: janitor/install_job.py."""
+
+    def test_the_command_and_default_time_come_from_the_shared_core(self):
+        import install_job
+        self.assertEqual(install_job.sweep_command("/r"),
+                         [sys.executable, os.path.join("/r", "janitor", "sweep.py"), "--confirm"])
+        self.assertEqual((install_job.DEFAULT_HOUR, install_job.DEFAULT_MINUTE), (3, 17))
+        self.assertFalse(hasattr(install_schtasks, "resolve_primary_checkout"),
+                         "the local copy of guard.primary_checkout is gone")
+        arguments = install_schtasks.build_task_xml("/r", 3, 17).decode("utf-16")
+        self.assertIn(install_schtasks._quote_arg(install_job.sweep_command("/r")[1]) + " --confirm", arguments)
+
+    def test_the_refusal_is_the_shared_cores_and_returns_one(self):
+        import install_job
+        primary = os.path.join(ROOT, "core_refusal_primary")
+        make_repo(primary)
+        linked = os.path.join(ROOT, "core_refusal_linked")
+        require(run_vcs(primary, "worktree", "add", "-b", "core-refusal", linked).returncode == 0, "worktree add")
+        self.assertEqual(install_job.refuse_if_not_main_checkout(linked), 1)
+        self.assertIsNone(install_job.refuse_if_not_main_checkout(primary))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
