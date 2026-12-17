@@ -1,0 +1,12 @@
+{
+  "id": "relay-guard-branch-to-main",
+  "title": "The relay-grant sender guard sits on a side branch, not on main",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-16T21:25:42-06:00",
+  "why": "The guard relay-grant-words (PR 4619) merged Dec 11 (08:32 CST) into base claude/messaging-final-plan-76209d, not main (GitHub REST read 21:25 CST Dec 16). Draft PR 4689, which reads a mail send body, builds on that branch. hooks/guard_relay_grant.py is not on main (read).",
+  "note": "Filed 21:25 CST Dec 16 from the relayed-owner-words lane (relayed). The lane says that branch is 186 commits ahead of main and 2966 behind (not counted by triage). His Dec 10 pick (page item 1073 a, ruling own-1073-a-route-22-five-lanes) bars a merge to main without his approval, per the lane. The lane did not check whether a step covers getting it onto main; triage found none naming it. Not started; no lane.",
+  "source": "message from session ARCH - Lane claude-settings: relayed owner words - C1, 21:24 CST Dec 16 2026"
+}
