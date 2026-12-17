@@ -3,8 +3,8 @@ FAMILY = "red-run"  # the push check on test commits (rule red-run, decision red
 
 # A Bash `git push` is refused when a commit the push sends adds lines to a test path and carries no valid
 # Red-run trailer. A valid trailer is `Red-run: <command> -> <N> failed on <sha>` (N 1 or more, sha 7 or more hex
-# digits) or `Red-run: none: <reason>`. A refusal names only acts the guard allows with no force push. The check
-# runs one `git log` per push and no diff.
+# digits) or `Red-run: none: <reason>`. A refusal names only acts the guard allows: no force push, except the lease
+# push that a rewritten branch is told to run (rr_rewritten_remedy_case). The check runs one `git log` per push and no diff.
 RR_RULE = "red-run"
 RR_TEST = "hooks/test_x.py"
 RR_TEST_TEXT = "def test_x():\n    assert 1 == 1\n"
@@ -17,7 +17,8 @@ RR_ZERO_LINE = "Red-run: pytest x -> 0 failed on abc1234"
 RR_NOARROW_LINE = "Red-run: pytest x failed"
 RR_SHORTSHA_LINE = "Red-run: pytest x -> 1 failed on abc12"
 # The acts a refusal must never name: the replacement route of the old CLI remedy, which needs a branch switch,
-# a cherry-pick and a replacement pull request, and a force push.
+# a cherry-pick and a replacement pull request, and a force push (the lease push of a rewritten branch is the one
+# exception, rr_rewritten_remedy_case).
 RR_REMEDY_LACKS = ("git switch", "cherry-pick", "replacement PR", "--force")
 
 RRROOT = os.path.join(ROOT, "redrun")                  # one folder per run, under the run folder
@@ -391,11 +392,13 @@ def _rr_copy(where, name):
     return dest
 
 
-def _rr_fill(span, short):
-    """One printed span as a shell command: the flagged sha filled in, the Red-run trailer given a value, and each other
-    placeholder a word a shell passes through unchanged."""
-    filled = span.replace("<sha>", short)
+def _rr_fill(span, sha, words=None):
+    """One printed span as a shell command: `sha` fills <sha>, the Red-run trailer gets a value, and each other placeholder
+    a word a shell passes through unchanged. `words` maps a placeholder's name to its word, such as {"branch": "topic"}."""
+    filled = span.replace("<sha>", sha)
     filled = re.sub(r"Red-run: \.\.\.", "Red-run: none: x", filled)
+    for name, word in (words or {}).items():
+        filled = filled.replace("<%s>" % name, word)
     return re.sub(r"<[^>]*>", "s", filled)
 
 
@@ -524,14 +527,27 @@ def rr_below_control_case():
     return True, "the printed commands below the tip, run in a copy, leave the lane clean"
 
 
-RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal says the owner must reword the commits, "
-                      "and prints no git command")
+RR_REWRITTEN_LABEL = ("red-run: a branch rewritten since its push: the refusal prints a --force-with-lease= push that the guard "
+                      "allows once the reword is in and the placeholders are filled, names no branch switch, cherry-pick or "
+                      "pull request, does not send the session to the owner, and names no default branch")
 LOG_FAMILY[RR_REWRITTEN_LABEL] = FAMILY
+from guard_push_delete import DEFAULT_BRANCH_FALLBACK  # noqa: E402  the default branch names (hooks/guard_push_delete.py)
+# What a rewritten-branch remedy never names: the RR_BELOW_LACKS words but `--force`, which the lease push's flag contains,
+# plus bare `checkout` and the replacement pull request.
+RR_REWRITTEN_LACKS = tuple(word for word in RR_BELOW_LACKS if word not in ("--force", "git checkout")) + (
+    "checkout", "pull request")
 
 
 def rr_rewritten_remedy_case():
-    """A flagged commit on a branch rewritten since its push. The refusal says the owner must reword it and prints no git
-    command. Why: a reword would rewrite pushed history, which no session does (RED_RUN_PUSHED_FIX)."""
+    """A flagged commit on a branch rewritten since its push. The refusal prints the lease push that follows the reword. The
+    case fills that push's placeholders with the branch and its remote sha, puts the reword in front of it, and asks the
+    guard whether it allows the chain. A verdict of the guard, not the wording, decides the push: a lease with no sha, a
+    force flag or a plus refspec is refused. The reword comes first because red-run judges the untrailered tip, so a
+    refusal of the bare push would name red-run, not the lease. The case also names the rule of any refusal, so the two
+    causes read apart. It names no branch switch, cherry-pick or pull request, does not send the session to the owner, and
+    names no default branch (a push of main is the shape the guard refuses). Why: the owner ruled that a reword of a pushed
+    commit on a rewritten branch needs no owner word (ruling, owner, 12:16 CST Dec 14, 2026), and the lease push refuses to
+    overwrite a newer remote."""
     materialize(RR_REWRITTEN)
     rewritten = run_vcs(RR_REWRITTEN, "merge-base", "--is-ancestor", "origin/topic", "HEAD")
     if rewritten.returncode != 1:
@@ -540,11 +556,35 @@ def rr_rewritten_remedy_case():
     if got != "deny" or RR_RULE not in reason:
         return False, "a push of a rewritten branch is %s, want deny under %s: %s" % (got, RR_RULE, reason[:100])
     remedy = reason.split("Remedy:", 1)[-1]
-    if "owner" not in remedy:
-        return False, "the refusal for a rewritten branch does not say the owner must act: %s" % remedy[:120]
-    if re.search(r"\bgit\b", remedy):
-        return False, "the refusal for a rewritten branch names git, which prints a command: %s" % remedy[:120]
-    return True, "the refusal for a rewritten branch says the owner must reword, and prints no git command"
+    if "owner" in remedy.lower():
+        return False, "the refusal for a rewritten branch sends the session to the owner: %s" % remedy[:120]
+    for name in DEFAULT_BRANCH_FALLBACK:
+        named = re.search(r"\b%s\b" % re.escape(name), remedy)
+        if named:
+            return False, ("the refusal for a rewritten branch names the default branch %r (%r): %s"
+                           % (name, named.group(0), remedy[:120]))
+    for word in RR_REWRITTEN_LACKS:
+        if word in remedy:
+            return False, "the refusal for a rewritten branch names %r, which no refusal names: %s" % (word, remedy[:120])
+    printed = re.search(r"\bgit push\b[^,`\n]*", remedy)
+    if not printed:
+        return False, "the refusal for a rewritten branch prints no git push command: %s" % remedy[:120]
+    push = printed.group(0).strip()
+    if "--force-with-lease=" not in push:
+        return False, "the push the refusal prints for a rewritten branch has no --force-with-lease=, so it is no lease: %s" % push
+    placeholders = set(re.findall(r"<([^>]*)>", push))
+    if not placeholders <= {"ref", "branch", "sha"}:
+        return False, "the push the refusal prints names %s, which this case does not fill: %s" % (sorted(placeholders), push)
+    branch = run_vcs(RR_REWRITTEN, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    sha = run_vcs(RR_REWRITTEN, "rev-parse", "origin/" + branch).stdout.strip()
+    filled = _rr_fill(push, sha, {"ref": branch, "branch": branch})
+    chain = VCS + ' commit --amend -m "add hooks/test_x.py, reworded" -m "Red-run: none: x" && ' + filled
+    got, reason = decide(_rr_case(chain, RR_REWRITTEN))
+    if got != "allow":
+        return False, ("the reword, then `%s`, run in the fixture, is %s under rule %r, want allow: %s"
+                       % (filled, got, printed_rule(reason), reason[:100]))
+    return True, ("the refusal for a rewritten branch prints a lease push that the guard allows once the reword is in, "
+                  "and names no branch switch, cherry-pick or pull request, and no default branch")
 
 
 RR_SHELL_NEUTRAL_LABEL = ("red-run: each git command a refusal prints starts with `git` and ends in no caret, so cmd.exe, "

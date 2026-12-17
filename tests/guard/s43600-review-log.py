@@ -191,7 +191,7 @@ def rvw_stdin_api(name, expected, body, rule=None, carries=()):
 
 # The merge tool's own printed text: merge --review-record prints review_body without its last newline. The GitHub
 # footer follows a rule line, and parse_review stops reading at that rule line.
-RVW_TOOL_OUT = _rvw_merge_module().review_body(12, RVW_HEAD, "normal", "no", [(1, "reviewer", "sonnet", "PASS")],
+RVW_TOOL_OUT = _rvw_merge_module().review_body(12, RVW_HEAD, [(1, "reviewer", "sonnet", "PASS")],
                                                "not owed").rstrip("\n")
 
 # ---- review-log-form: a body whose first line is the marker must parse. Refused forms, then the controls.
@@ -292,5 +292,5 @@ rvw_flag_api("review-log-form: a Bash gh api call that posts a hand-typed review
 rvw_flag_api("review-log-form: a Bash gh api call that posts a hand-typed review log with --raw-field is refused",
              "deny", '--raw-field body="%s"', RVW_HAND_KIND, rule=RVW_FORM, carries=RVW_REMEDY)
 sh("review-log-form: a Bash gh pr comment whose body is the merge tool's own record command is allowed",
-   'gh pr comment 12 --body "$(merge 12 --review-record --head %s --kind normal --guard no '
+   'gh pr comment 12 --body "$(merge 12 --review-record --head %s '
    '--round 1:reviewer:sonnet:PASS)"' % RVW_HEAD, "allow", cwd=RVW_REPO)

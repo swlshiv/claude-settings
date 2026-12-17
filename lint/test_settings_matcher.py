@@ -1044,8 +1044,8 @@ class JudgeModelRows(unittest.TestCase):
 
 class PermissionsAllow(unittest.TestCase):
     """permissions.allow in settings.json holds the page-tool names that cloud page writes need, so the writes do
-    not ask. ArtifactComments posts visible text, so it stays off the list. Each name is a literal here. The list
-    itself is read from SETTINGS, never copied."""
+    not ask. ArtifactComments posts visible text, so it stays off the list. The desktop archive tool stays off it too.
+    Each name is a literal here. The list itself is read from SETTINGS, never copied."""
 
     def allow_list(self):
         # Scope first: a moved key or an empty list must fail here, or the absence case would pass on nothing.
@@ -1068,6 +1068,12 @@ class PermissionsAllow(unittest.TestCase):
     def test_read_artifact_is_allowed(self):
         self.assertIn("mcp__claude-artifacts__read_artifact", self.allow_list(),
                       "read_artifact is missing from permissions.allow, so its page write would ask")
+
+    def test_desktop_archive_session_is_not_allowed(self):
+        # The owner's allow entry covers the remote archive tool only. The desktop tool is judged by the archive guard, so
+        # its name stays off the silent-allow list: a listed name would let its calls through without the guard's checks.
+        self.assertNotIn("mcp__ccd_session_mgmt__archive_session", self.allow_list(),
+                         "the desktop archive tool is in permissions.allow, so its calls pass without the archive guard's checks")
 
     def test_artifactcomments_is_not_allowed(self):
         # ArtifactComments posts visible text, so it stays asking. A scoped form such as ArtifactComments(...)
@@ -1103,6 +1109,7 @@ class PermissionsAllow(unittest.TestCase):
 # mcp__* instead (decision agent-no-remote-tools). start_session stays off every PreToolUse matcher (StartSessionNotPreToolUse).
 MCP_TOOLS = (
     "mcp__claude-code-remote__create_session",
+    "mcp__ccd_session_mgmt__archive_session",  # the desktop app's archive tool: lane-closes-after-records judges it too
 )
 
 
@@ -1113,7 +1120,7 @@ class McpToolMatcher(unittest.TestCase):
         for tool in MCP_TOOLS:
             with self.subTest(tool=tool):
                 self.assertTrue(any(pre_tool_covers(matcher, tool) for matcher in matchers),
-                                "no guard matcher covers %s, so an agent's call to it is never judged" % tool)
+                                "no guard matcher covers %s, so the guard never judges its calls" % tool)
 
     def test_guard_matcher_still_leaves_start_session_out(self):
         # A control for the exception: the guard entry's matcher must not cover start_session.
@@ -1879,6 +1886,49 @@ class PermissionRequestMatchers(unittest.TestCase):
         rows = [("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py"; exec "$c" "$g"'),
                 ("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/other_hook.py"; exec "$c" "$g"')]
         self.assertEqual(rm_prompt_matchers(rows), ["Bash"])
+
+
+# The app's own limit for a command hook on the events that do not use command-hook-timeout: a UserPromptSubmit hook
+# with none is cut at 30 s, and SessionEnd hooks share 1.5 s unless one sets its own
+# (https://code.claude.com/docs/en/hooks.md, Timeouts).
+EVENT_DEFAULTS = {"UserPromptSubmit": 30, "SessionEnd": 1.5}
+SESSION_END_MOST_ROW = "session-end-hook-timeout-most"  # the most a SessionEnd hook's own timeout may reach: one row of hooks/limits.json
+
+
+def session_end_most():
+    """The value of row SESSION_END_MOST_ROW. A missing row fails the test as an assert, not as a KeyError."""
+    limits = hooks_module("limits")
+    if SESSION_END_MOST_ROW not in [row["id"] for row in limits.rows()]:
+        raise AssertionError("limits.json has no row %s" % SESSION_END_MOST_ROW)
+    return limits.limit(SESSION_END_MOST_ROW)
+
+
+def cut_short(settings):
+    """(event, limit) for each command hook that the app cuts before the most it allows that event."""
+    most = hooks_module("limits").limit(COMMAND_HOOK_ROW)
+    most_by_event = {"SessionEnd": session_end_most()}
+    found = []
+    for event, groups in settings.get("hooks", {}).items():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                limit = hook.get("timeout", EVENT_DEFAULTS.get(event, most))
+                if limit < most_by_event.get(event, most):
+                    found.append((event, limit))
+    return found
+
+
+class NoLimitOfOurOwn(unittest.TestCase):
+    """A hook the app cuts is discarded: a guard stops guarding and a start loses its lines (decision hang-stop)."""
+
+    def test_no_hook_is_cut_before_the_most_the_app_allows(self):
+        with open(SETTINGS, encoding="utf-8") as handle:
+            self.assertEqual(cut_short(json.load(handle)), [])
+
+    def test_the_scan_reads_each_event_default(self):
+        entry = lambda **limit: [{"hooks": [dict(type="command", command="c", **limit)]}]
+        self.assertEqual(cut_short({"hooks": {"Stop": entry(timeout=10), "PreToolUse": entry(), "PostToolUse": entry(timeout=3600),
+                                             "UserPromptSubmit": entry(), "SessionEnd": entry(timeout=60) + entry(timeout=30) + entry()}}),
+                         [("Stop", 10), ("UserPromptSubmit", 30), ("SessionEnd", 30), ("SessionEnd", 1.5)])
 
 
 if __name__ == "__main__":

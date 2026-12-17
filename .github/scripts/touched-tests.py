@@ -167,7 +167,7 @@ HEAVY = {
     GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     SECTION_GLOB: "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
-    "janitor/test_sweep.py": "heavy: runs in the batch's checks-windows-sweep job",
+    "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep and checks-windows-sweep-2 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
 # The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them.
@@ -222,6 +222,7 @@ MACOS_SUBJECT = {
     "janitor/test_session_end_sweep.py": "tests the session-end sweep, whose process-start read has a darwin arm",
     "hooks/test_guard_load_os.py": "checks the guard's load reader against the macOS tools (its darwin arm)",
     "lint/test_rm_shim.py": "tests the rm shim over the real macOS rm (its darwin arm)",
+    "lint/test_gh_shim.py": "tests the gh shim over the real macOS openssl and git, beside the rm shim's suite",
     "hooks/test_sim_boot_record.py": "tests the iOS simulator boot record, which reads macOS launchd state",
 }
 
