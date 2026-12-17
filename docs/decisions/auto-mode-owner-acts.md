@@ -10,7 +10,7 @@ owner, 2026-12-13 00:34 CST: permission texts name the holder of a hat lease (`l
 
 An act gets an allow entry only if all three hold:
 
-- The owner always grants it. A named refusal shows it (`building-guard-needs-incident`).
+- The owner always grants it. A named refusal shows it (`building-guard-needs-mistake-or-grant`).
 - It can be undone, or it loses nothing.
 - The entry names the act in its narrow form, quotes the measured command, and ends with a "Never covers" sentence. Never a broad class, such as "any GitHub write".
 

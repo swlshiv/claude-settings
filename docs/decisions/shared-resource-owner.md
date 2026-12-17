@@ -21,7 +21,7 @@ repo owned its load budget, and fixes deadlocked across repos.
 Why: with no owner, each repo fixed its own side, and a fix in one repo needed a change in another.
 One owner per machine ends the deadlock. A hand-off keeps the owner's guard whole.
 
-Risk kind: incident, per `building-guard-needs-incident`: the 3 crashes in 8 days above, landed 2026-10-28.
+Risk kind: incident, per `building-guard-needs-mistake-or-grant`: the 3 crashes in 8 days above, landed 2026-10-28.
 
 Cost: CI only: one step in this repo, the suite, with one Python start per test case, no file written (unmeasured). A repo that declares a shared machine runs the check itself. This repo declares none, so its CI has no step for the check (owner, 14:18 CST Dec 12, 2026, "ok good understood and approved").
 
