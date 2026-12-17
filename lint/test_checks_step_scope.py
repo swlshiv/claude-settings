@@ -385,6 +385,7 @@ MAIN_STEPS = [
     'Claude Code compaction check fixture suite',
     'Handoff wave-2 fixture suite',
     'Decision watch fixture suite',
+    'Judge failure alert contract suite',
     'Reply judge fixture suite',
     'Prose judge fixture suite',
     'SendMessage state fixture suite',
