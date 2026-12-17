@@ -14,6 +14,8 @@ What stays code, and what goes:
 - A mode change (the exec bit, a link) is code: the file's content may not move, but whether it runs does.
 - A shebang (line 1) and an encoding cookie (line 1 or 2) are comments to the tokenizer but pick the interpreter and the text
   decoder, so a change to one is code.
+- A guard section header (line 1, `# section <n>`, the text lint/_guard_sections.py HEADER matches) is a comment to the tokenizer
+  but names the section the guard suite loads and checks, so a change to it is code.
 - A `# noqa`, `# type:`, `# pragma`, `# shellcheck` or other tool directive is a comment here, and a change to one reads as
   comment-only. The tools that read them (Ruff, mypy, ShellCheck) run in the `Code check` step of the `checks` job, which no flag
   turns off and which starts on every comment-only run, so a directive that breaks a tool still turns the run red.
@@ -37,6 +39,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import check_comment_narration as narration  # noqa: E402  the one home of the shell comment scan
+import _guard_sections  # noqa: E402  the one home of a guard section file's header
 
 COOKIE = re.compile(r"coding[:=]\s*[-\w.]+")
 CONTINUATION = re.compile(r"(?<!\\)(?:\\\\)*\\$")  # an odd run of backslashes ends the line: the next line joins it
@@ -56,7 +59,8 @@ def py_code(data):
         if tok.type in (tokenize.ENCODING, tokenize.NL):
             continue
         if tok.type == tokenize.COMMENT:
-            if tok.start[0] == 1 and tok.string.startswith("#!") or tok.start[0] <= 2 and COOKIE.search(tok.string):
+            if (tok.start[0] == 1 and tok.string.startswith("#!") or tok.start[0] <= 2 and COOKIE.search(tok.string)
+                    or tok.start == (1, 0) and _guard_sections.HEADER.match(tok.string + "\n")):  # HEADER wants the line end the token lacks
                 out.append((tok.type, tok.string))
             continue
         out.append((tok.type, tok.string))
