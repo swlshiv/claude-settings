@@ -943,34 +943,76 @@ EOF
   rm -rf "$h"
 }
 
-# ---- cloud_tarball_cap1: a tarball fetch that never answers ends at a cap, and the install ends with it ----
-# The stub honours a time cap the way curl does: given --max-time or -m, it exits 28 (timed out). Without one, it hangs.
-# The install runs under $TMO, the suite's hang guard (150 s; none on a leg with no timeout(1)). Its cap sits well above
-# a run that ends in seconds, and a loop that counts polls would not measure seconds on a slow machine.
-cloud_tarball_cap1() {
-  name="cloud_tarball_cap1: a tarball fetch that never answers ends at a cap, and the install ends with it"
-  h=$(new_home); cwd="$work/cap1-cwd"; mkdir -p "$cwd"
-  stub_bin="$work/bin-cap1"; make_curl_stub "$stub_bin"
-  mv "$stub_bin/curl" "$stub_bin/curl-base"
-  cat > "$stub_bin/curl" <<EOF
+# ---- clock and cap stubs: the cloud budget cases (cloud_tarball_cap1, cloud_tarball_floor1) ----------------
+# make_clock_bin DIR K: a date stub in DIR. Its `+%s` answers are a synthetic clock: the first is the real now, and each
+# later one is K seconds after it, so cloud_left (install.sh) reads exactly K seconds spent. Every other format goes to
+# the real date, by the absolute path taken here.
+make_clock_bin() {
+  mcb_bin="$1"; mcb_k="$2"; mkdir -p "$mcb_bin"
+  mcb_real=$(command -v date)
+  cat > "$mcb_bin/date" <<EOF
+#!/bin/sh
+if [ "\$*" = "+%s" ]; then
+  if [ -e "$mcb_bin/clock" ]; then echo \$((\$(cat "$mcb_bin/clock") + $mcb_k))
+  else "$mcb_real" +%s > "$mcb_bin/clock"; cat "$mcb_bin/clock"; fi
+  exit 0
+fi
+exec "$mcb_real" "\$@"
+EOF
+  chmod +x "$mcb_bin/date"
+}
+# cap_curl_stub DIR: the curl stub of the cap cases, in DIR (its curl moves to curl-base). A tarball fetch sets
+# tarball-reached and writes the value after --max-time or -m to max-time, or none when the fetch has no cap. A fetch
+# with a cap exits 28 (timed out at once); a fetch with no cap exits 1, so no case waits on a hang.
+cap_curl_stub() {
+  ccs_bin="$1"
+  mv "$ccs_bin/curl" "$ccs_bin/curl-base"
+  cat > "$ccs_bin/curl" <<EOF
 #!/bin/sh
 case "\$*" in
   *.tar.gz*)
-    : > "$stub_bin/tarball-reached"
-    case " \$* " in *" --max-time "*|*" -m "*) exit 28 ;; esac
-    echo \$\$ > "$stub_bin/hang.pid"; exec sleep 3600 ;;
+    : > "$ccs_bin/tarball-reached"
+    ccs_cap=none; ccs_prev=""
+    for ccs_a in "\$@"; do
+      if [ "\$ccs_prev" = "--max-time" ] || [ "\$ccs_prev" = "-m" ]; then ccs_cap="\$ccs_a"; fi
+      ccs_prev="\$ccs_a"
+    done
+    echo "\$ccs_cap" > "$ccs_bin/max-time"
+    [ "\$ccs_cap" = none ] && exit 1
+    exit 28 ;;
 esac
-exec "$stub_bin/curl-base" "\$@"
+exec "$ccs_bin/curl-base" "\$@"
 EOF
-  chmod +x "$stub_bin/curl"
+  chmod +x "$ccs_bin/curl"
+}
+# cap_stub_bin DIR K: the stub folder of a cap case: the curl stubs of make_curl_stub and cap_curl_stub, and a clock
+# with K seconds spent (make_clock_bin).
+cap_stub_bin() {
+  make_curl_stub "$1"
+  cap_curl_stub "$1"
+  make_clock_bin "$1" "$2"
+}
+
+# ---- cloud_tarball_cap1: a tarball fetch gets a cap no larger than the budget left, and the install ends with it ----
+# The clock makes 12 s of the 50 s budget spent, so 38 s are left when the fetch starts: the fetch's cap must be 1 to 38.
+# The install runs under $TMO, the suite's hang guard (150 s; none on a leg with no timeout(1)). Its cap sits well above
+# a run that ends in seconds, and a loop that counts polls would not measure seconds on a slow machine.
+cloud_tarball_cap1() {
+  name="cloud_tarball_cap1: a tarball fetch gets a cap no larger than the budget left, and the install ends with it"
+  h=$(new_home); cwd="$work/cap1-cwd"; mkdir -p "$cwd"
+  stub_bin="$work/bin-cap1"; cap_stub_bin "$stub_bin" 12
   ( cd "$cwd" && exec $TMO env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
       CLAUDE_SETTINGS_REF=main GIT_CEILING_DIRECTORIES="$cwd" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
       CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash -s -- --cloud < "$INSTALL_SH" > "$work/cap1.log" 2>&1 ) &
   ci_pid=$!
   wait "$ci_pid"; ci_rc=$?
-  [ -e "$stub_bin/hang.pid" ] && kill -9 "$(cat "$stub_bin/hang.pid")" 2>/dev/null   # the hung fetch outlives its install
+  c1_cap=$(cat "$stub_bin/max-time" 2>/dev/null)
   if [ ! -e "$stub_bin/tarball-reached" ]; then
     bad "$name" "the install never fetched the tarball, so the case cannot test the cap"
+  elif [ -z "$c1_cap" ] || [ "$c1_cap" = none ]; then
+    bad "$name" "the tarball fetch had no --max-time, so it has no cap"
+  elif ! { [ "$c1_cap" -ge 1 ] && [ "$c1_cap" -le 38 ]; } 2>/dev/null; then
+    bad "$name" "the tarball fetch's cap is [$c1_cap], want a number from 1 to 38: the 50 s budget less the 12 s spent"
   elif [ "$ci_rc" = 124 ]; then
     bad "$name" "install.sh was still running at the hang guard's cap with the tarball fetch hung: the fetch has no cap"
   else
