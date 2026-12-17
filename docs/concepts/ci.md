@@ -65,9 +65,9 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 5101cf1fb39bdbdc89d5a7bcdcc4c2d068aeb19d
+Built from store commit 2bc096b8d08e02ab0705855fdcb484ff9e9785f1
 
-Built from records commit b8dcf8bccd582f924426b6cabff33cea0ac8f86c
+Built from records commit 04602a890222f78626b0afe6394d50a3f3ae6704
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T11:57:48-06:00: `"note that while both can run in parallel is what immapproving im not saying to do these runs that often anywyas remember how i say tjese checks need to ofcur more effectively its aprt of our larger ci plans"` — store own-724-a-qmax-test-beside-checks, step tci-11-qmax-shards
@@ -108,7 +108,7 @@ Built from records commit b8dcf8bccd582f924426b6cabff33cea0ac8f86c
 - record, 2026-10-27: CI cuts in steps, checks steps keep running, Windows base jobs follow scope, ruling text: `Owner, 2026-10-27 12:07 CDT (waiting page item 31, pick e), roadmap step c95: trust first, then cut CI in steps.` — ci-cut-in-steps, no step
 - record, no date: In CI, an unknown read is red, ruling text: `A lint that cannot read its input prints UNKNOWN.` — ci-unknown-is-red, no step
 - record, 2026-11-24: CI pins the newest Python that passes its checks, ruling text: `Owner, 2026-11-24 20:38 CST, typed in the consultant's chat, agreeing to the pick "CI pins the newest Python that passes its checks":` — ci-pins-newest-interpreter, no step
-- record, 2026-11-23: A CI or lane lint step never stops on time, only on a hang or a full disk, ruling text: `Owner ruling R2, 2026-11-23 10:49 CST, typed in the consultant's chat, as the consultant recorded it: "no arbitrary time limits, only hangs". "In CI or lint" is…` — hang-stop, no step
+- record, 2026-11-23: A CI or lane lint step never stops on time, only on a hang or a full disk outside CI, ruling text: `Owner ruling R2, 2026-11-23 10:49 CST, typed in the consultant's chat, as the consultant recorded it: "no arbitrary time limits, only hangs". "In CI or lint" is…` — hang-stop, no step
 - record, 2026-10-27: A lane never runs a full CI job, ruling text: `Owner, 2026-10-27 (waiting page item 27, option a): a lane runs only the suites its change touches.` — lanes-run-no-full-ci-job, no step
 - record, 2026-11-23: A push to main skips its checks when a passing PR run already covered its tree, ruling text: `` Which Windows tests a ready pull request runs is decided in decision `windows-prs-run-marked-tests`, not here. `` — push-skip-on-proven-tree, no step
 - record, no date: The macOS leg may run on the owner's self-hosted Mac, as a try, ruling text: `Owner, 13:18 CST Nov 25 2026, typed in the consultant's chat.` — mac-runner-try, no step
