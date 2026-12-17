@@ -2366,6 +2366,7 @@ BLOCK_MAIN = "- ruling: alpha\n- ruling: beta\n"  # the block as main holds it
 BLOCK_LANE7 = "- ruling: lane seven\n- ruling: beta\n"  # the lane head's edit of alpha
 BLOCK_LANE8 = "- ruling: lane eight\n- ruling: beta\n"  # PR 8's edit of alpha, the same line
 LITERAL_BLOCK = "<<<<<<< lane eight\n- ruling: beta\n"  # PR 8 types a marker-like line into the block; the lane head deletes the page, so git keeps the line and writes no hunk
+FENCE_ABOVE = "Hand text above the block.\n\n```\n<<<<<<< example\n```\n\n"  # the hand text quotes a marker-like line inside a fenced code block, on main and in both edits
 
 
 def concept_text(block, above=HAND_ABOVE):
@@ -3240,6 +3241,22 @@ class CrossMeasure(LaneFixture):
                 self.assertIn(real, fails, "the refusal in scope %s does not name the real file %s: %s" % (scope, real, fails))
                 self.assertNotIn(CONCEPT_PAGE, fails, "the refusal in scope %s names the block-only concept page %s, which is rebuilt: %s" % (scope, CONCEPT_PAGE, fails))
                 self.assertEqual(stop, "", "a mixed clash stopped in scope %s: %s" % (scope, stop))
+
+    def test_a_marker_like_line_in_a_fenced_block_of_hand_text_still_refuses_in_the_wide_scopes(self):  # the pin: a marker-like line in a code fence of the hand text reads as outside the block, so the page refuses today
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN, above=FENCE_ABOVE), concept_text(BLOCK_LANE7, above=FENCE_ABOVE), concept_text(BLOCK_LANE8, above=FENCE_ABOVE))
+        merged = self.merged_concept_page(head, sib)
+        self.assertIn("```\n<<<<<<< example\n```\n", merged, "precondition: the merged page does not hold the fenced marker-like line, so the case probes nothing")
+        inside, outside = self.conflicts_by_block(merged)
+        self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the case probes nothing")
+        self.assertEqual(outside, 1, "precondition: %d conflict marker line(s) lie outside the block, not the one fenced line" % outside)
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertTrue(names_pr(fails, 8), "a marker-like line in a fenced block of hand text did not refuse in scope %s: %s" % (scope, fails))
+                self.assertIn(CONCEPT_PAGE, fails, "the refusal in scope %s does not name the concept page %s: %s" % (scope, CONCEPT_PAGE, fails))
+                self.assertEqual(stop, "", "a marker-like line in a fenced block of hand text stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text holds a marker-like line: %s" % (scope, CONCEPT_PAGE, printed))
 
     def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
         head = self.own_writes({"shared-a.txt": "lane 7\n"})
