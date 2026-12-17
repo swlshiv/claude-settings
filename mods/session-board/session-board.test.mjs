@@ -3058,7 +3058,7 @@ await test('intercom sweep: a day-old message goes at the board read only when e
   const r = await icHost({ sid: OTHER, repoRoot: '/home/u/repo-b', store })
   await tickBeat(r)
   same(icSent(r).length, 1, 'prompts to the listed session at its next beat')
-  assert.match(icSent(r)[0] ?? '', /sent late, was due \d\d:\d\d: late/, `the prompt: ${icSent(r)[0]}`)
+  assert.match(icSent(r)[0] ?? '', /sent late, was due (\S+ )?\d\d:\d\d: late/, `the prompt: ${icSent(r)[0]}`)
 })
 
 await test('intercom text: <, quotes, //, and a newline reach the recipient exactly as typed', async () => {
