@@ -4698,19 +4698,23 @@ logoffset1() {
 # pinlive1: a -live worktree on a lane branch is refused. pinlive2: a -live worktree detached at a
 # commit that is not main is refused. pinned_wt1 keeps the other side: detached at main passes.
 
-# pinlive_check NAME RC OUT CFG HOME PTR SNAP: a refusal exits non-zero, leaves the pointer and the
-# config dir listing unchanged, and writes nothing into the fake HOME.
+# pinlive_check NAME RC OUT CFG HOME PTR SNAP: a refusal exits non-zero, leaves the pointer and the config dir listing
+# unchanged apart from the install log, and writes nothing into the fake HOME. The install log holds exactly one line,
+# and that line names the pin (decision install-hooks-whole: a refusal is logged). SNAP is the listing without the log.
 pinlive_check() {
   why=""
   [ "$2" -ne 0 ] || why="$why exit 0, want non-zero;"
   [ "$(cat "$4/CLAUDE.md" 2>/dev/null)" = "$6" ] || why="$why pointer changed to [$(cat "$4/CLAUDE.md" 2>/dev/null)];"
-  [ "$(find "$4" | sort)" = "$7" ] || why="$why config dir changed;"
+  [ "$(find "$4" ! -name claude-settings-install.log | sort)" = "$7" ] || why="$why config dir changed;"
   [ -z "$(home_entries "$5")" ] || why="$why fake HOME was written;"
+  pl_lines=$(wc -l < "$4/claude-settings-install.log" 2>/dev/null | tr -d ' ')
+  [ "$pl_lines" = 1 ] || why="$why install log holds [${pl_lines:-no file}] lines, want one;"
+  grep -q 'not detached' "$4/claude-settings-install.log" 2>/dev/null || why="$why no install-log line names the pin;"
   if [ -z "$why" ]; then ok "$1"; else bad "$1" "$why output: $3"; fi
 }
 
 pinlive1() {
-  name="pinlive1: install.sh run from <clone>-live on a lane branch is refused and writes nothing"
+  name="pinlive1: install.sh run from <clone>-live on a lane branch is refused and writes nothing but one install-log line naming the pin"
   co="$work/pinlive1-main"; pin="$work/pinlive1-main-live"; cfg="$work/pinlive1-cfg"
   h=$(new_home)
   make_checkout "$co" "# pinlive1 main"
@@ -4723,7 +4727,7 @@ pinlive1() {
   cp "$INSTALL_SH" "$pin/install.sh"
   for sub in $(landed_dirs); do mkdir -p "$pin/$sub"; done
   seed_pointer "$cfg" "$co"
-  ptr=$(cat "$cfg/CLAUDE.md"); snap=$(find "$cfg" | sort)
+  ptr=$(cat "$cfg/CLAUDE.md"); snap=$(find "$cfg" ! -name claude-settings-install.log | sort)
   out=$(cd "$pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   pinlive_check "$name" "$rc" "$out" "$cfg" "$h" "$ptr" "$snap"
@@ -4731,7 +4735,7 @@ pinlive1() {
 }
 
 pinlive2() {
-  name="pinlive2: install.sh run from <clone>-live detached at a commit that is not main is refused and writes nothing"
+  name="pinlive2: install.sh run from <clone>-live detached at a commit that is not main is refused and writes nothing but one install-log line naming the pin"
   co="$work/pinlive2-main"; pin="$work/pinlive2-main-live"; cfg="$work/pinlive2-cfg"
   h=$(new_home)
   make_checkout "$co" "# pinlive2 main"
@@ -4749,7 +4753,7 @@ pinlive2() {
   cp "$INSTALL_SH" "$pin/install.sh"
   for sub in $(landed_dirs); do mkdir -p "$pin/$sub"; done
   seed_pointer "$cfg" "$co"
-  ptr=$(cat "$cfg/CLAUDE.md"); snap=$(find "$cfg" | sort)
+  ptr=$(cat "$cfg/CLAUDE.md"); snap=$(find "$cfg" ! -name claude-settings-install.log | sort)
   out=$(cd "$pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
   rc=$?
   pinlive_check "$name" "$rc" "$out" "$cfg" "$h" "$ptr" "$snap"
