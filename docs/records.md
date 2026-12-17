@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 523d350842dd492505ca9b7333b78c4b5a6868ce
+Built from commit 3378f842f5d9aac97ed7d8dd0340b642901119d2
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -791,6 +791,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `stops-holds-reword-gap` | `stops_hit` judges a `set` and an `update` that carry `stops`, and passes an update or a `str_replace` that carries `holds` alone, since the stored `stops` is unseen. | [`docs/debts/stops-holds-reword-gap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stops-holds-reword-gap.md) |
 | `suite-cap-default-slow-pc` | The stamp suite hits its 180 s default cap on this PC: the 2026-12-04 01:40 CST mutant run hit it, and the control took 204 s. | [`docs/debts/suite-cap-default-slow-pc.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/suite-cap-default-slow-pc.md) |
 | `sweep-reaps-local-stable` | The sweep reaps a local `stable` on main, because its work is on the base. | [`docs/debts/sweep-reaps-local-stable.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sweep-reaps-local-stable.md) |
+| `take-out-batch-runner-refused` | `merge <pr> --take-out` (commit 7ddc207faf, on main since 10:14 CST Dec 14, 2026, PR 4849) takes a pull request out of the merge queue once it sits past the queue's build window (`max_entries_to_build`, read from the base's merge queue rule). | [`docs/debts/take-out-batch-runner-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/take-out-batch-runner-refused.md) |
 | `task-notice-wakes-idle` | A task notification wakes a session that has nothing to do, and the session's turn is the one word "Waiting." The reply judge's waiting rule (`parallelism-keep-going`) flags such a turn, since it names no event. | [`docs/debts/task-notice-wakes-idle.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/task-notice-wakes-idle.md) |
 | `taskstop-leaves-tree` | On Windows, TaskStop of a background Bash ends only its shell. | [`docs/debts/taskstop-leaves-tree.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/taskstop-leaves-tree.md) |
 | `time-pinned-first-line-only` | A finding is keyed to the first line of its statement. | [`docs/debts/time-pinned-first-line-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-first-line-only.md) |
