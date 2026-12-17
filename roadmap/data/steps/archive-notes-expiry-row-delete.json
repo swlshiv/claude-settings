@@ -1,0 +1,12 @@
+{
+  "id": "archive-notes-expiry-row-delete",
+  "title": "Delete or keep the branch archive/notes-expiry-row, which holds a merge commit under the wrong message",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-16T21:31:19-06:00",
+  "why": "On Dec 6 the upkeep-rows lane amended a merge commit that carried another lane's changes and pushed it under its own message; the archive branch holds that commit.",
+  "note": "Filed 21:31 CST Dec 16 from the lane (relayed). The branch exists on origin at 98da4f0859 (read). The lane calls it harmless. His call: delete or keep. Not asked; no page item (triage is paused). Related guard step: amend-guard-merge-head.",
+  "source": "message from session ARCH - Lane upkeep-rows, 21:30 CST Dec 16 2026"
+}

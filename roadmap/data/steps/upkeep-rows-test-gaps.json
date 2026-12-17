@@ -1,0 +1,12 @@
+{
+  "id": "upkeep-rows-test-gaps",
+  "title": "Close the test and wording gaps left by the notes-expiry and by-phase upkeep rows",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-16T21:31:19-06:00",
+  "why": "The lane that built the upkeep rows (PRs 4472, 4474, 4477, all merged into main on Dec 10 and 11, GitHub REST read 21:31 CST Dec 16) listed what it left.",
+  "note": "Filed 21:31 CST Dec 16 from the lane (relayed). (1) Tests for the \"unknown\" returns of notes_summary and debts_summary, and for the \"?\" age label and the head-line wording of stale_by_phase. (2) Fix the comment in skills/roadmap/build.py that copies \"1 + 12 + 1 = 14\". (3) Reword docs/decisions/notes-sightings-expiry.md line 11: the lane says \"judged a Seen date\" should say its age; triage read line 11 on main but not whether that phrase is there. Not started; no lane.",
+  "source": "message from session ARCH - Lane upkeep-rows, 21:30 CST Dec 16 2026"
+}
