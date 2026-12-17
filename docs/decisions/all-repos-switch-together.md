@@ -2,7 +2,7 @@
 
 ## The ruling
 
-owner, 2026-12-16 21:01 CST: the cutover is done in every repo. No record waits for it or speaks of it as future. Every child repo uses per-lane merge: each PR merges alone on its own green run, or joins a batch when the situation calls for one (decision `session-tiers`).
+Owner, 2026-12-16 21:01 CST, typed in chat: "the cutover shouldn't be at thing get rid of it all repos should be good ... its super stale get rid of it please". Meaning: the switch to per-lane merge is done in every repo. No record waits for it or speaks of it as future. Every child repo uses per-lane merge: each PR merges alone on its own green run, or joins a batch when the situation calls for one (decision `session-tiers`).
 
 History: the switch was ruled for all child repos together on 2026-11-12 09:42 CST (Q1 a), and degen and home went first on 2026-11-13 22:13 CST (`own-degen-home-switch-now`). Git keeps the wording.
 
