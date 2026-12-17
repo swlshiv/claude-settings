@@ -87,6 +87,7 @@ from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_C
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
+from test_ci_scope import suites_term  # noqa: E402  the suites term every suite step carries (decision scope-queue-steps)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py): on Windows PATH's bash may be the WSL launcher, which drops the env
 RUN_FOLDER = _test_temp.run_folder()
 CHECKOUT = os.path.abspath(os.path.join(HERE, ".."))
@@ -807,6 +808,13 @@ class Conditions(Job):
         self.assertNotIn("UNKNOWN scope", out, "scope: the scope script gave no value for a flag the sampled if: reads\n" + out)
         self.assertEqual(by_step(lines).get("hooks gate"), "PASS",
                          "--lint did not run the checks-hooks || step (%s) with only its second arm true\n%s" % (cond, out))
+
+    def test_a_padded_suites_list_from_the_scope_script_takes_each_listed_suite_step(self):  # the scope script's suites line keeps its padding
+        script = 'echo "suites= lint/test_x.py lint/test_y.py " >> "$GITHUB_OUTPUT"\n'
+        rc, lines, out = self.scope_lint(script, step("suite gate", "python3 %s sample" % ScopeLint.PROBE, **{"if": "${{ %s }}" % suites_term("lint/test_y.py")}))
+        self.assertNotIn("UNKNOWN scope", out, "scope: the scope script gave no suites value\n" + out)
+        self.assertEqual(by_step(lines).get("suite gate"), "PASS",
+                         "--lint skipped the step of a listed suite, whose suite is in the scope script's padded suites line\n" + out)
 
 
 class Usage(Job):
@@ -6560,10 +6568,14 @@ class CarryUnmappedDelta(unittest.TestCase):
         mod.select_suites = lambda *args, **kwargs: ({"hooks/test_tidy.py"}, None)  # the selector would pick one suite
         return mod.carry_delta_read(root, a_head, a_tree, b_tree)["picked"]
 
-    # Named failure: an unmapped delta carries the selector's suite, because the two skip outputs read as flags off.
+    # Named failure: an unmapped delta carries the selector's suite, because an output an unmapped path does not set reads as a flag off:
+    # the skip outputs (UNMAPPED_FLAGS), pr_full (false on a draft pull request), and suites (a list, or `all`, which is not `true`).
     def test_an_unmapped_delta_with_the_skip_outputs_set_carries_no_suite(self):
-        picked = self.carried(UNMAPPED_FLAGS)
-        self.assertIsNone(picked, f"an unmapped delta carries {sorted(picked or ())}: the skip outputs are not in SCOPE_APART")
+        for label, flags in (("the skip outputs", UNMAPPED_FLAGS), ("pr_full false", {**UNMAPPED_FLAGS, "pr_full": "false"}),
+                             ("suites all", {**UNMAPPED_FLAGS, "suites": "all"})):
+            with self.subTest(label):
+                picked = self.carried(flags)
+                self.assertIsNone(picked, f"an unmapped delta with {label} carries {sorted(picked or ())}: that output is not in SCOPE_APART")
 
     # Control: a delta the script maps picks the selector's suite, as before.
     def test_a_mapped_delta_still_carries_the_selector_suite(self):
@@ -6603,6 +6615,42 @@ class ProgramNamed(unittest.TestCase):
 
     def test_empty_args_name_no_program(self):
         self.assertFalse(program_named([], "claude"), "empty args name claude")
+
+
+class SuitesTermCondition(unittest.TestCase):
+    """bin/ci-job reads the suites term of a suite step's if: from the scope job's `suites` output, as it reads the other scope outputs
+    (decision scope-queue-steps). It takes no suite pick of its own: the output is `all` on a pull request and in SCOPE_FILES mode, so
+    the lint family runs what it runs today. Each case sets SCOPE by hand, as a run with a script result does."""
+
+    def setUp(self):
+        self.mod = load_ci_job()
+        self.saved = {k: (set(v) if isinstance(v, set) else v) for k, v in self.mod.SCOPE.items()}
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        self.mod.SCOPE.clear()
+        self.mod.SCOPE.update(self.saved)
+
+    def read(self, flags, suite):
+        self.mod.SCOPE.update(flags=flags, why=None if flags is not None else "no script", unknown=set())
+        return self.mod.condition(suites_term(suite), pr=True)
+
+    def test_suites_all_takes_every_suite_step(self):
+        self.assertIs(self.read({"suites": "all"}, "lint/test_x.py"), True, "suites all: the step runs whatever its suite")
+        self.assertIs(self.read({"suites": "all"}, "lint/test_y.py"), True, "suites all: another step's suite runs too")
+
+    def test_a_padded_list_takes_only_the_steps_own_suite(self):
+        flags = {"suites": " lint/test_x.py lint/test_y.py "}
+        self.assertIs(self.read(flags, "lint/test_x.py"), True, "a listed suite takes its own step")
+        self.assertIs(self.read(flags, "lint/test_y.py"), True, "the second listed suite takes its own step")
+        self.assertIs(self.read(flags, "lint/test_z.py"), False, "an unlisted suite does not take the step")
+
+    def test_a_padded_list_does_not_take_a_name_that_only_contains_the_suite(self):  # the term's padding: a name with `/` before the suite is no match
+        self.assertIs(self.read({"suites": " sub/lint/test_x.py "}, "lint/test_x.py"), False, "the padding keeps lint/test_x.py out of sub/lint/test_x.py")
+
+    def test_a_missing_suites_flag_reads_unknown_and_the_step_runs(self):
+        self.assertIs(self.read(None, "lint/test_x.py"), True, "no scope result: the term reads unknown, and the step runs (unknown T)")
+        self.assertIs(self.read({"code": "true"}, "lint/test_x.py"), True, "a scope result with no suites output: unknown, and the step runs")
 
 
 if __name__ == "__main__":

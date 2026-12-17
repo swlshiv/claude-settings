@@ -333,6 +333,26 @@ def scope_term(m, unknown=" T "):
     return " T " if on == (m.group(2).startswith("==") or m.group(2).endswith("'false'")) else " F "
 
 
+SUITES_ALL_TERM = re.compile(r"needs\.scope\.outputs\.suites\s*==\s*'all'")  # a suite step's term: the run takes every suite
+SUITES_HAS_TERM = re.compile(r"contains\(\s*needs\.scope\.outputs\.suites\s*,\s*'([^']*)'\s*\)")  # a suite step's term: the run lists this suite, padded
+
+
+def suites_term(m, unknown=" T "):
+    """T or F for one suites term of a suite step's if: (checks.yml, read from the scope job's `suites` output): `suites == 'all'`, or
+    `contains(suites, ' <suite> ')`, a case-insensitive substring test as GitHub reads it. This runner makes no pick of its own: the script
+    writes `all` on a pull request and in SCOPE_FILES mode, which is every run here. With no flags, or none named suites, it reads `unknown`
+    as scope_term does, and a missing output is listed in SCOPE["unknown"] when the script ran."""
+    flags = SCOPE["flags"]
+    value = None if flags is None else flags.get("suites")
+    if value is None:
+        if flags is not None or SCOPE["why"]:
+            SCOPE["unknown"].add("suites")
+        return unknown
+    text = value.strip().lower() if m.re is SUITES_ALL_TERM else value.lower()
+    on = text == "all" if m.re is SUITES_ALL_TERM else m.group(1).lower() in text
+    return " T " if on else " F "
+
+
 def scope_flags(top, base_sha, head_ref, head_sha, files=None):
     """(flags, why): the name=value lines the repo's ci-scope.sh writes for this diff, run as CI's scope job runs it on a pull
     request. (None, why) when the script is missing or fails: no flag is known, and each scope-gated step runs.
@@ -357,7 +377,7 @@ def scope_flags(top, base_sha, head_ref, head_sha, files=None):
         if done.returncode != 0:
             return None, ((done.stderr + done.stdout).strip().splitlines() or ["exit %d with no message" % done.returncode])[-1]
         with open(out, encoding="utf-8") as f:
-            return dict(ln.strip().split("=", 1) for ln in f if "=" in ln), None
+            return dict(ln.rstrip("\r\n").split("=", 1) for ln in f if "=" in ln), None  # only the line end goes: the suites value is padded (" a b ") and contains(suites, ' x ') reads the spaces
     except subprocess.TimeoutExpired:
         return None, "the script ran past %d s and was stopped" % SELECTOR_LIMIT
     except (OSError, ValueError) as e:
@@ -375,6 +395,8 @@ def condition(text, pr, unknown=" T "):
         return True
     m = EXPR.fullmatch(text.strip())
     expr = m.group(1) if m else text.strip()
+    expr = SUITES_ALL_TERM.sub(lambda m: suites_term(m, unknown), expr)
+    expr = SUITES_HAS_TERM.sub(lambda m: suites_term(m, unknown), expr)
     expr = SCOPE_TERM.sub(lambda m: scope_term(m, unknown), expr)
     expr = re.sub(r"github\.event_name\s*==\s*'pull_request'", " T " if pr else " F ", expr)
     expr = re.sub(r"github\.event_name\s*!=\s*'pull_request'", " F " if pr else " T ", expr)
@@ -880,7 +902,7 @@ CARRY_MARK, CARRY_STATE = "(carried) ", "PASS (carried)"  # a carried step's lin
 CARRY_BLOCKERS = ("hooks/mutate_guard.py", "bin/ci-job", ".github/stamp.json")  # a delta that touches one never carries: the selector, this runner, the ready-checks list; the workflow and ci-scope.sh set every scope flag, which carry_delta_read reads
 CARRY_RECORDS = "docs/records.md"  # a delta of this one file carries every suite step: its pass reads no other record (ci-scope.sh's records-only skip names it too)
 CARRY_MEMO = {}  # (top, saved head, saved tree, tree) -> {picked: the delta's picked suites, None when it forbids any carry; changed: its paths; flags: its scope flags once read}; one read per run
-SCOPE_APART = {"windows_guard", "mutation_report", "records_only_skip", "records_only_short_run", "skip_comment_delta", "draft_unqueued", "queued_ready", "draft_proven"}  # ci-scope.sh outputs that an unmapped path does not set: carry_delta_read leaves them out of its read of every flag on
+SCOPE_APART = {"windows_guard", "mutation_report", "records_only_skip", "records_only_short_run", "skip_comment_delta", "draft_unqueued", "queued_ready", "draft_proven", "pr_full", "suites"}  # ci-scope.sh outputs that an unmapped path does not set to true (suites reads `all`, not true; pr_full is event state): carry_delta_read leaves them out of its read of every flag on
 CACHE_DAYS = 7
 VOLATILE_ENV = {"GITHUB_WORKSPACE", "VERDICT_LOG", "CI_JOB_LINT_WORKERS", "CI_JOB_SELECTOR_LIMIT", "CI_JOB_NO_CACHE", "PWD", "OLDPWD", "SHLVL", "_", "COLUMNS", "LINES",
                "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "TRACEPARENT", "CCR_SPAWN_TIMESTAMP_MS", _nowindow.DISK_NEST_ENV}  # a variable that differs between runs and changes no step's result; GITHUB_WORKSPACE repeats the repo path, which the key holds once
