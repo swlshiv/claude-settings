@@ -258,6 +258,34 @@ class Stale(unittest.TestCase):
         self.assertEqual(self.total_line(out), "waiting pages: 1 current, 0 behind, 0 unknown, 0 not-found, 1 other-account",
                          "the total line does not count the other-account link apart")
 
+    def test_a_repo_with_every_link_unread_prints_one_line_per_link_and_exits_1(self):
+        # Two links, neither read: no link is other-account, so each prints its own line and names its own URL. A link
+        # marked not found prints not-found with the re-file text. A link with no fetched file prints unknown, as a
+        # one-link repo does. The hub is fixed so no real extras file leaks in.
+        script = self.hub_checkout(URL % "HUBLIVE0123")
+        marked = self.repo("gone-two", links=[("home", "NNN"), ("work", "MMM")])
+        self.fetch("NNN", notfound=True)
+        self.fetch("MMM", notfound=True)
+        unfetched = self.repo("unfetched-two", links=[("home", "UUU"), ("work", "VVV")])
+        code, out = self.run_cmd(marked, unfetched, script=script)
+        lines = out.splitlines()
+        not_found = [line for line in lines if line.startswith("not-found: gone-two")]
+        self.assertEqual(len(not_found), 2,
+                         "the two unread links did not each print a not-found line (other-account instead?):\n" + out)
+        for page in ("NNN", "MMM"):
+            self.assertTrue(any(URL % page in line for line in not_found), "no not-found line names the link %s:\n%s" % (page, out))
+        for line in not_found:
+            self.assertIn("re-file its items on the claude-settings waiting page %s" % (URL % "HUBLIVE0123"), line,
+                          "a not-found line of an all-unread repo has no re-file text:\n" + out)
+        unknown = [line for line in lines if line.startswith("unknown: unfetched-two")]
+        self.assertEqual(len(unknown), 2, "the two unfetched links did not each print an unknown line:\n" + out)
+        for line in unknown:
+            self.assertIn("no fetched file", line, "an unfetched link does not say it has no fetched file:\n" + out)
+        self.assertNotIn("other-account", out, "a repo with no link read lists a link as other-account:\n" + out)
+        self.assertEqual(self.total_line(out), "waiting pages: 0 current, 0 behind, 2 unknown, 2 not-found",
+                         "the total line does not count the two repos' links apart")
+        self.assertEqual(code, 1, out)
+
     def test_page_with_own_mockups_is_current(self):
         mock = NULLED_PAGE.replace('id="designData">', 'id="designData">{"a": "\\u003cp>mockup\\u003c/p>"}', 1)
         self.assertNotEqual(mock, NULLED_PAGE)

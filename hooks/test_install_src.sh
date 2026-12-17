@@ -2763,6 +2763,162 @@ cloud_startup_local1() {
   rm -rf "$h"
 }
 
+# playwright_checkout DIR: a checkout with install.sh and a package-lock.json, so a local install reaches the Playwright install.
+# Not hookfix_checkout: its copy_tracked lists files with git ls-files, which a red run's copy (no .git) cannot do.
+playwright_checkout() {
+  make_checkout "$1" "# playwright content"
+  cp "$INSTALL_SH" "$1/install.sh"
+  ( cd "$1" && printf '{}\n' > package-lock.json && git add -A && git commit -q -m lock )
+}
+# playwright_local CO HOME NAME UNAME [VAR=VALUE]...: a local install of CO under the uname stub UNAME, with npm and npx stubs
+# first on PATH. LOCALAPPDATA is HOME/LocalAppData, not the Windows fallback HOME/AppData/Local, so a line that names the
+# fallback fails. Each VAR=VALUE is set for that install's child process only: the install reads it, and this shell never
+# sets it. env -i strips every other variable. A defaults that fails and writes nothing comes first on PATH, so a macOS
+# install never reads or writes the real Xcode preference.
+# Sets pw_out (stdout and stderr), pw_rc and pw_calls (the npx stub's record).
+playwright_local() {
+  pl_co="$1"; pl_h="$2"; pl_name="$3"; pl_uname="$4"; shift 4
+  pw_bin="$work/$pl_name-uname"; pw_npm="$work/$pl_name-npm"
+  make_uname_stub "$pw_bin" "$pl_uname"
+  printf '#!/bin/sh\nexit 1\n' > "$pw_bin/defaults"
+  chmod +x "$pw_bin/defaults"
+  npm_stub_bin "$pw_npm"
+  mkdir -p "$pl_h/AppData/Local" "$pl_h/LocalAppData"
+  pw_out=$(cd "$pl_co" && env -i "$REG_STUB_ENV" PATH="$pw_bin:$pw_npm:$PATH" HOME="$pl_h" CLAUDE_CONFIG_DIR="$pl_h/.claude-cfg" \
+    LOCALAPPDATA="$pl_h/LocalAppData" "$@" bash ./install.sh 2>&1); pw_rc=$?
+  pw_calls="$pw_npm/npx.calls"
+}
+# pw_land: the lines of pw_out that say where the browsers land. Sets land_n (how many) and land_line (the first one).
+pw_land() {
+  land_n=$(printf '%s\n' "$pw_out" | grep -c 'playwright browsers land in')
+  land_line=$(printf '%s\n' "$pw_out" | grep -m 1 'playwright browsers land in')
+}
+
+# ---- playwright, Windows: the browser install logs one line that says where the browsers land ----
+# With no PLAYWRIGHT_BROWSERS_PATH, a Windows install puts the browsers in %LOCALAPPDATA%\ms-playwright, so the line
+# must name that path, not only the folder name.
+tools_playwright1() {
+  name="tools_playwright1: a Windows install logs one line that names the LOCALAPPDATA folder where the Playwright browsers land"
+  h=$(new_home); co="$work/tools_playwright1-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright1 MINGW64_NT-10.0-26200
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$h/LocalAppData/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $h/LocalAppData/ms-playwright, the LOCALAPPDATA folder"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# Green control for tools_playwright1: the same install reaches the browser build, once, through npx.
+tools_playwright2() {
+  name="tools_playwright2 (green control): a Windows install runs playwright install chromium-headless-shell once"
+  h=$(new_home); co="$work/tools_playwright2-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright2 MINGW64_NT-10.0-26200
+  calls_n=$(grep -c 'playwright install chromium-headless-shell' "$pw_calls" 2>/dev/null)
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc"
+  elif [ "$calls_n" != 1 ]; then
+    bad "$name" "the npx stub recorded the browser install ${calls_n:-no} times, not once"
+  elif ! contains "$pw_out" "playwright chromium-headless-shell installed"; then
+    bad "$name" "the install did not log that the browser build ran"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# PLAYWRIGHT_BROWSERS_PATH=0 is playwright's sentinel for the browsers inside node_modules/playwright-core, so the line
+# must name that folder and not the bare value 0.
+tools_playwright3() {
+  name="tools_playwright3: with PLAYWRIGHT_BROWSERS_PATH=0 a Windows install logs that the browsers land in node_modules/playwright-core/.local-browsers"
+  h=$(new_home); co="$work/tools_playwright3-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright3 MINGW64_NT-10.0-26200 PLAYWRIGHT_BROWSERS_PATH=0
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "node_modules/playwright-core/.local-browsers"; then
+      bad "$name" "the line '$land_line' does not name node_modules/playwright-core/.local-browsers for PLAYWRIGHT_BROWSERS_PATH=0"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# With PLAYWRIGHT_BROWSERS_PATH set to a folder, the browsers land in that folder, so the line names it, not the platform default.
+tools_playwright4() {
+  name="tools_playwright4: with PLAYWRIGHT_BROWSERS_PATH set to a folder, a Windows install logs that the browsers land in that folder"
+  h=$(new_home); co="$work/tools_playwright4-checkout"; want="$work/tools_playwright4-browsers"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright4 MINGW64_NT-10.0-26200 "PLAYWRIGHT_BROWSERS_PATH=$want"
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$want"; then
+      bad "$name" "the line '$land_line' does not name $want, the folder in PLAYWRIGHT_BROWSERS_PATH"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# ---- playwright, macOS: with no PLAYWRIGHT_BROWSERS_PATH, the browsers line names the macOS default folder under HOME ----
+# Its branch is Darwin, which no other playwright case reaches: each of them runs under a Windows uname.
+tools_playwright5() {
+  name="tools_playwright5: a macOS install logs one line that names HOME/Library/Caches/ms-playwright, the macOS default"
+  h=$(new_home); co="$work/tools_playwright5-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright5 Darwin
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$h/Library/Caches/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $h/Library/Caches/ms-playwright, the macOS default"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# ---- playwright, Linux: with XDG_CACHE_HOME set, the browsers line names the folder under it ----
+# The Linux branch: its cache folder is XDG_CACHE_HOME, else HOME/.cache. This case sets the variable, so a line that names HOME/.cache fails.
+tools_playwright6() {
+  name="tools_playwright6: a Linux install with XDG_CACHE_HOME set logs one line that names XDG_CACHE_HOME/ms-playwright"
+  h=$(new_home); co="$work/tools_playwright6-checkout"; want="$work/tools_playwright6-xdg"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright6 Linux "XDG_CACHE_HOME=$want"
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$want/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $want/ms-playwright, the XDG_CACHE_HOME folder"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
 # ---- skills backups, cloud mode: a repeat run replaces its own copy, and a needed backup lands outside skills/ ----
 # Each cloud run installs again, so a backup inside skills/ piled up and loaded as one more skill each.
 skills_bak_setup() {
@@ -6509,11 +6665,20 @@ advance_stable_fixture() {
 
 # local_stable_clone CLONE FX: a plain clone of the stable_fixture origin FX, its origin set to GitHub's URL, so
 # git reaches FX through the redirect in HOME's .gitconfig. Local main is origin's main; origin/stable is stable.
-# It also writes $work/npm-stub/npm, an npm that does nothing: a local install in a case must not reach the registry.
+# It also writes $work/npm-stub (npm_stub_bin): a local install in a case must not reach the registry.
 local_stable_clone() {
   git clone -q "$2/bare.git" "$1"
   git -C "$1" remote set-url origin https://github.com/swlshiv/claude-settings.git
-  mkdir -p "$work/npm-stub"; printf '#!/bin/sh\nexit 0\n' > "$work/npm-stub/npm"; chmod +x "$work/npm-stub/npm"
+  npm_stub_bin "$work/npm-stub"
+}
+
+# npm_stub_bin DIR: an npm that does nothing, and an npx that appends its arguments to DIR/npx.calls; both exit 0. A local
+# install must not reach the registry, or run a real Playwright install (decision playwright-install-once).
+npm_stub_bin() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\nexit 0\n' > "$1/npm"
+  printf '#!/bin/sh\necho "$*" >> "%s/npx.calls"\nexit 0\n' "$1" > "$1/npx"
+  chmod +x "$1/npm" "$1/npx"
 }
 
 # ---- caseK12: with no CLAUDE_SETTINGS_REF, a fresh cloud install clones the stable branch, not main ----
@@ -8919,6 +9084,12 @@ run cloud_startup7
 run cloud_startup8
 run cloud_startup9
 run cloud_startup10
+run tools_playwright1
+run tools_playwright2
+run tools_playwright3
+run tools_playwright4
+run tools_playwright5
+run tools_playwright6
 run skills_bak1
 run skills_bak2
 run skills_bak3
