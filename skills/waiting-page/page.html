@@ -533,7 +533,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
 #copyBox { flex: 1 1 100%; font: 13px var(--mono); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .btn.send { min-height: 48px; padding-inline: 18px; white-space: nowrap; }
-/* The whole bottom stack, both kinds of receipt and the Send row, is held to 40% of every screen, so the cards above stay in view (owner, 22:39 CST Dec 13, 2026; one exception below, a very short screen with both kinds of receipt). The Send row and the ask receipt keep their height; the send receipts give way and scroll. */
+/* The whole bottom stack, both kinds of receipt and the Send row, is held to 40% of every screen, so the cards above stay in view (owner, 22:39 CST Dec 13, 2026; the floor on a short screen is below). The Send row and the ask receipt keep their height; the send receipts give way and scroll. */
 .bar { display: flex; flex-direction: column; }
 .bar > .in { width: 100%; flex: none; }
 .bar > .askrcpt { flex: none; }
@@ -558,12 +558,6 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar .sent-list { gap: 4px; }
   .bar .sent-list:not(:has(li:nth-child(3))) { order: -1; }
   .bar .sent-list li { min-height: 24px; padding-inline: 5px; }
-}
-/* Under 340px high, 9.5rem cannot hold an ask receipt and a send receipt's headline, number and Undo. While both show, the stack may take 14rem. */
-@media (max-height: 339px) {
-  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) { max-height: 14rem; }
-  /* Inside that room the ask receipt keeps all its words: the send receipts give way first. */
-  .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) > .askrcpt .in { max-height: none; }
 }
 @media (max-height: 500px) and (min-width: 600px) {
   .bar:has(> #askRcpt:not([hidden])):has(> #sent:not([hidden], .behind)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
