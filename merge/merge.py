@@ -7124,8 +7124,8 @@ def queue_section_clash(wt, base_ref, n, sha, entries):
     A queue run builds the head onto those entries, and git merges two section files under one number clean, so only a read of the numbers sees the clash. Added files only, read as
     section_names_changed reads them: a renumbering rename is an add of the new name. The head adds no section file: nothing more is read. A read that cannot run (a diff or blob read, an entry head
     the clone lacks, a missing runner) raises UnknownStop, never clear. The free number in the text is one above the highest header among main's section files at `base_ref`, the head's added files and
-    every entry's added files. An entry file whose path the head also adds is skipped: the same path is the same file, which the head holds because it merged that entry's branch. Cost: one `git diff` for the head and one per entry,
-    one batch blob read for the head's added files and one per entry that adds a section file, and (only when a clash is found) one ls-tree and one batch blob read of main's folder; no fetch."""
+    every entry's added files. An entry file is skipped only against the head file of the same path: that is the same file, which the head holds because it merged that entry's branch. A different head file with the entry file's number clashes.
+    Cost: one `git diff` for the head. Only when the head adds a section file: one `git diff` per entry, one batch blob read for the head's added files and one per entry that adds a section file. Only when a clash is found: one ls-tree and one batch blob read of main's folder. No fetch."""
     import _guard_sections, rule_audit
 
     def unknown(why, remedy="Run again."):
@@ -7144,8 +7144,8 @@ def queue_section_clash(wt, base_ref, n, sha, entries):
         for m, head in entries:
             files = section_names_changed(wt, base_ref, head, folder, "A")
             ahead.append((m, head, _guard_sections.from_texts(git_blobs(wt, head, sorted(files))) if files else []))
-        clashes = [(name, num, m, head, other) for name, num, _ in added if num is not None  # a path the head also adds is the one file (the head took the entry's branch): no clash, and a same-path conflict of bytes is merge-tree's
-                   for m, head, files in ahead for other, o, _ in files if o == num and other not in mine]
+        clashes = [(name, num, m, head, other) for name, num, _ in added if num is not None  # the same path is the one file (the head took the entry's branch): no clash, and a same-path conflict of bytes is merge-tree's; a different head file with the entry file's number clashes
+                   for m, head, files in ahead for other, o, _ in files if o == num and other != name]
         if not clashes:
             return ""
         held = main_sections(wt, base_ref, folder)
@@ -7161,7 +7161,7 @@ def queue_clash(host, wt, n, sha, base_ref):
     an entry ahead adds (queue_section_clash, read against `base_ref`), else "". The text names each entry
     and its files; a conflict only in generated pages (is_generated_page) is said to be so, because those pages are rebuilt, not merged by hand. A read that could not run (the queue, a head the
     checkout lacks (the caller fetched the branch heads before the lock), a merge-tree that gave no answer, a section read) refuses (READ_CITE, a failed read refuses): it raises Stop, and nothing is enqueued. A clash found by another entry's read is reported first, with the unreadable entries named.
-    Cost: one GraphQL read and one merge-tree per entry; for the section read, one `git diff` for the head and one per entry, one blob read for the head's added section files (only when it adds any) and one per entry that adds a section file, and, only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
+    Cost: one GraphQL read and one merge-tree per entry; for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
     try:
         entries = [(m, head) for m, head in getattr(host, "queue_entries", lambda: [])() if m != n]
     except Stop as e:  # an unreadable queue refuses: a clash with an entry ahead cannot be ruled out (READ_CITE)

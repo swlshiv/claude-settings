@@ -591,7 +591,7 @@ JUDGE_INSTRUCTIONS = (
 # not say. A session authenticated only by its own `ANTHROPIC_API_KEY` sees the isolated
 # call fail closed (UNKNOWN, like any model-call failure) when no hook key, token or
 # login copy is stored; with one stored, the call uses that, never the parent's key. The
-# hook's own key is stored apart (`_hook_key`).
+# hook's own keys are stored apart (`_hook_keys`).
 #
 # WHAT REMAINS. `_judge_isolation`'s `cwd`/`CLAUDE_CONFIG_DIR` is the layer that does not
 # depend on any flag or env entry being right at all: there is no `.claude/settings.json`
@@ -603,15 +603,19 @@ JUDGE_INSTRUCTIONS = (
 
 # THE STORED CREDENTIALS. The copied credentials file never renews: its access token expires and
 # the child cannot refresh it. Two stored secrets replace it, and the
-# child gets exactly one auth variable, in this order. First, the API key: `HOOK_API_KEY` in the
-# environment (the cloud route), else the file `state/hook-api-key` in the config directory; the
-# child gets it as `ANTHROPIC_API_KEY`, billed per token, and no credentials file is copied. Second,
+# child gets exactly one auth variable per attempt, in this order. First, the API keys: `HOOK_API_KEY` in the
+# environment (the cloud route; one key, or several split on commas, newlines and spaces), else the file
+# `state/hook-api-key` in the config directory (one key per line); the order is the try order. A child gets one
+# key as `ANTHROPIC_API_KEY`, billed per token, and no credentials file is copied. A child that fails with a login,
+# billing, limit or rejected-key error (`FAILOVER_PHRASES`) moves the call to the next key, each key at most once per call; any
+# other failure ends the call. When every key has failed, the call goes on to the route a no-key call takes: the
+# stored token, else the copied login. Second,
 # the one-year token in `state/hook-token`; the child gets it as `CLAUDE_CODE_OAUTH_TOKEN`. Third,
 # the copied credentials file. `_stored_secret` is the one reader of both files. No file, an empty
 # one, or one that cannot be opened means the next route. A file that opens but is not text fails
 # closed: no call is made. The parent's own `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` are
-# never passed (the allowlist stays closed), and `_scrubber` removes each stored secret from any
-# error text `_run_model` returns. See docs/decisions/reply-judge-samples-never-refuses.md.
+# never passed (the allowlist stays closed), and `_scrubber` removes every stored key and the child's token from any
+# error text `_run_model` returns. No cooldown: a dead key is tried first on every call (debt hook-key-no-cooldown). See docs/decisions/reply-judge-samples-never-refuses.md.
 CREDENTIALS_FILENAME = ".credentials.json"
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 KEY_ENV = "ANTHROPIC_API_KEY"  # the name the child reads; the parent's value under this name is never copied
@@ -647,14 +651,68 @@ def _hook_token():
     return _stored_secret("hook-token", "token file")
 
 
-def _hook_key():
-    """The stored API key: `HOOK_API_KEY` from the environment, else `state/hook-api-key`; '' if none."""
-    return os.environ.get(HOOK_KEY_ENV, "").strip() or _stored_secret("hook-api-key", "key file")
+def _hook_keys():
+    """The stored API keys in try order: `HOOK_API_KEY` from the environment, else the lines of `state/hook-api-key`.
+    Keys split on commas and any white space; blanks and repeats are dropped. [] if none."""
+    for text in (os.environ.get(HOOK_KEY_ENV, ""), None):
+        if text is None:
+            text = _stored_secret("hook-api-key", "key file")  # read only when the environment holds no key
+        keys = list(dict.fromkeys(k for k in re.split(r"[\s,]+", text) if k))
+        if keys:
+            return keys
+    return []
 
 
-def _scrubber(env):
-    """Return a function that replaces, in a text, the key and the token that `env` (a child env) holds."""
-    marks = [(env.get(name, ""), mark) for name, mark in ((KEY_ENV, "[key]"), (TOKEN_ENV, "[token]"))]
+# The child's error text that moves a call to the next key: a login, billing or limit failure. Lowercase phrases, matched in
+# the lowercased stdout and stderr of a child that exited non-zero. A phrase of digits (a status code) matches only as a whole
+# token, so `1403` and `req_011CV401abc` do not hold `403` and `401`; a word matches as a substring. A key that is not scoped to a
+# workspace fails with exit 1, empty stderr and a 400 "not scoped to a workspace" in the stdout JSON `result`, so that phrase is
+# on the list and `_is_failover_error` also moves on a 400 whose result names the API key. The other texts and the exit code
+# of a limit failure are not known (a limit reported at exit 0 never moves on), so the rest is a first guess
+# (docs/decisions/reply-judge-samples-never-refuses.md holds the source and the gaps). A timeout and an
+# answer of the wrong shape never match: they are not the key's fault, so the call returns them as one key does. A crash
+# matches only when its text holds a phrase: a crash that prints a whole-token code or a word of the list moves on too.
+FAILOVER_PHRASES = ("invalid api key", "authentication", "401", "403", "credit balance", "usage limit", "spend limit",
+                    "rate limit", "429", "quota", "billing", "insufficient", "not scoped to a workspace")
+
+
+def _failure_envelope(stdout):
+    """The `claude -p` JSON envelope of a failed run, or None when stdout is not a JSON object."""
+    try:
+        envelope = json.loads(stdout)
+    except Exception:
+        return None
+    return envelope if isinstance(envelope, dict) else None
+
+
+def _failure_reason(stdout):
+    """The `result` text of a failed run's JSON envelope (`is_error` true, a string `result`), else ''. A failed run can
+    exit 1 with an empty stderr and put its reason only here."""
+    envelope = _failure_envelope(stdout)
+    if envelope and envelope.get("is_error") is True and isinstance(envelope.get("result"), str):
+        return envelope["result"]
+    return ""
+
+
+def _is_failover_error(returncode, stdout, stderr):
+    """True when a child that exited `returncode` printed a login, billing or limit failure: a phrase of the list, or a
+    400 whose result names the API key (a 400 about the request body does not move on)."""
+    if returncode == 0:
+        return False
+    text = ("%s\n%s" % (stdout, stderr)).lower()
+    if any(re.search(r"(?<!\w)%s(?!\w)" % phrase, text) if phrase.isdigit() else phrase in text
+           for phrase in FAILOVER_PHRASES):
+        return True
+    envelope = _failure_envelope(stdout)
+    return bool(envelope and envelope.get("api_error_status") == 400 and "api key" in _failure_reason(stdout).lower())
+
+
+def _scrubber(env, keys=()):
+    """Return a function that replaces, in a text, the key and the token that `env` (a child env) holds, and every stored key
+    in `keys` (the ones not tried too: a child's text can echo any of them). The longest key goes first, so a key that holds
+    another is replaced whole."""
+    marks = [(secret, "[key]") for secret in sorted(keys, key=len, reverse=True)]
+    marks += [(env.get(name, ""), mark) for name, mark in ((KEY_ENV, "[key]"), (TOKEN_ENV, "[token]"))]
 
     def scrub(text):
         for secret, mark in marks:
@@ -709,15 +767,18 @@ def _sweep_stale_isolation():
             continue  # one folder that cannot be read or removed leaves the rest to be swept
 
 
-def _judge_isolation():
+def _judge_isolation(key=None):
     """Return (cwd, env) for the judgment subprocess: an empty directory that is not this
     project, holding only a copy of the login credential, and an environment built from
-    `JUDGE_ENV_ALLOWLIST`, plus one auth variable (the stored key as `KEY_ENV`, else the stored token as
+    `JUDGE_ENV_ALLOWLIST`, plus one auth variable (the key as `KEY_ENV`, else the stored token as
     `TOKEN_ENV`, else the copied login credential), never
     copied from this process's own environment, so
     there is nothing here for a tool call to inherit, write into, or signal back to, even
     if one somehow ran, and the call can still authenticate and reach the API host."""
-    key = _hook_key()  # first, so a TokenUnreadable leaves no temp dir behind
+    # `key` is the key this attempt uses; None is the first stored key, if any; "" is no key, so the token or the login copy.
+    if key is None:
+        keys = _hook_keys()  # first, so a TokenUnreadable leaves no temp dir behind
+        key = keys[0] if keys else ""
     token = "" if key else _hook_token()  # the key wins: the child gets one auth variable
     _sweep_stale_isolation()
     root = tempfile.mkdtemp(prefix=ISOLATION_PREFIX)
@@ -935,12 +996,43 @@ ENVELOPE_CAUSE_CAP = 200  # time-pinned-ok: only how many characters of the enve
 
 
 def _run_model(prompt, model, timeout, shape, effort):
-    """The model call itself: (verdict, error), no log line."""
+    """The model call itself: (verdict, error), no log line. One child start per stored key, in order, each at most once:
+    the next key is tried only after a login, billing or limit failure, inside the call's one timeout. After the last key fails, one more start uses the
+    route a no-key call takes (the stored token, else the copied login) when either is stored."""
     try:
-        root, env = _judge_isolation()
+        keys = _hook_keys()
     except TokenUnreadable as exc:
         return None, "%s could not be read" % exc.label
-    scrub = _scrubber(env)
+    deadline = time.monotonic() + timeout  # one budget for the whole call: a later start gets what is left
+    # The first key goes in, so the stored keys are read once. With none, None keeps the zero-argument `_judge_isolation()` form.
+    verdict, error, failover = _run_attempt(prompt, model, timeout, shape, effort, keys, keys[0] if keys else None)
+    later = list(keys[1:])
+    if keys:
+        later.append("")  # after the last key: the route a no-key call takes, when one is stored
+    for key in later:
+        if not failover:
+            break
+        if key == "":
+            try:
+                if not (_hook_token() or os.path.isfile(os.path.join(guard.config_dir(), CREDENTIALS_FILENAME))):
+                    break
+            except TokenUnreadable as exc:
+                return None, "%s could not be read" % exc.label
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return None, MODEL_TIMEOUT_ERROR
+        verdict, error, failover = _run_attempt(prompt, model, left, shape, effort, keys, key)
+    return verdict, error
+
+
+def _run_attempt(prompt, model, timeout, shape, effort, keys, key):
+    """One child start. `key` is as for `_judge_isolation` (None calls it with no argument); `keys` is every stored key, for the scrub. Return
+    (verdict, error, failover): `failover` is True when the child failed in the way that moves a call to the next key."""
+    try:
+        root, env = _judge_isolation() if key is None else _judge_isolation(key)
+    except TokenUnreadable as exc:
+        return None, "%s could not be read" % exc.label, False
+    scrub = _scrubber(env, keys)
     try:
         run = _nowindow.run(
             [
@@ -957,9 +1049,9 @@ def _run_model(prompt, model, timeout, shape, effort):
             **({"tree": True} if _nowindow is not subprocess else {}),  # a timed-out judge's whole child tree ends, so the hook can print the alert
         )
     except subprocess.TimeoutExpired:
-        return None, MODEL_TIMEOUT_ERROR  # fixed text: never put str(exc) in the report
+        return None, MODEL_TIMEOUT_ERROR, False  # fixed text: never put str(exc) in the report
     except Exception as exc:
-        return None, scrub("model subprocess failed to start: %s" % exc)
+        return None, scrub("model subprocess failed to start: %s" % exc), False
     finally:
         try:
             shutil.rmtree(root, ignore_errors=True)
@@ -969,26 +1061,28 @@ def _run_model(prompt, model, timeout, shape, effort):
     text_of = lambda raw: raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw or ""
     stdout, stderr = text_of(run.stdout), text_of(run.stderr)
     if run.returncode != 0:
-        # stderr stays as the child wrote it: a caller reads its first line (lint/prove_route_judge.py). The envelope speaks only when stderr is empty.
-        cause = scrub(stderr)[:200] if stderr.strip() else _envelope_cause(stdout, scrub, only_errors=True)
-        return None, "model exited %s: %s" % (run.returncode, cause)
+        # The scrub runs before the 200-character cut, so a key that straddles the cut leaves no first characters.
+        # The stdout `result` joins the error text: a run can exit 1 with an empty stderr and give its reason only there.
+        # `_envelope_cause` names the API status before the result text, so the alert says "API 400: ..." and not only the CLI's words.
+        reason = " ".join(part for part in (stderr, _envelope_cause(stdout, scrub, only_errors=True)) if part)
+        return None, "model exited %s: %s" % (run.returncode, scrub(reason)[:200]), _is_failover_error(run.returncode, stdout, stderr)
     cause = _envelope_cause(stdout, scrub, only_errors=True)
     if cause:  # an error envelope at exit 0 is a failed call: its result text is no verdict
-        return None, "model reported an error: %s" % cause
+        return None, "model reported an error: %s" % cause, False
     try:
         envelope = json.loads(stdout)
     except Exception:
-        return None, REPLY_OUTPUT_ERROR + " was not JSON"
+        return None, REPLY_OUTPUT_ERROR + " was not JSON", False
     text = envelope.get("result") if isinstance(envelope, dict) else None
     if not isinstance(text, str):
-        return None, REPLY_OUTPUT_ERROR + " carried no result text"
+        return None, REPLY_OUTPUT_ERROR + " carried no result text", False
     verdict, error = parse_verdict(text, shape)
     if verdict is not None:
         for field in DURATION_FIELDS:  # the judge's own words are data: only the envelope's numbers stand in these keys
             verdict.pop(field, None)
             if type(envelope.get(field)) is int:
                 verdict[field] = envelope[field]
-    return verdict, error
+    return verdict, error, False
 
 
 def parse_verdict(text, shape=VERDICT_SHAPE):

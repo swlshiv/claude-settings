@@ -33,8 +33,8 @@ scope with one `git log --diff-merges=first-parent` over the store folder, filte
 only what it adds to the store ref's main line. A pure rename (same text, new name) is not a change to an entry whose file was already old; a rename with edits is. A failed log, or a shallow repo (its log ends early), reads unknown,
 like an unreadable store; `check` then names the cause in its unknown line.
 
-Cost: this module keeps no process and no timer and writes no file. ruled_entries starts two read-only git processes
-(one ls-tree, one cat-file --batch). open_entries starts one more cat-file --batch when an open entry names
+Cost: this module keeps no process and writes no file. It keeps one timer thread only while step_records runs (cancelled when it ends). ruled_entries starts two read-only git processes
+(one ls-tree, one cat-file --batch). step_records starts one cat-file --batch and that one timer. open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. A missing ref, a missing folder or a failed git start
@@ -49,8 +49,10 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
+import threading
 from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -651,6 +653,110 @@ def step_statuses(repo_dir, slugs):
         except (KeyError, ValueError, AttributeError):
             continue
     return found
+
+
+def _tree_names(body, hash_size):
+    """(name, hex sha) for each file entry of a raw git tree object."""
+    out, pos = [], 0
+    while pos < len(body):
+        end = body.index(b"\0", pos)
+        mode, _, name = body[pos:end].partition(b" ")
+        sha = body[end + 1:end + 1 + hash_size]
+        pos = end + 1 + hash_size
+        if mode != b"40000":
+            out.append((name.decode("utf-8", "replace"), sha.hex()))
+    return out
+
+
+def step_records(repo_dir, timeout=GIT_TIMEOUT):
+    """(records, state, bad): {slug: parsed JSON object} for each `*.json` file in STEP_DIR at
+    `refs/remotes/origin/<record branch>` (lint/layout.py record_branch), through ONE `git cat-file --batch` process.
+    `bad` names each step file that is no JSON object; it is left out of `records`. state is "ok", "absent" (no repo,
+    no such ref, or no steps folder on it) or "unreadable: <why>" (git failed, stalled or answered oddly, the record
+    branch key is no branch name, or the layout files cannot be read). Never falls back to a local branch and never
+    fetches. `timeout` bounds the whole read, from the git start to the last answer: a timer ends git and every
+    process below it (hooks/_nowindow.py kill_tree) when the read has not finished by then, and the read ends as
+    "unreadable: git timed out". The tree kill reaches a child that holds git's pipes, so no read waits past `timeout`
+    for it."""
+    import layout  # lint/layout.py, the one reader of the record branch key
+    try:
+        ref = "refs/remotes/origin/" + layout.record_branch(repo_dir)
+    except (layout.LayoutError, OSError, UnicodeDecodeError) as exc:
+        return {}, "unreadable: " + type(exc).__name__, []
+    env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
+    try:
+        proc = _nowindow.Popen(["git", "-C", repo_dir, "cat-file", "--batch"], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    except OSError:
+        return {}, "unreadable: git did not start", []
+    fired = threading.Event()
+
+    def cut_off():
+        fired.set()
+        # git's own children (a lazy fetch) hold its pipes: ending git alone leaves the read blocked
+        _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
+
+    deadline = threading.Timer(timeout, cut_off)
+    deadline.daemon = True
+    deadline.start()
+    try:
+        result = _read_step_records(proc, ref, timeout)
+    finally:
+        deadline.cancel()
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                pipe.close()
+            except Exception:
+                pass
+    return ({}, "unreadable: git timed out", []) if fired.is_set() else result
+
+
+def _read_step_records(proc, ref, timeout):
+    """The answer of step_records from the started `git cat-file --batch` process `proc`. A kill from outside ends
+    each read early; step_records then answers for the timeout."""
+    try:
+        try:
+            proc.stdin.write(("%s:%s\n" % (ref, STEP_DIR.rstrip("/"))).encode())
+            proc.stdin.flush()
+        except BrokenPipeError:
+            # git exited before it read the request; its stderr says why.
+            proc.wait(timeout=timeout)
+            if b"not a git repository" in proc.stderr.read(4096):
+                return {}, "absent", []
+            return {}, "unreadable: git exited early", []
+        head = proc.stdout.readline().split()
+        if len(head) == 2 and head[1] == b"missing":
+            return {}, "absent", []
+        if not head and b"not a git repository" in proc.stderr.read():
+            return {}, "absent", []  # a folder with a .git entry that is no repository holds no roadmap
+        if len(head) != 3 or head[1] != b"tree":
+            return {}, "unreadable: git gave no tree", []
+        body = proc.stdout.read(int(head[2]))
+        proc.stdout.read(1)
+        entries = [(n, s) for n, s in _tree_names(body, len(head[0]) // 2) if n.endswith(".json")]
+        out, _ = proc.communicate("".join(s + "\n" for _, s in entries).encode(), timeout=timeout)
+        records, bad, pos = {}, [], 0
+        for name, _sha in entries:
+            nl = out.index(b"\n", pos)
+            head = out[pos:nl].split()
+            if len(head) != 3 or head[1] != b"blob":
+                return {}, "unreadable: git gave no blob for " + name, []
+            size = int(head[2])
+            try:
+                data = json.loads(out[nl + 1:nl + 1 + size].decode("utf-8"))
+            except ValueError:
+                data = None
+            pos = nl + 1 + size + 1
+            if isinstance(data, dict):
+                records[name[:-5]] = data
+            else:
+                bad.append(name)
+        return records, "ok", bad
+    except Exception as exc:
+        return {}, "unreadable: " + type(exc).__name__, []
 
 
 def _apply_commit(recent, tokens):
