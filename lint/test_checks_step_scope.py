@@ -518,6 +518,7 @@ MAIN_STEPS = [
     'Mutant anchor census',
     'Mutant anchor census fixture suite',
     'Red-run trailer',
+    'Kept growth suite',
     'Plan refuter line',
     'Map check',
     'Layout fixture suite',

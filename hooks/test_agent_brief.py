@@ -85,6 +85,16 @@ import limits  # noqa: E402  the one reader of the caps (hooks/limits.py field_c
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # appended: a module already in sys.modules wins
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import agent_brief  # noqa: E402  the one home of the split line (COMMON in hooks/agent_brief.py), read here and never typed here
+# The split line is one constant, SPLIT_RULE, holding the whole brief line with its "- " bullet. A missing constant is None,
+# and the set and copy cases below then fail by name instead of crashing.
+SPLIT_RULE = getattr(agent_brief, "SPLIT_RULE", None)
+SPLIT_LINE = SPLIT_RULE if SPLIT_RULE is not None else "- (agent_brief has no SPLIT_RULE constant)"  # no brief holds it
+SPLIT_COPY_KEY = "When worktree isolation refuses a"  # the opening both wordings of the split sentence share, so either copy fails
+# The measured shapes the constant must carry, each a stable fragment: the avoid list, literal absolute paths, hiding git, and
+# the two phrases that say a shell call holding git avoids a loop and that each git command runs in its own shell call.
+SPLIT_SHAPES = ("loop", "heredoc", "$(", "backtick", "subshell", "$VAR", "absolute path", "hide git",
+                "In a shell call whose text holds git, avoid a loop", "each git command in its own shell call")
 
 CWD = "/tmp/agent-brief-test"
 MISSING = object()  # payload() leaves agent_type out of the JSON when this is passed
@@ -133,6 +143,7 @@ WRITER_RULES = [
     "Standing rules for this agent:",
     STASH_LINE,
     RESET_LINE,
+    SPLIT_LINE,
     "- Push only with: git push origin HEAD:<branch>.",
     "- Make no gh call unless your brief names it.",
     REPORT_LINE,
@@ -144,6 +155,7 @@ READER_RULES = [
     "Standing rules for this agent:",
     STASH_LINE,
     RESET_LINE,
+    SPLIT_LINE,
     "- Make no gh call unless your brief names it.",
     REPORT_LINE,
 ]
@@ -886,7 +898,7 @@ def guard_core_control_check():
     return line_set_check(READER_RULES)(text)
 
 
-add("control: with guard_core working, the refuter gets the six-line set through the same runner", "custom",
+add("control: with guard_core working, the refuter gets the reader set through the same runner", "custom",
     fn=guard_core_control_check)
 
 # SHARED-TREE FAILS ON IMPORT: the hook imports guard_shared_tree in its own try block, so a failed import drops only
@@ -1159,19 +1171,29 @@ def agent_list_check():
     return None
 
 
-def copies_check():
-    """No agent file carries its own copy of the staged-diff step."""
+def copies_check(key=STAGED_KEY):
+    """No agent file carries its own copy of the line that holds `key`: the staged-diff step by default."""
     copies = []
     try:
         for name in sorted(os.listdir(AGENTS_DIR)):
             if name.endswith(".md"):
                 with open(os.path.join(AGENTS_DIR, name), encoding="utf-8") as handle:
-                    if STAGED_KEY in handle.read():
+                    if key in handle.read():
                         copies.append("agents/" + name)
     except OSError as exc:
         return "agents/ cannot be read: %s" % exc
     if copies:
-        return "own copy of %r in %s; the one home is agent_brief's COMMON" % (STAGED_KEY, ", ".join(copies))
+        return "own copy of %r in %s; the one home is agent_brief's COMMON" % (key, ", ".join(copies))
+    return None
+
+
+def split_shapes_check():
+    """The split constant exists and carries each measured shape, so a brief that drops one fails by name."""
+    if SPLIT_RULE is None:
+        return "agent_brief has no SPLIT_RULE constant"
+    for shape in SPLIT_SHAPES:
+        if shape not in SPLIT_RULE:
+            return "the split constant lacks the measured shape %r" % shape
     return None
 
 
@@ -1181,6 +1203,9 @@ for _name, _writes in AGENT_ENTRIES:
     add("staged-diff step, agent %s: one line if it commits, none if it is read-only" % _name,
         "custom", fn=staged_check(_name, _writes))
 add("staged-diff step: no agents/*.md file carries its own copy of it", "custom", fn=copies_check)
+add("split line: no agents/*.md file carries its own copy of the split sentence", "custom",
+    fn=lambda: copies_check(SPLIT_COPY_KEY))
+add("split line: the split constant holds each measured shape", "custom", fn=split_shapes_check)
 
 
 def staged_once_check(agent_type):
