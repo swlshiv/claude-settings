@@ -85,7 +85,7 @@ GIT_TIMEOUT = 10
 INSTALL_ROW = "stale-install-run-seconds"
 # The cause in a failure line: the last ERROR or WARN line within the last CAUSE_WINDOW bytes of the output, cut to CAUSE_MAX.
 CAUSE_WINDOW = 256 * 1024
-CAUSE_MAX = 300
+CAUSE_MAX = 300  # time-pinned-ok: a length that only changes how much of the cause a person reads
 # Seconds the installer gets to run its EXIT trap after SIGTERM, before SIGKILL.
 TERM_GRACE = 5
 # The hook input a reinstall passes. install.sh reads the session source from it, and no SessionStart entry
