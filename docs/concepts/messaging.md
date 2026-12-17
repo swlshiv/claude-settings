@@ -30,9 +30,9 @@ Messaging covers messages between sessions and relays. It says how words travel 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit a3f89e016a741c6184bc781eca9de05b38843704
 
-Built from records commit 55765636dad7d58d2d640bd0d87f01e09934c41d
+Built from records commit eafbb56b2bbc4494c9ebf353ce479c900fd6b034
 
 - owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
 - owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
@@ -55,4 +55,5 @@ Built from records commit 55765636dad7d58d2d640bd0d87f01e09934c41d
 - record, 2026-11-08: A SendMessage to a session_ id is refused, ruling text: `` Rule `sendmessage-session-id` in `hooks/guard.py` refuses a `SendMessage` call whose `to` is a string that starts `session_`. `` — sendmessage-session-id-refused, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
 - record, 2026-11-11: The trust error: docs silent, owner's plan unanswered, ruling text: `Written 2026-11-11 22:52 CST.` — trust-error-docs-silent, no step
+- unknown: record mailbox-core-waits has no ruling section
 <!-- concept-rulings:end -->
