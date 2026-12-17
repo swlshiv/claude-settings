@@ -14,7 +14,7 @@ import re
 from guard_core import REFUTER_ROLE, layout_module as _layout_module
 from guard_model_cap import lift_past_deadline
 from guard_pointer import pointer_checkout
-from guard_rule9 import SPAWN_TOOLS, script_agent_calls
+from guard_rule9 import SCRIPT_BOUND, SPAWN_TOOLS, script_agent_calls, script_loop_hits, script_loop_roles
 
 
 # The one marker scanner reads shared_names.BRIEF_MARKERS; each row is compiled once, at import.
@@ -87,7 +87,7 @@ def step_up_hit(tool: str, tool_input) -> str:
 def step_up_reason(prompt: str, role, model, rounds=None) -> str:
     """The step-up refusal for a brief whose marker and model disagree, or "". The model each marker needs is its round row
     (role_round_model; `rounds` is role_round_table's read, read here when not given). The second round must name its row's model exactly.
-    A later round, a fix verifier or a guard-marked reviewer brief must not name a model below its row; above it passes here, and the Opus ceiling judges Opus."""
+    A later round or a fix verifier must not name a model below its row; above it passes here, and the Opus ceiling judges Opus."""
     model = str(model or "").strip().lower()
     role = role_key(role)
     if rounds is None:
@@ -103,13 +103,19 @@ def step_up_reason(prompt: str, role, model, rounds=None) -> str:
         want = role_round_model(rounds, role, ROLE_ROUND_FIX)
         if want and (not model or (named is not None and named < ROLE_MODEL_RANK.index(want))):
             return "Reviewer fix verifier runs on %s. Spawn it with model %s." % (want.capitalize(), want)
-    if role == "reviewer" and review_guard_marked(prompt):
-        want = role_round_model(rounds, role, "1", "guard")
+    if role == "reviewer" and not fix_verifier_or_later_round(prompt):
+        want = role_round_model(rounds, role, "1")
         # A blank model runs the reviewer's role row (its agent file pins haiku), so it is below only a row above haiku.
         if want and ((not model and ROLE_MODEL_RANK.index(want) > 0)
                      or (named is not None and named < ROLE_MODEL_RANK.index(want))):
-            return "Reviewer round 1 on a guard or check change runs on %s. Spawn it with model %s." % (want.capitalize(), want)
+            return "Reviewer round 1 runs on %s. Spawn it with model %s." % (want.capitalize(), want)
     return ""
+
+
+def fix_verifier_or_later_round(prompt) -> bool:
+    """True when the brief is a fix verifier's or names a round after the first, so it is not a first-round brief: any other reviewer brief is the first round's."""
+    return ("fixcheck", None) in marker_hits(prompt) or any(
+        kind.lower() == "round" and n != "1" for kind, n in brief_markers(prompt))
 
 
 # THE ROLE MODEL ROW (rule agent-role-model, decision agent-model-cap). The model per role is read at each spawn from the
@@ -126,13 +132,16 @@ ROLE_WORD = re.compile(r"[A-Za-z][A-Za-z-]*$")
 ROLE_FIRST_WORD = re.compile(r"\W*([A-Za-z]+)")
 ROLE_PARENTHETICAL = re.compile(r"\([^)]*\)")
 ROLE_DEFAULT = "general-purpose"
-# A reviewer brief whose round has a round row above the reviewer's row (a `Round N of 3` marker, a guard marker line, a
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")  # the words an effort cell or an `effort:` key can hold
+# The cells that say a row sets no effort (`model default: the call passes no effort`, `none set: ...`, `session default: ...`, `n/a`).
+# An effort cell that starts with neither a level nor one of these is a typo, and lint/check_agent_models.py (judge_row_problems) says so.
+NO_EFFORT_CELL = re.compile(r"\W*(?:model default|session default|none set|default|n/a)\b", re.IGNORECASE)
+# A reviewer brief whose round has a round row above the reviewer's row (a `Round N of 3` marker, a
 # fix verifier brief) may run on that row's model: role_round_table reads the rows, and ROLE_ROUND_FALLBACK stands in for any row the
 # record does not hold. A reviewer whose brief's first non-blank line starts with FIX_CHECK_MARKER (a fix verifier) runs its fix verifier row.
 # An Explore may run Sonnet, above its Haiku row, or Opus (opus_spawn_hit), only when its brief's first non-blank line carries
 # EXPLORE_AUDIT_MARKER (decision agent-model-cap). Case-sensitive, so lowercase prose does not count. It counts on the first line, with anything ahead of it, as BRIEF_MARKERS says; marker_hits reads it.
 from shared_names import EXPLORE_AUDIT_MARKER, FIX_CHECK_MARKER  # noqa: E402  the one home, shared with the spawn judge (hooks/call_judge.py)
-from shared_names import REVIEW_GUARD_MARKER  # noqa: E402  the one home of the guard marker, beside the audit marker
 EXPLORE_ROLE = "Explore"
 ROLE_REVIEWER_FREE_ROUNDS = ("2", "3")  # the rounds of ROLE_ROUND_FALLBACK's reviewer rows, one home for the default
 ROLE_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
@@ -143,8 +152,6 @@ ROLE_MODEL_REASON = (
 )
 # A reviewer has a second way past its row, so only its refusal names it. Rounds come from the constant at call time.
 ROLE_REVIEWER_ROUND_REMEDY = ", or, when this brief is for review round %s, open its first line with a `Round N of 3` marker (%s)"
-# Named only while the `1 guard` row sits above the reviewer's row: at the reviewer's own row the marker lifts nothing.
-ROLE_REVIEWER_GUARD_REMEDY = ", or, when it is for a guard or check diff, start a line with `%s`"
 ROLE_REVIEWER_FIX_CHECK_REMEDY = (", or, when this brief is a fix check, open its first line with the `%s` marker, "
                                   "or with `Round N of 3 (fix check)` (N = %s)")
 # Last sentence of a reviewer's refusal. It says the first review runs on the role's model only while the first round has no row above the reviewer's row.
@@ -201,17 +208,99 @@ def role_model_table(pointer_root):
     return table or None
 
 
+# THE JUDGE ROWS (decision agent-model-cap, "All should be in one spot only"). A row of the model table that names a judge or a
+# model call by its first cell gives that call's model and effort. The key is the first cell before its `(`, lowercase
+# (`prose judge`). Each Python call of invoke_model passes `row='<key>'` and types no model or effort; the call reads both when it
+# runs, so one edit of the record changes the call, and lint/check_agent_models.py compares the copies that cannot read it (a mod, an
+# argv, settings.json env). Cost: one more read of the record per model call.
+# THE FALLBACK. A call reads the pointer checkout's record, then the record of the clone that holds this file; only when neither can be read
+# (no pointer and no record beside the code; no row for the key in either) it runs on JUDGE_FALLBACK_MODEL at JUDGE_FALLBACK_EFFORT and says so once on stderr. Haiku is never above a row's model.
+JUDGE_FALLBACK_MODEL = "haiku"
+JUDGE_FALLBACK_EFFORT = "xhigh"
+JUDGE_KEY_CUT = re.compile(r"\s*\(")
+JUDGE_MODEL_WORD = re.compile(r"[A-Za-z][A-Za-z0-9.-]*$")
+JUDGE_FALLBACK_SAID = set()
+
+
+def judge_row_key(cell):
+    """The key of a row from its first cell: the text before the first `(`, backticks dropped, spaces joined, lowercase."""
+    return " ".join(JUDGE_KEY_CUT.split(cell.replace("`", ""), 1)[0].split()).lower()
+
+
+def judge_row_cells(pointer_root):
+    """[(key, model, effort, cells)] for each row of the record that gives a model, in file order, or None when the record cannot be
+    read. The model is the text of the second cell before its first comma when that is one ranked model name (`sonnet`, `claude-opus-5-5`).
+    The effort is the first word of the third cell when it is an effort level, else None (`model default`, `n/a`). `cells` is the row's
+    cells as written. The one parser of the judge rows, on the text of role_model_table."""
+    text = _role_record_text(pointer_root)
+    if text is None:
+        return None
+    rows = []
+    for line in text.splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 3:
+            continue
+        model = cells[1].replace("`", "").split(",")[0].strip()
+        if not JUDGE_MODEL_WORD.match(model) or role_model_rank(model) is None:
+            continue
+        word = ROLE_FIRST_WORD.match(cells[2].replace("`", ""))
+        effort = word.group(1).lower() if word and word.group(1).lower() in EFFORT_LEVELS else None
+        rows.append((judge_row_key(cells[0]), model, effort, cells))
+    return rows
+
+
+def judge_rows(pointer_root):
+    """{key: (model, effort)} of judge_row_cells, the first row for a key winning, or None when the record cannot be read."""
+    rows = judge_row_cells(pointer_root)
+    if rows is None:
+        return None
+    table = {}
+    for key, model, effort, _ in rows:
+        table.setdefault(key, (model, effort))
+    return table
+
+
+def judge_model_effort(key):
+    """(model, effort) of judge row `key`, read when the call runs: from the pointer checkout's record, else from the record of the
+    clone that holds this file (hooks/ and docs/decisions/ sit in one clone, and a symlinked hooks/ resolves to it), else
+    (JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT) with one stderr line that says `fallback`. One file read per source; a source with no
+    record or no such row is passed over."""
+    import sys
+    whys = []
+    try:
+        clone = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+        pointer = pointer_checkout()
+        for name, root in (("rules pointer", pointer), ("this clone", clone)):
+            if not root:
+                whys.append("no %s" % name)
+            elif name == "this clone" and os.path.normcase(root) == os.path.normcase(pointer or ""):
+                continue  # the pointer is this clone: its record was read once already
+            else:
+                rows = judge_rows(root)
+                if rows is not None and key.lower() in rows:
+                    return rows[key.lower()]
+                whys.append("%s has %s" % (name, "no model record" if rows is None else "no row for it"))
+    except Exception as exc:  # a judge never dies for the table
+        whys.append("%s: %s" % (type(exc).__name__, exc))
+    if key not in JUDGE_FALLBACK_SAID:
+        JUDGE_FALLBACK_SAID.add(key)
+        print("judge row %r: %s, so its call runs on the fallback %s at %s (hooks/guard_agent_spawn.py)."
+              % (key, "; ".join(whys), JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT), file=sys.stderr)
+    return JUDGE_FALLBACK_MODEL, JUDGE_FALLBACK_EFFORT
+
+
 # THE ROUND ROWS (decision agent-model-cap, "The round rows"). A table under the header `Role | Round | Model | Effort` names the
-# model of each round: the key is (role, round, kind), the round a number or "fix verifier", the kind "guard" for a
-# first-round brief with the guard marker and "other" for every other brief. role_round_table is the one reader; the merge tool
+# model of each round: the key is (role, round), the round a number or "fix verifier". role_round_table is the one reader; the merge tool
 # reads it through the guard's helpers. A row the record lacks, or one whose model has no rank, falls back to
-# ROLE_ROUND_FALLBACK (haiku for a reviewer's `1 guard`, sonnet for later rounds and fix verifier, no row for the builder's third try, which runs its role row, sonnet (owner item 893); no `1 other` entry). Cost: one more read of the record per spawn.
+# ROLE_ROUND_FALLBACK (sonnet for a reviewer's later rounds and fix verifier; no row for the reviewer's first round, which runs its role row, nor for the builder's third try, which runs its role row, sonnet (owner item 893)). Cost: one more read of the record per spawn.
 ROLE_ROUND_HEADER = ["role", "round", "model", "effort"]
-ROLE_ROUND_CELL = re.compile(r"(\d+|fix verifier)(?:\s+(guard|other))?$")
+ROLE_ROUND_CELL = re.compile(r"(\d+|fix verifier)$")
 ROLE_ROUND_FIX = "fix verifier"
 ROLE_ROUND_EXACT = ("2",)  # the second round above its row is refused at the step-up, where no override lifts it; a later round above its row falls to the Opus ceiling
-ROLE_ROUND_FALLBACK = dict([(("reviewer", n, "other"), "sonnet") for n in ROLE_REVIEWER_FREE_ROUNDS]
-                           + [(("reviewer", "1", "guard"), "haiku"), (("reviewer", ROLE_ROUND_FIX, "other"), "sonnet")])
+ROLE_ROUND_FALLBACK = dict([(("reviewer", n), "sonnet") for n in ROLE_REVIEWER_FREE_ROUNDS]
+                           + [(("reviewer", ROLE_ROUND_FIX), "sonnet")])
 
 
 def _role_record_text(pointer_root):
@@ -229,9 +318,8 @@ def _role_record_text(pointer_root):
 
 
 def role_round_rows(pointer_root):
-    """[(role, round, kind, model word, row text)] for each row of the record's round table, the model word as written (lowercase,
-    ranked or not), or None when the record cannot be read. A row whose Round cell is none of a number, `N guard`, `N other` or
-    `fix verifier` names no round and is left out. Only the table under the round header is read: other four-cell tables are not."""
+    """[(role, round, model word, row text)] for each row of the record's round table, the model word as written (lowercase,
+    ranked or not), or None when the record cannot be read. A row whose Round cell is neither a number nor `fix verifier` names no round and is left out. Only the table under the round header is read: other four-cell tables are not."""
     text = _role_record_text(pointer_root)
     if text is None:
         return None
@@ -249,27 +337,27 @@ def role_round_rows(pointer_root):
         cell = ROLE_ROUND_CELL.match(cells[1].lower())
         word = ROLE_FIRST_WORD.match(cells[2])
         if cell and word:
-            rows.append((cells[0].lower(), cell.group(1), cell.group(2) or "other", word.group(1).lower(), line.strip()))
+            rows.append((cells[0].lower(), cell.group(1), word.group(1).lower(), line.strip()))
     return rows
 
 
 def role_round_table(pointer_root):
-    """{(role, round, kind): model word} of the record's round rows, the first row for a key winning, or None when the record
+    """{(role, round): model word} of the record's round rows, the first row for a key winning, or None when the record
     cannot be read or holds no round row. The one reader of the round rows."""
     rows = role_round_rows(pointer_root)
     table = {}
-    for role, n, kind, word, _ in rows or ():
-        table.setdefault((role, n, kind), word)
+    for role, n, word, _ in rows or ():
+        table.setdefault((role, n), word)
     return table or None
 
 
-def role_round_model(rounds, role, n, kind="other"):
-    """The model word the round row (role, n, kind) names, from `rounds` (role_round_table's read, or None) and else from
+def role_round_model(rounds, role, n):
+    """The model word the round row (role, n) names, from `rounds` (role_round_table's read, or None) and else from
     ROLE_ROUND_FALLBACK; None when neither holds a row. A record row whose model has no rank is skipped, as lint reports it."""
-    word = (rounds or {}).get((role, n, kind))
+    word = (rounds or {}).get((role, n))
     if word in ROLE_MODEL_RANK:
         return word
-    return ROLE_ROUND_FALLBACK.get((role, n, kind))
+    return ROLE_ROUND_FALLBACK.get((role, n))
 
 
 def frontmatter_scalar(raw):
@@ -358,7 +446,7 @@ WORKFLOW_ROLELESS = "workflow_roleless"   # also set on a yield with no agentTyp
 BRIEF_LITERAL_REMEDY = "write the brief as a literal string so the marker is readable"
 
 
-def spawn_inputs(tool: str, tool_input, roleless=False):
+def spawn_inputs(tool: str, tool_input, roleless=False, loop_roles=False):
     """Yield each spawn a call makes, shaped as an Agent input (`subagent_type`, `model`, `prompt`). An Agent or Task
     call is one spawn. A Workflow script yields one per agent() call that names a model, with agentType as the role
     and the model read from the script, so the role and Opus checks judge it as they judge an Agent spawn
@@ -368,7 +456,8 @@ def spawn_inputs(tool: str, tool_input, roleless=False):
     BRIEF_LITERAL_REMEDY (but not a builder's Opus refusal), so the author can make the marker readable. A
     call whose model or agentType the scan cannot read is skipped, and so is one with no model and no literal
     agentType, or with a spread that may hold the model: a static read never guesses a role or a model. A shorthand or a spread with no literal agentType may set the role, so it is unread;
-    a literal agentType beside a spread is read. step_up_hit still skips an unread brief, as a marker it cannot read
+    a literal agentType beside a spread is read. With `loop_roles` (the Opus ceiling only), an agentType that is a bare name which a
+    `for (const NAME of ['a', 'b'])` loop, or a `['a', 'b'].map((NAME) => ...)` or `.forEach` call, of the script binds to string literals is read from it: one spawn per role. step_up_hit still skips an unread brief, as a marker it cannot read
     has no round to check. Other tools yield nothing. With `roleless`, a call with no `model` key, no spread and no
     agentType yields too (the general-purpose role, WORKFLOW_ROLELESS set), for the owner's model hold, which judges the
     model such a call is served; every other caller leaves it out."""
@@ -380,6 +469,13 @@ def spawn_inputs(tool: str, tool_input, roleless=False):
             for k, u, _ in bodies:
                 keys.update(k)
                 unseen |= u
+            if loop_roles and "model" not in unseen and keys.get("model"):
+                bound = next((item.split("=", 1)[1] for item in sorted(unseen) if item.startswith(SCRIPT_BOUND % ("agentType", ""))), None)
+                roles = script_loop_roles(tool_input["script"], bound) if bound else None
+                if roles:  # the role is a loop's literal, so each one is judged as the plain spawn it is
+                    for role in roles:
+                        yield {"subagent_type": role, "model": keys["model"], "prompt": prompt or "", BRIEF_UNREAD: prompt is None}
+                    continue
             if unseen & {"model", "agentType"}:
                 continue
             if not keys.get("model"):
@@ -396,6 +492,22 @@ def spawn_inputs(tool: str, tool_input, roleless=False):
                    BRIEF_UNREAD: prompt is None}
 
 
+def loop_where(tool_input, role) -> str:
+    """The sentence that names a role and the line of the script loop that binds it, for a refusal of a Workflow spawn whose role a literal
+    loop of the script binds (spawn_inputs reads it from there); "" when no loop binds that role."""
+    script = tool_input.get("script") if isinstance(tool_input, dict) else None
+    if not isinstance(script, str) or not role:
+        return ""
+    for _prompt, bodies in script_agent_calls(script):
+        for _keys, unseen, _literals in bodies:
+            for item in sorted(unseen):
+                if item.startswith(SCRIPT_BOUND % ("agentType", "")):
+                    for name, line in script_loop_hits(script, item.split("=", 1)[1]) or ():
+                        if name == role:
+                            return " The loop at line %d of the script binds the role %s." % (line, role)
+    return ""
+
+
 def role_model_check(tool: str, tool_input, hold=None):
     """(reason, matched, unread) for the spawns of an Agent, Task or Workflow call against their roles' rows: the
     first refusal, else the first unread. `hold` is the session's live model hold (override.model_override), which
@@ -405,47 +517,37 @@ def role_model_check(tool: str, tool_input, hold=None):
     for spawn in spawn_inputs(tool, tool_input, hold is not None):
         verdict = role_model_one(spawn, hold)
         if verdict[0]:
-            return verdict
+            reason, matched, unread_here = verdict
+            return reason, matched, unread_here
         if verdict[2] and not unread[2]:
             unread = verdict
     return unread
 
 
-def review_guard_marked(brief) -> bool:
-    """True when a line of the brief starts with REVIEW_GUARD_MARKER after any leading spaces or tabs, case-sensitive, so mid-line text does not count.
-    A line inside a ``` fence does not count: a quoted brief or example is not the brief's own marker.
-    The marker ends at the end of the line, whitespace or a full stop: a pasted template line `yes|no`, `yesterday`
-    or `yes-ish` is not a choice of yes."""
-    if not isinstance(brief, str):
-        return False
-    fenced = False
-    for line in brief.split("\n"):
-        if line.strip().startswith("```"):
-            fenced = not fenced
-        elif not fenced and line.lstrip(" \t").startswith(REVIEW_GUARD_MARKER):
-            if (line.lstrip(" \t")[len(REVIEW_GUARD_MARKER):] or " ")[0] in " \t\r.":
-                return True
-    return False
-
-
 def reviewer_round_models(rounds, prompt):
-    """The model words of the round rows a reviewer brief invokes: the `other` row of each `Round N of 3` marker, the `1 guard` row
-    when the brief carries the guard marker (on any round), and the fix verifier row on a fix verifier brief. A row the table lacks
-    gives no word, so a brief with no marker gives none."""
+    """The model words of the round rows a reviewer brief invokes: the row of each `Round N of 3` marker, and the fix verifier row
+    on a fix verifier brief. A row the table lacks gives no word, so a brief with no marker gives none."""
     words = [role_round_model(rounds, "reviewer", n) for kind, n in brief_markers(prompt) if kind.lower() == "round"]
-    if review_guard_marked(prompt):
-        words.append(role_round_model(rounds, "reviewer", "1", "guard"))
     if ("fixcheck", None) in marker_hits(prompt):
         words.append(role_round_model(rounds, "reviewer", ROLE_ROUND_FIX))
     return [word for word in words if word]
 
 
+def reviewer_lift_models(rounds, prompt):
+    """The model words that lift a reviewer spawn above its role row: reviewer_round_models, and the first round's row for a brief that is
+    the first round's (no later round, no fix verifier). Only the model check reads it: a model hold exempts a later round or a fix verifier,
+    never a first-round brief (hold_exempt reads reviewer_round_models)."""
+    words = reviewer_round_models(rounds, prompt)
+    first = role_round_model(rounds, "reviewer", "1")
+    return words + [first] if first and not fix_verifier_or_later_round(prompt) else words
+
+
 def reviewer_free_rounds(rounds, row):
-    """The rounds whose `other` round row for a reviewer is above `row` (the reviewer's role-row model), in order: the rounds a
-    `Round N of 3` marker lifts a reviewer. The first round is in it only when its `other` row is above the role's row."""
+    """The rounds whose round row for a reviewer is above `row` (the reviewer's role-row model), in order: the rounds a
+    `Round N of 3` marker lifts a reviewer. The first round is in it only when its first-round row is above the role's row."""
     rank = ROLE_MODEL_RANK.index(row)
-    found = {n for role, n, kind in set(ROLE_ROUND_FALLBACK) | set(rounds or ())
-             if role == "reviewer" and kind == "other" and n.isdigit()
+    found = {n for role, n in set(ROLE_ROUND_FALLBACK) | set(rounds or ())
+             if role == "reviewer" and n.isdigit()
              and (word := role_round_model(rounds, role, n)) and ROLE_MODEL_RANK.index(word) > rank}
     return tuple(sorted(found, key=int))
 
@@ -464,7 +566,7 @@ def hold_covers_role(hold, role) -> bool:
 
 def hold_exempt(spawn, role, rounds) -> bool:
     """True for a spawn the main rows already free from the row it runs under: a standing Opus role, an Explore on an audit
-    brief, a reviewer whose brief names a later round, a fix check or the guard marker. A hold that names no role leaves
+    brief, a reviewer whose brief names a later round or a fix check. A hold that names no role leaves
     these as they are; a role the hold names is followed, exempt or not."""
     brief = spawn.get("prompt")
     return (spawn.get("subagent_type") in OPUS_STANDING_ROLES
@@ -535,7 +637,7 @@ def role_model_one(tool_input, hold=None):
         if role == EXPLORE_ROLE and named < top and ("audit", None) in marker_hits(tool_input.get("prompt")):
             return "", "", False
         if role == "reviewer" and any(role_model_rank(word) >= named
-                                      for word in reviewer_round_models(rounds, tool_input.get("prompt"))):
+                                      for word in reviewer_lift_models(rounds, tool_input.get("prompt"))):
             return "", "", False
         if named > ROLE_MODEL_RANK.index(row):
             extra = ""
@@ -544,9 +646,6 @@ def role_model_one(tool_input, hold=None):
             if role == "reviewer":
                 free = reviewer_free_rounds(rounds, row)
                 extra = ROLE_REVIEWER_ROUND_REMEDY % (" or ".join(free), ", ".join("`Round %s of 3`" % n for n in free))
-                guard_row = role_round_model(rounds, role, "1", "guard")
-                if guard_row and ROLE_MODEL_RANK.index(guard_row) > ROLE_MODEL_RANK.index(row):
-                    extra += ROLE_REVIEWER_GUARD_REMEDY % REVIEW_GUARD_MARKER
                 extra += ROLE_REVIEWER_FIX_CHECK_REMEDY % (FIX_CHECK_MARKER, " or ".join(free))  # glossary-ok: the line keeps its names; only the rounds came from the rows
             if tool_input.get(BRIEF_UNREAD):
                 extra += ", or " + BRIEF_LITERAL_REMEDY
@@ -574,14 +673,14 @@ def role_model_one(tool_input, hold=None):
     return ROLE_NO_MODEL_REASON % ("" if row == ROLE_MODEL_RANK[0] else " (%s)" % row), ROLE_NO_MODEL_MATCH + role, False
 
 
-OPUS_STANDING_ROLES = ("Plan", "designer", "design-reviewer", REFUTER_ROLE)
+OPUS_STANDING_ROLES = ("Plan", "designer", REFUTER_ROLE)
 MODEL_SPAWN_HEAD = (
     "Rule (configuration): this spawn sets model %s, above its role's model. That model runs only on the owner's own "
     "typed words that name it for this spawn, or his `override`"
 )
-# Opus only: Plan, the designer, the design reviewer, the refuter and the Audit: Explore are Opus grants, and none covers Fable.
+# Opus only: Plan, the designer, the refuter and the Audit: Explore are Opus grants, and none covers Fable.
 MODEL_SPAWN_STANDING = (
-    ", except Plan, the designer, the design reviewer, the refuter and an Explore whose brief's first line carries the "
+    ", except Plan, the designer, the refuter and an Explore whose brief's first line carries the "
     "`%s` marker"
 )
 MODEL_SPAWN_TAIL = (
@@ -611,12 +710,12 @@ def opus_spawn_hit(tool: str, tool_input) -> tuple:
     """(model, role, brief_unread) of the first spawn in an Agent, Task or Workflow call that sets Opus with no standing grant,
     or sets Fable, else ("", "", False). `role` is the role the spawn names, "" for none. `brief_unread` is the spawn's BRIEF_UNREAD.
     A standing grant
-    is the role Plan, designer, design-reviewer or refuter, or an Explore whose brief's first non-blank line carries EXPLORE_AUDIT_MARKER (decision agent-model-cap).
+    is the role Plan, designer or refuter, or an Explore whose brief's first non-blank line carries EXPLORE_AUDIT_MARKER (decision agent-model-cap).
     It is an Opus grant: a spawn on Fable has none (opus_without_grant). Any other spawn above its role's model is
     refused (decision agent-model-cap), a reviewer on Opus too. The one rule is the same for both models: the refusal is
     lifted by a held model on the spawn's own model, by a step grant whose words name it, or by an override
     (override.take), so never_lifted does not read it."""
-    for spawn in spawn_inputs(tool, tool_input):
+    for spawn in spawn_inputs(tool, tool_input, loop_roles=True):
         if opus_without_grant(spawn):
             return str(spawn.get("model")), str(spawn.get("subagent_type") or ""), bool(spawn.get(BRIEF_UNREAD))
     return "", "", False

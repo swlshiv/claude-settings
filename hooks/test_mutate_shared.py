@@ -26,7 +26,9 @@ The fifth part pins the clean-layout control: a target's mutants count as kills 
 runs inside the MUTATE_JOBS cap, and a control that raises reads its mutants UNKNOWN too.
 
 The sixth part pins the family suites: a suite named `path::family` runs the file `path` with GUARD_FAMILY=family in
-its env, and the file part is what the profile's `tests` regex and the isfile check read.
+its env, and the file part is what the profile's `tests` regex and the isfile check read. A plain suite gets none of the
+mutant run's selectors (GUARD_FAMILY, MUTATE_ONLY, MUTATE_SHARD, MUTATE_SINCE), and a guard suite gets none of the last
+three (`mutate_guard.run_suite`).
 
 The seventh part pins mutate_sweep's clean-layout control: one filtered control per suite that has a chosen, unskipped
 mutant, on an unmutated scaffold in its own folder, removed before the next job starts. A red, empty or raising control
@@ -1089,6 +1091,37 @@ class GuardDriverErrorLinesTests(unittest.TestCase):
         self.assertErrorBlockSeen(result[3], "guard")
 
 
+class GuardDriverSelectorsTests(unittest.TestCase):
+    """`mutate_guard.run_suite` runs a fixture suite with none of the mutant run's selectors in its env: MUTATE_ONLY,
+    MUTATE_SHARD and MUTATE_SINCE are stripped. The caller sets all three, so a suite that inherits one prints FAIL. The
+    control runs the same suite with the three unset first, so a red comes from the strip and not from the fixture."""
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
+        self.config = os.path.join(self.run, "cfg")
+        os.makedirs(self.config)
+        write_files(self.run, {"test_selectors_suite.py": selector_suite(GUARD_DRIVER_SELECTORS)})
+        self.suite = os.path.join(self.run, "test_selectors_suite.py")
+        environ = mock.patch.dict(os.environ)
+        environ.start()
+        self.addCleanup(environ.stop)
+
+    def drive(self):
+        return mutate_guard.run_suite(self.suite, "GUARD_UNDER_TEST", os.path.join(self.run, "copy.py"), self.config)
+
+    def test_the_guard_driver_gives_its_suite_none_of_the_mutant_run_selectors(self):
+        for name in GUARD_DRIVER_SELECTORS:
+            os.environ.pop(name, None)
+        code, red, _ran, _seen = self.drive()
+        self.assertEqual((code, red), (0, []),
+                         "control: a guard suite with no selector in its env must pass, got code %r, FAIL %r" % (code, red))
+        os.environ.update({name: "1" for name in GUARD_DRIVER_SELECTORS})
+        code, red, _ran, _seen = self.drive()
+        self.assertEqual(red, [], "the guard driver's suite inherited a mutant run selector, so it printed FAIL: %r" % red)
+        self.assertEqual(code, 0, "the guard driver's suite exited %r with no FAIL line, not 0" % code)
+
+
 # A guard suite past its cap is a timeout of its mutant: the run goes on and scores it, apart from crashed, never as a
 # kill or a survivor (decision `mutation-report-scores-suites`). The cap is shrunk to
 # TIMEOUT_CAP at `_nowindow.run`, the one call run_suite makes for a suite, so a case runs in seconds. The slow suite
@@ -1357,6 +1390,17 @@ WIDGET_FAMILY_SUITE = ("import os\nimport sys\n\n"
                        "print('ok')\n")
 
 
+SELECTORS = ("GUARD_FAMILY", "MUTATE_ONLY", "MUTATE_SHARD", "MUTATE_SINCE")  # the env `run_suite_file` strips from a suite
+GUARD_DRIVER_SELECTORS = ("MUTATE_ONLY", "MUTATE_SHARD", "MUTATE_SINCE")  # the env `mutate_guard.run_suite` strips from a suite
+
+
+def selector_suite(names):
+    """A suite that prints FAIL and exits 1 when one of `names` is in its env, else prints ok."""
+    checks = "".join("if %r in os.environ:\n    print('FAIL: %s reached the suite')\n    sys.exit(1)\n" % (name, name)
+                     for name in names)
+    return "import os\nimport sys\n\n" + checks + "print('ok')\n"
+
+
 def make_files(root, files):
     """write_files, with each file's folder made first."""
     for rel in files:
@@ -1366,8 +1410,9 @@ def make_files(root, files):
 
 class FamilySuiteEngineTests(unittest.TestCase):
     """A suite named `path::family` is the file `path`, run with GUARD_FAMILY=family in its env. The profile's `tests`
-    regex and the isfile check read the part before `::`. A plain suite runs with GUARD_FAMILY unset. The cases that run a
-    family suite are red on the engine without the family split; the plain cases are its green control."""
+    regex and the isfile check read the part before `::`. A plain suite runs with no selector of the mutant run in its env
+    (SELECTORS). The cases that run a family suite are red on the engine without the family split; the plain cases are its
+    green control."""
 
     def setUp(self):
         self.run = _test_temp.run_folder()
@@ -1384,9 +1429,17 @@ class FamilySuiteEngineTests(unittest.TestCase):
         self.assertEqual(kind, "assert",
                          "suites/test_fam.py::x runs with GUARD_FAMILY=x, so its FAIL line reads red, got %r" % kind)
 
-    def test_a_plain_suite_runs_with_guard_family_unset(self):
-        kind, _seconds = mutate_shared.run_suite_file(self.folder, "suites/test_fam.py", 60)
-        self.assertEqual(kind, "pass", "a plain suite sets no GUARD_FAMILY, so the same file reads green, got %r" % kind)
+    def test_a_plain_suite_runs_with_the_mutant_run_selectors_unset(self):
+        make_files(self.folder, {"suites/test_selectors.py": selector_suite(SELECTORS)})
+        for name in SELECTORS:
+            os.environ.pop(name, None)
+        kind, _seconds = mutate_shared.run_suite_file(self.folder, "suites/test_selectors.py", 60)
+        self.assertEqual(kind, "pass", "control: a plain suite with no selector in its env must read green, got %r" % kind)
+        os.environ.update(GUARD_FAMILY="x", MUTATE_ONLY="NaN is no deadline", MUTATE_SHARD="1/2",
+                          MUTATE_SINCE="81a81f184cd0d81f9b6fb72f69daf3240a036218")
+        kind, _seconds = mutate_shared.run_suite_file(self.folder, "suites/test_selectors.py", 60)
+        self.assertEqual(kind, "pass", "a plain suite must not inherit the mutant run's selectors, so with them set in the "
+                                       "caller's env it must still read green, got %r" % kind)
 
     def test_score_target_reads_a_family_suite_by_its_path_and_kills_under_its_family(self):
         root = os.path.join(self.run, "root")
@@ -1611,7 +1664,7 @@ class CleanLayoutControlPerSuiteTests(unittest.TestCase):
     def test_the_control_runs_the_first_required_case_of_its_chosen_unskipped_entries(self):
         skipped_first = skipped_here(mutation("NaN is no deadline"))
         first = mutation("N <= 0 is no deadline")
-        second = mutation("the 7.5 s tail is ignored")
+        second = mutation("the tail row is ignored")
         self.assertEqual(len({required_of(e) for e in (skipped_first, first, second)}), 3,
                          "fixture: the three entries must name three different required cases")
         suite = SweepSuiteFake()
@@ -2340,6 +2393,42 @@ class LineFilterHome(unittest.TestCase):
                          % sorted(copies))
         shared = line_filter_functions(self.tree_of("mutate_shared.py"))
         self.assertTrue(calls_any(guard, shared), "hooks/mutate_guard.py calls no function of hooks/mutate_shared.py that holds the filter")
+
+
+class PrintSawTests(unittest.TestCase):
+    """print_saw prints the first WRONG_CAUSE_LINES_SHOWN lines as `saw:` lines, and its last line is the list's total.
+    The lists run 4 past the cut: enough for a cut and a total both to show."""
+
+    def printed(self, lines):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            mutate_shared.print_saw(lines)
+        return out.getvalue().splitlines()
+
+    def test_cut_list_keeps_the_first_lines(self):
+        # Control: holds on main too, so a red of the total test is the total and nothing else.
+        shown = mutate_shared.WRONG_CAUSE_LINES_SHOWN
+        lines = ["line %02d" % i for i in range(shown + 4)]
+        out = "\n".join(self.printed(lines))
+        for line in lines[:shown]:
+            self.assertIn("saw: %s" % line, out, "scope: print_saw drops a line it should show")
+        self.assertNotIn("saw: %s" % lines[-1], out, "scope: print_saw shows a line it should cut")
+
+    def test_cut_list_ends_with_the_total(self):
+        shown = mutate_shared.WRONG_CAUSE_LINES_SHOWN
+        lines = ["line %02d" % i for i in range(shown + 4)]
+        last = self.printed(lines)[-1].strip()
+        self.assertEqual(last, "saw: showing %d of %d" % (shown, len(lines)),
+                         "the cut list does not end with its total")
+
+    def test_uncut_list_ends_with_the_total(self):
+        last = self.printed(["line a", "line b"])[-1].strip()
+        self.assertEqual(last, "saw: total: 2", "the uncut list does not end with its total")
+
+    def test_empty_list_prints_nothing(self):
+        # No line to show and no count to give: the empty list prints no `saw:` line at all.
+        out = self.printed([])
+        self.assertEqual(out, [], "print_saw prints a line for an empty list: %r" % out)
 
 
 if __name__ == "__main__":
