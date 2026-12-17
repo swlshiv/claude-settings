@@ -1111,7 +1111,8 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 @media (max-width: 520px) { .keptend { justify-content: flex-start; } .keptend > .why { flex-basis: 100%; } }
 .askform { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 8px; }
 .askform > label { font-weight: 600; }
-.askform textarea { width: 100%; min-height: 88px; resize: vertical; padding: 8px 12px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--ground); }
+.askform { --box-pad: 8px; --box-bw: 1.5px; }
+.askform textarea { width: 100%; min-height: 88px; resize: vertical; padding: var(--box-pad) 12px; border: var(--box-bw) solid var(--line); border-radius: var(--r); background: var(--ground); }
 .askform textarea:focus-visible { border-color: var(--acc); }
 /* The hint and the buttons keep one grid: Send never moves when Copy ask shows beside it. Each keeps its own column, so a hidden
    slot leaves its track empty and Send stays flush with the box's right edge. */
@@ -1151,8 +1152,12 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 /* The head with Close stays put. Add to list and Send ask never scroll: the form does not scroll, its fields (.askfields) and the list under the buttons (.stack) each do. */
 .asksheet .sh-h { flex: none; min-width: 0; }
 .asksheet .askform { display: flex; flex-direction: column; background: none; border: 0; padding: 0; flex: 0 1 auto; min-height: 0; overflow: hidden; }
-.askfields { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 8px; align-content: start; }
+.askfields { flex: 0 1 auto; min-height: calc(1lh + 2 * var(--box-pad) + 2 * var(--box-bw)); overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 8px; align-content: start; }
 .askfields > label { font-weight: 600; }
+/* The fields never shrink below the box's first line (seatBox scrolls it into sight). Where that and the list's floor leave the form too little room, the list gives way
+   past its floor (fitSheet sets .squeezed), so the buttons stay put and the box is never the part that goes. */
+.asksheet.squeezed .askfields { flex-shrink: 1000000; }
+.asksheet.squeezed .tray { min-height: 0; }
 .asksheet .askrow { flex: none; }
 /* What gives way, in order: the list down to its floor (9.5rem: its head and about one ask), then the fields. The buttons never do, so the tray's shrink weight is large. */
 .asksheet .tray { flex: 0 1000 auto; min-height: 9.5rem; display: flex; flex-direction: column; overflow: hidden; }
@@ -1954,7 +1959,9 @@ const staleAnswer = (it, a) => { const at = ts(a.at), added = ts(it.added); retu
 // and the reply came after it, so the question is the owner's again. A plain pick asks nothing and never comes back. An item that waits, sits on a
 // lane, is filed, or is a ruling or closed keeps its place in Answered. A malformed `waits` counts as a wait, and a lane counts only when its
 // `lastAnswer.at` is this answer's `at` (stale_pages.py reads both the same way). A reply or answer with no readable time supersedes nothing.
-const asksBack = (it, a) => a.act !== "park" && a.act !== "close" && typeof a.note === "string" && a.note.trim() !== "" && a.note !== LEGACY_NOTE && (a.followup === true || (it.kind === "task" ? a.done !== true : a.choice === NONE));
+// A follow-up whose note box was cleared on Change still asks: it holds the messages he sent (stale_pages.py asks_back reads it the same way).
+const asksBack = (it, a) => a.act !== "park" && a.act !== "close" && ((typeof a.note === "string" && a.note.trim() !== "" && a.note !== LEGACY_NOTE && (a.followup === true || (it.kind === "task" ? a.done !== true : a.choice === NONE)))
+  || (a.followup === true && Array.isArray(a.messages) && a.messages.some((m) => m && typeof m.text === "string" && m.text.trim() !== "")));
 // A follow-up is a pick (or Mark done) sent with text: the pick is made, and only the question stays open (stale_pages.py asks_back reads the mark).
 const pickMade = (it, a) => (it.kind === "task" ? a.done === true : a.choice != null && a.choice !== NONE);
 // When he last asked. A follow-up's later messages move it, so a reply older than one has not answered it.
@@ -2189,7 +2196,11 @@ function answerBody(it, d, at) {
   if (!isRuling(it) && pickMade(it, body) && typed.trim()) body.followup = true;
   // A change keeps the messages he sent, each with its own time.
   const kept = keptChange(it);
-  if (kept) body.messages = messagesOf(kept);
+  if (kept) {
+    body.messages = messagesOf(kept);
+    // A cleared box must not lose a question triage has not answered: the new pick stays a follow-up, so the item waits on its reply.
+    if (pickMade(it, body) && body.followup !== true && !repliedSince(it, kept)) body.followup = true;
+  }
   return body;
 }
 // What an option read when the owner picked it: its id (null when it has none) and its label as "A: Red". The draft keeps this per picked key, so a move of the letters between the pick and Send cannot change what the answer saves (ruling R60).
@@ -2358,7 +2369,8 @@ function optCard(it, o, chosen) {
   const headKids = multi ? [h("span", { class: "tick" + (ranked ? "" : " mark"), "aria-hidden": "true" }, ranked && sel ? String(at + 1) : ""), key, lab] : [key, lab];
   const body = [
     h("p", { class: "how" + (on("how") ? " dif" : ""), id: "h-" + sfx }, mark("how"), o.how, tail("how"),
-      typeof o.note === "string" && o.note.trim() ? h("span", { class: "optnote" }, o.note) : null),
+      typeof o.note === "string" && o.note.trim() ? h("span", { class: "optnote" }, o.note) : null,
+      keptChange(it) && keptKeys(keptChange(it)).includes(o.key) ? h("span", { class: "optnote" }, "Your pick now.") : null),
     hasOptLinks(it) ? (linksOf(o).length ? h("div", { class: "links", id: "k-" + sfx }, linksOf(o).map(linkEl)) : h("span", { class: "nolinks" })) : null,
     h("div", { class: "tr", id: "t-" + sfx }, o.widens === true ? h("p", { class: "stake due dwarn widens" }, glyph("due"), h("span", {}, "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo")) : null, h("div", { class: "gain" + (on("gain") ? " dif" : "") }, mark("gain"), h("span", { class: "s", "aria-label": "You gain" }, "+"), h("span", {}, o.gain), tail("gain")), h("div", { class: "lose" + (on("lose") ? " dif" : "") }, mark("lose"), h("span", { class: "s", "aria-label": "You lose" }, "−"), h("span", {}, o.lose), tail("lose"))),
     rows ? null : star || h("span", { class: "nopick" })];
@@ -2687,7 +2699,7 @@ function keptBand(it, rec) {
   return h("div", { class: "keptpick" },
     h("span", { class: "g done", "aria-hidden": "true" }),
     h("p", { class: "what" }, ...standsWords(it, rec)),
-    h("p", { class: "acted" }, ...(filedFor(it, rec) ? [h("span", {}, who + " acted on it." + (home ? " Filed in" : "")), home ? homeTag(home) : null] : ["Goes to " + who + " to act on now."])),
+    h("p", { class: "acted" }, ...(filedFor(it, rec) ? [h("span", {}, leadName(who) + " acted on it." + (home ? " Filed in" : "")), home ? homeTag(home) : null] : ["Goes to " + who + " to act on now."])),
     h("button", { class: "btn quiet", type: "button", id: "keptchange-" + it.id, "aria-label": "Change your pick on No. " + it.n, disabled: blocked(it), onclick: () => changeKept(it, rec) }, "Change"));
 }
 function changeKept(it, rec) {
@@ -2772,8 +2784,9 @@ const typedAdd = (it) => String(state.add[it.id] || "").trim();
 const pendingAdds = () => state.items.filter((it) => (withTriage(it) || (keptBack(it) && !state.changing[it.id] && (state.draft[it.id] || {}).act !== "close")) && !blocked(it) && !state.adding[it.id] && !!typedAdd(it));
 const addedEntry = (it, text) => ({ n: it.n, act: "added", note: text, owner: it.owner });
 const notAdded = (e) => "Not added (" + (e && e.code || "error") + "). Your text is still in the box: copy it and paste it in chat.";
-// Re-read the answer, keep every message the owner sent, each with its own time, and write them back. The answer keeps its `at`. The writer's pinned
-// delete catches an add that lands between its read and its reply. Gives the record it replaced, or null when the question changed and nothing was written.
+// Re-read the answer, keep every message the owner sent, each with its own time, and write them back. The answer keeps its `at`. A pinned
+// delete (a close, or a reply to a question with no kept pick) catches an add that lands between the writer's read and its write. A reply to a kept pick deletes
+// nothing: the message is newer than every time in `lastAnswer`, so the writer has not read it and the question stays waiting (unreadByWriter). Gives the record it replaced, or null when the question changed and nothing was written.
 async function writeAdd(it, text) {
   const ref = state.db.collection("answers").doc(it.id), cur = await ref.get(), prior = cur.exists ? cur.data() : null;
   // A kept pick may hold no record, only `lastAnswer`: the message then writes one.
@@ -2936,7 +2949,7 @@ function buildCard(it) {
   let main;
   // A change shows the options with the pick marked, the thread, and two presses: keep it, or send a different one.
   const changeRow = (first) => h("div", { class: "keptend" }, h("p", { class: "why" }, changeWhy(it, changed)), first,
-    h("button", { class: "btn alt", type: "button", id: "keptkeep-" + it.id, onclick: () => keepPick(it) }, "Keep my pick"), ...cardSend(it));
+    h("button", { class: "btn alt", type: "button", id: "keptkeep-" + it.id, onclick: () => keepPick(it) }, it.kind === "task" ? "Keep it done" : "Keep my pick"), ...cardSend(it));
   if (it.kind === "decision") {
     // data-d names each option's pictures, so a pick keeps the frames already drawn (see syncOpts).
     const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "")).join("+")).join() : null });
@@ -3533,6 +3546,8 @@ function replyRow(r, named) {
   const pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
   // A kept pick's card is back in its tier, so its row leads there and its two other presses stand back.
   const kept = !!it && !!keptOf(it);
+  // Before the filing receipt a kept pick is only on its way: the row says what the card says.
+  const onWay = kept && !filedFor(it, keptOf(it));
   const toggle = () => {
     if (open) delete strip.open[key]; else strip.open[key] = strip.kept[key] = true;
     if (strip.nudge && strip.nudge.key === key) strip.nudge = null;
@@ -3557,7 +3572,7 @@ function replyRow(r, named) {
       it ? (pick ? h("p", { class: "rs-you" }, pick) : null)
         : h("p", { class: "rs-you" }, h("span", { class: "rs-who" }, "You asked" + (fmt(l.at) ? ", " + fmt(l.at) : "")), l.text),
       h("p", { class: "rs-reply" }, h("span", { class: "rs-who" }, by + (r.at ? ", " + fmt(it ? it.replied : l.answered) : "")), reply),
-      h("div", { class: "rs-acts" }, home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
+      h("div", { class: "rs-acts" }, onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
         kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
         h("button", { class: kept ? "btn quiet" : "btn alt", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
         h("button", { class: kept ? "btn quiet" : "btn", type: "button", onclick: close }, "Close")),
@@ -3861,11 +3876,16 @@ function armClose(p, ms, seen) {
 // The send receipts stay beside the open sheet while its whole content fits with them there. Else they give way, so the Ask box is in sight. Each call decides
 // from the layout with the receipts shown, so the answer does not depend on what the last call decided.
 function fitSheet() {
-  const box = $("sent");
+  const box = $("sent"), sheet = $("askSheet");
   box.classList.remove("behind");
+  sheet.classList.remove("squeezed");
   syncBarH();
   const clipped = () => [$("askFields"), $("askForm"), $("askStack").querySelector(".stack")].some((e) => e && e.scrollHeight > e.clientHeight + 1);
   if (!$("askSheet").hidden && !box.hidden && clipped()) { box.classList.add("behind"); syncBarH(); }
+  // The fields keep the box's first line, so a form that still overflows has its list too tall for the room: the list gives way past its floor.
+  const form = $("askForm");
+  if (!sheet.hidden && form.scrollHeight > form.clientHeight + 1) sheet.classList.add("squeezed");
+  if (!sheet.hidden) keepBoxLine();
   holdSent();
   paintSentUndo();
   paintStackEarlier();
@@ -4186,6 +4206,8 @@ const SESSION_IDS = /\b(?:session[ _])?(?:local_)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-
 const sessionName = (s) => String(s).replace(SESSION_IDS, "").replace(/\(\s*[,;]?\s*(?:\)|$)/g, "").replace(/\(\s*[,;]\s*/g, "(").replace(/\s*[,;]\s*\)/g, ")").replace(/\s+/g, " ").replace(/ ([,;)])/g, "$1").trim();
 const writerId = () => { const w = state.meta && state.meta.writer; return typeof w === "string" && w.trim() ? w.trim() : "triage"; };
 const askWriter = () => (sessionName(writerId()) || "triage").slice(0, MAX_OWNER);
+// A name that starts a sentence: the fallback "triage" is a word there, so it takes a capital. A session's own name is kept as it is.
+const leadName = (n) => (n === "triage" ? "Triage" : n);
 const askReply = (a) => (typeof a.reply === "string" ? a.reply.trim() : "");
 const ownerId = (a) => (typeof a.owner === "string" && a.owner.trim() ? a.owner.trim() : writerId());
 const askOwner = (a) => (typeof a.owner === "string" && a.owner.trim() ? (sessionName(a.owner) || "a session").slice(0, MAX_OWNER) : askWriter());
@@ -4375,7 +4397,7 @@ function lineSpec() {
 // The box's receipt: who has the asks, what they are about when all share one item, and where the reply shows.
 function sentWords(a) {
   const n = a.texts.length, one = n === 1, about = a.abouts[0] && a.abouts.every((x) => x === a.abouts[0]) ? a.abouts[0] : null;
-  return [(a.total > n ? n + " of " + a.total + " sent. " : "") + askWriter() + " has your " + (one ? "ask" : n + " asks") + (about ? " about " : ""),
+  return [(a.total > n ? n + " of " + a.total + " sent. " : "") + leadName(askWriter()) + " has your " + (one ? "ask" : n + " asks") + (about ? " about " : ""),
     ...(about ? [h("span", { class: "nobr" }, "No. " + about)] : []), ". The " + (one ? "reply shows" : "replies show") + " at the top of the page."];
 }
 // Paints the line in its holder: the bar's #askLine or a thread's .replyend, where it comes first. The holder keeps its last words, so a repaint with the same words changes nothing.
@@ -4440,11 +4462,22 @@ function paintStackEarlier() {
   const text = n ? n + " earlier" : "";
   if (line.textContent !== text) line.textContent = text;
 }
+// The fields show their end, where the Ask box is. When they are too short for the whole box, its top shows instead, so its first line is in sight.
+function seatBox() {
+  const fields = $("askFields"), top = $("askText").getBoundingClientRect().top - fields.getBoundingClientRect().top + fields.scrollTop;
+  fields.scrollTop = Math.min(fields.scrollHeight, top);
+}
+// The box's first line is the fields' least height. When a change of room leaves it out of sight below the fields' window, the box is seated again. A fields' scroll
+// the owner made up to the About choices stays, since it leaves the box above the window, not below it.
+function keepBoxLine() {
+  const fields = $("askFields"), fr = fields.getBoundingClientRect(), tr = $("askText").getBoundingClientRect();
+  if (fr.height > 0 && tr.top + parseFloat(getComputedStyle(fields).minHeight) > fr.bottom + 1) seatBox();
+}
 // After a new ask, and on open: the fields show their end, where the Ask box is, and the newest ask lands at the list's foot, or at its own top
 // when it is taller than the list, as landSent lands a receipt.
 function landStack() {
-  const fields = $("askFields"), list = $("askStack").querySelector(".stack");
-  fields.scrollTop = fields.scrollHeight;
+  const list = $("askStack").querySelector(".stack");
+  seatBox();
   if (list) {
     const newest = list.lastElementChild, tall = newest.offsetHeight > list.clientHeight;
     list.scrollTop = tall ? Math.floor(newest.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop) : list.scrollHeight;
