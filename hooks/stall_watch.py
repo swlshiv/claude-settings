@@ -152,7 +152,7 @@ Stop: stall_watch.py --stop
   "Stop", "additionalContext": ...}} line that names the PR, the tool and the id, and tells the session to delete it. It
   does not block. A gh pr close, a return to draft, a bin/merge with no --confirm and a PR closed by hand print none;
   a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
-  numbered wait left open with a check-in not yet fired costs one `gh api` read of the PR's state, at most
+  numbered wait left open with a check-in not yet fired, or with a desktop Auto-fix ask, costs one `gh api` read of the PR's state, at most
   PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) is a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
@@ -1786,11 +1786,13 @@ def app_watch(watch, tool, inp_text, result):
 def app_watches(watch, number, repo):
     """True when the app's newest call for this PR turned its watch on. A wait that names its repo (repo) reads only that
     repo's PR. A wait that names none (a bare `gh pr ready N`) cannot tell the session's repo from another, so it
-    reads the newest call for that number in any repo (known gap, decision ci-wait-reads-run-status)."""
+    reads the newest call for that number in any repo (known gap, decision ci-wait-reads-run-status). A bare ready
+    wait has number '' and no PR to compare, so it reads the newest call for any PR; the caller passes only the calls
+    made since that ready call."""
     want = repo_key(repo)
     on = None
     for (r, n), v in watch.items():
-        if n == number and (want is None or r == want):
+        if (n == number or number == "") and (want is None or r == want):
             on = v
     return on is True
 
@@ -1808,9 +1810,9 @@ def app_refusal(refused, inp_text, result):
 
 
 def app_refused(refused, number, repo):
-    """True when the app refused Auto-fix for this PR (app_refusal). Same repo rule as app_watches."""
+    """True when the app refused Auto-fix for this PR (app_refusal). Same repo and bare-wait rules as app_watches."""
     want = repo_key(repo)
-    return any(n == number and (want is None or r == want) for r, n in refused)
+    return any((n == number or number == "") and (want is None or r == want) for r, n in refused)
 
 
 def scan_ci_wait(transcript):
@@ -1853,6 +1855,7 @@ def scan_ci_wait(transcript):
     stale = {}  # PR -> check-in ids a replaced draft wait held: its merge still cancels them
     watch = {}  # (repo key, PR number) -> true when the desktop app watches it
     refused = set()  # (repo key, PR number) the app refused Auto-fix for: it cannot be set
+    bare_watch, bare_refused = {}, set()  # the same two, kept only since the newest ready call: a bare ready wait reads these
     apps = {}  # call id of a desktop app call -> (tool, input text), until its result is read
     id_marks = set()  # the ids of those calls, and of each tracked call, as bytes: a result line holds no CI word, only the id of its call
     prs = OpenedPRs()  # the PRs this session opened, and the branches and heads that tie a status read to one
@@ -1910,6 +1913,7 @@ def scan_ci_wait(transcript):
                         tool, inp_text = apps.pop(ev[1])
                         if tool == "set_monitor":
                             app_refusal(refused, inp_text, ev[2])
+                            app_refusal(bare_refused, inp_text, ev[2])
                     entry = tracked.pop(ev[1], None) if isinstance(ev[1], str) else None
                     if entry is None or ev[4]:  # not tracked, or a refused call that never ran
                         continue
@@ -1938,7 +1942,9 @@ def scan_ci_wait(transcript):
                     continue
                 if ev[0] == "appresult":
                     if ev[1] in apps:
-                        app_watch(watch, *apps.pop(ev[1]), ev[2])
+                        app_call = apps.pop(ev[1])
+                        app_watch(watch, *app_call, ev[2])
+                        app_watch(bare_watch, *app_call, ev[2])
                     continue
                 if ev[0] == "checkin":
                     kinds[ev[1]], texts[ev[1]] = ev[3], ev[2]
@@ -1953,6 +1959,8 @@ def scan_ci_wait(transcript):
                     marks.append([ev[2], wait and [wait[0], set(wait[1]), wait[2], wait[3], wait[4]]])
                     replaced(wait or last)
                     wait, last, parked = [ev[1], set(), ev[3], "ready", ev[4]], None, None
+                    bare_watch.clear()
+                    bare_refused.clear()
                     continue
                 if ev[0] == "failed" and ev[2]:
                     ids = [m[0] for m in marks]
@@ -1995,13 +2003,14 @@ def scan_ci_wait(transcript):
         live = (wait[0], wait[2], [(wait[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
                                    if c in held(wait) and placed[c][0] not in gone])
     open_pr = wait[0] if wait and not wait[1] else None
-    autofix = bool(wait) and app_watches(watch, wait[0], wait[2])
+    autofix = bool(wait) and wait[0] != "" and app_watches(watch, wait[0], wait[2])
     # A desktop ready wait that holds a check-in still needs Auto-fix, unless the app refused it for this PR. A draft wait that
     # holds its own check-in leaves the ask of the ready wait it replaced (parked) in place. A bare ready call names no PR
-    # number, so its ask names '' and the caller prints "(this branch)": no set_monitor or refusal can match it to clear the ask.
+    # number, so its ask names '' and the caller prints "(this branch)": any set_monitor or refusal since that ready call clears it.
     src = wait if wait and wait[3] == "ready" else (parked if wait and wait[3] == "draft" and wait[1] else None)
-    ask_autofix = src[0] if (src and src[1] and desktop and not app_watches(watch, src[0], src[2])
-                             and not app_refused(refused, src[0], src[2])) else None
+    seen_watch, seen_refused = (bare_watch, bare_refused) if src and src[0] == "" else (watch, refused)
+    ask_autofix = src[0] if (src and src[1] and desktop and not app_watches(seen_watch, src[0], src[2])
+                             and not app_refused(seen_refused, src[0], src[2])) else None
     return open_pr, cancels, live, desktop, autofix, ask_autofix
 
 
@@ -2040,7 +2049,7 @@ def pr_state(repo, number):
     """'open', 'merged' or 'closed' for a PR, read from GitHub REST with one `gh api` call (a read by number, never a
     search). repo is owner/name, or None for the repo of the session's cwd. Raises when the read fails: no gh, a
     timeout, a non-zero exit or an answer that is none of the three. stop() calls it at most once per Stop, and only
-    for a numbered CI wait that still has an unfired check-in to cancel."""
+    for a numbered CI wait that has an unfired check-in to cancel or a desktop Auto-fix ask to print."""
     if not PR_NUMBER.match(str(number)) or (repo is not None and not REPO_SLUG.match(repo)):
         raise ValueError("PR or repo name unreadable")
     cwd = SESSION_CWD if SESSION_CWD and os.path.isdir(SESSION_CWD) else None
@@ -2186,8 +2195,9 @@ def stop():
             pr, cancels, live, desktop, autofix, ask_autofix = scan_ci_wait(call["transcript_path"])
             if live:
                 # The one GitHub read of a Stop. A numbered wait the transcript left open may have been merged by hand:
-                # read it only when a check-in not yet fired could need deleting. A wait with no check-in starts no
-                # process, so its ask can name a PR merged by hand. A PR closed by hand prints no line (merge only).
+                # read it only when a check-in not yet fired could need deleting, or a desktop Auto-fix ask could name a PR
+                # merged or closed by hand. A merged PR with an unfired check-in prints its cancel line; an ask is dropped
+                # for a PR that is not open.
                 number, repo, kept = live
                 unfired = any(not has_fired(c[3], now) for c in kept)
                 if unfired or ask_autofix == number:  # the ask's read is for a desktop wait only: ask_autofix is None elsewhere
