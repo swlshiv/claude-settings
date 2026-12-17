@@ -1212,6 +1212,7 @@ FAKE_TOKEN = "tok-test-123"
 PARENT_TOKEN = "tok-parent-456"
 TOKEN_KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 FAKE_KEY = "fk-test-01"  # a fake API key: under 12 characters, not shaped like a real `sk-ant-` key
+FAKE_KEY2 = "fk-test-02"  # a second fake key, for a key list
 PARENT_KEY = "fk-par-02"  # the parent process's own key: the child must never get it
 KEY_KEY = "ANTHROPIC_API_KEY"
 HOOK_KEY_ENV = "HOOK_API_KEY"
@@ -1286,6 +1287,15 @@ def case_token_t1_file_reaches_child_env():
         ("key file", lambda cfg: _key_file(cfg, FAKE_KEY + "\n"), {}, {KEY_KEY: FAKE_KEY}, (TOKEN_KEY,)),
         # Catches: HOOK_API_KEY in the environment (the cloud route) is not read, or not given to the child.
         ("key env", lambda cfg: None, {"hook_key_env": FAKE_KEY}, {KEY_KEY: FAKE_KEY}, (TOKEN_KEY,)),
+        # Catches: a comma-separated HOOK_API_KEY is not split, so the child gets the whole list as its one key.
+        ("key env comma list", lambda cfg: None, {"hook_key_env": FAKE_KEY + "," + FAKE_KEY2}, {KEY_KEY: FAKE_KEY}, (TOKEN_KEY,)),
+        # Catches: a newline-separated HOOK_API_KEY is not split, so the child gets the whole list as its one key.
+        ("key env newline list", lambda cfg: None, {"hook_key_env": FAKE_KEY + "\n" + FAKE_KEY2}, {KEY_KEY: FAKE_KEY}, (TOKEN_KEY,)),
+        # Catches: spaces around the keys of an env list reach the child's key.
+        ("key env spaces", lambda cfg: None, {"hook_key_env": " " + FAKE_KEY + " , " + FAKE_KEY2 + " "}, {KEY_KEY: FAKE_KEY}, (TOKEN_KEY,)),
+        # Catches: a key file's blank lines and surrounding spaces stay in the child's key.
+        ("key file blanks and spaces", lambda cfg: _key_file(cfg, "  " + FAKE_KEY + " \n\n" + FAKE_KEY2 + "\n"), {},
+         {KEY_KEY: FAKE_KEY}, (TOKEN_KEY,)),
     )
     for label, setup, kwargs, present, absent in rows:
         captured = {}
