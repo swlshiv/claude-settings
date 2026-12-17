@@ -785,7 +785,7 @@ def judge_outcome(verdict, error):
 
 
 JUDGE_FAILURES = []  # [(judge name, outcome, cause)] of this process's failed judge calls, in call order. No file, no log: it lives as long as the hook
-JUDGE_CAUSE_CAP = 240  # characters of a failed call's cause in the alert
+JUDGE_CAUSE_CAP = 240  # time-pinned-ok: only how many characters of a failed call's cause the alert shows
 JUDGE_ALERT_HEAD = "Judge call failed"  # the lead of the shared alert; every judge hook shows it through with_judge_alert
 
 
@@ -931,7 +931,7 @@ def _envelope_cause(stdout, scrub, only_errors):
     return scrub(head + " ".join(result.split()))[:ENVELOPE_CAUSE_CAP]
 
 
-ENVELOPE_CAUSE_CAP = 200  # characters of the envelope's cause in an error
+ENVELOPE_CAUSE_CAP = 200  # time-pinned-ok: only how many characters of the envelope's cause an error shows
 
 
 def _run_model(prompt, model, timeout, shape, effort):
