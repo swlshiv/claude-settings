@@ -10,6 +10,7 @@ hooks/test_session_start.py and hooks/test_question_form.py import this file as 
 """
 import ast
 import errno
+import hashlib
 import importlib.util
 import io
 import json
@@ -1977,6 +1978,17 @@ def reader_hits(src, name="<source>"):
     return sorted(set(found))
 
 
+_FOUND = {}  # reader_hits by file name and source digest: a text that two trees share is parsed once per run
+
+
+def found_in(rel, src):
+    """reader_hits(src, rel), memoized on the text. A replay's two trees and the live tree share most files."""
+    key = (rel, hashlib.sha256(src.encode("utf-8")).digest())
+    if key not in _FOUND:
+        _FOUND[key] = reader_hits(src, rel)
+    return _FOUND[key]
+
+
 def scan(sources):
     """-> ({(file, function): [(line, what), ...]}, [file:line of each file that does not parse]) for {file: source}."""
     hits, unread = {}, []
@@ -1984,7 +1996,7 @@ def scan(sources):
         if rel == HOME:
             continue
         try:
-            found = reader_hits(sources[rel], rel)
+            found = found_in(rel, sources[rel])
         except SyntaxError as err:
             unread.append("%s:%s" % (rel, err.lineno))
             continue
@@ -2074,10 +2086,12 @@ def growth_repo(name):
 
 
 class StepReadersOneHome(unittest.TestCase):
-    """Cost: runs only inside a test run. Reads each repo .py file twice from disk, once for the scan and once for the KEPT
-    check. Starts git for the replay (one `git archive` for each incident commit and for its parent, four in all, only when
-    present) and for each growth case (its own repo under the run folder). Writes only into the run folder, which teardown
-    removes. Adds no timer. The growth check takes its base ref from its caller: a test never reads origin/main."""
+    """Cost: runs only inside a test run. Reads each repo .py file from disk once per live scan, and parses each distinct
+    text once per run (found_in), so the two live scans and the replays share their parses. The replay parses only the
+    files its commit changed. Starts git for the replay (one `git archive` for each incident commit and for its parent,
+    four in all, only when present) and for each growth case (its own repo under the run folder). Writes only into the
+    run folder, which teardown removes. Adds no timer. The growth check takes its base ref from its caller: a test never
+    reads origin/main."""
 
     def test_no_read_of_a_step_or_ruled_store_folder_outside_kept(self):
         hits, unread = scan(live_sources())
@@ -2147,8 +2161,11 @@ class StepReadersOneHome(unittest.TestCase):
         parent, commit = tree_sources(rev + "^"), tree_sources(rev)
         if parent is None or commit is None:
             self.skipTest("unknown: git cannot give %s or its parent here (a shallow clone has none of the older commits)" % rev[:10])
-        parent_hits, parent_unread = scan(parent)
-        commit_hits, commit_unread = scan(commit)
+        # A reader is judged from its own file's text, so a file the commit did not change flags the same pairs in both trees:
+        # only the changed files can add a pair over the parent. Scanning them alone keeps the replay's flagged set the same.
+        changed = [name for name in sorted(set(parent) | set(commit)) if parent.get(name) != commit.get(name)]
+        parent_hits, parent_unread = scan({name: parent[name] for name in changed if name in parent})
+        commit_hits, commit_unread = scan({name: commit[name] for name in changed if name in commit})
         if parent_unread or commit_unread:
             self.skipTest("unknown: a file of %s does not parse: %s" % (rev[:10], ", ".join(parent_unread + commit_unread)))
         flagged = sorted(pair for pair in commit_hits if pair not in parent_hits)  # KEPT as the parent's readers were
