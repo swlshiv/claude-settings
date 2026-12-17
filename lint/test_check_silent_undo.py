@@ -633,6 +633,13 @@ class OneLineAtItsPlace(unittest.TestCase):
         self.scope(copies_in_head=1)
         self.assertEqual(self.r.verdict(), [])
 
+    def test_a_removed_line_put_back_in_its_own_place_is_still_an_undo(self):
+        self.r.put("cases.txt", self.BASE + self.NEW_DEF)
+        self.r.commit("add case_new, and put the snapshot line back in case_cut_overflow")
+        self.scope(copies_in_head=2)
+        got = self.r.verdict()
+        self.assertTrue(any("cases.txt" in p and "hunk reversed" in p for p in got), got)
+
 
 class Stale(unittest.TestCase):
     """Single-parent form: main gained lines after the branch was cut, and
