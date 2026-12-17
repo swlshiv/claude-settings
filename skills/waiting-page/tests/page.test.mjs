@@ -7654,6 +7654,26 @@ for (const [width, height] of NOT_TOLD_RCPT_SIZES) {
     assert.ok(undo >= 0.99, `with the sheet open, the send receipt behind it, Undo is ${Math.round(undo * 100)}% in view at ${width} by ${height} (99% or more)`);
   });
 }
+// The not-told ask receipt's note, with one send receipt beside it and the sheet shut. The ask is sent first, then the card Send. The note is whole,
+// or the bar is at its cap and the note scrolls inside its receipt to its end. A cut note with room left in the bar fails at the cap check.
+const NOT_TOLD_SHUT_SIZES = [[568, 320], [667, 375], [390, 700], [360, 480], [375, 667], [360, 640]];
+for (const [width, height] of NOT_TOLD_SHUT_SIZES) {
+  test(`ask receipt: not told, with one send receipt and the sheet shut, the note is whole, or the bar is at its cap and the note scrolls to its end, at ${width} by ${height}`, async (t) => {
+    const page = await askAndSendReceipts(t, width, height, null, { comments: { can: "no_session" }, askFirst: true }); if (!page) return;
+    const told = await page.waitForFunction(() => /No session was told/.test(document.getElementById("askLine").textContent), null, { timeout: 3000 }).then(() => true, () => false);
+    assert.equal(told, true, "the ask receipt does not say no session was told, so the note is not tested in that state");
+    await waitFrames(page);
+    const whole = await page.evaluate(() => window.__shown("#askRcpt .sline"));
+    if (whole >= 0.99) return;
+    // Under 340 px high the bar may take 14rem while an ask receipt and a send receipt both show (page.html, the max-height rule under 340 px high).
+    const bar = await page.evaluate(() => document.getElementById("bar").getBoundingClientRect().height), cap = height < 340 ? 14 * 16 : barCap(height);
+    assert.ok(Math.abs(bar - cap) <= 1, `with one send receipt and the sheet shut at ${width} by ${height}, the not-told note is ${Math.round(whole * 100)}% in view and the bar is ${Math.round(bar)} px, not its ${Math.round(cap)} px cap: the bar has room, so the note should show whole (99% or more needed)`);
+    await page.evaluate(() => { const s = document.getElementById("askLine"); s.scrollTop = s.scrollHeight; });
+    await waitFrames(page);
+    const last = await lastWordLineShown(page);
+    assert.ok(last >= 0.99, `with the bar at its ${Math.round(cap)} px cap at ${width} by ${height}, the not-told note's last line is ${Math.round(last * 100)}% in view after the note scrolls to its end (99% or more needed)`);
+  });
+}
 // A send receipt that the open sheet hides is still on its clock. The page's clock runs 9 s, past the 8 s Undo window, while the sheet
 // hides the receipt. Once the sheet closes the receipt is still in view and offers no Undo send: no Undo outlives 8 s, since sessions route an answer at 10 s.
 // The two short heights are where the sheet hides the receipt. The control below sends the same receipt with no sheet open.
