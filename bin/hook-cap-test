@@ -13,7 +13,6 @@
 # classify() is pure and importable: load this file with importlib.machinery.SourceFileLoader (it has no .py suffix).
 # Exit 0 on a plan, a classification or a finished run; 1 when the run or its transcript failed; 2 on bad use or no claude binary.
 import argparse
-import glob
 import json
 import os
 import shutil

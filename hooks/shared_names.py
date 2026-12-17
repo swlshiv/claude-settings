@@ -90,7 +90,7 @@ MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + 
 RELAY_LINE = 'Grant: "{words}" (owner, {when}) covers {act}'
 
 
-def relay_line_re():
+def relay_line_re() -> "re.Pattern[str]":
     """RELAY_LINE as a compiled pattern with groups `words`, `when` and `act`: `words` runs to the last `" (owner, ` on the line."""
     fields = {"words": r".+", "when": r"[^)]*", "act": r".*"}
     parts = []
