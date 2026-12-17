@@ -843,20 +843,58 @@ class RunStepBinding(unittest.TestCase):
                 self.assertIsNotNone(if_problem(mutated, IF_VALUES[MACOS_STEP]),
                                      f"the whole compare passed the negated if value {mutant!r}")
 
-    def test_the_windows_run_step_still_runs_the_listed_windows_files(self):
+    def run_windows_shards(self, windows, macos=MAC_ONE):
+        """-> [(the shard's items, process, recorded lines, verdict calls)], one per windows-latest entry the selector writes for `windows`.
+        Each shard runs through the Windows run step with its own matrix values."""
         bash = [s for s in run_steps() if has_value(s, COMMANDS_WINDOWS) and (step_key(s, "shell") or "").strip() == "bash"]
         self.assertTrue(bash, "no bash run step reads commands_windows")
-        sel = selector_outputs(WIN_FULL, MAC_ONE)
-        entry = next((e for e in entries_of(sel["matrix"]) if e.get("os") == "windows-latest"), None)
-        self.assertIsNotNone(entry, "the selector wrote no windows-latest entry for a Windows list")
+        sel = selector_outputs(windows, macos)
+        entries = [e for e in entries_of(sel["matrix"]) if e.get("os") == "windows-latest"]
+        self.assertTrue(entries, "the selector wrote no windows-latest entry for these Windows items")
         outputs = job_outputs(job_block(read_lane(), "touched"))
-        env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bash[0]).items()}
-        proc, recorded, calls = run_step(bash[0], env_values, "Windows")
-        self.assertEqual(proc.returncode, 0, f"the Windows run step exits {proc.returncode}: {proc.stderr.strip()}")
-        self.assertEqual(recorded, [f"{WIN_CMD} {f}" for f in WIN_FULL],
-                         "the Windows run step runs other files or another interpreter than the listed Windows files")
-        self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{WIN_CMD} {f}") for f in WIN_FULL],
-                         "the Windows run step does not run each listed file through bin/verdict with the hang stop and the full log")
+        shards = []
+        for entry in entries:
+            env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bash[0]).items()}
+            proc, recorded, calls = run_step(bash[0], env_values, "Windows")
+            shards.append((json.loads(entry["files"]), proc, recorded, calls))
+        return shards
+
+    def test_the_windows_run_step_still_runs_the_listed_windows_files(self):
+        ran = []
+        for n, (files, proc, recorded, calls) in enumerate(self.run_windows_shards(WIN_FULL)):
+            with self.subTest(shard=n):
+                self.assertEqual(proc.returncode, 0, f"the Windows run step exits {proc.returncode}: {proc.stderr.strip()}")
+                self.assertEqual(recorded, [f"{WIN_CMD} {f}" for f in files],
+                                 "the Windows run step runs other files or another interpreter than its shard's listed Windows files")
+                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{WIN_CMD} {f}") for f in files],
+                                 "the Windows run step does not run each listed file through bin/verdict with the hang stop and the full log")
+            ran += files
+        self.assertEqual(sorted(ran), sorted(WIN_FULL), "the Windows shards together do not run each listed Windows file once")
+
+    def test_a_windows_class_half_runs_through_class_shard_with_its_i_of_n(self):
+        unit = "merge/test_merge.py::RedMainBrake"  # the real table gives this class the parts its row names
+        with open(os.path.join(os.path.dirname(SELECTOR), "suite-seconds.json"), encoding="utf-8") as f:
+            parts = json.load(f)["windows_units"][unit]["parts"]
+        shards = self.run_windows_shards([unit])
+        items = sorted(item for files, _, _, _ in shards for item in files)
+        self.assertEqual(items, sorted(f"{unit}::{i}/{parts}" for i in range(1, parts + 1)),
+                         "the Windows items are not the halves the split class's row gives")
+        want = []
+        for item in items:
+            path, cls, half = item.split("::")
+            want.append(f"{WIN_CMD} .github/scripts/class-shard.py {path} {cls} {half}")
+        ran = [line for _, _, recorded, _ in shards for line in recorded]
+        self.assertEqual(sorted(ran), sorted(want), "a half does not run through class-shard.py with its class and its i/n")
+        self.assertEqual(sorted(c for _, _, _, calls in shards for (_, _, c) in calls), sorted(want),
+                         "a half does not reach bin/verdict as its class-shard.py command")
+
+    def test_a_whole_windows_class_runs_by_name_with_no_class_shard(self):
+        unit = "merge/test_merge.py::Plain"  # the real table does not split this class: one item, run whole
+        shards = self.run_windows_shards([unit])
+        items = [item for files, _, _, _ in shards for item in files]
+        self.assertEqual(items, [unit], "the whole class is not one Windows item")
+        ran = [line for _, _, recorded, _ in shards for line in recorded]
+        self.assertEqual(ran, [f"{WIN_CMD} merge/test_merge.py Plain"], "a whole class is not run by name, or runs through class-shard.py")
 
     def test_the_linux_run_step_reads_its_own_shards_commands_and_files(self):
         bound = [s for s in run_steps() if has_value(s, MATRIX_COMMANDS)]
