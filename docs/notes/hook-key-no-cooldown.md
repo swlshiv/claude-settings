@@ -1,1 +1,0 @@
-- hook-key-no-cooldown: the hook key list keeps no cooldown or state file, so a dead key is tried first on every call, and each call pays one failed child start until the owner fixes that key (`hooks/decision_watch.py` `_run_model`). Seen: 2026-12-17 x1

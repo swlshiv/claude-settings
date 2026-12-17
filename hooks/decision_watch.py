@@ -615,7 +615,7 @@ JUDGE_INSTRUCTIONS = (
 # one, or one that cannot be opened means the next route. A file that opens but is not text fails
 # closed: no call is made. The parent's own `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` are
 # never passed (the allowlist stays closed), and `_scrubber` removes every stored key and the child's token from any
-# error text `_run_model` returns. No cooldown: a dead key is tried first on every call (note hook-key-no-cooldown). See docs/decisions/reply-judge-samples-never-refuses.md.
+# error text `_run_model` returns. No cooldown: a dead key is tried first on every call (debt hook-key-no-cooldown). See docs/decisions/reply-judge-samples-never-refuses.md.
 CREDENTIALS_FILENAME = ".credentials.json"
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 KEY_ENV = "ANTHROPIC_API_KEY"  # the name the child reads; the parent's value under this name is never copied
@@ -664,9 +664,12 @@ def _hook_keys():
 
 
 # The child's error text that moves a call to the next key: a login, billing or limit failure. Lowercase phrases, matched in
-# the lowercased stdout and stderr of a child that exited non-zero. UNMEASURED: no one has read the real texts a provider
-# sends for these failures, so the list is a first guess (docs/decisions/reply-judge-samples-never-refuses.md). A timeout, an
-# answer of the wrong shape and a crash never match: they are not the key's fault, so the call returns them as one key does.
+# the lowercased stdout and stderr of a child that exited non-zero. A phrase of digits (a status code) matches only as a whole
+# token, so `1403` and `req_011CV401abc` do not hold `403` and `401`; a word matches as a substring. UNMEASURED: no one has
+# read the real texts a provider sends for these failures, nor the exit code of a limit failure (a limit reported at exit 0
+# never moves on), so the list is a first guess (docs/decisions/reply-judge-samples-never-refuses.md). A timeout and an
+# answer of the wrong shape never match: they are not the key's fault, so the call returns them as one key does. A crash
+# matches only when its text holds a phrase: a crash that prints a whole-token code or a word of the list moves on too.
 FAILOVER_PHRASES = ("invalid api key", "authentication", "401", "403", "credit balance", "usage limit", "spend limit",
                     "rate limit", "429", "quota", "billing", "insufficient")
 
@@ -676,7 +679,8 @@ def _is_failover_error(returncode, stdout, stderr):
     if returncode == 0:
         return False
     text = ("%s\n%s" % (stdout, stderr)).lower()
-    return any(phrase in text for phrase in FAILOVER_PHRASES)
+    return any(re.search(r"(?<!\w)%s(?!\w)" % phrase, text) if phrase.isdigit() else phrase in text
+               for phrase in FAILOVER_PHRASES)
 
 
 def _scrubber(env, keys=()):
@@ -876,7 +880,8 @@ def _run_model(prompt, model, timeout, shape, effort):
     except TokenUnreadable as exc:
         return None, "%s could not be read" % exc.label
     deadline = time.monotonic() + timeout  # one budget for the whole call: a later start gets what is left
-    verdict, error, failover = _run_attempt(prompt, model, timeout, shape, effort, keys, None)
+    # The first key goes in, so the stored keys are read once. With none, None keeps the zero-argument `_judge_isolation()` form.
+    verdict, error, failover = _run_attempt(prompt, model, timeout, shape, effort, keys, keys[0] if keys else None)
     later = list(keys[1:])
     if keys:
         later.append("")  # after the last key: the route a no-key call takes, when one is stored
@@ -897,7 +902,7 @@ def _run_model(prompt, model, timeout, shape, effort):
 
 
 def _run_attempt(prompt, model, timeout, shape, effort, keys, key):
-    """One child start. `key` is as for `_judge_isolation`; `keys` is every stored key, for the scrub. Return
+    """One child start. `key` is as for `_judge_isolation` (None calls it with no argument); `keys` is every stored key, for the scrub. Return
     (verdict, error, failover): `failover` is True when the child failed in the way that moves a call to the next key."""
     try:
         root, env = _judge_isolation() if key is None else _judge_isolation(key)
