@@ -178,6 +178,13 @@ Text: `OWNER_REFUSAL`. Owner ruling, 2026-11-01 23:31 CST.
 - A queued desktop send (result text `(delivery: queued;`) counts only once `queued_send_cleared` is true: the writer replied, or a one-time check-in has fired and a later send to another session names the writer. A same-turn check-in alone does not count. Rule home: decision `questions-go-to-owner`, which holds the check-in tools and the failed-send cases. At the check-in, the session reads the writer's session to verify the message reached it: that verify is practice, and no check reads it.
 - In a repo with no waiting page, this check does not refuse. The question box counts instead.
 
+### Pick guard: chat form (any reply whose question is on the page)
+
+Text: `ON_PAGE_FORM_REASON`. Owner ruling own-713-a, 2026-11-15 11:57 CST (page item plus option lines), for a reply with options; the wording for a reply with no options is a lane pick of 17:26 CST Dec 10, 2026, as decision `questions-go-to-owner` says.
+
+- Once the question is on the page (a counted send, or an items write), the reply takes the chat form. A reply with options holds `Page item: <id>` and one `a) <label>` line per option, and nothing longer; a Departs from line may sit with it. Every cite sits above its options, or every cite below them. A reply with no options holds `Page item: <id>` alone.
+- The refusal names the form and what was sent, never an item number, which only the page writer knows. A lane keeps its own route.
+
 ### Lane pick guard (lane sessions)
 
 Text: `LANE_REFUSAL`, or `LANE_QUEUED_REFUSAL` when the lane's send to its parent is queued and not cleared.
