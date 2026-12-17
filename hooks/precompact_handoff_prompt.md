@@ -153,6 +153,9 @@ Look for a named plan file, under `~/.claude/plans` or the repo's own `plans` fo
 Update that plan only when your sources name one, and its state changed since the
 prior handoff. Otherwise leave the plan alone.
 
+Write each plan you work from, one line each, as `plan:<slug>` plus a few words on what it holds. The slug
+is the file name under `plans/` on the record branch, without `.md` and without a slash.
+
 ## 7. Confirm, then continue
 
 Confirm your checkout and your branch before any git write. Then continue the last
