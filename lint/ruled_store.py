@@ -33,8 +33,8 @@ scope with one `git log --diff-merges=first-parent` over the store folder, filte
 only what it adds to the store ref's main line. A pure rename (same text, new name) is not a change to an entry whose file was already old; a rename with edits is. A failed log, or a shallow repo (its log ends early), reads unknown,
 like an unreadable store; `check` then names the cause in its unknown line.
 
-Cost: this module keeps no process and no timer and writes no file. ruled_entries starts two read-only git processes
-(one ls-tree, one cat-file --batch). open_entries starts one more cat-file --batch when an open entry names
+Cost: this module keeps no process and writes no file. It keeps one timer thread only while step_records runs (cancelled when it ends). ruled_entries starts two read-only git processes
+(one ls-tree, one cat-file --batch). step_records starts one cat-file --batch and that one timer. open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. A missing ref, a missing folder or a failed git start
@@ -49,6 +49,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import threading
@@ -666,8 +667,10 @@ def step_records(repo_dir, timeout=GIT_TIMEOUT):
     `bad` names each step file that is no JSON object; it is left out of `records`. state is "ok", "absent" (no repo,
     no such ref, or no steps folder on it) or "unreadable: <why>" (git failed, stalled or answered oddly, the record
     branch key is no branch name, or the layout files cannot be read). Never falls back to a local branch and never
-    fetches. `timeout` bounds the whole read, from the git start to the last answer: a timer kills a git that has not
-    finished by then, and the read ends as "unreadable: git timed out"."""
+    fetches. `timeout` bounds the whole read, from the git start to the last answer: a timer ends git and every
+    process below it (hooks/_nowindow.py kill_tree) when the read has not finished by then, and the read ends as
+    "unreadable: git timed out". The tree kill reaches a child that holds git's pipes, so no read waits past `timeout`
+    for it."""
     import layout  # lint/layout.py, the one reader of the record branch key
     try:
         ref = "refs/remotes/origin/" + layout.record_branch(repo_dir)
@@ -683,10 +686,8 @@ def step_records(repo_dir, timeout=GIT_TIMEOUT):
 
     def cut_off():
         fired.set()
-        try:
-            proc.kill()
-        except OSError:
-            pass
+        # git's own children (a lazy fetch) hold its pipes: ending git alone leaves the read blocked
+        _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
 
     deadline = threading.Timer(timeout, cut_off)
     deadline.daemon = True
