@@ -2105,11 +2105,6 @@ def _on_page(layout, root, url):
     return layout.is_waiting_page_url(root, url)  # glossary-ok: layout's function name, a code name the glossary keeps
 
 
-def _page_url(layout, root):
-    """The repo's page URL, read through layout."""
-    return layout.waiting_page(root)  # glossary-ok: layout's function name, a code name the glossary keeps
-
-
 def _last_text(records):
     """The text of the last non-sidechain assistant record that has text, "" when none does."""
     for rec in reversed(records):
@@ -2155,7 +2150,8 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
         writes = [w for w in writes if _on_page(layout, root, w[2])]
         if not writes:
             return None, None
-        page_id = layout.artifact_id(_page_url(layout, root))
+        # the refusal names the link the newest write went to, whichever account's link of the page that is
+        page_id = layout.artifact_id(writes[-1][2])
 
         def names_page(text):
             return any(_on_page(layout, root, m.group(0)) for m in ARTIFACT_URL.finditer(text))
