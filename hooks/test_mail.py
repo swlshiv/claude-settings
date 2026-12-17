@@ -2129,7 +2129,7 @@ class MailboxOff(MailCase):
                          "MAILBOX_REPO unset: mail read exited %d, not 2: %s" % (read.returncode, combined(read)))
 
 
-# The clock the send cases pin: 2026-12-02 15:33 UTC is 09:33 CST, so each mark fills to a fixed string.
+# The clock the send cases pin is a winter instant: 15:33 UTC is 09:33 CST, so each mark fills to a fixed string.
 MAIL_CLOCK = {"LOCAL_TIME_NOW": "2026-12-02T15:33:00+00:00"}
 MAIL_MARKS = "Shipped @@NOW@@; full @@NOW:full@@; iso @@NOW:iso@@.\n"
 MAIL_FILLED = "Shipped 09:33 CST; full 2026-12-02 09:33 CST; iso 2026-12-02T09:33:00-06:00."

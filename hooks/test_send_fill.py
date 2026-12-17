@@ -18,7 +18,7 @@ Contract the hook codes to:
 - Cost: one clock() read per run, no file written, no child process started. The cost case counts them with the probe
   in PROBE below, because testing/cost_probe.run_hook counts child starts and files but has no clock counter.
 
-The clock is pinned with LOCAL_TIME_NOW. 2026-12-02 15:33 UTC is 09:33 CST in winter time. The expected strings are
+The clock is pinned with LOCAL_TIME_NOW to a winter instant: 15:33 UTC is 09:33 CST. The expected strings are
 written out here, so no case computes its answer with local_time.
 """
 import json
