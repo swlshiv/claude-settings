@@ -30,6 +30,7 @@ import _test_standin  # noqa: E402  the one home of a stand-in program and of pr
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
+import guard_load_brake  # noqa: E402  the brake's CPU judge: load_stand_in patches its reading, never the live load
 import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): run_ready_checks reads the drives first
 from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the process helpers (testing/proc_fixture.py)
@@ -9975,6 +9976,12 @@ class ReadyChecksRun(unittest.TestCase):
         self.assertEqual(len(calls), 1, calls)
         argv = [a for a in calls[0][2:] if a != "--pinned"]
         self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main", "--scoped"], calls[0])
+
+    def test_a_row_the_draft_run_passed_waits_once_as_ready_checks_before_the_uncovered_row_runs(self):  # control: green on the old code, which waits as ready-checks
+        events = []
+        calls, stop = self.checks_run(["check invariants", "records page"], events=events, covered={"check invariants": ("pass", job_link(7, 3))})
+        self.assertIsNone(stop, "the ready checks refused: %s" % stop)
+        self.assertEqual(events, [("wait", "ready-checks"), "ci-job"], "the uncovered row did not run after one CPU wait as ready-checks: %r" % (events,))
 
     def test_a_row_the_draft_run_failed_refuses_before_any_ci_job_run(self):
         calls, stop = self.checks_run(["check invariants", "records page"], covered={"check invariants": ("fail", job_link(7, 3))})
@@ -33004,6 +33011,27 @@ LINT_STATES = {  # what ci-job answers for the batch head's lint, as ci_job_run 
     "unknown": ("unknown", ["unknown: lint-marker"], [], True),
 }
 
+def load_stand_in(case, per_cpu=None, limit=None, reads=None):
+    """Stands the brake's CPU reading in for `case`: `per_cpu` is the 5-minute load per CPU (None is unread, which judges ok), `limit` the
+    Busy limit the reading is judged by (the darwin row, on every platform), and the brake mode is normal. Each read of the load appends
+    to `reads` when given. The patches end with the case (addCleanup), so the live load is never read by a case that does not ask for it."""
+    def read():
+        if reads is not None:
+            reads.append("load")
+        return per_cpu
+
+    def mode():
+        if reads is not None:
+            reads.append("mode")
+        return guard_load_brake.MODE_NORMAL
+    stand_ins = [("read_load_per_cpu", read), ("brake_mode", mode)]
+    if limit is not None:
+        stand_ins.append(("cpu_limit", lambda platform=None, mode=None: limit))
+    for name, stand_in in stand_ins:
+        patch = unittest.mock.patch.object(guard_load_brake, name, stand_in)
+        patch.start()
+        case.addCleanup(patch.stop)
+
 class DraftReady(CloudSession):
     """A lane's draft, as merge --confirm readies it: the ready checks run first, and the mark ready follows only when they pass. The
     draft step never merges, so a failing check or a refused mark leaves the draft as it is. Each case's first assert names the
@@ -33013,6 +33041,7 @@ class DraftReady(CloudSession):
         super().setUp()
         self.heads = {}  # lane PR number -> its head sha on origin, as lane() leaves it
         self.check_reads = []  # one (tree, lane pushes so far) per ready check the run made: ready_check_answers appends it
+        load_stand_in(self)  # the ready run judges the CPU: unread, so every case here runs as it did before the judge read the load
 
     def lane(self, n, page=False, claim=False, debt=False, files=None, plain=False, workflow=False):
         """Lane PR #n: a branch on origin with one commit of its own, off origin/main, and an open pull request in the host. -> its head sha.
@@ -33534,6 +33563,64 @@ class DraftReady(CloudSession):
         self.assertEqual(rc, 1, "a failing quick check on a draft run not finished exited %s, not 1: %s" % (rc, out))
         self.assertEqual(self.host.readies, [], "a failing quick check marked #101 ready: " + out)
         self.assertEqual(self.lane_pushes(), [], "a failing quick check pushed to the lane: " + out)
+
+    def busy_wait_with_quick_checks(self, checks_state="pass"):
+        """wait_with_quick_checks on a Mac over the Busy limit: the load reads 9.0 per CPU against a limit of 4.0, and the CPU wait is a
+        recorder. -> (rc, text in print order, the ready checks' ci-job calls, the caller of each CPU wait, the events of the run)."""
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True)
+        events = []
+        waits = cpu_wait.Recorder(events)
+        load_stand_in(self, per_cpu=9.0, limit=4.0)
+        with cpu_wait.patched(waits), self.ready_check_answers(checks_state, events=events) as ran:
+            rc, out = self.ready_text()
+        return rc, out, ran, waits.callers, events
+
+    def test_a_busy_mac_with_an_unfinished_draft_run_runs_no_ready_check_and_waits_for_no_cpu(self):  # red on the old code: the quick checks run and wait
+        rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
+        self.assertEqual(ran, [], "a busy Mac with the draft run not finished ran a ready check, when it is refused at once: %s" % out)
+        self.assertEqual(waits, [], "a busy Mac with the draft run not finished waited for the CPU, when it is refused at once: %s" % out)
+        self.assertEqual(rc, 1, "a busy Mac with the draft run not finished exited %s, not 1: %s" % (rc, out))
+
+    def test_a_busy_mac_refusal_names_the_unfinished_run_and_the_limit(self):  # red on the old code: the refusal names no limit
+        rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
+        self.assertIn("is not finished", out, "the refusal does not say the draft run is not finished: %s" % out)
+        self.assertIn("limit", out, "the refusal does not say the Mac is over the limit: %s" % out)
+
+    def test_a_busy_mac_refusal_prints_no_ready_pass_line_for_the_ready_mark_guard(self):  # control: the new line is no ready pass for the guard
+        rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
+        self.assertEqual(merge_guard._ready_stood_shas(out, merge), set(), "the busy refusal prints a line the ready-mark guard reads as a pass for the head: %s" % out)
+
+    def test_a_busy_mac_with_no_draft_run_waits_once_and_runs_the_rows_as_today(self):  # control: green on the old code, which waits and runs the rows
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([])  # no draft workflow on the head: no run is owed, so the rows run here
+        events = []
+        waits = cpu_wait.Recorder(events)
+        load_stand_in(self, per_cpu=9.0, limit=4.0)
+        with cpu_wait.patched(waits), self.ready_check_answers("pass", events=events) as ran:
+            rc, out = self.ready_text()
+        self.assertEqual(waits.callers, ["ready-checks"], "a busy Mac with no draft run did not wait once for the CPU as ready-checks: %r\n%s" % (waits.callers, out))
+        self.assertTrue(ran, "a busy Mac with no draft run ran no ready check: %s" % out)
+        self.assertEqual(rc, 0, "a busy Mac with no draft run and passing rows exited %s, not 0: %s" % (rc, out))
+
+    def test_a_waiting_draft_does_not_rerun_a_row_the_checks_run_already_passed(self):  # red on the old code: the waiting pass reruns the row
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True)
+        self.host.draft_ready_rows = lambda sha, groups: {"check invariants": ("pass", job_link(DRAFT_RUN, 2))}  # the checks run passed this head
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.ready_text()
+        self.assertEqual(ran, [], "the waiting draft reran a row the checks run already passed on this head: %r\n%s" % (ran, out))
+        self.assertEqual(rc, 1, "a waiting draft exited %s, not 1: %s" % (rc, out))
+
+    def test_a_ready_run_reads_the_load_once_and_the_mode_file_once(self):  # red on the old code: the ready run reads no load (cost line pin)
+        self.ready_checks_on_main()
+        self.draft_run_rows_on_lane_draft([draft_row("touched")], workflow=True)
+        reads = []
+        load_stand_in(self, per_cpu=0.5, reads=reads)
+        with self.ready_check_answers("pass"):
+            rc, out = self.ready_text()
+        self.assertEqual(reads.count("load"), 1, "a --ready run read the load %d times, want once: %r\n%s" % (reads.count("load"), reads, out))
+        self.assertEqual(reads.count("mode"), 1, "a --ready run opened the brake mode file %d times, want once: %r\n%s" % (reads.count("mode"), reads, out))
 
     def test_a_waiting_draft_checks_the_tree_it_would_push_so_its_stale_catalog_passes(self):  # red on the old code: the waiting check reads the stale catalog as it stands
         self.use_fake_generator()
@@ -34753,6 +34840,11 @@ class DraftReadyRowsJudge(unittest.TestCase):
 
     def test_no_run_of_the_head_reads_nothing(self):  # control: the empty answer the ready pass runs every row for
         self.assertEqual(self.read([], {}), {}, "a head with no run read a row")
+
+    def test_a_run_still_running_reads_differently_from_no_run(self):  # red on the old code: both answer {}, so a busy Mac cannot tell them apart
+        running = self.read([ready_run(7, status="in_progress")], {})
+        none = self.read([], {})
+        self.assertNotEqual(running, none, "a ready run still running and a head with no run read the same (%r), so the busy Mac cannot wait on the one and run the rows for the other" % (running,))
 
     def test_the_newest_run_decides_and_another_workflow_or_a_push_run_is_ignored(self):
         with self.subTest(case="the newest run decides"):
