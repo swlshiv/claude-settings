@@ -444,13 +444,18 @@ fall_back_to_main() {
 # read_origin_ref: cloud only, and only when $REF is not main. One bounded `git ls-remote` of origin's $REF per run (the
 # pattern settings.json's refresh hook uses) tells a branch origin lacks from a read that failed. A fetch or clone that fails
 # says only that it failed. OR_TIP is the branch's tip, kept for the checks below, so none of them needs its own fetch. It
-# reads the GitHub URL, as clone_mirror does: no checkout is needed, and every path of the run has one.
+# asks the origin of the checkout $SRC when that has one, the remote the fetches below would use; with no such checkout it
+# asks the GitHub URL, as clone_mirror does.
 # Missing: fall_back_to_main, once, so the rest of the run follows main. Failed: OR_STATE=failed, and each caller keeps what
 # it has and warns that origin could not be reached; no caller falls back on a failure.
 OR_STATE=
 OR_TIP=
 read_origin_ref() {
-  ro_out=$(cloud_git ls-remote --exit-code -q "https://github.com/$REPO.git" "refs/heads/$REF" 2>/dev/null)
+  if [ -n "$SRC" ] && [ -n "$(git -C "$SRC" config --get remote.origin.url 2>/dev/null)" ]; then
+    ro_out=$(cloud_git -C "$SRC" ls-remote --exit-code -q origin "refs/heads/$REF" 2>/dev/null)
+  else
+    ro_out=$(cloud_git ls-remote --exit-code -q "https://github.com/$REPO.git" "refs/heads/$REF" 2>/dev/null)
+  fi
   case $? in
     0)
       OR_STATE=present
