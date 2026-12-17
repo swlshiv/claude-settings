@@ -1,0 +1,1 @@
+- agent-push-form-broad-edits: PR 4808 (agent push form, unmerged): `lint/test_agent_push_form.py` fails any edit to a sentence that holds the word push, even a safe one. The failure message says what to do. Seen: 2026-12-14 x1

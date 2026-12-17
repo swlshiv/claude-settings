@@ -2404,6 +2404,10 @@ def _vetoed() -> bool:
 
 _lifted_rules: list = []  # the rules an override lifted in this call, in order
 _service_lifts: list = []  # the names an in service grant lifted in this call (the rule, then the grant's own name), in order
+# The context lines rules leave on a call they allow, in order. A rule adds one and returns, so every later rule still judges
+# the call. A hook prints one JSON object: guard_handoff.audit_flag_clear_after_allow prints the lines on the allow path, and
+# a lift in refuse() carries them in its own line. A refusal drops them.
+CALL_CONTEXT: list = []
 
 
 def lift_notice() -> str:
@@ -2457,7 +2461,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
                 # Claude never sees the stderr of a hook that exits 0, so the lift goes on stdout as one context line with
                 # no permissionDecision. Compact separators keep it short; it grows by one rule name for each rule lifted in the call.
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                                         "additionalContext": lift_notice()}},
+                                                         "additionalContext": " ".join([lift_notice()] + CALL_CONTEXT)}},
                                  separators=(",", ":")))
                 sys.exit(0)
     record(tool, decision, rule, matched)
