@@ -7,6 +7,7 @@ Messaging covers messages between sessions and relays. It says how words travel 
 - record: session-messages
 - record: mailbox-core-waits
 - record: sendmessage-session-id-refused
+- record: agent-name-on-spawn
 - record: brief-ids-in-roster
 - record: trust-error-docs-silent
 - ruling: mailbox-replaces-send-message
@@ -30,9 +31,9 @@ Messaging covers messages between sessions and relays. It says how words travel 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 27d47d2caca34136c1504b72ee458467b9e87c2f
+Built from store commit a562c383069b5b9e602b67ad4292f788007ed24c
 
-Built from records commit dc3562c494fa27e584f6dd54e52e931f9ccb34c5
+Built from records commit 84c3e5c9a542c8a92cba369119fb487337d70b2d
 
 - owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
 - owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
@@ -54,6 +55,7 @@ Built from records commit dc3562c494fa27e584f6dd54e52e931f9ccb34c5
 - record, 2026-11-06: Messages to and from sessions, in a form any harness can carry, ruling text: `Owner asks ask-mw5b3m9hl0 (2026-11-06 12:27 CST) and ask-mw5a0ekdlv (11:56 CST).` — session-messages, no step
 - record, 2026-12-16: The git-mailbox part waits; the rest of messaging may resume from main, ruling text: `owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands.` — mailbox-core-waits, no step
 - record, 2026-11-08: A SendMessage to a session_ id is refused, ruling text: `` Rule `sendmessage-session-id` in `hooks/guard.py` refuses a `SendMessage` call whose `to` is a string that starts `session_`. `` — sendmessage-session-id-refused, no step
+- record, 2026-12-17: A lane messages its agents by the name given at spawn, never by a bare id, ruling text: `` Rule `sendmessage-session-id` (the rule that judges a SendMessage's `to`) denies a built-in `SendMessage` whose `to` is the bare agent id of a spawn that had a … `` — agent-name-on-spawn, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
 - record, 2026-11-11: The trust error: docs silent, owner's plan unanswered, ruling text: `Written 2026-11-11 22:52 CST.` — trust-error-docs-silent, no step
 <!-- concept-rulings:end -->
