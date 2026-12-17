@@ -1649,10 +1649,11 @@ PW_OUT_SELECT20 = "".join(line + "\r\n" for line in PW_OUT_LONG_LINES[:20])  # `
 PW_OUT_LAST_LINE = PW_OUT_LONG_LINES[-1]  # `| tail -1`: the last line alone, no sources line
 PW_OUT_TAIL_TWO = "\n".join(PW_OUT_LONG_LINES[-2:])  # `| tail -2`: the second sources line, then the last line
 
-# Closest matches: a run with no hit prints its closest steps and records, and its closing sources line names the first step.
+# Closest matches: a run with no hit prints its closest steps and records, and its last line names the first step. The sources
+# lines stay plain, so an older guard still counts the run (lint/test_item_search.py measures each shape).
 PW_OUT_CLOSEST = ("sources searched: 9/9\nclosest step: beta-step: Feed the stale lanes.\n"
                   "closest record: docs/decisions/feed-queue.md: Feed the queue later.\n"
-                  "sources searched: 9/9 (closest: beta-step)\n0 hits in docs/decisions for prune")
+                  "sources searched: 9/9\n0 hits in docs/decisions for prune (closest: beta-step)")
 PW_NONE_PRUNE_CLOSEST = "Prior work: none found for prune (closest: beta-step, unrelated because it only holds the lanes)"
 # A run that showed 100 of its 150 hits: the unshown-hits line sits before the closing sources line.
 PW_OUT_MORE = ("sources searched: 9/9\ndocs/decisions/feed.md:1: Prune the feed.\nshowing 100 of 150\n"
