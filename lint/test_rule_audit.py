@@ -566,6 +566,29 @@ class CitationTests(unittest.TestCase):
                 problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
                 self.assertIn("no test", problem or "", "exists_only passed %r, which names no case the file registers" % cite)
 
+    def test_helper_label_built_with_a_prefix_resolves_by_its_bare_name(self):
+        # A Case trailer cites the bare name of a case that a helper registers with a prefix, and that cite resolves.
+        # Catches: a fix that matches only the whole prefixed text, so a `Case: extended` trailer that names the case by the
+        # name its helper call passes (`mtc_refuse("a stamp 4 minutes ahead is refused", ...)`) fails as not in the parent tree.
+        self.assertRegex(self.PREFIXED_HELPERS_SRC, r'add\("[^"]+: " \+ name',
+                         "scope: the helper builds its label with a prefix and a + concatenation")
+        for cite in ("a stamp 4 minutes ahead is refused", "a stamp 4 minutes behind is allowed"):
+            with self.subTest(case=cite):
+                problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
+                self.assertIsNone(problem, "exists_only refused the bare name of a case the file registers: %s" % problem)
+
+    def test_helper_label_built_with_a_prefix_bare_name_naming_no_case_it_does_not_register(self):
+        # The same helpers, cited by bare name. A name the file does not register, or a registered name cut short, names no case.
+        # Catches: a fix that matches a bare name loosely (a prefix match, or any cite that starts with the name), so a
+        # Case trailer that names a case which never runs reads as registered.
+        for label, cite in (
+                ("a name the file does not register", "a stamp 9 minutes ahead is refused"),
+                ("a registered name cut short", "a stamp 4 minutes ahead"),
+        ):
+            with self.subTest(case=label):
+                problem = self.problem(self.PREFIXED_HELPERS_SRC, cite, filename=self.PREFIXED_HELPERS_PATH, exists_only=True)
+                self.assertIn("no test", problem or "", "exists_only passed %r, which names no case the file registers" % cite)
+
     def test_mjs_registration_resolves_and_a_comment_is_red(self):
         self.assertIsNone(self.problem(NODE_TEST + 'test("it works", () => {});\n', "it works", "t.mjs"))
         self.assertIn("registers no test", self.problem(NODE_TEST + '// test("it works", () => {});\n',
