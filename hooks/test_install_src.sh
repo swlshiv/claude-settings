@@ -858,7 +858,7 @@ tempskip_p3c() {
 }
 
 # ---- tempskip_local1: pin, a local curl-piped install (no --cloud) skips a temp clone at PWD ---------
-# Session pick a: the skip stays, and this case pins it. Green on origin/main by design; its red is a mutant.
+# The skip is kept on purpose, so this case pins it: removing the skip fails the case. Its red is a mutant run.
 tempskip_local1() {
   name="tempskip_local1: pin, a local curl-piped install skips a clone at PWD under a temp folder and takes the fallback"
   h=$(new_home); tr="$work/tr-local1"; co="$tr/pwd-clone"; mkdir -p "$tr"
