@@ -6577,7 +6577,8 @@ caseK21() {
 }
 
 # caseK22: one failed clone of a stable branch that origin has, with no checkout to install from. The failure is not a missing
-# branch, so no WARN may say origin has no stable branch.
+# branch, so no WARN may say origin has no stable branch. The tarball fallback then lands the install, so the case also checks
+# that it did: a run that ends with ERROR has landed nothing.
 caseK22() {
   name="caseK22: one failed clone of a stable branch that origin has: no WARN says origin has no stable branch"
   fx="$work/k22-fx"; h="$work/k22-home"; scratch="$work/k22-scratch"; bin="$work/k22-bin"
@@ -6585,11 +6586,16 @@ caseK22() {
   mkdir -p "$h" "$scratch"
   stable_fixture "$fx" k22
   write_redirect "$h" "$fx/bare.git"
-  make_curl_stub "$bin" fail-tarball
+  make_curl_stub "$bin"
+  printf '#!/bin/sh\nexit 0\n' > "$bin/npm"; chmod +x "$bin/npm"   # the install's npm ci must not reach the registry
   git_shim "$bin" "$k22_log" "case \"\$*\" in *'--branch stable'*) if [ ! -e '$k22_flag' ]; then : > '$k22_flag'; exit 128; fi ;; esac"
   default_cloud_install "$h" "$scratch" "$bin"
   if [ ! -e "$k22_flag" ]; then bad "$name" "FIXTURE the stable clone was never tried, so no failure was injected"; return; fi
   if [ $rc -ne 0 ]; then bad "$name" "install.sh exited $rc: $(install_problems)"; return; fi
+  if printf '%s\n' "$out" | grep -q 'ERROR'; then bad "$name" "the run ended with an ERROR, so nothing landed: $(install_problems)"; return; fi
+  if [ ! -f "$h/claude-settings/CLAUDE.md" ] || [ ! -f "$h/.claude-cfg/settings.json" ]; then
+    bad "$name" "the install did not land: no CLAUDE.md in $h/claude-settings or no settings.json in $h/.claude-cfg ($(install_problems))"; return
+  fi
   if printf '%s\n' "$out" | grep -q 'no stable branch'; then
     bad "$name" "a WARN says origin has no stable branch after one failed clone: $(printf '%s\n' "$out" | grep 'no stable branch' | head -n 1)"; return
   fi
