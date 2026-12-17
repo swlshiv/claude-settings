@@ -173,6 +173,14 @@ export CLAUDE_SETTINGS_FETCH_TIMEOUT=30
 # runs every case below for real.
 probe_dir=$(mktemp -d "$work/probe.XXXXXX")
 printf 'probe\n' > "$probe_dir/target"
+# Git Bash makes a real link only with MSYS=winsymlinks:nativestrict. The suite sets it as install.sh does: the person's
+# own value stays and the setting is appended after it. Exported, so the probe and every fixture's own ln see it too:
+# a bare ln -s in a fixture copies the target unless MSYS is set, and then the fixture's link check fails.
+case " ${MSYS:-} " in
+  *" winsymlinks:nativestrict "*) ;;
+  *) MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict" ;;
+esac
+export MSYS
 ln -sfn "$probe_dir/target" "$probe_dir/link" 2>/dev/null
 if [ -L "$probe_dir/link" ]; then
   SYMLINK_CAPABLE=1
@@ -1239,13 +1247,12 @@ retired_case3() {
   rm -rf "$h"
 }
 
-# A hand edit of a landed copy is not kept (decision copy-mode-overwrites-no-backup: an installer overwrites its own
-# old copy and keeps no backup). A cloud install lands each file as a link into its generation (decision
-# install-hooks-whole), so the edit goes into that generation. The next run, where main has retired the file, removes
+# retired4 covers the cloud link case only. A cloud install lands each file as a link into its generation (decision
+# install-hooks-whole), so a hand edit goes into that generation. The next run, where main has retired the file, removes
 # the link, the edit goes with it, and nothing under the config dir keeps a copy outside the generation. The run names
-# the file it removed.
+# the file it removed. A copy-mode install keeps the edit: retired18 covers that.
 retired_case4() {
-  name="retired4: a hand edit of a recorded hook that main retires is removed with no backup, and the next run names it"
+  name="retired4: in a cloud install, a hand edit of a recorded hook that main retires is removed with no backup, and the next run names it"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/retired4-checkout"
   retired_checkout "$co" retired4
   printf 'print("v1")\n' > "$co/hooks/edited_hook.py"
@@ -1703,6 +1710,34 @@ retired_case17() {
     bad "$name" "the run with the folder writable again left the entry in place"
   elif [ "$recorded3" != 0 ]; then
     bad "$name" "the manifest still lists the entry after it was removed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# retired18 (ported from install.test.ps1 retiredps1-c): in copy mode, a recorded hook the owner hand-edited is kept when
+# main retires it, and the next run logs that it is the owner's file. The stub ln copies each file, as a PC without
+# symlink rights does. The cloud link case is retired4.
+retired_case18() {
+  name="retired18: in copy mode, a hand-edited recorded hook that main retires is kept, and the next run names it as the owner's"
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/retired18-checkout"
+  retired_checkout "$co" retired18
+  printf 'print("v1")\n' > "$co/hooks/edited_hook.py"
+  retired_commit "$co" "ship edited_hook"
+  copy_bin="$work/retired18-copy-bin"; make_fake_ln_bin "$copy_bin"
+  out1=$(run_local_install "$co" "$h" "$cfg" "$copy_bin"); rc1=$?
+  printf 'print("mine")\n' > "$cfg/hooks/edited_hook.py"
+  git -C "$co" rm -q hooks/edited_hook.py && git -C "$co" commit -q -m "retire edited_hook"
+  out2=$(run_local_install "$co" "$h" "$cfg" "$copy_bin"); rc2=$?
+  got=$(cat "$cfg/hooks/edited_hook.py" 2>/dev/null)
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ "$got" != 'print("mine")' ]; then
+    bad "$name" "edited_hook.py holds [$got] after the second run, expected the owner's edit"
+  elif ! printf '%s\n' "$out2" | grep -q 'edited_hook\.py: it is not what the last install put there, so it is yours'; then
+    bad "$name" "the second run does not name edited_hook.py as the owner's file: $out2"
   else
     ok "$name"
   fi
@@ -2473,6 +2508,162 @@ cloud_startup_local1() {
     bad "$name" "a local install ran a startup entry"
   else
     ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# playwright_checkout DIR: a checkout with install.sh and a package-lock.json, so a local install reaches the Playwright install.
+# Not hookfix_checkout: its copy_tracked lists files with git ls-files, which a red run's copy (no .git) cannot do.
+playwright_checkout() {
+  make_checkout "$1" "# playwright content"
+  cp "$INSTALL_SH" "$1/install.sh"
+  ( cd "$1" && printf '{}\n' > package-lock.json && git add -A && git commit -q -m lock )
+}
+# playwright_local CO HOME NAME UNAME [VAR=VALUE]...: a local install of CO under the uname stub UNAME, with npm and npx stubs
+# first on PATH. LOCALAPPDATA is HOME/LocalAppData, not the Windows fallback HOME/AppData/Local, so a line that names the
+# fallback fails. Each VAR=VALUE is set for that install's child process only: the install reads it, and this shell never
+# sets it. env -i strips every other variable. A defaults that fails and writes nothing comes first on PATH, so a macOS
+# install never reads or writes the real Xcode preference.
+# Sets pw_out (stdout and stderr), pw_rc and pw_calls (the npx stub's record).
+playwright_local() {
+  pl_co="$1"; pl_h="$2"; pl_name="$3"; pl_uname="$4"; shift 4
+  pw_bin="$work/$pl_name-uname"; pw_npm="$work/$pl_name-npm"
+  make_uname_stub "$pw_bin" "$pl_uname"
+  printf '#!/bin/sh\nexit 1\n' > "$pw_bin/defaults"
+  chmod +x "$pw_bin/defaults"
+  npm_stub_bin "$pw_npm"
+  mkdir -p "$pl_h/AppData/Local" "$pl_h/LocalAppData"
+  pw_out=$(cd "$pl_co" && env -i "$REG_STUB_ENV" PATH="$pw_bin:$pw_npm:$PATH" HOME="$pl_h" CLAUDE_CONFIG_DIR="$pl_h/.claude-cfg" \
+    LOCALAPPDATA="$pl_h/LocalAppData" "$@" bash ./install.sh 2>&1); pw_rc=$?
+  pw_calls="$pw_npm/npx.calls"
+}
+# pw_land: the lines of pw_out that say where the browsers land. Sets land_n (how many) and land_line (the first one).
+pw_land() {
+  land_n=$(printf '%s\n' "$pw_out" | grep -c 'playwright browsers land in')
+  land_line=$(printf '%s\n' "$pw_out" | grep -m 1 'playwright browsers land in')
+}
+
+# ---- playwright, Windows: the browser install logs one line that says where the browsers land ----
+# With no PLAYWRIGHT_BROWSERS_PATH, a Windows install puts the browsers in %LOCALAPPDATA%\ms-playwright, so the line
+# must name that path, not only the folder name.
+tools_playwright1() {
+  name="tools_playwright1: a Windows install logs one line that names the LOCALAPPDATA folder where the Playwright browsers land"
+  h=$(new_home); co="$work/tools_playwright1-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright1 MINGW64_NT-10.0-26200
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$h/LocalAppData/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $h/LocalAppData/ms-playwright, the LOCALAPPDATA folder"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# Green control for tools_playwright1: the same install reaches the browser build, once, through npx.
+tools_playwright2() {
+  name="tools_playwright2 (green control): a Windows install runs playwright install chromium-headless-shell once"
+  h=$(new_home); co="$work/tools_playwright2-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright2 MINGW64_NT-10.0-26200
+  calls_n=$(grep -c 'playwright install chromium-headless-shell' "$pw_calls" 2>/dev/null)
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc"
+  elif [ "$calls_n" != 1 ]; then
+    bad "$name" "the npx stub recorded the browser install ${calls_n:-no} times, not once"
+  elif ! contains "$pw_out" "playwright chromium-headless-shell installed"; then
+    bad "$name" "the install did not log that the browser build ran"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# PLAYWRIGHT_BROWSERS_PATH=0 is playwright's sentinel for the browsers inside node_modules/playwright-core, so the line
+# must name that folder and not the bare value 0.
+tools_playwright3() {
+  name="tools_playwright3: with PLAYWRIGHT_BROWSERS_PATH=0 a Windows install logs that the browsers land in node_modules/playwright-core/.local-browsers"
+  h=$(new_home); co="$work/tools_playwright3-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright3 MINGW64_NT-10.0-26200 PLAYWRIGHT_BROWSERS_PATH=0
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "node_modules/playwright-core/.local-browsers"; then
+      bad "$name" "the line '$land_line' does not name node_modules/playwright-core/.local-browsers for PLAYWRIGHT_BROWSERS_PATH=0"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# With PLAYWRIGHT_BROWSERS_PATH set to a folder, the browsers land in that folder, so the line names it, not the platform default.
+tools_playwright4() {
+  name="tools_playwright4: with PLAYWRIGHT_BROWSERS_PATH set to a folder, a Windows install logs that the browsers land in that folder"
+  h=$(new_home); co="$work/tools_playwright4-checkout"; want="$work/tools_playwright4-browsers"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright4 MINGW64_NT-10.0-26200 "PLAYWRIGHT_BROWSERS_PATH=$want"
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$want"; then
+      bad "$name" "the line '$land_line' does not name $want, the folder in PLAYWRIGHT_BROWSERS_PATH"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# ---- playwright, macOS: with no PLAYWRIGHT_BROWSERS_PATH, the browsers line names the macOS default folder under HOME ----
+# Its branch is Darwin, which no other playwright case reaches: each of them runs under a Windows uname.
+tools_playwright5() {
+  name="tools_playwright5: a macOS install logs one line that names HOME/Library/Caches/ms-playwright, the macOS default"
+  h=$(new_home); co="$work/tools_playwright5-checkout"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright5 Darwin
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$h/Library/Caches/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $h/Library/Caches/ms-playwright, the macOS default"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+# ---- playwright, Linux: with XDG_CACHE_HOME set, the browsers line names the folder under it ----
+# The Linux branch: its cache folder is XDG_CACHE_HOME, else HOME/.cache. This case sets the variable, so a line that names HOME/.cache fails.
+tools_playwright6() {
+  name="tools_playwright6: a Linux install with XDG_CACHE_HOME set logs one line that names XDG_CACHE_HOME/ms-playwright"
+  h=$(new_home); co="$work/tools_playwright6-checkout"; want="$work/tools_playwright6-xdg"
+  playwright_checkout "$co"
+  playwright_local "$co" "$h" tools_playwright6 Linux "XDG_CACHE_HOME=$want"
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "the local install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  else
+    pw_land
+    if [ "$land_n" -ne 1 ]; then
+      bad "$name" "$land_n lines say where the browsers land, not one"
+    elif ! contains "$land_line" "$want/ms-playwright"; then
+      bad "$name" "the line '$land_line' does not name $want/ms-playwright, the XDG_CACHE_HOME folder"
+    else
+      ok "$name"
+    fi
   fi
   rm -rf "$h"
 }
@@ -3951,13 +4142,13 @@ pinoff3() {
 # and one install runs at a time. Copy mode is `install.sh --cloud`: only that path stamps each guard
 # file with its INSTALL_ID through put_file, so only that path can show a mix. install.sh has no
 # seam, so a `mv` shim first on PATH holds an install between two guard landings. That is the stall a
-# held file makes on Windows (install-set.test.ps1 uses a share lock). The shim logs each guard landing
+# held file makes on Windows. The shim logs each guard landing
 # with its build. The stall outlasts guard.py's own load wait (_LOAD_WAIT_SECONDS, read from guard.py),
 # so a guard that still fails after that wait is a crash a user would see.
 TMO=""; command -v timeout >/dev/null 2>&1 && TMO="timeout 150"
 
 # The two files the install-set cases share: the probe that prints the INSTALL_IDs the guard loads, and
-# the guard payload, a plain `ls`. install-set.test.ps1 has the same probe (Get-LoadedId).
+# the guard payload, a plain `ls`.
 install_set_setup() {
   cat > "$work/loaded-ids.py" <<'EOF'
 import runpy, sys
@@ -3971,7 +4162,7 @@ EOF
 
 # A guard fixture at build $2 in clone folder $1: install.sh, the landed-dirs list, the install files, and
 # every hook module from this repo (testing/tracked_tree.sh), with a "# build $2" line appended to guard.py
-# and each guard_*.py. The rest stay unstamped. Mirrors New-Clone in install-set.test.ps1.
+# and each guard_*.py. The rest stay unstamped.
 make_guard_clone() {
   mkdir -p "$1/hooks"
   cp "$INSTALL_SH" "$1/install.sh"
@@ -4778,7 +4969,9 @@ mergepin4() {
     bad "$name" "fixture: main has no probe hook"; return
   fi
   if ! merge_run_check "$name"; then return; fi
-  if ! cmp -s "$mr_cfg/hooks/probe_hook.sh" "$work/mergepin4-main-hook"; then
+  # The clone's working copy holds CRLF under this machine's autocrlf; the blob is LF. The install copies the working copy,
+  # so its CRs are dropped before the compare, as winlink_force1 does.
+  if ! tr -d '\r' < "$mr_cfg/hooks/probe_hook.sh" 2>/dev/null | cmp -s - "$work/mergepin4-main-hook"; then
     bad "$name" "the installed hook is [$(cat "$mr_cfg/hooks/probe_hook.sh" 2>/dev/null)], want main's copy"; return
   fi
   if [ "$(git -C "$mr_co" symbolic-ref -q --short HEAD 2>/dev/null)" != lane ]; then
@@ -5140,7 +5333,7 @@ guardset12() {
 
 # A manifest with no entry leaves the guard set unwritten and the run failed (decision install-hooks-whole: the set lands whole).
 # The set's files are guard.py's imports, so a set built from no entry would land a guard that cannot import. A manifest that is
-# missing is not pinned here: fixtures that write a guard.py by hand (install-no-gap.test.ps1) carry none.
+# missing is not pinned here: fixtures that write a guard.py by hand carry none.
 guardset_refused() {  # $1 the case id, $2 its name, $3 the prep, $4 what the manifest is
   name=$2
   guardset_install "$1" "$3"
@@ -6219,11 +6412,20 @@ advance_stable_fixture() {
 
 # local_stable_clone CLONE FX: a plain clone of the stable_fixture origin FX, its origin set to GitHub's URL, so
 # git reaches FX through the redirect in HOME's .gitconfig. Local main is origin's main; origin/stable is stable.
-# It also writes $work/npm-stub/npm, an npm that does nothing: a local install in a case must not reach the registry.
+# It also writes $work/npm-stub (npm_stub_bin): a local install in a case must not reach the registry.
 local_stable_clone() {
   git clone -q "$2/bare.git" "$1"
   git -C "$1" remote set-url origin https://github.com/swlshiv/claude-settings.git
-  mkdir -p "$work/npm-stub"; printf '#!/bin/sh\nexit 0\n' > "$work/npm-stub/npm"; chmod +x "$work/npm-stub/npm"
+  npm_stub_bin "$work/npm-stub"
+}
+
+# npm_stub_bin DIR: an npm that does nothing, and an npx that appends its arguments to DIR/npx.calls; both exit 0. A local
+# install must not reach the registry, or run a real Playwright install (decision playwright-install-once).
+npm_stub_bin() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\nexit 0\n' > "$1/npm"
+  printf '#!/bin/sh\necho "$*" >> "%s/npx.calls"\nexit 0\n' "$1" > "$1/npx"
+  chmod +x "$1/npm" "$1/npx"
 }
 
 # ---- caseK12: with no CLAUDE_SETTINGS_REF, a fresh cloud install clones the stable branch, not main ----
@@ -8136,6 +8338,417 @@ reg_check1() {
   fi
 }
 
+# ---- mvretry1, mvretry2, mvretry3: a landing rename that fails is retried (mv_retry in install.sh) -----------------------
+# mv_retry retries a rename 25 times at 0.1 s, because Windows refuses a rename over a file a reader holds open. A first
+# local landing renames a new link over a name that does not exist yet, so mv_retry is the only retry on that path.
+# make_mv_flaky_bin DIR DEST_GLOB FAILS: a mv stub. Its first FAILS calls whose destination (the last argument) matches
+# DEST_GLOB are refused, one line each in DIR/refused. Every other call, and every call after the count, runs the real
+# mv, so FAILS 0 is a plain mv that a rerun can use.
+make_mv_flaky_bin() {
+  mkdir -p "$1"
+  cat > "$1/mv" <<EOF
+#!/bin/sh
+for a in "\$@"; do d="\$a"; done
+case "\$d" in
+  $2)
+    n=0; [ -f "$1/refused" ] && n=\$(wc -l < "$1/refused" | tr -d ' ')
+    if [ "\$n" -lt $3 ]; then echo "\$d" >> "$1/refused"; echo "mv: injected transient failure" >&2; exit 1; fi ;;
+esac
+exec "$REAL_MV" "\$@"
+EOF
+  chmod +x "$1/mv"
+}
+
+# mvretry_case NAME SHIPPED_REL DEST_GLOB: a first local run whose landing rename of SHIPPED_REL is refused twice, then
+# allowed, lands the file and exits 0. The refusals are counted, and the content is read back through the landed name.
+mvretry_case() {
+  name="$1: a landing rename of $2 refused twice, then allowed, lands it and exits 0"
+  co="$work/$1-checkout"
+  make_checkout "$co" "# $1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$(dirname "$co/$2")"
+  printf 'v1\n' > "$co/$2"
+  ( cd "$co" && git add -A && git commit -q -m "$1" )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  flaky="$work/$1-bin"; make_mv_flaky_bin "$flaky" "$3" 2
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$flaky:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc=$?
+  refused=0; [ -f "$flaky/refused" ] && refused=$(wc -l < "$flaky/refused" | tr -d ' ')
+  got=$(cat "$cfg/$2" 2>/dev/null)
+  if [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: the injected rename failure never happened, so the case proves nothing: $out"
+  elif [ "$rc" -ne 0 ]; then
+    bad "$name" "install.sh exited $rc, want 0: $out"
+  elif [ "$refused" -ne 2 ]; then
+    bad "$name" "the rename was refused $refused time(s), want exactly 2"
+  elif [ "$got" != v1 ]; then
+    bad "$name" "$cfg/$2 reads [$got] after the retry, want [v1]"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$co" "$flaky"
+}
+mvretry1() { mvretry_case mvretry1 agents/sample.md '*/agents/sample.md'; }
+# The skill row: a skill folder is landed by one rename of the folder, so the same retry covers it.
+mvretry2() { mvretry_case mvretry2 skills/sample-skill/SKILL.md '*/skills/sample-skill'; }
+
+# mvretry3: the rerun twin of the retired skill-recover cases. A skill folder whose landing rename is refused on every
+# try fails run 1 with a non-zero exit. A rerun with the rename allowed lands the skill and exits 0.
+mvretry3() {
+  name="mvretry3: a skill folder whose landing rename is refused on every try fails run 1, and a rerun with the rename allowed lands it"
+  co="$work/mvretry3-checkout"
+  make_checkout "$co" "# mvretry3 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$co/skills/sample-skill"
+  printf 'v1\n' > "$co/skills/sample-skill/SKILL.md"
+  ( cd "$co" && git add -A && git commit -q -m skill1 )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  stuck="$work/mvretry3-stuck-bin"; make_mv_flaky_bin "$stuck" '*/skills/sample-skill' 100
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stuck:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+  refused1=0; [ -f "$stuck/refused" ] && refused1=$(wc -l < "$stuck/refused" | tr -d ' ')
+  if [ "$refused1" -lt 1 ]; then
+    bad "$name" "scope: run 1 never refused the skill rename, so the case proves nothing: $out1"
+  elif [ "$rc1" -eq 0 ]; then
+    bad "$name" "run 1 exited 0 although the skill rename was refused on every try: $out1"
+  else
+    free="$work/mvretry3-free-bin"; make_mv_flaky_bin "$free" '*/skills/sample-skill' 0
+    out2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$free:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
+    got=$(cat "$cfg/skills/sample-skill/SKILL.md" 2>/dev/null)
+    if [ "$rc2" -ne 0 ]; then bad "$name" "run 2 exited $rc2 after the rename was allowed: $out2"
+    elif [ "$got" != v1 ]; then bad "$name" "run 2 left the skill reading [$got], want [v1]"
+    else ok "$name"; fi
+  fi
+  rm -rf "$h" "$co" "$work/mvretry3-stuck-bin" "$work/mvretry3-free-bin"
+}
+
+# ---- copyfallback1: under a Windows uname with every symlink refused, a local run lands copies -----------------------
+# install.ps1 falls back to a copy when a link cannot be made (CLAUDE_SETTINGS_FORCE_COPY, New-Link). install.sh must do the
+# same under a Windows uname, or a refused link fails the run. The claim is Windows only: a refused link on Linux still fails the run.
+# copy_of REL SRC_DIR CFG: CFG/REL is a regular file, not a link, with the bytes of SRC_DIR/REL.
+copy_of() { [ -f "$3/$1" ] && [ ! -L "$3/$1" ] && cmp -s "$2/$1" "$3/$1"; }
+copyfallback1() {
+  name="copyfallback1: under a Windows uname with every symlink refused, a local run lands each shipped file as a copy with its bytes, exits 0 and probes for a link once; a rerun after a source change updates the copies, drops a file the source dropped, and never renames the skill folder away"
+  co="$work/copyfallback1-checkout"
+  make_checkout "$co" "# copyfallback1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  mkdir -p "$co/skills/sample-skill"
+  printf 'agent v1\n' > "$co/agents/sample.md"
+  printf 'skill v1\n' > "$co/skills/sample-skill/SKILL.md"
+  printf 'old v1\n' > "$co/skills/sample-skill/old.md"
+  ( cd "$co" && git add -A && git commit -q -m copyfallback1 )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  uname_bin="$work/copyfallback1-uname"; make_uname_stub "$uname_bin" MINGW64_NT-10.0-26200
+  ln_bin="$work/copyfallback1-ln"; make_fake_ln_bin "$ln_bin" '*'
+  mv_bin="$work/copyfallback1-mv"
+
+  # Control: the same checkout under the same faked uname, with a working ln, exits 0. So a red below is the refused link.
+  ctl_h=$(new_home)
+  ctl_out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$uname_bin:$PATH" HOME="$ctl_h" CLAUDE_CONFIG_DIR="$ctl_h/.claude-cfg" bash ./install.sh 2>&1); ctl_rc=$?
+  rm -rf "$ctl_h"
+
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+  refused1=0; [ -f "$ln_bin/refused" ] && refused1=$(wc -l < "$ln_bin/refused" | tr -d ' ')
+  probes1=$(grep -c cs-linkprobe "$ln_bin/refused" 2>/dev/null); probes1=${probes1:-0}
+  if [ "$ctl_rc" -ne 0 ]; then
+    bad "$name" "control: with a working ln, the faked Windows uname run exited $ctl_rc, want 0: $ctl_out"
+  elif [ "$refused1" -lt 1 ]; then
+    bad "$name" "scope: ln refused no link in run 1, so the case proves nothing: $out1"
+  elif [ "$probes1" -ne 1 ]; then
+    bad "$name" "run 1 probed for a link $probes1 times, want 1: the probe runs once per run"
+  elif [ "$rc1" -ne 0 ]; then
+    bad "$name" "run 1 exited $rc1, want 0: $out1"
+  elif ! copy_of agents/sample.md "$co" "$cfg"; then
+    bad "$name" "run 1: agents/sample.md is not a regular file with its bytes under $cfg"
+  elif ! copy_of skills/sample-skill/SKILL.md "$co" "$cfg"; then
+    bad "$name" "run 1: skills/sample-skill/SKILL.md is not a regular file with its bytes under $cfg"
+  elif [ -L "$cfg/skills/sample-skill" ]; then
+    bad "$name" "run 1: skills/sample-skill is a link, want a copy of the folder"
+  else
+    printf 'agent v2\n' > "$co/agents/sample.md"
+    printf 'skill v2\n' > "$co/skills/sample-skill/SKILL.md"
+    ( cd "$co" && git rm -q skills/sample-skill/old.md && git add -A && git commit -q -m copyfallback2 )
+    # The rename stub refuses every rename onto the skill name. A refresh in place makes none, so the name never goes absent.
+    make_mv_flaky_bin "$mv_bin" '*/skills/sample-skill' 100
+    out2=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$mv_bin:$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc2=$?
+    if [ -s "$mv_bin/refused" ]; then
+      bad "$name" "run 2 renamed onto skills/sample-skill, which the stub refused: the folder was swapped, not refreshed in place, so its name went absent during the run"
+    elif [ "$rc2" -ne 0 ]; then
+      bad "$name" "run 2 exited $rc2, want 0: $out2"
+    elif ! copy_of agents/sample.md "$co" "$cfg"; then
+      bad "$name" "run 2: agents/sample.md is not a regular file with the v2 bytes under $cfg"
+    elif ! copy_of skills/sample-skill/SKILL.md "$co" "$cfg"; then
+      bad "$name" "run 2: skills/sample-skill/SKILL.md is not a regular file with the v2 bytes under $cfg"
+    elif [ -e "$cfg/skills/sample-skill/old.md" ]; then
+      bad "$name" "run 2 left skills/sample-skill/old.md, which the source dropped"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$mv_bin"
+}
+
+# ---- copystall1, linkstall1: a copy-mode rerun under a Windows uname with every link refused keeps each hooks name present through a stalled rename ----
+# Run 1 lands the set as copies. Run 2 refreshes it from changed sources, held before its second guard rename by the make_swap_bin
+# mv stall. Every hooks name is read in a loop while the hold lasts. A landing that removes its destination first (the mutant
+# rm -rf "$ll_dest" in land_link's copy-mode branch) leaves that name absent for the whole hold. The shipped rename never does.
+# linkstall1 first makes guard_core.py at DEST a link to a file, so the rename replaces a file link. The mutant that drops the
+# [ -d ] test removes that link before the rename, so the name goes absent during the hold. copystall1 has no link, so it does
+# not catch that mutant. A machine that cannot make a real link skips linkstall1 (NO_SYMLINK_REASON).
+stall_rerun_case() {
+  sr_name="$1"; sr_link="$2"
+  co="$work/$sr_name-checkout"
+  make_checkout "$co" "# $sr_name content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  printf '# guard one v1\n' > "$co/hooks/guard.py"
+  printf '# guard two v1\n' > "$co/hooks/guard_core.py"
+  printf '# plain hook v1\n' > "$co/hooks/notify.sh"
+  ( cd "$co" && git add -A && git commit -q -m "$sr_name" )
+  h=$(new_home); cfg="$h/.claude-cfg"
+  uname_bin="$work/$sr_name-uname"; make_uname_stub "$uname_bin" MINGW64_NT-10.0-26200
+  ln_bin="$work/$sr_name-ln"; make_fake_ln_bin "$ln_bin" '*'
+  swap_bin="$work/$sr_name-swap"; make_swap_bin "$swap_bin"
+  ev="$work/$sr_name-events"; : > "$ev"
+  target="$work/$sr_name-target"
+  names=""; for f in "$co"/hooks/*; do names="$names ${f##*/}"; done
+
+  out1=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1); rc1=$?
+  refused1=0; [ -f "$ln_bin/refused" ] && refused1=$(wc -l < "$ln_bin/refused" | tr -d ' ')
+  stale1=""; for f in $names; do copy_of "hooks/$f" "$co" "$cfg" || stale1="$stale1 $f"; done
+
+  printf '# guard one v2\n' > "$co/hooks/guard.py"
+  printf '# guard two v2\n' > "$co/hooks/guard_core.py"
+  printf '# plain hook v2, longer\n' > "$co/hooks/notify.sh"
+  ( cd "$co" && git add -A && git commit -q -m "$sr_name-2" )
+  # The suite's probe runs without MSYS, so it reads a copy as no link. MSYS=winsymlinks:nativestrict makes a real link on a
+  # Developer Mode account; install.sh sets the same value before its own first ln.
+  if [ "$sr_link" = 1 ]; then
+    printf '# guard two linked\n' > "$target"
+    rm -f "$cfg/hooks/guard_core.py"
+    MSYS=winsymlinks:nativestrict ln -sfn "$target" "$cfg/hooks/guard_core.py" 2>/dev/null
+    if [ ! -L "$cfg/hooks/guard_core.py" ]; then
+      skip "$name" "$NO_SYMLINK_REASON"
+      rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$swap_bin" "$ev" "$target"
+      return
+    fi
+  fi
+
+  ( cd "$co" && env -i "$REG_STUB_ENV" PATH="$swap_bin:$ln_bin:$uname_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" SWAP_EVENTS="$ev" SWAP_PAUSE=6 bash ./install.sh ) > "$work/$sr_name-run2" 2>&1 &
+  p2=$!
+  # Bounded poll until run 2 is held. Then read every hooks name in a loop until the hold ends: reads counts the passes made
+  # while paused and not yet resumed, and absent collects each name missing in one of them.
+  n=0
+  while ! grep -q '^paused' "$ev" && kill -0 "$p2" 2>/dev/null && [ "$n" -lt 3000 ]; do
+    n=$((n + 1))
+    sleep 0.05
+  done
+  reads=0; absent=""; n=0
+  while grep -q '^paused' "$ev" && ! grep -q '^resumed' "$ev" && kill -0 "$p2" 2>/dev/null && [ "$n" -lt 3000 ]; do
+    n=$((n + 1)); reads=$((reads + 1))
+    for f in $names; do
+      [ -e "$cfg/hooks/$f" ] || case " $absent " in *" $f "*) ;; *) absent="$absent $f" ;; esac
+    done
+    sleep 0.05
+  done
+  wait "$p2"; rc2=$?
+  stale2=""; for f in $names; do copy_of "hooks/$f" "$co" "$cfg" || stale2="$stale2 $f"; done
+
+  if [ "$rc1" -ne 0 ] || [ -n "$stale1" ]; then
+    bad "$name" "setup: run 1 exit $rc1, or a hooks name did not land as a copy of its source:$stale1: $out1"
+  elif [ "$refused1" -lt 1 ]; then
+    bad "$name" "scope: ln refused no link in run 1, so the run took no copy path and the case proves nothing"
+  elif [ "$reads" -lt 1 ]; then
+    bad "$name" "precondition: the stall never held a read, so the case proves nothing; run 2 exit $rc2: $(tail -n 3 "$work/$sr_name-run2")"
+  elif [ -n "$absent" ]; then
+    bad "$name" "hooks name(s) absent while the guard rename was held:$absent"
+  elif [ "$rc2" -ne 0 ]; then
+    bad "$name" "run 2 exit $rc2: $(tail -n 3 "$work/$sr_name-run2")"
+  elif [ -n "$stale2" ]; then
+    bad "$name" "run 2 did not land the new copies of:$stale2"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$co" "$uname_bin" "$ln_bin" "$swap_bin" "$ev" "$target" "$work/$sr_name-run2"
+}
+
+copystall1() {
+  name="copystall1: a copy-mode rerun under a Windows uname with every link refused holds every hooks name present while a guard rename is stalled, and lands the new copies"
+  stall_rerun_case copystall1 0
+}
+
+linkstall1() {
+  name="linkstall1: a copy-mode rerun under a Windows uname with every link refused replaces a file link at a hooks name without that name going absent: the link stays present through the stalled rename"
+  stall_rerun_case linkstall1 1
+}
+
+# ---- winlink_set1..3: a copy-mode run under a Windows uname, with every link refused, lands the guard set whole and stamped ----
+# The stub dir holds the uname (with the reg and cygpath stubs) and a refuse-all ln, so the run reaches no real link. Copy
+# mode stages the guard set (land_guard_set_open, stage_guard_set), and every flat file it lands is a stamped or plain copy.
+# winlink_stubs DIR: the Windows stubs in DIR, and an ln that refuses every call (each one is logged to DIR/refused).
+winlink_stubs() { make_uname_stub "$1" MINGW64_NT-10.0-26200; make_fake_ln_bin "$1" '*'; }
+# winlink_run CO HOME CFG STUBS: one install.sh run in checkout CO, with the stub dir STUBS first on PATH.
+winlink_run() {
+  ( cd "$1" && env -i "$REG_STUB_ENV" PATH="$4:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
+}
+# winlink_checkout NAME PREP: a checkout at $work/NAME-checkout whose hooks/ holds guard.py and guard_x.py, each with the
+# placeholder line a stamp replaces, then PREP's edit of hooks/ (the manifest), committed. Sets wlc_co to the checkout.
+winlink_checkout() {
+  wlc_co="$work/$1-checkout"
+  make_checkout "$wlc_co" "# $1 content"
+  cp "$INSTALL_SH" "$wlc_co/install.sh"
+  printf '# INSTALL_ID = "uninstalled"\n# guard one\n' > "$wlc_co/hooks/guard.py"
+  printf '# INSTALL_ID = "uninstalled"\n# guard x\n' > "$wlc_co/hooks/guard_x.py"
+  "$2" "$wlc_co/hooks"
+  ( cd "$wlc_co" && git add -A && git commit -q -m "$1" )
+}
+# winlink_want SRC ID OUT: OUT is SRC with its placeholder line replaced by INSTALL_ID = "ID", the bytes a stamp must give.
+winlink_want() { sed "s/^# INSTALL_ID = \"uninstalled\"\$/INSTALL_ID = \"$2\"/" "$1" > "$3"; }
+# winlink_id CFG: the INSTALL_ID the flat hooks/guard.py of config folder CFG carries, or nothing.
+winlink_id() { sed -n 's/^INSTALL_ID = "\([^"]*\)".*/\1/p' "$1/hooks/guard.py" 2>/dev/null | head -n1; }
+
+# winlink_set1: the flat guard files and the guard.d/<id> set are stamped copies of the source, and the set holds the manifest module.
+winlink_set1() {
+  name="winlink_set1: a copy-mode run under a Windows uname with every link refused lands hooks/guard.py and guard_x.py stamped with its id, and hooks/guard.d/<id> holds the same stamped files and the manifest module"
+  winlink_checkout winlink_set1 guardset_probe_prep
+  h=$(new_home); cfg="$h/.claude-cfg"; stubs="$work/winlink_set1-stubs"; winlink_stubs "$stubs"
+  out=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc=$?
+  refused=0; [ -f "$stubs/refused" ] && refused=$(wc -l < "$stubs/refused" | tr -d ' ')
+  id=$(winlink_id "$cfg")
+  want="$work/winlink_set1-want"; bad_file=""
+  if [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: no link was refused, so the copy mode never ran: $out"
+  elif [ "$rc" -ne 0 ]; then
+    bad "$name" "install.sh exited $rc, want 0: $out"
+  elif [ -z "$id" ]; then
+    bad "$name" "hooks/guard.py has no INSTALL_ID line after the run"
+  elif [ -L "$cfg/hooks/guard.py" ]; then
+    bad "$name" "hooks/guard.py is a link, want a stamped copy"
+  elif [ ! -d "$cfg/hooks/guard.d/$id" ]; then
+    bad "$name" "hooks/guard.d/$id is missing: the guard set was not staged under this run's id"
+  else
+    for m in guard.py guard_x.py zz_manifest_probe.py; do
+      winlink_want "$wlc_co/hooks/$m" "$id" "$want"
+      cmp -s "$want" "$cfg/hooks/$m" || { bad_file="hooks/$m"; break; }
+      cmp -s "$want" "$cfg/hooks/guard.d/$id/$m" || { bad_file="hooks/guard.d/$id/$m"; break; }
+    done
+    if [ -n "$bad_file" ]; then
+      bad "$name" "$bad_file is not the source with its placeholder stamped as INSTALL_ID = \"$id\""
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$stubs" "$want"
+}
+
+# winlink_set2: a second run keeps the set of the run before it and removes the older sets in hooks/guard.d.
+winlink_set2() {
+  name="winlink_set2: a second copy-mode run keeps the guard set of the run before it, removes the older sets it finds in hooks/guard.d, and stamps a new id"
+  winlink_checkout winlink_set2 guardset_probe_prep
+  h=$(new_home); cfg="$h/.claude-cfg"; stubs="$work/winlink_set2-stubs"; winlink_stubs "$stubs"
+  out1=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc1=$?
+  id1=$(winlink_id "$cfg")
+  if [ "$rc1" -ne 0 ] || [ -z "$id1" ] || [ ! -d "$cfg/hooks/guard.d/$id1" ]; then
+    bad "$name" "scope: run 1 did not land a guard set (exit $rc1): $out1"
+  else
+    mkdir -p "$cfg/hooks/guard.d/20000101000000999" "$cfg/hooks/guard.d/20000101000000998"
+    out2=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc2=$?
+    id2=$(winlink_id "$cfg")
+    kept=$(ls -A "$cfg/hooks/guard.d" | sort | tr '\n' ' ')
+    want=$(printf '%s\n%s\n' "$id1" "$id2" | sort | tr '\n' ' ')
+    if [ "$rc2" -ne 0 ]; then
+      bad "$name" "run 2 exited $rc2, want 0: $out2"
+    elif [ -z "$id2" ] || [ "$id2" = "$id1" ]; then
+      bad "$name" "run 2 did not stamp a new id: [$id2] after [$id1]"
+    elif [ "$kept" != "$want" ]; then
+      bad "$name" "hooks/guard.d holds [$kept], want [$want]: the previous set stays one run and the older sets go"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h" "$stubs"
+}
+
+# winlink_set3: a guard set that cannot be staged lands no guard file and fails the run. The control is the same checkout with
+# one manifest entry, which stages and exits 0, so the failure is the empty manifest and nothing else.
+winlink_set3() {
+  name="winlink_set3: a copy-mode run whose guard set cannot be staged lands no hooks/guard.py or guard_*.py, leaves no guard.d set, and exits 1"
+  h_ok=$(new_home); ok_cfg="$h_ok/.claude-cfg"; ok_stubs="$work/winlink_set3-ok-stubs"; winlink_stubs "$ok_stubs"
+  winlink_checkout winlink_set3-ok guardset_probe_prep; ok_co="$wlc_co"
+  ok_out=$(winlink_run "$ok_co" "$h_ok" "$ok_cfg" "$ok_stubs"); ok_rc=$?
+
+  h=$(new_home); cfg="$h/.claude-cfg"; stubs="$work/winlink_set3-stubs"; winlink_stubs "$stubs"
+  winlink_checkout winlink_set3 guardset_empty_prep
+  out=$(winlink_run "$wlc_co" "$h" "$cfg" "$stubs"); rc=$?
+  refused=0; [ -f "$stubs/refused" ] && refused=$(wc -l < "$stubs/refused" | tr -d ' ')
+  landed=""
+  for gf in "$cfg/hooks/guard.py" "$cfg/hooks/guard_"*.py; do
+    if [ -e "$gf" ] || [ -L "$gf" ]; then landed="$landed${gf##*/} "; fi
+  done
+  guardd=$(ls -A "$cfg/hooks/guard.d" 2>/dev/null | tr '\n' ' ')
+  if [ "$ok_rc" -ne 0 ]; then
+    bad "$name" "control: the same checkout with one manifest entry exited $ok_rc, want 0: $ok_out"
+  elif [ "$refused" -lt 1 ]; then
+    bad "$name" "scope: no link was refused in the failing run, so the copy mode never ran: $out"
+  elif [ "$rc" -ne 1 ]; then
+    bad "$name" "the run with an empty guard-set manifest exited $rc, want 1: $out"
+  elif [ -n "$landed" ]; then
+    bad "$name" "guard files landed although the guard set was not staged: $landed"
+  elif [ -n "$guardd" ]; then
+    bad "$name" "hooks/guard.d holds [$guardd] after a failed stage, want none"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h" "$h_ok" "$stubs" "$ok_stubs"
+}
+
+# winlink_force1: CLAUDE_SETTINGS_FORCE_COPY=1 forces copy mode even when links work, as install.ps1 honours it. The control is
+# the same checkout and stubs with no variable, which links the agents folder on a PC whose symlinks work.
+# winlink_force_prep HOOKS: the agents folder beside HOOKS gets one file, committed with the checkout.
+winlink_force_prep() { mkdir -p "$(dirname "$1")/agents"; printf 'agent v1\n' > "$(dirname "$1")/agents/sample.md"; }
+# lf_text_same A B: A and B hold the same text once every CR is dropped. Its one use is the pin's tie to the LF fixture below.
+lf_text_same() {
+  tr -d '\r' < "$1" > "$work/lf_text_same.a" && tr -d '\r' < "$2" > "$work/lf_text_same.b" && cmp -s "$work/lf_text_same.a" "$work/lf_text_same.b"
+  lt_rc=$?
+  rm -f "$work/lf_text_same.a" "$work/lf_text_same.b"
+  return "$lt_rc"
+}
+# The forced run lands from the pinned checkout $wlc_co-live, which force_main_branch makes possible: git checks that worktree
+# out with the autocrlf of this machine (CRLF here), while the fixture stays LF. So the copy is compared with the pin byte for
+# byte, and the pin is tied to the fixture with CRs dropped.
+winlink_force1() {
+  name="winlink_force1: CLAUDE_SETTINGS_FORCE_COPY=1 makes a run under a Windows uname copy agents/sample.md even when links work"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  winlink_checkout winlink_force1 winlink_force_prep
+  force_main_branch "$wlc_co"
+  wf_pin="$wlc_co-live"
+  h_c=$(new_home); cfg_c="$h_c/.claude-cfg"; stubs_c="$work/winlink_force1-ctl-stubs"
+  make_uname_stub "$stubs_c" MINGW64_NT-10.0-26200
+  out_c=$(winlink_run "$wlc_co" "$h_c" "$cfg_c" "$stubs_c"); rc_c=$?
+  h_f=$(new_home); cfg_f="$h_f/.claude-cfg"; stubs_f="$work/winlink_force1-stubs"
+  make_uname_stub "$stubs_f" MINGW64_NT-10.0-26200
+  out_f=$(cd "$wlc_co" && env -i "$REG_STUB_ENV" CLAUDE_SETTINGS_FORCE_COPY=1 PATH="$stubs_f:$PATH" HOME="$h_f" \
+    CLAUDE_CONFIG_DIR="$cfg_f" bash ./install.sh 2>&1); rc_f=$?
+  if [ "$rc_c" -ne 0 ]; then
+    bad "$name" "scope: the control run exited $rc_c, want 0: $out_c"
+  elif [ ! -L "$cfg_c/agents/sample.md" ]; then
+    bad "$name" "scope: the control run with links working and no force variable did not link agents/sample.md: $out_c"
+  elif [ "$rc_f" -ne 0 ]; then
+    bad "$name" "the forced run exited $rc_f, want 0: $out_f"
+  elif [ -L "$cfg_f/agents/sample.md" ]; then
+    bad "$name" "agents/sample.md is a link after CLAUDE_SETTINGS_FORCE_COPY=1, want a copy: the variable is not honoured"
+  elif [ ! -f "$wf_pin/agents/sample.md" ]; then
+    bad "$name" "scope: the installer did not land from the pinned checkout $wf_pin, which holds no agents/sample.md"
+  elif ! lf_text_same "$wlc_co/agents/sample.md" "$wf_pin/agents/sample.md"; then
+    bad "$name" "scope: the pinned checkout's agents/sample.md has other text than the source, so the pin is not the fixture"
+  elif ! cmp -s "$wf_pin/agents/sample.md" "$cfg_f/agents/sample.md"; then
+    bad "$name" "agents/sample.md in the forced run is not the bytes of the pinned checkout it lands from"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h_c" "$h_f" "$stubs_c" "$stubs_f"
+}
+
 # Optional case filter: `sh hooks/test_install_src.sh caseF4 caseF6` runs only those cases.
 # No arguments runs every case. lint/check_unknown_reads_contract.py uses it.
 ONLY=" $* "
@@ -8195,6 +8808,7 @@ run retired_case14
 run retired_case15
 run retired_case16
 run retired_case17
+run retired_case18
 run skills_case1
 run skills_case2
 run cloud_settings1
@@ -8209,6 +8823,12 @@ run cloud_startup7
 run cloud_startup8
 run cloud_startup9
 run cloud_startup10
+run tools_playwright1
+run tools_playwright2
+run tools_playwright3
+run tools_playwright4
+run tools_playwright5
+run tools_playwright6
 run skills_bak1
 run skills_bak2
 run skills_bak3
@@ -8383,6 +9003,16 @@ run win_cloud_path1
 run winclean1
 run winclean2
 run linkover1
+run mvretry1
+run mvretry2
+run mvretry3
+run copyfallback1
+run copystall1
+run linkstall1
+run winlink_set1
+run winlink_set2
+run winlink_set3
+run winlink_force1
 run reg_check1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
