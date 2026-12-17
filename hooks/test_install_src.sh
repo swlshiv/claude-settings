@@ -3756,21 +3756,27 @@ refuse_fixture() {
   rw_ptr=$(cat "$rw_cfg/CLAUDE.md"); rw_snap=$(find "$rw_cfg" | sort)
 }
 
-# refuse_check NAME RC OUT: the run must exit non-zero, name the main clone, and write nothing
-# (pointer unchanged, config dir listing unchanged, fake HOME empty). Every reason found goes into
-# the FAIL line, so a red run shows what the installer wrote.
+# refuse_check NAME RC OUT: the run must exit non-zero, name the main clone, and write nothing but its install-log
+# line (pointer unchanged, config dir listing unchanged apart from the install log, fake HOME empty). The install
+# log holds exactly one line, and that line names the linked worktree (decision install-hooks-whole: a refusal
+# is logged, so a reader can see why the install did not run). Every reason found goes into the FAIL line, so
+# a red run shows what the installer wrote.
 refuse_check() {
   why=""
   [ "$2" -ne 0 ] || why="$why exit 0, want non-zero;"
   printf '%s\n' "$3" | grep -qi 'main clone' || why="$why no output line names the main clone;"
   [ "$(cat "$rw_cfg/CLAUDE.md" 2>/dev/null)" = "$rw_ptr" ] || why="$why pointer changed to [$(cat "$rw_cfg/CLAUDE.md" 2>/dev/null)];"
-  [ "$(find "$rw_cfg" | sort)" = "$rw_snap" ] || why="$why config dir changed;"
+  [ "$(find "$rw_cfg" ! -name claude-settings-install.log | sort)" = "$rw_snap" ] || why="$why config dir changed;"
   [ -z "$(home_entries "$rw_h")" ] || why="$why fake HOME was written;"
+  rw_log="$rw_cfg/claude-settings-install.log"
+  rw_lines=$(wc -l < "$rw_log" 2>/dev/null | tr -d ' ')
+  [ "$rw_lines" = 1 ] || why="$why install log holds [${rw_lines:-no file}] lines, want one;"
+  grep -q 'linked git worktree' "$rw_log" 2>/dev/null || why="$why no install-log line names the linked worktree;"
   if [ -z "$why" ]; then ok "$1"; else bad "$1" "$why"; fi
 }
 
 refuse_wt1() {
-  name="refuse_wt1: install.sh run from a linked worktree refuses and writes nothing"
+  name="refuse_wt1: install.sh run from a linked worktree refuses, and writes nothing but one install-log line naming it"
   refuse_fixture refuse_wt1 || { bad "$name" "fixture: git worktree add failed"; return; }
   out=$(cd "$rw_wt" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$rw_h" CLAUDE_CONFIG_DIR="$rw_cfg" bash ./install.sh 2>&1)
   rc=$?
@@ -3785,6 +3791,34 @@ refuse_wt2() {
   rc=$?
   refuse_check "$name" "$rc" "$out"
   rm -rf "$rw_h"
+}
+
+# refuse_pin1: the pinned checkout <clone>-live is allowed only detached at the commit origin's stable names
+# (pin_off_main). On a branch it is refused, and the refusal writes one install-log line naming the pin, as the
+# linked-worktree refusal does (decision install-hooks-whole).
+refuse_pin1() {
+  name="refuse_pin1: install.sh run from the pinned checkout on a branch refuses, and writes one install-log line naming the pin"
+  co="$work/refuse_pin1-main"; pin="$work/refuse_pin1-main-live"; cfg="$work/refuse_pin1-cfg"
+  h=$(new_home)
+  make_checkout "$co" "# refuse_pin1 main"
+  force_main_branch "$co"
+  git -C "$co" worktree add -q --detach "$pin" >/dev/null 2>&1 \
+    || { bad "$name" "fixture: git worktree add failed"; rm -rf "$h"; return; }
+  git -C "$pin" switch -q -c pin-on-branch >/dev/null 2>&1 \
+    || { bad "$name" "fixture: the pinned checkout cannot take a branch"; rm -rf "$h"; return; }
+  cp "$INSTALL_SH" "$pin/install.sh"
+  for sub in $(landed_dirs); do mkdir -p "$pin/$sub"; done
+  out=$(cd "$pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  rc=$?
+  log="$cfg/claude-settings-install.log"
+  lines=$(wc -l < "$log" 2>/dev/null | tr -d ' ')
+  if [ "$rc" -eq 0 ]; then bad "$name" "exit 0 from a pinned checkout on a branch"
+  elif ! printf '%s\n' "$out" | grep -q 'not detached at'; then bad "$name" "no refusal naming the pin: $out"
+  elif [ "$lines" != 1 ]; then bad "$name" "install log holds [${lines:-no file}] lines, want one naming the pin"
+  elif ! grep -q 'not detached' "$log"; then bad "$name" "the install-log line does not name the pin: $(cat "$log")"
+  else ok "$name"
+  fi
+  rm -rf "$h"
 }
 
 # keep_check NAME RC OUT CFG HOME TARGET: the run must exit 0 and point CFG/CLAUDE.md at TARGET.
@@ -4040,10 +4074,19 @@ guard_pause() {
     printf 'paused\n' >> "$SWAP_EVENTS"; sleep "$SWAP_PAUSE"; printf 'resumed\n' >> "$SWAP_EVENTS"
   fi
 }
+# steal_lock: with SWAP_STEAL_LOCK set to a lock path, the first shim call while that lock exists replaces the lock's
+# content with a foreign run's id, as a second run that broke a stale lock would. Once per events file.
+steal_lock() {
+  if [ -n "${SWAP_STEAL_LOCK:-}" ] && [ -e "$SWAP_STEAL_LOCK" ] && ! grep -q '^stole' "$SWAP_EVENTS"; then
+    printf '%s\n' "19990101000000777" > "$SWAP_STEAL_LOCK"
+    printf 'stole\n' >> "$SWAP_EVENTS"
+  fi
+}
 EOF
   cat > "$1/mv" <<EOF
 #!/bin/sh
 . "\$(dirname "\$0")/swap_common.sh"
+steal_lock
 dest=""; src=""
 for a in "\$@"; do src="\$dest"; dest="\$a"; done
 case "\$src" in
@@ -4073,6 +4116,7 @@ EOF
   cat > "$1/cp" <<EOF
 #!/bin/sh
 . "\$(dirname "\$0")/swap_common.sh"
+steal_lock
 dest=""
 for a in "\$@"; do dest="\$a"; done
 case "\$dest" in
@@ -4299,6 +4343,113 @@ lock1sh() {
     if [ "$builds" = 1 ]; then ok "$name"
     else bad "$name" "after both installs the guard files carry $builds builds, want one whole set"
     fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- installlog2: a run that times out on a live lock writes one install-log line naming the lock ----------
+# installlog1 covers a run that takes the lock. A run that waits out CLAUDE_SETTINGS_LOCK_WAIT on a lock another
+# run holds exits 1 with a stderr line only, so the install log shows no trace of it (decision install-hooks-whole).
+# The one line names the lock, and no start line is written: the run never took the lock.
+installlog2() {
+  name="installlog2: a run that times out on a live lock writes one install-log line naming the lock, and no start line"
+  h=$(new_home); cfg="$h/.claude-cfg"; clone="$work/installlog2-clone"
+  make_guard_clone "$clone" one
+  mkdir -p "$cfg"; printf '19990101000000777\n' > "$cfg/.claude-settings-install.lock"
+  out=$( cd "$clone" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_LOCK_WAIT=1 \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" $TMO bash ./install.sh --cloud 2>&1 )
+  rc=$?
+  log="$cfg/claude-settings-install.log"
+  lines=$(wc -l < "$log" 2>/dev/null | tr -d ' ')
+  if [ "$rc" -ne 1 ]; then bad "$name" "exit $rc, want 1: $out"
+  elif [ "$lines" != 1 ]; then bad "$name" "the install log holds [${lines:-no file}] lines, want one line naming the lock"
+  elif ! grep -q 'lock' "$log"; then bad "$name" "the one install-log line does not name the lock: $(cat "$log")"
+  elif grep -q 'install.sh: start' "$log"; then bad "$name" "a start line was written for a run that never took the lock: $(cat "$log")"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- lockrm1: a stale install lock that rm and mv both refuse does not hold the wait forever ----------------
+# A lock older than ten minutes is a dead run's and is broken. When the removal fails, the wait must still end: its
+# tries count down, and the run exits 1 with one line naming the lock. The shims refuse every rm or mv whose argument
+# is the lock path, and log each refusal, so no removal or rename can succeed. The fresh-lock run is the control: a
+# live run's lock is refused at once, as it is today.
+# lockrm1_run AGE: one cloud install against a lock aged AGE (fresh or old). Sets lr_ended (yes, or no when the
+# installer was still alive at the cap and was killed), lr_rc. The cap is 20 s: a run that ends takes about a second.
+lockrm1_run() {
+  printf '19990101000000777\n' > "$lockrm1_lock"
+  if [ "$1" = old ]; then touch -t 202001010000 "$lockrm1_lock"; fi
+  : > "$lockrm1_ev"
+  ( cd "$lockrm1_clone" && exec env HOME="$lockrm1_h" CLAUDE_CONFIG_DIR="$lockrm1_cfg" CLAUDE_SETTINGS_LOCK_WAIT=1 \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" PATH="$lockrm1_shim:$PATH" bash ./install.sh --cloud ) > "$lockrm1_out" 2>&1 &
+  lr_pid=$!
+  lr_n=0
+  while kill -0 "$lr_pid" 2>/dev/null && [ "$lr_n" -lt 400 ]; do lr_n=$((lr_n + 1)); sleep 0.05; done
+  lr_ended=yes
+  if kill -0 "$lr_pid" 2>/dev/null; then lr_ended=no; kill "$lr_pid" 2>/dev/null; fi
+  wait "$lr_pid" 2>/dev/null; lr_rc=$?
+}
+
+lockrm1() {
+  name="lockrm1: a stale install lock that rm and mv both refuse ends the wait within 20 s, exits 1, and prints one line naming the lock"
+  lockrm1_h=$(new_home); lockrm1_cfg="$lockrm1_h/.claude-cfg"; lockrm1_shim="$work/lockrm1-bin"
+  lockrm1_ev="$work/lockrm1-ev"; lockrm1_out="$work/lockrm1-run"
+  lockrm1_clone="$work/lockrm1-clone"; lockrm1_lock="$lockrm1_cfg/.claude-settings-install.lock"
+  mkdir -p "$lockrm1_shim" "$lockrm1_cfg"; : > "$lockrm1_ev"
+  make_guard_clone "$lockrm1_clone" A
+  real_rm=$(command -v rm); real_mv=$(command -v mv)
+  for tool in rm mv; do
+    case "$tool" in rm) real="$real_rm" ;; *) real="$real_mv" ;; esac
+    cat > "$lockrm1_shim/$tool" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  if [ "\$a" = "$lockrm1_lock" ]; then printf 'refused $tool\n' >> "$lockrm1_ev"; echo "$tool: refused for the test" >&2; exit 1; fi
+done
+exec "$real" "\$@"
+EOF
+    chmod +x "$lockrm1_shim/$tool"
+  done
+
+  lockrm1_run fresh
+  fresh_ended=$lr_ended; fresh_rc=$lr_rc; fresh_lines=$(grep -c 'lock' "$lockrm1_out"); fresh_out=$(cat "$lockrm1_out")
+  lockrm1_run old
+  refusals=$(grep -c '^refused' "$lockrm1_ev")
+
+  if [ "$fresh_ended" != yes ] || [ "$fresh_rc" -ne 1 ] || [ "$fresh_lines" != 1 ]; then
+    bad "$name" "precondition: a fresh lock held by another run ends the wait with exit 1 and one line naming the lock (ended $fresh_ended, exit $fresh_rc, $fresh_lines lock lines): $fresh_out"
+  elif [ "$lr_ended" = no ]; then
+    bad "$name" "the installer spun past 20 s on a stale lock that rm and mv both refused: the wait does not count its tries when the removal fails"
+  elif [ "$lr_rc" -eq 0 ]; then bad "$name" "exit 0 on a stale lock that could not be removed: $(cat "$lockrm1_out")"
+  elif [ "$refusals" -lt 1 ]; then bad "$name" "precondition: no rm or mv was refused on the lock, so the case proves nothing"
+  elif [ "$(grep -c 'lock' "$lockrm1_out")" != 1 ]; then
+    bad "$name" "want one line naming the lock, got $(grep -c 'lock' "$lockrm1_out"): $(cat "$lockrm1_out")"
+  else ok "$name"
+  fi
+  rm -rf "$lockrm1_h"
+}
+
+# ---- locktrap1: the exit trap of a run leaves a lock that a second run took over -----------------------------
+# The lock file is one run's. When a second run breaks a stale lock and takes it, the first run's exit must not remove
+# the second run's lock. The swap shims take the lock over on the first guard write (SWAP_STEAL_LOCK, steal_lock),
+# with no pause and no second install, so the result does not depend on timing.
+locktrap1() {
+  name="locktrap1: an install whose lock a second run takes over leaves that lock in place at its exit"
+  h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/locktrap1-bin"
+  make_swap_bin "$swap_bin"
+  clone="$work/locktrap1-clone"; make_guard_clone "$clone" one
+  ev="$work/locktrap1-ev"; : > "$ev"
+  lock="$cfg/.claude-settings-install.lock"; log="$cfg/claude-settings-install.log"
+  ( cd "$clone" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" SWAP_EVENTS="$ev" SWAP_STEAL_LOCK="$lock" SWAP_INSTALL_LOG="$log" \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" PATH="$swap_bin:$PATH" $TMO bash ./install.sh --cloud ) > "$work/locktrap1-run" 2>&1
+  rc=$?
+  first=$(head -n 1 "$lock" 2>/dev/null)
+
+  if [ "$rc" -ne 0 ]; then bad "$name" "install exit $rc: $(tail -n 3 "$work/locktrap1-run")"
+  elif ! grep -q '^stole' "$ev"; then bad "$name" "precondition: no second run took the lock over, so the case proves nothing"
+  elif [ ! -e "$lock" ]; then bad "$name" "the exit trap removed the lock a second run holds"
+  elif [ "$first" != "19990101000000777" ]; then bad "$name" "the lock holds [$first] after the exit, want the second run's id 19990101000000777"
+  else ok "$name"
   fi
   rm -rf "$h"
 }
@@ -4702,7 +4853,7 @@ s12() { printf '%.12s' "$1"; }
 # (the pin's HEAD after) and mr_path_after (the link's resolved path after). Returns 1 with mr_msg when the fixture
 # or SETUP failed.
 merge_run() {
-  mr_msg=""
+  mr_msg=""; mr_extra_bin=""; mr_remote=true
   if ! live_pin_fixture "$1" install; then mr_msg="$lp_msg"; return 1; fi
   mr_co="$lp_co"; mr_link="$lp_link"; mr_origin="$lp_origin"
   case "$2" in
@@ -4719,6 +4870,32 @@ merge_run() {
       mr_lane_head=$(git -C "$mr_co" rev-parse HEAD 2>/dev/null)
       mr_lane_status=$(git -C "$mr_co" status --porcelain 2>/dev/null)
       ;;
+    race)
+      # origin's stable at the pin's commit (the clone's main), so the helper pins that commit. c2 is a commit on top
+      # of it; the git shim below moves the clone's origin/stable to c2 at the install's first git call under the lock
+      # token, which is after the helper's pin move (mergepin6).
+      mr_race_c0=$(git -C "$mr_co" rev-parse --verify -q refs/heads/main)
+      git -C "$lp_bare" update-ref refs/heads/stable "$mr_race_c0" \
+        && mr_race_c2=$(git -C "$mr_co" commit-tree "$mr_race_c0^{tree}" -p "$mr_race_c0" -m "origin's stable moves") \
+        && [ -n "$mr_race_c2" ] \
+        || { mr_msg="cannot set up origin's stable"; return 1; }
+      mr_race_real_git=$(command -v git)
+      mr_race_bin="$work/$1-racebin"; mr_race_flag="$work/$1-race-moved"
+      mkdir -p "$mr_race_bin"
+      cat > "$mr_race_bin/git" <<EOF
+#!/bin/sh
+if [ -n "\${CLAUDE_SETTINGS_LOCK_TOKEN:-}" ] && [ ! -e "$mr_race_flag" ]; then
+  : > "$mr_race_flag"
+  "$mr_race_real_git" -C "$mr_co" update-ref refs/remotes/origin/stable "$mr_race_c2"
+fi
+exec "$mr_race_real_git" "\$@"
+EOF
+      chmod +x "$mr_race_bin/git"
+      mr_extra_bin="$mr_race_bin"
+      # A local install: install.sh takes the pin as its source only when it is not cloud or the clone is outside a temp
+      # folder, and a cloud run under the temp root (this fixture) takes no pin, so the pin check the race needs never runs.
+      mr_remote=
+      ;;
     *) mr_msg="unknown setup $2"; return 1 ;;
   esac
   mr_want=$(git -C "$mr_co" rev-parse --verify -q refs/heads/main)
@@ -4726,7 +4903,7 @@ merge_run() {
   mr_path_before=$(realpwd "$mr_link")
   h=$(new_home); write_redirect "$h" "$lp_bare"
   cfg="$work/$1-cfg"; mr_cfg="$cfg"; stub_bin="$work/$1-bin"; make_curl_stub "$stub_bin"
-  mr_out=$(cd "$mr_co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
+  mr_out=$(cd "$mr_co" && env -i "$REG_STUB_ENV" PATH="${mr_extra_bin:+$mr_extra_bin:}$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE="$mr_remote" \
         GIT_CEILING_DIRECTORIES="$work" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
         bash ./merge/install_from_main.sh 2>&1)
   mr_rc=$?
@@ -4855,6 +5032,22 @@ mergepin5() {
   elif [ -z "$src" ]; then bad "$name" "no found-checkout line, so no candidate became the source: $out"
   elif [ "$(normalize_path "$src")" != "$(normalize_path "$cwd_co")" ]; then
     bad "$name" "the source is [$src], want the cwd checkout [$cwd_co]"
+  else ok "$name"; fi
+}
+
+# mergepin6: origin/stable moves after the helper has pinned it. The helper pins origin's stable, then runs install.sh
+# under the lock token; the install reads origin/stable again at its own pin check. A fetch between the two moves that
+# commit and refuses a good pin (install-stable-move-race). With the token, the install takes the pin the helper passed:
+# it does not refuse, exits 0, and leaves the pin at the commit the helper made. merge_run's race setup moves the stable
+# ref from inside the install (the git shim), once, at the install's first git call under the token.
+mergepin6() {
+  name="mergepin6: origin/stable moves after the helper pins it: the install under the lock token exits 0, does not refuse the pin, and the pin stays put"
+  if ! merge_run mergepin6 race; then bad "$name" "fixture: $mr_msg"; return; fi
+  if [ ! -e "$mr_race_flag" ]; then bad "$name" "precondition: origin/stable was not moved during the install, so the case proves nothing: $mr_out"; return; fi
+  if printf '%s\n' "$mr_out" | grep -q 'is not detached at'; then bad "$name" "install.sh refused the pin after origin/stable moved: $mr_out"; return; fi
+  merge_run_check "$name" || return
+  if [ "$mr_head_after" != "$mr_want" ]; then
+    bad "$name" "the pin is at ${mr_head_after:-nothing} after the run, want the commit the helper pinned, $(s12 "$mr_want")"
   else ok "$name"; fi
 }
 
@@ -8707,6 +8900,7 @@ run caseG6
 run caseG7
 run refuse_wt1
 run refuse_wt2
+run refuse_pin1
 run keep_wt1
 run keep_plain1
 run pinned_wt1
@@ -8715,10 +8909,13 @@ run pinoff2
 run pinoff3
 run swap1sh
 run lock1sh
+run lockrm1
+run locktrap1
 run putfile_nogap1
 run guardsw1
 run putfile_prose1
 run installlog1
+run installlog2
 run logoffset1
 run pinlive1
 run pinlive2
@@ -8800,6 +8997,7 @@ run mergepin2
 run mergepin3
 run mergepin4
 run mergepin5
+run mergepin6
 run cloud_stale1
 run cloud_stale2
 run cloud_stale3
