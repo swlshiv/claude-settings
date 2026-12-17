@@ -546,7 +546,9 @@ Other tools, in `judge` order:
   handoff-checked-stamp
                        deny. Text: hooks/guard_handoff.py
   handoff-item-desc    deny. Text: hooks/guard_handoff.py
+  handoff-ruling-home  deny. Text: hooks/guard_handoff.py
   handoff-shell-write  deny. Text: hooks/guard_handoff.py
+  handoff-lost-ask     deny. Text: hooks/guard_handoff.py
   env-file, frozen-path, config-edit, agent-model-cap
                        the write-tool forms of the rules above. Every deny runs over all path
                        fields of a call before any ask.
@@ -589,8 +591,8 @@ or `worktree-home`. `agent-model-floor` reads no override: only the owner's type
 (owner_names_model). No override check reaches the missing-module deny, the `settings.json` deny list
 or the `bin/rm` and `bin/merge` shims; each of those refusals says that no override lifts it. Every
 refusal that goes through refuse() ends with the line the owner types, or with that same sentence.
-The model judges (hooks/call_judge.py, hooks/prose_judge.py, hooks/sendmessage_state.py) refuse through
-refuse() too, so an override lifts them.
+The model judges (hooks/call_judge.py, hooks/prose_judge.py, hooks/sendmessage_state.py, and rule
+handoff-lost-ask in hooks/guard_handoff.py) refuse through refuse() too, so an override lifts them.
 """
 
 import importlib
@@ -1420,6 +1422,11 @@ while True:
 
 # The ready budget (guard_merge.ready_hook_budget) counts from the hook's load start, not from its first read.
 sys.modules["guard_merge"].HOOK_START = _load_start
+
+# A module that does `import guard` inside this process (decision_watch, for rule handoff-lost-ask) gets the running
+# guard. A second load of this file would restart the budget's clock above.
+if __name__ == "__main__":
+    sys.modules.setdefault("guard", sys.modules[__name__])
 
 
 # `_git`, `config_dir` and the session reads are never bound here: a test or the janitor patches
