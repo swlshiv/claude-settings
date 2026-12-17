@@ -1985,11 +1985,12 @@ def svc_never_check():
     return True, "a kill of pid 1 gets the no-override line, and a write of the in service folder is refused"
 
 
-# Names the grant refuses: each one grants nothing and prints one line. The veto names are the members of
-# override.SERVICE_NEVER, typed here so that a member dropped from the constant turns this case red. A name added to the
-# constant is not tested until it is listed here. Then the names outside the veto: an unknown name, a hook settings.json
-# does not wire, and a hook that blocks without refuse() (stall_watch.py, ...). The run first types a grant that does
-# lift, so the case is red on a grant that never lifts anything.
+# Names the grant refuses: each one grants nothing and prints one line. The veto names are a copy of the members of
+# override.SERVICE_NEVER, typed here so that a member dropped from the constant turns this case red (reading the constant
+# cannot see a drop). The check at the end of the case keeps the copy equal to the constant, so a name added to the
+# constant goes red until it is listed here. Then the names outside the veto: an unknown name, a hook settings.json does
+# not wire, and a hook that blocks without refuse() (stall_watch.py, ...). The run first types a grant that does lift, so
+# the case is red on a grant that never lifts anything.
 # copy-of: hooks/override.py: the case pins each member, so a dropped one goes red, which reading the constant cannot do
 SVC_VETO_NAMES = (
     "load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
@@ -2003,7 +2004,8 @@ SVC_REFUSED_NAMES = SVC_VETO_NAMES + SVC_REFUSED_EXTRA
 
 
 def svc_vetoed_names_check():
-    if ov_home("SERVICE_NEVER") is None:
+    home = ov_home("SERVICE_NEVER")
+    if home is None:
         return False, "override.SERVICE_NEVER is missing"
     for index, name in enumerate(SVC_REFUSED_NAMES):
         config, session = ov_config("svc-veto-%d" % index), "svc-veto-%d-a" % index
@@ -2019,6 +2021,11 @@ def svc_vetoed_names_check():
                              "deny", SVC_RULE)])
         if not ok:
             return False, why
+    only_test = sorted(set(SVC_VETO_NAMES) - set(home))
+    only_home = sorted(set(home) - set(SVC_VETO_NAMES))
+    if only_test or only_home:
+        return False, ("SVC_VETO_NAMES and override.SERVICE_NEVER differ: only in the test %s, only in the constant %s"
+                       % (only_test, only_home))
     config, session = ov_config("svc-veto-twin"), "svc-veto-twin-a"
     note, _ = ov_svc_type(config, session, "in service " + SVC_RULE)
     if note:
