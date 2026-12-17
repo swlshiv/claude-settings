@@ -4504,6 +4504,48 @@ locktrap1() {
   rm -rf "$h"
 }
 
+# ---- stalelock1: a lock older than ten minutes is broken by mv, and the run takes it under its own id ----------
+# lockrm1 and installlog2 refuse the break, and locktrap1 has a second run take the lock. This case has no shim on PATH,
+# so the break succeeds. The lock is sampled while the run is alive: it must hold the run's id (the id the install log's
+# start line names) at some sample, then be gone at exit, with no .stale file left.
+stalelock1() {
+  name="stalelock1: a lock older than 10 minutes is broken and the run takes it: exit 0, the lock holds the run's id while it runs, no .stale file is left, the lock is gone at exit"
+  h=$(new_home); cfg="$h/.claude-cfg"; clone="$work/stalelock1-clone"
+  make_guard_clone "$clone" one
+  mkdir -p "$cfg"; lock="$cfg/.claude-settings-install.lock"; log="$cfg/claude-settings-install.log"
+  samples="$work/stalelock1-samples"; run_out="$work/stalelock1-run"
+  printf '19990101000000777\n' > "$lock"; touch -t 202001010000 "$lock"
+  if [ -z "$(find "$lock" -mmin +10 2>/dev/null)" ]; then bad "$name" "precondition: the lock is not older than 10 minutes, so the run breaks nothing"; rm -rf "$h"; return; fi
+  : > "$samples"
+  ( cd "$clone" && exec env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_LOCK_TOKEN= CLAUDE_SETTINGS_LOCK_WAIT=1 \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" $TMO bash ./install.sh --cloud ) > "$run_out" 2>&1 &
+  pid=$!
+  # Samples the lock while the run is alive, one line per change, bounded at 200 s (the run's own cap is 150 s).
+  n=0; last=""
+  while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 4000 ]; do
+    n=$((n + 1))
+    if IFS= read -r held < "$lock" 2>/dev/null && [ "$held" != "$last" ]; then
+      printf '%s\n' "$held" >> "$samples"; last=$held
+    fi
+    sleep 0.05
+  done
+  ended=yes
+  if kill -0 "$pid" 2>/dev/null; then ended=no; kill "$pid" 2>/dev/null; fi
+  wait "$pid" 2>/dev/null; rc=$?
+  run_id=$(sed -n 's/.*install\.sh: start id=\([^ ]*\).*/\1/p' "$log" 2>/dev/null | head -n 1)
+  stale=$(find "$cfg" -name '*.stale.*' 2>/dev/null)
+
+  if [ "$ended" = no ]; then bad "$name" "the install was still running at the sampling cap and was killed: $(tail -n 3 "$run_out")"
+  elif [ "$rc" -ne 0 ]; then bad "$name" "install exit $rc, want 0: $(tail -n 3 "$run_out")"
+  elif [ -z "$run_id" ]; then bad "$name" "no start line names the run's id, so the case proves nothing: $(cat "$log" 2>/dev/null)"
+  elif ! grep -qx "$run_id" "$samples"; then bad "$name" "the lock never held the run's id [$run_id] while the run was alive; samples: $(paste -sd' ' "$samples")"
+  elif [ -n "$stale" ]; then bad "$name" "a .stale file is left behind: $stale"
+  elif [ -e "$lock" ]; then bad "$name" "the lock is still there after the run: $(cat "$lock")"
+  else ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames none over its old file ----
 # Decision install-hooks-whole: a refresh links each landed name through .cs-current and never writes a link for a name
 # that already has one, so the only rename over a live name is the switch of .cs-current. Install 2 is stalled while it
@@ -9093,6 +9135,7 @@ run winlink_set2
 run winlink_set3
 run winlink_force1
 run reg_check1
+run stalelock1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
