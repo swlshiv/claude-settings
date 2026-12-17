@@ -665,11 +665,11 @@ def _hook_keys():
 
 # The child's error text that moves a call to the next key: a login, billing or limit failure. Lowercase phrases, matched in
 # the lowercased stdout and stderr of a child that exited non-zero. A phrase of digits (a status code) matches only as a whole
-# token, so `1403` and `req_011CV401abc` do not hold `403` and `401`; a word matches as a substring. MEASURED once: exit 1, empty
-# stderr, a 400 "not scoped to a workspace" in the stdout JSON `result` (messaging lane, 12:10 CST Dec 17, 2026), so that phrase
-# is on the list and `_is_failover_error` also moves on a 400 whose result names the API key. The other texts and the exit code
-# of a limit failure are UNMEASURED (a limit reported at exit 0 never moves on), so the rest is a first guess
-# (docs/decisions/reply-judge-samples-never-refuses.md). A timeout and an
+# token, so `1403` and `req_011CV401abc` do not hold `403` and `401`; a word matches as a substring. A key that is not scoped to a
+# workspace fails with exit 1, empty stderr and a 400 "not scoped to a workspace" in the stdout JSON `result`, so that phrase is
+# on the list and `_is_failover_error` also moves on a 400 whose result names the API key. The other texts and the exit code
+# of a limit failure are not known (a limit reported at exit 0 never moves on), so the rest is a first guess
+# (docs/decisions/reply-judge-samples-never-refuses.md holds the source and the gaps). A timeout and an
 # answer of the wrong shape never match: they are not the key's fault, so the call returns them as one key does. A crash
 # matches only when its text holds a phrase: a crash that prints a whole-token code or a word of the list moves on too.
 FAILOVER_PHRASES = ("invalid api key", "authentication", "401", "403", "credit balance", "usage limit", "spend limit",
