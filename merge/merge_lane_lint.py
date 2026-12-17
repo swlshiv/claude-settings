@@ -451,7 +451,7 @@ def run_touched_tests(wt, base, head):
     for that long is stopped: an unknown line holding verdict's HANG line, which no reason lifts); merge sets no time limit of its own, so a long test that keeps working is never cut.
     A test whose path names HANG_DEFAULT_SKIP (a mutation suite, quiet by design) runs through verdict with no hang stop.
     A path the head's diff touches that the merge with the base dropped (the base deleted or renamed it) gets a skip line, so no pass reads as covering it.
-    -> (run count, skip lines, fail texts, unknown lines). An unreadable diff, an unloadable selector, an unreadable skip word and a hang are unknowns, not passes."""
+    -> (run count, skip lines, fail texts, unknown lines). An unreadable diff, an unloadable selector, an unreadable skip word, a hang and a disk stop are unknowns, not passes."""
     skips = []
     c, diff = _m.git(wt, "diff", "--name-only", "--no-renames", "-z", f"origin/{base}...{head}")  # -z: git quotes a non-ASCII or spaced name otherwise
     if c:
@@ -512,9 +512,9 @@ def run_touched_tests(wt, base, head):
         except OSError as e:  # the interpreter is gone or not executable: the test never ran, so it says nothing
             unknowns.append(f"{t}: {cmd[0]} could not be started: {e}")
             continue
-        hang = next((l.strip() for l in out.splitlines() if _m._nowindow.HANG_LINE.search(l)), None) if c == _m._nowindow.HANG_EXIT else None
-        if hang:  # verdict's one HANG line: the test went silent and was stopped, which says nothing about its assertions
-            unknowns.append(f"{t}: {hang}")
+        stop = _m._nowindow.stop_line(c, (l.strip() for l in out.splitlines()))
+        if stop:  # verdict's one HANG or DISK line: the test was stopped, which says nothing about its assertions
+            unknowns.append(f"{t}: {stop}")
             continue
         if c:
             fails.append("\n".join([f"FAIL {t} (exit {c}); last output:", *out.splitlines()[-TOUCHED_TAIL_LINES:]]))
@@ -740,9 +740,9 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         if fails:
             raise _m.Stop("\n".join([f"the touched tests of {short} against {base} FAIL:", *fails, _m.LANE_LINT_REMEDY]))
         if unknowns:
-            if any(_m._nowindow.HANG_LINE.search(l) for l in unknowns):  # decision hang-stop: a hang says nothing about the test, and no flag lifts it
+            if any(map(_m._nowindow.is_stop_line, unknowns)):  # a hang or disk stop says nothing about the test, and no flag lifts it
                 raise _m.Stop("\n".join([f"the touched tests of {short} against {base} are unknown, not a pass:", *unknowns,
-                                      "A touched test hung and was stopped, and no --lint-unknown-ok reason lifts a hang. Run `merge --lane-lint` again with --touched-tests. " + _m.LANE_LINT_REMEDY]))
+                                      "A touched test was stopped (HANG: it hung; DISK: free space fell under the floor, so free space first), and no --lint-unknown-ok reason lifts a hang or a disk stop. Run `merge --lane-lint` again with --touched-tests. " + _m.LANE_LINT_REMEDY]))
             if unknown_ok.strip():
                 _m.say(f"merge: touched tests of {short} against {base} are unknown, not a pass. --lint-unknown-ok, reason: {unknown_ok.strip()}", *unknowns)
                 return 0
@@ -778,8 +778,8 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         return 0
     head_line = f"the lint of {short} against {base} is unknown, not a pass:"
     if not liftable:  # a timeout or an odd exit says nothing about any step, and a hang stopped one, so no flag lifts it
-        hung = any(_m._nowindow.HANG_LINE.search(l) for l in lines)
-        rerun = ["A step hung and was stopped, and no --lint-unknown-ok reason lifts a hang. Run `merge --lane-lint` again: the saved passes keep the other steps."] if hung else []
+        stopped = any(map(_m._nowindow.is_stop_line, lines))
+        rerun = ["A step was stopped (HANG: it hung; DISK: free space fell under the floor, so free space first), and no --lint-unknown-ok reason lifts a hang or a disk stop. Run `merge --lane-lint` again: the saved passes keep the other steps."] if stopped else []
         raise _m.Stop("\n".join([head_line, *lines, *rerun, _m.LANE_LINT_REMEDY]))
     raise _m.Liftable("\n".join([head_line, *lines, *log,
                               'Run it where the missing tool is present, or run again with --lint-unknown-ok "<reason>". ' + _m.LANE_LINT_REMEDY]))
