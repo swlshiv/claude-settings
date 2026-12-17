@@ -4356,6 +4356,8 @@ test("reopen: a reply older than the owner's last word leaves the question in Wa
     ["a kept pick, its reply older than a later message", "a", { note: "Kept it.", followup: true, messages: [KEPT, LATER] }, REPLIED_AT, null],
     ["a kept pick, its reply newer than a later message the writer did not read", "a", { note: "Kept it.", followup: true, messages: [KEPT, LATER] }, REPLY_AFTER_LATER,
       { choice: "a", note: "Kept it.", at: ANSWERED_AT, followup: true, messages: [KEPT] }],
+    // The fourth row's box was emptied on Change, so its messages alone ask back (asksBack reads them with no note).
+    ["a kept pick whose note was cleared, its reply older than a later message", "a", { note: "", followup: true, messages: [KEPT, LATER] }, REPLIED_AT, null],
   ]) {
     await t.test(label, async (st) => {
       const it = mk("reopen-asked-old", 1, { added: at(5), reply: "Red, not grey.", replied, ...(lastAnswer ? { lastAnswer } : {}) }), other = mk("reopen-asked-old-o", 2, { added: NEW_ADDED });
@@ -7524,9 +7526,10 @@ for (const [width, height, what] of ASK_REOPEN_SIZES) {
   });
 }
 // A send receipt, then an ask receipt beside it, at a size, with the sheet closed and the frames settled. Returns the page, or null when none opened.
-async function askAndSendReceipts(t, width, height) {
+// `meta` sets the page's meta (its writer's name shows in the ask receipt's line).
+async function askAndSendReceipts(t, width, height, meta = null) {
   const a = mk("bar-a", 1);
-  const page = await open(t, { items: [a, CARD_1130], viewport: { width, height } }); if (!page) return null;
+  const page = await open(t, { items: [a, CARD_1130], viewport: { width, height }, meta }); if (!page) return null;
   await barSend(page, a);
   await openAskSheet(page);
   await mustHave(page, ASK.box, "Ask box");
@@ -7554,6 +7557,17 @@ test("ask receipt: with a send receipt beside it, the ask receipt's Undo shows i
   const page = await askAndSendReceipts(t, 360, 480); if (!page) return;
   const undo = await page.evaluate(() => window.__shown("#askRcpt #askUndo"));
   assert.ok(undo >= 0.9, `with a send receipt beside it, the ask receipt's Undo is ${Math.round(undo * 100)}% in view at 360 by 480 (90% or more needed)`);
+});
+// Under 340 px high, the ask receipt keeps its whole line and its Undo beside a send receipt: its box is not capped to a strip, so the send receipts give way
+// (page.html, the max-height rule under 340 px high). The writer's name is long, so the line runs to three lines: a two-line line fits the capped
+// box and would not show the cut. The two frames let the sheet settle before the read.
+const LONG_WRITER = { writer: "Waiting page writer for the settings repo lane" };
+test("ask receipt: with a send receipt beside it, the ask receipt's line and Undo show whole at rest, at 568 by 320", async (t) => {
+  const page = await askAndSendReceipts(t, 568, 320, LONG_WRITER); if (!page) return;
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const parts = await page.evaluate(() => ({ line: window.__shown("#askRcpt .sline"), undo: window.__shown("#askRcpt #askUndo") }));
+  const all = Object.entries(parts).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(", ");
+  assert.ok(Object.values(parts).every((v) => v >= 0.99), `with a send receipt beside it at 568 by 320, the ask receipt's line or Undo is cut (${all}, 100% each)`);
 });
 
 // A send receipt that the open sheet hides is still on its clock. The page's clock runs 9 s, past the 8 s Undo window, while the sheet

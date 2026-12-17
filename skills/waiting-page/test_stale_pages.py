@@ -3708,6 +3708,7 @@ CLOSE_ID = "colour-pick"
 CLOSE_NOW = "2026-11-13T13:40:00Z"
 CLOSE_AT = "2026-11-13T13:20:00Z"  # the answer's time, before CLOSE_NOW
 CLOSE_EARLIER = "2026-11-13T12:00:00Z"  # the lastAnswer.at of an earlier answer to the item: not CLOSE_AT, so the answer is not routed
+CLOSE_ONE_SECOND_BEFORE = "2026-11-13T13:19:59Z"  # one second before CLOSE_AT: a reply this early is before the owner message, so it does not cover it
 REPLY_AFTER = "2026-11-13T13:30:00Z"  # a reply time after CLOSE_AT and before CLOSE_NOW: a reply to that answer, or a wait change that re-stamped `replied`
 
 
@@ -4033,6 +4034,17 @@ class CloseBatch(FolderCase):
             self.store(item=item_data(reply="Blue is not ready.", replied=REPLY_AFTER), answer=answer_data(note="", followup=True, messages=message))
             self.assertIsNotNone(self.write_for(self.good_payload(), "items"),
                                  "a close whose reply is newer than every message has no single items write")
+        # The boundary: a reply at the message's own time is "at or after" it, so it covers it. One second earlier it does not.
+        with self.subTest(case="a reply at the message's own time covers it"):
+            self.store(item=item_data(reply="Blue is not ready.", replied=CLOSE_AT), answer=answer_data(note="", followup=True, messages=message))
+            self.assertIsNotNone(self.write_for(self.good_payload(), "items"),
+                                 "a close whose reply is stamped at its message's own time has no single items write")
+        with self.subTest(case="a reply one second before the message does not cover it"):
+            self.store(item=item_data(reply="Blue is not ready.", replied=CLOSE_ONE_SECOND_BEFORE), answer=answer_data(note="", followup=True, messages=message))
+            r = self.close()
+            self.assert_refused(r, CLOSE_ID)
+            self.assertTrue(any("owner message" in line for line in output_lines(r.stdout) if line.startswith("unknown:")),
+                            "a reply one second before its message is not refused for the owner message: %s" % r.stdout)
         for act in ("close", "park"):
             with self.subTest(case="act %s with an uncovered message closes it" % act):
                 self.store(item=item_data(), answer=answer_data(note="", followup=True, messages=message, act=act))

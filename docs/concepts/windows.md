@@ -23,9 +23,9 @@ Windows covers Windows support, its shells, and its console windows. A ruling be
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a36faf8c07a3ace66374bfba8fe0406c84a9fa0e
+Built from store commit 8b4fe53bb4932f1cdee92bc19a735ea7f618bbc6
 
-Built from records commit 7898ea42a66464c3963eca161b21cc0009b9b212
+Built from records commit dffb56e1993ec9c8a72a362f3fb8ceb3cd202aef
 
 - owner, 2026-11-12T15:55:00-06:00: `"for q1: c seems best but im worried a lot of tests may have been windows but never knew to tag that way? A for sure, B seems good too."` — store r62, step ci-linux-windows-once
 - owner, 2026-11-08T00:38:00-06:00: `` "Windows writes no line (coordinator ruling, 2026-11-08 00:38 CST): when `uname -s` starts with MINGW, MSYS or CYGWIN, the hook writes nothing. Git Bash always has /tmp, and the incident was a cloud Linux container." `` — store session-start-tmpdir-no-windows, step notes-fix-guard-2
@@ -36,7 +36,7 @@ Built from records commit 7898ea42a66464c3963eca161b21cc0009b9b212
 - record, 2026-10-21: Text files check out with LF line endings, ruling text: `` Owner, 10:34 CST Dec 7, 2026 (question 118 on the Sim Manager's list, option g, which keeps `*.cmd` and `*.bat` CRLF; typed in the Sim Manager's chat, relayed w… `` — shell-scripts-check-out-lf, no step
 - record, no date: An agent runs PowerShell with the PowerShell tool, ruling text: `With Claude Code's PowerShell tool.` — agent-powershell-tool, no step
 - record, no date: WSL runs only a fixed list of test commands, ruling text: `The guard allows a WSL command only when every condition holds:` — wsl-allow-list, no step
-- record, 2026-10-22: The post-merge hook exists only while symlinks fail, ruling text: `` Owner, 2026-10-22: `install.ps1` writes its git post-merge hook only when it installs a copy, not a link. `` — post-merge-hook-is-a-fallback, no step
+- record, 2026-12-15: No installer writes a post-merge hook, ruling text: `` owner, 2026-12-15 11:12 CST: no installer writes a git post-merge hook. install.sh is the one installer on every platform (decision `install-sh-stays-off-window… `` — post-merge-hook-is-a-fallback, no step
 - record, 2026-11-24: A ready pull request runs marked Windows tests in its guard and merge slices, ruling text: `Question: which Windows tests does a ready pull request run?` — windows-prs-run-marked-tests, no step
 - record, 2026-10-27: CI cuts in steps, checks steps keep running, Windows base jobs follow scope, ruling text: `Owner, 2026-10-27 12:07 CDT (waiting page item 31, pick e), roadmap step c95: trust first, then cut CI in steps.` — ci-cut-in-steps, no step
 - record, no date: "Fail-open." — rm-path-wrapper, no step

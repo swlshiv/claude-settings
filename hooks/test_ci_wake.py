@@ -13,8 +13,12 @@ cases import the module and swap its `gh`, `time`, `subprocess` and `shutil` for
 and no wait is real.
 
 Decision ci-wait-reads-run-status, section "The CI wake-up":
-- Only a ready call starts a watch: the shell `gh pr ready <N>`, or a GitHub MCP
-  update_pull_request call with draft false. A `git push` in any form starts none, and makes no gh call.
+- A ready call starts a watch: the shell `gh pr ready <N>`, or a GitHub MCP update_pull_request call
+  with draft false. So does a push that moves the head of an open draft PR's branch, and a
+  `gh pr create --draft` (or the MCP create_pull_request with draft true) that made the PR. The watch
+  reads the head the push printed (git's `old..new branch -> branch` line on stderr), never an older one.
+  Any other push starts none, and makes at most one gh call: the PR read by branch. A push git refused
+  (`! [rejected]`) starts none.
 - Each `gh pr ready` in one command gets its own watch, in one process. The hook prints one
   verdict line per PR, then exits 2 once. A red line is followed by its detail lines: the failing
   lines of the first red job (at most 12, each at most 200 characters), or one `log unread:` line.
@@ -2934,6 +2938,102 @@ def case_mcp_update_that_does_not_mark_ready_starts_nothing():
 # second watch of that PR writes nothing. A never-completing run reads its status at each pause point to the budget,
 # which ends before the settings.json row's timeout.
 
+def case_push_to_an_open_draft_pr_watches_the_pushed_head():
+    """A push that moves the head of an open draft PR's branch starts that PR's watch, on the head the push printed: the
+    run of the new sha is the one read (GREEN, on SHA), and the line names its sha7. Each row is an explicit-branch form
+    of the push. A bare `git push` is no row: a checkout with no .git does not say its branch, and the push line does.
+    The red row: the same PR with a red run on the pushed head wakes red."""
+    fx = fixture([pr(12, draft=True)], [GREEN])
+    for command in PUSH_BRANCH_FORMS:
+        res = run_hook(push_payload(command, push_line(OLD_PUSH_SHA, SHA)), fx, extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+        expect_verdict("push to a draft PR, %s: green" % command, res, "green")
+        expect_watch("push to a draft PR, %s" % command, res, ["901"])
+    res = run_hook(push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, SHA)),
+                   fixture([pr(12, draft=True)], [RED]), extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    expect_verdict("push to a draft PR, red run on the pushed head", res, "red", names_in=("unit",))
+    expect_watch("push to a draft PR, red run", res, ["902"])
+
+
+def case_push_to_a_draft_pr_watches_the_pushed_head_not_the_prs_old_one():
+    """The PR's read still shows its old head, where a red run sits (OLD_RED). The push line says the branch moved to SHA,
+    so the watch reads the run of SHA: green, named sha7. A watch of the old head would read OLD_RED and wake red on the
+    old sha7, so the verdict and its sha tell the two apart."""
+    res = run_hook(push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, SHA)),
+                   fixture([pr(12, draft=True, sha=OLD_PUSH_SHA)], [GREEN, OLD_RED]),
+                   extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    expect_verdict("push, PR read on the old head: green on the pushed head", res, "green")
+    expect_watch("push, PR read on the old head", res, ["901"])
+
+
+def case_rejected_push_of_a_draft_pr_branch_starts_no_watch():
+    """git refuses a push that is not a fast-forward: its line is `! [rejected]`, with no range, and no commit reaches the
+    branch. The hook starts no watch and reads no run. Control: the same draft PR with a push that lands watches."""
+    fx = fixture([pr(12, draft=True)], [GREEN])
+    res = run_hook(push_payload("git push origin hook-wave-2", rejected_line()), fx)
+    expect_silent("rejected push of a draft PR's branch", res)
+    expect_no_watch("rejected push of a draft PR's branch", res)
+    control = run_hook(push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, SHA)), fx,
+                       extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    expect_verdict("control: the same draft PR, a push that lands", control, "green")
+
+
+def case_gh_pr_create_draft_watches_the_pr_its_output_names():
+    """A `gh pr create --draft` whose stdout names the new PR's URL starts that PR's watch: green on its head. Control: the
+    same command with no URL in its output (gh stopped before it made the PR) starts no watch and makes no gh call."""
+    fx = fixture([pr(12, draft=True)], [GREEN])
+    res = run_hook(push_payload(CREATE_DRAFT_CMD, stdout=PR_URL_LINE), fx, extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    expect_verdict("gh pr create --draft, output names PR 12", res, "green")
+    expect_watch("gh pr create --draft, output names PR 12", res, ["901"])
+    control = run_hook(push_payload(CREATE_DRAFT_CMD, stderr="error: could not create the pull request\n"), fx)
+    expect_silent("control: gh pr create --draft, no URL in its output", control)
+    expect_no_gh("control: gh pr create --draft, no URL in its output", control)
+
+
+def case_push_then_create_draft_in_one_command_watches_the_pr_once():
+    """`git push -u origin hook-wave-2 && gh pr create --draft`: the push line and the create's URL both name PR 12. One
+    watcher for the PR, one CI line, one status read of the run. The lock keeps a second watch of the PR silent."""
+    command = "git push -u origin hook-wave-2 && " + CREATE_DRAFT_CMD
+    res = run_hook(push_payload(command, stderr=push_line(OLD_PUSH_SHA, SHA), stdout=PR_URL_LINE),
+                   fixture([pr(12, draft=True)], [GREEN]), extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    expect_verdict("push then create --draft, one command", res, "green")
+    check("push then create --draft, one command: exactly one CI line",
+          len(verdicts_of(res) or []) == 1, why(res))
+    expect_watch("push then create --draft, one command", res, ["901"])
+
+
+def case_mcp_create_draft_true_watches_the_pr_and_names_its_repo():
+    """The GitHub MCP create_pull_request with draft true makes a draft PR, and its watch reads the PR's own repo (the owner
+    and repo of tool_input), with each gh call naming it. The shell `gh pr create --draft --repo` on the same fixture is the
+    green control: only the payload differs."""
+    owner, name = REPO_APP.split("/")
+    fx = fixture([pr(214, draft=True, repo=REPO_APP)], [in_repo(GREEN, REPO_APP)], cwd_repo=REPO_HOME,
+                 workflows=[wf(repo=REPO_APP)])
+    control = run_hook(push_payload("gh pr create --draft --repo %s" % REPO_APP, stdout=URL_APP + "\n"), fx,
+                       extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    expect_verdict("control: shell gh pr create --draft --repo", control, "green")
+    expect_watch("control: shell gh pr create --draft --repo", control, ["901"])
+
+    res = run_hook(mcp_create(owner, name, draft=True), fx, extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
+    expect_verdict("MCP create_pull_request, draft true, green", res, "green")
+    expect_watch("MCP create_pull_request, draft true", res, ["901"])
+    check("MCP create_pull_request, draft true: every gh call passes -R %s" % REPO_APP,
+          bool(res.calls) and all(GH.repo_of(c) == REPO_APP for c in res.calls), why(res))
+
+
+def case_push_with_no_open_pr_costs_one_gh_read_and_writes_no_lock():
+    """Cost of a push that starts no watch: one gh call (the PR read by branch), no run read, and no file in the lock folder,
+    so no watcher ever held the PR. The fixture has no open PR on hook-wave-2, so the one read finds none."""
+    lock = tempfile.mkdtemp(prefix="push-lock-", dir=TMP)
+    res = run_hook(push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, SHA)),
+                   fixture([MERGED_PR], [GREEN]), lock=lock)
+    expect_silent("push with no open PR: cost case", res)
+    check("push with no open PR: one gh call, the PR read by branch", branch_read_only(res) and len(res.calls) == 1,
+          why(res))
+    expect_no_watch("push with no open PR: cost case", res)
+    check("push with no open PR: no file written in the lock folder", os.listdir(lock) == [],
+          "lock folder holds %r" % os.listdir(lock))
+
+
 class CostTests(unittest.TestCase):
     """What one CI wake costs (rule outcomes-mechanize-rules)."""
 
@@ -2999,7 +3099,7 @@ class CostTests(unittest.TestCase):
         lock_dir = os.path.join(self.folder, "lock-one-watch")
         waits = []
 
-        def fake_wait(sha, cwd, deadline, repo=""):
+        def fake_wait(sha, cwd, deadline, repo="", any_run=False):
             waits.append(sha)
             return []
 
@@ -3513,18 +3613,80 @@ def case_the_still_going_line_is_the_merge_tools_wording():
     check("a refused read: RUN_STILL_GOING does not match its line", pattern.search(line) is None, "line=%r" % line)
 
 
-def case_commands_that_start_no_watch_make_no_gh_call():
-    """A push in any form, and a merge that is not a `--confirm` (or names one only in text), starts no watch and makes
-    no gh call. The fixture holds a ready PR, a merged PR and a green run of each, so a hook that watched any of them
-    would read it, and its gh call would show the watch."""
+# A push or a create that starts a draft PR's watch. The payload carries the shell's result: git writes a push's refs to
+# stderr, gh writes a create's PR URL to stdout. The old head is the branch's head before the push.
+OLD_PUSH_SHA = "6e0d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d"
+OLD_RED = run(996, "checks", "failure", [job("unit", "failure")], sha=OLD_PUSH_SHA)   # a red run on the old head
+PUSH_BRANCH_FORMS = [
+    "git push origin hook-wave-2",
+    "git push -u origin hook-wave-2",
+    "git push origin HEAD:hook-wave-2",
+    "git push --force-with-lease origin hook-wave-2",
+    "git push origin refs/heads/hook-wave-2",
+    "git add -A && git commit -m ci && git push origin HEAD:hook-wave-2",
+    "git -C sub push origin hook-wave-2",
+]
+CREATE_DRAFT_CMD = 'gh pr create --draft --title "Lane" --body "x"'
+PR_URL_LINE = "https://github.com/swlshiv/claude-settings/pull/12\n"
+MCP_CREATE = "mcp__github__create_pull_request"   # the cloud's create route: draft true makes a draft PR
+
+
+def push_line(old, new, branch="hook-wave-2"):
+    """git's line for a push that moved `branch` from old to new, as it prints it on stderr (shortened shas)."""
+    return "   %s..%s  %s -> %s\n" % (old[:7], new[:7], branch, branch)
+
+
+def rejected_line(branch="hook-wave-2"):
+    """git's output for a push the remote refused: a `! [rejected]` line with no range, and no commit reached it."""
+    return (" ! [rejected]        %s -> %s (non-fast-forward)\n"
+            "error: failed to push some refs to 'origin'\n") % (branch, branch)
+
+
+def push_payload(command, stderr="", stdout="", tool="Bash"):
+    """The PostToolUse payload of a shell call and its result: the command, and the stdout and stderr git or gh wrote."""
+    return {"tool_name": tool, "tool_input": {"command": command},
+            "tool_response": {"stdout": stdout, "stderr": stderr, "interrupted": False}}
+
+
+def branch_read_only(res):
+    """True when the hook made at most one gh call, and it was a read of pulls by head (the PR read by branch), not a
+    run read: a push that starts no watch costs one lookup, and no run is read."""
+    plain = [GH.strip_repo(c) for c in res.calls]
+    return len(plain) <= 1 and all("pulls" in " ".join(c) and any(a.startswith("head=") for a in c) for c in plain)
+
+
+def mcp_create(owner, repo, draft, number=214):
+    """The PostToolUse payload of the GitHub MCP create_pull_request call and its result: the PR object, with its
+    number, html_url, draft and head ref. Its tool_response shape is an assumption (see the test report)."""
+    args = {"owner": owner, "repo": repo, "title": "Lane", "head": "hook-wave-2", "base": "main", "draft": draft}
+    result = {"number": number, "html_url": "https://github.com/%s/%s/pull/%d" % (owner, repo, number),
+              "draft": draft, "head": {"ref": "hook-wave-2"}}
+    return {"tool_name": MCP_CREATE, "tool_input": args, "tool_response": result}
+
+
+def case_push_with_no_open_draft_pr_starts_no_watch_and_reads_one_pr():
+    """A push that starts no watch, in any form, makes at most one gh call, and that call is the PR read by branch
+    (`pulls`, head=). Two fixtures. No open PR on hook-wave-2 (a merged PR only): the push is silent. A ready PR on
+    hook-wave-2: its push is silent too, as today, since only a draft PR's push starts a watch. The push output names
+    hook-wave-2, so a hook that read the branch from it would find the PR, and a silent result shows it chose not to watch.
+    A merge that is not `--confirm` still makes no gh call, so NON_CONFIRM_FORMS keeps expect_no_gh."""
+    push_out = push_line(OLD_PUSH_SHA, SHA)
+    for label, scen in (("no open PR", fixture([MERGED_PR], [GREEN, PUSH_GREEN])),
+                        ("ready PR", fixture([pr(12), MERGED_PR], [GREEN, PUSH_GREEN]))):
+        for command in PUSH_FORMS:
+            res = run_hook(push_payload(command, push_out), scen)
+            expect_silent("%s starts no watch: %s" % (label, command), res)
+            check("%s: %s makes at most one gh call, the PR read by branch" % (label, command),
+                  branch_read_only(res), why(res))
+        res = run_hook(powershell("git push origin hook-wave-2"), scen)
+        expect_silent("%s, PowerShell push starts no watch" % label, res)
+        check("%s, PowerShell push makes at most one gh call, the PR read by branch" % label,
+              branch_read_only(res), why(res))
     scen = fixture([pr(12), MERGED_PR], [GREEN, PUSH_GREEN])
-    for command in PUSH_FORMS + NON_CONFIRM_FORMS:
+    for command in NON_CONFIRM_FORMS:
         res = run_hook(bash(command), scen)
         expect_silent("starts no watch: %s" % command, res)
         expect_no_gh("starts no watch: %s" % command, res)
-    res = run_hook(powershell("git push origin hook-wave-2"), scen)
-    expect_silent("PowerShell push starts no watch", res)
-    expect_no_gh("PowerShell push starts no watch", res)
     res = run_hook(powershell("merge 4399 --fast-checks"), scen)
     expect_silent("PowerShell merge without --confirm starts no watch", res)
     expect_no_gh("PowerShell merge without --confirm starts no watch", res)
@@ -3947,6 +4109,13 @@ def main():
     # with no draft field, or draft true, starts none.
     case_mcp_ready_call_starts_the_watch()
     case_mcp_update_that_does_not_mark_ready_starts_nothing()
+    case_push_to_an_open_draft_pr_watches_the_pushed_head()
+    case_push_to_a_draft_pr_watches_the_pushed_head_not_the_prs_old_one()
+    case_rejected_push_of_a_draft_pr_branch_starts_no_watch()
+    case_gh_pr_create_draft_watches_the_pr_its_output_names()
+    case_push_then_create_draft_in_one_command_watches_the_pr_once()
+    case_mcp_create_draft_true_watches_the_pr_and_names_its_repo()
+    case_push_with_no_open_pr_costs_one_gh_read_and_writes_no_lock()
 
     # Two gh pr ready calls in one command: one process, one verdict line per PR, one wake.
     res = run_hook(bash("gh pr ready 12 && gh pr ready 13"), fixture(TWO_PRS, [GREEN, RED_B]))
@@ -3961,8 +4130,9 @@ def main():
     check("gh pr ready 12 && gh pr ready 13: run list read at most four times (one list and one re-list per PR)",
           count(res, "run", "list") <= 4, why(res))
 
-    # A push starts no watch, in any form, and a merge that is not a --confirm starts none either.
-    case_commands_that_start_no_watch_make_no_gh_call()
+    # A push starts no watch unless its output names the new head and a draft PR is open for the branch. A merge that is
+    # not a --confirm starts none either.
+    case_push_with_no_open_draft_pr_starts_no_watch_and_reads_one_pr()
 
     res = run_hook(bash("git push origin hook-wave-2 && gh pr ready 12"), fixture(READY, [GREEN]))
     expect_verdict("push, then gh pr ready 12: verdict for PR 12", res, "green")
