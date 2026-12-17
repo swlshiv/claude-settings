@@ -1397,32 +1397,50 @@ def case_token_t4_no_usable_token_file_is_no_token():
 # stderr, as a failing CLI can, and a start that fails names it. One row per secret and failure path. The token rows
 # are the token route. A key row also checks the scrub's marker, [key], which replaces the key in the error text.
 def case_token_t5_failure_error_omits_token():
+    # Each row: folder, label, how the secret is stored (None: it comes from the key list), the secret, the child's
+    # reply, the marker the error must carry (None: no marker), the key list (None: no list), and the text that must
+    # not reach the error (the secret, or its first four characters where the error is cut).
     rows = (
         # Catches: a nonzero exit puts the stored token into the error string.
         ("t5", "token_t5", _token_file, FAKE_TOKEN,
-         {"returncode": 1, "stderr": "auth failed for " + FAKE_TOKEN}, None, None),
+         {"returncode": 1, "stderr": "auth failed for " + FAKE_TOKEN}, None, None, None, FAKE_TOKEN),
         # Catches: a failure to start puts the stored token into the error string.
         ("t5-spawn", "token_t5(spawn)", _token_file, FAKE_TOKEN,
-         {}, OSError("could not start with " + FAKE_TOKEN), None),
+         {}, OSError("could not start with " + FAKE_TOKEN), None, None, FAKE_TOKEN),
         # Catches: a nonzero exit puts the stored key into the error text, unscrubbed.
         ("t5-key", "key_t5", _key_file, FAKE_KEY,
-         {"returncode": 1, "stderr": "auth failed for " + FAKE_KEY}, None, "[key]"),
+         {"returncode": 1, "stderr": "auth failed for " + FAKE_KEY}, None, "[key]", None, FAKE_KEY),
         # Catches: a failure to start puts the stored key into the error text, unscrubbed.
         ("t5-key-spawn", "key_t5(spawn)", _key_file, FAKE_KEY,
-         {}, OSError("could not start with " + FAKE_KEY), "[key]"),
+         {}, OSError("could not start with " + FAKE_KEY), "[key]", None, FAKE_KEY),
+        # Catches: a nonzero exit echoes the second key of a list, which the scrub does not cover. The first key is the
+        # one tried, so the second key shows only in the child's reply.
+        ("t5-list", "key_t5(list)", None, FAKE_KEY2,
+         {"returncode": 1, "stderr": "auth failed for " + FAKE_KEY2}, None, "[key]",
+         FAKE_KEY + "," + FAKE_KEY2, FAKE_KEY2),
+        # Catches: a failure to start echoes the second key of a list, unscrubbed.
+        ("t5-list-spawn", "key_t5(list, spawn)", None, FAKE_KEY2,
+         {}, OSError("could not start with " + FAKE_KEY2), "[key]", FAKE_KEY + "," + FAKE_KEY2, FAKE_KEY2),
+        # Catches: the error text cut to 200 characters before the scrub, so a key that straddles the cut leaks its
+        # first four characters. The one-key row is the green control: its key is scrubbed before the cut.
+        ("t5-key-straddle", "key_t5(straddle)", _key_file, FAKE_KEY,
+         {"returncode": 1, "stderr": "x" * 196 + FAKE_KEY}, None, None, None, "fk-t"),
+        ("t5-list-straddle", "key_t5(list, straddle)", None, FAKE_KEY2,
+         {"returncode": 1, "stderr": "x" * 196 + FAKE_KEY2}, None, None, FAKE_KEY + "," + FAKE_KEY2, "fk-t"),
     )
-    for folder, label, store, secret, kwargs, raises, marker in rows:
+    for folder, label, store, secret, kwargs, raises, marker, key_list, leak in rows:
         captured = {}
-        with scratch_config(folder) as cfg:
-            store(cfg, secret + "\n")
+        with scratch_config(folder, hook_key_env=key_list) as cfg:
+            if store is not None:
+                store(cfg, secret + "\n")
             verdict, error = _run_invoke(captured, raises=raises, **kwargs)
         check("%s: failure is an error, not a verdict" % label, verdict is None and bool(error),
               "verdict=%s" % (verdict,))
         if marker is not None:
             check("%s: error text carries the %s marker" % (label, marker), marker in (error or ""),
                   "no %s marker in the error text" % marker)
-        check("%s: error string omits the secret" % label, secret not in (error or ""),
-              "secret found in error string")
+        check("%s: error string omits %s" % (label, leak), leak not in (error or ""),
+              "found in error string")
 
 
 # T5, prose. A reply with no JSON gives the code-written REPLY_UNREADABLE_ERROR as its whole error. The token sits at character
