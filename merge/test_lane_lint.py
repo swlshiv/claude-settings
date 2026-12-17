@@ -55,7 +55,7 @@ from test_merge import LANE_LINT_MARKER, NOT_OWNER, lint_comment  # noqa: E402  
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import merge  # noqa: E402
 from shared_names import GH_DEFAULT_LOGIN  # noqa: E402  the owner's login (hooks/shared_names.py): the token's login and the name a "will not count" line gives
-from hook_catalog import PAGE as CATALOG_PAGE, CONCEPTS_DIR, is_generated_page  # noqa: E402  the generated index page the wide clash read drops, and its one list (lint/hook_catalog.py)
+from hook_catalog import PAGE as CATALOG_PAGE, CONCEPTS_DIR, CONCEPT_BEGIN, CONCEPT_END, is_concept_page, is_generated_page  # noqa: E402  the generated index page the wide clash read drops, the concept block's markers, and their one list (lint/hook_catalog.py)
 sys.path.append(os.path.join(HERE, "..", "janitor"))  # noqa: E402  janitor/sweep.py: the sweep a lane lint runs under a full floor
 import sweep  # noqa: E402
 REAL_SWEEP_REPO = sweep.sweep_repo  # read before any case patches it: the real-sweep case puts it back
@@ -2358,6 +2358,18 @@ class MutateLoadCap(unittest.TestCase):
         self.assertNotRegex(" | ".join(failures), r"\d+ mutants? survived", "a cut-off shard that printed a survivor is reported as survived mutants: %s" % failures)
 
 
+CONCEPT_PAGE = "%s/lane-note.md" % CONCEPTS_DIR  # the concept page the cross-measure cases clash on
+HAND_ABOVE = "Hand text above the block.\n\nA second paragraph of hand text.\n\n"  # four unchanged lines lie between this and the block, so two edits stay two hunks
+BLOCK_MAIN = "- ruling: alpha\n- ruling: beta\n"  # the block as main holds it
+BLOCK_LANE7 = "- ruling: lane seven\n- ruling: beta\n"  # the lane head's edit of alpha
+BLOCK_LANE8 = "- ruling: lane eight\n- ruling: beta\n"  # PR 8's edit of alpha, the same line
+
+
+def concept_text(block, above=HAND_ABOVE):
+    """A concept page: `above` as hand text, then `block` between the page's one begin and end markers, then hand text below them."""
+    return above + CONCEPT_BEGIN + "\n" + block + CONCEPT_END + "\n" + "Hand text below the block.\n"
+
+
 class CrossMeasure(LaneFixture):
     """`merge --lane-lint <pr>` checks the PR's head against each other open PR of its lane and against the PRs --with names: one
     open-PR list read, then `git merge-tree --write-tree` against main for the head and for each checked PR, and one more against the
@@ -2469,6 +2481,43 @@ class CrossMeasure(LaneFixture):
         with contextlib.redirect_stdout(buf):
             fails, reports, stop = merge.cross_measure(self.co, self.head("feat"), 7, lane_body(OWN), self.host, (), "main", {}, True, scope=scope)
         return "\n".join(fails), reports, stop, buf.getvalue()
+
+    def concept_clash(self, main_text, own_text, sib_text):
+        """Main holds the concept page CONCEPT_PAGE as `main_text`. The lane head edits it to `own_text` (None deletes it) and PR 8 edits it to
+        `sib_text`, each cut from main, so each side merges clean with main and the two clash. -> (head, sib): the two heads' shas."""
+        self.push_main({CONCEPT_PAGE: main_text})
+        self.merge_into_feat("origin/main")  # the lane head holds main's page before it edits or deletes it
+        self.assertTrue(is_concept_page(CONCEPT_PAGE), "precondition: %s is not a concept page, so the case probes nothing" % CONCEPT_PAGE)
+        head = self.own_writes({CONCEPT_PAGE: own_text})
+        sib = self.pr_writes(8, {CONCEPT_PAGE: sib_text}, lane_body(OTHER), start="origin/main")  # another session's open PR
+        self.assertEqual(self.clash(head, "origin/main"), "clean", "precondition: the lane head does not merge clean with main")
+        self.assertEqual(self.clash(sib, "origin/main"), "clean", "precondition: PR 8 does not merge clean with main")
+        self.assertEqual(self.clash(head, sib), "conflict", "precondition: the lane head and PR 8 do not clash, so the case probes nothing")
+        return head, sib
+
+    def merged_concept_page(self, a, b):
+        """-> the concept page's text in the tree `git merge-tree --write-tree` writes for commits a and b, conflict markers and all. Run in the
+        second clone with no merge.py code, as clash() is, so a precondition does not depend on what it probes."""
+        r = subprocess.run(["git", "-C", self.other, "merge-tree", "--write-tree", a, b], capture_output=True, text=True)
+        if r.returncode not in (0, 1):
+            raise AssertionError("precondition: git merge-tree of %s and %s exited %d: %s" % (a, b, r.returncode, r.stdout + r.stderr))
+        return tm.sh(self.other, "git", "show", "%s:%s" % (r.stdout.split()[0], CONCEPT_PAGE))
+
+    @staticmethod
+    def conflicts_by_block(text):
+        """-> (inside, outside): how many conflict-marker lines (`<<<<<<<`, `>>>>>>>`) of a merged concept page lie between its begin marker and its
+        end marker, and how many lie outside them. The case's own reading of where a conflict lies, so it states its shape before it probes a skip."""
+        begin, end = text.find(CONCEPT_BEGIN), text.find(CONCEPT_END)
+        inside = outside = 0
+        pos = 0
+        for line in text.splitlines(keepends=True):
+            if line.startswith(("<<<<<<<", ">>>>>>>")):
+                if begin < pos < end:
+                    inside += 1
+                else:
+                    outside += 1
+            pos += len(line)
+        return inside, outside
 
     def cost_lane(self):
         """The cost pins' lane. PR 8 is checked (same lane, disjoint). PR 9 is a stack pair, so it is skipped. PR 10 is another
@@ -3067,6 +3116,20 @@ class CrossMeasure(LaneFixture):
                 self.assertEqual(stop, "", "a clash on a concept page's hand text stopped in scope %s: %s" % (scope, stop))
                 skipped = [line for line in printed.splitlines() if "skipped" in line and page in line]
                 self.assertEqual(skipped, [], "scope %s skipped the concept page %s, whose hand text is no generated index: %s" % (scope, page, printed))
+
+    def test_a_clash_only_inside_a_concept_block_passes_in_the_wide_scopes(self):  # the drop: the generator rebuilds the block, so a conflict that lies only between its markers is no clash
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7), concept_text(BLOCK_LANE8))
+        inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
+        self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the case probes nothing")
+        self.assertEqual(outside, 0, "precondition: %d conflict marker(s) lie outside the block, so the case probes a hand-text clash" % outside)
+        for scope in ("all", "ready"):
+            with self.subTest(scope=scope):
+                fails, reports, stop, printed = self.wide_measure(scope)
+                self.assertEqual(fails, "", "a clash only inside a concept block refused in scope %s: %s" % (scope, fails))
+                self.assertEqual(reports, [], "a clash only inside a concept block was reported in scope %s: %s" % (scope, reports))
+                self.assertEqual(stop, "", "a clash only inside a concept block stopped in scope %s: %s" % (scope, stop))
+                skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
+                self.assertTrue(skipped, "scope %s printed no skipped-pages line naming %s: %s" % (scope, CONCEPT_PAGE, printed))
 
     def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
         head = self.own_writes({"shared-a.txt": "lane 7\n"})
