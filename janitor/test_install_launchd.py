@@ -471,5 +471,14 @@ class CostTests(unittest.TestCase):
                          "one trigger, the daily calendar time, and no other; got %r" % triggers)
 
 
+class InstallerUsesTheOneSharedCore(unittest.TestCase):
+    """The shared core's own cases are in test_install_schtasks.py; this proves launchd uses it."""
+
+    def test_the_plist_command_is_the_shared_cores(self):
+        import install_job
+        self.assertEqual(install_launchd.build_plist("/r", 3, 17, "/l")["ProgramArguments"],
+                         install_job.sweep_command("/r"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

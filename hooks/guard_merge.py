@@ -1502,11 +1502,14 @@ RED_RUN_BELOW_FIX = (
     "-m \"<subject>\" -m \"Red-run: ...\"`, then `git -c sequence.editor=true -c core.editor=false rebase -i "
     "--autosquash --rebase-merges <sha>~1`, then `git push`."
 )
-# A branch rewritten since it was pushed: the remote holds an earlier form of the flagged commits, so a reword
-# changes pushed history, which no session does.
+# A branch rewritten since it was pushed: the remote holds an earlier form of the flagged commits, so the reword
+# changes pushed history. A lease that names the remote sha refuses when the remote moved, so the reword plus that
+# push is safe off the default branch (decision stale-safe-force-push) and needs no owner.
 RED_RUN_PUSHED_FIX = (
-    "These commits were pushed before, and the branch has been rewritten since, so a reword would rewrite "
-    "pushed history. This needs the owner: ask the owner to reword them."
+    "These commits were pushed before, and the branch has been rewritten since. Reword each flagged commit with "
+    "the Red-run trailer, then push with git push --force-with-lease=<ref>:<sha> origin HEAD:<branch>, where <sha> "
+    "is the remote's current sha of that branch: the push is refused if the remote moved. Use it off the default "
+    "branch only."
 )
 # A lone commit that has not landed: nothing is pushed or amended yet, so the fix is the same commit with the trailer.
 RED_RUN_COMMIT_REASON = (
@@ -1541,7 +1544,7 @@ OCTOPUS_PUSH_REASON = (
 OCTOPUS_PUSH_STALE = (" The remote's tracking refs could not be refreshed, so a merge the remote already holds may show as new."
                       " Run `git fetch <remote>` and push again. If that merge is still listed, redo it as two-parent merges.")
 # {hint} is check_silent_undo's own hint line (`hint_line`), so the wording lives in that one home. The remedy is a new commit
-# or a reworded message that is not pushed yet: no session rewrites a commit it has pushed. A key line with no ` -- <reason>`
+# or a reworded message that is not pushed yet: this remedy needs an unpushed commit. A key line with no ` -- <reason>`
 # names no path, so no trailer excuses it and an empty commit cannot clear it: only rewording its own message can.
 DROPS_LINES_PUSH_REASON = (
     "Rule (Git, drops-lines-trailer; decision silent-undo-check-design): this push would send a commit with a Drops-lines line git does not read. "
@@ -1919,7 +1922,7 @@ def red_run_reason(matched, commit=False):
     the first two lines of check_red_run's own (`REMEDY`); the third names a branch switch, which a refusal never
     names. A flagged commit that is not the tip (a commit under a merge at the tip included) prints the trailer line
     of `REMEDY` and RED_RUN_BELOW_FIX in place of the amend, which reaches only the tip. A rewritten branch
-    (`rewritten`) prints RED_RUN_PUSHED_FIX alone: no command rewrites pushed history."""
+    (`rewritten`) prints RED_RUN_PUSHED_FIX alone: the reword, then a --force-with-lease=<ref>:<sha> push, and no printed command."""
     try:
         found, tip, rewritten = matched
         found = [tuple(row) for row in found]
@@ -3826,6 +3829,9 @@ def trust_card_hit(tool: str, transcript: str) -> str:
 
 # ---- archive_session: a lane closes only after its records pull request has left the open list
 ARCHIVE_TOOL = "mcp__claude-code-remote__archive_session"
+ARCHIVE_DESKTOP_TOOL = "mcp__ccd_session_mgmt__archive_session"  # the desktop app's archive tool: the same act, the same checks
+ARCHIVE_TOOLS = (ARCHIVE_TOOL, ARCHIVE_DESKTOP_TOOL)
+ARCHIVE_SELF = "self"  # the desktop tool's session_id for the calling session
 ARCHIVE_LANE_TAG = LANE_TAG
 ARCHIVE_STEP_PREFIX, ARCHIVE_REPO_PREFIX = STEP_TAG, REPO_TAG
 ARCHIVE_CITE = (
@@ -3848,6 +3854,11 @@ ARCHIVE_TAGS_REASON = (
 ARCHIVE_READ_REASON = (
     "the open pull requests of the lane's repo could not be read, so the guard cannot tell whether its "  # glossary-ok: session-tiers is the decision's file name
     "records have landed. {remedy} (decision session-tiers, a lane closes only after its records pull request has landed)"  # glossary-ok: session-tiers is the decision's file name
+)
+ARCHIVE_SELF_REASON = (
+    "the archive names the session as self, and the guard cannot resolve self to this session's own id (a local session has "
+    "no remote session id for it to read), so it cannot read the own session's record. Pass the session's explicit id as "
+    "session_id instead of self: run get_session on that id in one message, then archive it in the next message. " + ARCHIVE_CITE
 )
 ARCHIVE_NO_PR_REASON = (
     "a branch of the lane is ahead of its repo's default branch and has no pull request that covers it, so closing "
@@ -4110,8 +4121,8 @@ def _archive_transcripts(transcript: str, agent_id):
 
 
 def _archive_records(transcript: str, target, agent_id):
-    """The `ccr` of the target's newest get_session record in each transcript of _archive_transcripts, None where one
-    holds none. Each transcript is read once, and the tags and the branch read both come from that read. An agent file
+    """The `ccr`, or the bare desktop record, of the target's newest get_session record in each transcript of
+    _archive_transcripts, None where one holds none.Each transcript is read once, and the tags and the branch read both come from that read. An agent file
     that does not exist holds no record; one that exists and cannot be read as a file (a folder, no read access)
     raises, because own_session_ccr reads it as no record. cost: one transcript read per transcript, no file written,
     no gh call."""
@@ -4134,6 +4145,54 @@ def _archive_tags(ccrs):
     return records[0] if records else None
 
 
+# A desktop record holds its pull request's state at the time it was read, and no repo name, so nothing is read with gh.
+# A lane on no pull request has its branch read locally, in the record's own folder.
+ARCHIVE_DESKTOP_DONE_STATES = ("MERGED", "CLOSED")
+ARCHIVE_DESKTOP_OPEN_REASON = (
+    ARCHIVE_OPEN_REASON + " The desktop record is a snapshot: run get_session on the target again before you retry."
+)
+ARCHIVE_DESKTOP_NO_PR_REASON = (
+    "a branch of the lane has no pull request on its desktop record and is not shown to be in origin/main, so closing "
+    "the lane now can strand that work. Open a pull request for that branch and hand it to the batch runner. Once it has "
+    "merged or closed, run get_session on the target again and retry. If the branch's work is already on main, or it has "
+    "no commit of its own, run git fetch origin in the lane's worktree, then retry. An archive copy, under another name "
+    "or under the stranded branch's own name, does not clear this refusal: the guard compares only the local branch with "
+    "the local origin/main, in the record's worktreePath or cwd, and also refuses when that compare could not run. "
+    + ARCHIVE_CITE
+)
+
+
+def _desktop_branch_landed(record) -> bool:
+    """True only when the local branch of the desktop `record` is behind or equal to the local origin/main, read in the
+    record's worktreePath, else its cwd. Ahead, diverged, no folder, and a read that cannot run are all False. Cost: one
+    git process (two on a shallow-clone check), no fetch, no gh."""
+    import git_reads  # branch_is_ancestor is the one home of the ancestry read and its shallow-clone unknown
+    branch = record.get("branch")
+    where = next((p for p in (record.get("worktreePath"), record.get("cwd")) if isinstance(p, str) and os.path.isdir(p)), None)
+    if not isinstance(branch, str) or where is None:
+        return False
+    return git_reads.branch_is_ancestor(where, "refs/remotes/origin/main", "refs/heads/" + branch) is True
+
+
+def _desktop_archive_hit(records):
+    """(matched, reason) when a desktop record of the target must stop its archive, else None. A record with a
+    parentSessionId is a lane; any other passes. A lane passes when its prState is MERGED or CLOSED. Any other
+    prState, or a prNumber with no state, is refused as open. With no pull request, a lane with a branch is
+    refused unless that branch is in the local origin/main (_desktop_branch_landed), and one with no branch passes. Each
+    record is judged, so any refusal wins."""
+    for record in records:
+        if record.get("parentSessionId") in (None, ""):
+            continue
+        state = record.get("prState")
+        if state in ARCHIVE_DESKTOP_DONE_STATES:
+            continue
+        if state is not None or record.get("prNumber") is not None:
+            return "archive of a desktop lane with an open pull request", ARCHIVE_DESKTOP_OPEN_REASON
+        if record.get("branch") and not _desktop_branch_landed(record):
+            return ARCHIVE_STRANDED_MATCH, ARCHIVE_DESKTOP_NO_PR_REASON
+    return None
+
+
 def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
     """Return (matched, reason) when this archive call must be refused, else None. A target whose newest
     get_session record in this session's transcript, or for an agent's call (`agent_id`, checked by the caller
@@ -4144,15 +4203,30 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
     repos' branches under its slug forms) is ahead of the repo's default branch with no covering pull request
     (_stranded_branch). Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails
     open. A failed open-list read (the list and the draft compares) and a failed branch read each refuse with their
-    own reason. All the gh reads share one MERGE_READ_TIMEOUT."""
-    if tool != ARCHIVE_TOOL:
+    own reason. All the gh reads share one MERGE_READ_TIMEOUT.
+    On the desktop tool, a target with no tagged record is judged by its desktop record alone
+    (_desktop_archive_hit), with no gh read."""
+    if tool not in ARCHIVE_TOOLS:
         return None
     target = tool_input.get("session_id") if isinstance(tool_input, dict) else None
+    if tool == ARCHIVE_DESKTOP_TOOL and target == ARCHIVE_SELF:
+        # The desktop tool's "self" is the calling session: resolve it as every other own-session read does, else refuse.
+        try:
+            from override import remote_session_id
+            target = remote_session_id()
+        except Exception:
+            target = None
+        if not target:
+            return "archive of self with no resolvable own session", ARCHIVE_SELF_REASON
     try:  # cost: one read of each transcript per archive call (two for an agent's call), for the tags and the branches
         ccrs = _archive_records(transcript, target, agent_id) if transcript and isinstance(target, str) and target else []
     except Exception:
         ccrs = []
     tags = _archive_tags(ccrs)
+    if tags is None and tool == ARCHIVE_DESKTOP_TOOL:
+        records = [c for c in ccrs if isinstance(c, dict) and "sessionId" in c]
+        if records:
+            return _desktop_archive_hit(records)
     if tags is None:
         return "archive with no record of the target", ARCHIVE_NO_RECORD_REASON
     if ARCHIVE_LANE_TAG not in tags:
