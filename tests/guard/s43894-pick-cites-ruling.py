@@ -68,18 +68,21 @@ def pick_send(name, expected, message, tool=PICK_SEND, env=PICK_COORD_ENV, cwd=R
             **dict(peer, **extra))
 
 
-def pick_mail(name, expected, command, env=PICK_COORD_ENV, cwd=ROSTER_REPO):
-    """A Bash call that runs `bin/mail send`, judged by its message body (hooks/send_text.py)."""
+def pick_mail(name, expected, command, env=PICK_COORD_ENV, cwd=ROSTER_REPO, stderr_carries=()):
+    """A Bash call that runs `bin/mail send`, judged by its message body (hooks/send_text.py). `stderr_carries` names what an
+    allow must print on stderr."""
     if expected == "deny":
         add(name, "deny", rule=PICK_RULE, carries=("no ruling found",), tool="Bash", cwd=cwd, env=env, command=command)
     else:
-        add(name, "allow", tool="Bash", cwd=cwd, env=env, silent=True, command=command)
+        add(name, "allow", tool="Bash", cwd=cwd, env=env, silent=True, stderr_carries=stderr_carries, command=command)
 
 
 HEREDOC = "bin/mail send --to " + PICK_PEER + " <<'EOF'\n%s\nEOF"
 PIPED = 'echo "%s" | bin/mail send --to ' + PICK_PEER
 HERE_STRING = 'bin/mail send --to ' + PICK_PEER + ' <<< "%s"'
 BODY_FILE = "bin/mail send --to " + PICK_PEER + " --body-file " + PICK_BODY_FILE
+UNREADABLE_BODY = ('echo "' + PICK_MESSAGE + '" > pick-written.txt && bin/mail send --to ' + PICK_PEER
+                   + " --body-file pick-written.txt")  # the command writes its own body file, so the reader cannot read it
 
 # ---- Refused: a pick with no cite and no `no ruling found:` line. No model call is made.
 pick_send("pick-cites-ruling: a send_message pick with no cite is refused", "deny", PICK_MESSAGE)
@@ -121,6 +124,10 @@ pick_send("pick-cites-ruling: a SendMessage pick that cites a plan R-number pass
           "Pick: route B, per R51.", tool=PICK_AGENT)
 pick_mail("pick-cites-ruling: a heredoc mail send that cites a plan R-number passes", "allow",
           HEREDOC % "Pick: route B, per R51.")
+# A body file the same command writes is no body the reader can give (hooks/send_text.py body_unreadable). The send passes, and
+# the one stderr line says the body was not read; the uncited pick in the file is never judged.
+pick_mail("pick-cites-ruling: a mail send whose body file the same command writes passes with one stderr line", "allow",
+          UNREADABLE_BODY, stderr_carries=("pick-cites-ruling check failed open", "body could not be read"))
 pick_send("pick-cites-ruling: a pick that cites a ruling by its own-slug passes", "allow",
           "Pick: B, per ruling own-everyone-merges.")
 pick_send("pick-cites-ruling: a plan cite after a hyphenated word, per restart-plan R51, passes", "allow",
