@@ -1,0 +1,11 @@
+{
+  "id": "own-hook-keys-fall-through",
+  "at": "2026-12-16T23:50:00-06:00",
+  "title": "He sets each API key's monthly budget in the Console; the code tries the next key when one fails",
+  "ruling": "Owner, 23:50 CST Dec 16, typed in lane api-key-claude-p's chat (relayed by that lane, message 23:5x CST), following his 23:40 CST question about three API keys with $200 a month each: \"oh yea i mean i can set the budge ton my side as long as u can build the fail into retry another part on ur side\". The lane reads it: he sets each key's monthly budget on the Console side (one workspace per key), and the code tries the next key when one fails on login or limit. Departs from ruling own-1071-a-key-first only by allowing more than one key; key first still holds. The reading is the lane's.",
+  "quote": "oh yea i mean i can set the budge ton my side as long as u can build the fail into retry another part on ur side",
+  "source": "Message from lane api-key-claude-p to triage, 23:5x CST Dec 16 2026, quoting the owner (relayed; the reading is the lane's and was not checked by triage).",
+  "status": "open",
+  "supersedes_none": "adds to own-1071-a-key-first (more than one key allowed; key first still holds); it replaces no earlier ruling",
+  "step": "hook-keys-fall-through"
+}

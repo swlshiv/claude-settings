@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-16T23:56:58-06:00",
+  "context": "Goal: a note can fold into the step that fixes it, like a ticket tag, with no new session to run.\nProblem (goal): a tagged note could expire with the others or wait for its step, and that needs your word before the lane builds.\nBased on (notes): lane backlog-health's plan and refuter verdict \"revise\" (relayed 23:54 CST Dec 16; read-only, nothing built, and I did not re-run its samples).\nDeparts from: main — a note carries no step line; the options add a Step: line to a note.\nWaiting on: nothing stopped; the lane's first act waits on your pick.\nEvidence: the lane leans a, so the line only adds an earlier list of notes whose step is done.\nEvidence: this follows the question on what a note's Step line means; its answer may make this one moot.",
+  "home": "step notes-expiry-has-an-actor",
+  "id": "tagged-note-expiry",
+  "kind": "decision",
+  "n": 1186,
+  "options": [
+    {
+      "gain": "One expiry rule for every note.",
+      "how": "A tagged note still expires at 30 days; the line only lists it sooner once its step is done.",
+      "id": "tagged-note-still-expires",
+      "key": "a",
+      "label": "Yes: the line only adds an earlier list",
+      "lose": "A note for an open step can expire before the step is done."
+    },
+    {
+      "gain": "A note is never deleted before its step is done.",
+      "how": "A tagged note does not expire while its step is open.",
+      "id": "exempt-while-step-open",
+      "key": "b",
+      "label": "No: it is exempt while its step is open",
+      "lose": "Notes for stalled steps pile up with no expiry."
+    }
+  ],
+  "owner": "local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149",
+  "port": false,
+  "rank": 93,
+  "rankWhy": "Not blocking; it follows the question on what a note's Step line means.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Tagged note expiry",
+  "shown": [
+    {
+      "id": "tagged-note-still-expires",
+      "key": "a",
+      "label": "Yes: the line only adds an earlier list"
+    },
+    {
+      "id": "exempt-while-step-open",
+      "key": "b",
+      "label": "No: it is exempt while its step is open"
+    }
+  ],
+  "status": "open",
+  "title": "Does a note with a Step: line still expire at 30 days?",
+  "why": "It is the lane's lean: one expiry rule for every note."
+}
