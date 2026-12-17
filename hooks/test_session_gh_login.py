@@ -9,7 +9,8 @@ WHAT IT PROVES. On SessionStart and CwdChanged the hook appends one marked block
 CLAUDE_ENV_FILE. The block holds a command, not a token: bash evaluates
 `export GH_TOKEN="$(env -u GH_TOKEN -u GITHUB_TOKEN gh auth token -u <login>)"` before each Bash call, so the token is
 read fresh and written nowhere. The login is GH_DEFAULT_LOGIN, or GH_FALLBACK_LOGIN when CLAUDE_GH_LOGIN names it; any
-other CLAUDE_GH_LOGIN value is refused. The hook writes nothing when CLAUDE_ENV_FILE is unset or empty, when GH_TOKEN or
+other CLAUDE_GH_LOGIN value is refused. The block also exports CLAUDE_GH_SESSION_LOGIN set to that login. The hook writes
+nothing when CLAUDE_ENV_FILE is unset or empty, when GH_TOKEN or
 GITHUB_TOKEN is already set, or when gh is not on PATH.
 
 Every case runs the hook as a child process with a fake gh first on PATH. The fake gh appends its argv and the token
@@ -377,6 +378,73 @@ def sourced_block_unsets_outer_tokens_before_the_read():
             + expect("present: GH_TOKEN" not in record, "the fake gh saw the outer GH_TOKEN, so the read did not unset it")
             + expect("present: GITHUB_TOKEN" not in record,
                      "the fake gh saw the outer GITHUB_TOKEN, so the read did not unset it"))
+
+
+def session_login_problems(text, login):
+    """The env file exports CLAUDE_GH_SESSION_LOGIN exactly once, set to `login`."""
+    return (expect(text.count("export CLAUDE_GH_SESSION_LOGIN=") == 1,
+                   "the env file does not export CLAUDE_GH_SESSION_LOGIN exactly once")
+            + expect(("export CLAUDE_GH_SESSION_LOGIN=%s" % login) in text,
+                     "the env file does not export CLAUDE_GH_SESSION_LOGIN=%s" % login))
+
+
+def run_hook_closed_stdin(sb, extra):
+    """The hook with file descriptor 0 closed, so Python's sys.stdin is None. None when no bash is found."""
+    bash = find_git_bash()
+    if not bash:
+        return None
+    env = base_env(sb.home, sb.bin + os.pathsep + os.environ.get("PATH", ""))
+    env.update(extra)
+    return subprocess.run([bash, "-c", 'exec "$1" "$2" <&-', "bash", posix(sys.executable), posix(HOOK)],
+                          capture_output=True, text=True, env=env, cwd=sb.work, timeout=60)
+
+
+@case
+def default_login_writes_the_session_login_line():
+    """No CLAUDE_GH_LOGIN: the marked block also exports CLAUDE_GH_SESSION_LOGIN=shivinate7, the login its GH_TOKEN line
+    reads, and the block holds no token."""
+    sb = Sandbox("sessionlogin")
+    res = run_hook(sb, event(sb), extra={"CLAUDE_ENV_FILE": sb.env_file})
+    text = read_text(sb.env_file)
+    return (exit_zero(res) + stderr_traceback(res) + session_login_problems(text, GH_DEFAULT_LOGIN)
+            + leak_problems("the env file", text))
+
+
+@case
+def claude_gh_login_fallback_writes_the_session_login_line():
+    """CLAUDE_GH_LOGIN=ssemwal-cdc: the marked block exports CLAUDE_GH_SESSION_LOGIN=ssemwal-cdc, and no line exports the
+    default login as the session login."""
+    sb = Sandbox("sessionfallback")
+    res = run_hook(sb, event(sb), extra={"CLAUDE_ENV_FILE": sb.env_file, "CLAUDE_GH_LOGIN": GH_FALLBACK_LOGIN})
+    text = read_text(sb.env_file)
+    return (exit_zero(res) + stderr_traceback(res) + session_login_problems(text, GH_FALLBACK_LOGIN)
+            + expect(("export CLAUDE_GH_SESSION_LOGIN=%s" % GH_DEFAULT_LOGIN) not in text,
+                     "the fallback run exports the default login as the session login"))
+
+
+@case
+def changed_login_rewrites_the_session_login_line():
+    """A CwdChanged run with CLAUDE_GH_LOGIN=ssemwal-cdc after a default run leaves one session login line, naming the
+    fallback login, and no line that names the default login as the session login."""
+    sb = Sandbox("sessionrewrite")
+    first = run_hook(sb, event(sb), extra={"CLAUDE_ENV_FILE": sb.env_file})
+    second = run_hook(sb, event(sb, "CwdChanged"),
+                      extra={"CLAUDE_ENV_FILE": sb.env_file, "CLAUDE_GH_LOGIN": GH_FALLBACK_LOGIN})
+    text = read_text(sb.env_file)
+    return (exit_zero(first) + exit_zero(second) + stderr_traceback(second)
+            + session_login_problems(text, GH_FALLBACK_LOGIN)
+            + expect(("export CLAUDE_GH_SESSION_LOGIN=%s" % GH_DEFAULT_LOGIN) not in text,
+                     "the rewrite left the default login as the session login"))
+
+
+@case
+def closed_stdin_exits_zero():
+    """Claude Code can close the hook's stdin: the hook exits 0 with no traceback, as it does on empty stdin."""
+    sb = Sandbox("closedstdin")
+    res = run_hook_closed_stdin(sb, {"CLAUDE_ENV_FILE": sb.env_file})
+    if res is None:
+        return ["no bash to close the hook's stdin with (hooks/git_bash.py finds Git for Windows' bash)"]
+    return exit_zero(res) + stderr_traceback(res)
 
 
 if __name__ == "__main__":
