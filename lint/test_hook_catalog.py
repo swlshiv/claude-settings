@@ -2503,13 +2503,19 @@ class ConceptPage(unittest.TestCase):
                          "a store-text line should end with the pointer as a quoted line does: %r" % lines)
 
     def test_concept_superseder_absent_at_the_recorded_commit_changes_nothing_until_the_tip_has_it(self):
-        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-old"])},
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-old"], block="")},
                                [concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.")])
         path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
         recorded = self.head(root)
-        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
         before = read(path)
-        self.assertIn("\n" + self.built_from(recorded) + "\n", before, "the written page does not record its store commit")
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should exit 0")
+        self.assertEqual(read(path), before, "--concepts should leave the tracked page alone: its block is written by --out, not here")
+        code, out, first_folder = self.build(root)
+        self.assertEqual(code, 0, "--concepts --out should build the page, got %d (output %r)" % (code, out))
+        first = self.built_page(first_folder)
+        self.assertIn("\n" + self.built_from(recorded) + "\n", first, "the built page does not record its store commit")
+        self.assertEqual(self.generated(first), [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "scope: the page built at the recorded commit should have no pointer yet")
         tip = self.add_store_commit(root, [concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
                                                          supersedes=[{"kind": "ruling", "ref": "r-old"}])])
         self.assertIn("r-new", [e.get("id") for e in hook_catalog.ruled_store.read_store(root, tip)[0]],
@@ -2517,12 +2523,13 @@ class ConceptPage(unittest.TestCase):
         self.assertNotIn("r-new", [e.get("id") for e in hook_catalog.ruled_store.read_store(root, recorded)[0]],
                          "scope: the superseding entry must be absent at the recorded commit")
         code, out = self.cli_text(root, "--check")
-        self.assertEqual(code, 0, "a superseder absent at the page's recorded commit should change nothing, so --check should exit 0, got %d (output %r)" % (code, out))
+        self.assertEqual(code, 0, "a superseder not yet in the page's tracked text should change nothing, so --check should exit 0, got %d (output %r)" % (code, out))
         self.assertEqual(read(path), before, "--check should leave the page's bytes alone")
-        self.assertEqual(self.cli(root)[0], 0, "--concepts should rewrite the page from the tip")
-        marked = self.generated(read(path))
+        code, out, tip_folder = self.build(root)
+        self.assertEqual(code, 0, "--concepts --out should rebuild from the tip, got %d (output %r)" % (code, out))
+        marked = self.generated(self.built_page(tip_folder))
         self.assertEqual(marked, [concept_line("owner", AT, "Old ruling.", "store r-old", newer="r-new")],
-                         "rewritten from the tip, where the open, checked, newer superseder is stored, the member should end with its pointer: %r" % marked)
+                         "rebuilt from the tip, where the open, checked, newer superseder is stored, the member should end with its pointer: %r" % marked)
 
     def test_concept_unknown_ruling_id_prints_an_unknown_line(self):
         lines = self.generated(self.render(concept_page(["ruling: r-missing"])))
@@ -3180,7 +3187,7 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(self.git_rc(root, "cat-file", "-e", built + ":" + self.RECORD), 0, "scope: the record must exist at the first commit")
         self.assertNotEqual(self.git_rc(root, "cat-file", "-e", "HEAD:" + self.RECORD), 0, "scope: the record must be gone at HEAD")
         code, out = self.cli_text(root, "--check")
-        self.assertNotEqual(code, 0, "a member record gone at HEAD should fail --check, got %d (output %r)" % (code, out))
+        self.assertEqual(code, 1, "a member record gone at HEAD in a full clone should fail --check with exit 1, got %d (output %r)" % (code, out))
         self.assertIn(self.FIXTURE_PAGE, out, "--check should name the page whose member is gone: %r" % out)
         self.assertIn("concept-decision", out, "--check should name the missing member slug: %r" % out)
 
@@ -3189,6 +3196,39 @@ class ConceptPage(unittest.TestCase):
 
     def test_concept_check_fails_when_a_member_record_is_renamed(self):
         self.moved_member_check("docs/decisions/renamed-decision.md")
+
+    def test_concept_check_in_a_shallow_clone_with_a_deleted_member_exits_unknown_not_pass(self):
+        """The delete sits before a shallow clone's boundary, so the clone's history holds no commit that touched the member. The
+        walk then finds nothing, and the check passed. A check that cannot read the delete cannot prove there was none: unknown."""
+        root, _built = self.records_repo()
+        self.git(root, "rm", "-q", self.RECORD)
+        self.add_store_commit(root, [], move_store=False)  # the delete, under the boundary the clone keeps
+        self.unrelated_commit(root)
+        clone = self.shallow_clone_of(root)
+        self.assertEqual(self.git_out(clone, "rev-parse", "--is-shallow-repository"), "true", "scope: the clone must be shallow")
+        self.assertNotEqual(self.git_rc(clone, "cat-file", "-e", "HEAD:" + self.RECORD), 0, "scope: the member must be gone at the clone's HEAD")
+        self.assertEqual(self.git_out(clone, "log", "-1", "--format=%H", "--", self.RECORD), "", "scope: the clone's history must hold no commit that touched the member")
+        code, out = self.cli_text(clone, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "--check in a shallow clone with a deleted member should exit unknown (%d), got %d (output %r)"
+                         % (self.EXIT_UNKNOWN, code, out))
+        self.assertIn("shallow", out, "the unknown line should name the shallow clone as the reason: %r" % out)
+
+    def test_concept_check_with_a_failed_history_read_of_a_deleted_member_exits_unknown_not_pass(self):
+        """A failed git read of the walk for a deleted member: the walk returns no commit, and the check read that as not
+        deleted and passed. A walk that cannot run is unknown, named, never a pass."""
+        root, _built = self.records_repo()
+        self.git(root, "rm", "-q", self.RECORD)
+        self.add_store_commit(root, [], move_store=False)
+        self.assertNotEqual(self.git_rc(root, "cat-file", "-e", "HEAD:" + self.RECORD), 0, "scope: the member must be gone at HEAD")
+        pieces = []
+        with mock.patch.object(hook_catalog, "ROOT", root), mock.patch.object(hook_catalog, "emit", side_effect=pieces.append), \
+                mock.patch.object(hook_catalog.ruled_store, "last_commit_touching", return_value=(None, "unreadable")) as walk:
+            code = hook_catalog.main(["--concepts", "--check", "--root", root])
+        self.assertTrue(walk.called, "scope: the check made no history walk for the deleted member")
+        out = "".join(pieces)
+        self.assertEqual(code, self.EXIT_UNKNOWN, "--check whose history walk failed should exit unknown (%d), got %s (output %r)"
+                         % (self.EXIT_UNKNOWN, code, out))
+        self.assertIn("unknown", out, "the reason should name the unknown read: %r" % out)
 
     def shallow_clone_of(self, root):
         """A `--depth 1` clone of the fixture `root`, with origin/roadmap fetched at its tip, so the store reads and the
