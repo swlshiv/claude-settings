@@ -285,6 +285,25 @@ class SelectorBase(unittest.TestCase):
             lists[key] = sorted(self.json_list(outputs[key], key))
         return lists["files_windows"], lists["files_macos"]
 
+    def windows_shards(self, outputs, paths):
+        """The windows-latest matrix entries, one per Windows shard (owner, 07:56 CST Dec 14 2026: "yeah split them"). The count is one
+        job per item up to WINDOWS_SHARDS. Each entry is named `windows-latest, shard n of N`, N the count, and the shards hold `paths`
+        (the Windows pick's items), each in exactly one shard. -> the shards, each as its sorted list of items."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        named = [e for e in self.json_value(outputs["matrix"], "matrix")["include"] if e.get("os") == "windows-latest"]
+        count = len(named)
+        for n, entry in enumerate(named, 1):
+            self.assertEqual(entry.get("name"), f"windows-latest, shard {n} of {count}", f"a Windows matrix entry is not shard {n} of {count}: {entry}")
+        limit = getattr(self.selector_module(), "WINDOWS_SHARDS", None)
+        self.assertIsNotNone(limit, "the selector has no WINDOWS_SHARDS, so the Windows leg is not split into shards")
+        self.assertEqual(count, min(len(paths), limit),
+                         f"the Windows leg has {count} job(s) for {len(paths)} item(s), not one job per item up to the shard count: {outputs['matrix']}")
+        shards = [sorted(self.json_list(e.get("files", "[]"), "files")) for e in named]
+        for shard in shards:
+            self.assertTrue(shard, f"a windows-latest shard holds no item, so a job starts for nothing: {outputs['matrix']}")
+        self.assertEqual(sorted(sum(shards, [])), sorted(paths), f"the Windows shards do not hold each item exactly once: {shards}")
+        return shards
+
     def per_os(self, base, change=None, delete=()):
         """-> (sorted files_windows, sorted files_macos, stdout) for a fixture with a readable diff."""
         outputs, stdout = self.run_outputs(base, change, delete)
@@ -980,10 +999,7 @@ class Selector(SelectorBase):
                   - run: node --test skills/alpha/tests/a.test.mjs
             """)
         outputs, _ = self.run_outputs(with_checks({p: "old\n" for p in files}, text), {p: "new\n" for p in files})
-        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
-        self.assertEqual(self.include_entries(outputs["matrix"]), [{"os": "windows-latest", "files": [
-            "lint/z.test.mjs", "merge/test_y.sh", "skills/alpha/tests/a.test.mjs",
-        ]}], "the windows matrix entry is not the windows job's paths")
+        self.windows_shards(outputs, files)
         self.assertEqual(self.commands_of(outputs, "commands_windows"), {
             "lint/z.test.mjs": "node",
             "merge/test_y.sh": "sh",
@@ -1003,9 +1019,7 @@ class Selector(SelectorBase):
                   - run: bash .github/scripts/mod-tests.sh
             """)
         outputs, _ = self.run_outputs(with_checks({mods: "old\n", skill: "old\n"}, text), {mods: "new\n", skill: "new\n"})
-        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
-        self.assertEqual(self.include_entries(outputs["matrix"]), [{"os": "windows-latest", "files": [mods, skill]}],
-                         "the windows matrix entry is not the runner script's paths")
+        self.windows_shards(outputs, [mods, skill])
         self.assertEqual(self.commands_of(outputs, "commands_windows"), {mods: "node", skill: "node --test"},
                          "a runner-script file did not keep the script's own command form")
 
