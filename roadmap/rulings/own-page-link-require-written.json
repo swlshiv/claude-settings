@@ -1,0 +1,11 @@
+{
+  "id": "own-page-link-require-written",
+  "at": "2026-12-17T11:39:00-06:00",
+  "title": "A reply after a page write must name the link of the account the write went to",
+  "ruling": "Owner, 11:39 CST Dec 17, typed in the account-link-fixes lane's chat (relayed by lane layout-newest-link, messages 11:41 CST Dec 17), replying to the lane's option (a), require the written link: \"this sounds like the only accurate way, but i imagine the correction ure implying is a symptom of a larger thing?\". The pick is option a of page item 1190; the lane builds it as its own build and files the ruling in decision waiting-data-in-repo. Nothing is built yet.",
+  "quote": "this sounds like the only accurate way",
+  "source": "Messages from lane layout-newest-link (account-link-fixes) to triage, 11:41 CST Dec 17 2026, quoting the owner typed in its chat (relayed; the lane's readings were not checked by triage).",
+  "status": "open",
+  "supersedes_none": "answers page item 1190; no earlier ruling covers a reply naming the written link",
+  "step": "start-hook-page-link-per-account"
+}

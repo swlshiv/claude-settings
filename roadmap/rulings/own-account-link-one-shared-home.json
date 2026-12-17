@@ -1,0 +1,11 @@
+{
+  "id": "own-account-link-one-shared-home",
+  "at": "2026-12-17T11:40:00-06:00",
+  "title": "The account-link logic lives in one shared place that every reader calls",
+  "ruling": "Owner, 11:39 to 11:40 CST Dec 17, typed in the account-link-fixes lane's chat (relayed by lane layout-newest-link, message 11:41 CST Dec 17): \"they need to all be one shared area frankly\", \"it's all one overarching idea isnt it\" and \"so building it fragmented is weird\". The lane reads this as one shared home for the account-link logic that every reader calls, and he confirmed that reading: \"yes that's right\". So the lane's three open pull requests (5002, 5006, 5011) are replaced by one combined pull request with a shared link function, the written-link rule and the ruling filed in decision waiting-data-in-repo. The reading of what to build is the lane's, confirmed by him in its chat.",
+  "quote": "they need to all be one shared area frankly",
+  "source": "Messages from lane layout-newest-link (account-link-fixes) to triage, 11:41 CST Dec 17 2026, quoting the owner typed in its chat (relayed; the lane's readings were not checked by triage).",
+  "status": "open",
+  "supersedes_none": "process-only for the build shape; the combined PR replaces PRs 5002, 5006 and 5011",
+  "step": "start-hook-page-link-per-account"
+}
