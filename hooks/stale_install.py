@@ -58,6 +58,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 try:
     import _nowindow  # the one home of a no-window child start; a flat hooks/ file
@@ -82,6 +83,9 @@ GIT_TIMEOUT = 10
 # hangs), plus TERM_GRACE, must stay under the hook's own timeout in settings.json, the command-hook-timeout row. The harness
 # ends the advisory hook past it.
 INSTALL_ROW = "stale-install-run-seconds"
+# The cause in a failure line: the last ERROR or WARN line within the last CAUSE_WINDOW bytes of the output, cut to CAUSE_MAX.
+CAUSE_WINDOW = 256 * 1024
+CAUSE_MAX = 300
 # Seconds the installer gets to run its EXIT trap after SIGTERM, before SIGKILL.
 TERM_GRACE = 5
 # The hook input a reinstall passes. install.sh reads the session source from it, and no SessionStart entry
@@ -281,27 +285,47 @@ class Failure(str):
 
 def run_script(record, argv, what, cwd=None):
     """Runs a recorded script once, in `cwd` when given. Returns None on success, else the failure text. Where there are
-    process groups it runs in its own session so a stop reaches its children. Its output goes nowhere: the hook
-    prints its own lines. Windows starts the Git Bash that hooks/git_bash.py finds; elsewhere bash on PATH."""
+    process groups it runs in its own session so a stop reaches its children. Its output goes to a temp file, and only a
+    failed exit reads its last ERROR or WARN line into the failure text. Windows starts the Git Bash that
+    hooks/git_bash.py finds; elsewhere bash on PATH."""
     limit = install_timeout()
     env = dict(os.environ, CLAUDE_SETTINGS_REF=record["ref"], CS_HOOK_INPUT=INSTALL_HOOK_INPUT)
     own_session = {} if os.name == "nt" else {"start_new_session": True}
     bash = find_git_bash()
     if bash is None and os.name == "nt":  # a bare "bash" on Windows is the WSL launcher (hooks/git_bash.py)
         return "%s not run (Git Bash not found)" % what
+    # Both streams go to one temp file, in the order the script wrote them. A file never fills, so the script cannot block
+    # on a full pipe, and nothing is read until the script has ended.
+    with tempfile.TemporaryFile() as log_file:
+        try:
+            proc = _nowindow.Popen([bash or "bash", *argv], stdin=subprocess.DEVNULL, stdout=log_file,
+                                   stderr=subprocess.STDOUT, env=env, cwd=cwd, **own_session)
+        except OSError as err:
+            return "%s failed (%s)" % (what, err)
+        try:
+            code = proc.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            stop_group(proc)
+            failure = Failure("%s failed (timed out after %g s)" % (what, limit))
+            failure.timed_out, failure.pid = True, proc.pid
+            return failure
+        if code == 0:
+            return None
+        cause = last_cause(log_file)
+    return "%s failed (exit %d)%s" % (what, code, ": " + cause if cause else "")
+
+
+def last_cause(log_file):
+    """The last ERROR or WARN line in the end of the script's output (install.sh's log() puts "claude-settings: " before
+    it), cut to CAUSE_MAX characters, or "" when there is none or the file will not read."""
     try:
-        proc = _nowindow.Popen([bash or "bash", *argv], stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, cwd=cwd, **own_session)
-    except OSError as err:
-        return "%s failed (%s)" % (what, err)
-    try:
-        code = proc.wait(timeout=limit)
-    except subprocess.TimeoutExpired:
-        stop_group(proc)
-        failure = Failure("%s failed (timed out after %g s)" % (what, limit))
-        failure.timed_out, failure.pid = True, proc.pid
-        return failure
-    return None if code == 0 else "%s failed (exit %d)" % (what, code)
+        log_file.seek(0, os.SEEK_END)
+        log_file.seek(max(0, log_file.tell() - CAUSE_WINDOW))
+        text = log_file.read().decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return ""
+    found = re.findall(r"^(?:claude-settings: )?((?:ERROR|WARN)\b.*?)\s*$", text, re.MULTILINE)
+    return found[-1][:CAUSE_MAX] if found else ""
 
 
 def reinstall_lines(record, target):
