@@ -197,7 +197,7 @@ def fetch(env, timeout=TRANSFER_BOUND, run=None):
 
 def sync(env, remote_bound):
     """Bring the cache to the remote tip. Returns the tip, or None for an empty store. `remote_bound` is the ls-remote
-    timeout, and every caller names it: bin/mail send, read and take pass TRANSFER_BOUND, since no prompt waits on them."""
+    timeout, and every caller names it: bin/mail send, read, take and status pass TRANSFER_BOUND, since no prompt waits on them."""
     tip = remote_tip(env, bound=remote_bound)
     if tip:
         fetch(env)
