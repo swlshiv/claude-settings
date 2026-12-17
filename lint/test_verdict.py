@@ -3105,6 +3105,15 @@ def until(cond, cap=DISK_CAP):
     return True
 
 
+NESTED_WRITE_AFTER_S = 15  # the nested case's inner child writes its late file after this many s: the outer stop lands at the eleventh read, about 11 s in
+
+
+def timed_write_src(sleep_s, marker, first=""):
+    """Source for a child: it runs `first`, sleeps `sleep_s` s, then writes `marker`. A stop that ends the child leaves `marker` absent;
+    a child left running writes it. Plain Python with no signal or liveness probe, so it runs on Windows too."""
+    return "import os, time\n" + first + ("time.sleep(%d)\n" % sleep_s) + ("open(%r, 'w').close()\n" % marker)
+
+
 class DiskStopTest(unittest.TestCase):
     """verdict's mid-run disk stop. While its child runs, verdict reads the home and temp drives every second (DISK_TICK). A drive under the
     stop floor, min(15% of that drive, 5 GB),
@@ -3134,6 +3143,13 @@ class DiskStopTest(unittest.TestCase):
         with open(script, "w", encoding="utf-8") as handle:
             handle.write(code)
         return self.start_argv([sys.executable, script], home)
+
+    def start_witness(self, sleep_s, marker):
+        """The child's body, started outside verdict's tree. A case starts it once the child has started: the witness writes `marker`
+        after the same sleep, so the marker's appearing means the child's own write time has passed. Killed at cleanup."""
+        witness = subprocess.Popen([sys.executable, "-c", timed_write_src(sleep_s, marker)])
+        self.addCleanup(witness.kill)
+        return witness
 
     def start_argv(self, argv, home, stdin=None, extra=None):
         """verdict started through the disk stand-in on `argv`, not waited on: the Popen a case watches while the child runs. The
@@ -3462,11 +3478,14 @@ class DiskStopTest(unittest.TestCase):
 
     def test_only_the_outer_wrapper_watches_a_nested_one(self):
         """A verdict inside another verdict does not watch: the env marker the outer sets keeps the inner one quiet. So every read is the
-        outer's, and the one stop is the outer's: it ends the inner verdict and the child with it, and prints the one DISK line."""
+        outer's, and the one stop is the outer's: it ends the inner verdict and the child with it, and prints the one DISK line.
+        The child's end is judged with a witness (start_witness): its late file must be absent once the witness's file appears. POSIX
+        also probes the child's pid at once, as it did before the witness."""
         child_py = os.path.join(self.d, "fx.py")
         pidfile = os.path.join(self.d, "child.pid")
+        late, witness_done = os.path.join(self.d, "late.txt"), os.path.join(self.d, "witness.txt")
         with open(child_py, "w", encoding="utf-8") as handle:
-            handle.write("import os, time\nopen(%r, 'w').write(str(os.getpid()))\ntime.sleep(25)\n" % pidfile)
+            handle.write(timed_write_src(NESTED_WRITE_AFTER_S, late, first="open(%r, 'w').write(str(os.getpid()))\n" % pidfile))
         inner = [sys.executable, "-c", disk_floor.LAUNCHER, V, sys.executable, child_py]
         with watch_on():
             env = dict(os.environ)
@@ -3477,6 +3496,8 @@ class DiskStopTest(unittest.TestCase):
         env["VERDICT_LOG"] = os.path.join(self.d, "v.log")
         proc = subprocess.Popen(DISK_LAUNCH + inner, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
         try:
+            self.assertTrue(wait_for(pidfile, DISK_CAP, proc), "scope: the inner child never started")
+            self.start_witness(NESTED_WRITE_AFTER_S, witness_done)
             out, _ = proc.communicate(timeout=DISK_CAP)
         except subprocess.TimeoutExpired:
             self.fail("the nested verdicts did not stop within %d s under a falling drive" % DISK_CAP)
@@ -3489,8 +3510,10 @@ class DiskStopTest(unittest.TestCase):
         self.assertEqual(pids, {proc.pid}, "the reads came from %s, not only from the outer verdict %d" % (sorted(pids), proc.pid))
         self.assertEqual(proc.returncode, 28, "the outer verdict exited %s, want 28: %s" % (proc.returncode, out))
         self.assertEqual(len([l for l in out.splitlines() if l.startswith("DISK ")]), 1, "want one DISK line from the nested run: " + out)
-        self.assertTrue(os.path.exists(pidfile), "scope: the inner child never started")
-        self.assertFalse(alive(int(open(pidfile, encoding="utf-8").read())), "the disk stop left the inner verdict's child running")
+        if os.name != "nt":  # POSIX: the child's pid is probed at once, as before the witness
+            self.assertFalse(alive(int(open(pidfile, encoding="utf-8").read())), "the disk stop left the inner verdict's child running")
+        self.assertTrue(wait_for(witness_done, DISK_CAP), "scope: the witness never wrote its file, so the child's write time was never reached")
+        self.assertFalse(os.path.exists(late), "the disk stop left the inner verdict's child running: it wrote its late file after its sleep")
 
     def test_control_a_watch_with_no_stop_prints_no_beat_per_tick(self):
         """With VERDICT_HEARTBEAT=2 and no hang stop, a 5 s child that is never stopped gets at most two heartbeats. A beat per
