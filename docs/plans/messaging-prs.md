@@ -2,6 +2,8 @@
 
 Every pull request in swlshiv/claude-settings that touches session messaging, so each one stays referenceable. Messaging covers the git mailbox, the `mail wait` doorbell, SendMessage and send_message guards, the roster and session ids, read receipts, relays, and page and CI wakes (concept `messaging`).
 
+Refuter: refuter opus, 2026-12-17, revise (run ad2ef3930afb0dab8)
+
 Built 2026-12-06 by the messaging lane. Updated 2026-12-17: the Status section is new. The tables below keep their 2026-12-06 verdicts, except where a row says it is now carried by a PR. States come from the GitHub REST API. Candidates came from git history on main for the messaging files, a title and branch sweep of all PRs, and file lists for each unmerged one. Each unmerged PR was read against main a8fe8d5ff1 to 2312e1b6c2 and given one verdict:
 
 - **Revive:** still wanted and not on main.
@@ -16,7 +18,7 @@ Counts at the 2026-12-06 sweep, not re-counted: 358 PRs. 177 merged; of the 181 
 
 ## Status on 2026-12-17
 
-Read from the GitHub REST API at 2026-12-17 12:18 CST. Times are CST. Each PR number is glossed where it first appears in this section. Rows in the tables below marked "Now carried by" or "Revival" point here.
+Read from the GitHub REST API on 2026-12-17. Times are CST. Read times are given where they matter. Each PR number is glossed where it first appears in this section. Rows in the tables below marked "Now carried by" or "Revival" point here.
 
 ### Landed on main
 
@@ -28,25 +30,13 @@ Read from the GitHub REST API at 2026-12-17 12:18 CST. Times are CST. Each PR nu
 
 PR 4996, "Messaging super PR: send guards, notification markup check and debts (merges ten PRs)", is an integration PR. It joins ten lane PRs into one. It covers the messaging work that is not mailbox-specific.
 
-- State at read: open, not a draft, mergeable and clean. Last update 2026-12-17 11:57 CST. Head `msg-super` at 1fc9933d75. Thirty commits.
+- State at 12:40 CST: open, not a draft, mergeable and clean. Last update seen 2026-12-17 11:57 CST. Head `msg-super` at 1fc9933d75. 131 commits: 99 are not merges, and 32 are merges.
 - CI state: unknown. Not read in this update.
 - owner, 2026-12-17 08:52 CST (relayed by the messaging lane): merge the messaging PRs that are not mailbox-specific into one PR, close the old ones, and take it through a green ready run to the queue.
 - It adds decision `mailbox-core-waits`. The decision is not on main yet.
+- This ledger lists PR 4996 as open. The owner's grouping put it under landed. The difference is noted here, not resolved.
 
-| PR | State at 2026-12-17 09:00 CST | Title (REST) | Gloss |
-|---|---|---|---|
-| #4973 | Closed, not merged | Resolve a Case cite to a case a helper registers with a prefix label | Checker fix. A Case cite to a case a helper registers now resolves. |
-| #4963 | Closed, not merged | Add one shared reader for the text of a send | One shared reader for the text of a send. |
-| #4974 | Closed, not merged | Port the stamp-form and bare agent id send guards onto main | Send guards that refuse the stamp form and a bare agent id. |
-| #4978 | Closed, not merged | Port the verdict-claim send guard onto main | Send guard that refuses a verdict claim with no run. |
-| #4982 | Closed, not merged | Port the pick-cite send guard onto main | Send guard that refuses a pick with no ruling cite. |
-| #4947 | Closed, not merged | Stop guard keeps the chat form once the page holds the question | The Stop guard keeps options off chat once the page holds the question. |
-| #4960 | Closed, not merged | Refuse self-written notification markup; count a repeated feedback heading once (port of #4633) | Stop check that refuses notification markup the session wrote itself. It counts a repeated feedback heading as one message. A port of #4633. |
-| #4969 | Closed, not merged | Back the push-report debt's cites with their files | Records only. The push-report debt's cites name real files. No review log. |
-| #4977 | Closed, not merged | Debt: a close and reopen leaves a red check | Records only. A debt about a red check that a close and reopen leaves behind. No review log. |
-| #4983 | Closed, not merged | Debt: the install-src tests share fixed temp file names | Records only. A debt about install-source tests that share fixed temp file names. No review log. |
-
-All ten closed without a merge at 2026-12-17 09:00 CST. Their changes reach main only through PR 4996, if it lands. Conflicts met in PR 4996: hooks/test_guard.py (two rows, both kept) and docs/concepts/guards.md (build stamp only).
+The ten lane PRs that PR 4996 joins are listed in PR 4996's body. That body is the one home for the list. All ten closed without a merge at 2026-12-17 09:00 CST (REST).
 
 ### Dropped since 2026-12-06
 
@@ -62,14 +52,21 @@ All ten closed without a merge at 2026-12-17 09:00 CST. Their changes reach main
 |---|---|---|---|
 | #4619 | Merged 2026-12-11 08:32 CST into the old messaging branch only. Not on main. | Relay grants carry the owner's exact words; one send guard checks them (revives #3038, #3040) | Relayed grants keep the owner's exact words. One send guard checks them. |
 | #4689 | Open draft, base is the old messaging branch. Not on main. | Read a body the same command writes; refuse a mail send body that stays unreadable (relay check) | Reads a body the way its command writes it. Refuses a mail send whose body stays unreadable. |
+| #4614 | Open draft, base is the old messaging branch. Not on main. Not one of PR 4996's ten. | Refuse a send naming a commit, PR or record that does not exist, on SendMessage and mail send (revives #2913) | Revives #2913, the message refs guard. Its group waits on the owner. The roadmap step records the owner's pick (own-1104-a). |
+
+### Old ledger PR
+
+- PR 4442, "List every messaging pull request with a verdict", is the old ledger PR. It is an open draft on main. Its merge state is dirty (merge conflicts). Its head is the old messaging branch `claude/messaging-final-plan-76209d` (REST, 12:40 CST).
+- This ledger replaces it. Its fate (close with a pointer to this ledger) is in the parent lane's ask.
 
 ### Held: group 1, the mailbox core
 
 - Group 1 is #4607, "Revive the mailbox core: mail status, cloud route by mail send, feedback guard counts mail send". It merged 2026-12-11 15:58 CST into the old messaging branch only, as merge commit 8dda3443866.
 - Its body names three old PRs it carries: #3137 (mail status read receipt), #2890 (cloud to cloud by mail send) and #3211 (feedback guard counts a mail send).
-- It is being rebuilt for main as a HOLD draft, `PR <new>`.
-- owner, 2026-12-16 23:44 CST: the mailbox core waits until the owner switches to git messaging.
-- Decision `mailbox-core-waits` comes with PR 4996. It is not on main yet.
+- The lane reads PR 4607 as the mailbox core. Triage has not checked that reading. The lane later called that narrowing an over-read (roadmap step `messaging-via-git-goes-to-the-ro`).
+- The lane's HOLD reading came from the parent lane's relayed ask of 12:08 CST Dec 17.
+- It is being rebuilt for main on branch `msg-mailbox-core-main`. No PR is open yet (REST, 12:38 CST Dec 17; re-read at 12:40 CST). The PR number is filled in later.
+- owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may fetch main and resume from main. Ruling record: `own-messaging-split-mailbox-waits`. Decision `mailbox-core-waits`, in PR 4996, holds the owner's words. It is not on main yet.
 
 ## Revive: messaging
 
