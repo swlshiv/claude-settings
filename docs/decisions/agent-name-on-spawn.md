@@ -38,8 +38,8 @@ The send half, under rule `sendmessage-session-id` (the rule that judges a SendM
 ## Cost
 
 - Per call: no process, no network, no file written. A built-in `SendMessage` with a non-empty `to` reads the session transcript for the lane check, and again for the spawns when that check passes. A session with no cloud session id reads nothing, because the lane check fails first.
-- Scan result: 0 lane sessions proven, so 0 bare-id sends to a still-named spawn counted in lane sessions. Scope: 124 local main-session transcripts that hold a `SendMessage` and the lane tag.
-- Unmeasured for cloud lanes. The lane proof reads the session's own id from the environment, and local transcripts do not hold it.
+- Scan result: 0 bare-id sends to a still-named spawn in the 1,693 local main-session transcripts that hold a `SendMessage`. Those transcripts hold 43,800 `SendMessage` calls and 55 spawns that still hold a name. Lane sessions are a subset of them, so the count in local lane sessions is also 0.
+- Unmeasured for cloud lanes whose transcripts are not local. The lane proof reads the session's own id from the environment, and local transcripts do not hold it. Of 124 local transcripts with the lane tag and a send, none proves a lane.
 - Reviewer's count, not reproduced: 0 raw-id sends to a current name holder, against 61 sends by name.
 - Method: a read-only scan, not kept in the repo. It calls the guard's `spawn_kinds`, `_own_record_is_lane` and `_AGENT_REF`.
 
