@@ -3,12 +3,13 @@
 shared mechanism, one failure code; "if/when more judges are added they'll get the same mechanically no gaps").
 
 Part A (ROWS): each judge point runs as a hook process. Its model call is stubbed to time out, or to fail, and the
-check is that stdout is one JSON object whose systemMessage holds the shared alert: ALERT_HEAD, the outcome word, and
-the judge's name. A judge that answers gets no alert (the control). A fail-closed judge still refuses, in the same object.
+check is that stdout is one JSON object whose systemMessage holds the shared alert: ALERT_HEAD, then the judge's name and
+the outcome word of its mode (timeout for a timeout or a block, error for an error). A judge that answers gets no alert
+(the control). A fail-closed judge still refuses, in the same object.
 
 Part B (CoverageTests): every .py under hooks/ and lint/ is read with ast. A module that refers to a model entry
-(decision_watch.invoke_model, decision_watch._run_model, or a model entry of hooks/call_judge.py) needs a row in Part A.
-A new judge joins by adding its row, and the coverage test names any module that has none.
+(decision_watch.invoke_model, decision_watch._run_model) or to any function that reaches one, in any scanned module,
+needs a row in Part A. A new judge joins by adding its row, and the coverage test names any module that has none.
 
 Part C (TreeTests): decision_watch._run_model passes tree=True to _nowindow.run, so a timed-out judge's process tree ends.
 
@@ -19,6 +20,7 @@ The run folder is lint/_test_temp.py's (test-temp-standard); the hook's own temp
 Run from the repository root:  python3 hooks/test_judge_fail_alert.py
 """
 import ast
+import functools
 import json
 import os
 import subprocess
@@ -33,65 +35,63 @@ sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import decision_watch as DW  # noqa: E402  the model entries under test (hooks/decision_watch.py)
 
-ALERT_HEAD = "Judge call failed"  # the shared lead of the alert. No code names it yet: this file is its spec.
+ALERT_HEAD = "Judge call failed"  # the shared lead of the alert (decision_watch.JUDGE_ALERT_HEAD); a literal here, so a change shows
 OUTCOMES = ("timeout", "error")  # the two failure codes, the words log_judge_call writes for them
 
 ENTRY_DEFS = ("invoke_model", "_run_model")  # decision_watch's two model entries: the public call and the process call
 SCAN_DIRS = ("hooks", "lint")  # the folders whose .py files the coverage scan reads
+HOME = "hooks/decision_watch.py"  # the one home of the model entries: its own defs are the entries, not callers of them
+HOME_STEM = "decision_watch"  # the module name an import of HOME uses
 
 
-def _used_names(node):
-    """Every name a subtree uses: a Name id, an Attribute attr, or an import alias's name. A string or a comment is none of these."""
-    used = set()
-    for sub in ast.walk(node):
-        if isinstance(sub, ast.Name):
-            used.add(sub.id)
-        elif isinstance(sub, ast.Attribute):
-            used.add(sub.attr)
-        elif isinstance(sub, ast.alias):
-            used.add(sub.name)
-    return used
+def _stem(rel):
+    return os.path.basename(rel)[:-3]
 
 
-def entry_names(call_judge_tree):
-    """The model entries: decision_watch's two, plus each function of hooks/call_judge.py that reaches one of them, found
-    by a fixed point over the module's own functions. A hook's own main is its entry, not a model entry, so it is left out."""
-    reach = set(ENTRY_DEFS)
-    functions = {node.name: node for node in call_judge_tree.body if isinstance(node, ast.FunctionDef)}
-    grew = True
-    while grew:
-        grew = False
-        for name, node in functions.items():
-            if name in reach or name == "main":
-                continue
-            if _used_names(node) & reach:
-                reach.add(name)
-                grew = True
-    return reach
+def _ref(node):
+    """What a node refers to, as ('name', id) or ('attr', object name, attribute), or None. getattr(obj, "x") with a literal
+    x is an attribute reference too: the string is in code, not in a comment or a docstring, and it names the attribute."""
+    if isinstance(node, ast.Name):
+        return ("name", node.id)
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return ("attr", node.value.id, node.attr)
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr" and len(node.args) > 1
+            and isinstance(node.args[0], ast.Name) and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)):
+        return ("attr", node.args[0].id, node.args[1].value)
+    return None
 
 
-def entry_refs(tree, entries):
-    """The line of each reference to a name in `entries` that sits outside an entry's own def. The def of invoke_model
-    or _run_model is the entry itself, not a caller of it, so its body is skipped in every module."""
-    inside = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name in ENTRY_DEFS:
-            inside.update(id(sub) for sub in ast.walk(node))
-    lines = []
-    for node in ast.walk(tree):
-        if id(node) in inside:
-            continue
-        if isinstance(node, ast.Name):
-            name = node.id
-        elif isinstance(node, ast.Attribute):
-            name = node.attr
-        elif isinstance(node, ast.alias):
-            name = node.name
-        else:
-            continue
-        if name in entries:
-            lines.append(getattr(node, "lineno", 0))
-    return sorted(lines)
+class ScannedModule:
+    """One scanned module: its top-level functions, and what its imports bind to a function of another scanned module."""
+
+    def __init__(self, rel, tree, known):
+        self.rel, self.tree, self.stem = rel, tree, _stem(rel)
+        self.tops = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+        self.modules = {}  # local name -> the stem of a scanned module it names: import X, import X as Y, from P import X
+        self.names = {}  # local name -> (stem, name) of a function that a from-import binds
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    stem = alias.name.split(".")[-1]
+                    if stem in known:
+                        self.modules[alias.asname or stem] = stem
+            elif isinstance(node, ast.ImportFrom):
+                stem = (node.module or "").split(".")[-1]
+                for alias in node.names:
+                    if alias.name in known:
+                        self.modules[alias.asname or alias.name] = alias.name
+                    elif stem in known:
+                        self.names[alias.asname or alias.name] = (stem, alias.name)
+
+    def resolve(self, ref):
+        """(stem, name) of the scanned function that `ref` names, or None when this module does not bind it to one."""
+        if ref is None:
+            return None
+        if ref[0] == "name":
+            return (self.stem, ref[1]) if ref[1] in self.tops else self.names.get(ref[1])
+        stem = self.modules.get(ref[1])
+        return (stem, ref[2]) if stem else None
 
 
 def scanned_files():
@@ -103,21 +103,84 @@ def scanned_files():
                     yield os.path.join(dirpath, name)
 
 
-def model_callers():
-    """{repo path: first line} of each scanned module that refers to a model entry."""
-    with open(os.path.join(HERE, "call_judge.py"), encoding="utf-8") as handle:
-        entries = entry_names(ast.parse(handle.read()))
-    callers = {}
+@functools.lru_cache(maxsize=None)
+def scanned_modules():
+    """Every scanned module, parsed once for the file: a tuple of ScannedModule in path order."""
+    trees = {}
     for path in scanned_files():
         with open(path, encoding="utf-8") as handle:
-            lines = entry_refs(ast.parse(handle.read(), filename=path), entries)
+            trees[os.path.relpath(path, REPO).replace(os.sep, "/")] = ast.parse(handle.read(), filename=path)
+    known = {_stem(rel) for rel in trees}
+    return tuple(ScannedModule(rel, tree, known) for rel, tree in sorted(trees.items()))
+
+
+@functools.lru_cache(maxsize=None)
+def model_reach():
+    """The (stem, name) of each function that reaches a model entry: decision_watch's two, and each top-level function of a
+    scanned module whose body refers to one already in the set, by a fixed point across the modules. `main` is no link: a
+    hook's own main is the hook, not a model entry. A reference counts only where ScannedModule.resolve binds it, so a hook
+    that calls override.grant_override_ask is a caller through override.py, whichever module the hook is in."""
+    edges = {}
+    for mod in scanned_modules():
+        for node in mod.tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name != "main":
+                edges[(mod.stem, node.name)] = {mod.resolve(_ref(sub)) for sub in ast.walk(node)} - {None}
+    reach = {(HOME_STEM, name) for name in ENTRY_DEFS}
+    grew = True
+    while grew:
+        grew = False
+        for key, targets in edges.items():
+            if key not in reach and targets & reach:
+                reach.add(key)
+                grew = True
+    return frozenset(reach)
+
+
+def _module_lines(mod, reach):
+    """The sorted lines of `mod` that refer to a model entry: a reference that resolves into `reach`, or one that resolves to
+    no scanned function and carries an entry's name. A def named like an entry counts in every module but HOME, where the
+    entries are defined; the entry defs and their bodies are skipped there."""
+    skip = set()
+    if mod.rel == HOME:
+        for node in ast.walk(mod.tree):
+            if isinstance(node, ast.FunctionDef) and node.name in ENTRY_DEFS:
+                skip.update(id(sub) for sub in ast.walk(node))
+    lines = []
+    for node in ast.walk(mod.tree):
+        if id(node) in skip:
+            continue
+        if isinstance(node, ast.FunctionDef):
+            if node.name in ENTRY_DEFS and mod.rel != HOME:
+                lines.append(node.lineno)
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                target = mod.names.get(alias.asname or alias.name)
+                if (target in reach) if target else (alias.name in ENTRY_DEFS):
+                    lines.append(node.lineno)
+        else:
+            ref = _ref(node)
+            if ref is None:
+                continue
+            target = mod.resolve(ref)
+            if (target in reach) if target else (ref[-1] in ENTRY_DEFS):
+                lines.append(node.lineno)
+    return sorted(set(lines))
+
+
+def model_callers():
+    """{repo path: first line} of each scanned module that refers to a model entry (see _module_lines)."""
+    callers = {}
+    for mod in scanned_modules():
+        lines = _module_lines(mod, model_reach())
         if lines:
-            callers[os.path.relpath(path, REPO).replace(os.sep, "/")] = lines[0]
+            callers[mod.rel] = lines[0]
     return callers
 
 
-def model_callers_of_source(source, entries=frozenset(ENTRY_DEFS)):
-    return entry_refs(ast.parse(source), set(entries))
+def model_callers_of_source(source, rel="hooks/judge_under_test.py"):
+    """The sorted lines of a module with this source, at repo path `rel`, that refer to a model entry."""
+    known = {_stem(mod.rel) for mod in scanned_modules()}
+    return _module_lines(ScannedModule(rel, ast.parse(source), known), model_reach())
 
 
 # ----------------------------------------------------------------- Part A: the rows, one per judge point
@@ -263,7 +326,11 @@ def check_failure_alert(test, row, mode, stdout, stderr, calls):
     test.assertIsInstance(message, str, "%s: the object has no systemMessage field, so no alert reaches the session" % row.name)
     test.assertIn(ALERT_HEAD, message, "%s: systemMessage lacks the shared alert head" % row.name)
     test.assertIn(row.judge, message, "%s: systemMessage does not name the judge %r" % (row.name, row.judge))
-    test.assertIn(row.outcome, message.lower(), "%s: systemMessage does not name the outcome %r" % (row.name, row.outcome))
+    # The alert names the judge and its outcome as one pair ("agent spawn judge error"). A bare word proves nothing: the
+    # alert's own sentence reads "a judge timeout or error", so both words are in every alert.
+    outcome = "error" if mode == "error" else row.outcome
+    test.assertIn("%s %s" % (row.judge, outcome), message,
+                  "%s: systemMessage does not name %r with the outcome %r (%s mode)" % (row.name, row.judge, outcome, mode))
     if row.fail_closed:
         test.assertEqual(refusal_of(obj), "deny", "%s: a fail-closed judge must still refuse, in the same object" % row.name)
     else:
@@ -310,12 +377,18 @@ def _install_row_tests():
 
 class CoverageTests(unittest.TestCase):
     def test_scanner_counts_a_real_call_and_an_alias(self):
-        self.assertEqual(model_callers_of_source("from decision_watch import invoke_model as home\nanswer = home(p)\n"), [1],
-                         "a call through an import alias must count")
+        self.assertEqual(model_callers_of_source("from decision_watch import invoke_model as home\nanswer = home(p)\n"), [1, 2],
+                         "the import and the call through its alias must count")
         self.assertEqual(model_callers_of_source("x = decision_watch.invoke_model(p)\n"), [1],
                          "an attribute call must count")
         self.assertEqual(model_callers_of_source("model_call = invoke_model\n"), [1],
                          "a bound reference that is not yet called must count")
+        self.assertEqual(model_callers_of_source('import decision_watch as dw\nmodel = getattr(dw, "invoke_model")\n'), [2],
+                         "getattr with a literal entry name is a reference: the string names the attribute")
+        self.assertEqual(model_callers_of_source("import override\nanswer = override.grant_override_ask(s, p, at)\n"), [2],
+                         "a call to a function that reaches the model in another module is a call of a model entry")
+        self.assertEqual(model_callers_of_source("from override import grant_override_ask\n"), [1],
+                         "an import of a function that reaches the model is a reference to it")
 
     def test_scanner_ignores_a_call_in_a_string_or_a_comment(self):
         self.assertEqual(model_callers_of_source('S = "decision_watch.invoke_model(p)"\n'), [],
@@ -328,8 +401,10 @@ class CoverageTests(unittest.TestCase):
                          "a comment opener inside a string opens no comment, and holds no call")
 
     def test_scanner_skips_the_entry_definition_itself(self):
-        self.assertEqual(model_callers_of_source("def invoke_model(p):\n    return _run_model(p)\n"), [],
-                         "an entry's own def is the entry, not a caller of it")
+        self.assertEqual(model_callers_of_source("def invoke_model(p):\n    return _run_model(p)\n", rel=HOME), [],
+                         "an entry's own def in its home is the entry, not a caller of it")
+        self.assertEqual(model_callers_of_source("def invoke_model(p):\n    return p\n", rel="hooks/wrapper.py"), [1],
+                         "a def named like an entry in another module is a caller: a wrapper with that name must not slip")
 
     def test_every_model_caller_has_a_row(self):
         callers = model_callers()
@@ -548,7 +623,7 @@ ROWS = [
         fail_closed=True),
 ]
 
-ROW_MODULES = {row.module for row in ROWS}
+ROW_MODULES = {row.module for row in ROWS} | {row.run for row in ROWS if row.run}  # a row's run script is covered by its row too
 
 # A model-calling module with no row is named here, with its reason. Each reason is the owner's pick through the
 # coordinator, which wants no gaps for hook judges: a judge that no hook reaches, or that prints no hook stdout, has no
@@ -556,6 +631,9 @@ ROW_MODULES = {row.module for row in ROWS}
 EXEMPT = {
     "hooks/override.py": "the plain model ask (grant_model_ask), reached from hooks/local_time.py, a UserPromptSubmit hook "
                          "that prints plain text, not a systemMessage; out of v1 of the alert",
+    "hooks/local_time.py": "the prompt-time asks (grant_override, reached through override.grant_override_ask and "
+                           "override.grant_model_ask) print plain text, not a systemMessage, with limits of 20 s and 8 s; "
+                           "not in the first version of the alert (decision judge-fail-alert, Left out)",
     "lint/prove_route_judge.py": "an on-demand script, not a hook: it prints its failure to its own reader, the person who "
                                  "ran it, and no hook stdout carries an alert",
 }
