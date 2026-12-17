@@ -1,0 +1,1 @@
+- gh-shim-app-404-not-resent: (#4785 F6) the merge tool does not send an App read again after a 404, so a private repo outside the installation reads as missing there; the shim does send it again as the owner (decision gh-api-budget). Seen: 2026-12-17 x1

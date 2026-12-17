@@ -1,0 +1,1 @@
+- gh-shim-bulk-app-budget: (#4785 F3) a bulk read sent with an App token is refused on the App budget, not the owner budget, so a full owner budget does not let it through (decision gh-api-budget). Seen: 2026-12-17 x1
