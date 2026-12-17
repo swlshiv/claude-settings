@@ -12863,14 +12863,19 @@ class RecordsEnv(Env):
             sh(self.co, "git", "worktree", "remove", "--force", wt)
 
     def concept_commit(self, parent, page=None, message=merge.PAGE_SUBJECT):
-        """-> the sha of a commit over `parent` that the ready pass makes for a concept page: the real generator's --concepts write, in a worktree
-        of `parent`, rebuilds the page's block from the store's tip, then one commit. `page`, when given, is the file the tree holds before the write."""
+        """-> the sha of a commit over `parent` that carries a concept page filled from the store's tip. A tracked page keeps its block empty
+        on main (decision records-index-at-merge), so `--concepts` writes none: the filled page comes from `--concepts --out`, the run the
+        pages workflow makes, into a folder of this run, and one commit copies it into the tree. `page`, when given, is the file the tree
+        holds before the run. Records members need the generator's records commit, so the filled page is the generator's, not a render here."""
         wt = os.path.join(self.t, "concept-wt")
+        out = tempfile.mkdtemp(prefix="concept-out-", dir=self.t)
         sh(self.co, "git", "worktree", "add", "-q", "--detach", wt, parent)
         try:
             if page is not None:
                 put_lf(os.path.join(wt, *CONCEPT_PAGE.split("/")), page)
-            sh(wt, sys.executable, REAL_GENERATOR, "--root", wt, "--concepts")
+            sh(wt, sys.executable, REAL_GENERATOR, "--root", wt, "--concepts", "--out", out)
+            with open(os.path.join(out, *CONCEPT_PAGE.split("/")), "rb") as handle:
+                put_lf(os.path.join(wt, *CONCEPT_PAGE.split("/")), handle.read())
             sh(wt, "git", "add", "-A")
             sh(wt, "git", "-c", "user.name=merge", "-c", "user.email=merge@localhost", "commit", "-q", "-m", message)
             return sh(wt, "git", "rev-parse", "HEAD")
@@ -33934,11 +33939,11 @@ class DraftReady(CloudSession):
         self.assertTrue(self.page_pushes(merge.RECORDS_PAGE), "the records page main still tracks was not rebuilt and pushed: " + out)
         self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
 
-    def test_a_ready_pass_does_not_commit_a_concept_page_main_dropped_beside_one_it_rebuilds(self):  # red on the old code: the concept write commits the page main dropped
+    def test_a_ready_pass_commits_no_concept_page_main_dropped_beside_one_it_keeps(self):  # red on the old code: the concept write commits the page main dropped
         kept = "docs/concepts/second-pilot.md"
         concept_store(self, "Keep the merge pilot small.")
-        self.main_keeps_pages((CONCEPT_PAGE, kept), text=concept_page_text())
-        head = self.lane(101, workflow=True, files={CONCEPT_PAGE: concept_page_text(block="LANE EDIT\n"), kept: concept_page_text(block="STALE TWO\n")})  # the lane's own edit to the page main drops
+        self.main_keeps_pages((CONCEPT_PAGE, kept), text=concept_page_text(block=""))  # main holds each block empty (decision records-index-at-merge)
+        head = self.lane(101, workflow=True, files={CONCEPT_PAGE: concept_page_text(purpose="Purpose: the lane's own edit.\n", block=""), kept: concept_page_text(block="")})  # the lane's own edit to the page main drops
         self.main_drops_pages((CONCEPT_PAGE,), start=head)  # main's drop sits on the lane's head: a merge of a lane edit with the drop would conflict
         self.host.batch_pulls[101]["draft"] = True
         self.host.draft_rows = {head: self.green_rows()}
@@ -33949,12 +33954,10 @@ class DraftReady(CloudSession):
         self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", CONCEPT_PAGE), "", "scope: origin/main still tracks the concept page it dropped")
         self.assertEqual(sh(self.co, "git", "ls-tree", "--name-only", "origin/main", "--", kept), kept, "scope: origin/main does not track the concept page it kept")
         rc, out = self.ready_text()
-        self.assertEqual(self.page_pushes(CONCEPT_PAGE), [], "the ready pass committed a rebuild of the concept page main dropped: " + out)
-        self.assertTrue(self.page_pushes(kept), "the concept page main keeps was not rebuilt and pushed beside the dropped one: " + out)
-        self.assertEqual(self.page_at(self.lane_pushes()[-1], CONCEPT_PAGE), self.page_at(head, CONCEPT_PAGE),
-                         "the dropped concept page in the pushed commit is not the head's copy: " + out)
-        self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for a concept page main dropped: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
+        self.assertEqual(self.page_pushes(CONCEPT_PAGE), [], "the ready pass committed a concept page main dropped, so main would track it again: " + out)
+        self.assertEqual(self.page_pushes(kept), [], "the ready pass committed the concept page main keeps, though its block is empty and nothing is stale: " + out)
+        self.assertEqual(rc, 0, "the ready pass exited %s, not 0, for empty concept blocks main dropped or keeps: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [101], "the draft did not go ready once, though the ready pass pushed no page: " + out)
 
     def test_a_base_tree_that_cannot_be_read_stops_the_ready_pass_and_never_reads_as_untracked(self):  # red on the old code: the base is never read
         self.untracked_lane(rels=(merge.RECORDS_PAGE,))  # the base's read of the page fails below, so it must not read as "main dropped it"
@@ -34136,10 +34139,10 @@ class DraftReady(CloudSession):
         self.assertEqual(rc, 0, "a draft with current pages exited %s, not 0: %s" % (rc, out))
         self.assertEqual(self.host.readies, [101], "a draft with current pages was not marked ready once: " + out)
 
-    def test_a_ready_pass_rebuilds_a_stale_concept_page_in_one_commit_and_the_concept_check_then_passes(self):
+    def test_a_ready_pass_leaves_an_empty_concept_block_alone_and_the_concept_check_then_passes(self):  # red on the old code: the concept write commits a block the store fills
         concept_store(self, "Keep the merge pilot small.")
         self.hook_catalog_check_on_main()
-        head = self.lane(101, files={CONCEPT_PAGE: concept_page_text(records=("first",))})  # the seed's decision, listed so the check sees no decision on no page
+        head = self.lane(101, files={CONCEPT_PAGE: concept_page_text(records=("first",), block="")})  # the seed's decision, listed so the check sees no decision on no page
         tracked = self.tracked_names(head)
         self.assertIn(CONCEPT_PAGE, tracked, "scope: the head tracks no concept page, so the pass names no concept run: " + str(tracked))
         self.assertNotIn(merge.CATALOG_PAGE, tracked, "scope: the head tracks a catalog, so the pass may name a catalog run: " + str(tracked))
@@ -34147,17 +34150,10 @@ class DraftReady(CloudSession):
         with self.ready_check_answers("pass", generator=True) as ran:
             rc, out = self.run_merge("101", "--confirm")
         self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
-        pushed = self.lane_pushes(101)
-        self.assertTrue(pushed, "the ready pass pushed no commit for the stale concept page, so the concept check refused the draft: " + out)
-        self.assertIn(CONCEPT_PAGE, self.pushed_files(pushed[-1]), "the ready pass did not rebuild the stale concept page into its commit: " + out)
-        self.assertEqual(len(pushed), 1, "the ready pass pushed more than one commit for its pages: %s" % pushed)
-        self.assertEqual(self.parents(pushed[-1]), [head], "the page commit does not stack on the lane's head: " + out)
-        message = self.commit_message(pushed[-1])
-        self.assertNotIn(f"Drops-lines: {CONCEPT_PAGE}", message, "the ready pass's commit drops the concept page's lines, which its silent-undo check does not need: " + message)
-        concept = "python3 lint/" + os.path.basename(REAL_GENERATOR) + " --concepts"  # the concept write, as rebuild_pages starts it
-        self.assertEqual(self.verified_runs(pushed[-1]), [merge._GENERATOR, concept], "the ready pass's Verified line does not name exactly the runs it made (records, then the concept pages): " + message)
-        self.assertEqual(rc, 0, "the draft with a rebuilt concept page exited %s, not 0: %s" % (rc, out))
-        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
+        self.assertEqual(self.page_pushes(CONCEPT_PAGE), [], "the ready pass committed a concept page whose block is empty on main, so the store filled it in its commit: " + out)
+        self.assertEqual(self.checked_page(CONCEPT_PAGE), self.page_at(head, CONCEPT_PAGE), "the concept check read a concept page other than the lane's: " + out)
+        self.assertEqual(rc, 0, "the draft with an empty concept block exited %s, not 0: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [101], "the concept check passed, but the draft did not go ready once: " + out)
 
     def test_a_ready_pass_leaves_a_catalog_the_head_generator_already_renders(self):  # new: none covers a head whose own generator renders the catalog differently
         self.use_fake_generator()
@@ -34205,21 +34201,22 @@ class DraftReady(CloudSession):
         older = concept_store(self, "Keep the merge pilot small.")
         newer = concept_store(self, "Keep the merge pilot small, and say why.")
         self.hook_catalog_check_on_main()
-        head = self.lane(101, files={CONCEPT_PAGE: concept_page_text(records=("first",))})  # the seed's decision, listed so the check sees no decision on no page
-        sh(self.co, "git", "fetch", "-q", "origin")  # the lane's head must be in this clone before the worktree below cuts from it
-        built = RecordsEnv.concept_commit(self, head)  # the page as the real generator writes it on the newer store commit
-        sh(self.co, "git", "push", "-q", "origin", f"{built}:refs/heads/lane-101")
+        filled = concept_page_text(records=("first",), block="Built from store commit %s\n" % newer)  # a block that holds text, as a page the store filled holds
+        built = self.lane(101, files={CONCEPT_PAGE: filled})  # the lane's head carries the filled page, which records the newer store commit
+        sh(self.co, "git", "fetch", "-q", "origin")  # the lane's head must be in this clone before page_at reads it
         sh(self.co, "git", "update-ref", "refs/remotes/origin/roadmap", older)  # this clone's roadmap ref now sits behind the commit the page records
         self.assertIn(f"Built from store commit {newer}", self.page_at(built, CONCEPT_PAGE), "fixture: the page does not record the newer store commit")
         self.assertEqual(sh(self.co, "git", "rev-parse", "origin/roadmap"), older, "fixture: this clone's roadmap ref is not the older commit")
         self.host.batch_pulls[101]["draft"] = True
+        fixture_pushes = self.lane_pushes(101)  # the pushes on record before the ready pass: only pushes after this count
         with self.ready_check_answers("pass", generator=True) as ran:
             rc, out = self.run_merge("101", "--confirm")
         self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
         self.assertEqual(self.checked_page(CONCEPT_PAGE), self.page_at(built, CONCEPT_PAGE),
                          "the ready pass checked the concept page's lines written back from a store commit older than the one the page records: " + out)
-        self.assertEqual(self.host.readies, [101], "the concept check did not let the draft go ready once: " + out)
-        self.assertEqual(rc, 0, "the draft with a concept page behind its store exited %s, not 0: %s" % (rc, out))
+        self.assertEqual(self.lane_pushes(101), fixture_pushes, "the ready pass pushed a commit for a concept page that holds text, so it wrote the page back: " + out)
+        self.assertNotEqual(rc, 0, "the ready pass let a concept page that holds block text go ready, though the block is not empty: " + out)
+        self.assertEqual(self.host.readies, [], "the draft went ready with a concept page whose block holds text: " + out)
 
     def base_generator(self, text):
         """Commit `text` as lint/hook_catalog.py on origin's main and push it, as a base that carries the generator does. A lane cut after this call
