@@ -914,7 +914,7 @@ def parse_time(text):
     return whole + (float("0." + m.group(7)) if m.group(7) else 0.0)
 
 
-def scan_jobs(transcript, keep_waiting=False, extra=None):
+def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
     """Return ({job id: (output path or None, until note or '', (named logs, cwd, unresolved logs),
     start time or None, is an agent, seconds of its planned pause)}, previous Stop time or None) for every job with no terminal task notice and no TaskStop
     result, unless an agent was resumed after that close (a user record whose toolUseResult.resumedAgentId names it):
@@ -933,7 +933,9 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
     extra (a dict, filled in place) is what job_running reads: extra["commands"] maps each returned job id to the
     command of its starting call (None for an agent, or when the call is not found), and extra["newest"] is the
     newest timestamp of any record in the file (None when none reads), so an age is measured against the transcript,
-    never the wall clock. It adds one pattern search per line, only for a caller that passes it."""
+    never the wall clock. It adds one pattern search per line, only for a caller that passes it.
+    prs (an OpenedPRs, filled in place) takes the PRs the session opened from the same pass (OpenedPRs.take). It is no
+    part of extra, so its caller pays no timestamp search."""
     jobs, done, stops, notes, job_call, logs, began, agents = {}, {}, set(), {}, {}, {}, {}, set()
     cmds, newest = {}, None
     pauses, descs, waits, checkins = {}, {}, {}, {}  # waits: id -> record number of its latest waiting notice
@@ -981,6 +983,11 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
                 text = text_of(content)
             except Exception:  # a bad or half-written line is skipped
                 continue
+            if prs is not None:
+                try:
+                    prs.take(rec, line)
+                except Exception:  # a record ci_events cannot read holds no create
+                    pass
             tur = rec.get("toolUseResult")
             jid = None
             if kind == "user" and isinstance(tur, dict) and isinstance(tur.get("resumedAgentId"), str):
@@ -1481,6 +1488,24 @@ class OpenedPRs:
 
     def __init__(self):
         self.opened, self.heads, self.checked, self.folders, self.drafts = {}, [], {}, {}, set()
+        # made is {(PR number, repo key): repo}, every PR opened: opened keeps one repo per number for the ties, made
+        # keeps the same number in two repos apart. pending is {call id: its create events} until take reads the result.
+        self.made, self.pending = {}, {}
+
+    def take(self, rec, line):
+        """The creates of one transcript record, for a pass that reads no status (scan_jobs). ci_events, the one reader
+        of a create, parses only an assistant line that holds `create` and a line that answers a create call. A failed
+        create opens nothing (apply)."""
+        kind = rec.get("type")
+        if not (kind == "assistant" and b"create" in line
+                or kind == "user" and any(call.encode() in line for call in self.pending)):
+            return
+        for ev in ci_events(rec):
+            if ev[0] == "track" and ev[2] in ("create", "create_mcp") and isinstance(ev[1], str):
+                self.pending.setdefault(ev[1], []).append(ev[2:])
+            elif ev[0] == "result" and isinstance(ev[1], str):
+                for how, data, folder in self.pending.pop(ev[1], ()):
+                    self.apply(how, data, folder, ev[2], ev[3])
 
     def add_head(self, kind, key, sha):
         self.heads.append((kind, key, sha))
@@ -1490,6 +1515,7 @@ class OpenedPRs:
         """Take in a PR this session opened. A draft gives the ('anchor', PR, repo) its CI wait opens on, else None."""
         self.opened.pop(number, None)
         self.opened[number] = (branch, repo)
+        self.made[(number, repo_key(repo))] = repo
         (self.drafts.add if draft else self.drafts.discard)(number)
         return ("anchor", number, repo) if draft else None
 
@@ -1584,6 +1610,9 @@ class OpenedPRs:
         elif kind == "create":  # gh pr create prints the PR's URL; its head is --head, else the branch checked out here
             found = list(PR_FULL_URL.finditer(text))
             if found:
+                # A call with two creates prints each PR's URL on its own line. opened takes the last one, for the ties.
+                for url in filter(None, (PR_FULL_URL.fullmatch(each.strip()) for each in text.splitlines())):
+                    self.made[(url.group(4), repo_key("%s/%s" % url.group(2, 3)))] = "%s/%s" % url.group(2, 3)
                 made = "%s/%s" % found[-1].group(2, 3)
                 if repo_key(data[1]) is None:  # with -R the call's folder says nothing of the repo
                     self.folders[cwd] = made
