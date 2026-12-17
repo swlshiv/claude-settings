@@ -5,8 +5,8 @@
 # so the ~/.claude links, and the settings.json the install writes there, come from stable and never from the caller's tree. Local main still
 # fast-forwards to origin/main. With no origin/stable (missing, pruned or not fetchable), the pin goes to local
 # main and the run prints one WARN line naming stable; with CLAUDE_SETTINGS_REF=main (the recovery), to local main with no WARN. Makes the pinned checkout
-# when it is missing. install.sh and install.ps1 make it too, because they also run on their own.
-# Windows (MINGW, MSYS, CYGWIN) runs install.ps1; elsewhere install.sh.
+# when it is missing. install.sh makes it too, because it also runs on its own.
+# Every platform runs install.sh, Windows included (decision install-sh-stays-off-windows).
 # A step that cannot move or install prints one stderr line naming the fix and exits 1.
 #
 # The move never exposes a mix (merge-reinstalls-from-main). The new pin commit is checked out
@@ -346,21 +346,14 @@ else
   git worktree lock --reason "$REASON" "$pin" >/dev/null 2>&1   # lock an unlocked pin; fails harmlessly when locked
 fi
 
-# origin/$REF is gone, so the pin sits at local main. The installers compare the pin with origin/$REF as last fetched, and that
-# copy is stale, so they would refuse the pin. Hand them REF=main (the recovery, the ref the pin follows) in this case; both
-# install.sh and install.ps1 read CLAUDE_SETTINGS_REF.
+# origin/$REF is gone, so the pin sits at local main. install.sh compares the pin with origin/$REF as last fetched, and that
+# copy is stale, so it would refuse the pin. Hand it REF=main (the recovery, the ref the pin follows) in this case;
+# install.sh reads CLAUDE_SETTINGS_REF.
 [ "$ref_gone" != 1 ] || export CLAUDE_SETTINGS_REF=main
 # The installer runs under this run's lock; the EXIT trap logs the end line with its exit code.
-case "$(uname)" in
-  MINGW*|MSYS*|CYGWIN*)
-    [ -f "$pin/install.ps1" ] || fail "$pin has no install.ps1"
-    echo "Installing from $pin at $(git -C "$pin" rev-parse --short HEAD)"
-    CLAUDE_SETTINGS_LOCK_TOKEN="$INSTALL_ID" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$pin/install.ps1")" ;;
-  *)
-    [ -f "$pin/install.sh" ] || fail "$pin has no install.sh"
-    echo "Installing from $pin at $(git -C "$pin" rev-parse --short HEAD)"
-    CLAUDE_SETTINGS_LOCK_TOKEN="$INSTALL_ID" bash "$pin/install.sh" ;;
-esac
+[ -f "$pin/install.sh" ] || fail "$pin has no install.sh"
+echo "Installing from $pin at $(git -C "$pin" rev-parse --short HEAD)"
+CLAUDE_SETTINGS_LOCK_TOKEN="$INSTALL_ID" bash "$pin/install.sh"
 install_rc=$?
 # Only a run that installed names its clone; a failed one leaves the record as it was.
 if [ "$install_rc" -eq 0 ]; then

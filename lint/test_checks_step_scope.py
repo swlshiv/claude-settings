@@ -575,6 +575,7 @@ MAIN_STEPS = [
     'No-window spawn check',
     'PowerShell syntax check, install.ps1',
     'Pointer encoding test, install.test.ps1',
+    'Install thin start suite',
     'STE lint',
     'STE lint action fixture suite',
     'Playwright setup action suite',
@@ -1675,7 +1676,7 @@ HANG_SHORT_CAPS = (
     ("checks", "Code-check tools", "5"),
     ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
     ("checks-macos", "Record stamp engine fixture suite", "5"),
-    ("checks-windows", "Session start freshness cases (caseF1, caseG1) suite", "3"),
+    ("checks-windows", "install.sh Windows cases (session start, no-gap, user PATH) suite", "20"),
     ("checks-guard-progress", "Guard progress beat suite", "8"),  # a 394 s suite, in its own job rather than a shard's
     ("checks-windows-rest-2", "Record stamp engine fixture suite", "5"),
 )
@@ -1939,8 +1940,6 @@ class MutateVerdictCache(unittest.TestCase):
 # suites: a whole-tree check can live in a test file (lint/test_no_window_spawn.py), and its name says check. A test-file step whose
 # name says neither is reported, so no step is skipped in silence.
 READY_LIST_SKIPS = {
-    ("checks", "Python 3.9 floor check"): "macOS deletes old files from its cache in the temp folder, and the check then exits 2 on every "
-                                          "ready run (debt floor-cache-purged-on-mac)",
     ("scope", "Detect which jobs and suites this change needs"): "CI's scope step: its flags come from the run's own base and green-head "
                                                                  "context (EVENT, BASE_SHA, GREEN_HEAD), and the ready pass runs ci-scope.sh itself",
     ("checks-debt-retire", "Compare the merge commit's tree with the PR head's"): "reads the merge commit CI builds for the pull request "
@@ -1953,8 +1952,6 @@ READY_LIST_SKIPS = {
                                                           "reproduces it",
     ("pointer-windows", "Pointer encoding test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
                                                                           "Windows PowerShell 5.1",
-    ("pointer-windows", "Install no-gap test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
-                                                                       "Windows PowerShell 5.1",
     ("pointer-windows", "Install set test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
                                                                     "Windows PowerShell 5.1",
     ("pointer-windows", "Memory monitor test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "

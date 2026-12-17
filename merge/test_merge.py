@@ -13506,7 +13506,7 @@ class RecordsRebuild(RecordsEnv):
         return self.head("main"), self.head()
 
     def merge_and_page_pushed_on(self):
-        """Push onto the head what `merge --ready` pushes on a head that lacks the base tip: the base merged in, then the page rebuilt on
+        """Push onto the head what a ready `merge --confirm` pushes on the default base when the head lacks the base tip: the base merged in, then the page rebuilt on
         that merge. The merge goes up from the other clone; the page is built in the tool's own checkout (tool_page). -> the page commit."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
@@ -13619,7 +13619,7 @@ class RecordsRebuild(RecordsEnv):
         self.assert_healed_merge(out, main_tip, before)
 
     def test_under_none_a_relayed_head_merges_across_the_merge_and_page_commits(self):
-        # The heal's commits are already on the head, as `merge --ready` pushes them. The relayed yes names the head before them, so the
+        # The heal's commits are already on the head, as a ready `merge --confirm` pushes them. The relayed yes names the head before them, so the
         # check must read a merge commit of the base as part of the relayed head (a head that moved in one run would pass it trivially).
         self.set_required("none")
         self.drop_pending_record()
@@ -14175,7 +14175,7 @@ class RecordsRebuild(RecordsEnv):
         self.assertTrue(getattr(self.host, "merged", False), out)
 
     def merge_and_page_over_a_draft_head(self):
-        """A draft head H whose page is current, then the tool's heal as `merge --ready` pushes it: main merged in, and the page rebuilt on that
+        """A draft head H whose page is current, then the tool's heal as a ready `merge --confirm` pushes it: main merged in, and the page rebuilt on that
         merge. -> (H, the live head L, main's tip). The heal's two commits are the tool's own, so the walk from L reaches H."""
         self.set_required(["all-jobs-passed"])
         self.drop_pending_record()
@@ -22988,6 +22988,25 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 1, out)
         self.assertIn("--lane-lint", out, "the refusal does not say to run the lint")
         self.assertIn("wait", out, "the refusal does not say to wait for the run")
+        self.assert_remedy_is_clean(out)
+
+    def test_a_pending_run_under_a_merge_queue_names_a_green_run_of_the_live_head_not_the_lint(self):
+        """Under a merge queue only a green run of the live head counts (decision merge-needs-current-base), and a lane-lint PASS does not. So the
+        refusal names that run and never tells the session to run `merge --lane-lint`. The head is a lane commit, not a base merge, so its own
+        pending run is the proof the remedy is about (the case above keeps the lint remedy for a repo with no queue)."""
+        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="first-proof"))))
+        self.set(main_rules=QUEUE_RULES)
+        self.on("feat", {"lane.txt": "lane work\n"})
+        head = self.head("feat")
+        self.set(checks_seq=[[("checks", "pass", "")]], runs_seq=[[("checks", "in_progress", "")]])
+        self.assertIsNotNone(self.gh_host(required="first-proof").queue_rule(), "scope: main has no merge queue, so the refusal is not under one")
+        rc, out = self.local_go()
+        self.assertNotIn(MERGE_CALL, self.calls(), "a pending run under a merge queue merged")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("a check is pending", out, "scope: the refusal does not name the pending run:\n" + out)
+        self.assertNotIn("--lane-lint", out, "under a merge queue the refusal tells the session to run the lint, which proves nothing there:\n" + out)
+        self.assertIn("green run", out, "under a merge queue the refusal does not name a green run:\n" + out)
+        self.assertIn(head[:9], out, "under a merge queue the refusal does not name the live head %s:\n%s" % (head[:9], out))
         self.assert_remedy_is_clean(out)
 
     def test_a_green_rollup_on_the_parent_of_a_clean_merge_of_main_merges_under_first_proof(self):  # control: a green rollup on the carried proof is a proof
@@ -37835,6 +37854,16 @@ class TakeOut(Env):
         self.assertIn("this session may merge only the pull request its own step carries", text, "the refusal does not name the step check: " + text)
         self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
         self.assertEqual(rc, 1, text)
+
+
+class QueueCiteWording(unittest.TestCase):
+    def test_the_queue_cite_does_not_call_the_queue_a_trial(self):
+        """The merge queue stands (decision merge-needs-current-base, section "The queue (on, standing)"), so the cite that every queue refusal
+        prints must not call it a one-day trial."""
+        cite = merge.QUEUE_CITE.lower()
+        self.assertIn("merge-needs-current-base", cite, "scope: QUEUE_CITE does not name the queue decision: " + merge.QUEUE_CITE)  # so an empty cite cannot pass the wording checks
+        for word in ("trial", "one-day"):
+            self.assertNotIn(word, cite, "QUEUE_CITE calls the queue %r, but the queue stands: %s" % (word, merge.QUEUE_CITE))
 
 
 if __name__ == "__main__":

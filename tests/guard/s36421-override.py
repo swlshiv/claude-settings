@@ -1994,7 +1994,7 @@ SVC_REFUSED_NAMES = (
     "rm_prompt_answer.py", "guard-crash", "stall_watch.py", "feedback_guard.py", "no_such_hook.py", "no-such-rule",
     # The handoff and pre-compact audit family, by rule id (the rule audit's emitted ids for it): never in service.
     "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-shell-write", "handoff-sections",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
-    "handoff-too-big",
+    "handoff-too-big", "handoff-lost-ask",
 )
 
 
