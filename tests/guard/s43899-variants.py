@@ -1,4 +1,4 @@
-# section 43893
+# section 43899
 # The shape variants (decision guard-guards-mistakes-only: a form counts only when Claude could write it by mistake or
 # from a misread task). Each guard rule has one canonical deny row, drawn from the cases above, and this section re-runs
 # that command in each shape a routine mistake takes: a wrapper, a shell's -c or -Command, an eval, an env prefix, a
