@@ -16,7 +16,7 @@ Sim Manager pick a on finding F2, 2026-12-01 03:09 CST: a completed run whose jo
 - 2026-11-30 15:03 CST: a session ran `gh workflow run checks.yml --ref win-ready-rows`. That branch was the head of PR 4110 (the open pull request on `win-ready-rows`).
 - The manual run went red on failures that only full runs reach on main. At 2026-11-30 19:17 CST it blocked `merge 4110 --confirm` (the merge tool's command for PR 4110).
 - Harm: one blocked merge per head, until the head moves.
-- Risk kind: a named incident (rule `building-guard-needs-incident`). Claude writes this by mistake, so the guard is in scope (decision `guard-guards-mistakes-only`: guards stop Claude's mistakes, not an attacker's).
+- Risk kind: a named incident (rule `building-guard-needs-mistake-or-grant`). Claude writes this by mistake, so the guard is in scope (decision `guard-guards-mistakes-only`: guards stop Claude's mistakes, not an attacker's).
 
 ## The cause, and why this is a bandaid
 
@@ -30,7 +30,7 @@ This guard is a bandaid (rule `building-fix-cause-not-symptom`). It works around
 Check runs attach to a commit, not to a branch. Read on origin/main 314db9ef94. The same lines hold on the branch base c6b368930d.
 
 - `Host.checks` reads `commits/{sha}/check-runs` and `commits/{sha}/status`, with no event or branch filter (`merge/merge.py:1842-1855`).
-- `Host.runs` reads `gh run list --commit <sha>` for every event (`merge/merge.py:1973-1987`).
+- `Host.runs` reads `GET actions/runs` with `head_sha=<sha>` for every event (`Host.runs` in the merge tool).
 - `judge_runs` keeps the newest run per workflow name (`merge/merge.py:1995-2011`). So a manual run made after the PR run is the run that is judged.
 - `head_state` reads both on the head (`merge/merge.py:2140-2163`).
 

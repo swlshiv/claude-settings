@@ -147,7 +147,7 @@ The eight calls, as the code has them:
 
 - Question box and page-item write (`hooks/call_judge.py`, `main` and `call_timeout`): `judge-margin-question`, 30 s. Fails closed: an error or a timeout refuses the question as Unvetted.
 - Past-ruling vetter (`lint/report_guard.py`, `past_ruling_problem`, line 3825): `judge-margin-past-ruling`, 90 s. Fails closed: an error refuses as Unvetted.
-- Lost-ask judge (`hooks/guard_handoff.py`, `handoff_lost_lines`, line 471): `judge-margin-past-ruling`, 90 s. It reuses the past-ruling vetter's row. Fails open: no time left, an error or an unreadable reply allows the write (the first writes one `noted` `guard.log` line).
+- Lost-ask judge (`hooks/guard_handoff.py`, `handoff_lost_lines`): `judge-margin-past-ruling`, 90 s. It reuses the past-ruling vetter's row. Fails open: no time left, an error or an unreadable reply allows the write (the first writes one `noted` `guard.log` line).
 - Feedback repeat check (`hooks/feedback_guard.py`, `judge`, line 1494): `judge-margin-repeat-check`, 90 s. Fails open: an error prints its note and refuses nothing.
 - SendMessage wording call (`hooks/sendmessage_state.py`, `main`): `judge-margin-send-busy` (name kept; the busy judge is off), 30 s, sets one deadline, the row less 30 s, counted from the hook's start (570 s). The wording call ends `judge-margin-send-wording`, 30 s, before that deadline. The call fails open. A row that cannot be read refuses the send before any call.
 - Prose judge (`hooks/prose_judge.py`, `model_timeout`, line 46): `judge-margin-prose`, 30 s. Fails open.
