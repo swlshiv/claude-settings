@@ -4081,13 +4081,17 @@ def relay_text(words, uuid=RELAY_UUID, when="21:35 CST Dec 16", act="rm-guard fo
     return '%s\n%s\n</cross-session-message>' % (opening, line)
 
 
-def relay_sender(cfg, records, cli=RELAY_CLI, prior=(), project="-relay-sender", uuid=RELAY_UUID):
+def relay_sender(cfg, records, cli=RELAY_CLI, prior=(), project="-relay-sender", uuid=RELAY_UUID, omit_prior=False):
     """The sender's desktop record names `cli` and its `prior` chats. Chat file `cli` holds `records` (JSON lines), or
-    no chat file when `records` is None."""
+    no chat file when `records` is None. `omit_prior` leaves the priorCliSessionIds key out, as a record that was never
+    compacted or resumed has it; a `prior` that is no list is written as given (a wrong-typed value)."""
     folder = os.path.join(cfg, "Library", "Application Support", "Claude-Work", "claude-code-sessions", "acct-0001", "org-0001")
     os.makedirs(folder, exist_ok=True)
+    record = {"cliSessionId": cli}
+    if not omit_prior:
+        record["priorCliSessionIds"] = list(prior) if isinstance(prior, (list, tuple)) else prior
     with open(os.path.join(folder, "local_%s.json" % uuid), "w", encoding="utf-8") as handle:
-        json.dump({"cliSessionId": cli, "priorCliSessionIds": list(prior)}, handle)
+        json.dump(record, handle)
     if records is None:
         return None
     chats = os.path.join(cfg, "projects", project)
@@ -4098,9 +4102,10 @@ def relay_sender(cfg, records, cli=RELAY_CLI, prior=(), project="-relay-sender",
     return path
 
 
-def relay_run(cfg, prompt, remote=None):
-    """The receiver's prompt hook run as a child, with the relayed prompt (ov_type: no judge model, HOME is `cfg`)."""
-    return ov_type(cfg, prompt, remote=remote)
+def relay_run(cfg, prompt, remote=None, transcript=None):
+    """The receiver's prompt hook run as a child, with the relayed prompt (ov_type: no judge model, HOME is `cfg`).
+    `transcript` is the receiver's own transcript path, passed as the payload's transcript_path."""
+    return ov_type(cfg, prompt, remote=remote, transcript=transcript)
 
 
 def relay_logged(cfg, decision):
@@ -4293,7 +4298,7 @@ def case_relay_unreadable_chat_grants_nothing():
 
     cfg = ov_cfg()
     relay_sender(cfg, None, cli="../escape")  # the id names a file outside the projects folder, which holds the words
-    os.makedirs(os.path.join(cfg, "projects"), exist_ok=True)
+    os.makedirs(os.path.join(cfg, "projects", "-relay-sender"), exist_ok=True)  # a project folder for the glob's * to match
     with open(os.path.join(cfg, "projects", "escape.jsonl"), "w", encoding="utf-8") as handle:
         handle.write(owner_turn("override 15m") + "\n")
     refused("a sender id with ../ that names the escape file", cfg)
@@ -4357,6 +4362,14 @@ def case_relay_scheduled_prompt_grants_nothing():
         check("relay: a relay whose whole prompt is a %s prompt the sender scheduled grants nothing" % tool,
               not ov_pass_files(cfg), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
         cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn("override 15m")])
+        receiver = os.path.join(cfg, "receiver.jsonl")  # the receiver's own transcript holds the scheduled call
+        with open(receiver, "w", encoding="utf-8") as handle:
+            handle.write(scheduled_call(tool, relay_text("override 15m")) + "\n")
+        relay_run(cfg, relay_text("override 15m"), transcript=receiver)
+        check("relay: a relay whose whole prompt is a %s prompt in the receiver's own transcript grants nothing" % tool,
+              not ov_pass_files(cfg), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+        cfg = ov_cfg()
         relay_sender(cfg, [owner_turn("override 15m"), scheduled_call(tool, "check the batch and report back")])
         relay_run(cfg, relay_text("override 15m"))
         check("relay: the same relay beside a %s prompt of other text still grants the 15 minute override" % tool,
@@ -4397,6 +4410,59 @@ def case_relay_grant_not_on_its_own_line_is_refused_and_logged():
           "log %r" % (ov_log(cfg),))
     check("relay: a Grant line on a line with other words prints one refusal line to the receiver", refusal_lines(out) == 1,
           "stdout tail %r" % (out[-300:],))
+
+
+def case_relay_record_without_prior_chats_grants():
+    """a desktop record that omits priorCliSessionIds (a record never compacted or resumed, most real senders) resolves to
+    its current chat and grants; a priorCliSessionIds that is no list is unknown and grants nothing"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m")], omit_prior=True)
+    relay_run(cfg, relay_text("override 15m"))
+    check("relay: a desktop record without priorCliSessionIds grants the 15 minute override", relay_granted_timed(cfg),
+          "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m")], prior=RELAY_CLI_OLD)  # a string where a list belongs
+    relay_run(cfg, relay_text("override 15m"))
+    check("relay: a priorCliSessionIds that is no list grants nothing", not ov_pass_files(cfg),
+          "files %r" % (ov_pass_files(cfg),))
+    check("relay: a priorCliSessionIds that is no list is logged relay-unread", relay_logged(cfg, RELAY_UNREAD),
+          "log %r" % (ov_log(cfg),))
+
+
+def case_relay_with_a_fired_task_block_grants_nothing():
+    """a relay whose Grant line is followed by the harness's fired-task block grants nothing and is logged under the relay rule"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m")])
+    relay_run(cfg, fired_reminder_prompt(relay_text("override 15m")))
+    check("relay: a relay followed by a fired-task block grants nothing", not ov_pass_files(cfg),
+          "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
+    check("relay: a relay followed by a fired-task block is logged under the relay rule", relay_refusal_logged(cfg),
+          "log %r" % (ov_log(cfg),))
+
+
+def case_relay_raised_grant_gives_the_record_back():
+    """a grant that raises gives the matched record back: the raise is logged relay-unread, and the same record relayed
+    again grants the builder hold. Removing that give-back leaves the record spent and grants nothing."""
+    override_module, _ = hooks_modules()
+    real = override_module.grant_model_ask
+
+    def raising(*args, **kwargs):
+        if kwargs.get("source") == override_module.RELAY_SOURCE:  # only the relayed grant raises
+            raise RuntimeError("the hold could not be written")
+        return real(*args, **kwargs)
+
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("use opus for builders")])
+    override_module.grant_model_ask = raising
+    try:
+        opus_type(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
+    finally:
+        override_module.grant_model_ask = real
+    check("relay: a raised grant is logged relay-unread", relay_logged(cfg, RELAY_UNREAD), "log %r" % (ov_log(cfg),))
+    opus_type(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
+    got = opus_override(cfg)
+    check("relay: the same record after a raised grant grants the builder hold", got is not None and got[2] == "builder",
+          "got %r; files %r" % (got, ov_files(cfg)))
 
 
 def case_override_ask_judge_yes_grants():
@@ -5791,6 +5857,9 @@ def suite_cases():
         case_relay_scheduled_prompt_grants_nothing,
         case_relay_judge_no_keeps_the_record_spent,
         case_relay_grant_not_on_its_own_line_is_refused_and_logged,
+        case_relay_record_without_prior_chats_grants,
+        case_relay_with_a_fired_task_block_grants_nothing,
+        case_relay_raised_grant_gives_the_record_back,
         case_override_ask_judge_not_yes_keeps_the_main_result,
         case_override_ask_not_asked_grants_nothing,
         case_override_ask_off_word_leaves_the_override_standing,
