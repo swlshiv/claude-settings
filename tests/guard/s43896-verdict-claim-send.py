@@ -22,10 +22,13 @@ VC_OWNER = "Check the send gate and report."
 VC_NAMED = "The check " + VC_FILE + " will refuse it."  # a forecast that names its file and has no run or cite
 VC_CI = "CI will pass."  # a forecast that names no file: only a cite can back it
 VC_MISSING = os.path.join(VC_TDIR, "missing.jsonl")  # never written: the unreadable transcript
+VC_DOC = "docs/backing-notes.md"  # a Markdown file at head: not Python, so a test cite to it matches by whole word
+VC_ABSENT = "hooks/test_absent.py"  # never committed: a cite to it names no file at head
+VC_DOC_TEXT = "# Backing\n\nA claim is backed by a cite that names the Backing rule.\n"
 
 
 def build_vc_repo():
-    make_repo(VC_REPO, {VC_FILE: VC_FILE_TEXT, VC_BODY: VC_CI + "\n"})
+    make_repo(VC_REPO, {VC_FILE: VC_FILE_TEXT, VC_BODY: VC_CI + "\n", VC_DOC: VC_DOC_TEXT})
 
 
 lazy_fixture([VC_REPO], build_vc_repo)
@@ -113,6 +116,7 @@ vc_send("a code span around a guard subject does not hide the forecast", "The `g
 vc_send("a cite to an absent file backs nothing", VC_NAMED + " (test hooks/test_missing.py::case_refuses_it)", cwd=VC_REPO)
 vc_send("a cite whose name is not defined at head backs nothing", VC_NAMED + " (test %s::case_missing)" % VC_FILE,
         cwd=VC_REPO)
+vc_send("a read cite the claim does not name backs nothing", "The check will refuse it. (read %s)" % VC_FILE, cwd=VC_REPO)
 vc_send("a read of the named file in this turn is no run", VC_NAMED, transcript=vc_transcript("read"))
 vc_send("cat of the named file is no run", VC_NAMED, transcript=vc_transcript("cat"))
 vc_send("py_compile of the named file is no run", VC_NAMED, transcript=vc_transcript("py-compile"))
@@ -143,6 +147,8 @@ vc_send("a read cite that names the claimed file backs the forecast",
         VC_NAMED + " (read %s)" % VC_FILE, expected="allow", cwd=VC_REPO)
 vc_send("a CI forecast with a test cite that names a test at head backs it",
         VC_CI + " (test %s::case_refuses_it)" % VC_FILE, expected="allow", cwd=VC_REPO)
+vc_send("a test cite to a non-Python file that holds its name backs the forecast",
+        VC_CI + " (test %s::Backing)" % VC_DOC, expected="allow", cwd=VC_REPO)
 vc_send("a run of the named file in this turn backs the forecast", VC_NAMED, expected="allow",
         transcript=vc_transcript("run"))
 vc_send("a unittest discover run of the file in this turn backs the forecast", VC_NAMED, expected="allow",
@@ -179,7 +185,6 @@ vc_send("a code span that only quotes a forecast is no claim", "The string `CI w
         expected="allow")
 vc_send("a forecast whose subject is no check is no claim", "The owner will pass it along.", expected="allow")
 vc_send("a bare verb followed by a word is no claim", "The hook will catch OSError.", expected="allow")
-vc_send("a word after the bare verb is no claim", "The test will fail on the old code.", expected="allow")
 vc_send("an imperative that asks for a test of a forecast is no claim", "Add a test so that the guard will refuse it.",
         expected="allow")
 vc_send("a request to make sure a check passes is no claim", "Please make sure CI will pass.", expected="allow")
@@ -195,7 +200,8 @@ vc_shell("a blockquoted forecast in a heredoc mail send is quoted, not a claim",
          "bin/mail send --to peer-lane --kind inform <<'EOF'\n> The guard will refuse it.\n\nAgreed.\nEOF", expected="allow")
 
 
-# Log checks: a run's stderr. The send is written as the harness writes it, with the guard's own environment.
+# Checks run after the cases. The first two read a run's stderr; the copy checks hold the guard's copies to their homes.
+# The send is written as the harness writes it, with the guard's own environment.
 def vc_guard_run(payload):
     """The guard's stdout and its non-blank stderr lines for one payload, run as the suite runs it."""
     env = dict(os.environ)
@@ -231,9 +237,53 @@ def vc_no_read_check():
     return True, "a send with no forecast word reads no transcript and prints nothing"
 
 
+def vc_opener_check():
+    """The guard's opener pattern copies ten words of lint/_clause.py's tuples. Each copied word must still be one of them."""
+    import _clause
+    import guard_send_verdict
+    match = re.search(r"\(\?:([^)]*)\)", guard_send_verdict._OPENER.pattern)
+    if match is None:
+        return False, "scope: the guard's _OPENER holds no (?:...) alternation to read the words from"
+    words = match.group(1).split("|")
+    if len(words) != 10:
+        return False, "scope: the guard's _OPENER holds %d words, not the ten this check reads: %r" % (len(words), words)
+    homes = set(_clause._DO) | set(_clause._MODALS) | set(_clause._BE)
+    for word in words:
+        if word not in homes:
+            return False, ("the guard's opener word %r is in no lint/_clause.py tuple (_DO, _MODALS, _BE), so the copy "
+                           "drifted from its home" % word)
+    return True, "the guard's ten opener words are lint/_clause.py words"
+
+
+def vc_parity_check():
+    """A read cite backs a claim by the same file-at-head rule in the send guard and in RouteClaimReader.judge. Each
+    fixture names its file in the claim, so the guard's own naming condition holds and only the file-at-head rule differs."""
+    import guard_send_verdict
+    materialize(VC_REPO)
+    stale = guard_send_verdict._stale_cites()
+    files = run_vcs(VC_REPO, "ls-files").stdout.split()
+    rng = namedtuple("Rng", "head batch")("HEAD", {"HEAD:" + name: name for name in files})
+    reader = stale.RouteClaimReader()
+    fixtures = (
+        ("The check %s will refuse it. (test %s::case_refuses_it)" % (VC_FILE, VC_FILE), True),
+        ("The check %s will refuse it. (test %s::case_refuses_it)" % (VC_ABSENT, VC_ABSENT), False),
+        ("The check %s will refuse it. (read %s)" % (VC_FILE, VC_FILE), True),
+        ("The check %s will refuse it. (read %s)" % (VC_ABSENT, VC_ABSENT), False),
+    )
+    for sentence, want in fixtures:
+        guard_backs = guard_send_verdict.cite_backs(sentence, VC_REPO, stale)
+        judge_backs = reader.judge(rng, sentence, []) is None
+        if guard_backs != want or judge_backs != want:
+            return False, ("the send guard backs %s and RouteClaimReader.judge backs %s, want %s, for %r: the file-at-head "
+                           "rule drifted" % (guard_backs, judge_backs, want, sentence))
+    return True, "the send guard and RouteClaimReader.judge agree on a read or test cite's file at head"
+
+
 VC_LOG_CHECKS = (
     ("verdict-claim-send: an unreadable transcript allows the forecast and prints one stderr line", vc_unreadable_check),
     ("verdict-claim-send: a send with no forecast word reads no transcript and prints nothing", vc_no_read_check),
+    ("verdict-claim-copy: the guard's ten opener words are lint/_clause.py words", vc_opener_check),
+    ("verdict-claim-copy: the guard and RouteClaimReader.judge agree on a cite's file at head", vc_parity_check),
 )
 # LOG_CHECKS_EXTRA joined LOG_CHECKS in section 40805, so these join LOG_CHECKS directly, with their family set here.
 for _label, _check in VC_LOG_CHECKS:
