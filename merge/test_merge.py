@@ -10011,6 +10011,21 @@ class ReadyChecksRun(unittest.TestCase):
         self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("docs", "debt retire")],
                          "a name whose job the head lacks was retired though a workflow of the head holds its step: %s" % (calls,))
 
+    def test_a_step_moved_to_another_job_of_the_same_workflow_file_is_retired(self):
+        """Two jobs in one workflow file: the job a qualified name names no longer holds its step, though the other job of the file holds
+        the same text in a `run: |` block. The name is retired and its left-out line names it, and every other name runs: a job's block ends
+        at the next job key, not at the end of the file (ready_list_at_head, job_block)."""
+        two_jobs = ("name: checks\non: pull_request\njobs:\n"
+                    "  checks-rest:\n    runs-on: ubuntu-latest\n    steps:\n      - name: records page\n        run: \"true\"\n"
+                    "  checks-2:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Map check\n        run: |\n          echo \"Map check\"\n"
+                    "      - name: Rule audit\n        run: \"true\"\n")
+        calls = self.ci_job_calls(["check invariants", "checks-rest:Map check", "checks-2:Rule audit"],
+                                  head=stamp(["check invariants", "checks-2:Map check", "checks-2:Rule audit"]),
+                                  workflows={"checks.yml": two_jobs})
+        self.assertEqual(run_steps(calls), [("checks", "check invariants"), ("checks-2", "Rule audit")],
+                         "a name whose job no longer holds its step ran in the other job of its file: %s" % (calls,))
+        self.assert_left_out_once("checks-rest:Map check")
+
     def test_the_ready_checks_run_ci_job_with_pinned(self):
         calls = self.ci_job_calls(["check invariants"])
         self.assertEqual(len(calls), 1, calls)  # precondition: one ci-job run for the one ready check
