@@ -252,7 +252,7 @@
                           the tool's own bin/verdict with the hang stop (no output and no CPU for 600 s): a hung test is an unknown that
                           no --lint-unknown-ok reason lifts, and merge sets no time limit. A step or test that verdict's disk stop ends (a `DISK` line, exit 28; decision machine-load-brake) reads
                           the same way: unknown, and no reason lifts it. The PASS line names the run and skipped counts. Extra cost: the touched tests' own run time, one
-                          bin/verdict start per test, and one read of bin/ci-job.
+                          bin/verdict start per test.
                           A PR number also reads the draft's lane-touched-tests run at the head (Windows and macOS jobs; never a ref or commit), after the cross-measure
                           and before the ci-job run. A failed job FAILs and names its link, never lifted. A run unfinished, or no `touched` job on the head, is an
                           unknown that --lint-unknown-ok lifts, logged. Cost: one check-runs read per call.
