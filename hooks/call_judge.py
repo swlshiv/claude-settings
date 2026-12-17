@@ -604,6 +604,7 @@ def refuse(payload, tool, args, rule, reason, verdict=None):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                              "permissionDecision": "deny",
                                              "permissionDecisionReason": rule + ": " + text}}))
+    PRINTED.append(True)  # main() adds the judge alert only to a call that printed nothing; guard_core.refuse carries it into its own object
     return 0
 
 
@@ -700,6 +701,20 @@ def _box_route_refusal(payload):
     except Exception as exc:
         print("box route check failed open: %s" % type(exc).__name__, file=sys.stderr)
         return ""
+
+
+PRINTED = []  # [True] once the no-guard_core refusal in refuse() has printed its object
+
+
+def hook_main():
+    """The hook's entry: main() judges the call and, when it printed nothing, a failed judge call's alert goes out. A refusal
+    through guard_core.refuse exits after it prints, with the alert inside its object."""
+    code = main()
+    if not PRINTED:
+        home = sys.modules.get("decision_watch")  # loaded by a judge call; a call that made none pays no import
+        if home:
+            home.emit_judge_alert()
+    return code
 
 
 def main():
@@ -826,4 +841,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(hook_main())

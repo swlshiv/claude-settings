@@ -118,6 +118,8 @@ def main():
         return 0
     if error:
         print("prose judge failed open: %s" % " ".join(str(error).split()), file=sys.stderr)
+        import decision_watch  # loaded by the model call that failed
+        decision_watch.emit_judge_alert()
         return 0
     if verdict.get("ok") is False:
         reason = verdict.get("reason")
