@@ -736,10 +736,12 @@ export function intercomLine(msg, sentAt, offsetMin) {
   return `Message from ${from} ${when}: ${msg.text}`
 }
 
-// 'queued' and 'refused' are the receiving mod's own word on its submit. No ack, or an ack still at 'sending', is not read:
-// the mod cannot see whether the session acted, so no state here says so.
+// 'queued' and 'refused' are the receiving mod's own word on its submit. An ack still at 'sending' means the mod claimed the
+// message and the submit ran or may have run, but its result was not saved. No ack after the due time is not reached.
+// The mod cannot see whether the session acted, so no state here says so.
 export function intercomState(msg, ack, now) {
   if (ack && (ack.state === 'queued' || ack.state === 'refused')) return ack.state
+  if (ack && ack.state === 'sending') return 'sent, ack not saved'
   return now < msg.due ? 'waiting' : 'not reached'
 }
 
@@ -799,8 +801,9 @@ export function intercomPreview(draft, names, offsetMin) {
   const days = dayNumber(draft.due, offsetMin) - dayNumber(draft.at, offsetMin)
   const when = draft.due <= draft.at ? 'now' : days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`
   const rows = ['Intercom draft. Nothing goes out until you confirm.', 'It reaches local sessions only.', '']
-  if (to.length) rows.push(`To ${to.length} session${to.length === 1 ? '' : 's'}:`, ...to.map(n => '  ' + clean(n, 50)))
-  else rows.push('No other live session right now.', 'Sessions are counted again at confirm.')
+  if (to.length) rows.push(`To ${to.length} session${to.length === 1 ? '' : 's'} open now:`, ...to.map(n => '  ' + clean(n, 50)))
+  else rows.push('No other session is open now.')
+  rows.push('Sessions open at the due time also get it.')
   rows.push('', `Due ${clockText(draft.due, offsetMin)} ${when}.`)
   if (draft.action === 'wind down') rows.push('Each session then runs a safe stop.')
   rows.push('', `Message from ${clean(names.from, 40) || 'a session'}, sent at the due time:`, ...wrapRows(draft.text, ROW_MAX, '  '))

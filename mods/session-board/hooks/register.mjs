@@ -43,6 +43,7 @@ let windFor = '' // the id whose wind-down marker (store key brake:<id>) is know
 let windClear = '' // the id whose wind-down marker is known to be absent
 let winding = false // a wind-down is being sent
 let delivering = false // an intercom message is being sent
+let loadedAt = null // when this process first started the mod: a session open at a message's due time gets it
 const cleared = new Set() // ids a /clear left behind: a message listed under one still reaches this session
 
 export function register(on) {
@@ -476,11 +477,22 @@ async function intercomCommand($, e) {
     if (!draft) return intercomText(['intercom: no draft. Nothing written.', '', 'To write one, type:', '/intercom <text>'])
     const to = await intercomRecipients($, id, now)
     const msgId = now.toString(36) + '-' + id.slice(0, 8)
-    await bounded($, $.store.set('intercom:' + msgId, { v: 1, from: id, fromName: ownName(now, id), at: now, due: draft.due, action: draft.action, text: draft.text, recipients: to.map(r => r.id) }))
+    // The draft goes first, so a confirm never leaves both a draft and a message. A throw may still follow a write that landed:
+    // read the key back before saying nothing was saved.
     await bounded($, $.store.delete(draftKey))
+    let warn = ''
+    try {
+      await bounded($, $.store.set('intercom:' + msgId, { v: 1, from: id, fromName: ownName(now, id), at: now, due: draft.due, action: draft.action, text: draft.text, recipients: to.map(r => r.id) }))
+    } catch (err) {
+      let saved = null
+      try { saved = await bounded($, $.store.get('intercom:' + msgId)) } catch { /* unknown */ }
+      if (!saved) return intercomText(['intercom: failed, nothing saved.', clean(err && err.message, 50), 'The draft is gone. Write it again.'])
+      warn = 'The write reported an error, but the message is there.'
+    }
     return intercomText([
-      to.length ? `Intercom queued for ${to.length} session${to.length === 1 ? '' : 's'}.` : 'No other live session. Nobody will get it.',
+      to.length ? `Intercom saved for ${to.length} session${to.length === 1 ? '' : 's'} open now.` : 'No other session is open now. Nobody will get it.',
       `Due ${clockText(draft.due, offset)}.`,
+      ...(warn ? [warn] : []),
       'Each session reads it at its next beat.',
       'It reaches local sessions only.',
       '',
@@ -534,10 +546,13 @@ async function deliverIntercom($) {
       let msg = null
       try { msg = readIntercom(await bounded($, $.store.get(k))) } catch { /* one bad key waits for the next beat */ }
       if (!msg || now < msg.due) continue
-      const listed = msg.recipients.find(r => r === id || cleared.has(r))
+      if (msg.from === id || cleared.has(msg.from)) continue
+      // A listed session, or one whose mod loaded by the due time. A /clear keeps the process, so it keeps both.
+      const listed = msg.recipients.find(r => r === id || cleared.has(r)) ?? (loadedAt !== null && loadedAt <= msg.due ? id : null)
       if (listed && !have.has(`ack:${k.slice(9)}:${listed}`)) due.push({ ack: `ack:${k.slice(9)}:${listed}`, msg })
     }
     if (!due.length || have.has('stopped:' + id)) return
+    await readLines($) // the saved lines, as resume reads them
     const { level } = brakeLevelAt(usageWindows, now)
     if (level !== null && level >= brakeWindDown(brake.rows)) return
     due.sort((a, b) => a.msg.due - b.msg.due)
@@ -637,6 +652,7 @@ async function attendance($) {
 }
 
 async function startUp($) {
+  if (loadedAt === null) loadedAt = await $.clock.now()
   tracker.reset()
   staleId = ''
   ended = false
@@ -830,20 +846,21 @@ async function readEntries($) {
       if (at === null || now - at > GC_MS) oldStarts.push(k.slice(8))
     } catch { /* one bad key waits for the next sweep */ }
   }))
-  return { entries, old, oldStarts, deadKeys: await deadIntercom($, all, now), total: keys.length, read: newest.length }
+  const live = new Set(keys.map(k => k.slice(5)).filter(i => !old.includes(i)))
+  return { entries, old, oldStarts, deadKeys: await deadIntercom($, all, now, live), total: keys.length, read: newest.length }
 }
 
-// The keys of intercom messages a day past their later of sent and due time, their acks, and acks whose message is gone.
-async function deadIntercom($, all, now) {
+// The keys of intercom messages that are a day past their later of sent and due time and have nothing left to send (every listed
+// session has acked, or has no session entry left), their acks, and acks whose message is gone. A day alone drops no message.
+async function deadIntercom($, all, now, live) {
   const msgKeys = all.filter(k => typeof k === 'string' && k.startsWith('intercom:'))
   const ids = new Set(msgKeys.map(k => k.slice(9)))
   const dead = all.filter(k => typeof k === 'string' && k.startsWith('ack:') && !ids.has(k.split(':')[1]))
   await Promise.all(msgKeys.slice(-MAX_KEYS).map(async k => {
     try {
-      const r = await $.store.get(k)
-      const at = r && typeof r === 'object' ? num(r.at, 0, 8.64e15) : null
-      const due = r && typeof r === 'object' ? num(r.due, 0, 8.64e15) : null
-      if (at !== null && now - Math.max(at, due ?? at) <= GC_MS) return
+      const msg = readIntercom(await $.store.get(k))
+      if (msg && now - Math.max(msg.at, msg.due) <= GC_MS) return
+      if (msg && !msg.recipients.every(id => !live.has(id) || all.includes(`ack:${k.slice(9)}:${id}`))) return
       dead.push(k, ...all.filter(a => typeof a === 'string' && a.startsWith('ack:' + k.slice(9) + ':')))
     } catch { /* one bad key waits for the next sweep */ }
   }))
