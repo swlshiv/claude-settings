@@ -162,9 +162,9 @@ A session qualifies if it was open when the message was confirmed, or if its mod
 Commands, one per line:
 
 - `/intercom <text>` writes a draft and shows a preview. It sends nothing.
-- `/intercom at 7am <text>` writes the same draft, due at the next 7am on the computer's clock. `at 7:30pm` and `at 19:30` also read.
-- `/intercom in 30m <text>` writes the draft, due 30 minutes from now. `in 2h` also reads.
-- `/intercom at 7am wind down <text>` also adds the safe-stop text to the same prompt. `wind down` is only a leading shortcut. The rest of the text is free.
+- `/intercom at 7am <text>` writes the same draft, due at the next 7am on the computer's clock. `at 7:30pm` and `at 19:30` also read. `at 7` alone is refused.
+- `/intercom in 30m <text>` writes the draft, due 30 minutes from now. `in 2h` also reads, and so do `in 30 minutes` and `in 2 hours`.
+- `/intercom wind down <text>` and `/intercom at 7am wind down <text>` also add the safe-stop text to the same prompt. `wind down` is only a leading shortcut. The rest of the text is free.
 - `/intercom confirm` saves the draft as the message. Only the person can confirm, and only in an attended session. The reply says "saved".
 - `/intercom cancel` deletes the draft.
 - `/intercom` lists each message and each session's state.
@@ -178,6 +178,61 @@ States, one per session:
 - `may have sent`: the ack still reads "sending". The prompt may have gone out, but its result was not saved.
 - `waiting`: the due time has not come.
 - `not reached`: the due time came and the session wrote no final ack.
+
+Samples. The preview, with no time and one session open:
+
+```
+Intercom draft. Nothing goes out until you confirm.
+It reaches local sessions only.
+
+To 1 session open now:
+  repo-b
+
+Due now.
+
+Message from repo-a, sent at the due time:
+  Stand up
+
+To send it, type:
+/intercom confirm
+
+To drop it, type:
+/intercom cancel
+```
+
+The list: one block per message, below four header rows that say what the list shows. "Says:" shows the text, cut at 52 characters. "Sessions:" lists each state. The day word is "yesterday", "tomorrow", "in <n> days" or "<n> days ago":
+
+```
+From repo-a, due 09:11, wind down, late:
+  Says: Wifi cuts off in 30. Save work.
+  Sessions:
+    repo-b: queued
+    repo-c: refused
+    repo-d: may have sent
+    repo-e: queued
+    repo-f: not reached
+    repo-g: not reached
+
+From repo-a, due 09:42:
+  Says: Wifi cuts off soon
+  Sessions:
+    repo-b: waiting
+
+From repo-a, due 07:00 yesterday:
+  Says: Wifi cuts off soon
+  No session was listed.
+```
+
+The refusals. A refused input writes nothing:
+
+```
+Nothing was saved.
+Time not understood.
+Use one of:
+at 7am
+at 19:30
+in 30m
+```
 
 A session at or over the wind-down line, or with a stop mark, waits until it clears. A message sent after its due time reads "Message from <sender> sent late, was due <time>: <text>". When the due time is not on the day of the send, the line names the day: "yesterday", or "<n> days ago". It sends at the next beat, and nothing drops it for lateness. "Delivered" never appears.
 
