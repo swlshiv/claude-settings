@@ -22,11 +22,13 @@ A grep that exits 1 found nothing, but that backs no none: a grep matches the wo
 Cost of the guard side: no file read here. The caller holds the records. A shell command is split and tokenised once, and
 only for a reply that carries a Sheet check line or asks a question that says none. Cost of the tool: one process per
 plain search, which reads each file of the stores once (see decision search-claim-matches-search); a --prior-work run adds one
-gh read and three git reads, 5 processes with the tool itself (decision check-before-add).
+gh read and three git reads, 5 processes with the tool itself (decision check-before-add), and a second read of each store file to
+rank the closest records (no process, no file).
 """
 import fnmatch
 import gzip
 import json
+import math
 import os
 import posixpath
 import re
@@ -51,12 +53,13 @@ from _transcript import result_text, tool_results, tool_uses
 # closed one together list every state.
 # `sources` is (searched, total) from the `sources searched: N/N` line of a `--prior-work` run (None for any other search), and
 # `unknown` the labels of the sources that run printed as `unknown: <label> (...)`.
-# `hits` is the tuple of paths of the hit lines an item-search printed. `capped` says it printed `(N more hits not shown)`:
-# the tool shows at most SHOWN_MAX lines across all its stores in order, so `hits` may leave out a store's hits.
+# `hits` is the tuple of paths of the hit lines an item-search printed. `capped` says it printed `(N more hits not shown)`, or a
+# --prior-work run printed `showing K of N`: the tool shows at most SHOWN_MAX (PRIOR_HITS_MAX) lines, so `hits` may leave out a hit.
+# `closest` is the step id a --prior-work run's last line names as its closest step (`(closest: <id>)`), else None.
 # `cut` is set only on the mark of a --prior-work run that a pipe cut: the filter text after the `|`. The mark is no search:
 # it has no words, roots, stores or sources, so it backs nothing, and a refusal quotes it.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut",
-                    defaults=(None, False, None, None, None, (), (), False, None))
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores pr_state sources unknown hits capped cut closest",
+                    defaults=(None, False, None, None, None, (), (), False, None, None))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -455,11 +458,15 @@ PRIOR_FLAG = "--prior-work"  # item-search --prior-work <words>: also search eve
 # and `sources searched: N/N`. One home of both shapes, for the printer (prior_report) and the reader (_item_searches).
 SOURCES_RE = re.compile(r"^sources searched: (\d+)/(\d+)\r?$", re.M)
 UNKNOWN_RE = re.compile(r"^unknown: (?P<label>[^()\r\n]+?)(?: \(.*?\))?\r?$", re.M)
-# The last line item-search prints, always: `N hits in <stores> for <words>`. Read from a line start, so a hit line
-# (`path:line: text`) never reads as one.
-ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+?)\r?$", re.M)  # a result may keep its CR
+# The last line item-search prints, always: `N hits in <stores> for <words>`, and, when a --prior-work run printed a closest step,
+# ` (closest: <id>)` after the words. Read from a line start, so a hit line (`path:line: text`) never reads as one.
+ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+?)(?: \(closest: (?P<closest>[^()\r\n]+)\))?\r?$",
+                          re.M)  # a result may keep its CR
 MORE_HITS_RE = re.compile(r"^\(\d+ more hits not shown\)\r?$", re.M)  # `\r?`: a Windows console ends each line in CRLF
-HIT_LINE_RE = re.compile(r"^(?P<path>.+?):\d+: ", re.M)  # `path:line: text`; the path may hold a drive colon (`C:/x.py:3: t`)
+# The total line a --prior-work run prints when it cut its hits (hooks/cut_list.py total_line, the one printer of its shapes).
+SHOWN_OF_RE = re.compile(r"^showing \d+ of \d+\r?$", re.M)
+# `path:line: text`; the path may hold a drive colon (`C:/x.py:3: t`). A `closest step:` or `closest record:` line is no hit.
+HIT_LINE_RE = re.compile(r"^(?!closest (?:step|record): )(?P<path>.+?):\d+: ", re.M)
 PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
 PATH_SPLIT_RE = re.compile(r"[\\/]")
 # A redirect token: `2>&1`, `>f`, `2>>f`, `>&2`. With no target glued on (`>`, `2>`), the next token is the target.
@@ -562,8 +569,10 @@ def _item_searches(command, text):
             calls.append((searched, prior, "") if _keeps_last_line(segments, ends, index) else None)
     printed, start = [], 0
     for last in ITEM_LAST_RE.finditer(text):  # the hit lines of a call sit between the last line before it and its own
-        hits = tuple(m.group("path").replace("\\", "/") for m in HIT_LINE_RE.finditer(text[start:last.start()]))
-        printed.append((last.group("count"), last.group("stores"), hits, bool(MORE_HITS_RE.search(text[start:last.start()]))))
+        body = text[start:last.start()]
+        hits = tuple(m.group("path").replace("\\", "/") for m in HIT_LINE_RE.finditer(body))
+        printed.append((last.group("count"), last.group("stores"), hits, bool(MORE_HITS_RE.search(body) or SHOWN_OF_RE.search(body)),
+                        (last.group("closest") or "").strip() or None))
         start = last.end()
     if not calls or len(calls) != len(printed):
         return [_cut_run(call[2]) for call in calls if call and call[2]]
@@ -576,7 +585,7 @@ def _item_searches(command, text):
         at = last.end()
     unknown = tuple(m.group("label").strip() for m in UNKNOWN_RE.finditer(text))
     found = []
-    for call, (count, stores, hits, capped), source in zip(calls, printed, sources):
+    for call, (count, stores, hits, capped, closest), source in zip(calls, printed, sources):
         if not call or not call[0]:
             continue
         words, prior, pipe = call
@@ -586,7 +595,8 @@ def _item_searches(command, text):
         labels = tuple(w.strip() for w in stores.split(", "))
         run = {"sources": (int(source[0]), int(source[1])), "unknown": unknown} if prior and source else {}
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
-                            roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, hits=hits, capped=capped, **run))
+                            roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, hits=hits, capped=capped,
+                            closest=closest if prior else None, **run))
     return found
 
 
@@ -911,7 +921,7 @@ def none_claim(text):
     if not found or PLACEHOLDER_RE.search(found.group("words")):
         return None
     import guard_merge  # hooks/guard_merge.py: the one home of the cut of a parenthesised qualifier
-    words = guard_merge._PRIOR_WORK_QUALIFIER.sub(" ", found.group("words")).split("\u2014", 1)[0]  # an em dash starts a tail
+    words = guard_merge.cut_prior_work_qualifiers(found.group("words")).split("\u2014", 1)[0]  # an em dash starts a tail
     terms = [t for t in (words_of(piece, True) for piece in TERM_SPLIT_RE.split(words.replace("`", ""))) if t]
     return Claim(text.strip(), terms, True) if terms else None
 
@@ -1006,8 +1016,9 @@ def prior_none_gap(claim, found, brief=None):
     """None when one --prior-work run in `found` backs the none `claim`, else a sentence naming what is missing. The run must
     share, with each term of the none, two distinct roots (every root of a term that holds fewer), and, with the brief's
     roots and the none's own together, at least min(2, the brief's roots) roots: so a one-word none is backed only when the
-    run holds that word and the brief holds one root of work. `brief` is the spawn's text less its Prior work lines; None reads
-    as no brief (the none's own roots then set the minimum)."""
+    run holds that word and the brief holds one root of work. The run must also have shown every hit (not `showing K of N`), and
+    when its last line names a closest step the none must name that id. `brief` is the spawn's text less its Prior work lines;
+    None reads as no brief (the none's own roots then set the minimum)."""
     terms = [_text_roots(" ".join(term)) for term in claim.terms]
     if not terms or not all(terms):
         return "the none names no word that names work"
@@ -1034,13 +1045,47 @@ def prior_none_gap(claim, found, brief=None):
             problem = problem or "the run shares %d roots with the brief, and a none needs %d (the brief's roots: %s); run `bin/item-search --prior-work` with the brief's own words" % (
                 len(roots & pool), need, ", ".join(sorted(brief_roots)) or "none")
             continue
+        if run.capped:
+            problem = problem or ("the run showed only part of its hits (`showing K of N`), and the hits not shown may hold the work: "
+                                  "run `bin/item-search --prior-work` with more words until it shows every hit")
+            continue
+        if run.closest and not _names_id(claim.line, run.closest):
+            problem = problem or ("the run printed a closest step (`closest: %s`), and the none must name it: write `none found for <words> "
+                                  "(closest: %s, unrelated because ...)`" % (run.closest, run.closest))
+            continue
         return None
     return _naming_cut(problem, found)
+
+
+def _names_id(text, ident):
+    """True when `text` holds `ident` as a whole token: no letter, digit, `-` or `_` touches either end of it."""
+    return re.search(r"(?<![\w-])" + re.escape(ident) + r"(?![\w-])", text) is not None
 
 
 def prior_none_backed(claim, found, brief=None):
     """True when prior_none_gap finds no gap."""
     return prior_none_gap(claim, found, brief) is None
+
+
+def prior_gap_in_transcript(path, make_gap, session=""):
+    """None when a --prior-work run in the session transcript at `path` backs, else the sentence `make_gap(runs)` gives for the
+    runs read. The one reader of a transcript for every surface that asks for the run (the spawn guard, the question box): the
+    runs are read newest first, the read ends at the first run that backs, and the agents' transcripts beside it are read only
+    when the session's own leave it unbacked. A transcript that cannot be opened raises OSError: the caller reads that as unknown."""
+    runs = []
+    if prior_run_in_session(path, lambda found: make_gap(found) is None, session, runs):
+        return None
+    return make_gap(runs)
+
+
+# The label words a question form puts at the start of its lines: they name no work, so they never count toward the roots a
+# run must share with a question (a run of `goal problem` would otherwise back every box).
+FORM_LABEL = re.compile(r"(?im)(?:^|(?<=\s))(?:goal|problem|based on|departs from|gain|lose)\b(?:[ \t]*\([^)\n]*\))?[ \t]*:")
+
+
+def without_form_labels(text):
+    """`text` with each question-form label (Goal:, Problem (stake):, Based on (kind):, Departs from:, Gain:, Lose:) removed."""
+    return FORM_LABEL.sub(" ", text)
 
 
 def suite_none_backed(claim, found):
@@ -1049,6 +1094,27 @@ def suite_none_backed(claim, found):
     import guard_paths  # hooks/guard_paths.py: the one home of what a test path is
     return all(any(s.zero and s.stores and any(guard_paths.is_test_rel(label) for label in s.stores) and _holds(term, s, True)
                    for s in found) for term in claim.terms)
+
+
+# ---- the word-weight scorer: the one home (hooks/question_form.py calls it for the past-ruling search, and the closest
+# matches of a --prior-work run use it)
+
+def word_weights(words, records, words_in):
+    """A weight for each word of `words` (a set): 1 plus the log of how many times fewer records hold it than there are
+    records. A word every record holds weighs 1; a word one record holds weighs most. A word no record holds weighs as
+    one record's. `words_in(record)` gives the set of words a record holds; only those count."""
+    total = max(len(records), 1)
+    held = dict.fromkeys(words, 0)
+    for record in records:
+        for word in words_in(record) & words:
+            held[word] += 1
+    return {word: 1 + math.log(total / max(count, 1)) for word, count in held.items()}
+
+
+def line_score(line, weights, words_in):
+    """The summed weight of the words of `weights` that `words_in(line)` shares with it. Rounded, so equal sets score equal in
+    any order of summing."""
+    return round(sum(weights[word] for word in words_in(line) & weights.keys()), 6)
 
 
 # ---- the item-search tool (bin/item-search): plain words over the stores that hold a repo's items
@@ -1077,7 +1143,11 @@ PRIOR_TIMEOUT = 60  # seconds for one gh or git read of a --prior-work run; a re
 PR_LIMIT = 1000  # GitHub search returns at most this many results, whatever --limit says (measured Dec 11, 2026: `gh pr list --state all --search a --limit 5000` printed 1000 of 4657); a search that returns this many is capped, so the source is unknown  # time-pinned-ok: GitHub's own search cap, measured on that date; a run that hits it prints `unknown`, never a pass
 INDEX_FILE = "prior-work-index.json.gz"  # the saved prior-work index, one per repo, in its git folder (never tracked, so never pushed)
 INDEX_VERSION = 1
-PriorSource = namedtuple("PriorSource", "label hits total why")  # hits: the lines to print; why: None, or what stopped the read
+# hits: the lines to print; why: None, or what stopped the read; closest: [(id, text)] of the roadmap steps nearest the words (the
+# roadmap source only; closest lines are no hits and change no count)
+PriorSource = namedtuple("PriorSource", "label hits total why closest", defaults=((),))
+CLOSEST_STEPS_MAX = 3  # time-pinned-ok: display only, cuts the printed closest lines; no count reads it
+CLOSEST_RECORDS_MAX = 2  # time-pinned-ok: display only, cuts the printed closest lines; no count reads it
 
 
 def _repo_of(start):
@@ -1414,7 +1484,67 @@ def _prior_roadmap(ref, sha, repo, patterns, index):
         return PriorSource(SRC_ROADMAP, [], 0, why)
     lines = ["%s:%s: %s" % (path, number, text[:HIT_TEXT_MAX]) for path, number, text in rows if all(p.search(text) for p in patterns)]
     shown, total = _shown(lines)
-    return PriorSource(SRC_ROADMAP, shown, total, None)
+    return PriorSource(SRC_ROADMAP, shown, total, None, _closest(_step_units(rows), patterns, CLOSEST_STEPS_MAX))
+
+
+def _closest(units, patterns, limit):
+    """[(id, text)] of up to `limit` of `units` nearest the words of `patterns`, best first. A unit is (id, [text line, ...]);
+    it scores the summed weight of the words its lines hold together (word_weights: a rarer word weighs more). A unit that holds
+    none is left out, and so is one with a line that holds every word: that line is a hit, and a closest line is no hit. Ties keep the order of `units`. The text is the unit's best-scoring line (the first of equals)."""
+    keys = list(dict.fromkeys(p.pattern for p in patterns))
+    by_key = {p.pattern: p for p in patterns}
+
+    def in_text(text):
+        return frozenset(k for k in keys if by_key[k].search(text))
+
+    held = [(ident, lines, in_text("\n".join(lines))) for ident, lines in units]
+    weights = word_weights(frozenset(keys), [h[2] for h in held], lambda words: words)
+    every = frozenset(keys)
+    scored = [(line_score(words, weights, lambda w: w), ident, lines) for ident, lines, words in held
+              if words and not (words == every and any(in_text(line) == every for line in lines))]  # a line with every word is a hit
+    scored.sort(key=lambda row: -row[0])  # stable: equal scores keep the order the units came in
+    closest = []
+    for _, ident, lines in scored[:limit]:
+        best = max(lines, key=lambda line: line_score(in_text(line), weights, lambda w: w))  # max keeps the first of equals
+        closest.append((ident, best.strip()[:HIT_TEXT_MAX]))
+    return closest
+
+
+def _step_units(rows):
+    """[(step id, [text line, ...])] of the roadmap step files among `rows` ([path, line number, text] of _roadmap_lines), in the
+    order the rows came in. A row of the ruled store is no step."""
+    units = {}
+    prefix = ROADMAP_STEPS + "/"
+    for path, _, text in rows:
+        if path.startswith(prefix):
+            ident = posixpath.basename(path)
+            units.setdefault(posixpath.splitext(ident)[0], []).append(text)
+    return list(units.items())
+
+
+def _record_units(stores, repo):
+    """[(label, [text line, ...])] of the records of `stores`, read live: each text file of a folder store is a record named by
+    its path, and each non-blank line of a file store is one named `<path> (line N)`. A file that cannot be read is left out."""
+    units = []
+    for store in stores:
+        single = os.path.isfile(store.path)
+        for path in _store_files(store.path):
+            try:
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    lines = handle.read().splitlines()
+            except OSError:
+                continue
+            shown = _shown_path(path, repo)
+            if single:
+                units += [("%s (line %d)" % (shown, number), [line]) for number, line in enumerate(lines, 1) if line.strip()]
+            else:
+                units.append((shown, lines))
+    return units
+
+
+def closest_records(words, stores, repo):
+    """[(label, text)] of up to CLOSEST_RECORDS_MAX records of `stores` nearest `words` (_closest, _record_units)."""
+    return _closest(_record_units(stores, repo), [_word_pattern(w) for w in words], CLOSEST_RECORDS_MAX)
 
 
 def prior_sources(words, repo):
@@ -1521,7 +1651,9 @@ def main(argv):
 
 def _print_prior(words, repo, stores, covered, failed, shown, total):
     """Print a --prior-work run: `sources searched: N/N` first, then each `unreadable:` and `unknown:` line, then up to
-    PRIOR_HITS_MAX hit lines and a last line that gives the total (`showing K of N`, or `total: N`), then the sources line again, then the last line. The sources line comes first
+    PRIOR_HITS_MAX hit lines and a total line (`showing K of N`, or `total: N`), then up to CLOSEST_STEPS_MAX `closest step:` and
+    CLOSEST_RECORDS_MAX `closest record:` lines (no hit, no count), then the sources line again, then the last line, which ends
+    ` (closest: <id>)` when a closest step printed. The sources line comes first
     and again just before the last line, so a reader that cuts a long output from the top (`tail -N`) or the bottom keeps it."""
     others = prior_sources(words, repo)
     gaps = [(s.label, "a file of it could not be read") for s in stores if s.path in {st.path for st, _ in failed}]
@@ -1539,7 +1671,12 @@ def _print_prior(words, repo, stores, covered, failed, shown, total):
         print("unknown: %s (%s)" % (label, why))
     kept = cut_list.render(hits, PRIOR_HITS_MAX)[:-1]
     print(*kept, cut_list.total_line(len(kept), total), sep="\n")
+    steps = [step for other in others for step in other.closest]
+    for ident, text in steps:
+        print("closest step: %s: %s" % (ident, text))
+    for label, text in closest_records(words, covered, repo):
+        print("closest record: %s: %s" % (label, text))
     labels = [s.label for s in covered] + [o.label for o in others if not o.why]
-    print(sources_line)
-    print("%d hits in %s for %s" % (total, ", ".join(labels), " ".join(words)))
+    print(sources_line)  # plain: an installed guard reads this line with the pattern it was installed with
+    print("%d hits in %s for %s%s" % (total, ", ".join(labels), " ".join(words), " (closest: %s)" % steps[0][0] if steps else ""))
     return 0
