@@ -1484,13 +1484,13 @@ class OpenedPRs:
     first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name. checked is
     {folder: the branch the transcript shows checked out there}. folders is {folder: repo} for each folder where a
     PR-create call with no -R ran: its PR is in that folder's own repo. drafts is the numbers of the opened PRs that are
-    still drafts. made is {(PR number, repo key): repo}, every PR
-    opened: opened keeps one repo per number for the ties, made keeps the same number in two repos apart. pending is
-    {call id: its create events} until take reads the result. Built from the transcript's records alone."""
+    still drafts. Built from the transcript's records alone."""
 
     def __init__(self):
-        self.opened, self.heads, self.checked, self.folders = {}, [], {}, {}
-        self.drafts, self.made, self.pending = set(), {}, {}
+        self.opened, self.heads, self.checked, self.folders, self.drafts = {}, [], {}, {}, set()
+        # made is {(PR number, repo key): repo}, every PR opened: opened keeps one repo per number for the ties, made
+        # keeps the same number in two repos apart. pending is {call id: its create events} until take reads the result.
+        self.made, self.pending = {}, {}
 
     def take(self, rec, line):
         """The creates of one transcript record, for a pass that reads no status (scan_jobs). ci_events, the one reader
