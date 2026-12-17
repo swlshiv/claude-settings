@@ -4462,10 +4462,16 @@ class PickGuardTests(unittest.TestCase):
     def test_cb_red_box_pick_with_no_refuter_or_consultant_blocks(self):
         # Catches: a two-option pick asked through the box in a repo with no waiting page, with no refuter run and no consultant
         # send read first. The box route passes the Pick guard on main, so the consult rule is the only judge. Old report: None.
-        out = self.verdict(self.PICK, [("AskUserQuestion", {}, False)], repo=self.no_page_repo())
-        self.assertIsNotNone(out, "a pick with no refuter evidence passed")
-        self.assertEqual(out.get("decision"), "block", out)
-        self.assertIn("consult-before-ask", out.get("reason", ""), out)
+        # Catches also: any send in the turn exempting the box. A send to a session that is neither the page writer nor the
+        # parent is no consult, so the pick with that send still blocks.
+        unrelated = ("SendMessage", {"to": "session_other9", "message": "pick"}, False)
+        for label, calls in (("no send", [("AskUserQuestion", {}, False)]),
+                             ("an unrelated send", [("AskUserQuestion", {}, False), unrelated])):
+            with self.subTest(turn=label):
+                out = self.verdict(self.PICK, calls, repo=self.no_page_repo())
+                self.assertIsNotNone(out, "a pick with %s and no refuter evidence passed" % label)
+                self.assertEqual(out.get("decision"), "block", out)
+                self.assertIn("consult-before-ask", out.get("reason", ""), out)
 
     def test_cb_green_owner_only_meaning_pick_passes(self):
         # Control: a pick whose Problem line declares Owner-only: meaning. The owner alone holds that answer, so no refuter is due.
@@ -5129,11 +5135,13 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         self.assert_blocked(out, "Pick guard")
 
     def test_qm_green_send_to_the_writer_passes(self):
-        # Catches: a send to the writer id not read as the send, in either field.
-        for label, send in (("session_id", self.send(session_id=self.WRITER)),
-                            ("to", self.send(to=self.WRITER))):
-            with self.subTest(field=label):
-                out = self.stop([human("decide"), *self.writer_read(self.WRITER), *send,
+        # Catches: a send to the writer id not read as the send, in either field. A box in the same turn still leaves the
+        # writer's send the send that reaches the consult rule's relay (the narrowed exemption keeps the writer).
+        for label, act in (("session_id", self.send(session_id=self.WRITER)),
+                           ("to", self.send(to=self.WRITER)),
+                           ("box and to", [*self.box(), *self.send(to=self.WRITER)])):
+            with self.subTest(send=label):
+                out = self.stop([human("decide"), *self.writer_read(self.WRITER), *act,
                                  assistant_text(self.reply(self.PICK))])
                 self.assertIsNone(out)
 
