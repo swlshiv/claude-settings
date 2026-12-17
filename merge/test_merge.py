@@ -13240,6 +13240,27 @@ class QueueClash(RecordsEnv):
         self.assertEqual(rc, 0, "a head holding an entry ahead's section file, byte for byte, was refused:\n" + out)
         self.assertEqual(self.host.enqueued, [(7, head)], "the head did not enqueue behind an entry ahead that holds the same section file:\n" + out)
 
+    def test_a_head_holding_an_entry_aheads_section_file_refuses_a_second_file_with_its_number(self):
+        # The head holds entry #9's section file, the same path and bytes, and adds a second section file with the same number, 43882, under another name.
+        # The head's own tree holds 43882 twice, and git merges the two clean. queue_section_clash skips every entry file whose path the head also adds, so the
+        # second file is never compared with #9's file, and the head enqueues. The refusal must name both files and #9.
+        entry = self.queue_entry("queued-dup", {QUEUE_ENTRY_SECTION: section_text(43882)})
+        self.on("feat", {QUEUE_ENTRY_SECTION: section_text(43882), QUEUE_HEAD_SECTION: section_text(43882)})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assertFalse([p for p in self.tree_names("origin/main") if p.startswith("tests/guard/")], "fixture: main holds a guard section file, so section_clash on main could be the cause")
+        sh(self.co, "git", "fetch", "-q", "origin")
+        lines = sh(self.co, "git", "diff", "--name-status", "origin/main...%s" % head, "--", "tests/guard").splitlines()
+        self.assertEqual(lines, ["A\t%s" % QUEUE_ENTRY_SECTION, "A\t%s" % QUEUE_HEAD_SECTION], "fixture: the head does not add both section files: %s" % lines)
+        self.assert_clean(head, entry)
+        rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a head holding entry #9's section file and adding a second file with its number 43882 was not refused:\n" + out)
+        self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry ahead #9:\n" + out)
+        self.assertIn(QUEUE_ENTRY_SECTION, out, "the refusal does not name the entry's section file the head also holds:\n" + out)
+        self.assertIn(QUEUE_HEAD_SECTION, out, "the refusal does not name the head's second section file:\n" + out)
+        self.assertIn(merge.SECTION_CLASH_CITE, out, "the refusal does not cite the section number decision:\n" + out)
+
     def test_an_entry_ahead_whose_section_diff_cannot_be_read_refuses_the_enqueue(self):
         # The entry ahead adds section 43882 under another name, and the head adds 43882 too. The read of the entry's added section files exits 128,
         # so a clash of 43882 cannot be ruled out: the enqueue is refused as UNKNOWN, and nothing enqueues. A build that reads the failure as an empty
