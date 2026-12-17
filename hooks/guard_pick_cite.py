@@ -20,7 +20,8 @@ Rule index:
       read as session_<x>, or the desktop app's CLAUDE_CODE_HOST_SESSION_ID, a local_<uuid> (own_session.local_session_id). A call an agent makes
       (the payload has an agent_id) shares its session's env and is no coordinator's pick, so it passes. A sender on no
       lease, an unset id, an unreadable lease ref and a cwd with no git pass; an unreadable lease ref prints one stderr line. An
-      override lifts it. (decision pick-cites-ruling-before-send)
+      A coordinator's mail send whose body the reader cannot give (send_text.body_unreadable) passes with one stderr line,
+      because unknown is not clear. An override lifts it. (decision pick-cites-ruling-before-send)
 
 One statement test for every send tool (PICK_STATEMENT): only a labeled or first-person pick is judged. A bare noun, a
 question and an unlabeled imperative state no pick (`No pick is needed.`, `What is your pick?`, `Pick the next item`).
@@ -33,7 +34,7 @@ import re
 import sys
 
 from guard_core import refuse
-from send_text import send_texts
+from send_text import body_unreadable, send_texts
 
 ROLE = "coordinator"
 SHELL_TOOLS = ("Bash", "PowerShell")
@@ -46,28 +47,30 @@ MATCH_MAX = 120  # most characters of the sent text the refusal logs # time-pinn
 
 # A statement of a pick, in one sentence: a label (`Pick:`, `Re-pick:`, `Hold:`, `Decision:`, or `Coordinator`, `Our` or
 # `Recommended` before `pick` or `hold` and a colon), or a first-person form (`I pick`, `we picked`, `my pick is`, `our pick
-# is`, `the pick is`). Only these are judged, so a noun (`The pick list is empty`), a number (`pick 9`) and an imperative with
-# no label (`Pick the next item`) pass, and so does a bare `hold`. A question is no statement either (states_pick). A pick
-# in other words passes.
+# is`, `the pick is`). The label and `I pick` or `we pick` must start a sentence: `If we pick B` and `when I pick` are
+# conditions, not picks. Only these are judged, so a noun (`The pick list is empty`), a number (`pick 9`) and an imperative with
+# no label (`Pick the next item`) pass, and so does a bare `hold`. The phrasal verb `pick up` (`I picked it up`) and `the
+# pick is up to` state no pick. A question is no statement either (states_pick). A pick in other words passes.
+SENTENCE_START = r"(?:^|[.!?;][ \t]+)[ \t>*_`#+\d.)-]*"
 PICK_STATEMENT = re.compile(
-    r"(?:^|[.!?;][ \t]+)[ \t>*_`#+\d.)-]*(?:(?:(?:re-?)?pick(?:ed)?|hold|decision)"
+    SENTENCE_START + r"(?:(?:(?:re-?)?pick(?:ed)?|hold|decision)"
     r"|(?:coordinator|our|recommended)[ \t]+(?:pick|hold))[ \t*_`]*:"
-    r"|(?<![\w-])(?:(?:i|we)[ \t]+(?:re-?)?pick(?:ed)?(?![ \t]+up\b)"
-    r"|(?:my|our|recommended)[ \t]+pick[ \t*_`]*(?::|is\b)|the[ \t]+pick[ \t]+is)(?![\w-])",
+    r"|" + SENTENCE_START + r"(?:i|we)[ \t]+(?:re-?)?pick(?:ed)?(?![ \t]+(?:it[ \t]+)?up\b)(?![\w-])"
+    r"|(?<![\w-])(?:(?:my|our|recommended)[ \t]+pick[ \t*_`]*(?::|is\b)|the[ \t]+pick[ \t]+is(?![ \t]+up\b))(?![\w-])",
     re.I | re.M)
 
 NO_RULING = re.compile(r"\bno ruling found[ \t*_`]*:[ \t*_`]*\w", re.I)  # markdown may wrap the label and the text
 # A plan R-number is a cite only after a lead word, in brackets, at the start of a sentence, or before `point`: `route R2`
 # names a route, not a ruling. No file lists the ruled R-numbers, so an id is checked by form only.
 PLAN_REF = re.compile(
-    r"(?<![\w-])(?:(?:^|[(\[])[ \t]*|(?:plan|ruling|rulings|rule|per|see|under|by|cf)[ \t]+)R\d{1,3}(?!\w)"
+    r"(?:(?<![\w-])(?:^|[(\[])[ \t]*|(?<!\w)(?:plan|ruling|rulings|rule|per|see|under|by|cf)[ \t]+)R\d{1,3}(?!\w)"
     r"|(?<![\w-])R\d{1,3}[ \t]+points?\b", re.I)
 # One letter may follow the item number, with or without a space (`556a`, `556 a`), unless a word character or hyphen
 # follows it (`3d-x` is no number).
 ITEM_REF = re.compile(r"\bpage[ \t]+items?[ \t]+#?\d+(?:[ \t]?[a-z](?![\w-]))?(?!\w)", re.I)
 RECORD_REF = re.compile(r"\b(?:decisions?|debts?|steps?)[ \t]*:?[ \t]+[`'\"]?\w+(?:-\w+)+", re.I)
 PATH_REF = re.compile(r"(?<![\w-])(?:decisions|debts)/[\w.-]*\w")  # `docs/decisions/<slug>.md` counts: `/` may precede
-OWN_REF = re.compile(r"\brulings?[ \t]*:?[ \t]+[`'\"]?own-\w+(?:-\w+)*", re.I)  # a ruling record's id
+OWN_REF = re.compile(r"\brulings?[ \t]*:?[ \t]+[`'\"(]?own-\w+(?:-\w+)*", re.I)  # a ruling record's id
 LABEL = re.compile(r"^[ \t>*_`#+\d.)-]*decision[ \t*_`]*:", re.I)  # the `Decision:` label is no cite of a decision
 CITES = (PLAN_REF, ITEM_REF, RECORD_REF, PATH_REF, OWN_REF)
 SENTENCE_END = re.compile(r"(?<=[.!?;])[ \t]+|\n+")
@@ -133,8 +136,14 @@ def is_coordinator(cwd):
 
 def pick_hit(call):
     """Refuse a coordinator's send that states a pick or hold and cites nothing. See the rule index."""
-    uncited = [part for part in (uncited_pick(text) for text in send_texts(call.payload)) if part]
-    if not uncited or (isinstance(call.payload, dict) and call.payload.get("agent_id")):
+    texts = send_texts(call.payload)
+    if isinstance(call.payload, dict) and call.payload.get("agent_id"):
+        return
+    if not texts and body_unreadable(call.payload) and is_coordinator(call.cwd):
+        print("pick-cites-ruling check failed open: a mail send body could not be read, so its pick was not judged", file=sys.stderr)
+        return
+    uncited = [part for part in (uncited_pick(text) for text in texts) if part]
+    if not uncited:
         return
     if is_coordinator(call.cwd):
         refuse(call.tool, "deny", "pick-cites-ruling", REASON + " " + CITE, " ".join(uncited[0].split())[:MATCH_MAX])
