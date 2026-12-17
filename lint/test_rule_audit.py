@@ -2419,11 +2419,11 @@ def settings_scripts(root=rule_audit.ROOT):
 
 
 def _hooks_world():
-    """The text of every hooks module but the tests, the merge tool, and each .py script that settings.json wires
-    (lint/report_guard.py, janitor/*.py). The scan reads all of them, so a judge hook or a new module that prints a
-    refusal is in scope with no list of its own."""
+    """The text of every hooks module but the tests, the merge tool (merge/merge*.py: merge.py and each family file it loads,
+    which holds refusals too), and each .py script that settings.json wires (lint/report_guard.py, janitor/*.py). The scan
+    reads all of them, so a judge hook or a new module that prints a refusal is in scope with no list of its own."""
     root = rule_audit.ROOT
-    paths = glob.glob(os.path.join(root, "hooks", "*.py")) + [os.path.join(root, "merge", "merge.py")]
+    paths = glob.glob(os.path.join(root, "hooks", "*.py")) + glob.glob(os.path.join(root, "merge", "merge*.py"))
     paths += [os.path.join(root, rel) for rel in settings_scripts(root)]
     return {os.path.splitext(os.path.basename(p))[0]: rule_audit.read(p)
             for p in paths if not os.path.basename(p).startswith("test_")}
@@ -2445,7 +2445,9 @@ class RefusalCiteRepoTests(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
 
     def test_the_repo_scope_reads_the_judge_hooks_and_the_merge_tool(self):
-        self.assertLessEqual({"blind_brief", "call_judge", "prose_judge", "sendmessage_state", "merge"},
+        # merge_lane_lint is the family file that holds the lane lint refusals (moved out of merge.py): a scope that reads merge.py alone
+        # leaves them out of the cite scan.
+        self.assertLessEqual({"blind_brief", "call_judge", "prose_judge", "sendmessage_state", "merge", "merge_lane_lint"},
                              set(_hooks_world()))
 
     def test_settings_wires_the_scripts_outside_hooks(self):
