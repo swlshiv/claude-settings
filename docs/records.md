@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 7500592513a178eb77fbaeaccfd9c1f141cc8087
+Built from commit 34a5aa1fdb7ea90b6824070ed6bd3844f496cc8e
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -730,6 +730,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `red-run-crashes-without-git` | A red run crashes on a test that calls `git ls-files`, because the run's copy of the tree has no `.git` folder. | [`docs/debts/red-run-crashes-without-git.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/red-run-crashes-without-git.md) |
 | `red-run-new-amend-hint` | A test commit made in the same call as the refused push is flagged `new`. | [`docs/debts/red-run-new-amend-hint.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/red-run-new-amend-hint.md) |
 | `red-run-none-for-new-pins` | About 10 of 203 `Red-run: none` reasons in `tests/guard` commits pin present behaviour with no red run. | [`docs/debts/red-run-none-for-new-pins.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/red-run-none-for-new-pins.md) |
+| `red-run-revert-keeps-pending` | A plain `git revert` of a `Red-run: ci-pending` commit leaves the original pending: `lint/check_red_run.py --base` still fails it until a later `ci` line with N 1 or more names it. | [`docs/debts/red-run-revert-keeps-pending.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/red-run-revert-keeps-pending.md) |
 | `red-run-trailer-flag-skipped` | `git commit -m m --trailer "Red-run: none: x" && git push` is refused, though the commit's message gets a valid Red-run trailer from `--trailer`. | [`docs/debts/red-run-trailer-flag-skipped.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/red-run-trailer-flag-skipped.md) |
 | `refresh-lock-untested` | The SessionStart refresh holds a lock directory in the config dir. | [`docs/debts/refresh-lock-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/refresh-lock-untested.md) |
 | `refresh-no-main-fallback` | When origin has no `stable` branch, an existing cloud clone or mirror keeps its old files with a WARN, and the own-checkout fetch leaves the checkout as it is. | [`docs/debts/refresh-no-main-fallback.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/refresh-no-main-fallback.md) |
@@ -786,6 +787,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `stale010-call-form-bypass` | `` `lint/x.py` `no_such()` `` matches no cite form, so STALE010 and STALE002 never read it. | [`docs/debts/stale010-call-form-bypass.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stale010-call-form-bypass.md) |
 | `stale010-class-level-names` | `names_in` binds only module-level names and the defs directly in a module-level class. | [`docs/debts/stale010-class-level-names.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stale010-class-level-names.md) |
 | `stale010-dotted-cite` | `PAIR_RES` reads only a plain name after the path. | [`docs/debts/stale010-dotted-cite.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stale010-dotted-cite.md) |
+| `stall-autofix-unpinned` | No numbered case pins a draft or read wait with its own check-in, with no ready wait parked, which gets no ask. | [`docs/debts/stall-autofix-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stall-autofix-unpinned.md) |
 | `stall-clock-loop` | The guard allows a clock loop in a background command, `until [ $(date +%s) -gt N ]; do sleep 30; done; cmd`, and its remedy names the form. | [`docs/debts/stall-clock-loop.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stall-clock-loop.md) |
 | `stamp-read-false-alarms` | The stamp rule counts three read-only shell calls as no evidence. | [`docs/debts/stamp-read-false-alarms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stamp-read-false-alarms.md) |
 | `stamp-read-tool-write-words` | `_is_read` in `hooks/swlshiv_precompaction.py` reads an MCP tool by the words in its name. | [`docs/debts/stamp-read-tool-write-words.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/stamp-read-tool-write-words.md) |
