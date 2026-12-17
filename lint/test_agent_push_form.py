@@ -26,14 +26,13 @@ PUSH_SENTENCES = {
         "your worktree's own branch.",
         'With no branch named, commit, push nothing, and report under Input Needed that the '
         'brief names no branch.',
-        "Then push: the draft pull request's run proves the whole files, and the spawner opens "
-        'that draft at your first push.',
+        "Then push: the draft pull request's run proves only what its log says it ran, and the spawner opens that "
+        "draft at your first push.",
         "Then list the worktree path and the brief's branch you pushed to (or that nothing was "
         'pushed), the files touched with line ranges, and the checks run with their outcome.',
     ],
     "test-author": [
-        "Push, and the draft pull request's run proves the whole files; a file the draft run "
-        "skips is proved by the merge queue's full run alone.",
+        "Push, and the draft pull request's run proves only what its log says it ran.",
         'Push the test-only commit first, with `Red-run: ci-pending: <file>`, wait for that '
         'run to end (the next push cancels it), read it, then push an empty commit with '
         "`Red-run: ci <run id> -> <N> failed on <the test commit's sha>`.",
