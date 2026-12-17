@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit fb050106ebb7d1cf03b5438332bc0f9ab6624915
+Built from commit e1be5d60e34f798f6da09e60020d9e42391088b0
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -509,6 +509,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `case-new-mixed-folder-refused` | An honest zero-hit `bin/item-search --in lint` or `--in hooks` search over a mixed folder is refused by the case-new-searched guard. | [`docs/debts/case-new-mixed-folder-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/case-new-mixed-folder-refused.md) |
 | `catalog-old-was-colon-flagged` | The overruled-text check in `lint/hook_catalog.py` flags `was:` when the word `old` comes earlier in the same block. | [`docs/debts/catalog-old-was-colon-flagged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/catalog-old-was-colon-flagged.md) |
 | `chain-refused-amend-wrong-commit` | A shell call of `git commit && git push` that a pre-tool hook refuses runs neither command. | [`docs/debts/chain-refused-amend-wrong-commit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/chain-refused-amend-wrong-commit.md) |
+| `cheap-lints-silent-locally` | On this PC, `cheap-lints --diff origin/main` printed nothing for 10 to 25 minutes in three local runs on 2026-12-16 and 2026-12-17. | [`docs/debts/cheap-lints-silent-locally.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cheap-lints-silent-locally.md) |
 | `checks-in-test-files` | A whole-tree check can live in a test_ file and still be named a check. | [`docs/debts/checks-in-test-files.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/checks-in-test-files.md) |
 | `checks-miss-stale-claims` | A decision sentence that says what code does can go stale, and no check that can fail judges it. | [`docs/debts/checks-miss-stale-claims.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/checks-miss-stale-claims.md) |
 | `ci-hygiene-snippet-no-push-base` | The push snippet in `skills/ci-hygiene/snippets.md` (section 20) runs the push-skip action but never reads its `base=` output or passes it to the scope step. | [`docs/debts/ci-hygiene-snippet-no-push-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-hygiene-snippet-no-push-base.md) |
@@ -601,6 +602,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `inbox-saves-other-notices` | The feedback inbox saves some prompts the owner did not type. | [`docs/debts/inbox-saves-other-notices.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/inbox-saves-other-notices.md) |
 | `inbox-send-window-unbounded` | The feedback Stop guard accepts any matching send after the owner's message, in any later turn. | [`docs/debts/inbox-send-window-unbounded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/inbox-send-window-unbounded.md) |
 | `inplace-edit-under-0-9-flagged` | A branch can edit a line that main only added. | [`docs/debts/inplace-edit-under-0-9-flagged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/inplace-edit-under-0-9-flagged.md) |
+| `install-checkout-queue-only` | When the base has a merge queue, the install suite job `checks-install-checkout` runs only in the merge group, not on a pull request's own run. | [`docs/debts/install-checkout-queue-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-checkout-queue-only.md) |
 | `install-waits-for-merge` | `merge/install_from_main.sh` read main at 20:48:11Z. | [`docs/debts/install-waits-for-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-waits-for-merge.md) |
 | `jobs-over-80pct-of-cap` | In the window of 2026-11-05 (decision `ci-job-caps`, each job's cap leaves its slowest run under 80%), nine jobs had a green run past 80% of the cap. | [`docs/debts/jobs-over-80pct-of-cap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/jobs-over-80pct-of-cap.md) |
 | `js-layout-reader` | The map skill reads the debts folder from `lint/layout.json` in JS. | [`docs/debts/js-layout-reader.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/js-layout-reader.md) |
