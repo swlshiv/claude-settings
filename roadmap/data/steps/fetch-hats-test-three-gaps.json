@@ -1,0 +1,12 @@
+{
+  "id": "fetch-hats-test-three-gaps",
+  "title": "The test that keeps fetch_hats equal to HATS has three gaps: quote split, comment false alarm, second assignment",
+  "status": "todo",
+  "phase": "later",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T10:20:03-06:00",
+  "why": "Note from lane derive-not-hand-kept, relayed 10:19 CST Dec 17 (round 1 reviewer of PR 5003, \"hat list in one variable in bounded_fetch\"; not re-read by triage). A note reaches docs/notes only by PR, so triage files a step.",
+  "note": "The widened test in hooks/test_session_start.py that keeps `fetch_hats` equal to `HATS` has three gaps, none breaking: F1 a literal hat name can slip past with a quote split such as `tri''age`; F2 a trailing comment that names a hat turns the test red with nothing wrong (a false alarm; a debt candidate if it bites); F3 a second unquoted `fetch_hats=` line passes. Unfixed; the PR 5003 lane owns that PR, not these. Frequency unmeasured; two sightings make a debt. Done when: a decision on whether to fix, or a debt record if F2 bites. Guard or check: the test itself. Not started, no builder.",
+  "source": "message from lane derive-not-hand-kept, 10:19 CST Dec 17 2026 (relayed)"
+}
