@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-17T13:15:34-06:00",
   "why": "settings.json `autoMode.allow` entry \"Lane Own Merge\" still says the private repos (q_max, degen, home, ios-adblock, joyous) \"hold until a setup PR per repo\" [gate: none]",
-  "note": "Ported once from the open-work sheet. Lane: owner. State: his own edit: a session does not widen its own permission entries. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: his own edit: a session does not widen its own permission entries. PR none. 13:14 CST Dec 17 (guard-section-clash planning session, relayed; PR 5029 read on GitHub as an open draft, branch merge-grant-any-pr): his ruling 'any PR, correct.' (own-merge-grant-any-pr) widens decision standing-merge-grant to any PR in the draft; this entry still reads own pull request, and its text ties own PR to the session's own claude.ai link and lane branch, so it is more than a word swap. Page item 1192 asks whether he will widen it himself.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 18, row id allow-entry-lane-own-merge-hold"
 }

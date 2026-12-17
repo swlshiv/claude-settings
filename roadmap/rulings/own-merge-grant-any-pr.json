@@ -1,0 +1,11 @@
+{
+  "id": "own-merge-grant-any-pr",
+  "at": "2026-12-17T13:01:00-06:00",
+  "title": "The standing merge grant reads any PR, not only a session's own",
+  "ruling": "Owner, 13:01 CST Dec 17, typed in the guard-section-clash planning session's chat (relayed by that session, message 13:14 CST Dec 17): \"any PR, correct.\". The session reads it as widening decision standing-merge-grant line 7 to a session merges a PR in any repo of the owner, which draft PR 5029 does. The auto-mode entry Lane Own Merge in settings.json is not widened by this: it is a permission setting only he widens, and the question is on the page.",
+  "quote": "any PR, correct.",
+  "source": "Message from the guard-section-clash planning session (local_1dd61211) to triage, 13:14 CST Dec 17 2026, quoting the owner typed in its chat at 13:01 CST (relayed; not checked by triage).",
+  "status": "open",
+  "supersedes_none": "widens decision standing-merge-grant line 7 (a session merges its own PR); the written decision change is draft PR 5029, not on main",
+  "step": "allow-entry-lane-own-merge-hold"
+}
