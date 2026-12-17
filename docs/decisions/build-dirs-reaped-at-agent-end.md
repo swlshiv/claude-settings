@@ -30,7 +30,7 @@ deletes a folder only when each check gives a confirmed yes. Any read that canno
 6. The reap never follows a link. A link named as a build folder is kept.
 
 - The worktree stage runs the build pass on each tree it keeps (dirty, unpushed, and so on). A tree it removes whole needs no pass.
-- The pass shares the stage deadline (`WORKTREE_SECONDS`, `HOOK_BUDGET`). A tree the deadline does not reach keeps its folders.
+- The pass shares the stage's deadline. The hook sets none: `janitor/agent_end_reap.py` `handle` passes `math.inf` to `reap_worktrees`, which passes its deadline to `reap_build_dirs` as `stop_at`. So the stage ends when its queue is done (decision `hang-stop`). A caller that sets a deadline keeps the folders of a tree the deadline does not reach.
 - Each tree's row in the payload log carries `buildDirs` (folders renamed) or `buildDirsKept` (why not).
 - Delete in two steps. The reap renames each proven folder to a sibling trash name in the same worktree. Then a detached child
   deletes the trash, and the hook does not wait. Trash a child left follows the same checks: a later reap or the janitor deletes it.
@@ -39,11 +39,11 @@ deletes a folder only when each check gives a confirmed yes. Any read that canno
 - A `buildDirs` value that is not a list of strings deletes nothing, defaults included. `sweep.read_optout` is the one reader of
   `.claude/janitor.json`.
 - Windows deletes the same as macOS and Linux (owner, 2026-10-12). `sweep.is_link` is the one link test.
-- The hook stops its build-folder scan after 20 s and keeps what it did not reach. The hook's own limit is 60 s.
+- The build-folder scan has no bound of its own. `reap_build_dirs` gives `sweep.scan_worktree` no bound but `stop_at`. `build_keep` passes its deadline to `edit_idle`, which returns None when `_newest_under` raises on the deadline, and `build_keep` keeps a tree on None (`janitor/agent_end_reap.py`). The app's own limit for SubagentStop applies: `settings.json` gives the SubagentStop entry that runs `janitor/agent_end_reap.py` no `timeout` field, so row `command-hook-timeout` (600 s, the app's command-hook limit) applies, as decision `hang-stop` says for an entry with no field.
 - The sweep deletes leftover trash only in registered, non-primary worktrees directly under `.claude/worktrees`.
 
 Reason: native agents built the iOS app in their own worktrees. The disk filled and `native-check` failed with ENOSPC. The daily
-janitor skips registered worktrees, so this reap is the only tier that frees their build folders. Governing records: `agent-end-reap-stops-what-a-finished-agent-left` (the process reap; its checks and 60 s timeout apply here),
+janitor skips registered worktrees, so this reap is the only tier that frees their build folders. Governing records: `agent-end-reap-stops-what-a-finished-agent-left` (the process reap; its checks apply here, and the app's own limit for SubagentStop applies),
 `the-janitor-is-one-machine-wide-sweep` (its `huskNames` key covers unregistered folders only, so it is not reused),
 `unattended-sweep-stops-proven-orphans`.
 

@@ -17,7 +17,8 @@ trap 'rm -rf "$work"' EXIT
 tmp="$work/case"; mkdir -p "$tmp/bin"
 # Fake gh. FAIL is a glob over "$1 $2"; a call that matches it exits 1. EMPTY is a glob too; a call
 # that matches it exits 0 with no output. `run list` keeps only the --json fields it is asked for and
-# the runs of the --status it is asked for, as gh does; unparsable runs are echoed raw. `api` routes
+# the runs of the --status it is asked for, as gh does. A run file its filter cannot read exits 1 with a message, so a
+# fake that breaks never passes its runs through unfiltered; RAW_RUNS=1 (set by a junk-run case only) echoes the file raw instead. `api` routes
 # the jobs of a run to $JOBS/<run id> and records each such read in $READS; a run with no jobs fixture
 # fails the read, so an unexpected read is unknown. The dropped-start routes (pulls, check runs, issue
 # comments, and a POST of a comment) serve DROP_PULLS/<page>, one JSON document per page (--paginate serves
@@ -93,10 +94,17 @@ if [ -n "${FAIL:-}" ] && [[ "$1 $2" == $FAIL ]]; then echo "gh: HTTP 500 (fake)"
 if [ -n "${EMPTY:-}" ] && [[ "$1 $2" == $EMPTY ]]; then exit 0; fi
 case "$1 $2" in
   "run list")
-    echo "$*" >> "${RUN_ARGS:-/dev/null}"  # the arguments of each list read, for the fetch-size case
+    echo "$*" >> "${RUN_ARGS:-/dev/null}"  # the arguments of each list read, for the fetch-size and per-event cases
     want="$(printf '%s\n' "$@" | sed -n '/^--json$/{n;p;}')"
     status="$(printf '%s\n' "$@" | sed -n '/^--status$/{n;p;}')"
-    jq --arg want "$want" --arg status "$status" '[.[] | select($status == "" or .status == $status) | with_entries(select(.key as $k | $want | split(",") | any(. == $k)))]' "$RUNS" 2>/dev/null || cat "$RUNS" ;;
+    event="$(printf '%s\n' "$@" | sed -n -e '/^--event$/{n;p;}' -e 's/^--event=//p')"  # the list's own event, as gh's --event takes it, with or without =
+    limit="$(printf '%s\n' "$@" | sed -n -e '/^--limit$/{n;p;}' -e 's/^--limit=//p')"  # the page: the newest N of the filtered runs, as gh lists them
+    created="$(printf '%s\n' "$@" | sed -n -e '/^--created$/{n;p;}' -e 's/^--created=//p')"  # the age bound: gh's --created, read only as ">=YYYY-MM-DD" (the day a run was created on or after)
+    case "$created" in ""|">="[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) echo "gh: fake run list cannot read --created $created" >&2; exit 1 ;; esac
+    if [ -n "${FAIL_EVENT:-}" ] && [ "$event" = "$FAIL_EVENT" ]; then echo "gh: HTTP 500 (fake)" >&2; exit 1; fi  # one event's list fails alone
+    if filtered="$(jq --arg want "$want" --arg status "$status" --arg event "$event" --arg since "${created#>=}" --argjson limit "${limit:-0}" '[.[] | select($status == "" or .status == $status) | select($event == "" or .event == $event) | select($since == "" or .createdAt[:10] >= $since) | with_entries(select(.key as $k | $want | split(",") | any(. == $k)))] | if $limit > 0 then .[:$limit] else . end' "$RUNS" 2>/dev/null)"; then echo "$filtered"
+    elif [ -n "${RAW_RUNS:-}" ]; then cat "$RUNS"  # a junk-run case: the file goes out raw, so the alarm's own checks read it
+    else echo "gh: fake run list filter failed (no RAW_RUNS)" >&2; exit 1; fi ;;
   api*)
     case "$2" in
       */actions/runs/*/jobs*)
@@ -162,6 +170,7 @@ bad=0
 t() { # want label [FAIL glob] [EMPTY glob] [text the issue must name] [jobs reads: "none", or the run paths read, in any order]
   # want: green, red, unknown (the verdict and a ::warning::), or unknown-verdict (the verdict alone). Env, per case: ALARM_DIR (a folder
   # whose clear_rule.py is the stub below), JUDGES (the judge calls the run must make), RUN_ARGS_HAS (text the run list call must carry),
+  # RUN_EVENTS (the --event value of each run list call, as a list: the calls must be one each, for these events and no other),
   # ISSUE_CALLS (`none`: no issue call of any kind; else one call such as `issue create` that the calls must include), WARN_HAS (text
   # the ::warning:: line must carry, so an unknown names its cause), WARN_NOT (text no ::warning:: line may carry: alarm.sh's
   # "clear_rule.py failed" is the warning a crash of clear_rule.py leaves, and a crash must not pass as an answer), BODY_IS (the exact body
@@ -190,6 +199,14 @@ t() { # want label [FAIL glob] [EMPTY glob] [text the issue must name] [jobs rea
   judged="$(grep -c . "$tmp/judge")"
   if [ -n "${JUDGES:-}" ] && [ "$judged" != "$JUDGES" ]; then ok=0; extra="; clear_rule judge calls $judged, want $JUDGES"; fi
   if [ -n "${RUN_ARGS_HAS:-}" ] && ! grep -qF -- "$RUN_ARGS_HAS" "$tmp/runargs"; then ok=0; extra="; no run list call with '$RUN_ARGS_HAS'"; fi
+  if [ -n "${RUN_EVENTS:-}" ]; then  # one run list call per event, each with its own --event, and no other call
+    want_ev="$(tr ' ' '\n' <<<"$RUN_EVENTS" | grep -v '^$' | sort | tr '\n' ' ')"
+    got_ev="$(sed -n 's/.* --event[ =]\([^ ]*\).*/\1/p' "$tmp/runargs" | sort | tr '\n' ' ')"
+    calls="$(grep -c . "$tmp/runargs")"
+    want_calls="$(wc -w <<<"$RUN_EVENTS" | tr -d ' ')"
+    if [ "$got_ev" != "$want_ev" ] || [ "$calls" != "$want_calls" ]; then ok=0; extra="$extra; run list calls: [$got_ev] in $calls, want [$want_ev] in $want_calls"; fi
+  fi
+  if grep -q -- '--created' "$tmp/runargs"; then ok=0; extra="$extra; a run list carries --created: no run list has an age cut"; fi  # every case: the alarm asks each event's runs with no age cut
   if [ -n "${ISSUE_CALLS:-}" ]; then
     if [ "$ISSUE_CALLS" = none ]; then [ -s "$tmp/issues" ] && { ok=0; extra="$extra; issue calls: $(tr '\n' ' ' < "$tmp/issues")"; }
     elif ! grep -qxF -- "$ISSUE_CALLS" "$tmp/issues"; then ok=0; extra="$extra; no issue call '$ISSUE_CALLS'"; fi
@@ -205,6 +222,18 @@ READER='' BODY_IS="$(printf 'Latest run is red on main:\n\n- ci (failure): u1')"
 # A red main with a reader set: the body's first line names the reader, and the rest is the body the unset case holds.
 runs_are "$(gh_run ci failure 2026-01-02 u1 push 1)" "$(gh_run ci success 2026-01-01 u0 push 2)"
 READER='claude-settings Coordinator' BODY_IS="$(printf 'Reader: claude-settings Coordinator.\nLatest run is red on main:\n\n- ci (failure): u1')" t red red-with-a-reader-body-starts-with-the-reader-line
+# push_page: the newest 100 push runs of pages, a Pages build. No judge reads it, but it takes a place in GitHub's push list, newest first.
+# Created a minute apart, so each run is newer than any 2025 run a case puts below the page.
+push_page() {
+  local i ts
+  for i in $(seq 100 -1 1); do printf -v ts '2026-01-02T%02d:%02d:00Z' $((i / 60)) $((i % 60)); gh_run pages success "$ts" "https://runs/pages-$i" push $((3000 + i)); done
+}
+# A red schedule run from 2025 is judged behind a full page of newer push runs: the schedule list is its own page, so no push run cuts it.
+runs_are "$(push_page)" "$(gh_run ci failure 2025-12-20 https://runs/red-old schedule 1)"
+t red old-red-schedule-run-is-judged "" "" "" none
+# A red push run from 2025 is judged too: the push list has no age cut either.
+runs_are "$(gh_run ci failure 2025-12-20 u1 push 1)" "$(gh_run ci success 2025-12-19 u0 push 2)"
+t red latest-red-push-from-2025-is-judged
 runs_are "$(gh_run ci success 2026-01-02 u1 push 1)" "$(gh_run ci failure 2026-01-01 u0 push 2)"
 jobs_of 1 checks:success
 t green red-then-fixed-is-quiet
@@ -242,7 +271,9 @@ runs_are "$(gh_run ci success 2026-01-02 https://runs/green-2 workflow_dispatch 
 jobs_of 1 checks:failure
 jobs_of 2 scope:success
 t red red-schedule-is-not-cleared-by-a-newer-green-dispatch-without-its-job "" "" https://runs/red-1
-runs_are "$(gh_run links success 2026-01-02 https://runs/green-2 workflow_dispatch 2)" "$(gh_run links failure 2026-01-01 https://runs/red-1 schedule 1)"
+# F12: behind a full page of push runs, the dispatch run is off the page (the trim sees it below the page's oldest run). It clears the kept schedule run,
+# so the trim keeps it and the schedule run stays cleared. The old trim drops the dispatch run, the schedule run counts again, and the alarm opens an issue.
+runs_are "$(push_page)" "$(gh_run links success 2025-12-21 https://runs/green-2 workflow_dispatch 2)" "$(gh_run links failure 2025-12-20 https://runs/red-1 schedule 1)"
 jobs_of 1 readme-links:failure
 jobs_of 2 readme-links:success
 t green joyous-red-schedule-is-cleared-by-a-newer-green-dispatch-with-its-job "" "" "" "actions/runs/1/jobs actions/runs/2/jobs"
@@ -331,10 +362,10 @@ t red red-run-of-an-inactivity-disabled-workflow-is-judged
 runs_are "$(gh_run ci failure 2026-01-02 u1 push 1)"
 t unknown run-list-fails-is-unknown "run list"
 t unknown run-list-with-empty-stdout-is-unknown "" "run list"
-printf 'not json' > "$tmp/runs"
-t unknown run-list-that-is-not-json-is-unknown
+printf 'not json' > "$tmp/runs"  # RAW_RUNS: the file goes out unread, so the alarm's own list check is what answers
+RAW_RUNS=1 WARN_HAS="gave no list of runs for event push" t unknown run-list-that-is-not-json-is-unknown
 printf '[1]' > "$tmp/runs"  # an array passes the list check, but its element is no run: the jq that reads the runs fails
-t unknown run-list-of-non-runs-is-unknown
+RAW_RUNS=1 WARN_HAS="clear_rule.py failed" t unknown run-list-of-non-runs-is-unknown
 runs_are "$(gh_run ci failure 2026-01-02 u1 push 1)"
 t unknown workflow-list-fails-is-unknown "api *actions/workflows*"
 t unknown workflow-list-with-empty-stdout-is-unknown "" "api *actions/workflows*"
@@ -378,6 +409,27 @@ runs_are "$(gh_run checks success 2026-11-03T14:12:08Z https://runs/skipped-push
 jobs_of 62 checks-windows-merge-3:failure all-jobs-passed:skipped
 jobs_of 63 checks-windows-merge-3:skipped all-jobs-passed:skipped
 t red red-job-skipped-in-the-newer-run-is-red-when-the-workflow-read-fails "api *contents/*" "" https://runs/skipped-schedule-62
+
+# --- per-event pages: the alarm asks gh for each event of events.json on its own, a page of 100 each. 100 newer runs of an event no judge reads
+# (Pages builds, event dynamic) cannot push a judged red run off the page, a failed read of one event is unknown and never green, and the events
+# asked for are the keys of events.json: a copy of the alarm whose events.json adds an event asks for that event too ---
+args=(); for i in $(seq 1 100); do args+=("$(gh_run pages success 2026-01-02 https://runs/pages-$i dynamic $((5000 + i)))"); done
+runs_are "${args[@]}" "$(gh_run ci failure 2026-01-01 https://runs/red-1 push 1)"
+jobs_of 1 checks:failure
+t red red-push-run-behind-100-runs-of-an-unjudged-event-is-seen "" "" https://runs/red-1
+runs_are "$(gh_run ci success 2026-01-02 u1 push 1)"
+jobs_of 1 checks:success
+FAIL_EVENT=schedule t unknown a-failed-read-of-one-event-is-unknown-never-green
+RUN_EVENTS="push schedule workflow_dispatch" t green run-list-asks-once-for-each-event-events-json-judges
+rm -rf "$tmp/evt"; mkdir -p "$tmp/evt"; cp -R "$here/." "$tmp/evt/"
+jq '. + {"repository_dispatch": "head"}' "$here/events.json" > "$tmp/evt/events.json"
+ALARM_DIR="$tmp/evt" RUN_EVENTS="push repository_dispatch schedule workflow_dispatch" t green run-list-asks-for-an-event-the-events-file-adds
+
+# --- an old run of a non-schedule event is not judged once its push page is full and newer. The page is 100 pushes of pages; the checks push
+# that fell off it is green and sits above a checks dispatch from 2025 that fails. The page's oldest run is newer than the dispatch, so the
+# dispatch is not judged: green, no issue, and no run is read ---
+runs_are "$(push_page)" "$(gh_run checks success 2026-01-01 https://runs/checks-green push 1000)" "$(gh_run checks failure 2025-12-20 https://runs/red-dispatch workflow_dispatch 990)"
+t green old-red-dispatch-behind-a-full-push-page-reads-green "" "" "" none
 
 # --- in flight, the one home, and controls: the alarm's verdict is clear_rule.py's judge (judge, judge_main) ---
 # ALARM_DIR's clear_rule.py is this stub: it runs the real file (STUB_REAL) and wraps its judge and judge_main. Each judge call

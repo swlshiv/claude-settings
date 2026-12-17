@@ -838,7 +838,7 @@ NO_POINTER_EXCEPTIONS = (
     ("settings.json", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "the app reads the env before any code runs; a Workflow agent runs the agent model", "CLAUDE_CODE_SUBAGENT_MODEL", "call scan"),
     ("settings.json", "fallbackModel", SETTING_WHY, OWN_NAME, "call scan"),
     ("settings.json", "advisorModel", SETTING_WHY, OWN_NAME, "call scan"),
-    ("skills/ci-hygiene/SKILL.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier:other", "prose"),
+    ("skills/ci-hygiene/SKILL.md", "reviewer:sonnet:", "the merge tool's `--fix-check` value requires the model word", "round:reviewer:fix verifier", "prose"),
     (".claude/CLAUDE.md", "on the owner's own login with model Haiku", "the owner's grant names the model", "measurement probe", "prose"),
 ) + _words("hooks/call_judge.py", "the Explore spawn judges test a spawn's model field against the models an audit Explore may run and the plain Explore's model",
            ("explore_off_model", "sonnet", "opus"), ("spawn_judged", "haiku")) \
@@ -846,7 +846,7 @@ NO_POINTER_EXCEPTIONS = (
            ("first_sight_silent", "sonnet"), ("cap_lift_value", "sonnet"), ("lift_candidate", "sonnet")) \
   + _words("hooks/guard.py", "the guard refuses a Fable spawn by its name", ("judge", "fable")) \
   + _words("hooks/guard_agent_spawn.py", "the guard ranks a spawn's model by family word, ROLE_ROUND_FALLBACK is its built-in copy of the round rows for an unread record, and role_model_one names Sonnet in the remedy for a role with no row",
-           ("ROLE_ROUND_FALLBACK", "haiku", "sonnet"), ("role_hold_verdict", "fable", "opus"), ("role_model_one", "fable", "opus", "sonnet"),
+           ("ROLE_ROUND_FALLBACK", "sonnet"), ("role_hold_verdict", "fable", "opus"), ("role_model_one", "fable", "opus", "sonnet"),
            ("model_spawn_reason", "fable"), ("opus_without_grant", "fable", "opus")) \
   + _words("hooks/guard_model_cap.py", "it reads a settings file for a cap above Sonnet, the ceiling, and compares the name", ("lift_past_deadline", "sonnet")) \
   + _words("hooks/guard_review_policy.py", "it sorts the table's rows by family to compare them with the guard's role lists", ("role_list_drift", "opus", "haiku")) \
@@ -864,7 +864,7 @@ NO_POINTER_EXCEPTIONS = (
 
 def row_model(rows, key):
     """(model, effort) of the table row an exception names, from the judge rows, else the role table (a role such as `lane`), else a
-    round row spelled `round:<role>:<round>:<kind>`, else None. The key is read in lower case."""
+    round row spelled `round:<role>:<round>`, else None. The key is read in lower case."""
     key = key.lower()
     if key in rows:
         return rows[key]
@@ -872,8 +872,8 @@ def row_model(rows, key):
     if key in role:
         return (role[key], None)
     if key.startswith("round:"):
-        _, who, rnd, kind = key.split(":")
-        found = (_guard.role_round_table(ROOT) or {}).get((who, rnd, kind))
+        _, who, rnd = key.split(":")
+        found = (_guard.role_round_table(ROOT) or {}).get((who, rnd))
         return (found, None) if found else None
     return None
 
@@ -1213,7 +1213,7 @@ def prose_role_names():
     names += list(table)
     try:
         names += [key.split(",")[0] for key in (judge_call_rows()[0] or {})]
-        names += [rnd for _who, rnd, _kind in (_guard.role_round_table(THIS_REPO) or {}) if not rnd.isdigit()]
+        names += [rnd for _who, rnd in (_guard.role_round_table(THIS_REPO) or {}) if not rnd.isdigit()]
     except OSError:
         pass
     for name in names + list(PROSE_KIND_NOUNS):
