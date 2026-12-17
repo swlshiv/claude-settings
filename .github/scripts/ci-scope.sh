@@ -138,9 +138,9 @@ if [ -n "$files" ]; then
       # directly: the guard flag would also start the guard suites, which this action does not touch. A .md edit runs none of these jobs.
       actions/playwright-setup/*.md) ;;
       actions/playwright-setup/*|.github/shoot/*) on="$on code shoot checks_guard " ;;
-      # merge.py: guard.py loads it. layout.json: guard.py reads it; layout.py: ste_lint.py and hook_catalog.py (merge.py) import it.
+      # merge.py: guard.py loads it; so does each merge/merge_<family>.py, which merge.py loads at its end (decision merge-split-by-family). layout.json: guard.py reads it; layout.py: ste_lint.py and hook_catalog.py (merge.py) import it.
       # check_silent_undo.py: merge.py imports it.
-      merge/merge.py) on="$on $M $W $X code guard " ;;
+      merge/merge.py|merge/merge_*.py) on="$on $M $W $X code guard " ;;
       lint/layout.json|lint/layout.py) on="$on $M $R $Z $W $X code guard " ;;
       lint/check_silent_undo.py) on="$on $M code " ;;
       merge/*|bin/merge|bin/merge.cmd|.github/stamp.json) on="$on $M $S code " ;;
