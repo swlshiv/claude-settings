@@ -364,10 +364,12 @@ case3() {
 # to the fetch-fallback mirror, curl stubbed so nothing hits the network).
 origin_case() {
   case_name="$1"; origin_url="$2"; should_match="$3"   # should_match: yes|no
+  alias_prefix="${4:-}"   # an alias origin: insteadOf in the checkout's own config maps this prefix onto https://github.com/
 
   h=$(new_home); cfg="$h/.claude-cfg"
   co="$work/origin-$(printf '%s' "$case_name" | tr -c 'a-zA-Z0-9' '-')-checkout"
   make_checkout "$co" "# origin case content" "$origin_url"
+  if [ -n "$alias_prefix" ]; then git -C "$co" config "url.https://github.com/.insteadOf" "$alias_prefix"; fi
 
   stub_bin="$work/origin-$(printf '%s' "$case_name" | tr -c 'a-zA-Z0-9' '-')-bin"
   make_curl_stub "$stub_bin"
@@ -422,6 +424,12 @@ case_origins() {
   origin_case "origin: swlshiv name-suffix-evil does not match" "https://github.com/swlshiv/claude-settings-evil.git" no
   origin_case "origin: swlshiv owner-prefix-evil does not match" "https://github.com/evil-swlshiv/claude-settings.git" no
   origin_case "origin: someoneelse owner does not match"      "https://github.com/someoneelse/claude-settings.git" no
+}
+
+# ---- origin_alias1: an alias origin (gh:) names the repo only through insteadOf: the match must read the rewritten URL ----
+# The raw config value is gh:swlshiv/claude-settings.git. The row runs on its own, so a red run names this case.
+origin_alias1() {
+  origin_case "origin: gh: alias with insteadOf matches" "gh:swlshiv/claude-settings.git" yes gh:
 }
 
 # ---- Case 7: no $CLAUDE_PROJECT_DIR, cwd not the checkout -> bounded root search finds it --
@@ -8599,6 +8607,7 @@ run case1
 run case2
 run case3
 run case_origins
+run origin_alias1
 run case7
 run case8
 run pointer_case1
