@@ -2698,17 +2698,17 @@ def handoff_multibyte(min_bytes):
     return head + "Filler: " + "é" * pairs + "\n"
 
 
-def write_handoff(c, text, sid=SID, agent_id=None):
-    return guard_call(c, sid, "Write", {"file_path": c.handoff(sid), "content": text}, agent_id=agent_id)
+def write_handoff(c, text, sid=SID, agent_id=None, call=guard_call):
+    return call(c, sid, "Write", {"file_path": c.handoff(sid), "content": text}, agent_id=agent_id)
 
 
-def edit_handoff(c, old, new, replace_all=False, sid=SID, agent_id=None):
-    return guard_call(c, sid, "Edit", {"file_path": c.handoff(sid), "old_string": old, "new_string": new,
-                                       "replace_all": replace_all}, agent_id=agent_id)
+def edit_handoff(c, old, new, replace_all=False, sid=SID, agent_id=None, call=guard_call):
+    return call(c, sid, "Edit", {"file_path": c.handoff(sid), "old_string": old, "new_string": new,
+                                 "replace_all": replace_all}, agent_id=agent_id)
 
 
-def multi_edit_handoff(c, edits, sid=SID, agent_id=None):
-    return guard_call(c, sid, "MultiEdit", {"file_path": c.handoff(sid), "edits": edits}, agent_id=agent_id)
+def multi_edit_handoff(c, edits, sid=SID, agent_id=None, call=guard_call):
+    return call(c, sid, "MultiEdit", {"file_path": c.handoff(sid), "edits": edits}, agent_id=agent_id)
 
 
 def size_refusal(got, tokens):
@@ -5790,6 +5790,9 @@ CUT_MODES = (
     ("error", {"exit_code": 1}),
     ("skipped", {"skip": (ASK_PHRASE,)}),
 )
+# The shared alert a failed lost-ask judge adds to the allow (decision judge-fail-alert). A literal here, so a wording change shows.
+CUT_ALERT_HEAD = "Judge call failed"
+CUT_ALERT = CUT_ALERT_HEAD + ": lost-ask judge error"
 SECTIONS_RULE = "handoff-sections"
 
 
@@ -5804,27 +5807,34 @@ def cut_flight(lines):
     return CUT_HEAD + "".join(line + "\n" for line in lines)
 
 
-def cut_bash(c, op, text, sid=SID):
+def guard_message(c, sid, tool, tool_input, agent_id=None):
+    """guard_call's call, with the systemMessage too: (decision, reason, systemMessage), as guard_verdict reads it. A
+    systemMessage with no decision is an allow that carries the message, so a failed judge's alert reads as the allow it is."""
+    return guard_verdict(guard_proc(c, sid, tool, tool_input, agent_id=agent_id))
+
+
+def cut_bash(c, op, text, sid=SID, call=guard_call):
     """A Bash heredoc write of the session handoff: `>` replaces it, `>>` appends. The body is quoted, so no shell expands it."""
     command = "cat %s '%s' <<'EOF'\n%sEOF\n" % (op, c.handoff(sid), text)
-    return guard_call(c, sid, "Bash", {"command": command})
+    return call(c, sid, "Bash", {"command": command})
 
 
 def cut_write(c, row, text, adding, sid=SID):
     """One handoff write with the row's tool, which leaves `text` on disk. `adding` is the add step, else the remove step.
-    Returns the guard's answer. The file then holds `text`, as the tool would leave it."""
+    Returns the guard's (decision, reason, systemMessage). The file then holds `text`, as the tool would leave it."""
     pair = KEEP_LINE + "\n" + ASK_LINE
     if row == "write" or (row == "bash_append" and not adding):
-        got = write_handoff(c, text, sid=sid)
+        got = write_handoff(c, text, sid=sid, call=guard_message)
     elif row == "edit":
-        got = edit_handoff(c, KEEP_LINE, pair, sid=sid) if adding else edit_handoff(c, pair, KEEP_LINE, sid=sid)
+        old, new = (KEEP_LINE, pair) if adding else (pair, KEEP_LINE)
+        got = edit_handoff(c, old, new, sid=sid, call=guard_message)
     elif row == "multi_edit":
         edit = {"old_string": KEEP_LINE, "new_string": pair} if adding else {"old_string": pair, "new_string": KEEP_LINE}
-        got = multi_edit_handoff(c, [edit], sid=sid)
+        got = multi_edit_handoff(c, [edit], sid=sid, call=guard_message)
     elif row == "bash_heredoc":
-        got = cut_bash(c, ">", text, sid)
+        got = cut_bash(c, ">", text, sid, call=guard_message)
     else:   # bash_append, the add step
-        got = cut_bash(c, ">>", ASK_LINE + "\n", sid)
+        got = cut_bash(c, ">>", ASK_LINE + "\n", sid, call=guard_message)
     put(c.handoff(sid), text)
     return got
 
@@ -5853,8 +5863,9 @@ def case_handoff_write_cut_is_dropped_at_next_compaction():
     at the next PreCompact, under its section. Each row uses one tool for both writes (Write, Edit, MultiEdit, a Bash
     heredoc `>`), or a Bash append `>>` for the add and a Write for the remove. The add calls no model. The remove
     calls the model once, with the removed line and the kept line in its prompt. The model keeps the line, fails, or
-    leaves it out of its reply. Each way the remove is allowed and the cut is stored. Red on the old code: no model
-    call, no list."""
+    leaves it out of its reply. Each way the remove is allowed and the cut is stored. A failed call's allow carries the
+    shared judge alert in its systemMessage; a kept or skipped one carries none. Red on the old code: no model call,
+    no list."""
     for row in CUT_ROWS:
         for mode, answer in CUT_MODES:
             c = Case("cut-%s-%s" % (row, mode))
@@ -5867,13 +5878,19 @@ def case_handoff_write_cut_is_dropped_at_next_compaction():
                 if not step("%s, %s: the first PreCompact exits 0" % (row, mode), exit_why(first)):
                     continue
                 got = cut_write(c, row, cut_flight([KEEP_LINE, ASK_LINE]), adding=True)
-                if not step("%s, %s: the write that adds the line is allowed" % (row, mode), allowed_why(got)):
+                if not step("%s, %s: the write that adds the line is allowed" % (row, mode), allowed_why(got[:2])):
                     continue
                 if not step("%s, %s: the write that adds the line calls no model" % (row, mode), calls_why(stub, 0)):
                     continue
                 got = cut_write(c, row, cut_flight([KEEP_LINE]), adding=False)
-                if not step("%s, %s: the write that removes the line is allowed" % (row, mode), allowed_why(got)):
+                if not step("%s, %s: the write that removes the line is allowed" % (row, mode), allowed_why(got[:2])):
                     continue
+                if mode == "error":
+                    step("%s, error: the allowed write carries the shared alert for the lost-ask judge" % row,
+                         "" if CUT_ALERT in got[2] else "no alert naming the lost-ask judge error: %r" % tail(got[2], 120))
+                else:
+                    step("%s, %s: the allowed write carries no judge alert, as no judge failed" % (row, mode),
+                         "" if CUT_ALERT_HEAD not in got[2] else "an alert with no failed judge: %r" % tail(got[2], 120))
                 if not step("%s, %s: the write that removes the line calls the model once" % (row, mode),
                             calls_why(stub, 1)):
                     continue
