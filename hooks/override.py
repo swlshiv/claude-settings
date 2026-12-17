@@ -1149,6 +1149,7 @@ RELAY_RULE = "owner-override"  # the rule column of the relay's guard.log lines
 RELAY_UNREAD, RELAY_UNMATCHED, RELAY_SPENT = "relay-unread", "relay-unmatched", "relay-spent"
 RELAY_SCHEDULED = "relay-scheduled"  # the prompt is text a session scheduled or the harness wrote (session_wrote)
 RELAY_MISPLACED = "relay-misplaced"  # a Grant line that shares its line with other words
+RELAY_SELF = "relay-self"  # the sender's chats hold the receiving session's own id: main allows no self-grant
 RELAY_DECLINED = "relay-declined"  # the grants took the matched words and granted nothing (a judge no, an unreadable ask)
 RELAY_SOURCE = OPUS_ASK_SOURCES[1]  # the `source` the matched words carry into the grant chain: "user", what the owner's own typed turn carries
 RELAY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")  # a desktop session's or a chat's id as a file name: no separator, no dot
@@ -1195,13 +1196,23 @@ def desktop_chats(local_id):
     return [current] + [one for one in prior if one != current], None
 
 
-def transcript_for(chat_id):
-    """The one chat file `<config dir>/projects/*/<chat_id>.jsonl`, or None: an id that is no plain name (`../x` leaves the
-    folder), no file, or more than one. The strict reader: a chat that is not found uniquely is UNKNOWN, never the first hit."""
+def _chat_file(chat_id):
+    """(the one chat file `<config dir>/projects/*/<chat_id>.jsonl`, None), or (None, why): an id that is no plain name (`../x`
+    leaves the folder), no file, or the id in more than one project folder (a resumed chat can sit in two)."""
     if not isinstance(chat_id, str) or not RELAY_ID.fullmatch(chat_id):
-        return None
+        return None, "a chat id of the sender is not a plain name"
     hits = glob.glob(os.path.join(glob.escape(config_dir()), "projects", "*", chat_id + ".jsonl"))
-    return hits[0] if len(hits) == 1 else None
+    if not hits:
+        return None, "a chat of the sender is not found"
+    if len(hits) > 1:
+        return None, "a chat of the sender is in more than one project folder"
+    return hits[0], None
+
+
+def transcript_for(chat_id):
+    """The one chat file of `chat_id`, or None. The strict reader: a chat that is not found uniquely is UNKNOWN, never the
+    first hit (_chat_file says why)."""
+    return _chat_file(chat_id)[0]
 
 
 def _record_key(chat_id, rec):
@@ -1211,18 +1222,18 @@ def _record_key(chat_id, rec):
 
 
 def _whole_records(chat_id, wanted):
-    """(keys of the records of chat `chat_id` whose whole text equals `wanted`, newest first, texts with them), or None when
+    """((key, text) of the records of chat `chat_id` whose whole text equals `wanted`, newest first, None), or (None, why) when
     the chat is UNKNOWN. A record counts only as _owner_text takes it (typed, no peer or system origin) and holds no pasted
     block, machine block or fenced code: the quote must be all of the record, whitespace folded, case kept. The file is
     opened here first: _records_backward yields nothing for a file it cannot open, which would read as "no match"."""
-    path = transcript_for(chat_id)
+    path, why = _chat_file(chat_id)
     if path is None:
-        return None
+        return None, why
     try:
         with open(path, "rb"):
             pass
     except OSError:
-        return None
+        return None, "a chat of the sender cannot be opened"
     found = []
     for rec in _records_backward(path, only=USER_LINE):
         text = _owner_text(rec, typed=True)
@@ -1230,7 +1241,7 @@ def _whole_records(chat_id, wanted):
             continue
         if " ".join(text.split()) == wanted:
             found.append((_record_key(chat_id, rec), text))
-    return found
+    return found, None
 
 
 def _relay_refused(session_id, decision, why):
@@ -1252,7 +1263,8 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
     override lifts stays: a relay writes only an override or a held model. Returns what the first of the three returns.
     Fails closed, each a guard.log line under RELAY_RULE and one line to the session that receives. RELAY_UNREAD: UNKNOWN (cloud session that receives,
     sender or chat not found uniquely, unreadable chat, a key store that cannot be written, a grant whose write failed).
-    RELAY_UNMATCHED: no whole record equals the quote. RELAY_SPENT: every matching record was used once before.
+    RELAY_SELF: the sender's chats hold the receiving session's own id (the line says which cause of unread, one reason each).
+    RELAY_UNMATCHED: no whole record equals the quote, or the message holds two Grant lines. RELAY_SPENT: every matching record was used once before.
     RELAY_SCHEDULED: session_wrote reads the whole relayed prompt against the receiving session's `transcript` and each chat of the
     sender, so a prompt a session scheduled (CronCreate, ScheduleWakeup) or the harness wrote grants nothing, whatever it
     quotes. RELAY_MISPLACED: a Grant line that shares its line. RELAY_DECLINED: the grants granted nothing. The use is
@@ -1284,10 +1296,14 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
                   else (None, "the frame's sender is not a desktop session"))
     if chats is None:
         return _relay_refused(session_id, RELAY_UNREAD, why)
+    if session_id in chats:
+        return _relay_refused(session_id, RELAY_SELF, "the sender is this session: a session grants itself nothing")
     wanted = " ".join(lines[0].group("words").split())
-    chat_records = [(chat_id, _whole_records(chat_id, wanted)) for chat_id in chats]
-    if any(records is None for _, records in chat_records):
-        return _relay_refused(session_id, RELAY_UNREAD, "a chat of the sender could not be read")
+    chat_reads = [(chat_id,) + _whole_records(chat_id, wanted) for chat_id in chats]
+    for _, records, why in chat_reads:
+        if records is None:
+            return _relay_refused(session_id, RELAY_UNREAD, why)
+    chat_records = [(chat_id, records) for chat_id, records, _ in chat_reads]
     if any(session_wrote(prompt, path) for path in [transcript] + [transcript_for(chat_id) for chat_id in chats]):
         return _relay_refused(session_id, RELAY_SCHEDULED, "the prompt is text a session scheduled or the harness wrote")
     spent = False
