@@ -101,7 +101,9 @@ UUID_FORMS = (
 UUID_SPELLINGS = tuple(spelling for form in UUID_FORMS for spelling in (form, form.upper()))
 # A label that holds an account UUID inside it is refused as well: the UUID would reach the tracked extras file in the label.
 UUID_INSIDE_LABELS = tuple(label % part for label in ("work-%s", "%s-x", "(%s)", "a_%s") for part in (HEX_UUID, HEX_UUID.upper()))
-PLAIN_LABELS = ("gmail", "dec7", "outlook", "work", "a1b2c3d4", "deadbeef")  # labels in use; the hex-like three are the over-refusal guard
+NOT_HEX_32 = "0123456789abcdef0123456789abcdeg"  # 32 characters, 31 hex digits and a g: not a UUID in any spelling
+# Labels in use, and labels a fix must keep accepting: the hex-like ones, the short hyphenated ones, and the 32-character one.
+PLAIN_LABELS = ("gmail", "dec7", "outlook", "work", "a1b2c3d4", "deadbeef", "dec-7", "work-2", NOT_HEX_32)
 
 
 class Tree(unittest.TestCase):
@@ -1401,8 +1403,9 @@ class AccountLabel(Tree):
         return run([os.path.join(LINT, "layout.py"), "account-label", label], self.tree)
 
     def test_account_label_writes_this_sessions_uuid_under_its_label_and_exits_0(self):
-        """Each plain label in use is written under this session's UUID and exits 0. The hex-like labels in PLAIN_LABELS
-        are the ones a fix that refuses any hex run would wrongly refuse too."""
+        """Each label in PLAIN_LABELS is written under this session's UUID and exits 0. The hex-like ones are what a fix that
+        refuses any hex run would wrongly refuse, the hyphenated ones what a fix that refuses any hyphen would, and
+        NOT_HEX_32 what a fix that refuses any 32-character label would."""
         for label in PLAIN_LABELS:
             with self.subTest(label=label):
                 self.set_session()
