@@ -116,7 +116,7 @@ pcsl_create("pr-create-session-link: a local create under a cloud id needs the c
 # these cases run with no cloud id. The body is read from -b, --body, -F, --body-file and a heredoc. A body the guard cannot read
 # (--fill, --web, --template, a stdin pipe) counts as no line, even when the line is in the command, the pipe or the template file.
 PCSL_BASH_LACKS = PCSL_TARGET_LACKS + ("https://claude.ai/code/local_", "--fill", "--web", "--template", "--body", "--body-file", "--draft")
-PCSL_BODY_DIR = os.path.join(ROOT, "pcsl_body")  # body files the Bash cases name by absolute path; a lazy fixture, one home
+PCSL_BODY_DIR = os.path.join(ROOT, "pcsl_body").replace("\\", "/")  # body files the Bash cases name by absolute path; a lazy fixture, one home; forward slashes, because the guard splits the command as a POSIX shell, which drops a Windows path's backslashes
 
 
 def _build_pcsl_body():
