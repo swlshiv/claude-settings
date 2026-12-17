@@ -37,7 +37,10 @@ IF_LINE = re.compile(r"^    if:\s*(.*?)\s*$")               # a job's own `if:`,
 STEP_LINE = re.compile(r"^      - name:\s*(.*?)\s*$")       # a step's name, six spaces in; a commented line does not match
 TYPES_LINE = re.compile(r"^    types:[^\n]*\bedited\b", re.M)
 DRAFT_SKIP_TOKENS = ("pr_full", "pull_request.draft", "event_name != 'pull_request'")  # a job whose `if:` names one of these skips a draft
+EDIT_SKIP_TOKENS = tuple(t for t in DRAFT_SKIP_TOKENS if t != "pr_full")  # pr_full is checks.yml's scope output: an edited run never reads it
+ACTION_NOT_EDITED = re.compile(r"action\s*!=\s*'edited'")  # an `if:` that leaves the edited action out
 CITE = re.compile(r"decision `([a-z0-9-]+)`")               # the decision a reasoned exception cites: its slug, backticked
+REAL_RECORDS_IF = "    if: ${{ github.event.action != 'edited' || github.event.changes.body != null || github.event.changes.base != null }}"  # pr-body-records.yml's records job
 
 
 def clean(name):
@@ -88,9 +91,16 @@ def draft_covers(workflows, job_name, bare, not_read):
     return False
 
 
+def skips_edit(job):
+    """True when the job's own `if:` keeps an `edited` run from running the job. An edit run is no draft run, so what counts is whether
+    the `if:` lets the edited action through: a draft or event skip keeps it out, and so does an action test with no alternative."""
+    text = job["if"] or ""
+    return any(token in text for token in EDIT_SKIP_TOKENS) or (bool(ACTION_NOT_EDITED.search(text)) and "||" not in text)
+
+
 def edit_covers(workflows, bare):
-    """True when a workflow whose pull_request types include `edited` holds a step `bare` (a body edit runs it)."""
-    return any(TYPES_LINE.search(text) and any(bare in job["steps"] for job in parse_jobs(text).values())
+    """True when a workflow whose pull_request types include `edited` holds a step `bare` in a job whose own `if:` lets the edit through (a body edit runs it)."""
+    return any(TYPES_LINE.search(text) and any(bare in job["steps"] and not skips_edit(job) for job in parse_jobs(text).values())
                for text in workflows.values())
 
 
@@ -183,11 +193,24 @@ class ReadyRowsLockstep(unittest.TestCase):
         found = uncovered(["STE lint"], self.checks_fixture(comment), ())
         self.assertEqual([row for row, _ in found], ["STE lint"], "a commented-out step covered its row: %s" % describe(found))
 
-    def test_an_edit_triggered_workflow_step_covers_its_row(self):  # control: the body-edit route covers the row with no draft job
-        workflows = {"body-edit.yml": "name: body\non:\n  pull_request:\n    types: [opened, edited]\njobs:\n  body:\n    runs-on: ubuntu-latest\n"
-                                      "    steps:\n      - name: Rules and records move together\n        run: true\n"}
-        found = uncovered(["Rules and records move together"], workflows, ())
+    def records_workflows(self, if_line=None):
+        """pr-body-records.yml as text, with its records job's `if:` replaced by `if_line` when given. The real line must be there (scope)."""
+        with open(os.path.join(WORKFLOWS, "pr-body-records.yml"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(REAL_RECORDS_IF, text, "scope: pr-body-records.yml no longer holds the `if:` line these cases read")
+        return {"pr-body-records.yml": text.replace(REAL_RECORDS_IF, if_line, 1) if if_line else text}
+
+    def test_an_edit_triggered_workflow_step_covers_its_row(self):  # control: the real records job's own `if:` lets a body edit through, so the body-edit route covers its row
+        found = uncovered(["Rules and records move together"], self.records_workflows(), ())
         self.assertEqual(found, [], "a body-edit workflow step did not cover its row: %s" % describe(found))
+
+    def test_an_edit_triggered_step_in_a_job_that_skips_a_draft_covers_nothing(self):  # red on the old rule: edit_covers ignored the job's `if:`
+        found = uncovered(["Rules and records move together"], self.records_workflows("    if: ${{ github.event.pull_request.draft == false }}"), ())
+        self.assertEqual([row for row, _ in found], ["Rules and records move together"], "an edit-triggered job that skips a draft still covered its row: %s" % describe(found))
+
+    def test_an_edit_triggered_step_whose_if_leaves_the_edited_action_out_covers_nothing(self):  # red on the old rule: the `if:` excludes the edited action with no alternative
+        found = uncovered(["Rules and records move together"], self.records_workflows("    if: ${{ github.event.action != 'edited' }}"), ())
+        self.assertEqual([row for row, _ in found], ["Rules and records move together"], "an edit-triggered job whose `if:` leaves the edited action out still covered its row: %s" % describe(found))
 
 
 if __name__ == "__main__":
