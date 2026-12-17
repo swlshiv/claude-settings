@@ -5227,8 +5227,18 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             reply = self.reply(PICK_FORM_LINES + q1[1:] + ["Page item: q1"] + q2[1:] + ["Page item: q2", self.DEPARTS])
             self.assertEqual(RG.on_page_form_problem(reply), "",
                              "the two-question reply with each cite below its own options was refused")
+        # Catches: a repeated list letter under one cite passing. The second `a)` block has no cite of its own, so its letters
+        # repeat under the one cite and the reply is refused. The control is the same two blocks, the second under its own cite.
+        with self.subTest(part="repeated_letter_under_one_cite_is_refused"):
+            reply = self.reply(PICK_FORM_LINES + q1 + ["a) keep the guard", self.DEPARTS])
+            reason = RG.on_page_form_problem(reply)
+            self.assertIn(OPTIONS_FORM, reason, "a repeated list letter under one cite passed the form check: %r" % reason)
+        with self.subTest(part="same_blocks_each_under_its_cite_passes"):
+            reply = self.reply(PICK_FORM_LINES + q1 + ["Page item: q2", "a) keep the guard", self.DEPARTS])
+            self.assertEqual(RG.on_page_form_problem(reply), "",
+                             "the same two blocks, each under its own cite, were refused")
         # Catches: the same-letter rule refusing a pick line after the options. `A — my pick: x` reads as a second `a)`, so a
-        # reply with one cite and a pick line was refused, a false alarm. A repeated letter is not pinned here.
+        # reply with one cite and a pick line was refused, a false alarm.
         with self.subTest(part="pick_line_after_the_options_passes"):
             reply = self.reply(PICK_FORM_LINES + q1 + ["A — my pick: fold the guard", self.DEPARTS])
             self.assertEqual(RG.on_page_form_problem(reply), "",
