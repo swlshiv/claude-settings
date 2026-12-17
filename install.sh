@@ -390,8 +390,9 @@ take_install_lock() {
 
 # Cloud: sweep what a killed run left behind: its temp clone, or its old copy when the kill came between the swap moves of
 # clone_mirror. Older than 5 minutes is past the hook's 60 s cap, so no run still owns it; a newer one may belong to a
-# run in parallel. It runs before the lock, because a killed run also leaves its lock, and a run that waits on that lock
-# would otherwise never sweep.
+# run in parallel. A rename keeps a folder's mtime, so clone_mirror touches its old copy at the move, and the old copy's
+# age counts from the swap, not from the clone it held. The sweep runs before the lock, because a killed run also leaves
+# its lock, and a run that waits on that lock would otherwise never sweep.
 if [ "$CLOUD" = 1 ]; then
   find "$HOME" -maxdepth 1 \( -name 'claude-settings.clone.*' -o -name 'claude-settings.old.*' -o -name 'claude-settings-main.old.*' \) \
     -mmin +5 -exec rm -rf {} + 2>/dev/null
@@ -555,7 +556,7 @@ clone_mirror() {
      && [ -f "$clone_tmp/CLAUDE.md" ] && [ -f "$clone_tmp/settings.json" ]; then
     old_copy="$cm_dest.old.$$"
     rm -rf "$old_copy"
-    if { [ ! -e "$cm_dest" ] || mv "$cm_dest" "$old_copy"; } && mv "$clone_tmp" "$cm_dest"; then
+    if { [ ! -e "$cm_dest" ] || { mv "$cm_dest" "$old_copy" && { touch "$old_copy" 2>/dev/null || :; }; }; } && mv "$clone_tmp" "$cm_dest"; then
       rm -rf "$old_copy"
       return 0
     fi
@@ -669,11 +670,13 @@ if [ "$CLOUD" = 1 ] && [ -z "$SRC" ] && [ ! -e "$HOME/claude-settings/.git" ]; t
 fi
 
 # tarball_get FILE: fetch $TARBALL into FILE. A cloud run gives curl the time left of its budget, so a fetch that never
-# answers ends before the hook's cap; under 5 s left, it fails at once, as cloud_git does.
+# answers ends before the hook's cap; under 5 s left, it fails at once, as cloud_git does. That refusal fails with
+# its own WARN and sets TARBALL_NO_BUDGET: no other ref would fit the budget either, so the caller keeps $REF and does
+# not fall back to main. (A flag, because curl's own exit codes use the small numbers.)
 tarball_get() {
   if [ "$CLOUD" = 1 ]; then
     cloud_left
-    [ "$CL_LEFT" -ge 5 ] || return 1
+    [ "$CL_LEFT" -ge 5 ] || { log "WARN: under 5 s of the install budget left, so the tarball is not fetched"; TARBALL_NO_BUDGET=1; return 1; }
     curl -fsSL --max-time "$CL_LEFT" "$TARBALL" -o "$1"
   else
     curl -fsSL "$TARBALL" -o "$1"
@@ -683,12 +686,13 @@ tarball_get() {
 # TARBALL_LIST: the files (one path per line, first folder stripped) of the tarball this run extracted; empty when the
 # run extracted none. The record of what the last tarball put in $SRC is read and rewritten below.
 TARBALL_LIST=
+TARBALL_NO_BUDGET=
 if [ -z "$SRC" ]; then
   SRC="$HOME/claude-settings"
   mkdir -p "$SRC"
   tmp="$SRC/.tarball.tmp.tar.gz"
   if { tarball_get "$tmp" \
-       || { [ "$REF" != main ] && fall_back_to_main && tarball_get "$tmp"; }; } \
+       || { [ -z "$TARBALL_NO_BUDGET" ] && [ "$REF" != main ] && fall_back_to_main && tarball_get "$tmp"; }; } \
      && tar_names=$(tar -tzf "$tmp") \
      && tar -xzf "$tmp" --strip-components=1 -C "$SRC"; then
     rm -f "$tmp"
@@ -716,7 +720,12 @@ if [ -n "$TARBALL_LIST" ]; then
       grep -vxF -f "$TARBALL_RECORD.cs-new" "$TARBALL_RECORD" | while IFS= read -r gone_f; do
         case "$gone_f" in ""|/*|../*|*/../*|*/..) continue ;; esac
         if [ -f "$SRC/$gone_f" ] && [ ! -L "$SRC/$gone_f" ]; then
-          rm -f "$SRC/$gone_f" && log "removed $SRC/$gone_f (the tarball no longer ships it)"
+          if rm -f "$SRC/$gone_f"; then
+            log "removed $SRC/$gone_f (the tarball no longer ships it)"
+          else
+            log "WARN: could not remove $SRC/$gone_f (the tarball no longer ships it); it stays on the record"
+            printf '%s\n' "$gone_f" >> "$TARBALL_RECORD.cs-new"
+          fi
         fi
       done
     fi
