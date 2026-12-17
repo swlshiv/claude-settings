@@ -23,7 +23,7 @@ key. It never reuses main's.
    then `docs/design/repo-colours.json`. Exit 2 means the colour is unknown: leave `brand` out. Never
    invent a colour. The page still checks each text colour for 4.5:1 contrast.
 4. Set the URL: `python3 ~/.claude/lint/layout.py set-waiting-page <repo root> <url> [<label>]`. `label` is a
-   plain name for your Claude account, such as `work`, never an email. With no `label`, it uses this session's
+   plain name for your Claude account, such as `work`, never an email or an account UUID. With no `label`, it uses this session's
    account label (see "This session's account" below) and exits 2 when there is none. When the repo's extras file,
    `.claude/layout-extras.json`, has a `waiting-page` role entry in `artifacts`, it sets that account's link in the
    entry's `links`: it replaces the account's link, in place, or adds a new account's link first (a read with no account returns this session's account link when the session map names one, else the first link, which is the account added last). With no such entry, it writes the
@@ -38,7 +38,7 @@ the environment value `CLAUDE_CODE_ACCOUNT_UUID`. The map `account-labels.json` 
 `${CLAUDE_CONFIG_DIR:-~/.claude}`, never in a repo, and maps that UUID to the account label used in `links`.
 Record it once per account with `python3 ~/.claude/lint/layout.py account-label <label>`: exit 0 wrote the entry
 (other entries stay, and a changed label for the same UUID replaces the old one); exit 2 means the session has no
-UUID, the label is not a plain label (never an email), or the map cannot be read or written. `layout.waiting_page(root)`
+UUID, the label is not a plain label (never an email or an account UUID), or the map cannot be read or written. `layout.waiting_page(root)`
 with no account, and so the `waiting-page` verb, the session-start line and the feedback guard, uses that label. With no UUID, no map, a map
 that cannot be read, or no entry for the UUID, it reads the first link as before. It never reads `~/.claude.json`.
 
