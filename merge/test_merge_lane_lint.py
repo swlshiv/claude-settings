@@ -24,7 +24,7 @@ import merge  # noqa: E402  merge/merge.py: the tool under test, the same module
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
 from test_merge import (  # noqa: E402
     CONFIG, LINT_STATES, MAILAUDIT_CHECK, PullsHost, RepoDirRuns, ScopedRepo, batch_pull, check_run_reads, checkout_key,
-    draft_row, green, hex_head, lint_body, put_base_config, record, record_of, second_checkout, sh,
+    draft_row, green, hex_head, lint_body, put_base_config, record_of, second_checkout, sh,
 )
 
 
