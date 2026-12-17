@@ -474,9 +474,9 @@ cloud_git() {
   cg_cap=40
   [ "$cg_left" -ge "$cg_cap" ] || cg_cap="$cg_left"
   if command -v timeout >/dev/null 2>&1; then
-    GIT_TERMINAL_PROMPT=0 timeout "$cg_cap" git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
+    GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never timeout "$cg_cap" git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
   else
-    GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
+    GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 "$@"
   fi
 }
 
