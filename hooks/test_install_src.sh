@@ -2178,7 +2178,7 @@ cloud_settings1() {
     bad "$name" "the refresh hook sets timeout ${tail_tmo:-unreadable}: its entry should carry no timeout field, so the app's command-hook limit applies"
   else
     case "$tail_cmd" in
-      'i=$(cat); curl -fsSL '*'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud') ok "$name" ;;
+      'i=$(cat); u='*'/install.sh; '*'s=$(curl -fsSL "$u") || '*'printf "%s\n" "$s" | CS_HOOK_INPUT="$i" bash -s -- --cloud') ok "$name" ;;
       *) bad "$name" "the refresh hook does not pass its stdin to install.sh: $tail_cmd" ;;
     esac
   fi
