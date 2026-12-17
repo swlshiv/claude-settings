@@ -2682,7 +2682,7 @@ def question_problem(records, turn, text, hook, relayed=False):
     has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
     if not (relayed or offers_a_pick(text) or asks_a_question(text)):
         return "", ""
-    return _question_route(records, turn, hook)
+    return _question_route(records, turn, hook, text)
 
 
 def box_problem(records, hook):
@@ -2695,8 +2695,11 @@ def box_problem(records, hook):
     return _question_route(records, turn, hook)[0]
 
 
-def _question_route(records, turn, hook):
-    """(refusal, note) of question_problem once the text is known to be a question: its docstring holds the rules."""
+def _question_route(records, turn, hook, text=None):
+    """(refusal, note) of question_problem once the text is known to be a question: its docstring holds the rules.
+    `text` is the reply, which the chat-form check reads; the question box has no reply, so it passes none and that check is skipped."""
+    def chat_form():
+        return "" if text is None else on_page_form_problem(text)
     writer = page_writer_id(records)
     acks = {writer: {writer}} if writer else {}
     uses, sends = _turn_acts(records, turn, acks)
@@ -2708,7 +2711,7 @@ def _question_route(records, turn, hook):
               - delivered_tool_use_ids(records, include_failed=True))
     sent_to_writer = bool(writer) and any(writer in t and (u.get("id") in confirmed or u.get("id") not in undelivered | failed)
                                           for u, t in zip(uses, sends))
-    form = on_page_form_problem(text) if sent_to_writer else ""
+    form = chat_form() if sent_to_writer else ""
     if sent_to_writer and not form:
         return "", ""
     _hooks_on_path()
@@ -2751,14 +2754,14 @@ def _question_route(records, turn, hook):
             queued, confirmed = _queued_to(records, uses, sends, {writer})
             delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
             if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
-                return on_page_form_problem(text), ""
+                return chat_form(), ""
     page = layout.waiting_page(root) if root else "unknown"
     here = None if page == "unknown" else page
     for u in uses:
         inp = u.get("input")
         if (str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(inp, dict) and items_write(inp, tool_verb(u.get("name")))
                 and (here is None or layout.is_waiting_page_url(root, str(inp.get("url", ""))))):
-            return ("" if here is None else on_page_form_problem(text)), ""
+            return ("" if here is None else chat_form()), ""
     if here is None:
         # No page: the question is asked in the reply or the box, so the box counts.
         return "", ("" if any(u.get("name") == ASK_TOOL for u in uses) else NO_PAGE_NOTE)
