@@ -1,0 +1,1 @@
+- notification-fence-containers: the notification-markup fence walk ignores containers (lint/report_guard.py). A fence opened inside a quote, or indented four spaces, still hides a later unquoted tag. A tag in a multi-line code span or an HTML comment is refused. A form Claude is unlikely to write by mistake. Decision: no-self-written-notification. Seen: 2026-12-10 x1
