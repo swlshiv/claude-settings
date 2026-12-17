@@ -4813,7 +4813,9 @@ mergepin4() {
     bad "$name" "fixture: main has no probe hook"; return
   fi
   if ! merge_run_check "$name"; then return; fi
-  if ! cmp -s "$mr_cfg/hooks/probe_hook.sh" "$work/mergepin4-main-hook"; then
+  # The clone's working copy holds CRLF under this machine's autocrlf; the blob is LF. The install copies the working copy,
+  # so its CRs are dropped before the compare, as winlink_force1 does.
+  if ! tr -d '\r' < "$mr_cfg/hooks/probe_hook.sh" 2>/dev/null | cmp -s - "$work/mergepin4-main-hook"; then
     bad "$name" "the installed hook is [$(cat "$mr_cfg/hooks/probe_hook.sh" 2>/dev/null)], want main's copy"; return
   fi
   if [ "$(git -C "$mr_co" symbolic-ref -q --short HEAD 2>/dev/null)" != lane ]; then
