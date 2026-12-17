@@ -123,6 +123,7 @@ from unittest import mock
 from case_runner_test import Skip, run_cases
 
 import ci_wake  # noqa: E402  the one home of the no-workflows read (hooks/ci_wake.py), beside this file
+import limits  # noqa: E402  the one reader of the app's command-hook limit (hooks/limits.py), beside this file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
@@ -624,14 +625,15 @@ def stop_watch_rows():
 
 @case
 def settings_has_one_stop_row_for_stop_mode():
-    """S10. settings.json: exactly one Stop row runs stall_watch.py --stop, with timeout 10"""
+    """S10. settings.json: exactly one Stop row runs stall_watch.py --stop, and it sets no timeout, so the app's
+    command-hook limit applies (decision hang-stop)"""
     try:
         rows = stop_watch_rows()
     except (OSError, ValueError) as e:
         return [f"cannot read {SETTINGS}: {e}"]
     problems = expect(len(rows) == 1, f"{len(rows)} Stop rows run stall_watch.py --stop, want 1")
-    problems += expect(all(h.get("timeout") == 10 for h in rows),
-                       f"timeout is {[h.get('timeout') for h in rows]}, want 10")
+    problems += expect(all("timeout" not in h for h in rows),
+                       f"timeout is {[h.get('timeout') for h in rows]}, want none: the app's command-hook limit applies")
     return problems
 
 
@@ -3219,20 +3221,22 @@ PENDING_LINE = "lint\tpending\t0\thttps://github.com/%s/%s/actions/runs/%s/job/7
 PASS_LINE = "lint\tpass\t2m3s\thttps://github.com/%s/%s/actions/runs/%s/job/7001" % (CI_OWNER, CI_REPO, RUN_ID)
 
 
-def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO):
+def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO, check_in=True):
     """The call that opens a PR this session created, with its result. route 'gh' is a Bash `gh pr create`, whose
     stdout names the PR's URL. route 'mcp' is the GitHub create_pull_request, whose result is the PR object: its number,
     html_url, draft and head ref. ok False is a failed gh create: its error text holds the URL of a PR that already
     existed, and no PR is opened. out, when given, is the stdout of the call (a chained command prints more). repo is
-    the repo the PR is in, CI_REPO when left out."""
+    the repo the PR is in, CI_REPO when left out. check_in: a successful create is followed by one check-in, so the
+    wait a draft create opens is covered and a case reads only what it tests. check_in False leaves the create alone."""
     url = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, repo, number)
+    after = [checkin(SEND_LATER)] if check_in else []
     if route == "mcp":
         inp = {"owner": CI_OWNER, "repo": repo, "title": "Lane", "base": "main", "draft": draft}
         if head:
             inp["head"] = head
         rec = tool_call(MCP_CREATE, inp)
         body = json.dumps({"number": int(number), "html_url": url, "draft": draft, "head": {"ref": head}})
-        return [rec, tool_result(rec["message"]["content"][0]["id"], body)]
+        return [rec, tool_result(rec["message"]["content"][0]["id"], body)] + after
     cmd = command or 'gh pr create%s%s --title "Lane" --body "x"' % (" --draft" if draft else "",
                                                                     " --head " + head if head else "")
     rec = call(cid(), cmd, desc="Open the PR")
@@ -3240,7 +3244,7 @@ def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, ou
     if not ok:
         text = "Exit code 1\naborted: a pull request for this branch already exists: " + url
         return [rec, tool_result(call_id, text, is_error=True, tool_use_result="Error: " + text)]
-    return [rec, bash_result(call_id, out if out is not None else url + "\n")]
+    return [rec, bash_result(call_id, out if out is not None else url + "\n")] + after
 
 
 def status_read(form, target, state, tie=None, command=None):
@@ -3310,6 +3314,14 @@ def pushed(branch, old, new):
     shas git prints (seven characters)."""
     rec = call(cid(), "git push origin %s" % branch, desc="Push the lane branch")
     text = "   %s..%s  %s -> %s\n" % (old[:7], new[:7], branch, branch)
+    return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
+
+
+def pushed_rejected(branch):
+    """A `git push origin <branch>` call and its result when the remote refuses it: git prints a `! [rejected]` line
+    with no old..new range, and no commit reaches the branch."""
+    rec = call(cid(), "git push origin %s" % branch, desc="Push the lane branch")
+    text = " ! [rejected]        %s -> %s (non-fast-forward)\nerror: failed to push some refs\n" % (branch, branch)
     return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
 
 
@@ -3840,13 +3852,14 @@ BUDGET_SLACK = 1.5  # seconds a Stop may run past BUSY_BUDGET: a python start an
 
 
 def stop_in_budget(elapsed, mod):
-    """Problems when a Stop run took elapsed seconds: over the Stop hook timeout in settings.json, or, when mod
-    has a BUSY_BUDGET, over BUSY_BUDGET plus BUDGET_SLACK. The budget is read from the module under test. The
-    cases time each run with time.monotonic: a time bound is the property under test."""
+    """Problems when a Stop run took elapsed seconds: over the Stop row's timeout in settings.json, or over the app's
+    command-hook limit when the row sets none (decision hang-stop), or, when mod has a BUSY_BUDGET, over BUSY_BUDGET
+    plus BUDGET_SLACK. The budget is read from the module under test. The cases time each run with time.monotonic:
+    a time bound is the property under test."""
     rows = stop_watch_rows()
     if len(rows) != 1:
         return [f"{len(rows)} Stop rows run stall_watch.py --stop, want 1"]
-    hook = float(rows[0].get("timeout", 0))
+    hook = float(rows[0]["timeout"]) if "timeout" in rows[0] else float(limits.limit(limits.COMMAND_HOOK_ROW))
     problems = expect(elapsed < hook, f"Stop took {elapsed:.1f} s, over the {hook:g} s hook timeout")
     budget = getattr(mod, "BUSY_BUDGET", None)
     if budget is not None:
@@ -5182,6 +5195,42 @@ def desktop_block(source, pr=CI_PR, not_named=(), watched=False):
     return problems + (covers_red_problems(out) if watched else uncovered_red_problems(out))
 
 
+def watched_block_problems(source, pr=CI_PR):
+    """The problems with the one block of a desktop wait that has a check-in and no Auto-fix on (the app's watch is
+    off, or was never turned on). The block names pr and Auto-fix. It names no check-in tool, since one is set, and it
+    does not say no check-in is set, which would be false here. A check-in does not turn Auto-fix on, so the block
+    stays."""
+    run_problems, out = ci_run(source)
+    return run_problems + watched_out_problems(out, pr)
+
+
+def watched_out_problems(out, pr=CI_PR):
+    """The problems with out as the one block of a desktop wait that has a check-in and no Auto-fix on (see
+    watched_block_problems, which runs the check). A case that stubs pr_state runs the check in process and reads out
+    here. pr is the PR the block names, or THIS_BRANCH for a wait from a bare ready call."""
+    if out.strip() == "":
+        return ["no CI block printed, want one naming %s and Auto-fix" % pr]
+    problems = []
+    reason = block_reason(out, problems)
+    if reason is None:
+        return problems
+    problems += expect(re.search(r"(?<!\w)%s(?!\w)" % re.escape(pr), reason) is not None,
+                       f"block reason does not name {pr}: {reason!r}")
+    problems += expect("Auto-fix" in reason, f"block reason does not name Auto-fix: {reason!r}")
+    problems += expect("no check-in is set" not in reason,
+                       f"block reason says no check-in is set, though one is: {reason!r}")
+    return problems
+
+
+def unavailable_text(ref):
+    """set_monitor's error when Auto-fix cannot be enabled for a PR ref: the app's own wording, a PreToolUse hook error
+    with is_error true, as local transcripts hold it. A check-in cannot clear this block, so the Stop must not hold."""
+    return ("PreToolUse:mcp__ccd_pr__set_monitor hook error: %s is shown in this session, but its repository could "
+            "not be matched to this session's folders, so Auto-fix can't be enabled for it. Tell the user that they can "
+            "count it as this session's work themselves (\"Linked by Claude\" on its row in the app), which works at "
+            "once." % ref)
+
+
 @case
 def CI128_bind_of_this_pr_alone_still_blocks():
     """CI128. a desktop session whose app binds this PR (mcp__ccd_pr__bind_pr, no error) and turns nothing on has no
@@ -5270,8 +5319,12 @@ def CI134_get_status_with_nothing_bound_still_blocks():
 @case
 def CI135_bound_pr_without_auto_fix_still_blocks():
     """CI135. a desktop session whose get_status reports this PR bound with monitor.auto_fix off is bound but not
-    watched, so the Stop still blocks"""
-    return desktop_block(desktop_wait(*app_call("get_status", {}, status_text(False))))
+    watched, so the Stop still blocks. With a CronCreate check-in set it still blocks: a timer does not turn Auto-fix
+    on (watched_block_problems)"""
+    status = app_call("get_status", {}, status_text(False))
+    problems = desktop_block(desktop_wait(*status))
+    checked = desktop_wait(*status, checkin("CronCreate"))
+    return problems + ["with a check-in: " + p for p in watched_block_problems(checked)]
 
 
 @case
@@ -5284,9 +5337,14 @@ def CI136_bind_outside_a_desktop_session_still_blocks():
 
 @case
 def CI137_open_wait_in_a_desktop_session_with_no_watcher_call_blocks():
-    """CI137. an open CI wait, no check-in and no app watcher call, in a desktop session: the block still fires. This
-    is the control for CI128 to CI131, and it passes on the code as it is"""
-    return desktop_block(desktop_wait())
+    """CI137. an open CI wait, no app watcher call, in a desktop session: the block still fires. Two waits: a ready
+    PR's (desktop_wait), which passes on the code as it is and is the control for CI128 to CI131; and a draft PR the
+    session opened with no check-in, whose create opens the wait the same way (CI151). The ready PR's wait with a
+    CronCreate check-in set also still blocks, since no call turned Auto-fix on (watched_block_problems)"""
+    draft = desktop([prompt("merge when green")] + opened("gh", head=OWN_HEAD, check_in=False))
+    problems = desktop_block(desktop_wait()) + ["draft create: " + p for p in desktop_block(draft, pr=CI_PR)]
+    checked = desktop_wait(checkin("CronCreate"))
+    return problems + ["ready, with a check-in: " + p for p in watched_block_problems(checked)]
 
 
 def monitor_off_text(ref):
@@ -5306,18 +5364,25 @@ def state_reader(state, log):
 @case
 def CI138_set_monitor_turning_auto_fix_off_still_blocks():
     """CI138. a desktop session whose set_monitor turns Auto-fix off for this PR leaves no watcher, so the Stop still
-    blocks for this PR. The off result's wording is a fixture (see monitor_off_text). The Auto-fix-on case is CI129"""
+    blocks for this PR. The off result's wording is a fixture (see monitor_off_text). The Auto-fix-on case is CI129.
+    With a CronCreate check-in set it still blocks (watched_block_problems)"""
     off = {"url": PR_URL, "auto_fix": False, "address_comments": False}
-    return desktop_block(desktop_wait(*app_call("set_monitor", off, monitor_off_text(PR_REF))), pr=CI_PR)
+    problems = desktop_block(desktop_wait(*app_call("set_monitor", off, monitor_off_text(PR_REF))), pr=CI_PR)
+    checked = desktop_wait(*app_call("set_monitor", off, monitor_off_text(PR_REF)), checkin("CronCreate"))
+    return problems + ["with a check-in: " + p for p in watched_block_problems(checked)]
 
 
 @case
 def CI139_errored_set_monitor_of_this_pr_still_blocks():
     """CI139. a desktop session whose set_monitor of this PR returned an error did not turn the watcher on, so the Stop
-    still blocks for this PR"""
+    still blocks for this PR, with no check-in. With a CronCreate check-in set, the app's real refusal (unavailable_text)
+    is silent: Auto-fix cannot be turned on for this PR, so a block could never clear"""
     inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
     rec = app_call("set_monitor", inp, "set_monitor failed: no access to %s" % PR_REF, is_error=True)
-    return desktop_block(desktop_wait(*rec), pr=CI_PR)
+    problems = desktop_block(desktop_wait(*rec), pr=CI_PR)
+    refused = app_call("set_monitor", inp, unavailable_text(PR_REF), is_error=True)
+    return problems + ["refused, with a check-in: "
+                       + p for p in expect_silent(desktop_wait(*refused, checkin("CronCreate")))]
 
 
 @case
@@ -5469,11 +5534,11 @@ def CI150_mcp_opened_pr_then_run_view_naming_its_head_branch_blocks():
 
 
 @case
-def CI151_opened_draft_pr_alone_starts_no_wait():
-    """CI151. a draft PR this session opened, with no read after it, starts no wait. Control: the same PR with a pending
-    checks read after it blocks and names the PR"""
-    run = opened("gh", head=OWN_HEAD)
-    return silent_with_control(run, run + status_read("checks", CI_PR, "pending"))
+def CI151_opened_draft_pr_alone_starts_a_wait():
+    """CI151. a draft PR this session opened, with no check-in and no read after it, starts a wait: Stop blocks and
+    names the PR. Control: the same create with a check-in after it is silent, since the check-in covers that wait"""
+    run = opened("gh", head=OWN_HEAD, check_in=False)
+    return expect_block(run) + ["control: " + p for p in expect_silent(run + [checkin(SEND_LATER)])]
 
 
 @case
@@ -5843,12 +5908,13 @@ def ci_in_process(records):
 
 @case
 def CI189_completed_read_of_another_pr_keeps_the_ready_wait_on_this_one():
-    """CI189. A ready call opens a wait on CI_PR, with no check-in. Then CI_OTHER_PR, which this session opened,
-    gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on CI_PR:
-    Stop blocks and names CI_PR. Scope first: the ready call alone blocks on CI_PR. Control: CI190"""
+    """CI189. A ready call opens a wait on CI_PR, with no check-in. Then CI_OTHER_PR, which this session opened with no
+    check-in, gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on
+    CI_PR: Stop blocks and names CI_PR. The other create has no check-in, since a check-in after it would cover the open
+    ready wait on CI_PR. Scope first: the ready call alone blocks on CI_PR. Control: CI190"""
     run = opened("gh", head=OWN_HEAD) + [ready()]
-    other = opened("gh", number=CI_OTHER_PR, head="feat-other") + status_read("checks", CI_OTHER_PR, "pending") \
-        + status_read("checks", CI_OTHER_PR, "pass")
+    other = opened("gh", number=CI_OTHER_PR, head="feat-other", check_in=False) \
+        + status_read("checks", CI_OTHER_PR, "pending") + status_read("checks", CI_OTHER_PR, "pass")
     return ["scope: " + p for p in expect_block(run)] \
         + ["subject: " + p for p in expect_block(run + other, not_named=(CI_OTHER_PR,))]
 
@@ -5918,6 +5984,140 @@ def CI194_read_without_r_from_the_prs_own_folder_opens_the_wait():
         + in_folder(opened("gh", number=OTHER_REPO_PR, head="feat-b", repo=OTHER_CI_REPO), FOLDER_B)
     return expect_block(base + in_folder(status_read("checks", FOLDER_PR, "pending"), FOLDER_A), pr=FOLDER_PR,
                         not_named=(OTHER_REPO_PR,))
+
+
+@case
+def CI195_push_of_the_pr_branch_alone_opens_a_wait():
+    """CI195. a draft PR this session opened on feat-own, with no check-in, then a push of feat-own that moves its head.
+    The push is the newer anchor, so Stop blocks and names the PR with no read after it. Control: the same push with a
+    check-in after it is silent, since the check-in covers the push's wait"""
+    run = opened("gh", head=OWN_HEAD, check_in=False) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    return expect_block(run) + ["control: " + p for p in expect_silent(run + [checkin(SEND_LATER)])]
+
+
+@case
+def CI196_push_of_another_branch_alone_opens_no_wait():
+    """CI196. a draft PR the session opened, its create covered by its check-in, then a push of feat-other, a branch
+    with no PR: the push ties to no PR, so Stop is silent. Control: the same create with a push of feat-own blocks (CI198)"""
+    base = opened("gh", head=OWN_HEAD)
+    return silent_with_control(base + pushed("feat-other", OLD_SHA, OWN_SHA),
+                               base + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+
+
+@case
+def CI197_rejected_push_of_the_pr_branch_opens_no_wait():
+    """CI197. a draft PR the session opened, its create covered by its check-in, then a push of feat-own that the remote
+    refuses: git prints `! [rejected]` and no new commit reaches the branch, so no run starts and Stop is silent.
+    Control: the same create with a push that lands blocks (CI198)"""
+    base = opened("gh", head=OWN_HEAD)
+    return silent_with_control(base + pushed_rejected(OWN_HEAD), base + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+
+
+@case
+def CI198_push_after_the_create_checkin_opens_a_new_wait():
+    """CI198. a draft PR this session opened, its create covered by a check-in, then a later push of feat-own: the push
+    is a newer anchor than the check-in, so Stop blocks and names the PR. A check-in covers only the anchors before it.
+    Control: a check-in after that push is silent"""
+    run = opened("gh", head=OWN_HEAD) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+    return expect_block(run) + ["control: " + p for p in expect_silent(run + [checkin(SEND_LATER)])]
+
+
+@case
+def CI199_desktop_push_of_the_pr_branch_blocks_and_names_auto_fix_first():
+    """CI199. a desktop session opened a draft PR with no check-in, then pushed feat-own. The one block is a desktop block:
+    its reason names Auto-fix before any check-in tool, and names no create_trigger (desktop_block, CI137)"""
+    run = desktop([prompt("merge when green")] + opened("gh", head=OWN_HEAD, check_in=False)
+                  + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+    return desktop_block(run, pr=CI_PR)
+
+
+@case
+def CI200_push_anchored_wait_costs_the_transcript_alone():
+    """CI200. cost: the block for a push of a draft PR's branch reads the transcript alone, measured as CI48 and CI178
+    measure their blocks: no process, no network, no write, and no file read but the transcript. A push-path check
+    that asks git or gh would fail this one and pass CI178"""
+    return reads_only_the_transcript([prompt("push the lane branch")]
+                                     + opened("gh", head=OWN_HEAD, check_in=False)
+                                     + pushed(OWN_HEAD, OLD_SHA, OWN_SHA))
+
+
+CI_CREATED_PR = "4773"  # a draft PR a session opens while CI_PR's ready wait is open (CI201); no fixture holds it
+RET_B = "5c1e0a22"  # the id of the CronCreate check-in on CI_CREATED_PR (CI201)
+THIS_BRANCH = "(this branch)"  # how a wait from a bare ready call, which names no PR number, appears in a block (CI202)
+
+
+def names_problems(out, text):
+    """The problems with the one block out prints when its reason does not hold text."""
+    problems = []
+    reason = block_reason(out, problems)
+    if reason is None:
+        return problems
+    return problems + expect(text in reason, f"block reason does not name {text!r}: {reason!r}")
+
+
+@case
+def CI201_draft_create_of_another_pr_keeps_the_ready_wait_auto_fix_ask():
+    """CI201. Finding F1: a draft create of another PR replaces a desktop ready wait and drops its Auto-fix ask."""
+    recs, _ = cron_set(RET_A)
+    # Scope: the ready wait with its CronCreate check-in alone prints the Auto-fix block naming CI_PR.
+    problems = ["scope: " + p for p in watched_out_problems(ci_in_process(desktop_wait(*recs)), CI_PR)]
+    # Subject: the create opens CI_CREATED_PR, which gets its own check-in. The ready wait on CI_PR is still open,
+    # with Auto-fix off, so the block naming CI_PR must still print.
+    draft_recs, _ = cron_set(RET_B, pr=CI_CREATED_PR)
+    records = desktop(desktop_wait(*recs) + opened("gh", number=CI_CREATED_PR, check_in=False) + draft_recs)
+    return problems + ["after the draft create: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
+
+
+@case
+def CI202_bare_ready_with_checkin_asks_auto_fix_for_this_branch():
+    """CI202. Finding F2: an open desktop wait from a bare `gh pr ready` with a check-in gets no Auto-fix ask."""
+    bare = ready(command="gh pr ready")
+    # Scope: the same bare ready with no check-in prints a block naming (this branch).
+    run_problems, out = ci_run(desktop_wait(ready_rec=bare))
+    problems = ["scope: " + p for p in run_problems + names_problems(out, THIS_BRANCH)]
+    # Subject: the same wait with a CronCreate check-in set. The block must name (this branch) and Auto-fix.
+    recs, _ = cron_set(RET_A)
+    return problems + ["with a check-in: " + p
+                       for p in watched_out_problems(ci_in_process(desktop_wait(*recs, ready_rec=bare)), THIS_BRANCH)]
+
+
+@case
+def CI203_fired_checkin_on_a_pr_merged_or_closed_by_hand_prints_no_auto_fix_block():
+    """CI203. Finding F3: a desktop ready wait with fired check-ins still asks for Auto-fix once its PR is merged or closed."""
+    recs, _ = cron_set(RET_A, fires_in=FIRED_AHEAD)
+    records = desktop_wait(*recs)
+    # Scope: with the PR open, the block naming CI_PR prints.
+    problems = ["scope: " + p for p in watched_out_problems(ci_in_process(records), CI_PR)]
+    # Subject: pr_state reads the PR as merged, then as closed. The PR has no run to wait on, so Stop prints nothing.
+    for state in ("merged", "closed"):
+        _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, [])})
+        problems += expect(out.strip() == "",
+                           f"PR {CI_PR} is {state} by hand and its check-in has fired, Stop printed: {out[:200]!r}")
+    return problems
+
+
+@case
+def CI204_bare_ready_with_checkin_then_set_monitor_or_refusal_asks_no_auto_fix():
+    """CI204. Finding F5: a bare `gh pr ready` with a CronCreate check-in, then the app's answer to set_monitor for this PR:
+    Auto-fix on, or refused. The bare wait's Auto-fix ask must then go, and the Stop prints nothing. app_watches and
+    app_refused match no bare wait, since its number is '', so the ask stays and the Stop still blocks.
+    Scope: with no set_monitor, the same wait blocks and names (this branch), as CI202 does.
+    Control: a numbered ready with the same check-in and Auto-fix on is silent, as CI129 does"""
+    bare = ready(command="gh pr ready")
+    recs, _ = cron_set(RET_A)
+    on = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    problems = ["scope: " + p
+                for p in watched_out_problems(ci_in_process(desktop_wait(*recs, ready_rec=bare)), THIS_BRANCH)]
+    numbered = ci_in_process(desktop_wait(*recs, *app_call("set_monitor", on, monitor_text(PR_REF))))
+    problems += expect(numbered.strip() == "",
+                       f"control: numbered ready with a check-in and Auto-fix on printed: {numbered[:200]!r}")
+    arms = (("Auto-fix on", app_call("set_monitor", on, monitor_text(PR_REF))),
+            ("refused", app_call("set_monitor", on, unavailable_text(PR_REF), is_error=True)))
+    for label, app in arms:
+        out = ci_in_process(desktop_wait(*recs, *app, ready_rec=bare))
+        problems += expect(out.strip() == "",
+                           f"bare ready with a check-in, then set_monitor {label}, the Stop printed: {out[:200]!r}")
+    return problems
 
 
 def paused_job(job_id, command):

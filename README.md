@@ -49,8 +49,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 Needs Windows Developer Mode (Settings > System > For developers), or an admin shell, for real
-symlinks. Without it, the script copies the files and installs a git `post-merge` hook that
-re-copies them after every pull on `main`.
+symlinks. Without it, the script copies the files. No installer writes a git `post-merge` hook;
+the session-start refresh re-runs `install.sh` to update the copies.
 
 ### macOS, Linux
 
@@ -102,7 +102,7 @@ CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet
 CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1
 PLAYWRIGHT_SKIP_BROWSER_GC=1
 MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git
-CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=92
+CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85
 ```
 
 The last three belong to decisions `playwright-install-once`, `session-messages` and
@@ -161,9 +161,9 @@ Once merged:
   fast-forwards local `main` and the live pin to `origin/main` when it can. It works in a
   detached child, so the session that starts it can load before the move ends. A session that
   starts after the child ends sees the move.
-* Local (copy mode, Windows without Developer Mode): the `post-merge` git hook copies the
-  changed files after your next `git pull` on `main`, and re-runs `install.ps1` itself if
-  `install.ps1` changed.
+* Local (copy mode, Windows without Developer Mode): the session-start refresh re-runs
+  `install.sh` once per new head of the pin, and that run copies the changed files. No git hook
+  is involved. A `post-merge` hook that an older `install.ps1` wrote is removed on its next run.
 * Cloud: the next new session runs the setup script, and each new or resumed session runs the `SessionStart` refresh hook; both pick up the change.
 
 ## The `merge` command
@@ -182,7 +182,7 @@ merge <pr> --confirm [--session NAME]   lock, claim, rebuild the records page, p
 merge <pr> --ready      mark a lane's draft ready after its review, and again after any return to draft: on the default branch, the records step and the repo's ready checks (a head that lacks main's tip but merges cleanly is kept, and no merge of main is made), then at most one push (none when its page is current) and the mark. Merges no PR, takes no lock.
 merge --unlock [BRANCH] remove the merge lock on BRANCH (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
 merge -C PATH <pr> ...  act in the checkout at PATH, not the one the process stands in. Works with every form above and with --lane-lint. The last -C wins.
-~/.claude/bin/merge <pr> --review-record --head SHA --kind K --guard yes|no [--round N:ROLE:MODEL:VERDICT ...] [--net-value V] [--post]
+~/.claude/bin/merge <pr> --review-record --head SHA [--kind docs-only] [--round N:ROLE:MODEL:VERDICT ...] [--net-value V] [--post]
                         print the review record for the head SHA that was reviewed. Exit 1 when the PR's live head is another sha.
                         --post posts it as a PR comment by REST, unless the PR's newest review log already matches it.
                         Without --post it posts nothing.

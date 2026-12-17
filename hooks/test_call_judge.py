@@ -67,6 +67,7 @@ Interface the hook must match:
   question_form._write_data reads it, so that write is judged like inline data (the section "a relative file_path").
 """
 import atexit
+import hashlib
 import json
 import os
 import re
@@ -91,6 +92,7 @@ import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py
 sys.path.insert(0, os.path.join(REPO, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import lease  # noqa: E402  the lease reader (hooks/lease.py): rule page-writer-only reads the page writer's lease with it
 import mutate_shared  # noqa: E402  the one copier of the hook family (hooks/mutate_shared.py guard_tree)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 ROOT = _test_temp.run_folder()
@@ -115,7 +117,6 @@ PAGE_URL = "https://claude.ai/artifact/waitpage"
 PAGE_REPO = os.path.join(ROOT, "page-repo")
 PAGE_ITEMS = "items"
 PAGE_ASKS = "asks"  # the ask collection (skills/waiting-page/SKILL.md, asks): a session's reply to an ask is written here
-os.makedirs(os.path.join(PAGE_REPO, ".git"))
 os.makedirs(os.path.join(PAGE_REPO, ".claude"))
 with open(os.path.join(PAGE_REPO, ".claude", "layout-extras.json"), "w", encoding="utf-8") as _f:
     json.dump({"kinds": {}, "waiting-page": PAGE_URL}, _f)
@@ -137,6 +138,41 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
                            "-c", "commit.gpgsign=false", *args],
                           capture_output=True, text=True, env=GIT_ENV, check=True)
+
+
+# The page writer of this suite's page checkouts: rule page-writer-only refuses an item write of the page unless the
+# session holds lease/triage on the checkout's origin (decision session-tiers, the page writer holds the triage lease).
+PAGE_WRITER = SID_A
+
+
+def hold_page_lease(repo, holder, origin=None):
+    """Make `repo` a checkout with one commit, with origin `origin` (a GitHub URL, read through an insteadOf rewrite to a
+    local bare) or the bare itself, and let `holder` take lease/triage there. The bare is this run's, so no lease read leaves
+    the machine. repo_name reads the origin URL from the config file, which the rewrite does not change."""
+    # A digest, not the repo and holder names: a UUID holder put both in the path twice, and on Windows git's push
+    # then fails at MAX_PATH ("unable to create temporary object directory").
+    key = os.path.basename(repo) + "\0" + holder
+    bare = os.path.join(ROOT, "lease-origin", hashlib.sha256(key.encode("utf-8")).hexdigest()[:16] + ".git")
+    fresh = not os.path.isdir(bare)  # a second call for the same repo and holder only checks the origin
+    if fresh:
+        os.makedirs(os.path.dirname(bare), exist_ok=True)
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True, env=GIT_ENV)
+    if not os.path.isdir(os.path.join(repo, ".git")):
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "fixture: waiting page")
+    if origin is None:
+        if not git(repo, "remote").stdout.strip():
+            git(repo, "remote", "add", "origin", bare)
+    else:
+        if not git(repo, "remote").stdout.strip():
+            git(repo, "remote", "add", "origin", origin)
+        git(repo, "config", "url.%s.insteadOf" % bare, origin)
+    if fresh:
+        lease.take(repo, "origin", "triage", holder)
+
+
+hold_page_lease(PAGE_REPO, PAGE_WRITER)
 
 
 def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None, notes=None, todo=None):
@@ -213,11 +249,16 @@ def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visib
 PAGE_ORIGIN_URL = "https://github.com/swlshiv/claude-settings.git"
 
 
-def origin_page_repo():
-    """The page repo whose origin is PAGE_ORIGIN_URL. make_repo caches it by name, so one repo per run."""
-    repo = make_repo("page-origin", page=PAGE_URL)
-    if not git(repo, "remote").stdout.strip():
-        git(repo, "remote", "add", "origin", PAGE_ORIGIN_URL)
+def origin_page_repo(holder=None):
+    """The page repo whose origin is PAGE_ORIGIN_URL. make_repo caches it by name, so one repo per run. With `holder`,
+    the repo is its own copy whose lease/triage `holder` holds (rule page-writer-only), for a guard call that writes the page."""
+    if holder is None:
+        repo = make_repo("page-origin", page=PAGE_URL)
+        if not git(repo, "remote").stdout.strip():
+            git(repo, "remote", "add", "origin", PAGE_ORIGIN_URL)
+        return repo
+    repo = make_repo("page-origin-" + holder, page=PAGE_URL)
+    hold_page_lease(repo, holder, origin=PAGE_ORIGIN_URL)
     return repo
 
 
@@ -906,11 +947,11 @@ def transcript_file(name, records):
     return path
 
 
-def sc_box_transcript(name, results):
+def sc_box_transcript(name, results, sent=True):
     """A session transcript file of `name`: the user's ask, the turn's delivered send to the page writer (so the route
     check passes and the search-claim check is what a case tests), then one Bash call per (command, result, error) of
     `results`."""
-    records = [ask_record(), *writer_sent_records()]
+    records = [ask_record(), *(writer_sent_records() if sent else [])]
     for index, (command, text, error) in enumerate(results):
         use = "sc%d" % index
         records.append({"type": "assistant", "message": {"role": "assistant", "content": [
@@ -946,7 +987,8 @@ def case_question_box_prose_none_with_no_search_is_refused():
 
 def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
     # Control: the box's Sheet check none, backed by the tool's 0 hits line over the sheet, passes.
-    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_ZERO), answer=ALLOW)
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET),
+                                transcript=pw_transcript("sc-box-zero-pw", [PW_BACKING], with_zero_sheet=True)), answer=ALLOW)
     check("question box: a Sheet check none backed by item-search 0 hits over the sheet is allowed",
           r.code == 0 and not (r.deny() or {}), detail(r))
 
@@ -991,11 +1033,82 @@ def case_question_box_incident_none_naming_the_sheet_is_refused():
           sc_box_refused(r), detail(r))
 
 
+# The box also rests on a --prior-work run (decision shared-savings-every-surface, slice S4): the spawn guard's own reader,
+# search_claims.prior_run_gap, over the box's words less the form's labels. The result text is the tool's, sources line first.
+PW_RESULT = "sources searched: 11/11\n%s\nsources searched: 11/11\n%d hits in docs/decisions for %s"
+PW_BACKING = ("ship change today guard touches needs word", PW_RESULT % ("pull request #1 (merged): ship the change", 1, "ship change today guard"))
+PW_LABELS_ONLY = ("goal problem gain lose departs", PW_RESULT % ("", 0, "goal problem gain lose departs"))
+PW_PARTIAL = ("ship change today guard touches needs word", "sources searched: 10/11\nunknown: pull requests (gh failed)\n"
+              "sources searched: 10/11\n0 hits in docs/decisions for ship change today guard")
+
+
+def pw_transcript(name, runs, with_zero_sheet=False, sent=True):
+    """A session transcript with one `bin/item-search --prior-work <words>` call per (words, result) of `runs`."""
+    results = [("bin/item-search --prior-work " + words, text, False) for words, text in runs]
+    if with_zero_sheet:
+        results.append(('bin/item-search "merge queue"', "0 hits in %s for merge queue" % SC_BOX_SHEET, False))
+    return sc_box_transcript(name, results, sent)
+
+
+def pw_refused(r):
+    d = r.deny() or {}
+    return d.get("permissionDecision") == "deny" and "prior-work-at-answer" in r.reason()
+
+
+def case_question_box_prior_work():
+    # Catches: a box that reaches the owner with no --prior-work run this session over its words, so a pull request, branch or
+    # ruling that settles it was never looked for (the step's mistake). Old box: all three refused cases below pass the judge.
+    cases = (("no run at all", SC_BOX_UNSEARCHED, True), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True),
+             ("a run that left sources unread", pw_transcript("pw-partial", [PW_PARTIAL]), True),
+             ("a run that shares the box's roots", pw_transcript("pw-backing", [PW_BACKING]), False))
+    for label, transcript, refused in cases:
+        r = run_hook(question_input(transcript=transcript), answer=ALLOW)
+        check("question box prior work: %s is %s" % (label, "refused on prior-work-at-answer" if refused else "allowed"),
+              pw_refused(r) if refused else (r.code == 0 and not (r.deny() or {})), detail(r))
+    # Catches: one backed question covering an unbacked one in the same box (the check joined every question's words).
+    two = {"questions": [good_box()["questions"][0], good_box(goal="Goal: rename the merge queue reader",
+                                                               problem="Problem (risk): the rename moves the queue reader across every lane",
+                                                               based=("Based on (read): the reader has two callers (lib/queue.py:9)",),
+                                                               departs="Departs from: lib/queue.py:read_queue — the reader gets a new name",
+                                                               options=[{"label": "Rename it (Recommended)", "description": "Gain: one name for the reader. Lose: old links break."},
+                                                                        {"label": "Keep it", "description": "Gain: links stay. Lose: two names for the reader."}])["questions"][0]]}
+    r = run_hook(question_input(box=two, transcript=pw_transcript("pw-two", [PW_BACKING])), answer=ALLOW)
+    check("question box prior work: a run that backs one question of two refuses the box", pw_refused(r), detail(r))
+    # Catches: a run with a source left unknown backing no box, though the box names that source (the spawn guard passes `named`).
+    named = good_box(problem=PROBLEM_LINE + ", and the pull requests hold nothing on it")
+    r = run_hook(question_input(box=named, transcript=pw_transcript("pw-named", [PW_PARTIAL])), answer=ALLOW)
+    check("question box prior work: a run whose unknown source the box names backs it", r.code == 0 and not (r.deny() or {}), detail(r))
+    r = run_hook(question_input(), answer=ALLOW)  # no transcript path: unknown is not refused
+    check("question box prior work: no transcript path is allowed", r.code == 0 and not (r.deny() or {}), detail(r))
+
+
+def case_question_box_prior_work_reads_the_transcript_once():
+    # Catches: a check that reads the transcript more than once per question, or past the first run that backs (the cost the
+    # decision states: one transcript read per question). Old code has no such read, so the count is 0 there.
+    import guard_search_claim
+    search_claims = guard_search_claim._search_claims()
+    transcript = pw_transcript("pw-once", [PW_BACKING] * 3)
+    opened = []
+    real = search_claims.prior_run_searches
+
+    def counting(path, session=""):
+        opened.append(path)
+        return real(path, session)
+    search_claims.prior_run_searches = counting
+    try:
+        why = guard_search_claim.prior_box_refusal([GOAL_LINE + "\n" + PROBLEM_LINE], transcript)
+    finally:
+        search_claims.prior_run_searches = real
+    check("question box prior work: the check opens the session transcript once and finds it backed",
+          why == "" and opened == [transcript], "refusal=%r opened=%r" % (why, opened))
+
+
 # The route check (call_judge _box_route_refusal) in the hook. Its transcripts: one turn with no send to the page writer,
 # and the same turn with a delivered send to the writer.
 ROUTE_RULE_TEXT = "Pick guard: a question to the owner was not sent to the page writer"
 ROUTE_NO_SEND = transcript_file("route-no-send", [ask_record()])
-ROUTE_SENT = transcript_file("route-sent", [ask_record(), *writer_sent_records()])
+ROUTE_NO_SEND_RUN = pw_transcript("route-no-send-run", [PW_BACKING], sent=False)  # a prior-work run, no send to the writer
+ROUTE_SENT = pw_transcript("route-sent", [PW_BACKING])  # the writer send, plus a prior-work run so the box passes the S4 check too
 
 
 def case_box_route_refuses_a_main_box_with_no_send_to_the_writer():
@@ -1017,7 +1130,7 @@ def case_box_route_sent_box_reaches_the_model_judge():
 
 def case_box_route_skips_an_agent_box():
     # Control: an agent's box (agent_id set) is not this session's question, so the route check does not run on it.
-    r = run_hook(question_input(agent="agent_route1", transcript=ROUTE_NO_SEND), answer=ALLOW)
+    r = run_hook(question_input(agent="agent_route1", transcript=ROUTE_NO_SEND_RUN), answer=ALLOW)
     check("question box: an agent's box with no send to the page writer is not refused by the route check",
           r.code == 0 and not r.deny(), detail(r))
 
@@ -3449,7 +3562,8 @@ def main():
                  case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
                  case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
-                 case_question_departs, case_question_box_prose_none_with_no_search_is_refused,
+                 case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,
+                 case_question_box_prose_none_with_no_search_is_refused,
                  case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
                  case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
                  case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,

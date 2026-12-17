@@ -574,6 +574,23 @@ class Scope(FlagAsserts, unittest.TestCase):
             with self.subTest(path=p):
                 self.assertFlags(run([p], existing=[p]), want_true=["guard"])
 
+    # merge.py loads each family file beside itself with load_family("<name>") (decision merge-split-by-family). A copied guard tree
+    # holds merge.py and the files GUARD_READ_FILES names, so a family file the list leaves out is missing there, and the load fails.
+    # Named failure: merge.py loads a family file that GUARD_READ_FILES does not name.
+    def test_every_merge_family_file_merge_loads_is_a_guard_read_file(self):
+        with open(os.path.join(HERE, "..", "merge", "merge.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        loaded = [node.args[0].value for node in ast.walk(tree)
+                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "load_family"
+                  and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)]
+        self.assertTrue(loaded, "merge/merge.py loads no family file with load_family, so the scope is unknown")
+        listed = set(guard_read_files())
+        for name in loaded:
+            with self.subTest(name=name):
+                self.assertIn("merge/" + name, listed,
+                              f"merge/merge.py loads {name} with load_family, but GUARD_READ_FILES does not name merge/{name}: "
+                              "a copied guard tree has no such file, so the load fails")
+
     # hooks/guard.py role_agent_keys reads every top-level agents/*.md of the checkout, and ci-scope.sh's arm names only today's ten. So an
     # edit to an agents file the arm does not name sets `guard` and `checks_guard` too. agents/scout.md is a fixture name: no such file is
     # tracked. It is an edit (`existing`): a new file under agents/ (a landed dir) sets `guard` through the landed-dirs rule.
@@ -657,7 +674,14 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # Map gaps found in review: each path is read by a suite in another job.
     def test_merge_tool_change_turns_on_the_suites_that_load_it(self):
-        self.assertFlags(run(["merge/merge.py"]), want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
+        # merge.py loads merge/merge_lane_lint.py (decision merge-split-by-family), so the sibling sets merge.py's flags, new file and edit alike.
+        want = run(["merge/merge.py"])
+        self.assertFlags(want, want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
+        with self.subTest(path="merge/merge_lane_lint.py", existing=False):
+            self.assertEqual(run(["merge/merge_lane_lint.py"]), want)
+        with self.subTest(path="merge/merge_lane_lint.py", existing=True):
+            self.assertEqual(run(["merge/merge_lane_lint.py"], existing=["merge/merge_lane_lint.py"]),
+                             run(["merge/merge.py"], existing=["merge/merge.py"]))
 
     def test_layout_change_turns_on_the_guard_and_merge_suites(self):
         for path in ("lint/layout.json", "lint/layout.py"):
@@ -2100,17 +2124,49 @@ def census_mentions(expr, names):
 
 
 def census_anchors(tree):
-    """The names that reach the repository: CENSUS_ANCHORS, and each module-level name whose value mentions one of them or __file__."""
-    anchors = set(CENSUS_ANCHORS)
+    """The names that reach the repository: each module-level name whose value mentions one of them or __file__, and each CENSUS_ANCHORS
+    name the module does not assign at module level. A module that binds ROOT to a run folder (`ROOT = run_folder()`) has no repository
+    ROOT, so its ROOT is no anchor."""
+    values = {}  # module-level name -> the values assigned to it
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            values.setdefault(node.targets[0].id, []).append(node.value)
+    anchors = set(CENSUS_ANCHORS) - set(values)
     grew = True
     while grew:
         grew = False
-        for node in tree.body:
-            if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
-                    and node.targets[0].id not in anchors and census_mentions(node.value, anchors | {"__file__"})):
-                anchors.add(node.targets[0].id)
+        for name, vals in values.items():
+            if name not in anchors and any(census_mentions(v, anchors | {"__file__"}) for v in vals):
+                anchors.add(name)
                 grew = True
     return anchors
+
+
+def census_call_locals(tree, anchors):
+    """id(call) -> the names a def binds to a value that reaches the repository, for each call inside that def: a helper's
+    `root = os.path.dirname(HERE)` reaches it as HERE does, and only inside that def. The innermost def's names win; a call in no def maps
+    to nothing."""
+    owner, assigns = {}, {}  # id(call) -> id of its innermost def; id(def) -> its single-name assignments
+    stack = [(tree, None)]
+    while stack:  # one pass over the tree, carrying the innermost def
+        node, fn = stack.pop()
+        if isinstance(node, ast.Call) and fn is not None:
+            owner[id(node)] = id(fn)
+        elif isinstance(node, ast.Assign) and fn is not None and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            assigns.setdefault(id(fn), []).append(node)
+        inner = node if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else fn
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+    names = {}
+    for key, nodes in assigns.items():
+        found, grew = set(), True
+        while grew:
+            grew = False
+            for node in nodes:
+                if node.targets[0].id not in found | anchors and census_mentions(node.value, anchors | found | {"__file__"}):
+                    found.add(node.targets[0].id)
+                    grew = True
+        names[key] = frozenset(found)
+    return {call: names.get(fn, frozenset()) for call, fn in owner.items()}
 
 
 def import_time_nodes(stmts):
@@ -2128,6 +2184,27 @@ def import_time_nodes(stmts):
             yield node
             stack.extend(child for child in ast.iter_child_nodes(node)
                          if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)))
+
+
+def import_time_closure(root, roots, folders):
+    """-> the repo files the roots import when they load, the roots included: the sibling of import_closure. Each module counts its
+    import-time imports (import_time_nodes, with imported_names on each import and call). The selector counts every import at any depth,
+    because its own lazy imports run in its functions. A module name counts only when it resolves under `folders`, as in import_closure."""
+    found, todo = set(roots), list(roots)
+    while todo:
+        rel = todo.pop()
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        nodes = ast.walk(tree) if rel == SELECTOR else import_time_nodes(tree.body)
+        for node in nodes:
+            if not isinstance(node, (ast.Import, ast.ImportFrom, ast.Call)):
+                continue
+            for name in imported_names(node):
+                hit = repo_module(root, name, folders)
+                if hit and hit not in found:
+                    found.add(hit)
+                    todo.append(hit)
+    return found
 
 
 def census_import_targets(node, stems):
@@ -2166,15 +2243,15 @@ def census_anchored_listing(call, anchors):
     return is_listing and census_anchored(root, anchors)
 
 
-def census_anchored(expr, anchors):
-    """True when an expression reaches the repository: an anchor name, `os.curdir`, or the relative root '.'. An attribute reaches it by its
-    attribute name, as a module's anchors do."""
+def census_anchored(expr, anchors, local=frozenset()):
+    """True when an expression reaches the repository: an anchor name, a name `local` (bound in the def the expression sits in), `os.curdir`,
+    or the relative root '.'. An attribute reaches it by its attribute name, as a module's anchors do, never by a local name."""
     if expr is None:
         return False
     for n in ast.walk(expr):
         if isinstance(n, ast.Constant) and n.value == ".":
             return True
-        if isinstance(n, ast.Name) and n.id in anchors | {"__file__"}:
+        if isinstance(n, ast.Name) and n.id in anchors | local | {"__file__"}:
             return True
         if isinstance(n, ast.Attribute) and (n.attr in anchors or (isinstance(n.value, ast.Name) and n.value.id == "os" and n.attr == "curdir")):
             return True
@@ -2227,6 +2304,7 @@ def census_hits(files):
         except SyntaxError:
             continue
     anchors = {rel: census_anchors(tree) for rel, tree in trees.items()}
+    local_of = {rel: census_call_locals(tree, anchors[rel]) for rel, tree in trees.items()}  # a listing's root may be bound in its def
     stems = {}
     for rel in trees:
         stems.setdefault(os.path.splitext(os.path.basename(rel))[0], []).append(rel)
@@ -2269,7 +2347,8 @@ def census_hits(files):
             is_listing, root = census_listing(call)
             if is_listing:
                 names = {n.id for n in ast.walk(root) if isinstance(n, ast.Name)} if root is not None else set()
-                out.append((call, True, census_anchored(root, anchors[rel]), [p for p in params if p in names]))
+                out.append((call, True, census_anchored(root, anchors[rel], local_of[rel].get(id(call), frozenset())),
+                            [p for p in params if p in names]))
                 continue
             keys = targets(call, rel)
             if keys:
@@ -2352,15 +2431,35 @@ def census_files(root=REPO):
     return files
 
 
+# The entries of WHOLE_TREE_SUITES that census_hits does not find. The census stays static: it sees no call into another module's top
+# level, and no listing reached through a load_family alias (`_m.os.walk`). Each name here still lists the repository, or is kept on
+# the conservative side, so the queue runs it. Ratchet: a named suite that the census starts to find must leave this set.
+# copy-of: hooks/mutate_guard.py: the seven list entries the static census cannot see, a subset of WHOLE_TREE_SUITES; no pointer can name them
+CENSUS_BLIND_SUITES = frozenset((
+    "lint/test_report_guard_review.py",  # install_layout lists lint/ and hooks/ via a for-loop root (test:308); no census rule binds it
+    "merge/test_review_tally.py",  # imports test_merge, whose top level calls audit.cite_homes() (test_merge.py:48): lists output-styles/
+    "merge/test_lost_work.py",  # the same import-time listing, through test_merge.py:48
+    "merge/test_lane_lint.py",  # lane_lint, tool_key and tool_files walk the tool tree (merge_lane_lint.py, `_m.os.walk`) via load_family
+    "merge/test_ledger_out.py",  # kept: no in-process listing in a full run; child processes are not traced
+    "merge/test_merge_beat.py",  # kept: no in-process listing in a full run; its child job is not traced
+    "merge/test_combine_train.py",  # kept: no in-process listing in a full run (109 tests); its child merge runs are not traced
+))
+
+
 class WholeTreeCensus(unittest.TestCase):
-    """WHOLE_TREE_SUITES lists exactly the suites that census_hits finds in the tracked tree: a suite that lists the repository's own
-    files goes red on a file no Python import reaches (hooks/test_nowindow.py on a bare `gh` start in merge/merge.py), so the queue
-    always runs it. A listing inside a string is no read (merge/test_merge.py holds one, in a fixture)."""
+    """WHOLE_TREE_SUITES lists the suites that census_hits finds in the tracked tree, plus exactly CENSUS_BLIND_SUITES: a suite that lists
+    the repository's own files goes red on a file no Python import reaches (hooks/test_nowindow.py on a bare `gh` start in
+    merge/merge.py), so the queue always runs it. A listing inside a string is no read (merge/test_merge.py holds one, in a fixture)."""
 
     def test_whole_tree_suites_are_the_suites_the_census_finds(self):
         found = census_hits(census_files())
-        self.assertEqual(sorted(found), sorted(whole_tree_suites()),
-                         "WHOLE_TREE_SUITES must name each suite that lists the repository's own files; the census finds %s" % sorted(found))
+        listed = set(whole_tree_suites())
+        self.assertEqual(sorted(found - listed), [],
+                         "WHOLE_TREE_SUITES must name each suite that lists the repository's own files; "
+                         "the census finds these and the list lacks them")
+        self.assertEqual(sorted(listed - found), sorted(CENSUS_BLIND_SUITES),
+                         "WHOLE_TREE_SUITES minus the census's finds must be CENSUS_BLIND_SUITES exactly "
+                         "(a named suite the census finds leaves the set)")
         self.assertEqual(census_hits({"hooks/test_x.py": "S = '''os.walk(REPO)'''\n# os.walk(REPO)\n"}), set(),
                          "a listing inside a string or a comment is no read")
 
@@ -2378,6 +2477,23 @@ class WholeTreeCensus(unittest.TestCase):
                          "a listing in a def that no import-time code calls is no read at import")
         unlisted = "import os\n\n\ndef test_root():\n    root = os.path.dirname(__file__)\n    return root\n"
         self.assertEqual(census_hits({"hooks/test_d.py": unlisted}), set(), "a root that no listing reads is no read")
+
+    # Named failure: four suites list the repository through a root bound inside a def, and the census saw none of them. A root bound in
+    # a def reaches the repository as its value does.
+    def test_a_root_bound_in_a_def_from_the_file_lists_the_repository(self):
+        walk = "import os\n\n\ndef test_walks():\n    root = os.path.dirname(__file__)\n    return list(os.walk(root))\n"
+        self.assertEqual(census_hits({"hooks/test_c.py": walk}), {"hooks/test_c.py"},
+                         "a listing of a root bound in the def from __file__ reads the repository")
+        helper = ("import os\nHERE = os.path.dirname(__file__)\n\n\ndef tree(folder):\n    repo = os.path.dirname(HERE)\n"
+                  "    return os.listdir(os.path.join(repo, folder))\n\n\ndef test_names():\n    return tree('hooks')\n")
+        self.assertEqual(census_hits({"lint/test_e.py": helper}), {"lint/test_e.py"},
+                         "a listing of a root bound in the def from a module anchor (HERE) reads the repository")
+
+    # Control: a root named ROOT that a run folder binds is no repository root, so a listing under it reads no repository file.
+    def test_a_root_named_root_from_a_run_folder_is_no_hit(self):
+        run = "import os\nROOT = make_run_folder()\n\n\ndef test_lists():\n    base = os.path.join(ROOT, 'x')\n    return os.listdir(base)\n"
+        self.assertEqual(census_hits({"hooks/test_f.py": run}), set(),
+                         "a listing under a root named ROOT that a run folder binds reads no repository file")
 
 
 def successor_tree(name, selector_text=None):
@@ -2457,9 +2573,13 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         self.assertNotEqual(self.suites_of(got), "all", "control: a selector that answers inside the limit gives no `all`")
 
     def test_a_change_to_the_selector_or_any_file_it_imports_gives_all(self):
-        # Named failure: an edit to the selector, or to a module it imports, changes what the selector picks, so the run can no longer
-        # trust the picks, and every suite runs. The closure is the selector's own import closure: its imports at any depth.
-        closure = import_closure(REPO, [SELECTOR], ["hooks", "lint", "testing"])
+        # Named failure: an edit to the selector, or to a module it loads, changes what the selector picks, so the run can no longer
+        # trust the picks, and every suite runs. The closure is import_time_closure: each module's import-time imports, and every import
+        # at any depth in the selector itself. Not walked: a lazy import in any other module of the closure. hooks/_nowindow.py loads
+        # limits, guard_load_brake and guard_stream inside functions, and those run only when the disk watch is on, which CI never does.
+        # The CI selector run loads 5 repo modules, none of them those (measured with CI=true). ci-scope.sh's arm also lists
+        # hooks/cut_list.py and hooks/git_bash.py, which only a lazy import reaches: this walk does not check them, so they stay as extras.
+        closure = import_time_closure(REPO, [SELECTOR], ["hooks", "lint", "testing"])
         self.assertIn(SELECTOR, closure)
         self.assertGreater(len(closure), 1, "the selector imports at least one module of its own")
         for p in sorted(closure):
@@ -2897,10 +3017,13 @@ class ModTestsRunsEveryCheck(unittest.TestCase):
 # above stay about the base flags.
 LINT_FLAGS = ("lint_red_run", "lint_plan_refuter", "lint_ruling_kind", "lint_comment_narration")
 LINT_STEPS = {  # flag -> the `name:` of each step it controls in checks.yml
-    "lint_red_run": ("Red-run trailer",),
+    "lint_red_run": ("Red-run trailer", "Kept growth suite"),
     "lint_plan_refuter": ("Plan refuter line",),
     "lint_ruling_kind": ("Ruling kind check",),
     "lint_comment_narration": ("Comment narration check", "Copied lists check", "Time-pinned new-finding check"),
+}
+LINT_EXTRA = {  # step -> the condition it adds to its flag and pull request: a suite also skips a records-only change
+    "Kept growth suite": {"needs.scope.outputs.records_only_skip != 'true'"},
 }
 
 
@@ -2995,9 +3118,21 @@ class LintStepScope(unittest.TestCase):
 
 
 def conjuncts(value):
-    """The `&&` parts of one `${{ ... }}` expression, each stripped, as a set. None when the value is no such expression."""
+    """The `&&` parts of one `${{ ... }}` expression, each stripped of its grouping parentheses, as a set. None when the value is no such expression."""
     m = re.fullmatch(r"\$\{\{(.*)\}\}", value or "")
-    return None if m is None else {part.strip() for part in m.group(1).split("&&")}
+    return None if m is None else {part.strip().strip("()").strip() for part in m.group(1).split("&&")}
+
+
+def if_without_suites_term(value):
+    """The `${{ ... }}` value with the suites term a suite step ends in taken off (split.drop_suites_term, the one home of that read).
+    The term is a suite's own scope, which test_checks_step_scope.py checks, so the flag and pull-request conjuncts compare without it.
+    A value with no term comes back as it is. A value that is only the term comes back as it is too, so its flag is missing and the
+    comparison fails."""
+    m = re.fullmatch(r"\$\{\{(.*)\}\}", value or "")
+    if m is None:
+        return value
+    expr = split.drop_suites_term(m.group(1).strip())
+    return value if expr is None else f"${{{{ {expr} }}}}"
 
 
 class LintStepWorkflow(unittest.TestCase):
@@ -3030,7 +3165,8 @@ class LintStepWorkflow(unittest.TestCase):
             for name in names:
                 with self.subTest(step=name):
                     raw = self.step_if(name)
-                    self.assertEqual(conjuncts(raw), {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"},
+                    want = {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"} | LINT_EXTRA.get(name, set())
+                    self.assertEqual(conjuncts(if_without_suites_term(raw)), want,
                                      f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
 
     def test_the_scope_job_declares_each_lint_flag(self):

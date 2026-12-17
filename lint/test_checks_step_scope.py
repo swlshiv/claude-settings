@@ -189,7 +189,7 @@ NO_MD = [
 
 # The audit's NAMES-ONLY steps: each names a file, or copies only hooks/ and lint/ files, which already set `code`.
 NAMES_ONLY = [
-    'Windows split guard',
+    'Windows split suite',
     'Hook stub check',
     'Cut list check',
 ]
@@ -232,7 +232,7 @@ MUST_STAY_UNSCOPED = [
     'Mutation replay fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Mutation CI report fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Record stamp engine fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
-    'Scanner trap lint',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
+    'Scanner trap suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Record stamp action fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
 ]
 
@@ -483,7 +483,7 @@ MAIN_STEPS = [
     'Debt notes union merge fixture suite',
     'Job runner fixture suite (bin/ci-job)',
     'Rule mechanization audit',
-    'Windows split guard',
+    'Windows split suite',
     'all-jobs-passed job list check',
     'all-jobs-passed job list fixture suite',
     'Scope detector fixture suite',
@@ -491,6 +491,7 @@ MAIN_STEPS = [
     'Touched-test selector fixture suite',
     'Nightly skip fixture suite',
     'rm shim fixture suite',
+    'gh shim App token suite',
     'Mutation verdict fixture suite',
     'Mutation report-mode fixture suite',
     'Mutation JS engine fixture suite',
@@ -528,6 +529,7 @@ MAIN_STEPS = [
     'Mutant anchor census',
     'Mutant anchor census fixture suite',
     'Red-run trailer',
+    'Kept growth suite',
     'Plan refuter line',
     'Map check',
     'Layout fixture suite',
@@ -584,11 +586,12 @@ MAIN_STEPS = [
     'No-window spawn check',
     'PowerShell syntax check, install.ps1',
     'Pointer encoding test, install.test.ps1',
+    'Install thin start suite',
     'STE lint',
     'STE lint action fixture suite',
     'Playwright setup action suite',
     'Record stamp engine fixture suite',
-    'Scanner trap lint',
+    'Scanner trap suite',
     'Record stamp action fixture suite',
     'Stable workflow move job suite',
     'Opt-in CI template fixture suites',
@@ -1002,10 +1005,7 @@ class StepNames(ChecksStepBase):
 # ready-list name (merge.readyChecks) or a guard family, and other pins read that name.
 CHECK_WORDS = ("check", "checks")
 SUITE_WORDS = ("suite", "suites")
-SUITE_NAME_EXCEPTIONS = {
-    ("checks", "Windows split guard"): "the guard's own test file; the name is the ready-list name of that guard",
-    ("checks-rest", "Scanner trap lint"): "a node test file named for the lint it runs; the name is a ready-list name",
-}
+SUITE_NAME_EXCEPTIONS = {}
 
 
 def all_job_steps():
@@ -1703,7 +1703,7 @@ HANG_SHORT_CAPS = (
     ("checks", "Code-check tools", "5"),
     ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
     ("checks-macos", "Record stamp engine fixture suite", "5"),
-    ("checks-windows", "Session start freshness cases (caseF1, caseG1) suite", "3"),
+    ("checks-windows", "install.sh Windows cases (session start, no-gap, user PATH) suite", "20"),
     ("checks-guard-progress", "Guard progress beat suite", "8"),  # a 394 s suite, in its own job rather than a shard's
     ("checks-windows-rest-2", "Record stamp engine fixture suite", "5"),
 )
@@ -1733,19 +1733,26 @@ def python_test_suite(path):
 # The suite steps no suites term reaches, each with its reason. Each step's if: names no suites term: it runs on every run that is not
 # records-only, or on its own scope flag, as its reason says. The selector picks only Python test suites (python_test_suite), so a step
 # that runs any other suite is always-on: the selector cannot see its helpers. Each name must be a suite step of a split job that runs a
-# non-Python file; a stale name fails (SuiteStepsNameTheirOwnSuite.test_each_always_on_step_is_a_real_non_python_suite_step).
+# non-Python file; a stale name fails (SuiteStepsNameTheirOwnSuite.test_each_always_on_step_is_a_real_suite_step_of_its_kind).
 ALWAYS_ON_SUITE_STEPS = {
     "Record stamp engine fixture suite": "a Node suite (actions/stamp/test_stamp.mjs), on every run that is not records-only",
-    "Scanner trap lint": "a Node suite (lint/test_scanner_traps.mjs), on every run that is not records-only",
+    "Scanner trap suite": "a Node suite (lint/test_scanner_traps.mjs), on every run that is not records-only",
     "Record stamp action fixture suite": "a shell suite (actions/stamp/test_action.sh), on every run that is not records-only",
     "sim-test fixture suite": "a shell suite (lint/test_sim_test.sh), on its own shell_macos flag, not on the suites term",
     "Opt-in CI template fixture suites": "the selector cannot see their helpers: its shell and Node suites run on every run that is not records-only",
 }
+# The Python suite steps that name no suites term either. The selector reads a test file's imports and reads (hooks/mutate_guard.py), so it
+# cannot follow the runner files that lint/test_zero_case_runs.py takes from a list in a loop: a term would skip the step on a queue run
+# that changes one of them. Each name must be a suite step of a split job that runs only Python test files.
+LOOP_READ_SUITE_STEPS = {
+    "Zero-case runs suite": "its runner files come from the RUNNERS list in a loop, which the selector cannot follow: it runs on every run that is not records-only",
+}
+UNTERMED_SUITE_STEPS = {**ALWAYS_ON_SUITE_STEPS, **LOOP_READ_SUITE_STEPS}
 
 
 class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
     """Reading stated here (the brief's literal reading): every suite step of the split jobs, flag-gated or not, names its own suite in
-    its if:, except the ALWAYS_ON_SUITE_STEPS names. The plan's narrower reading (the 65 steps whose only scope read is the records-only
+    its if:, except the UNTERMED_SUITE_STEPS names. The plan's narrower reading (the 65 steps whose only scope read is the records-only
     skip) is an Input Needed item. A step's own suite is the one its run line names (test_ci_scope.suite_paths)."""
 
     def suite_steps_of_split_jobs(self):
@@ -1763,7 +1770,7 @@ class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
     def test_every_suite_step_names_its_own_suite_and_no_other(self):
         for job, st in self.suite_steps_of_split_jobs():
             name = identity(st)
-            if name in ALWAYS_ON_SUITE_STEPS:
+            if name in UNTERMED_SUITE_STEPS:
                 continue
             paths = suite_paths(st)
             with self.subTest(job=job, step=name):
@@ -1775,15 +1782,21 @@ class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
                 self.assertIn("needs.scope.outputs.suites == 'all'", raw, "%s / %r: the term takes every step on suites all" % (job, name))
                 self.assertIn(RECORDS_ONLY_CONDITION, raw, "%s / %r keeps the records-only skip beside its term" % (job, name))
 
-    def test_each_always_on_step_is_a_real_non_python_suite_step(self):
+    def test_each_always_on_step_is_a_real_suite_step_of_its_kind(self):
+        """A step in ALWAYS_ON_SUITE_STEPS runs a suite that is not Python. A step in LOOP_READ_SUITE_STEPS runs only Python suites. A
+        stale name fails for either set."""
         found = {identity(st): (job, paths) for job, st in self.suite_steps_of_split_jobs() for paths in [suite_paths(st)]}
-        for name, reason in ALWAYS_ON_SUITE_STEPS.items():
+        for name, reason in UNTERMED_SUITE_STEPS.items():
             with self.subTest(step=name):
-                self.assertTrue(reason.strip(), "the always-on entry %r has no reason" % name)
-                self.assertIn(name, found, "always-on step %r is no suite step of the split jobs: a stale name" % name)
+                self.assertTrue(reason.strip(), "the entry %r has no reason" % name)
+                self.assertIn(name, found, "unterminated step %r is no suite step of the split jobs: a stale name" % name)
                 paths = found[name][1]
-                self.assertFalse(all(python_test_suite(p) for p in paths),
-                                 "always-on step %r runs only Python test suites %s: the selector sees those, so it takes the term" % (name, paths))
+                if name in ALWAYS_ON_SUITE_STEPS:
+                    self.assertFalse(all(python_test_suite(p) for p in paths),
+                                     "always-on step %r runs only Python test suites %s: the selector sees those, so it takes the term" % (name, paths))
+                else:
+                    self.assertTrue(all(python_test_suite(p) for p in paths),
+                                    "loop-read step %r runs a non-Python suite %s: it belongs in ALWAYS_ON_SUITE_STEPS" % (name, paths))
 
     def test_every_non_python_suite_step_is_always_on(self):
         for job, st in self.suite_steps_of_split_jobs():
@@ -1796,7 +1809,7 @@ class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
         """An always-on step names no suites term: the selector never picks its suites, so a term would skip them on a queue run."""
         for job, st in self.suite_steps_of_split_jobs():
             name = identity(st)
-            if name in ALWAYS_ON_SUITE_STEPS:
+            if name in UNTERMED_SUITE_STEPS:
                 with self.subTest(job=job, step=name):
                     raw = value(st, "if") or ""
                     self.assertNotIn("needs.scope.outputs.suites", raw, "%s / %r is always-on and carries a suites term: %r" % (job, name, raw))
@@ -2051,11 +2064,9 @@ class MutateVerdictCache(unittest.TestCase):
 # with its reason, keyed by (job, step name) so a step of the same name in another job is not skipped. A quick check is a lint-family
 # step that is none of: a setup or install step, a mutation test, a step that runs only after a failure, or a test suite. The first
 # three are read from the step's uses:, run: and if:. A step that runs a test file is a suite only when its name ends in suite or
-# suites: a whole-tree check can live in a test file (lint/test_no_window_spawn.py), and its name says check. A test-file step whose
-# name says neither is reported, so no step is skipped in silence.
+# suites. A test-file step named check reads as a quick check here, and StepNameSaysWhatItRuns refuses it in checks.yml. A test-file
+# step whose name says neither is reported, so no step is skipped in silence.
 READY_LIST_SKIPS = {
-    ("checks", "Python 3.9 floor check"): "macOS deletes old files from its cache in the temp folder, and the check then exits 2 on every "
-                                          "ready run (debt floor-cache-purged-on-mac)",
     ("scope", "Detect which jobs and suites this change needs"): "CI's scope step: its flags come from the run's own base and green-head "
                                                                  "context (EVENT, BASE_SHA, GREEN_HEAD), and the ready pass runs ci-scope.sh itself",
     ("checks-debt-retire", "Compare the merge commit's tree with the PR head's"): "reads the merge commit CI builds for the pull request "
@@ -2068,8 +2079,6 @@ READY_LIST_SKIPS = {
                                                           "reproduces it",
     ("pointer-windows", "Pointer encoding test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
                                                                           "Windows PowerShell 5.1",
-    ("pointer-windows", "Install no-gap test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
-                                                                       "Windows PowerShell 5.1",
     ("pointer-windows", "Install set test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "
                                                                     "Windows PowerShell 5.1",
     ("pointer-windows", "Memory monitor test, Windows PowerShell 5.1"): "a PowerShell 5.1 test on the Windows runner; this Mac lacks "

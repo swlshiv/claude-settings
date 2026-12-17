@@ -29,7 +29,7 @@ CI stays green while a suite tests nothing. CI runs most steps without `bin/verd
 - `make_variant` (`lint/test_zero_case_runs.py` `make_variant`) writes the copy of a mods file. Its rewriter (`lint/test_zero_case_runs.py` `REWRITER`) runs under node with TypeScript's scanner, so it changes code and never text.
 - `run_class` (`testing/cost_probe.py`) fails a class with no test methods: it prints one line and returns False.
 - `hooks/test_local_time.py` `main` exits by the runner's result when no case failed, so a run with no cases exits 1.
-- `checks.yml` job `checks` runs four steps: 'Case runner suite', 'Zero-case runs suite', 'Suites have main suite' and 'Suites have main check' (~:352-368).
+- `checks.yml` job `checks-2` runs the steps 'Case runner suite', 'Zero-case runs suite' (always on) and 'Suites have main suite'. Job `checks` runs 'Suites have main check'.
 - Tests: `hooks/test_case_runner.py` (the `CASES` list); `lint/test_zero_case_runs.py` (classes `HandRunnersWithNoCases`, `TokenWeatherCollectorWithNoTests`, `ModsCollectorsWithNoTests` with awaited `test(` calls disabled, `VariantRewriteCases`, `FilterMatchingNoCase`); `lint/test_suites_have_main.py` (classes `FixtureCases`, `RunClassCases`, `RepoRun`).
 
 ## Cost

@@ -311,6 +311,9 @@ REASON_MAY_NAME = {
     # The refusal names the now-central helper a session reads the time from, ~/.claude/bin/now-central. That path
     # is the remedy, so the rule may name its folder, as handoff-unread does. The other fragments stay forbidden.
     "message-time-matches-clock": (".claude",),
+    # The refusal names the lease helper a session runs to take the page-writer hat, ~/.claude/bin/lease. That path is the
+    # remedy, as the now-central path is for message-time-matches-clock, so the rule may name its folder. The other fragments stay forbidden.
+    "page-writer-only": (".claude",),
     # The two-worktrees-one-branch remedy names `git switch -c <new-branch> <start>`: a branch of the
     # caller's own. The forbidden target is the held branch's checkout, not that create form. The check
     # matches a fragment as text, so this one entry permits `git switch` as a whole in this rule's reason.
@@ -469,8 +472,11 @@ def merge_import_exits_case():
     for sub in (hooks, os.path.join(folder, "merge"), os.path.join(folder, "lint"), os.path.join(folder, "cfg")):
         os.makedirs(sub, exist_ok=True)
     copy_guard_family(hooks)
-    # Read at run time, so a fix to the real tool is the one this case judges.
-    shutil.copy(os.path.join(HERE, "..", "merge", "merge.py"), os.path.join(folder, "merge", "merge.py"))
+    # Read at run time, so a fix to the real tool is the one this case judges. merge.py and each family file it loads by path
+    # come along (testing/merge_tool_copy.py reads the list from merge.py's load_family calls).
+    sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+    import merge_tool_copy  # noqa: E402  the merge tool and the family files it loads by path (testing/merge_tool_copy.py)
+    merge_tool_copy.copy_merge_tool(os.path.join(HERE, ".."), folder)
     env = dict(os.environ)
     env.pop("CLAUDE_CODE_REMOTE", None)
     env.pop("PYTHONPATH", None)

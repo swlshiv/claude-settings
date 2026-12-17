@@ -1664,7 +1664,7 @@ class CleanLayoutControlPerSuiteTests(unittest.TestCase):
     def test_the_control_runs_the_first_required_case_of_its_chosen_unskipped_entries(self):
         skipped_first = skipped_here(mutation("NaN is no deadline"))
         first = mutation("N <= 0 is no deadline")
-        second = mutation("the 7.5 s tail is ignored")
+        second = mutation("the tail row is ignored")
         self.assertEqual(len({required_of(e) for e in (skipped_first, first, second)}), 3,
                          "fixture: the three entries must name three different required cases")
         suite = SweepSuiteFake()
