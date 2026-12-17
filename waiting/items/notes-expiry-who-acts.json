@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-16T22:13:37-06:00",
+  "context": "Goal: notes past their 30 days are deleted or re-dated by a named session or check, not left to grow.\nProblem (goal): the plan to find them is done, and nothing yet says who acts on the candidate lists, which needs your word because a delete is yours to grant.\nBased on (notes): lane backlog-health's plan and refuter verdict \"revise\" (relayed to me 22:13 CST Dec 16; I did not re-run the counts): the existing dead-path reader (STALE003 and STALE004) finds 13 + 4 hits in docs/notes and 45 + 6 in docs/debts; nothing is built.\nBased on (notes): the same lane counts 839 notes with no date, which never expire; whether to re-date them or treat them as expired is a separate pick I will bring after this one.\nDeparts from: main — the notes expiry runs only when a note is added and the upkeep row only counts expired notes; the options make a named session act on the counted candidates.\nWaiting on: nothing stopped; the lane builds only the counts in the two upkeep rows until your pick.",
+  "home": "step notes-expiry-has-an-actor",
+  "id": "notes-expiry-who-acts",
+  "kind": "decision",
+  "n": 1181,
+  "options": [
+    {
+      "gain": "Every delete is yours to approve, and the lists shrink with no new session.",
+      "how": "Triage reads five notes from the candidate list at each roadmap build and brings each delete to you.",
+      "id": "triage-rechecks-five",
+      "key": "a",
+      "label": "Triage re-checks 5 candidates per roadmap build; each delete waits on your grant",
+      "lose": "Five a build is slow against 859 notes, and each grant is one more thing for you to answer."
+    },
+    {
+      "gain": "The lists shrink with no ask to you each time, and git keeps every deleted note.",
+      "how": "One lane a week deletes only notes the dead-path reader proves gone, and leaves the rest as rows.",
+      "id": "weekly-lane-proven-deletes",
+      "key": "b",
+      "label": "A weekly lane deletes notes whose proof is read, under one standing grant from you",
+      "lose": "You give one standing grant for deletes, and a wrong proof deletes a live note until someone restores it from git."
+    },
+    {
+      "gain": "Nothing to build or grant, and no wrong delete.",
+      "how": "The rows print the dead-path counts and no session owns acting on them.",
+      "id": "rows-only",
+      "key": "c",
+      "label": "Only show the counts in the two upkeep rows; nobody acts",
+      "lose": "The lists keep growing and nobody acts on them, which is how the gap began."
+    }
+  ],
+  "owner": "local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149",
+  "port": false,
+  "rank": 90,
+  "rankWhy": "Nothing is stopped; the lane builds only the row counts until you pick, so it sits low.",
+  "recommended": "b",
+  "repo": "swlshiv/claude-settings",
+  "short": "Who acts on expired notes",
+  "shown": [
+    {
+      "id": "triage-rechecks-five",
+      "key": "a",
+      "label": "Triage re-checks 5 candidates per roadmap build; each delete waits on your grant"
+    },
+    {
+      "id": "weekly-lane-proven-deletes",
+      "key": "b",
+      "label": "A weekly lane deletes notes whose proof is read, under one standing grant from you"
+    },
+    {
+      "id": "rows-only",
+      "key": "c",
+      "label": "Only show the counts in the two upkeep rows; nobody acts"
+    }
+  ],
+  "status": "open",
+  "title": "Who acts on the notes that the expiry row flags: Triage five a build, a weekly lane, or nobody?",
+  "why": "It is the lane's lean: proven deletes only, git keeps each note, and you grant once instead of per delete."
+}
