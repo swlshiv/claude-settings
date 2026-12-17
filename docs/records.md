@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 6d4a01bf91e622ee8e706a3d0e9b5742e0110b4a
+Built from commit 0e72e4de67a518f9b0aa9880d0608e94c9751c9d
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -67,7 +67,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `building-never-drop-item-silently` | Never drop an item without saying so. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `building-one-home-per-capability` | Give each capability, list and fact one home, and point to it from everywhere else. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `building-allow-list-is-the-constant` | A guard's or check's allow list must point at the constant the code emits, never a copy of it. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
-| `building-guard-needs-incident` | Build a guard or check I ask for, with no incident needed: my ask is its record. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
+| `building-guard-needs-mistake-or-grant` | Build a guard or check I ask for, with no incident needed: my ask is its record. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `building-mistake-names-its-guard` | When you make a mistake, the report names the guard or check that would have stopped it: built (PR or commit), queued as `step:<slug>`, or a debt. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `building-fix-cause-not-symptom` | Fix the cause, not the symptom. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `building-scanner-respects-strings` | Scan source code with the language's own parser or tokenizer when the repo has one. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
