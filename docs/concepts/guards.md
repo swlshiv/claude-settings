@@ -146,7 +146,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit 5bc4ed2e7ecf9fbb6f034251cd45c5f3fcd27c71
 
-Built from records commit b9a7b6f2342a581ef6949e28a7dc3833498e5c4a
+Built from records commit 5ab7299d7aee4edaf3eab4323f5b32395e7ed3e2
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
