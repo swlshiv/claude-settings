@@ -2405,6 +2405,32 @@ def case_past_rulings_reads_claude_md_rules_and_standing_grants():
     check("past rulings claude-md: no CLAUDE.md read failure", not question_form.unreadable_sources(unknown), str(unknown))
 
 
+def case_past_rulings_reads_the_pointer_checkouts_claude_md():
+    # Catches: a question in another repo about a grant that claude-settings' `.claude/CLAUDE.md` already gives (owner
+    # page pick 1169 a, Dec 11 2026). Red on a reader that reads only the session repo's CLAUDE.md files.
+    import question_form  # the one form check (hooks/question_form.py)
+    own = tcj.make_repo("past-claude-md-own", decisions={"quartz-control": CONTROL_RULING})
+    home = tcj.make_repo("past-claude-md-home", decisions={"quartz-home": CONTROL_RULING})
+    os.makedirs(os.path.join(home, ".claude"), exist_ok=True)
+    with open(os.path.join(home, ".claude", "CLAUDE.md"), "w", encoding="utf-8") as handle:
+        handle.write("A dupewordrule sentence in the home file.<!-- rule:dupe-rule -->\n\n"
+                     "## Standing grants\n\n- **Pointer grant** (owner). Any session may do the pointergrantact.\n")
+    with open(os.path.join(own, "CLAUDE.md"), "w", encoding="utf-8") as handle:
+        handle.write("A dupewordrule sentence in the own file.<!-- rule:dupe-rule -->\n")
+    with mock.patch(POINTER_CHECKOUT, return_value=home):
+        candidates, unknown = question_form.past_rulings("pointergrantact dupewordrule quartzcontrol: ask?", own)
+    ids = question_form.candidate_ids(candidates)
+    check("past rulings claude-md pointer: a rule id in both files is read once",
+          ids.count("claude-md/rule-dupe-rule") == 1, str(ids))
+    check("past rulings claude-md pointer: the pointer checkout's Standing grants bullet is a candidate",
+          "claude-md/grant-pointer-grant" in ids, str(ids))
+    check("past rulings claude-md pointer: no CLAUDE.md read failure", not question_form.unreadable_sources(unknown), str(unknown))
+    with mock.patch(POINTER_CHECKOUT, return_value=own):
+        same, _ = question_form.past_rulings("pointergrantact quartzcontrol: ask for a grant?", own)
+    check("past rulings claude-md pointer: a pointer equal to the repo adds nothing and repeats no id",
+          "claude-md/grant-pointer-grant" not in question_form.candidate_ids(same), str(question_form.candidate_ids(same)))
+
+
 def case_past_rulings_empty_or_absent_stores_never_refuse():
     import question_form  # the one form check (hooks/question_form.py)
     fn = getattr(question_form, "past_rulings", None)
@@ -6118,6 +6144,7 @@ def main():
                  case_key_overlap_resend_and_fact_lists, case_key_overlap_similar_questions_clash,
                  case_past_rulings_skips_the_debt_notes_file,
                  case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_reads_claude_md_rules_and_standing_grants,
+                 case_past_rulings_reads_the_pointer_checkouts_claude_md,
                  case_past_rulings_empty_or_absent_stores_never_refuse,
                  case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap,
                  case_past_rulings_one_common_word_record_survives_a_flood_under_the_cap, case_past_rulings_finds_a_ledger_gripe,

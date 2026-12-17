@@ -3563,8 +3563,13 @@ def past_rulings(question_text, repo_root):
             records += lines
         if not found:
             unknown.append("%s (absent)" % label)
-    records += (_note_lines(repo_root, unknown) + _todo_lines(repo_root, unknown) + _gripe_lines(unknown)
-                + _claude_md_lines(repo_root, unknown))
+    records += _note_lines(repo_root, unknown) + _todo_lines(repo_root, unknown) + _gripe_lines(unknown)
+    claude_md_ids = set()
+    for root in roots:  # the pointer checkout's CLAUDE.md files too (its Standing grants reach every repo)
+        for line in _claude_md_lines(root, unknown):
+            if line.split(": ", 1)[0] not in claude_md_ids:
+                claude_md_ids.add(line.split(": ", 1)[0])
+                records.append(line)
     named = set(cited_rulings(question_text, [line.split(": ", 1)[0] for line in records]))
     weights = _word_weights(_words(question_text, plurals=True), records)
     candidates += _records_to_send(records, weights, named)
