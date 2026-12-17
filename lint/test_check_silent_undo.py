@@ -606,7 +606,7 @@ class Debt19(unittest.TestCase):
 
 class OneLineAtItsPlace(unittest.TestCase):
     """A one-line removal is undone only where it was made. undone() matched the removed text against any hunk of the
-    change, so a line that the change re-adds in another def read as the removal reversed (the false alarm on PR 4857)."""
+    change, so a line that the change re-adds in another def read as the removal reversed."""
     LINE = "    before = c.snapshot()\n"
     BASE = ("def case_cut_overflow(c):\n" + LINE + "    c.cut(10)\n    assert c.overflow()\n\n"
             "def case_cut_empty(c):\n    c.cut(0)\n    assert c.empty()\n")
