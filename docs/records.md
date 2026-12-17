@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4b96e7877bb9bc7c378c4051ee0d35ea64732c79
+Built from commit 30e336f566cdccea028303511f7aab9f0685b6aa
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -474,7 +474,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | Slug | Gist | Link |
 |---|---|---|
 | `agent-bash-handoff-write` | An agent that writes the handoff with a Bash call, such as `cp`, inside the post-compaction window sets no re-read flag, so the main session is not told to read the rewrite. | [`docs/debts/agent-bash-handoff-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-bash-handoff-write.md) |
-| `agent-docs-draft-proof-claim` | `agents/builder.md` and `agents/test-author.md` still say the draft pull request's run proves the whole files. | [`docs/debts/agent-docs-draft-proof-claim.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-docs-draft-proof-claim.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-reports-with-live-watcher.md) |
 | `agent-session-tools` | On 2026-11-07 an agent called session tools by mistake. | [`docs/debts/agent-session-tools.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agent-session-tools.md) |
 | `agents-wait-on-whole-cheap-lints` | On Dec 15-16 a test-author or record-writer waited on a whole `cheap-lints` run before its push four times, though its brief said not to wait. | [`docs/debts/agents-wait-on-whole-cheap-lints.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/agents-wait-on-whole-cheap-lints.md) |
