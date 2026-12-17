@@ -68,18 +68,21 @@ def pick_send(name, expected, message, tool=PICK_SEND, env=PICK_COORD_ENV, cwd=R
             **dict(peer, **extra))
 
 
-def pick_mail(name, expected, command, env=PICK_COORD_ENV, cwd=ROSTER_REPO):
-    """A Bash call that runs `bin/mail send`, judged by its message body (hooks/send_text.py)."""
+def pick_mail(name, expected, command, env=PICK_COORD_ENV, cwd=ROSTER_REPO, stderr_carries=()):
+    """A Bash call that runs `bin/mail send`, judged by its message body (hooks/send_text.py). `stderr_carries` names what an
+    allow must print on stderr."""
     if expected == "deny":
         add(name, "deny", rule=PICK_RULE, carries=("no ruling found",), tool="Bash", cwd=cwd, env=env, command=command)
     else:
-        add(name, "allow", tool="Bash", cwd=cwd, env=env, silent=True, command=command)
+        add(name, "allow", tool="Bash", cwd=cwd, env=env, silent=True, stderr_carries=stderr_carries, command=command)
 
 
 HEREDOC = "bin/mail send --to " + PICK_PEER + " <<'EOF'\n%s\nEOF"
 PIPED = 'echo "%s" | bin/mail send --to ' + PICK_PEER
 HERE_STRING = 'bin/mail send --to ' + PICK_PEER + ' <<< "%s"'
 BODY_FILE = "bin/mail send --to " + PICK_PEER + " --body-file " + PICK_BODY_FILE
+UNREADABLE_BODY = ('echo "' + PICK_MESSAGE + '" > pick-written.txt && bin/mail send --to ' + PICK_PEER
+                   + " --body-file pick-written.txt")  # the command writes its own body file, so the reader cannot read it
 
 # ---- Refused: a pick with no cite and no `no ruling found:` line. No model call is made.
 pick_send("pick-cites-ruling: a send_message pick with no cite is refused", "deny", PICK_MESSAGE)
@@ -115,14 +118,23 @@ pick_send("pick-cites-ruling: a hold that cites a step passes", "allow", "Hold t
 pick_send("pick-cites-ruling: a pick that cites a page item with its letter after a space passes", "allow",
           "Pick: route B, per page item 644 b.")
 pick_send("pick-cites-ruling: a cite in the sentence after a pick clears that pick", "allow", "Pick: B. Per R51.")
+# A cite before the first pick clears that pick. The base passes this row, so its red is the mutant that drops that clearing.
+pick_send("pick-cites-ruling: a cite before the first pick clears that pick", "allow", "Per R51. Pick: B.")
 pick_send("pick-cites-ruling: a no ruling found: line that names its search passes", "allow",
           PICK_MESSAGE + " no ruling found: searched the decisions and R1 to R60 for pick.")
 pick_send("pick-cites-ruling: a SendMessage pick that cites a plan R-number passes", "allow",
           "Pick: route B, per R51.", tool=PICK_AGENT)
 pick_mail("pick-cites-ruling: a heredoc mail send that cites a plan R-number passes", "allow",
           HEREDOC % "Pick: route B, per R51.")
+# A body file the same command writes is no body the reader can give (hooks/send_text.py body_unreadable). The send passes, and
+# the one stderr line says the body was not read; the uncited pick in the file is never judged.
+pick_mail("pick-cites-ruling: a mail send whose body file the same command writes passes with one stderr line", "allow",
+          UNREADABLE_BODY, stderr_carries=("pick-cites-ruling check failed open", "body could not be read"))
 pick_send("pick-cites-ruling: a pick that cites a ruling by its own-slug passes", "allow",
           "Pick: B, per ruling own-everyone-merges.")
+pick_send("pick-cites-ruling: a plan cite after a hyphenated word, per restart-plan R51, passes", "allow",
+          "Pick: B, per restart-plan R51.")
+pick_send("pick-cites-ruling: a ruling id in brackets, ruling (own-x), passes", "allow", "Pick: B, ruling (own-x).")
 pick_send("pick-cites-ruling: a pick that cites a record path passes", "allow",
           "Pick: B, per docs/decisions/lease.md.")
 pick_send("pick-cites-ruling: each of two picks with its own cite passes", "allow",
@@ -155,6 +167,14 @@ pick_send("pick-cites-ruling: The pick list is empty passes as a noun", "allow",
 pick_send("pick-cites-ruling: It does not match pick 9 passes as a noun phrase", "allow", "It does not match pick 9.")
 pick_send("pick-cites-ruling: an unlabeled imperative Pick the next item passes", "allow",
           "Pick the next item from the queue.")
+
+# ---- Passed: a conditional or phrasal use of pick states no pick. An `if` clause that names a pick is a condition, `the pick
+# is` is about the owner's choice, and `picked it up` is the phrasal verb `pick up` in the past tense.
+pick_send("pick-cites-ruling: a conditional If we pick is no pick", "allow", "If we pick B, the lane waits for the mailbox.")
+pick_send("pick-cites-ruling: a conditional If I pick after a list is no pick", "allow",
+          "Options: A or B. If I pick B, lane 3 waits.")
+pick_send("pick-cites-ruling: the pick is up to the owner is no pick", "allow", "The pick is up to the owner.")
+pick_send("pick-cites-ruling: I picked it up is the phrasal verb, no pick", "allow", "Lane 2 is done; I picked it up at 9.")
 
 # ---- Pinned: the forms the word list judges today. The scope keeps each one: a clock-time hold is no pick, a labeled
 # Hold: is a pick, and a first-person my pick, re-pick or picked is a pick.
