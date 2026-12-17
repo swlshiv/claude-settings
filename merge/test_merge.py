@@ -5194,9 +5194,13 @@ try:
         finish(one({"status": "diverged"}, jq), 0, include)
 
     elif method == "GET" and rel == "actions/runs":
-        if "head_sha" in params:  # a head's runs, the REST twin of `gh run list --commit`: the next runs_seq entry, in REST shape
+        if "head_sha" in params:  # a head's runs: the next runs_seq entry, in REST shape
             if S.get("runs_fail"):
                 raise Refused(S["runs_fail"])
+            rf = S.get("runs_fail_first")  # [text, ...]: the first len() reads fail, one text each, then it answers
+            if rf:
+                S["runs_fail_first"] = rf[1:]; S["runs_failed"] = S.get("runs_failed", 0) + 1; save()
+                raise Refused(rf[0])
             runs = [{"id": rid, "name": n, "status": st, "conclusion": c or None, "head_sha": params["head_sha"], "head_branch": "feat",
                      "workflow_id": wf, "event": "pull_request", "created_at": S.get("runs_created", "2026-10-01T23:00:00Z"), "html_url": "https://github.com/o/r/actions/runs/%d" % rid}
                     for n, st, c, rid, wf in next_runs(params["head_sha"])]
@@ -5529,6 +5533,9 @@ class CloseKeywordReason(Env):
             with self.subTest(case=label):
                 self.assertIsNone(merge.CLOSE_FORM.search(text), "a closing word with a long run and no issue ref after it was refused")
         self.assertIsNotNone(merge.CLOSE_FORM.search("fixes" + self.LONG_RUN + "#2390"), "a closing word with a long run before an issue ref was allowed")
+
+HEAD_RUNS_READ = "GET actions/runs head_sha="  # calls.log's line for one head's runs read (Host.runs, a REST GET with head_sha); `gh run list` before
+
 
 class GhHalf(Env):
     """Host against a `gh` shim on PATH. The shim merges into the local bare origin through the `other` clone."""
@@ -6061,15 +6068,15 @@ class GhHalf(Env):
         self.assertTrue(self.reverted())
         self.assertFalse(self.lock_ref())
 
-    def test_a_run_list_http_500_with_green_checks_is_a_network_error_not_not_green(self):
-        # every check is green, gh run list answers HTTP 500
+    def test_a_runs_read_http_500_with_green_checks_is_a_network_error_not_not_green(self):
+        # every check is green, the head's runs read answers HTTP 500
         self.set(runs_fail="HTTP 500: Internal Server Error (https://api.github.com/repos/o/r/actions/runs?head_sha=abc)")
         before = self.head()
         rc, out = self.go()
         # the unknown read's refusal prints GREEN_CITE, which says "not green", so only the red head's own phrase tells them apart
         self.assertNotIn("the head's own checks are not green", out)
         self.assertEqual(rc, 1, out)
-        self.assertEqual(self.calls().count("run list"), 4, out)  # one try and three retries
+        self.assertEqual(self.calls().count(HEAD_RUNS_READ), 4, out)  # one try and three retries
         self.assertIn("network", out.lower())
         self.assertNotIn(MERGE_CALL, self.calls())
         self.assertEqual(self.head(), before)  # nothing claimed or pushed
@@ -6091,8 +6098,8 @@ class GhHalf(Env):
         self.assertIn("network", out.lower())  # the last try fails: the ordinary network stop, not a lock stop
         self.assertNotRegex(out, r"(?i)needs the merge lock extended|cannot extend")
 
-    def run_list_fails_wrapped(self, msg, rate=False):
-        """Every check is green and `gh run list` fails with the wrapped line `msg`: a network error, retried 3 times, then a stop. Nothing is claimed.
+    def runs_read_fails_wrapped(self, msg, rate=False):
+        """Every check is green and the head's runs read fails with the wrapped line `msg`: a network error, retried 3 times, then a stop. Nothing is claimed.
         `rate`: msg is a rate limit, and the run waits the whole ladder (see rate_waits_the_whole_ladder)."""
         self.set(runs_fail=msg)
         before = self.head()
@@ -6100,7 +6107,7 @@ class GhHalf(Env):
         # the unknown read's refusal prints GREEN_CITE, which says "not green", so only the red head's own phrase tells them apart
         self.assertNotIn("the head's own checks are not green", out)
         self.assertEqual(rc, 1, out)
-        self.assertEqual(self.calls().count("run list"), 4, out)  # one try and three retries
+        self.assertEqual(self.calls().count(HEAD_RUNS_READ), 4, out)  # one try and three retries
         if rate:
             self.rate_waits_the_whole_ladder(out)
         else:
@@ -6109,22 +6116,22 @@ class GhHalf(Env):
         self.assertEqual(self.head(), before)  # nothing claimed or pushed
         self.assertFalse(self.lock_ref())
 
-    def test_a_wrapped_run_list_http_502_is_a_network_error_retried_then_stopped(self):
-        self.run_list_fails_wrapped("failed to get runs: HTTP 502: 502 Bad Gateway (https://api.github.com/repos/o/r/actions/runs?head_sha=abc)")
+    def test_a_wrapped_runs_read_http_502_is_a_network_error_retried_then_stopped(self):
+        self.runs_read_fails_wrapped("failed to get runs: HTTP 502: 502 Bad Gateway (https://api.github.com/repos/o/r/actions/runs?head_sha=abc)")
         self.assertEqual(self.paused, [merge.NET_PAUSE] * 3)  # a plain network error waits the normal pause
 
-    def test_a_wrapped_run_list_http_429_is_a_network_error_retried_then_stopped(self):
-        self.run_list_fails_wrapped("failed to get runs: HTTP 429: Too Many Requests (https://api.github.com/repos/o/r/actions/runs?head_sha=abc)", rate=True)  # a 429 is a rate limit: the whole ladder, then the network stop
+    def test_a_wrapped_runs_read_http_429_is_a_network_error_retried_then_stopped(self):
+        self.runs_read_fails_wrapped("failed to get runs: HTTP 429: Too Many Requests (https://api.github.com/repos/o/r/actions/runs?head_sha=abc)", rate=True)  # a 429 is a rate limit: the whole ladder, then the network stop
 
     # ---- a rate-limit 403 or a 429 is a network fault, never "not green" (RATE_LADDER)
 
-    def test_a_run_list_rate_limit_403_is_a_network_error_retried_then_stopped(self):
-        self.run_list_fails_wrapped(RATE_403, rate=True)  # 4 calls over the whole ladder, never "not green". Its request timestamp is no reset time.
+    def test_a_runs_read_rate_limit_403_is_a_network_error_retried_then_stopped(self):
+        self.runs_read_fails_wrapped(RATE_403, rate=True)  # 4 calls over the whole ladder, never "not green". Its request timestamp is no reset time.
 
-    def test_a_run_list_secondary_rate_limit_403_is_a_network_error_retried_then_stopped(self):
-        self.run_list_fails_wrapped(RATE_SECONDARY_403, rate=True)
+    def test_a_runs_read_secondary_rate_limit_403_is_a_network_error_retried_then_stopped(self):
+        self.runs_read_fails_wrapped(RATE_SECONDARY_403, rate=True)
 
-    def test_a_run_list_rate_limit_403_that_clears_on_the_retry_lets_the_merge_go_on(self):
+    def test_a_runs_read_rate_limit_403_that_clears_on_the_retry_lets_the_merge_go_on(self):
         self.set(runs_fail_first=[RATE_403])
         rc, out = self.go()
         self.assertEqual(rc, 0, out)
@@ -6208,12 +6215,12 @@ class GhHalf(Env):
         self.assertEqual(self.claims("main"), 1)  # the claim landed with the merge
         self.assertFalse(self.lock_ref())  # released
 
-    def test_a_plain_403_on_run_list_is_a_refusal_not_retried_and_not_a_network_stop(self):  # (d): green before the lane, a guard
+    def test_a_plain_403_on_the_runs_read_is_a_refusal_not_retried_and_not_a_network_stop(self):  # (d): green before the lane, a guard
         self.set(runs_fail=PLAIN_403)
         before = self.head()
         rc, out = self.go()
         self.assertEqual(rc, 1, out)
-        self.assertEqual(self.calls().count("run list"), 1, out)  # a refusal is not retried
+        self.assertEqual(self.calls().count(HEAD_RUNS_READ), 1, out)  # a refusal is not retried
         self.assertEqual(self.paused, [])  # no retry pause
         self.assertIn("HTTP 403", out)  # the refusal's own text
         self.assertNotIn("network", out.lower())
@@ -16696,7 +16703,7 @@ class HostDefaultBranchRateRetry(unittest.TestCase):
 # That verdict is "re-cap or split", not a test failure. When merge.deadlineMinutes is below the floor, load_config
 # waits the floor and prints one fix line. The floor is the largest job timeout-minutes in the base's workflows,
 # plus 5, clamped at 360. A provisional 60-minute cap counts.
-# CapsHost fails the test on any gh call other than the REST reads the merge tool makes (the pull request, the check runs, the statuses) and run list.
+# CapsHost fails the test on any gh call other than the REST reads the merge tool makes (the pull request, the check runs, the statuses, the head's runs).
 from datetime import datetime, timedelta, timezone
 
 HEAD_SHA = "a" * 40
@@ -16750,6 +16757,14 @@ def run(conclusion):
     return {"name": "checks", "status": "completed", "conclusion": conclusion, "databaseId": 100}
 
 
+def rest_runs(runs, sha):
+    """-> the workflow_runs that `GET actions/runs?head_sha=<sha>` answers for `runs`, given in gh run-list shape (name, status, conclusion, databaseId,
+    workflowDatabaseId, createdAt, event). A field left out takes the default here. A run not concluded has a null conclusion, as REST gives it."""
+    return [{"id": r.get("databaseId", 100 + i), "name": r["name"], "status": r["status"], "conclusion": r.get("conclusion") or None,
+             "workflow_id": r.get("workflowDatabaseId", sum(map(ord, r["name"]))), "event": r.get("event", "pull_request"),
+             "created_at": r.get("createdAt", "2026-10-01T23:00:00Z"), "head_sha": sha, "head_branch": "feat"} for i, r in enumerate(runs)]
+
+
 def stamp_text(deadline):
     return json.dumps({"defaultBranch": "main", "merge": {"method": "merge", "deadlineMinutes": deadline}}) + "\n"
 
@@ -16773,14 +16788,12 @@ def push_base(env, files):
 
 class CapsHost(merge.Host):
     """A real Host whose only seam is `gh`. It serves fixture REST objects for the calls the merge tool makes: the pull request, the check runs of
-    its head (with started_at and completed_at) and the commit statuses (none), and run list. Any other gh call fails the test."""
+    its head (with started_at and completed_at), the commit statuses (none), and the head's workflow runs (actions/runs). Any other gh call fails the test."""
     def __init__(self, cwd, checks, runs):
         super().__init__(required=["checks"], base="main", minute=60, pause=lambda s: None, cwd=cwd)
         self.fixture = {"checks": checks, "runs": runs}
 
     def gh(self, args, cwd=None):
-        if args[:2] == ["run", "list"]:
-            return 0, json.dumps(self.fixture["runs"])
         if args[:1] != ["api"]:
             raise AssertionError(f"unexpected gh call: {args}")
         method, path, params, flags, jq = REST.parse(args[1:])
@@ -16795,6 +16808,8 @@ class CapsHost(merge.Host):
             return 0, REST.listing([], "statuses", params, flags, jq, 100, {"state": "pending", "total_count": 0})  # GitHub's combined state for no statuses
         if method == "GET" and rel == "pulls":  # the batch read: no other open pull request in these cases
             return 0, REST.listing([], None, params, flags, jq, 100)
+        if method == "GET" and rel == "actions/runs":  # the head's runs (Host.runs): the fixture's runs, in REST shape
+            return 0, REST.one({"total_count": len(self.fixture["runs"]), "workflow_runs": rest_runs(self.fixture["runs"], params["head_sha"])}, jq)
         raise AssertionError(f"unexpected gh call: {args}")
 
 
@@ -17212,11 +17227,12 @@ class MainRunsHost(FakeHost, merge.Host):
     `texts`: head sha -> the workflow file's text on that head (a head not in it reads as NO_IF_WORKFLOW). `text_fail`: every file read fails with this text.
     `pulls`: {number: REST row} of the pull requests the page holds (None: the own one only). `heads`: head sha -> the checks state head_state reads for it.
     `changed`: the (path, status, additions) triples of the own pull request's diff (pr_files reads them); None keeps FakeHost's README.md.
-    `named_checks`: the (name, state, head) rows check_state reads. `job_logs`: job id -> the text `actions/jobs/N/logs` returns; a job with none is a 404. `required`: the merge.requiredChecks the real Host holds, "protection" by default."""
+    `named_checks`: the (name, state, head) rows check_state reads. `job_logs`: job id -> the text `actions/jobs/N/logs` returns; a job with none is a 404. `required`: the merge.requiredChecks the real Host holds, "protection" by default.
+    `head_runs`: head sha -> the workflow runs a head's runs read (`actions/runs` with `head_sha`, Host.runs) answers; a head with none reads empty."""
     base_state = getattr(merge.Host, "base_state", None)
 
     def __init__(self, root, other, main_runs, jobs, runs_fail=None, jobs_fail=None, jobs_fail_of=None, texts=None, text_fail=None, pulls=None, heads=None, changed=None,
-                 named_checks=None, job_logs=None, required="protection", runs_fail_of=None):
+                 named_checks=None, job_logs=None, required="protection", runs_fail_of=None, head_runs=None):
         FakeHost.__init__(self, root, other)
         self.required = required  # base_state branches on it; "protection" is what the real Host gets for a protected main (merge.MERGE_DEFAULTS)
         self.ignore, self.cwd, self.warned = {}, root, set()
@@ -17228,6 +17244,7 @@ class MainRunsHost(FakeHost, merge.Host):
         if changed is not None:
             self.changed = list(changed)
         self.named_checks, self.job_logs = list(named_checks or []), dict(job_logs or {})
+        self.head_runs = dict(head_runs or {})
 
     def file_at_head(self, rel, extra, fields):
         """`contents/<path>` read at a head: the ref is a field or a query. Raw when the Accept header asks for raw, else the JSON reply with base64 content."""
@@ -17250,6 +17267,10 @@ class MainRunsHost(FakeHost, merge.Host):
         m = re.fullmatch(r"actions/jobs/(\d+)/logs", rel)
         if m:  # a job's log text; a job with no log scripted is a 404, which the reader takes as unknown
             return (0, self.job_logs[int(m.group(1))]) if int(m.group(1)) in self.job_logs else (1, "HTTP 404: Not Found")
+        if rel == "actions/runs" and "head_sha" in fields:  # a head's runs read (Host.runs), not main's push list
+            sha = fields["head_sha"]
+            head = self.head_runs.get(sha, [])
+            return 0, json.dumps({"total_count": len(head), "workflow_runs": rest_runs(head, sha)})
         assert (rel, method, fields.get("branch")) == ("actions/runs", "GET", "main"), (rel, fields)
         failed = self.runs_fail or self.runs_fail_of.get(fields.get("event"))  # runs_fail_of: one event's list fails alone
         if failed:
@@ -20144,8 +20165,8 @@ class PullsHost(merge.Host):
         self.files = list(files) if files is not None else [pr_file("README.md")]  # the changed files of every pull request, as `pulls/<n>/files` lists them
         self.files_error = files_error  # the (code, output) text of a failed files read
         self.changed_files = changed_files  # the changed_files count of `pulls/<n>`; None is the length of files
-        self.workflow_runs = workflow_runs or {}  # sha -> the workflow runs `gh run list --commit <sha>` answers
-        self.run_reads = []  # the --commit sha of each `gh run list` this host answers, in order: the run list reads of a head
+        self.workflow_runs = workflow_runs or {}  # sha -> the workflow runs `GET actions/runs?head_sha=<sha>` answers (gh run-list shape, see rest_runs)
+        self.run_reads = []  # the head sha of each `actions/runs` read this host answers, in order: the runs reads of a head
         self.compares, self.compare_error, self.base_compare_error = compares or {}, compare_error, base_compare_error  # the (code, output) of a failed read
         self.reads = []
         self.list_calls = []
@@ -20159,9 +20180,8 @@ class PullsHost(merge.Host):
         self.rules = []  # main's effective rules, as rules/branches/main answers them: [] when no ruleset applies
 
     def gh(self, args, cwd=None):
-        if args[:2] == ["run", "list"]:
-            self.run_reads.append(args[args.index("--commit") + 1])
-            return 0, json.dumps(self.workflow_runs.get(args[args.index("--commit") + 1], []))
+        if args[:1] == ["api"] and re.fullmatch(r"repos/[^/]+/[^/]+/actions/runs", args[1]):  # a head's runs (Host.runs): answered and kept in run_reads, not in gh_calls (the cost pins count the other reads)
+            return 0, self.answer("actions/runs", args[1:])
         if self.count_gh and args[0] == "api":
             rel = args[1].split("/", 3)[-1]  # repos/{owner}/{repo}/<rel>
             self.gh_calls.append(rel)
@@ -20219,6 +20239,10 @@ class PullsHost(merge.Host):
         --paginate every page in the --slurp shape. The protection answers its --jq value. A list read that asks for a page gets that page."""
         _method, _path, params, flags, _jq = REST.parse(argv)
         m = re.fullmatch(r"commits/([^/]+)/(check-runs|status)", rel)
+        if rel == "actions/runs":  # a head's runs (Host.runs): the runs its sha holds, one reply, and the read is kept per head in run_reads
+            self.run_reads.append(params["head_sha"])
+            runs = self.workflow_runs.get(params["head_sha"], [])
+            return json.dumps({"total_count": len(runs), "workflow_runs": rest_runs(runs, params["head_sha"])})
         if rel == "pulls":
             return REST.listing(self.pulls, None, params, flags, None, 100)
         if re.fullmatch(r"pulls/\d+/files", rel):
@@ -30654,8 +30678,6 @@ roots = json.load(open(os.path.join(d, "roots.json")))
 if me not in roots:
     unexpected("a call from " + me)
 r = roots[me]
-if a[:2] == ["run", "list"]:
-    answer("[]")
 if a[:1] != ["api"]:
     unexpected(" ".join(a))
 try:
@@ -30684,6 +30706,8 @@ if method == "GET" and re.fullmatch(r"branches/[^/]+/protection/required_status_
     answer(one({"contexts": r["contexts"]}, jq))
 if method == "GET" and rel == "rules/branches/main":  # no ruleset applies unless the root names rules: GitHub's reply is []
     answer(listing(r.get("rules", []), None, params, flags, jq, 100))
+if method == "GET" and rel == "actions/runs":  # a head's runs: none, as the roots name no workflow runs
+    answer(one({"total_count": 0, "workflow_runs": []}, jq))
 cmp = re.fullmatch(r"compare/([^/]+)\.\.\.([^/]+)", rel)
 if method == "GET" and cmp:
     answer(one({"status": r["compares"].get(cmp.group(1) + "..." + cmp.group(2), "diverged")}, jq))
