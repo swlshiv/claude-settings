@@ -1553,6 +1553,24 @@ def case_hook_key_falls_through_on_a_limit_error():
               all(a["token"] is None for a in attempts), "a child got an OAuth token")
 
 
+# A failure that is not a login, billing or limit error ends the call on its first child start: a timeout, an answer of
+# the wrong shape, or a crash is not retried with the next key. This is the one-key behaviour too, so it is green on the
+# one-key base; a call that retries any failure makes a second start and fails.
+def case_hook_key_other_failures_are_not_retried():
+    rows = (
+        ("timeout", [subprocess.TimeoutExpired("claude", 1)]),
+        ("bad answer shape", [(0, json.dumps({"result": "no verdict here"}), "")]),
+        ("crash", [(1, "", "segmentation fault")]),
+    )
+    for label, first in rows:
+        with scratch_config("other-" + label.replace(" ", "-"), hook_key_env=FAKE_KEY + "," + FAKE_KEY2):
+            verdict, error, attempts = _run_attempts(first + [ANSWER])
+        check("key_other_failure(%s): the call returns an error, not a verdict" % label,
+              verdict is None and bool(error), "verdict=%s error=%s" % (verdict, error))
+        check("key_other_failure(%s): one child start, the next key is not tried" % label,
+              len(attempts) == 1, "%d child start(s)" % len(attempts))
+
+
 # --------------------------------------------------------------------------- case E1
 # The child writes UTF-8 (the judge's JSON carries an em dash in the why). The fake child
 # returns BYTES, and decodes them the way subprocess.run does for the call's own arguments:
@@ -2577,6 +2595,7 @@ def main():
     case_token_encodings_read_as_the_bare_token()
     case_token_t10_undecodable_file_is_an_error()
     case_hook_key_falls_through_on_a_limit_error()
+    case_hook_key_other_failures_are_not_retried()
     case_main_ordinary_turn()
     case_main_prints_the_config_report()
     case_main_powershell_config_report()
