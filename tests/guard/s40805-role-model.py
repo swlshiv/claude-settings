@@ -1525,6 +1525,10 @@ PW_BUILD = "Round 1 of 3. Start the fix."
 PW_SEARCHES = ("--state all", ("git branch", "git for-each-ref", "git ls-remote", "git log --grep", "git grep"))
 add("prior-work: a builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD))
+# The refusal prints the exact command, its words read from the brief (the words, not a placeholder).
+add("prior-work: a builder refusal prints the ready --prior-work command with the brief's own words", "deny", PW_RULE,
+    carries="Ready command: `bin/item-search --prior-work start fix`",
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD))
 add("prior-work: a test-author spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("test-author", "haiku", "Write the failing cases."))
 add("prior-work: a builder spawn whose Prior work line is empty is refused", "deny", PW_RULE, carries=PW_LINE,
@@ -1846,15 +1850,12 @@ add("prior-work: a reviewer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
 add("prior-work: an Explore spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Explore", "haiku", "Find where X is defined."))
-# The makers beyond builder and test-author: a record-writer and a designer make something, so their spawn names its prior
-# work as a builder's does. The readers below make nothing and pass with no line.
-add("prior-work: a record-writer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+# A designer makes something, so its spawn names its prior work as a builder's does. A record-writer writes notes, debts and
+# decisions, which get no write-time gate (owner, 08:54 CST Dec 17 2026), so it passes with no line, as the readers below do.
+add("prior-work: a record-writer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", **role_input("record-writer", "haiku", "Record the decision."))
 add("prior-work: a designer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", **role_input("designer", "opus", "Draw the mockup."))
-add("prior-work: a record-writer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
-    **role_input("record-writer", "haiku", "Record the decision.\n" + PW_NONE_FOR))
 add("prior-work: a designer spawn whose none found for its words is allowed when a --prior-work run, the pull-request listing and a branch search ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both-run"),
     **role_input("designer", "opus", "Draw the mockup.\n" + PW_NONE_FOR))

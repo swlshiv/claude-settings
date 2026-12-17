@@ -961,6 +961,19 @@ def _text_roots(text):
     return _work_roots(roots_of(w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in PRIOR_STOP_WORDS))
 
 
+def brief_key_words(text, limit=6):
+    """The first `limit` distinct words of `text` that name work, in reading order, for a ready `--prior-work` command. A word
+    qualifies by the same test as _text_roots (no stop word, no number, root of three letters or more)."""
+    words = []
+    for word in re.findall(r"[a-z][a-z0-9-]*", text.lower()):
+        if word in words or word in PRIOR_STOP_WORDS or not _text_roots(word):
+            continue
+        words.append(word)
+        if len(words) == limit:
+            break
+    return words
+
+
 NO_PRIOR_RUN = "this session holds no `bin/item-search --prior-work` run whose result reached the transcript with its sources line"
 
 

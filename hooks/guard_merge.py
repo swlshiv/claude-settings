@@ -4602,6 +4602,13 @@ def _named_gap(held, brief, transcript, session=""):
     return _run_gap(transcript, lambda sc, runs: sc.prior_run_gap(runs, [words], held), session)
 
 
+def ready_command(brief) -> str:
+    """A sentence with the exact command to run, its words read from the brief by search_claims.brief_key_words (the one home of
+    the stop-word and root reader). Empty when the reader cannot load or the brief holds no word that names work."""
+    words = _guarded(lambda sc: sc.brief_key_words(_brief_text(brief)))
+    return " Ready command: `bin/item-search --prior-work %s`." % " ".join(words) if words else ""
+
+
 def _prior_work_verdict(text, what, transcript, test_author, session=""):
     """(matched, reason) when the Prior work line(s) of `text` do not stand, else None. `what` names the call in the
     matched text. A line that names something, and a none, stand on a --prior-work run in the transcript (_named_gap,
@@ -4613,14 +4620,15 @@ def _prior_work_verdict(text, what, transcript, test_author, session=""):
         return None
     nones = [held for kind, held in lines if kind == "none"]
     if named and not nones:
-        return what + " whose Prior work line rests on no --prior-work run", PRIOR_WORK_RUN_REASON + " Missing: " + named_gaps[0] + "."
+        return what + " whose Prior work line rests on no --prior-work run", PRIOR_WORK_RUN_REASON + " Missing: " + named_gaps[0] + "." + ready_command(text)
     if not nones:
-        return what + " with no Prior work line that names anything", PRIOR_WORK_REASON
+        return what + " with no Prior work line that names anything", PRIOR_WORK_REASON + ready_command(text)
     none_gaps = [_none_gap(held, transcript, test_author, session, _brief_text(text)) for held in nones]
     if any(gap is None for gap in none_gaps):
         return None
     return (what + " whose none found rests on no search",
-            (PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON) + " Missing: " + none_gaps[0] + ".")
+            (PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON) + " Missing: " + none_gaps[0] + "."
+            + (ready_command(text) if not test_author else ""))
 
 
 def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session=""):
