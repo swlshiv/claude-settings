@@ -587,5 +587,19 @@ class GhRunAsOwner(unittest.TestCase):
             self.assertEqual(exit_code, 7, "on Windows run_as_owner exited with %r, want the child's exit code 7" % (exit_code,))
 
 
+class GhAppsDir(unittest.TestCase):
+    """apps_dir reads HOME before expanduser, as bin/gh does. On Windows expanduser reads USERPROFILE, so a shell whose HOME
+    names another folder would look for the Apps in the wrong place. Runs on every host: it only computes a path."""
+
+    def test_apps_dir_reads_home_before_userprofile(self):
+        home = os.path.join(run_root(), "home")
+        profile = os.path.join(run_root(), "profile")
+        with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": profile}):
+            os.environ.pop(APPS_ENV, None)
+            got = gh_app.apps_dir()
+        self.assertEqual(got, os.path.join(home, ".config", "claude-gh-apps"),
+                         "apps_dir returned %r, want the folder under HOME; USERPROFILE must not decide it" % (got,))
+
+
 if __name__ == "__main__":
     unittest.main()
