@@ -8,11 +8,14 @@ Owner, 2026-12-03, 17:23 CST: "i dont feel keen on wanting a scrub there's too m
 
 Owner, 2026-12-05, 21:47 CST, waiting-page item 991 ("none of these"), on whether names of work tools and work items that the old ledger sheets on this public repo carry should be removed or kept: "I'm pretty sure I literally have a ruling on file describing my stance on what actually is considered private or not, and this is not at all a concern of my privacy standards"
 
+Owner, 2026-12-16, 21:47 CST, on whether to remove the unredacted group plans (an employer name and link, client names, billing figures) from the ledger branch, its archive and two lane branches, after a redacted copy reached the record branch: he picked "b: leave them" and wrote "this is fine dismiss it".
+
 - A local folder path in a public repo is not a leak.
 - A machine user name in a public repo is not a leak.
 - A work tool name in a public repo is not a leak.
 - A work item name in a public repo is not a leak.
 - No scrub removes any of these four.
+- The unredacted group plans on the ledger branch, its archive and the two lane branches stay as they are.
 - No check refuses a local folder path or a machine user name.
 - Secrets stay out: tokens, keys and passwords. This is as it is today.
 
@@ -22,6 +25,7 @@ Owner, 2026-12-05, 21:47 CST, waiting-page item 991 ("none of these"), on whethe
 - The repo already holds these. 43 tracked files on main hold the owner's user name. No check refuses a local path today. A scrub would rewrite text the repo already accepts.
 - The trigger: Windows found 53 of 223 files on the public ledger branch that hold a local folder path with the Windows user name. Windows proposed a scrub and a name check in the push tool. The owner declined a scrub, and no check.
 - The trigger, 2026-12-05: the old ledger sheets on this public repo carry work tool names and work item names. The owner's ruling above covers them too.
+- The trigger, 2026-12-16: a lane copied the group plans from the ledger branch to new public branches before a full read. No guard is built against that copy: the source is public on the same repo, so a copy exposes nothing new.
 
 ## Extends
 
