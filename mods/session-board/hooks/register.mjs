@@ -8,7 +8,7 @@ import {
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
   BRAKE_PY, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
-  clockText, intercomLine, intercomList, intercomPreview, intercomText, isFresh, parseIntercom, readIntercom, readIntercomDraft,
+  INTERCOM_CHECK_ROW, intercomDue, intercomLine, intercomList, intercomPreview, intercomText, isFresh, parseIntercom, readIntercom, readIntercomDraft,
   cpuLines, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
@@ -305,7 +305,7 @@ export function register(on) {
     try {
       return { text: await intercomCommand($, e) }
     } catch (err) {
-      return { text: intercomText(['intercom: failed, nothing written:', clean(err && err.message, 100)]) }
+      return { text: intercomText(['The command failed.', clean(err && err.message, 100)]) }
     }
   })
 
@@ -459,22 +459,22 @@ async function intercomCommand($, e) {
   const now = await $.clock.now()
   const offset = clockOffset(now)
   if (!args) return await intercomShow($, now, offset)
-  if (!isUserOrigin(e.origin)) return intercomText(['intercom: ignored. Only the person writes a message,', 'not a plugin, a peer, or a schedule.'])
-  if (!isSessionId(id)) return intercomText(['intercom: nothing written. This session has no usable id.'])
+  if (!isUserOrigin(e.origin)) return intercomText(['Ignored. Only a person typing it can write a message.', 'Nothing was saved.'])
+  if (!isSessionId(id)) return intercomText(['Nothing was saved.', 'This session has no usable id.'])
   const draftKey = 'intercom-draft:' + id
   const word = args.toLowerCase()
   if (word === 'cancel') {
     const draft = readIntercomDraft(await bounded($, $.store.get(draftKey)))
-    if (!draft) return intercomText(['intercom: no draft. Nothing changed.'])
+    if (!draft) return intercomText(['There is no draft to drop.'])
     await bounded($, $.store.delete(draftKey))
-    return intercomText(['Intercom draft dropped. Nothing goes out.'])
+    return intercomText(['Draft dropped.'])
   }
   if (word === 'confirm') {
     const { cloud, attended } = await attendance($)
-    if (cloud) return intercomText(['intercom: nothing written.', 'This is a cloud session. It reaches no local session.'])
-    if (attended !== '1') return intercomText(['intercom: nothing written.', attended === '0' ? 'This session is not attended.' : 'Could not confirm that this session is attended.', 'The draft stays.'])
+    if (cloud) return intercomText(['Nothing was saved.', 'This is a cloud session. It reaches no local session.'])
+    if (attended !== '1') return intercomText(['Nothing was saved.', attended === '0' ? 'Nobody is at this session.' : 'Could not tell if anyone is at this session.', 'The draft stays.'])
     const draft = readIntercomDraft(await bounded($, $.store.get(draftKey)))
-    if (!draft) return intercomText(['intercom: no draft. Nothing written.', '', 'To write one, type:', '/intercom <text>'])
+    if (!draft) return intercomText(['Nothing was saved.', 'There is no draft to confirm.', '', 'To write one, type:', '/intercom <text>'])
     const to = await intercomRecipients($, id, now)
     const msgId = now.toString(36) + '-' + id.slice(0, 8)
     // The draft goes first, so a confirm never leaves both a draft and a message. A throw may still follow a write that landed:
@@ -487,16 +487,16 @@ async function intercomCommand($, e) {
       let saved = null
       let unknown = false
       try { saved = await bounded($, $.store.get('intercom:' + msgId)) } catch { unknown = true }
-      if (unknown) return intercomText(['intercom: the write reported an error and the', 'read-back failed. Could not tell whether it saved.', '', 'To check, type:', '/intercom'])
-      if (!saved) return intercomText(['intercom: failed, nothing saved.', clean(err && err.message, 50), 'The draft is gone. Write it again.'])
+      if (unknown) return intercomText(['The write reported an error.', 'Could not tell if it was saved.', '', 'To check, type:', '/intercom'])
+      if (!saved) return intercomText(['The write failed, nothing saved.', clean(err && err.message, 50), 'The draft is gone. Write it again.'])
       warn = 'The write reported an error, but the message is there.'
     }
     return intercomText([
       to.length ? `Intercom saved for ${to.length} session${to.length === 1 ? '' : 's'} open now.` : 'No other session is open now.',
       ...(draft.due > now ? ['Sessions open at the due time also get it.'] : to.length ? [] : ['Nobody will get it.']),
-      `Due ${clockText(draft.due, offset)}.`,
+      `Due ${intercomDue(draft.due, now, offset)}.`,
       ...(warn ? [warn] : []),
-      'Each session reads it at its next beat.',
+      ...(to.length || draft.due > now ? [INTERCOM_CHECK_ROW] : []),
       'It reaches local sessions only.',
       '',
       'To see each session, type:',
@@ -504,7 +504,7 @@ async function intercomCommand($, e) {
     ])
   }
   const parsed = parseIntercom(args, now, offset)
-  if (!parsed.ok) return intercomText(['intercom: nothing written.', parsed.why])
+  if (!parsed.ok) return intercomText(['Nothing was saved.', ...parsed.why])
   const draft = { v: 1, at: now, due: parsed.due, action: parsed.action, text: parsed.text }
   await bounded($, $.store.set(draftKey, draft))
   return intercomPreview(draft, { from: ownName(now, id), to: (await intercomRecipients($, id, now)).map(r => r.name) }, offset)

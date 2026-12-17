@@ -699,7 +699,8 @@ const dayNumber = (ms, offsetMin) => Math.floor((ms + offsetMin * 60_000) / DAY_
 // refused: it could mean 07:00 or 19:00.
 const INTERCOM_AT = /^at\s+(\d{1,2})(?::(\d{2}))?(?:\s*([ap]m))?(?=\s|$)/i
 const INTERCOM_IN = /^in\s+(\d{1,4})\s*(minutes?|mins?|m|hours?|hrs?|h)(?=\s|$)/i
-const INTERCOM_BAD_TIME = 'Say at 7am, at 19:30 or in 30m.'
+// `why` is the rows a refusal shows after its Nothing was saved. row.
+const INTERCOM_BAD_TIME = ['Time not understood.', 'Use one of:', 'at 7am', 'at 19:30', 'in 30m']
 export function parseIntercom(args, now, offsetMin) {
   let rest = String(args ?? '').trim()
   let due = now
@@ -725,16 +726,25 @@ export function parseIntercom(args, now, offsetMin) {
   let action = 'message'
   const wind = /^wind\s+down(?=\s|$)/i.exec(rest)
   if (wind) { action = 'wind down'; rest = rest.slice(wind[0].length).trim() }
-  if (!rest) return { ok: false, why: 'Add the words to send.' }
+  if (!rest) return { ok: false, why: ['Add the words to send.'] }
   return { ok: true, due, action, text: rest }
 }
+
+// The day of a time against another day, in whole local days: '' for the same day.
+const dayWord = n => (n === 0 ? '' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n > 0 ? `in ${n} days` : `${-n} days ago`)
+
+// 'now', or the clock time with its day: "07:00 tomorrow". `from` is the time the day is counted from.
+export const intercomDue = (due, from, offsetMin) =>
+  due <= from ? 'now' : `${clockText(due, offsetMin)} ${dayWord(dayNumber(due, offsetMin) - dayNumber(from, offsetMin)) || 'today'}`
+
+// The row that says how often an open session looks for a message.
+export const INTERCOM_CHECK_ROW = `Each open session checks every ${HEARTBEAT_MS / 1000} s.`
 
 // What the receiving session is told. "Late" is a send more than one beat past its due time.
 export function intercomLine(msg, sentAt, offsetMin) {
   const from = clean(msg.fromName, 40) || 'a session'
-  const back = dayNumber(sentAt, offsetMin) - dayNumber(msg.due, offsetMin)
-  const day = back <= 0 ? '' : back === 1 ? 'yesterday ' : `${back} days ago `
-  const when = sentAt - msg.due > HEARTBEAT_MS ? `sent late, was due ${day}${clockText(msg.due, offsetMin)}` : `sent ${clockText(sentAt, offsetMin)}`
+  const day = dayWord(dayNumber(msg.due, offsetMin) - dayNumber(sentAt, offsetMin))
+  const when = sentAt - msg.due > HEARTBEAT_MS ? `sent late, was due ${day ? day + ' ' : ''}${clockText(msg.due, offsetMin)}` : `sent ${clockText(sentAt, offsetMin)}`
   return `Message from ${from} ${when}: ${msg.text}`
 }
 
@@ -800,13 +810,11 @@ export const intercomText = rows => rows.flatMap(r => (Array.from(r).length > RO
 // The preview of a draft: who gets it, when, and the exact words. names: { from, to: [session names] }.
 export function intercomPreview(draft, names, offsetMin) {
   const to = names.to ?? []
-  const days = dayNumber(draft.due, offsetMin) - dayNumber(draft.at, offsetMin)
-  const when = draft.due <= draft.at ? 'now' : days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`
   const rows = ['Intercom draft. Nothing goes out until you confirm.', 'It reaches local sessions only.', '']
   if (to.length) rows.push(`To ${to.length} session${to.length === 1 ? '' : 's'} open now:`, ...to.map(n => '  ' + clean(n, 50)))
   else rows.push('No other session is open now.')
-  rows.push('Sessions open at the due time also get it.')
-  rows.push('', `Due ${clockText(draft.due, offsetMin)} ${when}.`)
+  if (draft.due > draft.at) rows.push('Sessions open at the due time also get it.')
+  rows.push('', `Due ${intercomDue(draft.due, draft.at, offsetMin)}.`)
   if (draft.action === 'wind down') rows.push('Each session then runs a safe stop.')
   rows.push('', `Message from ${clean(names.from, 40) || 'a session'}, sent at the due time:`, ...wrapRows(draft.text, ROW_MAX, '  '))
   rows.push('', 'To send it, type:', '/intercom confirm', '', 'To drop it, type:', '/intercom cancel')
@@ -815,12 +823,16 @@ export function intercomPreview(draft, names, offsetMin) {
 
 // The list: one block per message, one row per listed session. items: [{ msg, acks: Map(id -> ack) }]; nameOf(id).
 export function intercomList(items, nameOf, now, offsetMin) {
-  const rows = ['Intercom reaches local sessions only.', "A queued message waits for the session's next turn.", 'A closed or sleeping session gets it at its next beat.']
+  const rows = ['Intercom reaches local sessions only.', INTERCOM_CHECK_ROW, 'Queued means the session took the prompt.', 'A closed or sleeping session gets it after it wakes.']
   if (!items.length) rows.push('', 'No messages yet. To write one, type:', '/intercom <text>')
   for (const { msg, acks } of items) {
-    rows.push('', `From ${clean(msg.fromName, 24) || 'a session'}, due ${clockText(msg.due, offsetMin)}${msg.action === 'wind down' ? ', wind down' : ''}:`, `  ${clean(msg.text, 54)}`)
+    // Late: some session took it more than one beat past its due time.
+    const late = [...acks.values()].some(a => a && typeof a.at === 'number' && a.at - msg.due > HEARTBEAT_MS)
+    const day = dayWord(dayNumber(msg.due, offsetMin) - dayNumber(now, offsetMin))
+    rows.push('', `From ${clean(msg.fromName, 24) || 'a session'}, due ${clockText(msg.due, offsetMin)}${day ? ' ' + day : ''}${msg.action === 'wind down' ? ', wind down' : ''}${late ? ', late' : ''}:`, `  Says: ${clean(msg.text, 52)}`)
     if (!msg.recipients.length) rows.push('  No session was listed.')
-    for (const id of msg.recipients) rows.push(`  ${clean(nameOf(id), 30)}: ${intercomState(msg, acks.get(id), now)}`)
+    else rows.push('  Sessions:')
+    for (const id of msg.recipients) rows.push(`    ${clean(nameOf(id), 28)}: ${intercomState(msg, acks.get(id), now)}`)
   }
   return intercomText(rows)
 }
