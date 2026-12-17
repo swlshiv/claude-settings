@@ -1925,11 +1925,133 @@ for (const [name, lines, seed] of [['default', [82, 85, 88, 92, 96], []], ['save
 const brakeCmd = (h, args, origin) => fire(h, 'command.run', { command: 'brake', args, ...(origin ? { origin } : {}) })
 const WORKFLOW = { script: 'x' }
 
+// ---- the read-out's layout. Each check returns the problems it finds, so a failing case names one cause. The control case
+// runs every check over the layout's own sample text, so a check that rejects the layout fails there, not in a case.
+const roAt = ms => new Date(NOW + ms).toISOString()
+const roRowHead = row => new RegExp(`^${row.at}% ${row.word}(?!\\w)`, 'm') // a row's first line: its number, %, and its word
+const roResetLine = /^Resets [A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2} \S+$/
+const roRowsMissing = (text, lines) => lib.brakeRows(lines).filter(r => !roRowHead(r).test(text)).map(r => `${r.at}% ${r.word}`)
+const roLs = (windows, lines = lib.BRAKE_DEFAULT_LINES, custom = false) => lib.brakeReadout(windows, NOW, lines, custom).split('\n')
+const roLevelOf = windows => { // the highest percent of the windows still running, as the brake reads them
+  const live = windows.filter(w => !(Date.parse(w.resetsAt) <= NOW))
+  return live.length ? Math.max(...live.map(w => w.percentUsed)) : null
+}
+const RO = {
+  reading: [{ kind: 'seven_day', percentUsed: 33, resetsAt: roAt(3_600_000) }],
+  two: [{ kind: 'five_hour', percentUsed: 40, resetsAt: roAt(3_600_000) }, { kind: 'seven_day', percentUsed: 33, resetsAt: roAt(2 * 86_400_000) }],
+  none: [],
+  reset: [{ kind: 'five_hour', percentUsed: 90, resetsAt: roAt(-1_000) }, { kind: 'seven_day', percentUsed: 33, resetsAt: roAt(3_600_000) }],
+}
+const roLevel = at => [{ kind: 'seven_day', percentUsed: at, resetsAt: roAt(3_600_000) }]
+const RO_SAVED = [60, 70, 80, 90, 95]
+// [name, windows, lines, custom] for every state the read-out has: a reading, two windows, no reading, a reset window, a saved set,
+// and a level in force at each of the five lines.
+const roStates = () => [
+  ['a reading', RO.reading, lib.BRAKE_DEFAULT_LINES, false],
+  ['two windows', RO.two, lib.BRAKE_DEFAULT_LINES, false],
+  ['no reading', RO.none, lib.BRAKE_DEFAULT_LINES, false],
+  ['a reset window', RO.reset, lib.BRAKE_DEFAULT_LINES, false],
+  ['a saved set', RO.reading, RO_SAVED, true],
+  ...lib.BRAKE_DEFAULT_LINES.map(at => [`in force at ${at}%`, roLevel(at), lib.BRAKE_DEFAULT_LINES, false]),
+]
+const roLong = ls => ls.filter(l => l.length > 60).map(l => `${l.length} characters: ${l}`)
+const roGroups = ls => {
+  const bad = []
+  ls.forEach((l, i) => { if (l === '' && ls[i + 1] === '') bad.push(`two blank lines together after line ${i + 1}`) })
+  if (ls[0] === '' || ls[ls.length - 1] === '') bad.push('a blank line at the start or end')
+  for (const head of ['Lines (', 'Change the lines:']) {
+    const i = ls.findIndex(l => l.startsWith(head))
+    if (i < 0) bad.push(`no line starts with ${head}`)
+    else if (ls[i - 1] !== '') bad.push(`no blank line before ${head}`)
+  }
+  return bad
+}
+const roCommands = ls => {
+  const bad = ls.filter(l => l.includes('/brake usage') && !/^\/brake usage (?:\d+ \d+ \d+ \d+ \d+|<word> <n>)$/.test(l)).map(l => `a /brake usage command shares its line with other words: ${l}`)
+  if (!ls.includes('/brake usage <word> <n>')) bad.push('no line is /brake usage <word> <n>')
+  if (!ls.some(l => /^\/brake usage \d+ \d+ \d+ \d+ \d+$/.test(l))) bad.push('no line is /brake usage with five numbers')
+  return bad
+}
+// The effect lines under each row head: { row, head (the line index, -1 when none), effects }.
+const roBlocks = (ls, rows) => rows.map(row => {
+  const head = ls.findIndex(l => roRowHead(row).test(l))
+  const effects = []
+  if (head >= 0) for (let j = head + 1; j < ls.length && ls[j] !== '' && !rows.some(r => roRowHead(r).test(ls[j])); j++) effects.push(ls[j])
+  return { row, head, effects }
+})
+const roRows = (ls, rows) => {
+  const bad = []
+  for (const b of roBlocks(ls, rows)) {
+    const name = `${b.row.at}% ${b.row.word}`
+    if (b.head < 0) bad.push(`no line starts with ${name}`)
+    else if (!b.effects.length) bad.push(`${name} has no effect line`)
+    for (const e of b.effects) if (!/^ {4}\S/.test(e)) bad.push(`an effect line under ${name} is not indented four spaces: ${e}`)
+  }
+  return bad
+}
+const roPercent = (ls, rows) => {
+  const bad = []
+  for (const l of ls) {
+    if (l.includes('/brake usage')) continue
+    for (const r of rows) if (new RegExp(`(?<![\\d.])${r.at}(?![\\d.%])`).test(l)) bad.push(`${r.at} is written with no %: ${l}`)
+  }
+  return bad
+}
+const roInForce = (ls, rows, level, reading) => {
+  const bad = []
+  const hits = ls.filter(l => /in force/i.test(l))
+  if (hits.length !== (reading ? 1 : 0)) bad.push(`"In force" is on ${hits.length} line(s), want ${reading ? 1 : 0}: ${hits.join(' | ')}`)
+  if (hits.length !== 1) return bad
+  const row = level === null ? null : (rows.filter(r => level >= r.at).pop() ?? null)
+  const line = hits[0]
+  if (!line.startsWith('In force: ')) bad.push(`the In force line does not start "In force: ": ${line}`)
+  if (row === null) {
+    if (!/^In force: nothing\b/.test(line) || !line.includes(`${rows[0].at}%`)) bad.push(`no level is in force, but the line is not nothing under the ${rows[0].at}% line: ${line}`)
+  } else if (!line.includes(`${row.at}%`)) bad.push(`the level in force is the ${row.at}% line, but the line is: ${line}`)
+  return bad
+}
+const roVerbs = (ls, rows) => {
+  const bad = ls.filter(l => l !== 'Nothing is refused until one arrives.' && /\b(is|are) (refused|sent)\b/.test(l)).map(l => `a passive effect: ${l}`)
+  for (const b of roBlocks(ls, rows)) b.effects.forEach((e, j) => {
+    const starts = j === 0 || b.effects[j - 1].endsWith('.') // a continuation line follows a line that does not end its sentence
+    if (starts && !/^ {4}(Refuses|Sends|In the main session it allows) /.test(e)) bad.push(`an effect does not start with Refuses, Sends or allows: ${e}`)
+  })
+  return bad
+}
+const roHeader = (ls, custom) => {
+  const want = custom ? 'Lines (saved with /brake):' : 'Lines (default):'
+  const bad = ls.includes(want) ? [] : [`no header line ${want}`]
+  for (const l of ls) if (/^Lines\b/.test(l) && /\d/.test(l)) bad.push(`the Lines header repeats numbers: ${l}`)
+  return bad
+}
+const roReading = ls => ['Usage brake: 33% of the seven-day limit', null, 'In force: nothing (under the 82% line)', 'Next at 82%: no Workflow'].flatMap((w, i) => {
+  if (w === null) return roResetLine.test(ls[i] ?? '') ? [] : [`line ${i + 1} is not a Resets line: ${JSON.stringify(ls[i])}`]
+  return ls[i] === w ? [] : [`line ${i + 1} is ${JSON.stringify(ls[i])}, want ${JSON.stringify(w)}`]
+})
+const roNoReading = ls => (ls[0] === 'Usage brake: no reading yet.' && ls[1] === 'Nothing is refused until one arrives.' && ls[2] === '' ? [] : [`the first lines are ${JSON.stringify(ls.slice(0, 3))}`])
+const roWindows = ls => {
+  const uses = ls.flatMap((l, i) => (l.startsWith('Usage brake:') ? [i] : []))
+  if (uses.length !== 2) return [`want two Usage lines, got ${uses.length}`]
+  const bad = uses.filter(i => !roResetLine.test(ls[i + 1] ?? '')).map(i => `the Usage line at line ${i + 1} is not followed by its Resets line`)
+  if (ls.findIndex(l => l.startsWith('In force:')) <= uses[1] + 1) bad.push('the In force line does not come after both window blocks')
+  return bad
+}
+const roReset = ls => (ls.includes('That window has reset, so it sets no level.') ? [] : ['the reset sentence is not on a line of its own'])
+const RO_TAIL = [
+  'Lines (default):', '82% workflows', '    Refuses Workflow.', '85% sessions', '    Refuses session starts too.',
+  '88% winddown', '    Refuses new-work Agent and Task spawns too.', '    Sends one /safe-stop prompt.',
+  '92% save', '    Refuses every call.', '    In the main session it allows git push, status, add,', '    commit, and your handoff read and write.',
+  '96% hardstop', '    Refuses every call.', '', 'Change the lines:', '/brake usage 82 85 88 92 96', '/brake usage <word> <n>',
+  'A save reaches every session at its next reading.',
+]
+const RO_SAMPLE_READING = ['Usage brake: 33% of the seven-day limit', 'Resets Dec 23, 13:00 CST', 'In force: nothing (under the 82% line)', 'Next at 82%: no Workflow', '', ...RO_TAIL]
+const RO_SAMPLE_NONE = ['Usage brake: no reading yet.', 'Nothing is refused until one arrives.', '', ...RO_TAIL]
+
 await test('usage brake read-out: /brake and /board text show the last reading, its reset, the level in force, the next line and the lines in force; no reading says so', async () => {
   const h = await brakeHost()
   assert.match((await brakeCmd(h, '')).text, /no reading/i, 'read-out before any reading')
   const bare = (await brakeCmd(h, '')).text
-  for (const [at, word] of [[82, 'workflows'], [85, 'sessions'], [88, 'winddown'], [92, 'save'], [96, 'hardstop']]) assert.match(bare, new RegExp(`^\\s*${at} ${word}:`, 'm'), `bare /brake: the ${at} table row is named ${word}`)
+  for (const row of lib.brakeRows(lib.BRAKE_DEFAULT_LINES)) assert.match(bare, roRowHead(row), `bare /brake: the row does not start with ${row.at}% ${row.word}`)
   assert.match(bare, /load[^\n]*normal/i, 'bare /brake: the load brake reads normal with no mode file')
   await measure(h, [{ kind: 'seven_day', percentUsed: 91.2, resetsAt: '2027-02-12T19:00:00Z' }])
   const t = (await brakeCmd(h, '')).text
@@ -1945,6 +2067,84 @@ await test('usage brake read-out: /brake and /board text show the last reading, 
   assert.equal(h.store.has(LEVELS_KEY), false, '/brake usage with no numbers wrote the store')
 })
 
+await test('read-out layout control: the layout sample in the brief passes every layout check', () => {
+  const r = RO_SAMPLE_READING
+  const n = RO_SAMPLE_NONE
+  const rows = lib.brakeRows(lib.BRAKE_DEFAULT_LINES)
+  same([
+    ...roLong(r), ...roGroups(r), ...roCommands(r), ...roRows(r, rows), ...roPercent(r, rows), ...roInForce(r, rows, null, true), ...roVerbs(r, rows), ...roHeader(r, false), ...roReading(r),
+    ...roLong(n), ...roGroups(n), ...roCommands(n), ...roRows(n, rows), ...roPercent(n, rows), ...roInForce(n, rows, null, false), ...roVerbs(n, rows), ...roHeader(n, false), ...roNoReading(n),
+  ], [], 'a layout check rejects the layout sample in the brief')
+})
+
+await test('read-out: no line of the read-out is longer than 60 characters, in any state', () => {
+  same(roStates().flatMap(([name, windows, lines, custom]) => roLong(roLs(windows, lines, custom)).map(p => `${name}: ${p}`)), [], 'read-out lines over 60 characters')
+})
+
+await test('read-out: the groups are separated by one blank line, with none doubled and none at either end', () => {
+  same([...roGroups(roLs(RO.reading)), ...roGroups(roLs(RO.none))], [], 'blank lines between the groups')
+})
+
+await test('read-out: each /brake usage command is on a line of its own, with no other words', () => {
+  same([...roCommands(roLs(RO.reading)), ...roCommands(roLs(RO.reading, RO_SAVED, true))], [], '/brake usage command lines')
+})
+
+await test('read-out: each level row starts with its number, %, and its word, and its effect lines are indented four spaces, for the default and the saved set', () => {
+  same([...roRows(roLs(RO.reading), lib.brakeRows(lib.BRAKE_DEFAULT_LINES)), ...roRows(roLs(RO.reading, RO_SAVED, true), lib.brakeRows(RO_SAVED))], [], 'level rows and effect indents')
+})
+
+await test('read-out: a threshold is written N%, never a bare N, on each line that names it: the 82 row, the In force line and the Next line included', () => {
+  same([...roPercent(roLs(RO.reading), lib.brakeRows(lib.BRAKE_DEFAULT_LINES)), ...roPercent(roLs(RO.reading, RO_SAVED, true), lib.brakeRows(RO_SAVED))], [], 'thresholds written with no %')
+})
+
+await test('read-out: In force is on one line only, and that line names the level in force, or nothing under the lowest line', () => {
+  same(roStates().flatMap(([name, windows, lines, custom]) => roInForce(roLs(windows, lines, custom), lib.brakeRows(lines), roLevelOf(windows), windows.length > 0).map(p => `${name}: ${p}`)), [], 'In force')
+})
+
+await test('read-out: each effect says Refuses, Sends or allows, and no line says is refused, are refused or is sent', () => {
+  same(roStates().flatMap(([name, windows, lines, custom]) => roVerbs(roLs(windows, lines, custom), lib.brakeRows(lines)).map(p => `${name}: ${p}`)), [], 'effect verbs')
+})
+
+await test('read-out: a reading is the layout block, the usage line, its Resets line, In force, then Next at the lowest line', () => {
+  same(roReading(roLs(RO.reading)), [], 'the reading block')
+})
+
+await test('read-out: with no reading, the first two lines say so and a blank line follows', () => {
+  same(roNoReading(roLs(RO.none)), [], 'the no-reading lines')
+})
+
+await test('read-out: two windows give two blocks, each a Usage line then its Resets line, before the one In force line', () => {
+  same(roWindows(roLs(RO.two)), [], 'the two window blocks')
+})
+
+await test('read-out: a window whose reset has passed keeps its sentence on a line of its own', () => {
+  same(roReset(roLs(RO.reset)), [], 'the reset sentence')
+})
+
+await test('read-out: the Lines header names the lines as default or saved with /brake, and repeats none of the five numbers', () => {
+  same([...roHeader(roLs(RO.reading), false), ...roHeader(roLs(RO.reading, RO_SAVED, true), true)], [], 'the Lines header')
+})
+
+await test('read-out: /brake is the reading, a blank line, then the load line /brake load gives', async () => {
+  const h = await brakeHost()
+  await measure(h, [{ kind: 'seven_day', percentUsed: 33, resetsAt: roAt(3_600_000) }])
+  const reading = (await brakeCmd(h, 'usage')).text
+  const load = (await brakeCmd(h, 'load')).text
+  assert.equal((await brakeCmd(h, '')).text, reading + '\n\n' + load, 'bare /brake is not the reading, a blank line, then the load line')
+})
+
+await test('read-out: /brake usage, /board text, the saved reply and the nothing-saved reply each show the same reading', async () => {
+  const h = await brakeHost()
+  await measure(h, [{ kind: 'seven_day', percentUsed: 33, resetsAt: roAt(3_600_000) }])
+  const reading = (await brakeCmd(h, 'usage')).text
+  assert.ok((await boardText(h)).endsWith('\n' + reading), '/board text does not end with the reading')
+  assert.ok((await brakeCmd(h, '')).text.startsWith(reading), 'bare /brake does not start with the reading')
+  const saved = (await brakeCmd(h, 'usage 81 84 88 92 96')).text
+  assert.ok(saved.endsWith('\n' + (await brakeCmd(h, 'usage')).text), 'the saved reply does not end with the reading')
+  const refused = (await brakeCmd(h, 'usage 90 85 88 92 96')).text
+  assert.ok(refused.startsWith('brake: nothing saved.') && refused.endsWith('\n' + (await brakeCmd(h, 'usage')).text), 'the nothing-saved reply does not end with the reading')
+})
+
 await test('usage brake /brake: only the person saves the five lines; they apply at once here and at the next reading in another session', async () => {
   const h = await brakeHost()
   const other = await brakeHost({ seed: [] })
@@ -1952,7 +2152,7 @@ await test('usage brake /brake: only the person saves the five lines; they apply
   expectRuns(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 80% on the default lines')
   assert.match((await brakeCmd(h, '80 84 88 92 96', { kind: 'plugin' })).text, /only the person/i)
   assert.equal(h.store.has(LEVELS_KEY), false, 'a plugin-origin /brake wrote the store')
-  assert.match((await brakeCmd(h, '80 84 88 92 96')).text, /80 84 88 92 96/)
+  same(roRowsMissing((await brakeCmd(h, '80 84 88 92 96')).text, [80, 84, 88, 92, 96]), [], 'the saved reply does not show its five lines as rows')
   same(h.store.get(LEVELS_KEY).levels, [80, 84, 88, 92, 96], 'saved lines')
   expectRefused(await attempt(h, 'Workflow', WORKFLOW), 'Workflow at 80% right after /brake in this session')
   other.store.set(LEVELS_KEY, h.store.get(LEVELS_KEY)) // one store file on the machine
@@ -1961,7 +2161,7 @@ await test('usage brake /brake: only the person saves the five lines; they apply
   expectRefused(await attempt(other, 'Workflow', WORKFLOW), 'the other session at its next reading')
   assert.match((await brakeCmd(h, 'usage 81 84 88 92 96', { kind: 'plugin' })).text, /only the person/i, 'the usage spelling: a plugin-origin save is refused')
   same(h.store.get(LEVELS_KEY)?.levels, [80, 84, 88, 92, 96], 'the usage spelling: a plugin-origin save left the saved lines')
-  assert.match((await brakeCmd(h, 'usage 81 84 88 92 96')).text, /81 84 88 92 96/, 'the usage spelling saves five lines')
+  same(roRowsMissing((await brakeCmd(h, 'usage 81 84 88 92 96')).text, [81, 84, 88, 92, 96]), [], 'the usage spelling: the reply does not show its five lines as rows')
   same(h.store.get(LEVELS_KEY)?.levels, [81, 84, 88, 92, 96], 'the usage spelling: saved lines')
 })
 
@@ -2357,7 +2557,7 @@ await test('usage brake /brake usage <word> <n>: each word sets its one line, th
     const h = await brakeHost()
     const r = await brakeCmd(h, args)
     same(h.store.get(LEVELS_KEY)?.levels, want, `${args}: saved lines`)
-    assert.match(r.text, new RegExp(want.join(' ')), `${args}: the reply does not name the lines in force`)
+    same(roRowsMissing(r.text, want), [], `${args}: the reply does not show the lines in force as rows`)
   }
   const saved = await brakeHost({ seed: [[LEVELS_KEY, { levels: [60, 70, 80, 90, 95], at: 1 }]] })
   await brakeCmd(saved, 'usage save 91')
