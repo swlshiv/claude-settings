@@ -6757,9 +6757,9 @@ def ready_diff_rows(m):
 
 def ready_list_at_head(wt, checks):
     """-> (kept, dropped): `checks` (main's merge.readyChecks) less each name that the head in `wt` retires. A name is retired only when the head's own merge.readyChecks lacks it
-    AND its bare step name stands in no step of the job it names in any workflow file of the head (`<job>:<step>` names its job; a bare name is a step of job `checks`), by a plain text search of that job's block:
-    ci-job would only answer `no step ... has this name`, and the pull request could never go ready. A step moved to another job is retired the same way.
-    When no workflow file of the head holds the named job, the bare step name is searched in every workflow file instead: a miss fails towards running the check.
+    AND its bare CI step name stands nowhere inside the block of the job it names, in any workflow file of the head (`<job>:<step>` names its job; a bare name is a CI step of job `checks`), by a plain text search of that block:
+    ci-job would only answer `no step ... has this name`, and the pull request could never go ready. A CI step moved to another job is retired the same way. Any text of the block holds the name: a CI step's name, or the job's own `name:` or `needs:` text.
+    When no workflow file of the head holds the named job, the bare CI step name is searched in every workflow file instead: a miss fails towards running the check.
     The search reads no YAML, so any spelling of a live step that keeps the name's text (quoted, trailing comment, flow map, other spacing) holds the name, and a mention in a comment holds it too.
     A head list or workflow that cannot be read retires nothing (ci-job then reads unknown), and a list that would retire every name retires none, so a run is never empty.
     Names the head adds to its list are not run: the list is main's (load_config reads the base only).
@@ -6793,7 +6793,7 @@ def ready_list_at_head(wt, checks):
     if len(dropped) == len(checks):
         return checks, []
     for name in dropped:
-        say(f"merge: left out ready check {name}: the head's merge.readyChecks drops it and no step of its job in the head's workflow files has that name {READY_CHECKS_CITE}")
+        say(f"merge: left out ready check {name}: the head's merge.readyChecks drops it and the block of its job in the head's workflow files holds no text of that name {READY_CHECKS_CITE}")
     return [c for c in checks if c not in dropped], dropped
 
 def base_read_phrases(wt, base, failing, body=None):
