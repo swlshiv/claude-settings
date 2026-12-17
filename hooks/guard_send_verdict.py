@@ -56,13 +56,12 @@ NO_OBJECT_END = r"(?=\s*(?:[.!?,;:(]|[*_]+(?!\w)|\s[-–—]\s|$))"
 ADVERBS = ("probably", "still", "also", "never", "then", "definitely", "likely", "surely", "certainly", "just", "now",
            "again", "always", "only", "really", "even", "already", "ever", "simply", "clearly")
 # A pronoun between a subject word and the forecast word is the actor: "when the test passes I will pass it".
+# copy-of: lint/_clause.py: a subset of its _PRONOUNS; the import is no fit: it would load lint/_clause.py for every send, against this module's no-import cost line, and its list adds "there" and "here", which are no actor of a forecast
 ACTOR_PRONOUNS = ("i", "you", "we", "they", "he", "she", "it")
 # "Verify the check will pass it" asks for the run and claims nothing.
 ASK_WORDS = ("whether", "if", "verify", "confirm", "prove", "probe", "find out", "unknown")
 # A wh-word asks only in a sentence that ends in "?" and comes before the actor: "Which check will fail?".
 WH_WORDS = ("which", "what")
-# A clause that opens with one of these, in a question that ends in "?", is a yes/no question.
-QUESTION_OPENERS = ("do", "does", "did", "would", "could", "will", "can", "is", "are", "should")
 ACTOR_ARTICLES = ("the", "a", "an")  # an ask word right after one is a modifier of the actor ("The verify hook")
 SHORT_QUESTION_WORDS = 6  # a question this short after a wh-clause finishes that clause's question
 
@@ -109,7 +108,9 @@ _SUBJECTS = {w.lower() for w in SUBJECT_WORDS if w != "CI"}  # CI counts only in
 # A word joined by a hyphen is a compound noun ("The unknown-reads check"), so it asks nothing; "re-" still asks.
 _ASK = re.compile(r"(?<![\w-])(?:re-)?(?:%s)(?![\w-])" % "|".join(w.replace(" ", r"\s+") for w in ASK_WORDS), re.I)
 _ARTICLE_BEFORE = re.compile(_any_re(ACTOR_ARTICLES) + r"\s+$", re.I)
-_OPENER = re.compile(_any_re(QUESTION_OPENERS), re.I)
+# A clause that opens with one of these auxiliaries and modals, in a question that ends in "?", is a yes/no question. It is a
+# pattern, not a list: the words are no vocabulary any other file shares, though a stop-word list there holds most of them.
+_OPENER = re.compile(r"\b(?:do|does|did|would|could|will|can|is|are|should)\b", re.I)
 _WH = re.compile(_any_re(WH_WORDS), re.I)
 _UNKNOWN_LABEL = re.compile(r"\bunknown\s*$", re.I)  # "Unknown: the check will refuse it" reports a read that did not run
 
