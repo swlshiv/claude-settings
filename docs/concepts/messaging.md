@@ -5,6 +5,7 @@ Messaging covers messages between sessions and relays. It says how words travel 
 ## Members
 
 - record: session-messages
+- record: mailbox-core-waits
 - record: sendmessage-session-id-refused
 - record: brief-ids-in-roster
 - record: trust-error-docs-silent
@@ -29,9 +30,9 @@ Messaging covers messages between sessions and relays. It says how words travel 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 27d47d2caca34136c1504b72ee458467b9e87c2f
 
-Built from records commit 55765636dad7d58d2d640bd0d87f01e09934c41d
+Built from records commit dc3562c494fa27e584f6dd54e52e931f9ccb34c5
 
 - owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
 - owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
@@ -51,6 +52,7 @@ Built from records commit 55765636dad7d58d2d640bd0d87f01e09934c41d
 - owner, 2026-11-10T16:46:00-06:00: `"I do think the process of what's being woken, and how to pass words along / relays needs to be vastly improved as the current process is broken/flawed; too many sessions seem too tapped in to the artifact like they'll be woken for any change to the artifact not just an update to their specific question; relayed grants need to come in more easily and more intuitively ... we never protect against maliciousness only carelessness/negligence; agreed yes -- but it should also be known by sessions how to carry my grant so that way it's not like problematic or a cause of pain; on the page, item N; <ex"` — store r18, step page-wakes-and-relays
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 25, 2026-11-12T13:46:00-06:00, store text: R56, asked 13:46 CST, "go" 13:52 CST (via retrospective, plan a853c38): targeted nudge to silent lanes others wait on (blockedBy target or R55 express), once per R54 read, no broadcast. Home: decision session-tiers; step coordinator-session-board. — store ow-25-q-max-past-rates-a
 - record, 2026-11-06: Messages to and from sessions, in a form any harness can carry, ruling text: `Owner asks ask-mw5b3m9hl0 (2026-11-06 12:27 CST) and ask-mw5a0ekdlv (11:56 CST).` — session-messages, no step
+- record, 2026-12-16: The git-mailbox part waits; the rest of messaging may resume from main, ruling text: `owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands.` — mailbox-core-waits, no step
 - record, 2026-11-08: A SendMessage to a session_ id is refused, ruling text: `` Rule `sendmessage-session-id` in `hooks/guard.py` refuses a `SendMessage` call whose `to` is a string that starts `session_`. `` — sendmessage-session-id-refused, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
 - record, 2026-11-11: The trust error: docs silent, owner's plan unanswered, ruling text: `Written 2026-11-11 22:52 CST.` — trust-error-docs-silent, no step
