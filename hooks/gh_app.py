@@ -78,7 +78,6 @@ def net_method(args):
 
 def _sign(args, input=None, raw=True, timeout=None):
     """-> (code, stdout bytes) of one signing call. The merge tool passes its own `sh` in its place, so its timeouts and its spy hold."""
-    args = [_nowindow.resolve_program(args[0]), *args[1:]]  # by full path: on Windows a bare `openssl` is found only when PATH lists Git's usr/bin
     r = _nowindow.run(args, input=input, capture_output=True, timeout=timeout)
     return r.returncode, r.stdout
 
