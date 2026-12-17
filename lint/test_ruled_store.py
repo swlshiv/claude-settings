@@ -1840,12 +1840,15 @@ KEPT = {
     ("merge/merge.py", "<module>"): "RULED_STORE_PATH, the path of one ruling in the store; the callers item moves it",
     ("merge/merge.py", "express_refusal"): "reads one ruling file for --express; the callers item moves it",
     ("merge/merge.py", "fetch_store"): "fetches the store ref before a concept write; the session-start fetch item moves it",
+    ("merge/merge.py", "idle_lanes_after_merge"): "reads the live file on origin/roadmap after a merge; the callers item moves it",
     ("merge/merge.py", "idle_lanes_to_check"): "reads origin/roadmap through the roadmap build; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "build"): "builds a brief from a step on STORE_REF; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "main"): "reads the store for a brief; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "read_step"): "reads one step file; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "role_brief"): "reads the store for a role brief; the callers item moves it",
     ("skills/project-ops/scripts/brief_from_step.py", "unreadable_files"): "names the store's unreadable files; the callers item moves it",
+    ("skills/project-ops/scripts/check_runner_state.py", "<module>"): "HOME, the runner-state file on origin/roadmap that the runner check reads; the callers item moves it",
+    ("skills/project-ops/scripts/check_runner_state.py", "handoff_problems"): "names the runner-state file on origin/roadmap in a message that asks for a pointer line; the callers item moves it",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
     ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",
     ("skills/roadmap/build.py", "Ref.jsons"): "lists the json files of a roadmap data folder on a git ref, the steps among them; the callers item moves it",
@@ -1876,12 +1879,16 @@ def reader_hits(src, name="<source>"):
 
     def reads_text(text):
         bare = text.strip("/")  # a join's "/" pieces sit at the edge of a run whose other end is unknown
-        return bare in REF_TEXT or bare in ENV_TEXT or any(part in text for part in STEP_TEXT)
+        return bare in REF_TEXT or bare in ENV_TEXT or any(part in text for part in STEP_TEXT) \
+            or any(text.startswith(ref + ":") for ref in REF_TEXT)  # a ref prefix that begins a run: `git show origin/roadmap:<path>`
 
     def is_join(func):
         if isinstance(func, ast.Attribute):
             return func.attr in ("join", "joinpath")
         return isinstance(func, ast.Name) and func.id in ("Path", "PurePath")
+
+    def is_format(func):
+        return isinstance(func, ast.Attribute) and func.attr == "format"
 
     def pieces(node):
         """The pieces of a string-valued expression: a str where the text is known, None where it is not. A join or a `/`
@@ -1896,6 +1903,13 @@ def reader_hits(src, name="<source>"):
             return pieces(node.left) + ["/"] + pieces(node.right)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
             return format_pieces(node)
+        if isinstance(node, ast.JoinedStr):
+            out = []
+            for part in node.values:
+                out += pieces(part.value) if isinstance(part, ast.FormattedValue) else pieces(part)
+            return out
+        if isinstance(node, ast.Call) and is_format(node.func):
+            return format_call_pieces(node)
         if isinstance(node, ast.Call) and is_join(node.func):
             out = []
             for i, arg in enumerate(node.args):
@@ -1903,19 +1917,29 @@ def reader_hits(src, name="<source>"):
             return out
         return [None]
 
+    def filled(template, args, mark):
+        """`template` with each `mark` replaced by the pieces of the argument that takes its place, in order."""
+        parts = template.split(mark)
+        if len(args) != len(parts) - 1:
+            return [template]
+        out = [parts[0]]
+        for arg, part in zip(args, parts[1:]):
+            out += pieces(arg) + [part]
+        return out
+
     def format_pieces(node):
         """`"%s/%s" % (a, b)`: the template's text between its %s marks, with each argument's pieces between them."""
         template = pieces(node.left)
         if len(template) != 1 or template[0] is None:
             return [None]
-        parts = template[0].split("%s")
-        args = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
-        if len(args) != len(parts) - 1:
-            return template
-        out = [parts[0]]
-        for arg, part in zip(args, parts[1:]):
-            out += pieces(arg) + [part]
-        return out
+        return filled(template[0], node.right.elts if isinstance(node.right, ast.Tuple) else [node.right], "%s")
+
+    def format_call_pieces(node):
+        """`"roadmap/data/{}".format(folder)`: the same fill as `%`, with each {} mark taking one positional argument."""
+        template = pieces(node.func.value)
+        if len(template) != 1 or template[0] is None:
+            return [None]
+        return filled(template[0], node.args, "{}")
 
     def hits_of(parts):
         """The `what` of each read in one string expression. The known text between two unknown pieces is one run: a run that
@@ -1949,12 +1973,15 @@ def reader_hits(src, name="<source>"):
     found = []
 
     def builds(node):
-        """A string expression built from pieces: a join, a `/`, a `+` or a `%`, or a module name bound to a string."""
+        """A string expression built from pieces: a join, a `/`, a `+`, a `%`, a `.format` or an f-string, or a module name
+        bound to a string."""
         if isinstance(node, ast.Name):
             return node.id in consts
         if isinstance(node, ast.BinOp):
             return isinstance(node.op, (ast.Add, ast.Div, ast.Mod))
-        return isinstance(node, ast.Call) and is_join(node.func)
+        if isinstance(node, ast.Call):
+            return is_join(node.func) or is_format(node.func)
+        return isinstance(node, ast.JoinedStr)
 
     def visit(node, scope):
         if isinstance(node, SCOPES):
