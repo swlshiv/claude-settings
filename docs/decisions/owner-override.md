@@ -99,7 +99,7 @@ What is true now:
 
 ## The owner's words only
 
-An override or a held model comes only from words the owner typed. The ask (owner, relayed in the brief of the lane that added this section, night of 2026-12-12, time not given): a scheduled wake-up, a cron fire, a background-task or system prompt, a cross-session message, and app or CI event text grant nothing.
+An override or a held model comes only from words the owner typed. The ask (owner, relayed in the brief of the lane that added this section, night of 2026-12-12, time not given): a scheduled wake-up, a cron fire, a background-task or system prompt, and app or CI event text grant nothing. A cross-session message grants nothing either, except a relay whose quote equals one whole record he typed in the sender's chat (the last bullet of this section).
 
 - Why it was open. On 2026-12-12 at 21:47 CST a session's own wake-up (its transcript record: `isMeta` true, `promptSource` `system`, `wakeupSource` `schedule_wakeup`) was granted a one-act override. About 15 of the 32 held-model grants since 2026-11-29 began with text a session wrote. The gates read the prompt's own transcript record. That record is not on disk when the hook runs (measured, Claude Code 2.1.345, a `claude -p` run: the transcript file did not exist for a first prompt, and the tail held only queue records for a later one), and the hook input carries no `source` (keys: `cwd`, `hook_event_name`, `permission_mode`, `prompt`, `prompt_id`, `scratchpad_dir`, `session_id`, `transcript_path`). So `isMeta`, `promptSource` and `wakeupSource` were never read in time, and the gate failed open. The feedback inbox saved the same 14 check-ins for the same reason (debt
   `inbox-saves-other-notices`). <!-- glossary-ok: existing debt id, not renamed here -->
@@ -115,7 +115,7 @@ An override or a held model comes only from words the owner typed. The ask (owne
 - A held model lifts the spawn refusal of its own model only (`_take_opus`, given the spawn's model). A held Opus lifts an Opus spawn; a held Fable lifts a Fable spawn.
 - The roles a hold names are `MODEL_ROLES`: `ASK_ROLES` plus Explore. Plan, the designer and the refuter are not in it, because their rows in `agent-model-cap` hold their models by standing grant. An Explore on Opus with no `Audit:` marker is refused, and a held Opus that names Explore lifts it (owner, 2026-11-01 18:38 CST, item 137, pick a).
 - It lifts nothing else: not the settings-write ask of `agent-model-cap`, and no other rule.
-- It reaches agents, as a timed `override` does. It covers only the session where the owner typed it.
+- It reaches agents, as a timed `override` does. It covers the session where the owner typed it, and a session that receives a relay whose quote equals one whole record he typed (section "The owner's words only", last bullet).
 - The file is `state/override/opus/<session>.json` for every model. It has kind `opus`, `model`, `at`, `said`, `role` and, with no length stated, `end` `report`. It sits in its own folder, so a held model and an override do not replace each other, and `override off` leaves a held model in place. `state/` is frozen against Claude's writes, so a session cannot grant itself a hold.
 - An Opus spawn that both a hold and an override cover uses the hold, so a one-act `override` stays unspent.
 - `guard.log` gets `opus-grant` per hold written (its model, role, end and his words, cut), `opus-override` per lift, `opus-off` or `model-off` per end, and `opus-unread` per unreadable file.

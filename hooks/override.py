@@ -1149,7 +1149,7 @@ RELAY_UNREAD, RELAY_UNMATCHED, RELAY_SPENT = "relay-unread", "relay-unmatched", 
 RELAY_SOURCE = OPUS_ASK_SOURCES[1]  # the `source` the matched words carry into the grant chain: "user", what the owner's own typed turn carries
 RELAY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")  # a desktop session's or a chat's id as a file name: no separator, no dot
 RELAY_KEY_FOLDER = ("state", "relay")  # the spend-once keys, one file per matched record
-FRAME_FROM = re.compile(r"\bfrom=\"local_([^\"]+)\"")  # the sender id in the opening tag of a desktop peer message
+DESKTOP_PREFIX = "local_"  # a desktop session's id in a peer frame's `from`, ahead of its uuid
 
 
 def _desktop_roots():
@@ -1240,12 +1240,13 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None):
     Fails closed, each a guard.log line: UNKNOWN (cloud receiver, sender or chat not found uniquely, unreadable chat, a
     key store that cannot be written) is RELAY_UNREAD; no whole record equals the quote is RELAY_UNMATCHED; every matching
     record was used once before is RELAY_SPENT. The use is spent before the grant, as a file in state/relay/, and given back
-    when the grant writes nothing, so a judge's no or error does not burn the record. A match in any one readable chat
-    counts; an unknown chat matters only when nothing matched. No clock. Cost: no read for a prompt with no peer frame."""
+    when the grant returns nothing, so a judge's no does not burn the record (a judge error that ends a hold returns a
+    value, so that use stays spent). Every chat of the sender must read: one unknown chat is RELAY_UNREAD. No clock. Cost: no read for a prompt with no peer frame."""
     if relay_line_re is None or not PEER_FRAME_TAGS or _path(session_id) is None or not isinstance(prompt, str):
         return None
     text = _typed(prompt).lstrip()
-    if not text.startswith(PEER_FRAME_TAGS):
+    transcript = _transcript_module()
+    if not transcript.opens_with_frame({"message": {"content": prompt}}, PEER_FRAME_TAGS):
         return None
     lines = [hit for hit in (relay_line_re().fullmatch(line.strip()) for line in text.splitlines()) if hit]
     if not lines:
@@ -1254,17 +1255,18 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None):
         return _relay_refused(session_id, RELAY_UNMATCHED, "the message holds more than one Grant line")
     if os.environ.get(LANE_ENV) or _cloud():
         return _relay_refused(session_id, RELAY_UNREAD, "a cloud session cannot read the sender's chat")
-    sender = FRAME_FROM.search(text[:text.index(">") + 1])
-    chats = desktop_chats(sender.group(1)) if sender else None
+    start = text.find("<cross-session-message")  # the frame opens_with_frame found, past any app block ahead of it
+    sender = transcript.CROSS_SESSION_FROM.match(text, start) if start >= 0 else None
+    local = sender.group(1) if sender else ""
+    chats = desktop_chats(local[len(DESKTOP_PREFIX):]) if local.startswith(DESKTOP_PREFIX) else None
     if chats is None:
         return _relay_refused(session_id, RELAY_UNREAD, "the sender's desktop record is not found")
     wanted = " ".join(lines[0].group("words").split())
-    unknown, spent = False, False
-    for chat_id in chats:
-        records = _whole_records(chat_id, wanted)
-        if records is None:
-            unknown = True
-            continue
+    chat_records = [(chat_id, _whole_records(chat_id, wanted)) for chat_id in chats]
+    if any(records is None for _, records in chat_records):
+        return _relay_refused(session_id, RELAY_UNREAD, "a chat of the sender could not be read")
+    spent = False
+    for chat_id, records in chat_records:
         for key, words in records:
             folder = os.path.join(config_dir(), *RELAY_KEY_FOLDER)
             try:
@@ -1284,8 +1286,6 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None):
             return result
     if spent:
         return _relay_refused(session_id, RELAY_SPENT, "that record of the owner was used once already")
-    if unknown:
-        return _relay_refused(session_id, RELAY_UNREAD, "a chat of the sender could not be read")
     return _relay_refused(session_id, RELAY_UNMATCHED, "no whole record the owner typed equals the quote")
 
 
