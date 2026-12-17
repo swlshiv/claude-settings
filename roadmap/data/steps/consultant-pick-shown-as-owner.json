@@ -1,0 +1,12 @@
+{
+  "id": "consultant-pick-shown-as-owner",
+  "title": "File the note consultant-pick-shown-as-owner: a generated concept page labels a consultant pick as the owner's",
+  "status": "todo",
+  "phase": "later",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T03:33:47-06:00",
+  "why": "A reader of a concept page takes a consultant's pick for the owner's own ruling.",
+  "note": "Filed 03:3x CST Dec 17 on the messaging lane's ask: one file docs/notes/consultant-pick-shown-as-owner.md, by a PR (triage cannot write it). Incident per the lane (found by a refuter on its PR 4974; PR 4616 had the same wrong attribution): on origin/main the generated docs/concepts/guards.md line 154 labels ruling own-3484-a as owner, while its record says \"Consultant pick, not owner-typed\". Cause read by triage: the record had quote \"a\", and the page generator (lint/hook_catalog.py _who, per an earlier lane) prints owner for any ruling with a quote. Fixed for this record: quote cleared in the roadmap record at 03:3x CST Dec 17 (third such clearing, after own-1072-skip-main-in-clean-merge and own-ready-push-keep-as-is). Three sightings make this a debt, not a note: the generator should read a record's own author, not whether a quote exists. The page regenerates on its own next build.",
+  "source": "message from the messaging lane, 03:34 CST Dec 17 2026 (relayed)"
+}
