@@ -172,6 +172,12 @@ pick_send("pick-cites-ruling: a triage session's pick is not judged", "allow", P
 pick_send("pick-cites-ruling: a sender on no roster row is not judged", "allow", PICK_MESSAGE, env=PICK_LANE_ENV)
 pick_send("pick-cites-ruling: an unreadable roster fails open: the pick passes", "allow", PICK_MESSAGE,
           cwd=ROSTER_UNREADABLE)
+# An empty roster is readable: the lease refs answer, and no live lease is among them, so the sender is no coordinator.
+# The target-id guard refuses a session id on an empty roster, so this row sends to an agent name.
+# The SendMessage Pick: row in the deny section refuses the same message on ROSTER_REPO, so this row is that refusal's
+# green control.
+pick_send("pick-cites-ruling: a readable empty roster with no live coordinator passes an uncited pick", "allow",
+          PICK_MESSAGE, tool=PICK_AGENT, cwd=ROSTER_EMPTY)
 pick_send("pick-cites-ruling: a cwd with no git fails open: the pick passes", "allow", PICK_MESSAGE, cwd=NOGIT)
 # An echo that quotes `mail send` runs no send (hooks/send_text.py reads a command that runs the mail script).
 pick_mail("pick-cites-ruling: an echo that quotes mail send is not a send", "allow",
