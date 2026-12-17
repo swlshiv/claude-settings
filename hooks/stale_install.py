@@ -32,7 +32,7 @@ writes a record only with --cloud, so a local session has none. With none, the h
 file lives (<clone>-live, or the <clone>-live-<12 hex> worktree it links to) and treats the pin's HEAD as the record:
 ref stable, sha the pin's HEAD. A hook that lives in no pin is silent and makes no git call. The pin refreshes by the
 cloud pin's rules: once per new head, from the local origin/stable ref (or local main), through
-merge/install_from_main.sh, which moves the pin and reinstalls (on Windows it hands off to install.ps1). A local
+merge/install_from_main.sh, which moves the pin and reinstalls (install.sh on every platform, Windows too). A local
 session never runs `install.sh --cloud`, and never reinstalls a source that is not a pin. A record that exists in a
 local session is read as a cloud one is.
 Once per head: the file <config dir>/.claude-settings-refresh-seen holds the last 20 heads a reinstall, a pin refresh
