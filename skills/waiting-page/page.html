@@ -4521,6 +4521,8 @@ function renderStack() {
   if (f) { f.focus({ preventScroll: true }); if (caret && !want) f.setSelectionRange(caret[0], caret[1]); }
   s.focus = null;
   showTray();
+  // A new or removed ask changes what the form holds without changing the sheet's size, which the sheet's observer reads, so the fit is read here.
+  if (!$("askSheet").hidden) fitSheet();
   const list = box.querySelector(".stack");
   if (!list) return;
   list.addEventListener("scroll", paintStackEarlier, { passive: true });
