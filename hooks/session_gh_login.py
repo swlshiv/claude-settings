@@ -4,7 +4,8 @@
 Modes:
 - SessionStart: Writes one marked line to the file Claude Code names in CLAUDE_ENV_FILE. Bash runs it before each
   Bash call. It reads the token of the owner's default gh login (or the fallback login when CLAUDE_GH_LOGIN names it)
-  into GH_TOKEN. The line holds the read command, never a token.
+  into GH_TOKEN, and sets CLAUDE_GH_SESSION_LOGIN to that login when the read gave a token. The line holds the read
+  command, never a token.
 - CwdChanged: The same write, run again when the working folder changes. It rewrites the marked line in place and
   leaves every other line of the file alone.
 
@@ -28,11 +29,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # a hook run thr
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN  # noqa: E402  the one home of the two gh logins
 
 MARK = "# claude-settings-gh-login"
-# One line holds both the export and the marker, so a rewrite drops exactly the lines that carry the marker. The read
-# runs with both token variables unset, so an outer token never answers for the login. A failed read leaves GH_TOKEN
-# unset, not empty.
-BLOCK = ('export GH_TOKEN="$(env -u GH_TOKEN -u GITHUB_TOKEN gh auth token -u %s 2>/dev/null)"; '
-         '[ -n "$GH_TOKEN" ] || unset GH_TOKEN  ' + MARK)
+# One line holds the export and the marker, so a rewrite drops exactly the lines that carry the marker. The read runs
+# with both token variables unset, so an outer token never answers for the login. CLAUDE_GH_SESSION_LOGIN (not a secret)
+# tells a reader that this block set GH_TOKEN, and for which login; a failed read leaves both it and GH_TOKEN unset.
+BLOCK = ('export GH_TOKEN="$(env -u GH_TOKEN -u GITHUB_TOKEN gh auth token -u %(login)s 2>/dev/null)"; '
+         'if [ -n "$GH_TOKEN" ]; then export CLAUDE_GH_SESSION_LOGIN=%(login)s; '
+         'else unset GH_TOKEN CLAUDE_GH_SESSION_LOGIN; fi  ' + MARK)
 
 
 def pick_login(asked):
@@ -56,10 +58,34 @@ def with_block(current, line):
     return "".join(kept) + line + "\n"
 
 
+def replace(path, current, line):
+    """Rewrite the marked line of the env file at `path`, which read as `current`. The new text goes to a temp file beside it
+    and `os.replace` swaps it in, so a Bash call never sources half a file. If another hook changed the file since the read,
+    the text is built again from the new content, up to three times; a write between that last check and the swap is the one
+    case left, and the next run of this hook restores the marked line."""
+    for _ in range(3):
+        updated = with_block(current, line)
+        if updated is None:
+            return
+        temp = "%s.%d.tmp" % (path, os.getpid())
+        try:
+            with open(temp, "w", encoding="utf-8", errors="surrogateescape", newline="") as handle:
+                handle.write(updated)
+            with open(path, encoding="utf-8", errors="surrogateescape", newline="") as handle:
+                now = handle.read()
+            if now == current:
+                os.replace(temp, path)
+                return
+            current = now
+        finally:
+            if os.path.exists(temp):
+                os.remove(temp)
+
+
 def main():
     try:
         sys.stdin.read()  # the event is not needed; reading it keeps Claude Code's pipe from closing on us
-    except (OSError, ValueError):
+    except (AttributeError, OSError, ValueError):  # AttributeError: Claude Code closed the descriptor, so sys.stdin is None
         pass
     path = os.environ.get("CLAUDE_ENV_FILE", "")
     if not path or os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or not shutil.which("gh"):
@@ -70,7 +96,7 @@ def main():
         print("session_gh_login: CLAUDE_GH_LOGIN names neither %s nor %s, so GH_TOKEN is not set"
               % (GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN), file=sys.stderr)
         return 0
-    line = BLOCK % login
+    line = BLOCK % {"login": login}
     try:
         try:
             with open(path, encoding="utf-8", errors="surrogateescape", newline="") as handle:
@@ -82,10 +108,7 @@ def main():
             with open(path, "a", encoding="utf-8", errors="surrogateescape", newline="") as handle:
                 handle.write(("" if not current or current.endswith("\n") else "\n") + line + "\n")
             return 0
-        updated = with_block(current, line)
-        if updated is not None:
-            with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as handle:
-                handle.write(updated)
+        replace(path, current, line)
     except OSError as err:
         print("session_gh_login: cannot update the env file: %s" % err, file=sys.stderr)
     return 0

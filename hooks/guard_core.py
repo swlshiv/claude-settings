@@ -3004,6 +3004,45 @@ def command_indexes(tokens):
             found.append(start + at)
     return found
 
+# ------------------------------------------------------------------ reads that print the gh token
+# The one home of the two readers behind rule `gh-token-print` (hooks/guard_gh_token_print.py) and the owner's task-block
+# check of hooks/question_form.py (`_prints_environment`, `_gh_auth_hit`), which both call these two.
+
+
+def prints_environment(tokens, printenv_names=None) -> str:
+    """The command in one segment's tokens that dumps the environment or traces commands, or "". Beside a GH_TOKEN set each
+    one can print the token: `set -x`, a bare `set`, `printenv`, a bare `env` or `export`, `export -p`, `declare -x`, and
+    PowerShell's `Get-ChildItem Env:`. `printenv_names` narrows `printenv` and the `Env:` forms to a call that names one of
+    those variables or none (`printenv HOME` passes); with the default None every `printenv` and every `Env:` argument counts."""
+    if [t for t in tokens if t not in ("(", ")")] == ["env"]:   # command_indexes names no command for a bare env
+        return "env"
+    for i in command_indexes(tokens):
+        word, args = basename(tokens[i]), [a for a in tokens[i + 1:] if a != ")"]
+        if word == "printenv":
+            if printenv_names is None or not args or any(a.upper() in printenv_names for a in args):
+                return word
+            continue
+        if word == "set" and (not args or any(a == "xtrace" or (a.startswith("-") and "x" in a) for a in args)):
+            return "set -x" if args else "set"
+        if word == "export" and not args:
+            return "export"
+        if word in ("export", "declare", "typeset") and any(a in ("-p", "-x") for a in args):
+            return word + " " + args[0]
+        if word in ("gci", "dir", "ls", "get-childitem", "get-item", "gi"):
+            for arg in args:
+                lowered = arg.lower()
+                if lowered.startswith("env:") and (printenv_names is None or lowered == "env:" or "*" in lowered
+                                                   or lowered[4:].upper() in printenv_names):
+                    return word + " Env:"
+    return ""
+
+
+def gh_auth_shows_token(args) -> bool:
+    """True when the arguments of a `gh auth status` (the words after `gh auth`) ask it to print the token: `--show-token`,
+    or a short flag cluster that holds `t`."""
+    return any(a == "--show-token" or (a.startswith("-") and not a.startswith("--") and "t" in a[1:]) for a in args)
+
+
 # The installer swaps the next line for `INSTALL_ID = "<id>"` at copy time; guard.py compares the
 # ids across the modules it loads. In the repo it stays a comment, which counts as a match.
 # INSTALL_ID = "uninstalled"
