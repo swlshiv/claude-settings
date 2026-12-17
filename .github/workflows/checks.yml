@@ -288,7 +288,7 @@ jobs:
       # Pull requests only: the range is base..HEAD, and a push has no base. The checkout is full-depth (fetch-depth 0).
       # Each of the four pull-request lint steps (this one, Plan refuter line, Ruling kind check, Comment narration check) also needs its
       # scope flag (.github/scripts/ci-scope.sh), so it runs only when a file it reads changed. Red-run trailer reads every non-.md
-      # path and a .md path under a test folder. Plan refuter line reads docs/plans/ and the files check_plan_refuter.py imports.
+      # path and a .md path under a test folder, and Kept growth suite takes its flag. Plan refuter line reads docs/plans/ and the files check_plan_refuter.py imports.
       # Ruling kind check reads docs/decisions/, CLAUDE.md and output-styles/shiv-stylisms.md. Comment narration check reads every non-.md path.
       # Silent undo check reads every merge, so it keeps the pull-request condition alone.
       - name: Red-run trailer
@@ -296,6 +296,16 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_red_run.py --base "origin/$BASE_REF"
+
+      # Judges base..HEAD for a KEPT pair that lint/test_ruled_store.py adds with no Reader-added trailer. It reads that one file and the
+      # range's commit messages through lint/check_red_run.py, so it shares the Red-run trailer's flag: the flag also turns on for a change
+      # to check_red_run.py or the guard files it imports. Exit 3 (git cannot read the range) fails the step, as an unread base fails the lints above.
+      # Named a suite and given the records-only skip because it runs a test file, which the step-name and records-only rules read as a suite.
+      - name: Kept growth suite
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' && needs.scope.outputs.lint_red_run == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 lint/test_ruled_store.py --base "origin/$BASE_REF"
 
       - name: Plan refuter line
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_plan_refuter == 'true' }}
