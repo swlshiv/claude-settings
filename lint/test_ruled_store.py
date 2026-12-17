@@ -1809,7 +1809,7 @@ ENV_TEXT = ("ROADMAP_STEPS_FOLDER",)  # an env name whose value is the step fold
 DATA_ROOT = "roadmap/data"  # the folder the step, topic and meta folders sit in; a join that ends here with an unnamed folder reads one
 FOLDER_NAMES = ("STEP_DIR", "STEP_REF", "STORE_REF", "STORE_DIR")  # the constants that hold those folders and refs
 HOME = "lint/ruled_store.py"  # the one home; the scan does not read it
-INCIDENTS = (  # the 2026-11-02 readers that the owner found out of line on 2026-12-16
+INCIDENTS = (  # two readers found out of line once; each replay test checks that the scan flags its reader at its commit
     ("e4ff6cd98c9ec315754aa4d6c700ec4ced2e383d", "hooks/question_form.py"),  # the question form's _read_steps
     ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
 )
@@ -2132,6 +2132,12 @@ class StepReadersOneHome(unittest.TestCase):
         kept = {("c.py", "h"): "r"}
         self.assertEqual(growth_verdict(None, ["Reader-added: c.py::h\n"], kept)[0], "unknown")
         self.assertEqual(growth_verdict("KEPT = {}\n", None, kept)[0], "unknown")
+        with self.subTest("the --base mode, run as the CI step runs it, exits 2 and says unknown"):
+            proc = subprocess.run([sys.executable, os.path.abspath(__file__), "--base", "refs/heads/no-such-base-ref"],
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 2, "--base with a ref git cannot read exited %d, not 2; stdout %r; stderr %r"
+                             % (proc.returncode, proc.stdout, proc.stderr))
+            self.assertTrue(proc.stdout.startswith("unknown:"), "--base with a ref git cannot read printed no unknown line: %r" % proc.stdout)
 
     def test_a_base_with_no_kept_list_counts_every_pair_as_added(self):
         kept = {("c.py", "h"): "r", ("d.py", "i"): "r"}
@@ -2269,14 +2275,15 @@ def tearDownModule():
 
 def growth_cli(argv):
     """`--base REF`: the KEPT growth check of REF..HEAD in this repo, which CI runs on a pull request with REF = origin/<base>.
-    Exit 0 when clear, 1 when a pair is added that no commit of the range names, 3 when git cannot read the range."""
+    Exit 0 when clear, 1 when a pair is added that no commit of the range names, 2 when git cannot read the range.
+    Cost: 1 git log and 2 git show, no file written, once per pull request."""
     if len(argv) != 2 or argv[0] != "--base":
         print("usage: test_ruled_store.py --base REF", file=sys.stderr)
         return 2
     state, detail = growth_check(REPO, argv[1])
     if state == "unknown":
         print("unknown: " + detail)
-        return 3
+        return 2
     if detail:
         print("KEPT adds a pair that no Reader-added line in %s..HEAD names: %s"
               % (argv[1], ", ".join("%s::%s" % pair for pair in detail)))
