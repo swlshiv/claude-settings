@@ -63,7 +63,7 @@ The shim: each `gh` call of a Claude session starts at most one `sh`, and none s
 - GraphQL. A cloud session refuses it (HTTP 403), and this tool sends none.
 - A change to `hooks/ci_wake.py`. Its back-off is the owner's ruling (`ci-wait-reads-run-status`).
 
-Tests: the shim's suite `lint/test_gh_shim.py` (classes `GhAppRoutes`, `GhAppPicks`, `GhOwnerCalls`, `GhPassThrough`, `GhAppTokenCache`, `GhAppTokenRace`), class `GhShimHome` in `hooks/test_nowindow.py`, and in `merge/test_merge.py` classes `AppTokenReads`, `GhApiBudget`, `AuditPrs`, `ConfirmBatchHint`, `QueueHintReads`, `ReviewedList`, `RepoDirFlag`, `RouteCostLine`, `GhStderrHint` and `GhStderrHintLock` in `merge/test_merge.py`.
+Tests: the shim's suite `lint/test_gh_shim.py` (classes `GhAppRoutes`, `GhAppPicks`, `GhOwnerCalls`, `GhPassThrough`, `GhAppTokenCache`, `GhAppTokenRace`), class `GhShimHome` in `hooks/test_nowindow.py`, and in `merge/test_merge.py` classes `AppTokenReads`, `GhApiBudget`, `AuditPrs`, `ConfirmBatchHint`, `QueueHintReads`, `ReviewedList`, `RouteCostLine`, `GhStderrHint` and `GhStderrHintLock` in `merge/test_merge.py`, and class `RepoDirFlag` in `merge/test_merge_lane_lint.py`.
 
 Kind: process
 Home: merge/merge.py
