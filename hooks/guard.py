@@ -180,8 +180,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        read that selects `CommandLine`. Pid and name forms pass. Read from the parsed
                        command words, also inside wrappers, `bash -c` and `$(...)`, so quoted text and a
                        heredoc body pass. (process-args-guard)
-  merge-checks         deny. A merge while the head has a check pending or red, while another
-                       ready PR on the base runs CI, or when the read could not run. `--auto` too.
+  merge-checks         deny. A merge while the head has a check pending or red, or when the read
+                       could not run. Another ready PR's CI holds no merge. `--auto` too.
   merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the batch-runner and
                        standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
                        refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
