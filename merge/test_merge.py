@@ -20636,17 +20636,31 @@ class PullsHost(merge.Host):
             return self.files
         raise AssertionError("unexpected read: " + rel)
 
-class HeadReadNoBatchRead(unittest.TestCase):
-    """head_read over scripted reads: a settled head makes no read of the open pull requests."""
+class OtherPrHoldsNoHead(unittest.TestCase):
+    """head_read judges the settled head alone. Another ready pull request's running CI holds no merge, and no read of the open pull
+    requests is made for it (decision no-merge-during-batch-ci is retired)."""
 
-    def test_head_read_on_a_settled_head_makes_no_batch_read(self):
-        # head_read's verdict is the head's own, and a batch read of the other ready pull requests cannot change it. Each open pull request costs
-        # gh calls the guard then discards, inside its one budget, so a settled head's read makes none of them.
+    def other_pr_busy_host(self):
+        """Own head green; pull request 2 on main, ready, with its check still running. The guard's old flag is set as the guard set it."""
         host = PullsHost([batch_pull(1, OWN_SHA), batch_pull(2, OTHER_SHA)],
                          {OWN_SHA: [batch_run("checks", "completed", "success")], OTHER_SHA: [batch_run("checks")]})
-        verdict, detail = host.head_read(1)
-        self.assertEqual((verdict, detail), ("green", ""), "precondition: the own head reads green, so the batch read is the only one in question")
-        self.assertNotIn("pulls", host.reads, "head_read read the open pull requests for the batch read, and discarded the answer")
+        host.batch_brake = {}
+        self.assertEqual(host.check_state(2, OTHER_SHA, "checks"), "pending", "precondition: pull request 2's check is running")
+        return host
+
+    def test_head_read_is_green_while_another_ready_pr_runs_ci(self):
+        verdict, detail = self.other_pr_busy_host().head_read(1)
+        self.assertEqual(verdict, "green", "another ready pull request's running CI held the settled head: %s" % detail)
+
+    def test_head_read_reads_no_open_pull_request_list(self):
+        host = self.other_pr_busy_host()
+        host.head_read(1)
+        self.assertNotIn("pulls", host.reads, "head_read read the open pull requests for another ready pull request's CI")
+
+    def test_host_has_no_other_pr_brake(self):
+        for name in ("batch_brake", "batch_running", "busy_parts"):
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(merge.Host, name), "merge.Host still has %s, the read of another ready pull request's CI" % name)
 
 
 class BatchBrake(Env):
@@ -35668,9 +35682,9 @@ class LockTtlFixed(Env):
 
 
 class StaleBatchCites(unittest.TestCase):
-    """The merge tool's three refusal cites name live homes and no retired batch-CI rule (debt merge-stale-texts-and-cites). Red while RED_CITE,
-    DROP_CITE or BATCH_CITE holds a retired phrase, names no decision or rule that exists, or names a line number."""
-    CITES = ("RED_CITE", "DROP_CITE", "BATCH_CITE")
+    """The merge tool's refusal cites name live homes and no retired batch-CI rule (debt merge-stale-texts-and-cites). Red while RED_CITE,
+    DROP_CITE, BATCH_CITE or READ_CITE holds a retired phrase, names no decision or rule that exists, or names a line number."""
+    CITES = ("RED_CITE", "DROP_CITE", "BATCH_CITE", "READ_CITE")
     RETIRED = ("no batch merges onto a red base", "a batch that drops a lane", "nothing merges while another ready pull request's CI runs")
 
     def test_no_cite_holds_a_retired_batch_phrase(self):
@@ -35703,6 +35717,16 @@ class StaleBatchCites(unittest.TestCase):
         text = getattr(merge, "FREEZE_CITE", "")
         self.assertIn(("decision", "batch-freeze-lane-set"), audit.CITE_RE.findall(text),
                       f"FREEZE_CITE does not name decision batch-freeze-lane-set: {text!r}")
+
+    def test_the_read_cite_names_a_live_decision_and_not_the_retired_one(self):
+        # READ_CITE governs a failed read, which refuses: it names a decision that has a file in docs/decisions, never the retired batch-CI one.
+        text = getattr(merge, "READ_CITE", "")
+        decisions = [slug for kind, slug in audit.CITE_RE.findall(text) if kind == "decision"]
+        self.assertTrue(decisions, f"READ_CITE names no decision: {text!r}")
+        self.assertNotIn("no-merge-during-batch-ci", decisions, f"READ_CITE names the retired batch-CI decision: {text!r}")
+        live, _anchors = audit.cite_homes(root=str(REPO))
+        for slug in decisions:
+            self.assertIn(slug, live, f"READ_CITE names decision {slug}, which has no file in docs/decisions")
 
     def test_the_frozen_block_cite_is_not_the_batch_brake_cite(self):  # control: green on the code before the change
         self.assertNotEqual(getattr(merge, "FREEZE_CITE", None), getattr(merge, "BATCH_CITE", None),
