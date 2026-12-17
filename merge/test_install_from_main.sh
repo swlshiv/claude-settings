@@ -57,6 +57,12 @@ work=$(realpwd "$work")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
+# The real-install cases run install.sh under the real uname, and install.sh writes the user PATH through reg.exe on
+# Windows. The stub goes first on PATH for every run here. Case 9 also passes its override, since its env -i drops PATH's.
+# shellcheck source=../testing/reg_stub.sh
+. "$REPO_ROOT/testing/reg_stub.sh"  # the one home of the reg.exe stub
+reg_stub_suite "$work/reg-stub"
+
 # Install-log stamps carry the zone offset, so a reader in another zone sees the true time. stamp_problems
 # LOG PREFIX OFFSET prints one line per problem: each line of LOG that names PREFIX (e.g. "install_from_main.sh:")
 # must start with YYYY-MM-DDTHH:MM:SS, a sign, HH:MM and a space, and its offset must be OFFSET. No output
@@ -423,7 +429,7 @@ case9() {
   d="$work/case9"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"
   live_clone "$d/clone" payload
   c0=$(git -C "$d/clone" rev-parse main)
-  out=$(cd "$d/clone" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" MSYS=winsymlinks:nativestrict bash ./install.sh 2>&1)
+  out=$(cd "$d/clone" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" MSYS=winsymlinks:nativestrict bash ./install.sh 2>&1)
   rc=$?
   pointer=$(sed -n 's|^@\(.*\)/CLAUDE\.md$|\1|p' "$cfg/CLAUDE.md" 2>/dev/null | head -n 1)
   case "$pointer" in "~"/*) pointer="$h${pointer#\~}" ;; esac
