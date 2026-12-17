@@ -5,6 +5,7 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 ## Members
 
 - record: ci-job-caps
+- record: ci-job-names
 - record: ci-speed-no-time-targets
 - record: ci-step2-bar
 - record: ci-cut-in-steps

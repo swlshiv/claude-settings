@@ -77,8 +77,8 @@ def run(event, sha=HEAD, conclusion="success", created=NEWER, status="completed"
 
 
 def job(name, conclusion="success", status="completed"):
-    """One job of a run, in the shape of the jobs API."""
-    return {"name": name, "status": status, "conclusion": conclusion if status == "completed" else None}
+    """One job of a run, in the shape of the jobs API. `name` is the name the job's check row carries (windows.check_row_name maps a job id)."""
+    return {"name": windows.check_row_name(name), "status": status, "conclusion": conclusion if status == "completed" else None}
 
 
 def proven(sha=HEAD, created=LATE, id_=None):
@@ -436,7 +436,7 @@ class NightlySkipNarrowedPush(unittest.TestCase):
         jobs = {j["name"]: j["conclusion"] for j in push["jobs"]}
         self.assertNotEqual(push["head_sha"], OTHER, "the push did not move main past the green daily")
         self.assertEqual(jobs.get("push-skip"), "success", "the push was not proven by the push skip: %s" % jobs)
-        self.assertEqual(jobs.get("checks-windows-merge-3"), "skipped", "the push ran the Windows merge shard: %s" % jobs)
+        self.assertEqual(jobs.get(windows.check_row_name("checks-windows-merge-3")), "skipped", "the push ran the Windows merge shard: %s" % jobs)
         got = run_skip(runs=runs, head=HEAD)
         self.assertEqual(got["rc"], 0, "the gate exits %d: %s" % (got["rc"], got["text"][-300:]))
         self.assertEqual(got["value"], "false", "the daily skips after main moved past a push that left a Windows shard out: %s"
@@ -540,8 +540,8 @@ def step(name, conclusion="success"):
 def queue_jobs(changes=None):
     """The jobs of a green merge queue run of checks.yml, as the jobs API lists them, each with its steps: every job the queue starts
     passed with one step that ran, and the macOS jobs and the Windows shards 2 to 10, which a merge group never starts, are skipped with
-    no steps (the nightly-skip docstring names them). `changes` maps a job name to the conclusion it gets instead, or to a
-    (conclusion, steps) pair for a job whose steps the case sets."""
+    no steps (the nightly-skip docstring names them). `changes` maps a job id to the conclusion it gets instead, or to a
+    (conclusion, steps) pair for a job whose steps the case sets. Each job is named by its check row (job() maps the id)."""
     names = sorted(windows.all_jobs(open(CHECKS, encoding="utf-8").read()))
     off = set(windows.MACOS_JOBS) | set(windows.PUSH_OFF_SHARDS)
     rows = {}
@@ -626,7 +626,7 @@ class QueueProven(unittest.TestCase):
             with self.subTest(steps=shape):
                 rows = queue_jobs()
                 for row in rows:
-                    if row["name"] == "checks-rest":
+                    if row["name"] == windows.check_row_name("checks-rest"):
                         if shape == "missing":
                             del row["steps"]
                         else:

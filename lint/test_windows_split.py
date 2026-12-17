@@ -40,12 +40,26 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
-from workflow_steps import CHECKS_SUITE_JOBS, drop_comment, gating_text, job_block, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser
+from workflow_steps import CHECKS_SUITE_JOBS, drop_comment, gating_text, job_block, job_names, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
 from test_install_src_shards import list_cases  # noqa: E402  the one home of the install suite's case selection (--list)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 CHECKS = os.environ.get("CHECKS_YML") or os.path.join(HERE, "..", ".github", "workflows", "checks.yml")
 MERGE_CONFIG = os.path.join(HERE, "..", ".github", "stamp.json")
 MIN_JOBS = 3
+_ROW_NAMES = {}  # checks.yml's {job id: check name}, read once per run by check_row_names
+
+
+def check_row_names():
+    """{job id: the name its check row carries} for each job of checks.yml, through job_names (the one map). A job with no `name:` keeps its id."""
+    if not _ROW_NAMES:
+        with open(CHECKS, encoding="utf-8") as f:
+            _ROW_NAMES.update(job_names(f.read()))
+    return _ROW_NAMES
+
+
+def check_row_name(job):
+    """The name a check row carries for job id `job` in checks.yml. Idempotent: a name that is no job id reads as itself."""
+    return check_row_names().get(job, job)
 
 
 def read_lint_family(path):
