@@ -4493,6 +4493,7 @@ test("reopen: Change on a kept pick opens its options with the pick marked, and 
   await page.click(`#keptchange-${it.id}`);
   await need(page.locator(`#o-${it.id}-b`), `Change on No. ${it.n} drew no option b`);
   assert.equal(await page.isChecked(`#o-${it.id}-a`), true, `Change on No. ${it.n} did not mark its kept pick`);
+  assert.equal(await page.locator(`label[for="o-${it.id}-a"] .optnote`, { hasText: "Your pick now." }).count(), 1, `Change on No. ${it.n} does not name its held pick "Your pick now."`);
   await need(page.locator(`#b-send-${it.id}`), `Change on No. ${it.n} has no Send`);
   assert.equal(await page.locator(`#b-send-${it.id}`).isDisabled(), true, `Send is on under Change on No. ${it.n} before a different pick`);
   await choose(page, it, "b");
@@ -4503,6 +4504,44 @@ test("reopen: Change on a kept pick opens its options with the pick marked, and 
   assert.deepEqual([body.followup, body.messages], [true, messages], `the new pick on No. ${it.n} is not a follow-up with its messages kept: ${JSON.stringify(body)}`);
 });
 
+const FILED_AT_KEPT = "2026-10-27T00:00:00Z"; // a filing after the kept answer (ANSWERED_AT) and before its reply (REPLIED_AT)
+const KEPT_ROW_ID = "kept-row";
+
+// Change on a kept task draws its keep press as Keep it done. A decision's press reads Keep my pick (page.html changeRow).
+test("reopen: Change on a kept task offers Keep it done, not Keep my pick", async (t) => {
+  const it = { ...TASK, id: "kept-task", n: 28, added: at(5), reply: "Use the other cable.", replied: REPLIED_AT }, other = mk("kept-task-o", 2, { added: NEW_ADDED });
+  const answer = { item: it.id, n: it.n, at: ANSWERED_AT, done: true, note: "Plugged it in.", followup: true };
+  const page = await open(t, { items: [other, it], answers: { [it.id]: answer }, clock: LOAD_AT }); if (!page) return;
+  await need(page.locator(`#keptchange-${it.id}`), `No. ${it.n}, a kept task, has no Change button`);
+  await page.click(`#keptchange-${it.id}`);
+  await need(page.locator(`#keptkeep-${it.id}`), `Change on No. ${it.n}, a kept task, drew no keep press`);
+  assert.equal(await page.locator(`#keptkeep-${it.id}`).textContent(), "Keep it done", `Change on No. ${it.n}, a kept task, reads its keep press as something other than Keep it done`);
+});
+
+// A kept pick the writer filed says Triage acted on it. With no owner to name, the writer's fallback name starts the sentence, so it takes a capital.
+test("reopen: a kept pick the writer filed says Triage acted on it, with no owner to name", async (t) => {
+  const it = mk("kept-filed-acted", 1, { added: at(5), owner: "", reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-filed-acted-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), receipts: { [it.id]: { filed: FILED_AT_KEPT } }, clock: LOAD_AT }); if (!page) return;
+  await need(card(page, it).locator(".acted"), `No. ${it.n}, a kept pick the writer filed, has no acted line`);
+  assert.match(flat(await card(page, it).locator(".acted").first().textContent()), /^Triage acted on it\./, `the acted line of No. ${it.n} does not read Triage acted on it.`);
+});
+// The reply row of a kept pick says where it is until the writer files it: Goes to its owner to act on now, as the card's line does. The filing
+// receipt then makes the row Filed in its home.
+test("replies strip: a kept pick's row says Goes to its owner to act on now until the filing receipt, as the card does", async (t) => {
+  const shapes = [["no filing receipt", {}, /^Goes to test thread to act on now\.$/], ["a filing receipt", { [KEPT_ROW_ID]: { filed: FILED_AT_KEPT } }, /^Filed in/]];
+  for (const [label, receipts, want] of shapes) {
+    await t.test(label, async (st) => {
+      const it = mk(KEPT_ROW_ID, 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-row-o", 2, { added: NEW_ADDED });
+      const page = await open(st, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), receipts, clock: LOAD_AT }); if (!page) return;
+      await stripMust(page);
+      const row = stripRow(page, `No. ${it.n}`);
+      await need(row, `the strip has no row for the kept No. ${it.n}`);
+      await headOf(row).click();
+      await need(row.locator(".rs-where"), `the open row of No. ${it.n} (${label}) has no where line`);
+      assert.match((await row.locator(".rs-where").first().textContent()).trim(), want, `the row of the kept No. ${it.n} (${label}) does not read as the card does`);
+    });
+  }
+});
 // A task's note with no `done` asks back, so a reply newer than the note takes its card out of the Answered section into its tier.
 // A task answer has no choice: each record here is written by hand, and the note, `done` or `act` is all a case varies.
 test("reopen: a task's note with no done leaves the Answered section for its tier when the writer's reply is newer", async (t) => {
@@ -7274,6 +7313,8 @@ test("ask sheet: after Send ask the receipt sits in the bar above Send, with Und
   await waitAskWrites(page, before + 1);
   const bar = await page.locator("#bar").innerText();
   assert.match(bar, /Sent\.[\s\S]*has your ask about No\. 1130\. The reply shows at the top of the page\./, "the bar does not hold the receipt: " + JSON.stringify(bar.slice(0, 160)));
+  // The page has no writer set, so the fallback name starts this sentence and takes a capital.
+  assert.match(bar, /Triage has your ask about No\. 1130\./, "the receipt does not start with the fallback writer's name, Triage: " + JSON.stringify(bar.slice(0, 160)));
   const undo = await page.locator("#bar").getByRole("button", { name: "Undo", exact: true }).count();
   assert.equal(undo, 1, "the receipt has " + undo + " Undo buttons, not one");
   const receipt = await page.locator("#bar").getByText(/^Sent\./).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
