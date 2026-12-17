@@ -3345,6 +3345,9 @@ class UnreadStale(FolderCase):
     def test_a_follow_up_pick_with_no_reply_is_listed_as_needing_reply(self):
         pick = dict(pick_answer_entry("colour-pick", EARLY)["data"], note="Why red?", followup=True)
         self.assert_follow_up_listed("pick", item_entry("colour-pick", "open", n=143, owner="ops"), pick)
+        # A Change that clears the note box on a kept pick leaves the messages he sent, and they still ask: the item stays listed, with no note.
+        cleared = dict(pick, note="", messages=[{"text": "Why red?", "at": EARLY}])
+        self.assert_follow_up_listed("pick whose note box was cleared", item_entry("colour-pick", "open", n=143, owner="ops"), cleared)
 
     def test_a_follow_up_task_with_no_reply_is_listed_as_needing_reply(self):
         task = dict(item="plug-in", n=144, at=EARLY, done=True, note="Plugged it in.", followup=True)
