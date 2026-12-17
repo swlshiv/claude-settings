@@ -184,6 +184,7 @@ class IdleHost(tm.FakeHost):
 
 def rest_run(r, sha):
     """One run of IdleHost's shape as GET actions/runs answers it: REST's names, the head_sha, and a null conclusion while the run is going."""
+    # copy-of: merge/test_merge.py: the idle sweep's tests are a separate suite and import no helper from the 36k-line merge suite; both answer the same REST row
     return {"id": r["databaseId"], "workflow_id": r["workflowDatabaseId"], "name": r["name"], "status": r["status"],
             "conclusion": r["conclusion"], "event": r["event"], "created_at": r["createdAt"], "head_sha": sha}
 
