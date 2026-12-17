@@ -2376,6 +2376,7 @@ class Host:
         try:
             if c:
                 raise ValueError(out)
+            # copy-of: merge/test_idle_prs.py: the tests build the same row shape by hand, so a change of the shape here shows red there (RunsViaApp pins it)
             runs = [{"status": r["status"], "conclusion": r["conclusion"] or "", "name": r["name"], "workflowDatabaseId": r["workflow_id"],
                      "databaseId": r["id"], "createdAt": r["created_at"], "event": r["event"]} for r in json.loads(out)["workflow_runs"]]
         except (ValueError, KeyError, TypeError):
