@@ -3176,6 +3176,18 @@ class CrossMeasure(LaneFixture):
                 skipped = [line for line in printed.splitlines() if "skipped" in line and CONCEPT_PAGE in line]
                 self.assertEqual(skipped, [], "scope %s skipped the concept page %s, which one side deletes: %s" % (scope, CONCEPT_PAGE, printed))
 
+    def test_the_lane_lint_still_refuses_a_clash_only_inside_a_concept_block(self):  # a pin: the lane scope never skips a concept page, so its block clash is the lane's to fix
+        head, sib = self.concept_clash(concept_text(BLOCK_MAIN), concept_text(BLOCK_LANE7), concept_text(BLOCK_LANE8))
+        inside, outside = self.conflicts_by_block(self.merged_concept_page(head, sib))
+        self.assertGreater(inside, 0, "precondition: no conflict marker lies inside the block, so the case probes nothing")
+        self.assertEqual(outside, 0, "precondition: %d conflict marker(s) lie outside the block, so the case probes a hand-text clash" % outside)
+        self.use_ci_job(PASSING, 0)
+        rc, text, lints, _, _ = self.measured("--lane-lint", "7", "--with", "8")
+        self.assertEqual(rc, 1, "the lane lint did not refuse a clash only inside a concept block with --with 8: " + text)
+        self.assertTrue(names_pr(text, 8), "the refusal does not name PR #8: " + text)
+        self.assertIn(CONCEPT_PAGE, text, "the refusal does not name the concept page: " + text)
+        self.assertEqual(lints, 0, "the ci-job lint ran beside the refusal: " + text)
+
     def test_a_conflict_naming_no_file_still_refuses_in_the_wide_scopes(self):  # no path read is no skip: the clash stays, named "(no file name read)"
         head = self.own_writes({"shared-a.txt": "lane 7\n"})
         sib = self.pr_writes(8, {"shared-a.txt": "lane 8\n"}, lane_body(OTHER))  # another session's open PR: the same file, edited
