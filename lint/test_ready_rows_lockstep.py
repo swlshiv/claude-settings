@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(ROOT, "merge"))
 import merge  # noqa: E402  the one home of merge.readyChecks' split (READY_JOB_PREFIX) and of DRAFT_READY_NOT_READ
 
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
-STAMP = os.path.join(ROOT, ".github", "stamp.json")
+READY_CONFIG = os.path.join(ROOT, ".github", "stamp.json")
 DECISIONS = os.path.join(ROOT, "docs", "decisions")
 CHECKS_YML = "checks.yml"
 JOB_LINE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")       # a job key sits two spaces in, under `jobs:` (and the `on:` events, which hold no steps)
@@ -121,7 +121,7 @@ def uncovered(rows, workflows, not_read):
 
 def real_inputs():
     """The repo's readyChecks rows, its workflow files as text, and merge.DRAFT_READY_NOT_READ."""
-    with open(STAMP, encoding="utf-8") as f:
+    with open(READY_CONFIG, encoding="utf-8") as f:
         rows = json.load(f)["merge"]["readyChecks"]
     workflows = {}
     for name in sorted(os.listdir(WORKFLOWS)):
