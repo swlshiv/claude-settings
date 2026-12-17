@@ -42,9 +42,9 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a36faf8c07a3ace66374bfba8fe0406c84a9fa0e
+Built from store commit 8b4fe53bb4932f1cdee92bc19a735ea7f618bbc6
 
-Built from records commit 7898ea42a66464c3963eca161b21cc0009b9b212
+Built from records commit dffb56e1993ec9c8a72a362f3fb8ceb3cd202aef
 
 - owner, 2026-11-16T12:59:00-06:00: `"Just keep stable matching main for now then if that's easiest / Probably is easiest; Like keep that as a match every time main merges stable goes ahead too"` — store stable-follows-main-every-merge, step github-billing-blocks-ci
 - owner, 2026-11-16T12:52:00-06:00: `"We should point everyone at main rather htan stable temporarily for this time."` — store point-everyone-at-main, step github-billing-blocks-ci
@@ -71,7 +71,7 @@ Built from records commit 7898ea42a66464c3963eca161b21cc0009b9b212
 - record, no date: Copy mode overwrites and keeps no backup, ruling text: `Owner: in copy mode, an installer overwrites its own old copy and keeps no backup.` — copy-mode-overwrites-no-backup, no step
 - record, 2026-11-03: Cloud start hooks run the code install.sh just copied, ruling text: `` In a cloud session, `install.sh --cloud` runs the repo's startup hooks itself, after it has copied them into `~/.claude`. `` — cloud-start-hooks-run-fresh, no step
 - record, 2026-12-15: install.sh is the one installer on every platform, ruling text: `owner, 2026-12-15 11:12 CST: install.sh is the one installer on every platform: Mac, Linux, cloud and Windows, with no post-merge hook.` — install-sh-stays-off-windows, no step
-- record, 2026-10-22: The post-merge hook exists only while symlinks fail, ruling text: `` Owner, 2026-10-22: `install.ps1` writes its git post-merge hook only when it installs a copy, not a link. `` — post-merge-hook-is-a-fallback, no step
+- record, 2026-12-15: No installer writes a post-merge hook, ruling text: `` owner, 2026-12-15 11:12 CST: no installer writes a git post-merge hook. install.sh is the one installer on every platform (decision `install-sh-stays-off-window… `` — post-merge-hook-is-a-fallback, no step
 - record, no date: Mods install from the claude-settings GitHub marketplace, with no installer step, ruling text: `` The shared `settings.json` declares one marketplace, `claude-settings`, from the GitHub repo `swlshiv/claude-settings`, with `autoUpdate` set to true. `` — mods-install-via-marketplace, no step
 - record, 2026-11-25: A repo states each tool's version once; its CI and its machines match it, ruling text: `Owner, 2026-11-25, typed in the consultant's chat unless said:` — tool-pins, no step
 - record, 2026-10-26: CI pins of claude-settings actions follow the session's tools, ruling text: `Owner, 2026-10-26 (gripe on the degen Duo batch): "doesn't this just mean CI is old? why would we conform".` — action-pins-follow-sessions, no step
