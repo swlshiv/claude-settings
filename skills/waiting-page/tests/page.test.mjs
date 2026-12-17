@@ -7615,22 +7615,19 @@ for (const [width, height] of NEWEST_UNDO_SIZES) {
   });
 }
 
-// Three send receipts sent before the ask, with the sheet shut: the newest send receipt's Undo is whole at rest, or the receipts list scrolls to its
-// newest receipt and the Undo is whole there. The list does not land on the newest receipt in this order, so at rest the newest Undo can sit out of view.
+// Three send receipts sent before the ask, with the sheet shut: the newest send receipt's Undo is whole at rest, with no scrolling. The list does not
+// land on the newest receipt in this order, so at rest the newest Undo can sit out of view. Undo counts down for 8 seconds (page.html, the panel above
+// the bar), so a scroll route to it does not protect the owner: the check is at rest only.
 const SENDS_FIRST_SIZES = [[568, 320], [667, 375], [390, 700], [360, 480], [375, 667], [360, 640]];
 for (const [width, height] of SENDS_FIRST_SIZES) {
-  test(`ask receipt: with three send receipts sent before the ask, the newest send receipt's Undo is whole at rest or once the list scrolls to it, at ${width} by ${height}`, async (t) => {
+  test(`ask receipt: with three send receipts sent before the ask, the newest send receipt's Undo is whole at rest, at ${width} by ${height}`, async (t) => {
     const page = await askAndSendReceipts(t, width, height, null, { sends: 3 }); if (!page) return;
     assert.equal(await page.locator("#sent .sent-one").count(), 3, "three send receipts were expected beside the ask receipt");
     assert.equal(await drawnCount(page.locator(ASK.box)), 0, "the Ask box is drawn after the Send, so the sheet is not shut");
     await need(page.locator("#sentIn > .sent-one:last-child .undo"), "the newest send receipt has no Undo");
     await waitFrames(page);
-    const rest = await page.evaluate(() => window.__shown("#sentIn > .sent-one:last-child .undo"));
-    if (rest >= 0.99) return;
-    await page.evaluate(() => { const sc = document.getElementById("sentIn"); sc.scrollTop = sc.scrollHeight; });
-    await waitFrames(page);
-    const scrolled = await page.evaluate(() => window.__shown("#sentIn > .sent-one:last-child .undo"));
-    assert.ok(scrolled >= 0.99, `with three send receipts sent before the ask, at ${width} by ${height}, the newest send receipt's Undo is ${Math.round(rest * 100)}% in view at rest and ${Math.round(scrolled * 100)}% after the list scrolls to its newest receipt (99% or more needed)`);
+    const undo = await page.evaluate(() => window.__shown("#sentIn > .sent-one:last-child .undo"));
+    assert.ok(undo >= 0.99, `with three send receipts sent before the ask, at ${width} by ${height}, the newest send receipt's Undo is ${Math.round(undo * 100)}% in view at rest (99% or more needed)`);
   });
 }
 
