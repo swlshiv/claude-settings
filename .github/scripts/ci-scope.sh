@@ -258,9 +258,9 @@ if [ -n "$files" ]; then
     # The selector (hooks/mutate_guard.py, which the suites output below runs) and the files it loads at import time, at any depth. A change to one can change
     # what the selector picks, so the run trusts none of its picks (suites=all). A sixth case: the flags each path sets above stay as they are.
     # The list cannot drift silently: lint/test_ci_scope.py (SuitesOutput) walks the selector's import-time imports and fails on a file missing here.
-    # A lazy import inside a function is not seen by that walk. One on the path of lint_suites_main (hooks/mutate_guard.py) would load a file the arm
-    # misses. One exists today: rule_audit, imported inside a function that only tests_for_main reaches. hooks/cut_list.py, hooks/git_bash.py and
-    # lint/rule_audit.py stay as cautious extras, because the import-time walk does not reach them. Each still forces all suites.
+    # Not walked: a lazy (function-level) import in a closure module other than hooks/mutate_guard.py, whose own lazy imports are walked.
+    # None is on the path of lint_suites_main today. hooks/cut_list.py (lazy in hooks/mutate_shared.py) and hooks/git_bash.py (lazy in hooks/_nowindow.py)
+    # are two such files: they stay as extras, outside the walk. Each still forces all suites.
     case "$f" in
       hooks/mutate_guard.py|hooks/mutate_shared.py|hooks/_nowindow.py|hooks/cut_list.py|hooks/git_bash.py|hooks/tree_export.py|lint/rule_audit.py|testing/tracked_tree.py) selector_changed=1 ;;
     esac
