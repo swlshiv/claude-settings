@@ -1,0 +1,1 @@
+- glossary-red-run-trailer-row: (#4608) the GLOSSARY.md row for Red-run trailer says the line sits on the commit that adds test lines; the changed-check rule lets a check's line sit on any commit in the range. Seen: 2026-12-16 x1
