@@ -1263,7 +1263,7 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
     override lifts stays: a relay writes only an override or a held model. Returns what the first of the three returns.
     Fails closed, each a guard.log line under RELAY_RULE and one line to the session that receives. RELAY_UNREAD: UNKNOWN (cloud session that receives,
     sender or chat not found uniquely, unreadable chat, a key store that cannot be written, a grant whose write failed).
-    RELAY_SELF: the sender's chats hold the receiving session's own id (the line says which cause of unread, one reason each).
+    RELAY_SELF: the sender's chats hold the receiving session's own id. RELAY_UNREAD's line says which cause, one reason each.
     RELAY_UNMATCHED: no whole record equals the quote, or the message holds two Grant lines. RELAY_SPENT: every matching record was used once before.
     RELAY_SCHEDULED: session_wrote reads the whole relayed prompt against the receiving session's `transcript` and each chat of the
     sender, so a prompt a session scheduled (CronCreate, ScheduleWakeup) or the harness wrote grants nothing, whatever it
