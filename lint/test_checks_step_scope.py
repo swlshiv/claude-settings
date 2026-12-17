@@ -481,6 +481,7 @@ MAIN_STEPS = [
     'Touched-test selector fixture suite',
     'Nightly skip fixture suite',
     'rm shim fixture suite',
+    'gh shim App token suite',
     'Mutation verdict fixture suite',
     'Mutation report-mode fixture suite',
     'Mutation JS engine fixture suite',

@@ -498,6 +498,47 @@ def read_line_bounded(stream, secs=WAIT_BOUND):
     return box[0].decode("utf-8", "replace").strip() if box else ""
 
 
+@unittest.skipIf(os.name == "nt", "the gh shim is a POSIX sh file under ~/.claude/bin; its Windows lookup is not this case")
+class GhShimHome(unittest.TestCase):
+    """resolve_program("gh") returns ~/.claude/bin/gh, the gh shim, when that file is there, so a hook or tool reaches the shim whatever PATH
+    says. With no such file it finds gh on PATH, as before."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = _test_temp.run_folder()  # not `run`: that name is TestCase.run
+
+    def setUp(self):
+        self.h = load_helper()
+        self.dir = tempfile.mkdtemp(dir=self.folder)
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.home = os.path.join(self.dir, "home")
+        self.pathdir = os.path.join(self.dir, "path")
+        os.makedirs(os.path.join(self.home, ".claude", "bin"))
+        os.makedirs(self.pathdir)
+        self.path_gh = os.path.join(self.pathdir, "gh")  # the gh a PATH lookup finds
+        self.home_gh = os.path.join(self.home, ".claude", "bin", "gh")  # the shim's place under the home folder
+        self.write_gh(self.path_gh)
+
+    def write_gh(self, p):
+        with open(p, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\nexit 0\n")
+        os.chmod(p, 0o755)
+
+    def resolve(self):
+        env = {"PATH": self.pathdir, "HOME": self.home}
+        with mock.patch.dict(os.environ, {"HOME": self.home}):
+            return self.h.resolve_program("gh", env)
+
+    def test_the_home_shim_wins_over_the_gh_on_path(self):
+        self.write_gh(self.home_gh)
+        got = self.resolve()
+        self.assertEqual(got, self.home_gh, "resolve_program(\"gh\") returned %r, not the gh shim %r, with the shim present" % (got, self.home_gh))
+
+    def test_without_the_home_shim_the_gh_on_path_is_found(self):
+        got = self.resolve()
+        self.assertEqual(got, self.path_gh, "resolve_program(\"gh\") returned %r, not the gh on PATH %r, with no shim" % (got, self.path_gh))
+
+
 @unittest.skipUnless(os.name == "nt", "Windows only: the shell-job keeper runs only on Windows (elsewhere this class reports SKIP)")
 class ShellJob(unittest.TestCase):
     @classmethod

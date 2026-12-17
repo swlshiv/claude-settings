@@ -357,6 +357,10 @@ def value_for(fn, name, param, rng, text, env, state):
         return lane_start_hits_for(rng, text, env)
     if fn.__name__ == "role_write_hit" and name == "target":   # a builder's workflow edit reaches the workflow check
         return rng.choice((WORKFLOW_TARGET, text, env.cwd))
+    if fn.__name__ == "judge_handoff_write" and name == "result":   # False (the default) or the (before, after) pair, never a string
+        return rng.choice((False, (None, text), (text, text)))
+    if fn.__name__ == "too_big_estimate" and name == "result":   # the (before, after) pair judge_handoff_write passes it
+        return rng.choice(((None, text), (text, text)))
     if name in CALLABLES:
         return CALLABLES[name]
     if name == "tool":
