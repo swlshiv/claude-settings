@@ -182,17 +182,6 @@ class IdleHost(tm.FakeHost):
         return True, ""
 
 
-def rest_run(r, sha):
-    """One run of IdleHost's shape as GET actions/runs answers it: REST's names, the head_sha, and a null conclusion while the run is going."""
-    return {"id": r["databaseId"], "workflow_id": r["workflowDatabaseId"], "name": r["name"], "status": r["status"],
-            "conclusion": r["conclusion"], "event": r["event"], "created_at": r["createdAt"], "head_sha": sha}
-
-
-def gh_ok(body):
-    """A 200 reply as `gh api -i` prints it: the header block, then the JSON body."""
-    return "HTTP/2.0 200 OK\nContent-Type: application/json\n\n" + json.dumps(body)
-
-
 class CostHost(merge.Host):
     """The real merge.Host for the cost pin. Its one home of GitHub calls, gh (merge.Host.gh), is answered here, so every call that reaches
     it is one GitHub call, and `calls` keeps each one's route: ("GET actions/runs", sha), ("GET", rel), ("POST", rel), ("pr ready --undo", n).
@@ -217,7 +206,7 @@ class CostHost(merge.Host):
             if method == "GET" and rel == "actions/runs":
                 sha = next((a.split("=", 1)[1] for a in args if a.startswith("head_sha=")), None)
                 self.calls.append(("GET actions/runs", sha))
-                return 0, gh_ok({"workflow_runs": [rest_run(r, sha) for r in self.runs_by_sha.get(sha, [])]})
+                return 0, tm.gh_i(200, json.dumps({"workflow_runs": tm.rest_runs(self.runs_by_sha.get(sha, []), sha)}))
             self.calls.append((method, rel))
             m = re.fullmatch(r"commits/([0-9a-f]+)/(check-runs|status)", rel)
             if method == "GET" and rel == "pulls":
@@ -230,7 +219,7 @@ class CostHost(merge.Host):
                 body = {"id": 1}
             else:
                 raise AssertionError("the sweep made a GitHub call the cost pin does not expect: %s %s" % (method, rel))
-            return 0, gh_ok(body)
+            return 0, tm.gh_i(200, json.dumps(body))
         raise AssertionError("the sweep ran a gh call the cost pin does not expect: %s" % (args,))
 
 
