@@ -43,6 +43,48 @@ sh("draft-pr: -d is allowed", "gh pr create -d -t x", "allow", cwd=NOGIT)
 sh("draft-pr: marking a pull request ready is allowed", "gh pr ready 12", "allow", cwd=NOGIT)
 sh("draft-pr: viewing a pull request is allowed", "gh pr view 12", "allow", cwd=NOGIT)
 sh("draft-pr: listing pull requests is allowed", "gh pr list", "allow", cwd=NOGIT)
+# `pr-body-empty-edit-guard`. A `gh pr create` or `gh pr edit` that would leave the pull request body empty, or the whole body a
+# placeholder (`PLACEHOLDER`), is refused. A body that holds the word in prose is no placeholder: the controls below.
+PR_BODY_RULE = "pr-body-empty-edit-guard"
+for _name, _command in (
+    ("create with an empty body", "gh pr create --draft --title x --body ''"),
+    ("create with a placeholder body", "gh pr create --draft --title x --body PLACEHOLDER"),
+    ("edit to an empty body", "gh pr edit 12 --body ''"),
+    ("edit to a whitespace body", "gh pr edit 12 --body '   '"),
+    ("edit with the equals form of an empty body", "gh pr edit 12 --body="),
+    ("edit to a placeholder body with -b", "gh pr edit 12 -b PLACEHOLDER"),
+):
+    sh("pr-body-empty: %s is refused" % _name, _command, "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: an edit with no body flag is allowed", "gh pr edit 12 --title x", "allow", cwd=NOGIT)
+sh("pr-body-empty: a body that holds the placeholder word in prose is allowed",
+   "gh pr edit 12 --body 'replace the PLACEHOLDER text in the summary'", "allow", cwd=NOGIT)
+# A body read from a file (--body-file) is judged on its text: a blank file is refused, a filled one is allowed.
+sh("pr-body-empty: create with a blank body file is refused",
+   "gh pr create --draft --title x --body-file " + slash(PR_BODY_BLANK), "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: edit to a blank body file is refused",
+   "gh pr edit 12 --body-file " + slash(PR_BODY_BLANK), "deny", PR_BODY_RULE, cwd=NOGIT)
+sh("pr-body-empty: create with a filled body file is allowed",
+   "gh pr create --draft --title x --body-file " + slash(MSG_NOGIT), "allow", cwd=NOGIT)
+# The MCP create and update tools carry the body as a field, and the same rule judges that field (decision blank-pr-body-refused).
+# Each create passes draft true, so the draft-pr rule does not answer first.
+add("pr-body-empty: MCP create with an empty body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="")
+add("pr-body-empty: MCP create with a placeholder body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="PLACEHOLDER")
+add("pr-body-empty: MCP edit to an empty body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", body="")
+add("pr-body-empty: MCP edit to a placeholder body is refused", "deny", rule=PR_BODY_RULE,
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", body="PLACEHOLDER")
+add("pr-body-empty: MCP create with a filled body is allowed", "allow",
+    tool="mcp__github__create_pull_request", cwd=NOGIT, title="x", head="h", base="main", repo="x", owner="y",
+    draft=True, body="Summary: the whole body.")
+add("pr-body-empty: MCP edit to a prose body that holds the placeholder word is allowed", "allow",
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y",
+    body="replace the PLACEHOLDER text in the summary")
+add("pr-body-empty: MCP edit with no body field is allowed", "allow",
+    tool="mcp__github__update_pull_request", cwd=NOGIT, pullNumber=12, repo="x", owner="y", title="x")
 # Each is refused, or allowed, as the owner ruled.
 for _command in (
     "bash -lc 'gh pr create --title x'", "dash -c 'gh pr create --title x'",
