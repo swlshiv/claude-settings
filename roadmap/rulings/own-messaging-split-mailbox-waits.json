@@ -1,0 +1,16 @@
+{
+  "id": "own-messaging-split-mailbox-waits",
+  "at": "2026-12-16T23:45:00-06:00",
+  "title": "The git-mailbox part of the messaging work waits until all else lands; the rest may fetch main and resume",
+  "ruling": "Owner, 23:45 CST Dec 16, typed in the messaging lane's chat (relayed by that lane, message 23:50 CST), answering page item 1182 (messaging-split-landing): \"I'd say your git mailbox portion of work can wait till all else lands, while the actual messaging portion non specific to git mailbox is allowed to fetch main and resume from here\". The lane reads it as narrowing ruling own-1073-a-route-22-five-lanes: the non-mailbox pieces go to main through the queue; the mailbox core (PR 4607) waits on the messaging branch until everything else lands. The lane files it in decision session-messages (docs/decisions/session-messages.md) with its first PR to main. The option letter and the piece lists are the lane's reading.",
+  "quote": "I'd say your git mailbox portion of work can wait till all else lands, while the actual messaging portion non specific to git mailbox is allowed to fetch main and resume from here",
+  "source": "Message from the messaging lane to triage, 23:50 CST Dec 16 2026, quoting the owner (relayed; the reading is the lane's and was not checked by triage).",
+  "status": "open",
+  "supersedes": [
+    {
+      "kind": "ruling",
+      "ref": "own-1073-a-route-22-five-lanes (his 16:44 CST Dec 10 words: no piece merges to main without his approval): narrowed so the non-mailbox pieces go to main through the queue; the mailbox core still waits"
+    }
+  ],
+  "step": "messaging-via-git-goes-to-the-ro"
+}

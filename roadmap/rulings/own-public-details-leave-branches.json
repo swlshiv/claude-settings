@@ -1,0 +1,11 @@
+{
+  "id": "own-public-details-leave-branches",
+  "at": "2026-12-16T21:47:00-06:00",
+  "title": "The old branches that show private details in the public repo are left as they are",
+  "ruling": "Owner, 21:47 CST Dec 16, typed in the lucidity lane's chat (relayed by that lane, message 23:5x CST) in reply to page item 1167's option b (\"Leave them. Gain: nothing deleted. Lose: the lines stay public.\"): \"this is fine dismiss it\". The lane files it in decision public-paths-no-scrub by PR 4931. The branches stay; page item 1167 is dismissed.",
+  "quote": "this is fine dismiss it",
+  "source": "Message from lane lucidity to triage, 23:5x CST Dec 16 2026, quoting the owner (relayed; the option reading is the lane's).",
+  "status": "open",
+  "supersedes_none": "answers page item 1167 once; no earlier ruling on the branches",
+  "step": "group-plans-to-record-branch"
+}
