@@ -3793,32 +3793,51 @@ refuse_wt2() {
   rm -rf "$rw_h"
 }
 
+# pin_refuse_fixture NAME PIN [LOCK_ID]: the pinned checkout $work/NAME-main-live for the pin refusals, set as the globals
+# pr_co, pr_pin, pr_cfg and pr_h (the caller removes pr_h). PIN is branch (the pin is a new branch at main's commit) or
+# behind (the pin is detached, and main has one commit more). With LOCK_ID, the config folder holds an install lock that
+# names it, as a live install run leaves it. pr_msg says which fixture step failed, when one does.
+pin_refuse_fixture() {
+  pr_co="$work/$1-main"; pr_pin="$work/$1-main-live"; pr_cfg="$work/$1-cfg"; pr_h=$(new_home)
+  make_checkout "$pr_co" "# $1 main"
+  force_main_branch "$pr_co"
+  git -C "$pr_co" worktree add -q --detach "$pr_pin" >/dev/null 2>&1 \
+    || { pr_msg="git worktree add failed"; return 1; }
+  case "$2" in
+    branch) git -C "$pr_pin" switch -q -c pin-on-branch >/dev/null 2>&1 \
+      || { pr_msg="the pinned checkout cannot take a branch"; return 1; } ;;
+    behind) git -C "$pr_co" commit -q --allow-empty -m "$1 main, one commit past the pin" >/dev/null 2>&1 \
+      || { pr_msg="main cannot take a commit"; return 1; } ;;
+  esac
+  cp "$INSTALL_SH" "$pr_pin/install.sh"
+  for sub in $(landed_dirs); do mkdir -p "$pr_pin/$sub"; done
+  mkdir -p "$pr_cfg"
+  if [ -n "${3:-}" ]; then printf '%s\n' "$3" > "$pr_cfg/.claude-settings-install.lock"; fi
+}
+
+# pin_refuse_check NAME RC OUT: a run from the pinned checkout must be refused, with a non-zero exit, a line naming the
+# pin, and one install-log line naming it (decision install-hooks-whole). Reads pr_cfg.
+pin_refuse_check() {
+  log="$pr_cfg/claude-settings-install.log"
+  lines=$(wc -l < "$log" 2>/dev/null | tr -d ' ')
+  if [ "$2" -eq 0 ]; then bad "$1" "exit 0 from a pinned checkout the refusal should stop"
+  elif ! printf '%s\n' "$3" | grep -q 'not detached at'; then bad "$1" "no refusal naming the pin: $3"
+  elif [ "$lines" != 1 ]; then bad "$1" "install log holds [${lines:-no file}] lines, want one naming the pin"
+  elif ! grep -q 'not detached' "$log"; then bad "$1" "the install-log line does not name the pin: $(cat "$log")"
+  else ok "$1"
+  fi
+}
+
 # refuse_pin1: the pinned checkout <clone>-live is allowed only detached at the commit origin's stable names
 # (pin_off_main). On a branch it is refused, and the refusal writes one install-log line naming the pin, as the
 # linked-worktree refusal does (decision install-hooks-whole).
 refuse_pin1() {
   name="refuse_pin1: install.sh run from the pinned checkout on a branch refuses, and writes one install-log line naming the pin"
-  co="$work/refuse_pin1-main"; pin="$work/refuse_pin1-main-live"; cfg="$work/refuse_pin1-cfg"
-  h=$(new_home)
-  make_checkout "$co" "# refuse_pin1 main"
-  force_main_branch "$co"
-  git -C "$co" worktree add -q --detach "$pin" >/dev/null 2>&1 \
-    || { bad "$name" "fixture: git worktree add failed"; rm -rf "$h"; return; }
-  git -C "$pin" switch -q -c pin-on-branch >/dev/null 2>&1 \
-    || { bad "$name" "fixture: the pinned checkout cannot take a branch"; rm -rf "$h"; return; }
-  cp "$INSTALL_SH" "$pin/install.sh"
-  for sub in $(landed_dirs); do mkdir -p "$pin/$sub"; done
-  out=$(cd "$pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" bash ./install.sh 2>&1)
+  if ! pin_refuse_fixture refuse_pin1 branch; then bad "$name" "FIXTURE $pr_msg"; rm -rf "$pr_h"; return; fi
+  out=$(cd "$pr_pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$pr_h" CLAUDE_CONFIG_DIR="$pr_cfg" $TMO bash ./install.sh 2>&1)
   rc=$?
-  log="$cfg/claude-settings-install.log"
-  lines=$(wc -l < "$log" 2>/dev/null | tr -d ' ')
-  if [ "$rc" -eq 0 ]; then bad "$name" "exit 0 from a pinned checkout on a branch"
-  elif ! printf '%s\n' "$out" | grep -q 'not detached at'; then bad "$name" "no refusal naming the pin: $out"
-  elif [ "$lines" != 1 ]; then bad "$name" "install log holds [${lines:-no file}] lines, want one naming the pin"
-  elif ! grep -q 'not detached' "$log"; then bad "$name" "the install-log line does not name the pin: $(cat "$log")"
-  else ok "$name"
-  fi
-  rm -rf "$h"
+  pin_refuse_check "$name" "$rc" "$out"
+  rm -rf "$pr_h"
 }
 
 # keep_check NAME RC OUT CFG HOME TARGET: the run must exit 0 and point CFG/CLAUDE.md at TARGET.
