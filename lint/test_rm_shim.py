@@ -95,42 +95,12 @@ def forks_cat(text):
     return re.search(r"\$\(\s*cat\b|`\s*cat\b", sh_code(text)) is not None
 
 
-@unittest.skipIf(os.name == "nt", "posix shim; the install.ps1 half is a separate brief")
-class Shim(unittest.TestCase):
-    def setUp(self):
-        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="rm-shim-"))  # realpath: /var is a symlink on macOS
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.home = self.path("home")                  # the fake HOME
-        self.work = self.path("work")                  # parent of the cwd
-        self.cwd = self.path("work", "proj")
-        self.sub = self.path("sub")                    # a safe target, beside HOME and the cwd
-        for rel in ("home/keep.txt", "home/docs/a.txt", "work/keep.txt", "work/proj/keep.txt",
-                    "work/proj/file.txt", "work/proj/build/out.o", "sub/inner.txt"):
-            self.touch(rel)
-        self.link = os.path.join(self.cwd, "homelink")  # a symlink that points at HOME
-        os.symlink(self.home, self.link)
-        self.live = [self.path(*r.split("/")) for r in (
-            "home/keep.txt", "home/docs/a.txt", "work/keep.txt", "work/proj/keep.txt",
-            "work/proj/file.txt", "work/proj/build/out.o", "sub/inner.txt")]
+class ShimHarness:
+    """The helpers every shim's fixture suite shares: a path under the case's folder (self.tmp), a subprocess run that a hang fails, stub folders and
+    their recorders. lint/test_gh_shim.py imports it, so each shim's suite uses this one home (decision building-one-home-per-capability)."""
 
     def path(self, *parts):
         return os.path.join(self.tmp, *parts)
-
-    def touch(self, rel):
-        p = self.path(*rel.split("/"))
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w") as f:
-            f.write("x")
-
-    def env(self, claude=True, path=None):
-        """The fake HOME, and CLAUDECODE only when claude. path replaces PATH when given."""
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
-        env["HOME"] = self.home
-        if claude:
-            env["CLAUDECODE"] = "1"
-        if path is not None:
-            env["PATH"] = path
-        return env
 
     def run_in(self, argv, timeout=30, **kw):
         """subprocess.run, and a timeout is a failure: a shim that execs itself in a loop never exits."""
@@ -138,12 +108,6 @@ class Shim(unittest.TestCase):
             return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, **kw)
         except subprocess.TimeoutExpired:
             self.fail("no exit within %ss (a loop?): %s" % (timeout, argv))
-
-    def rm(self, *args, claude=True, shim=None, path=None, timeout=30):
-        """Run the shim in the cwd with the fake HOME. claude=False leaves CLAUDECODE unset."""
-        shim = shim or SHIM
-        self.assertTrue(os.access(shim, os.X_OK), "%s is missing or not executable" % shim)
-        return self.run_in([shim, *args], timeout=timeout, cwd=self.cwd, env=self.env(claude, path))
 
     def bindir(self, name, **tools):
         """A new folder of symlinks: bindir("x", rm="/bin/rm") holds x/rm -> /bin/rm."""
@@ -173,6 +137,47 @@ class Shim(unittest.TestCase):
                 return f.read().splitlines()
         except FileNotFoundError:
             return []
+
+
+@unittest.skipIf(os.name == "nt", "posix shim; the install.ps1 half is a separate brief")
+class Shim(ShimHarness, unittest.TestCase):
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="rm-shim-"))  # realpath: /var is a symlink on macOS
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = self.path("home")                  # the fake HOME
+        self.work = self.path("work")                  # parent of the cwd
+        self.cwd = self.path("work", "proj")
+        self.sub = self.path("sub")                    # a safe target, beside HOME and the cwd
+        for rel in ("home/keep.txt", "home/docs/a.txt", "work/keep.txt", "work/proj/keep.txt",
+                    "work/proj/file.txt", "work/proj/build/out.o", "sub/inner.txt"):
+            self.touch(rel)
+        self.link = os.path.join(self.cwd, "homelink")  # a symlink that points at HOME
+        os.symlink(self.home, self.link)
+        self.live = [self.path(*r.split("/")) for r in (
+            "home/keep.txt", "home/docs/a.txt", "work/keep.txt", "work/proj/keep.txt",
+            "work/proj/file.txt", "work/proj/build/out.o", "sub/inner.txt")]
+
+    def touch(self, rel):
+        p = self.path(*rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write("x")
+
+    def env(self, claude=True, path=None):
+        """The fake HOME, and CLAUDECODE only when claude. path replaces PATH when given."""
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+        env["HOME"] = self.home
+        if claude:
+            env["CLAUDECODE"] = "1"
+        if path is not None:
+            env["PATH"] = path
+        return env
+
+    def rm(self, *args, claude=True, shim=None, path=None, timeout=30):
+        """Run the shim in the cwd with the fake HOME. claude=False leaves CLAUDECODE unset."""
+        shim = shim or SHIM
+        self.assertTrue(os.access(shim, os.X_OK), "%s is missing or not executable" % shim)
+        return self.run_in([shim, *args], timeout=timeout, cwd=self.cwd, env=self.env(claude, path))
 
     def assertIntact(self):
         gone = [p for p in self.live + [self.link] if not os.path.lexists(p)]

@@ -10,25 +10,30 @@ the page cannot drift from it.
     python3 lint/hook_catalog.py            write every page the root owns
     python3 lint/hook_catalog.py --print    write the catalog page to stdout, exit 1 while a problem stands
     python3 lint/hook_catalog.py --check    exit 0 and print nothing when each page is current
+    python3 lint/hook_catalog.py --decisions-listed   exit 1 and name each decision that no docs/concepts page lists; no other read (bin/cheap-lints --diff runs it)
     python3 lint/hook_catalog.py --records-only   write docs/records.md alone (with --check, check it alone); the merge tool runs this
     python3 lint/hook_catalog.py --out DIR  write the pages under DIR, and change no file under the root
+    python3 lint/hook_catalog.py --out DIR --link-base URL --built-from SHA   write the pages for a branch that holds nothing else: each link of the
+                                            records page is URL and the path from the root, and each page names SHA under its title
 
 The root is `--root DIR`, else the folder in the environment variable HOOK_CATALOG_ROOT, else the repo
 this script is in. It is never the working folder.
 
 The catalog needs a hooks/, skills/ or mods/ folder. A root with none gets no catalog and is never asked
-for settings.json. The records page is read from CLAUDE.md (the `<!-- rule:<id> -->` markers) and the .md
+for settings.json. The records page is read from the rule files (rule_audit.RULE_FILES: CLAUDE.md and the output style; the `<!-- rule:<id> -->` markers) and the .md
 files in the record folders that lint/layout.json lists. A root with no record gets no records page. A record
 that holds overruled text (a line that opens with Superseded, Overruled, Previously, No longer in force,
 Old ruling or "was:", or a "was:" after the word "old" in its block) is a problem, and so is an empty one. No page is written while a problem stands.
-The merge tool (merge/merge.py) writes the records page on the pull request head before it merges. So
-`--check` waives a stale or missing records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
+Where a repo tracks the records page, the merge tool (merge/merge.py) writes it on the pull request head before it merges.
+Where the root .gitignore lists the page, the merge tool writes none, CI writes it to the branch `pages`, and nobody
+commits it. So `--check` waives a stale or missing records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
 under refs/pull/) and on a dispatched run of a branch other than main (GITHUB_EVENT_NAME workflow_dispatch,
 GITHUB_REF under refs/heads/ with a branch name that is not empty and not main). It fails on any other run: a dispatch of main, a push to main, a bare run.
 A page moved off the tree is the exception: the check passes when it is missing, or exists only as a local copy that git
 does not track, on every run. A page is moved off the tree when it is listed: the root .gitignore, tracked by git, has an exact line
 for its path and no later `!` line for it. A pattern, a comment, a nested .gitignore, .git/info/exclude, an untracked .gitignore and
-a root outside git never list a page. A page that git tracks and that is stale is refused, listed or not.
+a root outside git never list a page. A page that git tracks and that is stale is refused, listed or not. A page that git tracks while the tracked root .gitignore lists it is refused too, stale or
+not, on every run: a merge that kept it, a forced add or a revert put it back, and the page lives on the branch `pages`.
 
 Sources, all read from the root:
   settings.json `hooks`   one row per registration (event, matcher, `if`, command or prompt).
@@ -66,6 +71,7 @@ import ast
 import hashlib
 import json
 import os
+import posixpath
 import re
 import sys
 
@@ -75,6 +81,7 @@ sys.path.insert(0, HERE)
 from check_skill_model_rows import skill_names  # noqa: E402  one home for "a skill is a folder with SKILL.md"
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.json) and its reader
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
+from rule_audit import RULE_FILES  # noqa: E402  the one home of the files that hold rule markers
 import ruled_store  # noqa: E402  the one home of the ruled store's reader and the roadmap steps' status
 
 ROOT = os.path.abspath(os.environ.get("HOOK_CATALOG_ROOT") or os.path.dirname(HERE))
@@ -146,18 +153,30 @@ def gitignore_lists(text, rel):
     return listed
 
 
-def page_listed_off_tree(rel):
-    """True when the page `rel` is moved off the tree: the root .gitignore has an exact line for it and no later `!` line
-    for it, git tracks that .gitignore, and the page is missing or git does not track it. The .gitignore text is read from
-    disk, so git is asked (once per run, by tracked_files) only for a page that the text lists."""
+def listed_tracked_files(rel):
+    """The set of tracked paths when the root .gitignore lists the page `rel` (gitignore_lists) and git tracks that .gitignore, else None. The .gitignore text
+    is read from disk, so git is asked (once per run, by tracked_files) only for a page that the text lists. The one reader of "the tree lists this page"."""
     try:
         text = read(".gitignore")
     except Unreadable:
-        return False
+        return None
     if not gitignore_lists(text, rel):
-        return False
+        return None
     held = tracked_files()
-    return held is not None and ".gitignore" in held and (rel not in held or not has_file(rel))
+    return held if held is not None and ".gitignore" in held else None
+
+
+def page_listed_off_tree(rel):
+    """True when the page `rel` is moved off the tree: the root .gitignore has an exact line for it and no later `!` line
+    for it, git tracks that .gitignore, and the page is missing or git does not track it."""
+    held = listed_tracked_files(rel)
+    return held is not None and (rel not in held or not has_file(rel))
+
+
+def page_tracked_though_listed(rel):
+    """True when git tracks the page `rel` and the tracked root .gitignore lists it: the page is back on the tree, by a merge that kept it, a forced add or a revert."""
+    held = listed_tracked_files(rel)
+    return held is not None and rel in held
 
 
 def flat(text):
@@ -598,7 +617,7 @@ OLD_WORD = re.compile(r"\bold\b", re.I)
 
 RECORDS_INTRO = """# Records index
 
-This page lists every record in this repo: the rules in `CLAUDE.md`, and the files in {folders}. A script writes it. Do not edit it by hand.
+This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in {folders}. A script writes it. Do not edit it by hand.
 
 The merge tool writes this page again when a pull request merges, so a pull request need not carry a fresh one. To write it by hand, run `python3 lint/hook_catalog.py` from the claude-settings checkout, with `--root` set to this repo. The check on the default branch fails when the page is stale.
 
@@ -779,14 +798,17 @@ def collect_records():
     """({section: [(slug, gist, link text, link)]}, problems). A page is written only when no problem stands."""
     rows = {name: [] for name in SECTIONS}
     problems = []
-    if has_file("CLAUDE.md"):
-        text = read("CLAUDE.md")
-        problems += history_problems("CLAUDE.md", text)
+    for rule_file in RULE_FILES:
+        rel = rule_file.replace(os.sep, "/")
+        if not has_file(rel):
+            continue
+        text = read(rel)
+        problems += history_problems(rel, text)
         for rule, gist in mandates(text):
             if gist:
-                rows["Mandates"].append((rule, gist, "CLAUDE.md", "../CLAUDE.md"))
+                rows["Mandates"].append((rule, gist, rel, "../" + rel))
             else:
-                problems.append("CLAUDE.md: the rule %s has no text before its marker" % rule)
+                problems.append("%s: the rule %s has no text before its marker" % (rel, rule))
     notes = layout.path(ROOT, "debt-notes")  # the notes tier: one file per unlikely finding in the notes folder, or one line in the old notes file; not a record
     for kind, folder in listed_folders():
         base = os.path.join(ROOT, *folder.split("/"))
@@ -815,8 +837,33 @@ def collect_records():
     return rows, problems
 
 
-def render_records():
-    """(page text, problems). The page is "" for a repo with no records: it gets none."""
+GIST_LINK = re.compile(r'(\]\()([^()\s<>]+)((?:\s+"[^"]*")?\))')
+URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|//")
+
+
+def absolute_links(gist, record, link_base):
+    """`gist` with each relative inline link made absolute: the target resolves against the folder of `record` (its path from the repo
+    root) and is then written after `link_base`. A link inside a code span, a link with a scheme and a target that leaves the repo root stay as written."""
+    masked = mask_code(gist)
+    out, last = [], 0
+    for found in GIST_LINK.finditer(masked):
+        target = gist[found.start(2):found.end(2)]
+        path, suffix = re.match(r"([^#?]*)(.*)", target, re.S).groups()
+        if URL_SCHEME.match(target):
+            continue
+        joined = path.lstrip("/") if path.startswith("/") else posixpath.join(posixpath.dirname(record), path) if path else record
+        resolved = posixpath.normpath(joined)
+        if resolved == ".." or resolved.startswith("../"):
+            continue
+        out += [gist[last:found.start(2)], link_base + resolved + suffix]
+        last = found.end(2)
+    return "".join(out) + gist[last:]
+
+
+def render_records(link_base=None):
+    """(page text, problems). The page is "" for a repo with no records: it gets none. With `link_base`, each row links to link_base and the
+    record's path from the repo root, not to `../` and that path: the form for a page that lives where those paths do not (--link-base).
+    Each relative link in a gist is made absolute the same way, resolved against its record's own folder."""
     rows, problems = collect_records()
     if not any(rows.values()):
         return "", problems
@@ -826,7 +873,7 @@ def render_records():
         found = rows[name] if name == "Mandates" else sorted(rows[name])
         if found:
             page += "## %s\n\n| Slug | Gist | Link |\n|---|---|---|\n" % name
-            page += "".join("| `%s` | %s | [`%s`](%s) |\n" % (slug, gist.replace("|", "\\|"), text, link) for slug, gist, text, link in found)
+            page += "".join("| `%s` | %s | [`%s`](%s) |\n" % (slug, (absolute_links(gist, text, link_base) if link_base else gist).replace("|", "\\|"), text, link_base + text if link_base else link) for slug, gist, text, link in found)
             page += "\n"
     return page.rstrip("\n") + "\n", problems
 
@@ -1380,11 +1427,28 @@ def _run_concepts(check):
                 handle.write(page)
             emit("wrote %s\n" % rel)
     if check:
-        for slug in decisions_on_no_page(pages):
-            emit("decision %s is a member of no concept page: add `- record: %s` to the Members list of the page that fits it, "
-                 "then run %s --concepts\n" % (slug, slug, REGEN))
+        lines = unlisted_decision_lines(pages)
+        if lines:
+            emit("".join(lines))
             code = max(code, 1)
     return code
+
+
+def unlisted_decision_lines(pages):
+    """One problem line for each decision that no page in `pages` lists as a member (decisions_on_no_page). The one text of that problem, for `--check` and `--decisions-listed`."""
+    return ["decision %s is a member of no concept page: add `- record: %s` to the Members list of the page that fits it, then run %s --concepts\n"
+            % (slug, slug, REGEN) for slug in decisions_on_no_page(pages)]
+
+
+def run_decisions_listed():
+    """The exit code of `--decisions-listed`: 1 and one line per decision that no concept page lists, else 0. The part of `--check` that a lane fixes by hand, and
+    nothing else: it reads the concept pages' member lines and the decision folders, so it reads no ruled store, no git and no generated block, and a stale page never fails it. A repo with no concept page returns 0."""
+    pages = concept_pages()
+    lines = unlisted_decision_lines(pages) if pages else []
+    if not lines:
+        return 0
+    emit("".join(lines))
+    return 1
 
 
 def pull_request_run():
@@ -1417,19 +1481,35 @@ def emit(text):
     sys.stdout.buffer.flush()
 
 
+def built_from_line(page, sha):
+    """`page` with the line `Built from commit <sha>` under its title: a page on a branch says which commit it describes."""
+    title, _, rest = page.partition("\n")
+    return "%s\n\nBuilt from commit %s\n%s" % (title, sha, rest)
+
+
 def main(argv):
     global ROOT
     parser = argparse.ArgumentParser(description="Write docs/catalog.md and docs/records.md.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--print", action="store_true", dest="show", help="write the catalog page to stdout, exit 1 on a problem")
     mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text; it also checks each docs/concepts page, as --concepts --check does, and names each decision that no concept page lists. A repo with no docs/concepts page is not checked for either")
+    parser.add_argument("--decisions-listed", action="store_true", help="exit 1 and name each decision that no docs/concepts page lists as a member; no other read (no ruled store, no git, no stale-page check). A repo with no concept page is not checked")
     parser.add_argument("--concepts", action="store_true", help="rewrite the block of each docs/concepts page; with --check, exit 1 when one is stale. It writes no other page")
     parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
+    parser.add_argument("--link-base", metavar="URL", help="with --out: make each link of the records page absolute, URL (a slash is added) followed by the record's path from the repo root")
+    parser.add_argument("--built-from", metavar="SHA", help="with --out: add the line `Built from commit SHA` (a full commit id) under the title of each page written")
     parser.add_argument("--out", metavar="DIR", help="write the pages under DIR, creating its folders. DIR must be outside the root: a folder that resolves inside it is refused")
     args = parser.parse_args(argv)
     if args.out is not None and (args.check or args.show or args.concepts):
         parser.error("--out writes the pages under DIR, so it cannot go with --check, --print or --concepts")
+    if args.decisions_listed and (args.check or args.show or args.concepts or args.records_only or args.out is not None):
+        parser.error("--decisions-listed is a read of its own, so it cannot go with --check, --print, --concepts, --records-only or --out")
+    if (args.link_base or args.built_from) and args.out is None:
+        parser.error("--link-base and --built-from change a page for a branch, so they go with --out only")
+    if args.built_from is not None and not re.fullmatch(r"[0-9a-f]{40}", args.built_from):
+        parser.error("--built-from %r is not a full commit id" % args.built_from)
+    link_base = (args.link_base if args.link_base.endswith("/") else args.link_base + "/") if args.link_base else None
     if args.records_only and args.show:
         parser.error("--records-only and --print cannot go together: --print writes the catalog")
     if args.concepts and (args.show or args.records_only):
@@ -1439,6 +1519,8 @@ def main(argv):
         parser.error("--out %r resolves inside the repo root, so the pages would overwrite the tree. Give a folder outside it" % args.out)
     _begin_reads()
     try:
+        if args.decisions_listed:
+            return run_decisions_listed()
         if args.concepts:
             return run_concepts(args.check)
         pages, problems = {}, []
@@ -1448,13 +1530,16 @@ def main(argv):
             emit(pages.get(PAGE, ""))
             sys.stderr.write("".join("hook_catalog: %s\n" % p for p in problems))
             return 1 if problems else 0
-        records, more = render_records()
+        records, more = render_records(link_base)
         problems += more
         if records:
             pages[RECORDS_PAGE] = records
         if not problems and args.check:
             for rel, page in pages.items():
                 if page_listed_off_tree(rel):
+                    continue
+                if page_tracked_though_listed(rel):  # no run waives it: the listed page lives on the branch `pages`, and a tracked copy would put it back on main
+                    problems.append("%s is tracked, and .gitignore lists it: run git rm %s" % (rel, rel))
                     continue
                 state = "missing" if not has_file(rel) else "stale" if read(rel) != page else ""
                 # The merge tool rewrites the records page on the pull request head, so a pull request run or a dispatched lane run waives it.
@@ -1467,6 +1552,8 @@ def main(argv):
             return max(1, concept_code)
         if not args.check:
             base = os.path.abspath(args.out) if args.out is not None else ROOT
+            if args.built_from:
+                pages = {rel: built_from_line(page, args.built_from) for rel, page in pages.items()}
             for rel, page in pages.items():
                 target = os.path.join(base, *rel.split("/"))
                 # Compare with the file on disk, tracked or not, so a current ignored copy is not rewritten on every run.

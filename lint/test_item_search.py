@@ -485,6 +485,8 @@ PRIOR_FILES = {
 }
 ROADMAP_FILE = "roadmap/data/steps/feed-step.json"
 ROADMAP_TEXT = '{"why": "Prune the feed, roadmap-marker-r1."}\n'
+RULING_FILE = "roadmap/rulings/own-feed-ruling.json"  # the ruled store's folder, which holds rulings no step repeats
+RULING_TEXT = '{"words": "Prune the feed, ruling-marker-r2."}\n'
 # The gh stand-in: logs its argv, fails when PRIOR_STUB_GH_FAIL is set, and prints the rows of PRIOR_STUB_GH_OUT whose title
 # holds each word of the --search value, as gh's search does.
 GH_SHIM = '''#!/usr/bin/env python3
@@ -578,6 +580,8 @@ def prior_repo():
     index = os.path.join(repo, ".git", "roadmap-index")  # a temporary index, so the checkout is left as it is
     blob = git_run(repo, "hash-object", "-w", "--stdin", stdin=ROADMAP_TEXT).strip()
     git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, ROADMAP_FILE), index=index)
+    ruling = git_run(repo, "hash-object", "-w", "--stdin", stdin=RULING_TEXT).strip()
+    git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (ruling, RULING_FILE), index=index)
     tree = git_run(repo, "write-tree", index=index).strip()
     roadmap = git_run(repo, "commit-tree", tree, "-m", "roadmap fixture").strip()
     git_run(repo, "update-ref", "refs/remotes/origin/roadmap", roadmap)
@@ -598,11 +602,24 @@ def piped_run(repo, env, pipe=""):
     return "bin/item-search --prior-work %s%s" % (PRIOR_WORD, pipe), done.stdout
 
 
-def bash_transcript(command, text):
-    """The transcript records of one Bash call of `command` and its result `text`, as `search_claims.searches` reads them."""
-    use = {"type": "tool_use", "id": "run1", "name": "Bash", "input": {"command": command}}
+def bash_transcript(command, text, name="Bash"):
+    """The transcript records of one `name` call (Bash, or PowerShell) of `command` and its result `text`, as
+    `search_claims.searches` reads them."""
+    use = {"type": "tool_use", "id": "run1", "name": name, "input": {"command": command}}
     result = {"type": "tool_result", "tool_use_id": "run1", "content": text}
     return [{"type": "assistant", "message": {"content": [use]}}, {"type": "user", "message": {"content": [result]}}]
+
+
+def backing_gap(command, text, name="Bash"):
+    """(searches, gap) of one call of `command` with result `text`: the gap is None when a --prior-work run of that call backs
+    PRIOR_WORD, else the sentence `prior_run_gap` gives for the refusal."""
+    found = search_claims.searches(bash_transcript(command, text, name))
+    return found, search_claims.prior_run_gap(found, [PRIOR_WORD])
+
+
+def crlf(text):
+    """The text as a Windows console prints it: each line ends in CRLF."""
+    return "".join(line + "\r\n" for line in text.splitlines())
 
 
 def logged(log, tool):
@@ -657,6 +674,16 @@ class PriorWorkTests(unittest.TestCase):
                 self.assertTrue(any(marker in line for line in lines),
                                 "the --prior-work run printed no %s hit (marker %s): %s" % (source, marker, lines))
 
+    def test_prior_work_prints_a_ruling_the_roadmap_ref_holds_when_no_step_repeats_it(self):
+        # Catches: a roadmap source that reads the step files only, so a prior-work check misses a ruling in the ruled store
+        # (roadmap/rulings/) whose words no step repeats. The step hit stays the control: both print, each from its own file.
+        self.assert_tool()
+        code, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertTrue(any("ruling-marker-r2" in line and RULING_FILE in line for line in lines),
+                        "the --prior-work run printed no hit from %s: %s" % (RULING_FILE, lines))
+        self.assertTrue(any("roadmap-marker-r1" in line and ROADMAP_FILE in line for line in lines),
+                        "the step-file hit is gone from the --prior-work run: %s" % lines)
+
     def test_prior_work_prints_the_sources_line_first_then_the_hits_then_the_last_line(self):
         # Catches: a run that prints the sources line after its hits, or no `sources searched: N/N` line first, a line that reads
         # a gap for a run whose every source ran, or a total below the nine sources the decision names.
@@ -668,25 +695,26 @@ class PriorWorkTests(unittest.TestCase):
         self.assertTrue(any(HIT.match(line) for line in lines[1:-1]), "no hit line follows the sources line: %s" % lines)
         self.assertRegex(lines[-1], r"^\d+ hits in .+ for prune$", "the last line is not the unchanged `N hits in ... for prune`")
 
-    def test_prior_work_prints_at_most_100_hit_rows_then_a_count_of_the_rest(self):
-        # Catches: a run that prints fewer than 100 hit rows, or prints them before the sources line, or names no count of the
-        # rows it did not print. A run of 150 pull requests prints 100 rows after the sources line, then `... N more` as the
-        # line before the last, where N is the rest of the count.
+    def test_prior_work_prints_at_most_100_hit_rows_then_a_showing_line(self):
+        # Catches: a run that prints fewer than 100 hit rows, or prints them before the sources line, or ends the rows with
+        # no `showing K of N` line for a cut. A run of 150 pull requests prints 100 rows after the sources line, then
+        # `showing 100 of 150` as the line before the last: K is the rows printed, N the whole count of hit lines.
         self.assert_tool()
         env, _, folder = stub_env(gh_rows=150)
         self.addCleanup(shutil.rmtree, folder, True)
         code, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
         self.sources_line(lines)
-        # A sources line printed again near the end is no hit row: the rows, the `... N more` line and the last line are read without it.
+        # A sources line printed again near the end is no hit row: the rows, the `showing` line and the last line are read without it.
         body = [line for line in lines if not SOURCES.match(line)]
-        more = [i for i, line in enumerate(body) if re.match(r"^\.\.\. \d+ more$", line)]
-        self.assertTrue(more, "no `... N more` line follows the hits of a run with 150 pull-request hits: %s" % body[:3])
-        self.assertEqual(more[0], len(body) - 2, "the `... N more` line is not the line before the last: %r" % body[more[0]:])
-        rows = body[:more[0]]
+        showing = [i for i, line in enumerate(body) if re.match(r"^showing \d+ of \d+$", line)]
+        self.assertTrue(showing, "no `showing K of N` line follows the hits of a run with 150 pull-request hits: %s" % body[:3])
+        self.assertEqual(showing[0], len(body) - 2, "the `showing K of N` line is not the line before the last: %r" % body[showing[0]:])
+        rows = body[:showing[0]]
         self.assertEqual(len(rows), 100, "the run printed %d hit rows after the sources line, not 100" % len(rows))
-        shown_more = int(re.match(r"^\.\.\. (\d+) more$", body[more[0]]).group(1))
-        self.assertEqual(shown_more, hit_count(body) - 100,
-                         "the `... N more` line counts %d rows, not the %d rest of the count" % (shown_more, hit_count(body) - 100))
+        shown, total = (int(n) for n in re.match(r"^showing (\d+) of (\d+)$", body[showing[0]]).groups())
+        self.assertEqual(shown, 100, "the `showing` line says %d shown, not 100: %r" % (shown, body[showing[0]]))
+        self.assertEqual(total, hit_count(body), "the `showing` line counts %d hits, not the run's %d: %r"
+                         % (total, hit_count(body), body[showing[0]]))
 
     def test_prior_work_lists_pull_requests_in_every_state(self):
         # Catches: a pull-request listing of open pull requests only: the spawn check needs every state, so the run reads all.
@@ -808,12 +836,13 @@ class PriorWorkTests(unittest.TestCase):
         # Catches: a --prior-work run of more than 20 lines whose output a pipe into `tail -20` cuts. The sources line prints first,
         # so the tail loses it, and the guard pairs no sources line with the call: a Prior work line that names this run backs
         # nothing. The controls, the same run with no pipe and with `tail -100`, back the line, so the cut is the one cause.
+        # `tail -2` is the blessed short form: the run prints its sources line again just before the last line, so it keeps both.
         self.assert_tool()
         env, _, folder = stub_env(gh_rows=50)
         self.addCleanup(shutil.rmtree, folder, True)
         _, whole = piped_run(self.repo, env)
         self.assertGreater(len(whole.splitlines()), 20, "the run printed %d lines, not more than 20" % len(whole.splitlines()))
-        for pipe in ("", " | tail -100", " | tail -20"):
+        for pipe in ("", " | tail -100", " | tail -20", " | tail -2"):
             with self.subTest(pipe=pipe or "no pipe"):
                 command, text = piped_run(self.repo, env, pipe)
                 found = search_claims.searches(bash_transcript(command, text))
@@ -822,6 +851,53 @@ class PriorWorkTests(unittest.TestCase):
                                 "the output of `%s` holds no `sources searched: N/N` line, so no run backs the line" % command)
                 gap = search_claims.prior_run_gap(found, [PRIOR_WORD])
                 self.assertIsNone(gap, "the run through `%s` backs no line: %s" % (command, gap))
+
+    def assert_backs(self, command, text, name="Bash"):
+        """The run in the transcript of `command` with output `text` backs PRIOR_WORD: one search pairs with the call, no gap."""
+        found, gap = backing_gap(command, text, name)
+        self.assertEqual(len(found), 1, "the output of `%s` pairs with %d searches, not its one last line: %r"
+                         % (command, len(found), text[-80:]))
+        self.assertIsNone(gap, "the run through `%s` backs no line: %s" % (command, gap))
+
+    def test_prior_work_run_piped_into_a_filter_that_keeps_both_lines_backs_its_line(self):
+        # Catches: a --prior-work run piped into a filter other than `tail -N` (`2>&1 | head`, `cut | head`, `grep -v`, or
+        # PowerShell's `Select-Object -First`) refused, though its output still holds its sources line and its last line. The
+        # run prints 16 lines, so a head of 20 cuts none. The PowerShell form is the same output with CRLF line ends.
+        self.assert_tool()
+        _, whole = piped_run(self.repo, self.env)
+        self.assertLessEqual(len(whole.splitlines()), 20, "the run printed %d lines, more than 20" % len(whole.splitlines()))
+        for pipe in (" 2>&1 | head -20", " | cut -c1-300 | head -20", " | grep -v zzzz"):
+            with self.subTest(pipe=pipe):
+                command, text = piped_run(self.repo, self.env, pipe)
+                self.assert_backs(command, text)
+        with self.subTest(pipe=" | Select-Object -First 20 (PowerShell, CRLF)"):
+            _, text = piped_run(self.repo, self.env, " | head -20")
+            self.assert_backs("bin/item-search --prior-work %s | Select-Object -First 20" % PRIOR_WORD, crlf(text), "PowerShell")
+
+    def test_prior_work_run_piped_into_a_filter_that_cuts_its_last_line_is_refused_naming_the_pipe(self):
+        # Catches: a --prior-work run whose output a filter cuts before its last line (`2>&1 | head -12`, `cut | head -14`, an
+        # empty `head -0`, `tail -1`, or PowerShell's `Select-Object -First 20` on CRLF output). Its refusal said only that no
+        # run came through, so the agent could not see which pipe cut the run. The refusal must quote the filter after the `|`.
+        self.assert_tool()
+        env, _, folder = stub_env(gh_rows=50)
+        self.addCleanup(shutil.rmtree, folder, True)
+        _, whole = piped_run(self.repo, env)
+        lines = whole.splitlines()
+        self.assertGreater(len(lines), 20, "the run printed %d lines, not more than 20" % len(lines))
+        self.assertLess(len(lines[-1]), 300, "the last line is %d characters, so `cut -c1-300` would cut it too" % len(lines[-1]))
+        for pipe, named in ((" 2>&1 | head -12", "head -12"), (" | cut -c1-300 | head -14", "head -14"),
+                            (" | head -0", "head -0"), (" | tail -1", "tail -1")):
+            with self.subTest(pipe=pipe):
+                command, text = piped_run(self.repo, env, pipe)
+                _, gap = backing_gap(command, text)
+                self.assertIsNotNone(gap, "the run through `%s` backs its line, so the cut was not refused" % command)
+                self.assertIn(named, gap, "the refusal of `%s` does not name the pipe `%s`: %s" % (command, named, gap))
+        with self.subTest(pipe=" | Select-Object -First 20 (PowerShell, CRLF)"):
+            _, text = piped_run(self.repo, env, " | head -20")
+            command = "bin/item-search --prior-work %s | Select-Object -First 20" % PRIOR_WORD
+            _, gap = backing_gap(command, crlf(text), "PowerShell")
+            self.assertIsNotNone(gap, "the run through `%s` backs its line, so the cut was not refused" % command)
+            self.assertIn("Select-Object -First 20", gap, "the refusal does not name the pipe: %s" % gap)
 
 
 def hit_count(lines):

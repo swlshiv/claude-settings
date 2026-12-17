@@ -1,0 +1,1 @@
+- prog-heredoc-indented-eof: The prog= field reads a heredoc that an indented EOF line closes as ending at that line. Seen: 2026-12-13 x1
