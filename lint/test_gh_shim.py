@@ -445,8 +445,9 @@ class GhAppTokenCache(GhCase):
         self.clear_log()
         self.gh(*READ)
         self.assertTrue(os.path.isfile(self.token_file()), "the App token was not cached in token.json")
-        mode = stat.S_IMODE(os.stat(self.token_file()).st_mode)
-        self.assertEqual(mode, 0o600, "token.json is mode %o, want 600" % mode)
+        if os.name != "nt":  # POSIX mode bits: Windows stat reports no 0600
+            mode = stat.S_IMODE(os.stat(self.token_file()).st_mode)
+            self.assertEqual(mode, 0o600, "token.json is mode %o, want 600" % mode)
         names = sorted(os.listdir(self.app))
         self.assertEqual(names, ["app.json", "key.pem", "token.json"], "the App folder holds %r after a mint: a temp file was left" % names)
         got = self.sent()
@@ -530,8 +531,9 @@ class GhAppTokenRace(GhCase):
         self.assertEqual(len(sent), 2, "two processes made %d gh runs, want 2" % len(sent))
         self.assertTrue(all(t.startswith(APP_TOKEN) for t in sent), "a process that minted at once was sent %r, want App tokens" % sent)
         self.assertTrue(os.path.isfile(os.path.join(self.app, "token.json")), "two processes minted at once and token.json is missing")
-        mode = stat.S_IMODE(os.stat(os.path.join(self.app, "token.json")).st_mode)
-        self.assertEqual(mode, 0o600, "token.json is mode %o after two mints, want 600" % mode)
+        if os.name != "nt":  # POSIX mode bits: Windows stat reports no 0600
+            mode = stat.S_IMODE(os.stat(os.path.join(self.app, "token.json")).st_mode)
+            self.assertEqual(mode, 0o600, "token.json is mode %o after two mints, want 600" % mode)
         with open(os.path.join(self.app, "token.json"), encoding="utf-8") as f:
             text = f.read()
         self.assertTrue(json.loads(text), "token.json is not one valid JSON document: %r" % text[:80])
