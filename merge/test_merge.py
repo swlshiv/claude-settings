@@ -31,6 +31,11 @@ sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no te
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
 import guard_load_brake  # noqa: E402  the brake's CPU judge: load_stand_in patches its reading, never the live load
+REAL_CPU_WAIT = guard_load_brake.wait_for_cpu  # captured before setUpModule's quiet stand-in (cpu_wait.start_quiet) replaces it
+
+
+def no_sleep(seconds):  # a case whose CPU reads under the limit never polls again: a sleep means the reading was over it
+    raise AssertionError("the CPU wait slept %r s in a case whose CPU is under the limit" % (seconds,))
 import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): run_ready_checks reads the drives first
 from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the process helpers (testing/proc_fixture.py)
@@ -33638,15 +33643,18 @@ class DraftReady(CloudSession):
         self.assertEqual(ran, [], "the waiting draft reran a row the checks run already passed on this head: %r\n%s" % (ran, out))
         self.assertEqual(rc, 1, "a waiting draft exited %s, not 1: %s" % (rc, out))
 
-    def test_a_ready_run_reads_the_load_once_and_the_mode_file_once(self):  # red on the old code: the ready run reads no load (cost line pin)
+    def test_a_ready_run_reads_the_load_for_its_rows_and_once_more_for_the_cpu_wait(self):  # cost pin: the real CPU wait runs here, so its first poll reads the load and the mode file again
         self.ready_checks_on_main()
         self.draft_run_rows_on_lane_draft([draft_row("touched")], workflow=True)
         reads = []
-        load_stand_in(self, per_cpu=0.5, reads=reads)
-        with self.ready_check_answers("pass"):
+        load_stand_in(self, per_cpu=0.5, limit=4.0, reads=reads)
+
+        def real_wait(caller, **kwargs):  # the brake's own wait, not cpu_wait's quiet stand-in; a sleep fails the case, and a time cap bounds it
+            return REAL_CPU_WAIT(caller, sleep=no_sleep, limit_s=60)
+        with unittest.mock.patch.object(guard_load_brake, "wait_for_cpu", real_wait), self.ready_check_answers("pass"):
             rc, out = self.ready_text()
-        self.assertEqual(reads.count("load"), 1, "a --ready run read the load %d times, want once: %r\n%s" % (reads.count("load"), reads, out))
-        self.assertEqual(reads.count("mode"), 1, "a --ready run opened the brake mode file %d times, want once: %r\n%s" % (reads.count("mode"), reads, out))
+        self.assertEqual(reads.count("load"), 2, "a --ready run read the load %d times, want two (ready_load_word for the rows, then the CPU wait's first poll): %r\n%s" % (reads.count("load"), reads, out))
+        self.assertEqual(reads.count("mode"), 2, "a --ready run opened the brake mode file %d times, want two (one per load judge): %r\n%s" % (reads.count("mode"), reads, out))
 
     def test_a_waiting_draft_checks_the_tree_it_would_push_so_its_stale_catalog_passes(self):  # red on the old code: the waiting check reads the stale catalog as it stands
         self.use_fake_generator()
