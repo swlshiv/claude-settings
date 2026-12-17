@@ -2973,10 +2973,13 @@ class ModTestsRunsEveryCheck(unittest.TestCase):
 # above stay about the base flags.
 LINT_FLAGS = ("lint_red_run", "lint_plan_refuter", "lint_ruling_kind", "lint_comment_narration")
 LINT_STEPS = {  # flag -> the `name:` of each step it controls in checks.yml
-    "lint_red_run": ("Red-run trailer",),
+    "lint_red_run": ("Red-run trailer", "Kept growth suite"),
     "lint_plan_refuter": ("Plan refuter line",),
     "lint_ruling_kind": ("Ruling kind check",),
     "lint_comment_narration": ("Comment narration check", "Copied lists check", "Time-pinned new-finding check"),
+}
+LINT_EXTRA = {  # step -> the condition it adds to its flag and pull request: a suite also skips a records-only change
+    "Kept growth suite": {"needs.scope.outputs.records_only_skip != 'true'"},
 }
 
 
@@ -3071,9 +3074,9 @@ class LintStepScope(unittest.TestCase):
 
 
 def conjuncts(value):
-    """The `&&` parts of one `${{ ... }}` expression, each stripped, as a set. None when the value is no such expression."""
+    """The `&&` parts of one `${{ ... }}` expression, each stripped of its grouping parentheses, as a set. None when the value is no such expression."""
     m = re.fullmatch(r"\$\{\{(.*)\}\}", value or "")
-    return None if m is None else {part.strip() for part in m.group(1).split("&&")}
+    return None if m is None else {part.strip().strip("()").strip() for part in m.group(1).split("&&")}
 
 
 class LintStepWorkflow(unittest.TestCase):
@@ -3106,8 +3109,8 @@ class LintStepWorkflow(unittest.TestCase):
             for name in names:
                 with self.subTest(step=name):
                     raw = self.step_if(name)
-                    self.assertEqual(conjuncts(raw), {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"},
-                                     f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
+                    want = {f"needs.scope.outputs.{flag} == 'true'", "github.event_name == 'pull_request'"} | LINT_EXTRA.get(name, set())
+                    self.assertEqual(conjuncts(raw), want, f"{name} must run on {flag} and on a pull request; its if: is {raw!r}")
 
     def test_the_scope_job_declares_each_lint_flag(self):
         self.assertIsNotNone(self.scope, "checks.yml has no scope job")

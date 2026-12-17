@@ -177,7 +177,7 @@
       "source": "Phase lines of five enqueue runs of 2026-12-12 (#4701, #4704, #4708, #4709, #4710), n = 5: each held the merge lock 15 to 21 s.",
       "date": "2026-12-12",
       "source_kind": "outside-measured",
-      "note": "Seconds a queue run waits for a live merge lock before its enqueue span, then refuses as a PUT merge does at once (merge/merge.py ENQUEUE_LOCK_WAIT_SECONDS, read by take_merge_lock). How long the enqueue span holds the lock (the queue read, the merge-trees and the enqueue call) is unmeasured: the minute is a pick, and the 15 to 21 s in the source is the hold of the old whole-run lock, not of this span. A PUT merge holds the lock for minutes, and no wait is meant to outlast that."
+      "note": "Seconds a queue run waits for a live merge lock before its enqueue span, then refuses as a PUT merge does at once (merge/merge.py ENQUEUE_LOCK_WAIT_SECONDS, read by take_merge_lock). How long the enqueue span holds the lock (the queue read, the merge-trees, the guard section number reads and the enqueue call) is unmeasured: the minute is a pick, and the 15 to 21 s in the source is the hold of the old whole-run lock, not of this span. A PUT merge holds the lock for minutes, and no wait is meant to outlast that."
     },
     {
       "id": "github-job-minutes",
