@@ -43,7 +43,7 @@ that look", sent the designer to the web app first, and asked for options for ea
 designer kept today's views, so every mockup copied the current app. The prose rule of
 `design-agents` could not stop it, because nothing read the brief.
 
-Risk kind: incident, per `building-guard-needs-incident`: 2026-10-26 22:58 CDT, the mailaudit Duo
+Risk kind: incident, per `building-guard-needs-mistake-or-grant`: 2026-10-26 22:58 CDT, the mailaudit Duo
 mockups. Landed 2026-10-27. Second incident, the d4 Banchi phone mockups (the Palette section held a
 repo's brand hex), owner gripe 2026-10-28 13:12 CDT: the no-Palette and no-value rules landed in roadmap
 step c191. A Device section may name written sizes, so it is exempt from the spacing check. Third
