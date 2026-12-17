@@ -117,7 +117,7 @@ GHRUNIGNORED = os.path.join(ROOT, "ghrunignored")  # pull request 2's only runni
 
 
 def batch_other(*checks, runs=None):
-    """Pull request 2 on main, ready, with (name, bucket) check rows and workflow runs on its head: the other half of the batch brake."""
+    """Pull request 2 on main, ready, with (name, bucket) check rows and workflow runs on its head: the other ready pull request a merge of pull request 1 must not wait on."""
     return [{"number": 2, "head": "pr-two-head", "draft": False,
              "checks": [{"name": name, "bucket": bucket, "link": "https://github.com/y/x/actions/runs/88"} for name, bucket in checks],
              "runs": list(runs or [])}]
