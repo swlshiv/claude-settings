@@ -1530,6 +1530,18 @@ if [ "$CLOUD" != 1 ] && [ -f "$SRC/package-lock.json" ]; then
       log "npm ci ran in $SRC"
       # The browser build that the pinned playwright wants, for bin/shoot. Once per install; playwright skips a build it holds.
       # PLAYWRIGHT_BROWSERS_PATH, when set, passes through to it unchanged. Run from the clone root so npx finds this playwright.
+      # One log line says where the browsers land: that variable, else the platform default playwright uses. Read-only: this
+      # install never sets the variable (decision playwright-browsers-path). The default paths mirror playwright's own.
+      if [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then
+        pw_where="$PLAYWRIGHT_BROWSERS_PATH (PLAYWRIGHT_BROWSERS_PATH)"
+      else
+        case "$(uname -s)" in
+          MINGW*|MSYS*|CYGWIN*) pw_where="${LOCALAPPDATA:-$HOME/AppData/Local}/ms-playwright (Playwright default)" ;;
+          Darwin) pw_where="$HOME/Library/Caches/ms-playwright (Playwright default)" ;;
+          *) pw_where="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright (Playwright default)" ;;
+        esac
+      fi
+      log "playwright browsers land in $pw_where"
       if pw_out=$(cd "$SRC" && npx playwright install chromium-headless-shell 2>&1); then
         log "playwright chromium-headless-shell installed for $SRC"
       else
