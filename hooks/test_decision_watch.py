@@ -1213,6 +1213,7 @@ PARENT_TOKEN = "tok-parent-456"
 TOKEN_KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 FAKE_KEY = "fk-test-01"  # a fake API key: under 12 characters, not shaped like a real `sk-ant-` key
 FAKE_KEY2 = "fk-test-02"  # a second fake key, for a key list
+FAKE_KEY3 = "fk-test-03"  # a third fake key, for a key list
 PARENT_KEY = "fk-par-02"  # the parent process's own key: the child must never get it
 KEY_KEY = "ANTHROPIC_API_KEY"
 HOOK_KEY_ENV = "HOOK_API_KEY"
@@ -1487,6 +1488,69 @@ def case_token_t10_undecodable_file_is_an_error():
     check("token_t10: error holds no file bytes",
           not any(s in text for s in (FAKE_TOKEN, "\\xff", "\\xfe", "\\x41")), text)
     check("token_t10: no subprocess started", calls == [], "%d call(s)" % len(calls))
+
+
+# --------------------------------------------------------------------------- the key list
+# The fake `claude` at the subprocess boundary, for the cases of several stored keys. Each child start is one attempt,
+# answered in order from `script`: a (returncode, stdout, stderr) reply, or an exception to raise. A start past the end
+# of `script` gets a login failure. Each attempt records the auth variables its child was given, and whether its config
+# dir holds a copied login credential.
+ANSWER = (0, json.dumps({"result": json.dumps(ALLOW)}), "")
+LOGIN_FAILURE = (1, "", "Not logged in, please run /login")
+LIMIT_REPLY = (1, "", "Error: credit balance is too low to make this request")
+
+
+def _run_attempts(script):
+    """Return (verdict, error, attempts) for one invoke_model call. `attempts` holds one dict per child start: its
+    ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN (None when absent), and `creds`, whether a credentials file is in its
+    config dir."""
+    attempts = []
+    replies = list(script)
+
+    def fake_run(argv, **kwargs):
+        env = kwargs.get("env") or {}
+        cfg_dir = env.get("CLAUDE_CONFIG_DIR", "")
+        attempts.append({"key": env.get(KEY_KEY), "token": env.get(TOKEN_KEY),
+                         "creds": os.path.isfile(os.path.join(cfg_dir, dw.CREDENTIALS_FILENAME))})
+        reply = replies.pop(0) if replies else LOGIN_FAILURE
+        if isinstance(reply, BaseException):
+            raise reply
+        return _FakeCompletedProcess(*reply)
+
+    verdict, error = _capture_invoke(fake_run)
+    return verdict, error, attempts
+
+
+# Several stored keys: the call tries them in order, and moves to the next key only when the child fails with a login,
+# billing or limit error (decisions/reply-judge-samples-never-refuses.md). Each row stores the keys one way and gives the
+# child a script of replies: the first key's reply is a limit error, so the second key must answer. Each key is tried
+# at most once per call. Unmeasured: the texts a provider really sends for a limit error.
+def case_hook_key_falls_through_on_a_limit_error():
+    rows = (
+        # Catches: a comma-separated HOOK_API_KEY is not split into keys, so the first limit error is never followed by the second key.
+        ("key env comma list", lambda cfg: None, {"hook_key_env": FAKE_KEY + "," + FAKE_KEY2},
+         [LIMIT_REPLY, ANSWER], [FAKE_KEY, FAKE_KEY2]),
+        # Catches: a newline-separated HOOK_API_KEY is not split into keys, so the first limit error is never followed by the second key.
+        ("key env newline list", lambda cfg: None, {"hook_key_env": FAKE_KEY + "\n" + FAKE_KEY2},
+         [LIMIT_REPLY, ANSWER], [FAKE_KEY, FAKE_KEY2]),
+        # Catches: a key file with two keys, one per line, does not fall through to its second key on a limit error.
+        ("key file two lines", lambda cfg: _key_file(cfg, FAKE_KEY + "\n" + FAKE_KEY2 + "\n"), {},
+         [LIMIT_REPLY, ANSWER], [FAKE_KEY, FAKE_KEY2]),
+        # Catches: the walk stops after the second key, so a third key is never tried, or a key is tried twice.
+        ("key env three keys two limited", lambda cfg: None, {"hook_key_env": ",".join((FAKE_KEY, FAKE_KEY2, FAKE_KEY3))},
+         [LIMIT_REPLY, LIMIT_REPLY, ANSWER], [FAKE_KEY, FAKE_KEY2, FAKE_KEY3]),
+    )
+    for label, setup, kwargs, script, keys in rows:
+        with scratch_config("fall-" + label.replace(" ", "-").replace(",", ""), **kwargs) as cfg:
+            setup(cfg)
+            verdict, error, attempts = _run_attempts(script)
+        starts = [a["key"] for a in attempts]
+        check("key_fall_through(%s): a later key answers, the call returns ALLOW" % label,
+              verdict == ALLOW and error is None, "verdict=%s error=%s" % (verdict, error))
+        check("key_fall_through(%s): child starts use the stored keys in order, each once" % label,
+              starts == keys, "%d child start(s)" % len(attempts))
+        check("key_fall_through(%s): each child gets its key and no OAuth token" % label,
+              all(a["token"] is None for a in attempts), "a child got an OAuth token")
 
 
 # --------------------------------------------------------------------------- case E1
@@ -2512,6 +2576,7 @@ def main():
     case_token_t5_prose_reply_error_is_the_constant()
     case_token_encodings_read_as_the_bare_token()
     case_token_t10_undecodable_file_is_an_error()
+    case_hook_key_falls_through_on_a_limit_error()
     case_main_ordinary_turn()
     case_main_prints_the_config_report()
     case_main_powershell_config_report()
