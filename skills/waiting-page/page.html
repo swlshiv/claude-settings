@@ -1216,10 +1216,14 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 /* The ask receipt's Undo sits in the first row, beside its words, on a phone too, so the receipt's own scroll, which a cap sets when send receipts show, is the only thing that cuts it. */
 .askrcpt .sline { align-items: start; }
 @media (max-width: 520px) {
-  /* The Undo leads and the words follow under it, in the same column, so the words keep the whole width. */
-  .askrcpt .sline > .g { grid-row: 1 / span 2; }
-  .askrcpt .sline .btn { grid-column: 2; grid-row: 1; justify-self: start; }
-  .askrcpt .sline > span:not(.g) { grid-column: 2; grid-row: 2; }
+  /* The Undo leads and the words follow under it, in the same column, so the words keep the whole width. Beside send receipts the receipt is cut to a strip, and a leading Undo would fill it, so there the Undo stays beside the words. */
+  .bar:not(:has(> #sent:not([hidden], .behind))) > .askrcpt .sline > .g { grid-row: 1 / span 2; }
+  .bar:not(:has(> #sent:not([hidden], .behind))) > .askrcpt .sline .btn { grid-column: 2; grid-row: 1; justify-self: start; }
+  .bar:not(:has(> #sent:not([hidden], .behind))) > .askrcpt .sline > span:not(.g) { grid-column: 2; grid-row: 2; }
+}
+@media (max-width: 520px) {
+  .bar:has(> #sent:not([hidden], .behind)) > .askrcpt .sline { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .bar:has(> #sent:not([hidden], .behind)) > .askrcpt .sline .btn { grid-column: 3; justify-self: end; }
 }
 /* Where the send receipts leave the open sheet too little room, they give way (fitSheet). Out of the flow they take no room and keep their layout, so a receipt lands and scrolls as it would in sight. */
 #sent.behind { position: absolute; left: 0; right: 0; bottom: 100%; visibility: hidden; }
