@@ -4472,8 +4472,30 @@ _PRIOR_WORK_NOTHING = re.compile(r"(?:|n/?a|-+|\u2013|\u2014|tbd|tba|todo|\?+)$"
 _PRIOR_WORK_NONE = re.compile(r"none(?:\s+found\b|\s*[.!]?$)", re.IGNORECASE)
 
 
-# A parenthesised qualifier (`n/a (new area)`, `none (checked open PRs)`) adds no name, so a line's kind is read without it.
-_PRIOR_WORK_QUALIFIER = re.compile(r"(?<=[^ (])[ ]*[(][^()]*(?:[)]|$)")  # follows a word: `(#3560)` alone names the number
+def cut_prior_work_qualifiers(text: str) -> str:
+    """`text` with each parenthesised qualifier (`n/a (new area)`, `none (checked open PRs)`) cut to one space, as it adds no
+    name. A qualifier follows a word, so `(#3560)` alone names the number and stays. It ends at its balancing `)`, so a
+    parenthesis inside it (`(closest: a, unrelated because b (not c))`) stays in the cut; an unclosed one runs to the end.
+    The one home of this cut: lint/search_claims.py `none_claim` calls it."""
+    out, i = [], 0
+    while i < len(text):
+        start = i
+        while start < len(text) and text[start] == " ":
+            start += 1
+        follows_word = i > 0 and text[i - 1] not in " ("
+        if start < len(text) and text[start] == "(" and follows_word:
+            depth = 0
+            while start < len(text):
+                depth += (text[start] == "(") - (text[start] == ")")
+                start += 1
+                if depth == 0:
+                    break
+            out.append(" ")
+            i = start
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
 
 
 def prior_work_lines(text) -> list:
@@ -4491,7 +4513,7 @@ def prior_work_lines(text) -> list:
         if not found:
             continue
         held = _PLACEHOLDER.sub("", found.group("text") or "").strip(" \t|,;")
-        bare = _PRIOR_WORK_QUALIFIER.sub(" ", held).strip(" \t|,;")
+        bare = cut_prior_work_qualifiers(held).strip(" \t|,;")
         pieces = [piece.strip(" \t*_`.").lower() for piece in re.split(r"[|,;]", bare)]
         if all(_PRIOR_WORK_NOTHING.match(piece) for piece in pieces):
             lines.append(("empty", held))

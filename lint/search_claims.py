@@ -921,7 +921,7 @@ def none_claim(text):
     if not found or PLACEHOLDER_RE.search(found.group("words")):
         return None
     import guard_merge  # hooks/guard_merge.py: the one home of the cut of a parenthesised qualifier
-    words = guard_merge._PRIOR_WORK_QUALIFIER.sub(" ", found.group("words")).split("\u2014", 1)[0]  # an em dash starts a tail
+    words = guard_merge.cut_prior_work_qualifiers(found.group("words")).split("\u2014", 1)[0]  # an em dash starts a tail
     terms = [t for t in (words_of(piece, True) for piece in TERM_SPLIT_RE.split(words.replace("`", ""))) if t]
     return Claim(text.strip(), terms, True) if terms else None
 
