@@ -945,8 +945,8 @@ EOF
 
 # ---- cloud_tarball_cap1: a tarball fetch that never answers ends at a cap, and the install ends with it ----
 # The stub honours a time cap the way curl does: given --max-time or -m, it exits 28 (timed out). Without one, it hangs.
-# The install runs under timeout(1) as the hang guard: its cap (300 s) sits well above a run that ends in seconds,
-# and a loop that counts polls would not measure seconds on a slow machine.
+# The install runs under $TMO, the suite's hang guard (150 s; none on a leg with no timeout(1)). Its cap sits well above
+# a run that ends in seconds, and a loop that counts polls would not measure seconds on a slow machine.
 cloud_tarball_cap1() {
   name="cloud_tarball_cap1: a tarball fetch that never answers ends at a cap, and the install ends with it"
   h=$(new_home); cwd="$work/cap1-cwd"; mkdir -p "$cwd"
@@ -963,7 +963,7 @@ esac
 exec "$stub_bin/curl-base" "\$@"
 EOF
   chmod +x "$stub_bin/curl"
-  ( cd "$cwd" && exec timeout 300 env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+  ( cd "$cwd" && exec $TMO env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
       CLAUDE_SETTINGS_REF=main GIT_CEILING_DIRECTORIES="$cwd" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
       CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash -s -- --cloud < "$INSTALL_SH" > "$work/cap1.log" 2>&1 ) &
   ci_pid=$!
@@ -972,7 +972,7 @@ EOF
   if [ ! -e "$stub_bin/tarball-reached" ]; then
     bad "$name" "the install never fetched the tarball, so the case cannot test the cap"
   elif [ "$ci_rc" = 124 ]; then
-    bad "$name" "install.sh was still running after 300 s with the tarball fetch hung: the fetch has no cap"
+    bad "$name" "install.sh was still running at the hang guard's cap with the tarball fetch hung: the fetch has no cap"
   else
     ok "$name"
   fi
