@@ -467,7 +467,7 @@ def handoff_lost_lines(tool, before, after, session_id):
         import call_judge
         import guard_merge
         import limits
-        # The margin row keeps time for the hook's later work: the later rules, their git and REST reads, the log lines.
+        # The past-ruling margin row (its note names the Stop work after the vetter's call). What this hook needs after the call is unmeasured.
         left = limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, guard_merge.ready_start(), time.monotonic)
         if left <= 0:
             record(tool, "noted", "handoff-lost-ask", "unknown: no time left in the hook")
