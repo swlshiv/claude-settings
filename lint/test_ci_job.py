@@ -5348,6 +5348,7 @@ class ScopeLint(Job):
     SCOPE_ENV = ("EVENT", "BASE_SHA", "HEAD_REF", "GREEN_HEAD", "PR_HEAD", "GITHUB_OUTPUT")  # the script's inputs and its output
     EXPECT = {"true": "PASS", "false": "skipped"}  # a flag's value, and the verdict of a step gated on it
     FAILS = "echo 'scope: the script broke' >&2\nexit 1\n"
+    HANGS = "exec sleep 600\n"  # silent and idle: the hang stop ends it at the 1 s VERDICT_HANG_SECONDS that the case sets
     OMITS_CODE = 'echo "guard=false" >> "$GITHUB_OUTPUT"\n'
     STUB_CODE_FALSE = 'touch scope-stub-ran.txt\necho "code=false" >> "$GITHUB_OUTPUT"\n'
 
@@ -5468,6 +5469,14 @@ class ScopeLint(Job):
         rc, lines, out = self.lint(self.probe("code"))
         self.assertTrue(self.ran("code"), "scope: a step gated on a flag the script omits did not run\n" + out)
         self.assertIn("UNKNOWN scope", out, "scope: the log does not say UNKNOWN scope for a flag the script omits\n" + out)
+
+    def test_a_scope_script_the_hang_stop_ends_runs_the_step_and_logs_unknown_scope_with_the_hang(self):
+        self.commit_base(self.HANGS)
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.run_job(self.probe("code"), args=("--lint", "--base", "main"), env={"VERDICT_HANG_SECONDS": "1"})
+        self.assertTrue(self.ran("code"), "scope: a step gated on a flag from the hung script did not run\n" + out)
+        self.assertIn("UNKNOWN scope", out, "scope: the log does not say UNKNOWN scope when the script hangs\n" + out)
+        self.assertIn("used no CPU", out, "scope: the UNKNOWN scope line does not say the hang stop ended the script\n" + out)
 
     def test_ci_job_takes_its_flags_from_the_scope_script_the_repo_holds(self):
         # The stub says code false for a hooks/guard.py change, which the real script calls true, so only a run of the stub skips the step.
