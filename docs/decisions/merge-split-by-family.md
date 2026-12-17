@@ -26,7 +26,7 @@ Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers cop
 
 ## Why flat
 
-- `bin/merge` runs `merge/launch.py` in a whole-tree worktree. Line 34 of `launch.py` runs `import merge` with `sys.path[0]` set to that tree's `merge` folder. So a sibling module imports with no change.
+- `bin/merge` runs `merge/launch.py` in a whole-tree worktree. Line 34 of `launch.py` runs `import merge` with `sys.path[0]` set to that tree's `merge` folder (launch.py run). So a sibling module imports with no change.
 - No installer copies files from `merge/`. The reason in the guard record does not apply here. Flat is chosen for fit: `merge/` is already flat, with `combine_train.py`, `idle_prs.py` and `queue_runs.py` beside `merge.py`, and the guard split sets the precedent.
 - The `merge_` prefix keeps a sibling from hiding a standard module name. Under `launch.py`, `sys.path[0]` is the merge folder, so a sibling named `calendar.py` would hide the standard library.
 
