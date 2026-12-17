@@ -228,6 +228,10 @@ Design:
   repo attached by that account's Claude GitHub connection. Measure with one `mail read`.
 - No code change is expected.
 
+## The mailbox core waits
+
+The mailbox core waits, and the build steps below wait with it. See decision `mailbox-core-waits`.
+
 ## Build in work order
 
 1. Rewrite the record and skill text for this ruling. Add the GLOSSARY row "mailbox". Never "inbox":
