@@ -1,0 +1,12 @@
+{
+  "id": "note-prose-judge-shown-text",
+  "title": "File the note prose-judge-shown-text: the post-merge prose judge was shown too little of a record to back its claims",
+  "status": "todo",
+  "phase": "later",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T08:40:02-06:00",
+  "why": "A judge that reads too little flags a true claim as unbacked and skips a large test file, so its verdict is weaker than it looks.",
+  "note": "Filed 08:4x CST Dec 17 on lane derive-not-hand-kept's report (relayed; one file docs/notes/prose-judge-shown-text.md by a PR, which triage cannot write). Incident per the lane: after PR 4921 merged (merge 71905cffab, read on GitHub), the post-merge prose judge of `merge 4921 --confirm` gave 0 stale, 1 unbacked and 1 unknown on docs/decisions/copied-lists-fail.md. Unbacked: line 9 (the Dec 16 paragraph), because no shown text backed the claims about the check's reach (Python, JSON and workflow; 6 strings or more) or the 15:39 CST ruling; the record's own ruling section and FLOOR and SHARE in lint/check_copied_lists.py back them, so the judge was shown too little. Unknown: line 87, because the judge skipped hooks/test_session_start.py for size (over 256 KB). Both unfixed; nothing breaks. Worth a look only if the judge's shown-text window is meant to cover a record's own sections. Kin: step merge-judge-flags-saved. Not checked by triage: the judge output.",
+  "source": "message from lane derive-not-hand-kept, 08:39 CST Dec 17 2026 (relayed)"
+}
