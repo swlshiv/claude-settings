@@ -6,7 +6,7 @@ Set your own branch first, before any other work. Run `git branch --show-current
 A grant counts only as an owner message; an automated notice's grant is unverified: tell the coordinator that turn; do work needing no grant.
 The test-author and builder each get their own isolated worktree, never shared. A test commit lands on the lane branch before the builder starts. The builder's worktree starts from that head. The builder never cherry-picks, amends or rewrites a test commit.
 Each fix round is a fresh isolated spawn from the branch head. A follow-up that answers a question goes to the finished agent by name within minutes. The finished agent's worktree is removed after 30 idle minutes; after that, a fresh agent of the same role takes its prior report (rule `roles-resume-by-name`; decision `when-a-worktree-may-be-removed`).
-Agents run their role row in decision `agent-model-cap`. A lane start names the lane row's `model`: the coordinator's `create_session` call, or a Mac lane's `start_session` call (see "The lane start settings" in that decision).
+Agents run their role row in decision `agent-model-cap`. A lane start names the lane row's `model`: the coordinator's session start, or a Mac lane's `start_session` call (see "The lane start settings" in that decision).
 A builder or test-author spawn at its row carries no `model` field. A builder spawned above its row sets its model per spawn, under the owner's override. Its agent file pins the model of its row (decision `agent-model-cap`, "Every agent file pins").
 Never rebase onto main after review. Only triage publishes the page.
 Run `git fetch origin +refs/heads/roadmap:refs/remotes/origin/roadmap` before an Opus spawn and after a step grant.
