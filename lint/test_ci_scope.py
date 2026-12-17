@@ -632,7 +632,14 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # Map gaps found in review: each path is read by a suite in another job.
     def test_merge_tool_change_turns_on_the_suites_that_load_it(self):
-        self.assertFlags(run(["merge/merge.py"]), want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
+        # merge.py loads merge/merge_lane_lint.py (decision merge-split-by-family), so the sibling sets merge.py's flags, new file and edit alike.
+        want = run(["merge/merge.py"])
+        self.assertFlags(want, want_true=["checks_windows", "checks_macos", "guard", "checks_windows_merge"])
+        with self.subTest(path="merge/merge_lane_lint.py", existing=False):
+            self.assertEqual(run(["merge/merge_lane_lint.py"]), want)
+        with self.subTest(path="merge/merge_lane_lint.py", existing=True):
+            self.assertEqual(run(["merge/merge_lane_lint.py"], existing=["merge/merge_lane_lint.py"]),
+                             run(["merge/merge.py"], existing=["merge/merge.py"]))
 
     def test_layout_change_turns_on_the_guard_and_merge_suites(self):
         for path in ("lint/layout.json", "lint/layout.py"):
