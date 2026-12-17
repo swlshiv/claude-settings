@@ -607,7 +607,7 @@ JUDGE_INSTRUCTIONS = (
 # environment (the cloud route; one key, or several split on commas, newlines and spaces), else the file
 # `state/hook-api-key` in the config directory (one key per line); the order is the try order. A child gets one
 # key as `ANTHROPIC_API_KEY`, billed per token, and no credentials file is copied. A child that fails with a login,
-# billing or limit error (`FAILOVER_PHRASES`) moves the call to the next key, each key at most once per call; any
+# billing, limit or rejected-key error (`FAILOVER_PHRASES`) moves the call to the next key, each key at most once per call; any
 # other failure ends the call. When every key has failed, the call goes on to the route a no-key call takes: the
 # stored token, else the copied login. Second,
 # the one-year token in `state/hook-token`; the child gets it as `CLAUDE_CODE_OAUTH_TOKEN`. Third,
@@ -665,22 +665,46 @@ def _hook_keys():
 
 # The child's error text that moves a call to the next key: a login, billing or limit failure. Lowercase phrases, matched in
 # the lowercased stdout and stderr of a child that exited non-zero. A phrase of digits (a status code) matches only as a whole
-# token, so `1403` and `req_011CV401abc` do not hold `403` and `401`; a word matches as a substring. UNMEASURED: no one has
-# read the real texts a provider sends for these failures, nor the exit code of a limit failure (a limit reported at exit 0
-# never moves on), so the list is a first guess (docs/decisions/reply-judge-samples-never-refuses.md). A timeout and an
+# token, so `1403` and `req_011CV401abc` do not hold `403` and `401`; a word matches as a substring. MEASURED once: exit 1, empty
+# stderr, a 400 "not scoped to a workspace" in the stdout JSON `result` (messaging lane, 12:10 CST Dec 17, 2026), so that phrase
+# is on the list and `_is_failover_error` also moves on a 400 whose result names the API key. The other texts and the exit code
+# of a limit failure are UNMEASURED (a limit reported at exit 0 never moves on), so the rest is a first guess
+# (docs/decisions/reply-judge-samples-never-refuses.md). A timeout and an
 # answer of the wrong shape never match: they are not the key's fault, so the call returns them as one key does. A crash
 # matches only when its text holds a phrase: a crash that prints a whole-token code or a word of the list moves on too.
 FAILOVER_PHRASES = ("invalid api key", "authentication", "401", "403", "credit balance", "usage limit", "spend limit",
-                    "rate limit", "429", "quota", "billing", "insufficient")
+                    "rate limit", "429", "quota", "billing", "insufficient", "not scoped to a workspace")
+
+
+def _failure_envelope(stdout):
+    """The `claude -p` JSON envelope of a failed run, or None when stdout is not a JSON object."""
+    try:
+        envelope = json.loads(stdout)
+    except Exception:
+        return None
+    return envelope if isinstance(envelope, dict) else None
+
+
+def _failure_reason(stdout):
+    """The `result` text of a failed run's JSON envelope (`is_error` true, a string `result`), else ''. A failed run can
+    exit 1 with an empty stderr and put its reason only here."""
+    envelope = _failure_envelope(stdout)
+    if envelope and envelope.get("is_error") is True and isinstance(envelope.get("result"), str):
+        return envelope["result"]
+    return ""
 
 
 def _is_failover_error(returncode, stdout, stderr):
-    """True when a child that exited `returncode` printed a login, billing or limit failure."""
+    """True when a child that exited `returncode` printed a login, billing or limit failure: a phrase of the list, or a
+    400 whose result names the API key (a 400 about the request body does not move on)."""
     if returncode == 0:
         return False
     text = ("%s\n%s" % (stdout, stderr)).lower()
-    return any(re.search(r"(?<!\w)%s(?!\w)" % phrase, text) if phrase.isdigit() else phrase in text
-               for phrase in FAILOVER_PHRASES)
+    if any(re.search(r"(?<!\w)%s(?!\w)" % phrase, text) if phrase.isdigit() else phrase in text
+           for phrase in FAILOVER_PHRASES):
+        return True
+    envelope = _failure_envelope(stdout)
+    return bool(envelope and envelope.get("api_error_status") == 400 and "api key" in _failure_reason(stdout).lower())
 
 
 def _scrubber(env, keys=()):
@@ -937,7 +961,9 @@ def _run_attempt(prompt, model, timeout, shape, effort, keys, key):
     stdout, stderr = text_of(run.stdout), text_of(run.stderr)
     if run.returncode != 0:
         # The scrub runs before the 200-character cut, so a key that straddles the cut leaves no first characters.
-        return None, "model exited %s: %s" % (run.returncode, scrub(stderr)[:200]), _is_failover_error(run.returncode, stdout, stderr)
+        # The stdout `result` joins the error text: a run can exit 1 with an empty stderr and give its reason only there.
+        reason = " ".join(part for part in (stderr, _failure_reason(stdout)) if part)
+        return None, "model exited %s: %s" % (run.returncode, scrub(reason)[:200]), _is_failover_error(run.returncode, stdout, stderr)
     try:
         envelope = json.loads(stdout)
     except Exception:
