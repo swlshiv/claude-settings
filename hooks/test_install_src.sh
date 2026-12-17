@@ -3840,6 +3840,22 @@ refuse_pin1() {
   rm -rf "$pr_h"
 }
 
+# refuse_pin2: a CLAUDE_SETTINGS_LOCK_TOKEN that does not match the lock's id is no lock token, so the pin check still
+# runs: a pin detached one commit behind main is refused (pin_off_main). Only a token that names the lock lifts it.
+refuse_pin2() {
+  name="refuse_pin2: a lock token that does not match the lock's id does not lift the pin check: a pin detached behind main is still refused"
+  if ! pin_refuse_fixture refuse_pin2 behind 19990101000000777; then bad "$name" "FIXTURE $pr_msg"; rm -rf "$pr_h"; return; fi
+  if git -C "$pr_pin" symbolic-ref -q HEAD >/dev/null; then bad "$name" "FIXTURE the pin is on a branch, not detached"
+  elif [ "$(git -C "$pr_pin" rev-parse HEAD)" = "$(git -C "$pr_co" rev-parse refs/heads/main)" ]; then bad "$name" "FIXTURE the pin is at main's commit"
+  elif [ "$(head -n 1 "$pr_cfg/.claude-settings-install.lock")" = 19990101000000888 ]; then bad "$name" "FIXTURE the lock's id equals the token passed"
+  else
+    out=$(cd "$pr_pin" && env -i "$REG_STUB_ENV" PATH="$PATH" HOME="$pr_h" CLAUDE_CONFIG_DIR="$pr_cfg" CLAUDE_SETTINGS_LOCK_TOKEN=19990101000000888 $TMO bash ./install.sh 2>&1)
+    rc=$?
+    pin_refuse_check "$name" "$rc" "$out"
+  fi
+  rm -rf "$pr_h"
+}
+
 # keep_check NAME RC OUT CFG HOME TARGET: the run must exit 0 and point CFG/CLAUDE.md at TARGET.
 keep_check() {
   pointer=$(sed -n 's|^@\(.*\)/CLAUDE\.md$|\1|p' "$4/CLAUDE.md" 2>/dev/null | head -n1)
@@ -8920,6 +8936,7 @@ run caseG7
 run refuse_wt1
 run refuse_wt2
 run refuse_pin1
+run refuse_pin2
 run keep_wt1
 run keep_plain1
 run pinned_wt1
