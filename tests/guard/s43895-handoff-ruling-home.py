@@ -1,4 +1,4 @@
-# section 43891
+# section 43895
 # The ruling home rule, handoff-ruling-home (decision premise-format, owner page item 1160 pick A, 18:55 CST Dec 11, 2026;
 # slice S3 of decision shared-savings-every-surface). A write to a session handoff that adds or changes a `[ruling]`
 # premise whose Source holds no token that resolves to a record a branch holds is refused. The remedy names no Source.
