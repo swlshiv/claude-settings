@@ -5704,9 +5704,10 @@ class PreReadyDeclared(unittest.TestCase):
         for entry in declared:
             self.assert_ci_job_reads(entry)
 
-    def test_pre_ready_the_declared_list_names_the_scaffold_suite_under_checks_rest(self):
-        self.assertIn(SCAFFOLD_READY, self.declared(), "merge.readyChecks does not name the scaffold suite as %r, so the pre-ready run does not read it" % SCAFFOLD_READY)
-        self.assert_ci_job_reads(SCAFFOLD_READY)
+    def test_pre_ready_the_declared_list_names_the_scaffold_suite_under_checks_2(self):
+        live = SCAFFOLD_READY.replace("checks-rest:", "checks-2:")  # the suite lives in a lint job that runs on a draft; the fixtures above keep a synthetic checks-rest job
+        self.assertIn(live, self.declared(), "merge.readyChecks does not name the scaffold suite as %r, so the pre-ready run does not read it" % live)
+        self.assert_ci_job_reads(live)
 
     def test_pre_ready_the_declared_list_names_the_code_check_step_ci_job_reads(self):
         """The code-check step is a ready check, so a ruff error or a pinned tool's bug fails the draft's ready run, not CI after the draft goes ready."""
