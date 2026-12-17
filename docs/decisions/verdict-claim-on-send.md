@@ -1,0 +1,30 @@
+# A send that forecasts a check's verdict carries its run or cite
+
+## The ruling
+
+Coordinator pick, 2026-12-17 05:27 CST, process-only, reversible: the send rule for a verdict forecast has its own record, this one, and cites `claims-carry-backing`. This record does not change the backing form in `claims-carry-backing`.
+
+## The rule
+
+Guard rule `verdict-claim-needs-run` refuses a send whose text forecasts a check's verdict, unless the claim is backed. The guard file is `hooks/guard_send_verdict.py`. The rules below are what the test file `tests/guard/s43896-verdict-claim-send.py` pins. They are not yet checked against the guard file.
+
+- Sends: SendMessage, `mcp__ccd_session_mgmt__send_message`, `mcp__claude-code-remote__send_message`, and a Bash or PowerShell `mail send`. The text comes from `send_texts` in `hooks/send_text.py` (read hooks/send_text.py:1-3), the one reader of what a call sends.
+- Forecast: a forecast word (will, would, should, won't, 'll) and then a verdict verb with a check as the actor. Still a forecast: a passive ("The change will be refused by the check."), an adverb between the two ("The check will probably refuse it."), a bullet line, a code span around the subject ("`CI` will pass."), and a curly apostrophe ("CI won’t pass.").
+- Not a claim: a question; an ask word before the forecast ("Verify the check will pass it."); the sender's own act ("I will block it until the check is green."); a past report; a forecast inside a fence, in double quotes, or in a blockquote; a code span that quotes the whole forecast; a subject that is no check ("The owner will pass it along."); a bare verb followed by a word ("The hook will catch OSError."); a directive ("Add a test so that the guard will refuse it.", "Please make sure CI will pass."); a spec sentence with "should" and "when". A send with no forecast word reads no transcript.
+- Backing: a cite, or a run.
+  - `(test path::name)` backs the claim when the file at head defines `name`. A cite to an absent file, or to a name the file does not define, backs nothing.
+  - `(read path)` backs the claim when the claim names that file.
+  - A run backs the claim when a Bash call of this turn runs the file the claim names. Runs wrapped by `verdict` or `compile-queue run --` count, and so do `python3 -m unittest`, `pytest path::node` and `python3 -m pytest`. A run in an earlier turn, or of another file, backs nothing. A read, a `cat` and `py_compile` are no run.
+  - A claim that names no file, such as one about a pull request number, is refused unless it has a cite.
+- Read cites differ. Backing form in `claims-carry-backing` says a `(read path:line)` cite needs the file at head. The send guard accepts a `(read path)` cite on the file name alone.
+- An unreadable transcript: the forecast is allowed, with one stderr line and no printed verdict.
+- Scope: this rule covers a send only. Prose in a record follows `claims-carry-backing`.
+- Named limits are in note `verdict-claim-limits`. Forecasts that the rule does not pin are in note `verdict-claim-f2-phrasings`.
+
+## Status
+
+Not built on this branch. The guard file is not here yet. The status line is added when `hooks/guard_send_verdict.py` lands on this branch and each rule above is checked against it.
+
+Kind: build
+Plan: docs/decisions/claims-carry-backing.md#backing-form (all)
+Home: hooks/guard_send_verdict.py
