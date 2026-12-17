@@ -4436,7 +4436,40 @@ class PickGuardTests(unittest.TestCase):
         # With no waiting page, the box or the writer's items write still passes (spec v2, "No page").
         bare = self.no_page_repo()
         self.assertIsNone(self.verdict(self.PICK + "\n" + self.PAGE, [self.page_set()], repo=bare))
-        self.assertIsNone(self.verdict(self.PICK, [("AskUserQuestion", {}, False)], repo=bare))
+        cited, extra = self.cited_box(self.PICK)
+        self.assertIsNone(self.verdict(cited, extra=extra, repo=bare))
+
+    def cited_box(self, pick):
+        """The pick, its Based on line citing a finished refuter run, and the turn's records: that run, then the box. A pick
+        asked through the box needs that evidence, or the consult rule refuses it."""
+        cited = pick.replace("Based on (assumed): the report guard reads the Input Needed item",
+                             "Based on (assumed): refuter run (Refuter: %s) read the pick" % tcj.CB_RUN)
+        run = tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, tcj.CB_POINTER)
+        return cited, run + [tool_use_msg("AskUserQuestion", {})]
+
+    def owner_pick(self, reason):
+        """The pick, its Problem line declaring Owner-only: reason."""
+        return self.PICK.replace("Problem (risk): the pick needs your word",
+                                 "Problem (risk): the pick needs your word (Owner-only: %s)" % reason)
+
+    def test_cb_red_box_pick_with_no_refuter_or_consultant_blocks(self):
+        # Catches: a two-option pick asked through the box in a repo with no waiting page, with no refuter run and no consultant
+        # send read first. The box route passes the Pick guard on main, so the consult rule is the only judge. Old report: None.
+        out = self.verdict(self.PICK, [("AskUserQuestion", {}, False)], repo=self.no_page_repo())
+        self.assertIsNotNone(out, "a pick with no refuter evidence passed")
+        self.assertEqual(out.get("decision"), "block", out)
+        self.assertIn("consult-before-ask", out.get("reason", ""), out)
+
+    def test_cb_green_owner_only_meaning_pick_passes(self):
+        # Control: a pick whose Problem line declares Owner-only: meaning. The owner alone holds that answer, so no refuter is due.
+        self.assertIsNone(self.verdict(self.owner_pick("meaning"), [("AskUserQuestion", {}, False)], repo=self.no_page_repo()))
+
+    def test_cb_red_owner_only_grant_pick_blocks(self):
+        # Catches: "grant" read as a reason. It is not in the fixed list, so the pick with that declaration blocks on the consult rule.
+        out = self.verdict(self.owner_pick("grant"), [("AskUserQuestion", {}, False)], repo=self.no_page_repo())
+        self.assertIsNotNone(out, "a pick declaring Owner-only: grant passed")
+        self.assertEqual(out.get("decision"), "block", out)
+        self.assertIn("consult-before-ask", out.get("reason", ""), out)
 
     def test_pk_green_update_and_batch_writes_pass(self):
         batch = ("ArtifactData", {"action": "batch", "url": self.PAGE, "writes": [
@@ -4451,7 +4484,8 @@ class PickGuardTests(unittest.TestCase):
 
     def test_pk_green_controls_pass(self):
         # The box passes only in a repo with no waiting page; in a page repo the writer's write is the route.
-        self.assertIsNone(self.verdict(self.PICK, [("AskUserQuestion", {}, False)], repo=self.no_page_repo()))
+        cited, extra = self.cited_box(self.PICK)
+        self.assertIsNone(self.verdict(cited, extra=extra, repo=self.no_page_repo()))
         self.assertIsNone(self.verdict(self.PICK + "\n\nSee " + self.PAGE, [self.page_set()]))
 
     def assert_pick_blocked(self, reply, repo=None, calls=(), why="the pick passed"):
