@@ -764,9 +764,9 @@ tempskip_fallback_case() {
   fi
 }
 
-# ---- tempskip_a: a pointer at a clone under a scratchpad folder is ignored ----------------------
+# ---- tempskip_a: a pointer at a clone under a scratchpad folder is ignored, and the skip logs one line ----
 tempskip_a() {
-  name="tempskip_a: a pointer at a clone under a scratchpad folder is ignored"
+  name="tempskip_a: a pointer at a clone under a scratchpad folder is ignored, and the skip logs one line"
   h=$(new_home); cfg="$h/.claude-cfg"
   co="$work/a-clone/scratchpad/claude-settings"   # no listed temp folder holds it: only the scratchpad component can skip it
   make_checkout "$co" "# tempskip_a content"
@@ -775,6 +775,11 @@ tempskip_a() {
   stub_bin="$work/bin-a"; make_curl_stub "$stub_bin"
   case "/$(realpwd "$co")/" in */scratchpad/*) ;; *) bad "$name" "fixture $co has no scratchpad component"; rm -rf "$h"; return ;; esac
   cloud_install "$h" "$cwd" "$stub_bin" "" CLAUDE_SETTINGS_TEMP_ROOTS="$work/tr-a"
+  if [ $rc -eq 0 ]; then
+    # The skip names the clone it skipped: exactly one line of the run's output, under either spelling of its path.
+    named=$(printf '%s\n' "$out" | grep -c -F -e "$co" -e "$(realpwd "$co")")
+    if [ "$named" != 1 ]; then bad "$name" "the scratchpad skip logged $named line(s) naming $co, want one"; rm -rf "$h"; return; fi
+  fi
   tempskip_fallback_case "$name" "$h" "$co"
   rm -rf "$h"
 }
@@ -849,6 +854,133 @@ tempskip_p3c() {
   stub_bin="$work/bin-p3c"; make_curl_stub "$stub_bin" fail-tarball
   cloud_install "$h" "$cwd" "$stub_bin" "" TMPDIR="$tr" CLAUDE_SETTINGS_TEMP_ROOTS="$tr" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root"
   tempskip_fixed_clone "$name" "$h" "$want" "$stub_bin" ""
+  rm -rf "$h"
+}
+
+# ---- tempskip_local1: pin, a local curl-piped install (no --cloud) skips a temp clone at PWD ---------
+# Session pick a: the skip stays, and this case pins it. Green on origin/main by design; its red is a mutant.
+tempskip_local1() {
+  name="tempskip_local1: pin, a local curl-piped install skips a clone at PWD under a temp folder and takes the fallback"
+  h=$(new_home); tr="$work/tr-local1"; co="$tr/pwd-clone"; mkdir -p "$tr"
+  make_checkout "$co" "# tempskip_local1 content"
+  stub_bin="$work/bin-local1"; make_curl_stub "$stub_bin"
+  if ! under_root "$co" "$tr"; then bad "$name" "fixture $co is not under the temp folder $tr"; rm -rf "$h"; return; fi
+  out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+        GIT_CEILING_DIRECTORIES="$co" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+        CLAUDE_SETTINGS_TEMP_ROOTS="$tr" CLAUDE_SETTINGS_REF=main bash -s < "$INSTALL_SH" 2>&1)
+  rc=$?
+  tempskip_fallback_case "$name" "$h" "$co"
+  rm -rf "$h"
+}
+
+# ---- swapkill1: a run killed between the two swap moves leaves an old copy, and the next run sweeps it ----
+# clone_mirror moves the old mirror aside, then the new clone in. The kill lands on that second move, so the
+# old copy is left at claude-settings.old.<pid>, and no later run removes it.
+swapkill1() {
+  name="swapkill1: a run killed between the two swap moves leaves an old copy, and the next run sweeps it"
+  h=$(new_home); fx="$work/swapkill1-fx"; cwd="$work/swapkill1-cwd"; mkdir -p "$cwd"
+  make_github_fixture "$fx"
+  write_redirect "$h" "$fx/bare.git"
+  # An old copy with no .git: the swap is taken only for a folder like this, and moves it aside before the clone goes in.
+  mkdir -p "$h/claude-settings"; printf 'old copy\n' > "$h/claude-settings/OLD-COPY.txt"
+  stub_bin="$work/bin-swapkill1"; make_curl_stub "$stub_bin"
+  real_mv=$(command -v mv)
+  cat > "$stub_bin/mv" <<EOF
+#!/bin/sh
+case "\$1" in
+  *claude-settings.clone.*) : > "$stub_bin/swap-reached"; kill -9 "\$PPID"; exit 1 ;;
+esac
+exec "$real_mv" "\$@"
+EOF
+  chmod +x "$stub_bin/mv"
+  cloud_install "$h" "$cwd" "$stub_bin" ""   # the killed run
+  if [ ! -e "$stub_bin/swap-reached" ]; then
+    bad "$name" "the killed run never reached the swap, so the case cannot test it"; rm -rf "$h"; return
+  fi
+  if ! ls -d "$h"/claude-settings.old.* >/dev/null 2>&1; then
+    bad "$name" "the killed run left no old copy at claude-settings.old.*, so there is nothing to sweep"; rm -rf "$h"; return
+  fi
+  touch -t 202001010000 "$h"/claude-settings.old.*   # old enough for any sweep's age cut
+  rm -f "$stub_bin/mv"
+  cloud_install "$h" "$cwd" "$stub_bin" ""   # the next run, which must sweep it
+  left=$(ls -d "$h"/claude-settings.old.* 2>/dev/null)
+  if [ -n "$left" ]; then bad "$name" "a later run left an old copy behind: $left"
+  else ok "$name"; fi
+  rm -rf "$h"
+}
+
+# ---- cloud_tarball_cap1: a tarball fetch that never answers ends at a cap, and the install ends with it ----
+# The stub honours a time cap the way curl does: given --max-time or -m, it exits 28 (timed out). Without one, it hangs.
+# The install runs under timeout(1) as the hang guard: its cap (300 s) sits well above a run that ends in seconds,
+# and a loop that counts polls would not measure seconds on a slow machine.
+cloud_tarball_cap1() {
+  name="cloud_tarball_cap1: a tarball fetch that never answers ends at a cap, and the install ends with it"
+  h=$(new_home); cwd="$work/cap1-cwd"; mkdir -p "$cwd"
+  stub_bin="$work/bin-cap1"; make_curl_stub "$stub_bin"
+  mv "$stub_bin/curl" "$stub_bin/curl-base"
+  cat > "$stub_bin/curl" <<EOF
+#!/bin/sh
+case "\$*" in
+  *.tar.gz*)
+    : > "$stub_bin/tarball-reached"
+    case " \$* " in *" --max-time "*|*" -m "*) exit 28 ;; esac
+    echo \$\$ > "$stub_bin/hang.pid"; exec sleep 3600 ;;
+esac
+exec "$stub_bin/curl-base" "\$@"
+EOF
+  chmod +x "$stub_bin/curl"
+  ( cd "$cwd" && exec timeout 300 env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" \
+      CLAUDE_SETTINGS_REF=main GIT_CEILING_DIRECTORIES="$cwd" CLAUDE_SETTINGS_SEARCH_ROOTS="$work/no-such-root" \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash -s -- --cloud < "$INSTALL_SH" > "$work/cap1.log" 2>&1 ) &
+  ci_pid=$!
+  wait "$ci_pid"; ci_rc=$?
+  [ -e "$stub_bin/hang.pid" ] && kill -9 "$(cat "$stub_bin/hang.pid")" 2>/dev/null   # the hung fetch outlives its install
+  if [ ! -e "$stub_bin/tarball-reached" ]; then
+    bad "$name" "the install never fetched the tarball, so the case cannot test the cap"
+  elif [ "$ci_rc" = 124 ]; then
+    bad "$name" "install.sh was still running after 300 s with the tarball fetch hung: the fetch has no cap"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- tarball_prune1: a tarball install after main drops a file removes the landed copy -----------------
+# Run 1 serves a tarball that ships hooks/retired-hook.sh and lands it. Run 2 serves main, which no longer ships it.
+tarball_prune1() {
+  name="tarball_prune1: a tarball install after main drops a file removes the landed copy"
+  h=$(new_home); cwd="$work/prune1-cwd"; mkdir -p "$cwd"
+  stub_bin="$work/bin-prune1"; make_curl_stub "$stub_bin"
+  mv "$stub_bin/curl" "$stub_bin/curl-base"
+  rm -rf "$work/prune1-t1"; mkdir -p "$work/prune1-t1"
+  cp -R "$tarsrc" "$work/prune1-t1/"
+  printf 'retired\n' > "$work/prune1-t1/claude-settings-main/hooks/retired-hook.sh"
+  tar -czf "$stub_bin/serve.tar.gz" -C "$work/prune1-t1" claude-settings-main
+  cat > "$stub_bin/curl" <<EOF
+#!/bin/sh
+case "\$*" in
+  *.tar.gz*)
+    out=""; prev=""
+    for a in "\$@"; do if [ "\$prev" = "-o" ]; then out="\$a"; fi; prev="\$a"; done
+    cp "$stub_bin/serve.tar.gz" "\$out" || exit 1; exit 0 ;;
+esac
+exec "$stub_bin/curl-base" "\$@"
+EOF
+  chmod +x "$stub_bin/curl"
+  cloud_install "$h" "$cwd" "$stub_bin" ""
+  landed="$h/.claude-cfg/hooks/retired-hook.sh"
+  if [ $rc -ne 0 ] || { [ ! -e "$landed" ] && [ ! -L "$landed" ]; }; then
+    bad "$name" "run 1 did not land hooks/retired-hook.sh (rc $rc): $(install_problems)"; rm -rf "$h"; return
+  fi
+  cp "$work/repo.tar.gz" "$stub_bin/serve.tar.gz"
+  cloud_install "$h" "$cwd" "$stub_bin" ""
+  if [ $rc -ne 0 ]; then
+    bad "$name" "run 2 exited $rc: $(install_problems)"
+  elif [ -e "$landed" ] || [ -L "$landed" ]; then
+    bad "$name" "main no longer ships hooks/retired-hook.sh, yet its landed copy is still there after a tarball install"
+  else
+    ok "$name"
+  fi
   rm -rf "$h"
 }
 
@@ -8623,6 +8755,10 @@ run tempskip_d1
 run tempskip_d2
 run tempskip_p3
 run tempskip_p3c
+run tempskip_local1
+run swapkill1
+run cloud_tarball_cap1
+run tarball_prune1
 run case4
 run case5
 run case6
