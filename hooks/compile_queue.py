@@ -656,7 +656,7 @@ class GitStore:
         lease = self.lease
         try:
             cells = {}
-            for name, sha in lease.tips(self.repo, self.remote, cell_name(host, "")).items():
+            for name, sha in lease.listed(self.repo, self.remote, cell_name(host, "")).items():
                 record = lease.record_of(self.repo, self.remote, name, sha)
                 fields = record.fields
                 entry = None

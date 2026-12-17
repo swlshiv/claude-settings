@@ -10202,7 +10202,7 @@ def local_batch_runner_record(repo_dir=None):
     session only, {"role": "standing"} when the lease of a hat in lease.STANDING_HATS is. The holder is hooks/lease.py holder_id (session_<x> for a cloud id cse_<x>,
     else CLAUDE_CODE_SESSION_ID; decision lease). A failed read, no id and no checkout are None, which means no lease proof.
     Cost: none with no id; else one rev-parse and, locally, one lease read (at most 5 git starts in all: the rev-parse and the lease read's 4; each read has the one 10 s budget).
-    A cloud session lists the leases with one ls-remote (lease.tips), then reads each of the four hats' leases that is present, at 3 git starts each (ls-remote, fetch, log;
+    A cloud session lists the leases with one ls-remote (lease.listed), then reads each of the four hats' leases that is present, at 3 git starts each (ls-remote, fetch, log;
     a fetch retry adds one): 1 + 3 for one present lease, at most 13 for the four. When no hat lease exists it starts the one ls-remote and nothing else."""
     try:
         import lease  # hooks/lease.py, on sys.path from the top of this file: the one reader of a lease
@@ -10214,7 +10214,7 @@ def local_batch_runner_record(repo_dir=None):
             return None
         hats = [lease.BATCH_HAT]
         if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-            present = lease.tips(root, LOCAL_LEASE_REMOTE, "")
+            present = lease.listed(root, LOCAL_LEASE_REMOTE, "")
             hats = [name for name in (lease.BATCH_HAT, *lease.STANDING_HATS) if name in present]
         for name in hats:
             if lease.holds(root, LOCAL_LEASE_REMOTE, name, holder):

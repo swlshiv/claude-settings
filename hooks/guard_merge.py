@@ -3504,7 +3504,7 @@ def _lease_proves(names, holder: str, root) -> bool:
         if len(names) == 1:
             return lease.holds(root, LEASE_REMOTE, names[0], holder)
         deadline = time.monotonic() + lease.READ_BUDGET_S
-        present = lease.tips(root, LEASE_REMOTE, "", deadline - time.monotonic())
+        present = lease.listed(root, LEASE_REMOTE, "", deadline - time.monotonic())
         for name in names:
             if name not in present:
                 continue
