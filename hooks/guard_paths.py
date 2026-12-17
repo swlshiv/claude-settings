@@ -480,7 +480,7 @@ def workflow_builder_refused(old_text: str, new_text: str) -> bool:
 
 def without_conflict_hunks(text: str) -> str:
     """`text` with each conflict hunk, from its `<<<<<<<` line to its `>>>>>>>` line, cut out; an unclosed hunk
-    runs to the end. The lines left are the ones both sides of the merge agree on."""
+    runs to the end. The lines left are the ones git merged clean: both sides agree on them, or only one side changed them."""
     kept, inside = [], False
     for line in lf_text(text).splitlines(keepends=True):
         if not inside and line.startswith("<<<<<<<"):
@@ -495,8 +495,8 @@ def without_conflict_hunks(text: str) -> str:
 def workflow_result_refused(before: str, after: str) -> bool:
     """The merge route's verdict on a conflicted workflow `before` (git's markers still in it) resolved to `after`:
     the builder's check on the change, and on the lines the resolution takes from a conflict hunk, so a disabling
-    line that one side already held and the resolution keeps is refused too. A line outside every hunk is on both
-    sides, so it counts as unchanged. Builders use `workflow_builder_refused` only."""
+    line that one side already held and the resolution keeps is refused too. A line outside every hunk is one git
+    merged clean, so it counts as unchanged. Builders use `workflow_builder_refused` only."""
     before, after = lf_text(before), lf_text(after)
     return workflow_builder_refused(before, after) or workflow_builder_refused(without_conflict_hunks(before), after)
 
