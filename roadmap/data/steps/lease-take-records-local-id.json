@@ -1,0 +1,12 @@
+{
+  "id": "lease-take-records-local-id",
+  "title": "`lease take` sometimes records a session id that is not the local_ id the start banner uses",
+  "status": "todo",
+  "phase": "later",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-17T09:25:25-06:00",
+  "why": "Bug report relayed 09:2x CST Dec 17 by a banchi session (not reproduced by triage; the report is the sender's). In swlshiv/banchi, hat triage: the start banner printed \"Triage: lease held, id not recorded\". The Banchi Triage session gave back and took lease/triage again, and `lease show triage` then printed holder 1a9d86ef-8d49-436d-b1e5-7d7d9210807b, not its local_ id. A second take later recorded the right local_ id. Harm: owner questions could not reach the waiting page, and the Stop hook's pick guard blocked the turn until the page writer was found by hand with ListAgents.",
+  "note": "FLAGGED ONLY: the sender relayed that the owner wants this noted and no fix or test lane started (correction message, 09:2x CST Dec 17; the owner's words themselves were not quoted). The sender's suggested fix: `lease take` always records the local_ session id that the banner and SendMessage use, with a test red on the old code. Open for the builder: whether the first take lacked the local: line (this session's record has both a Claude session id and a local: line, see the project CLAUDE.md Triage row) or recorded the wrong field. Kin: lease-follows-restarted-session, triage-take-registers-page-link. Guard or check: yes, when taken up. Not started, no builder; start none until he says.",
+  "source": "message from the banchi session 'Undo capture restriction for matched photos' (local_18bc8b1b), 09:2x CST Dec 17 2026 (relayed)"
+}
