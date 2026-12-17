@@ -65,9 +65,9 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit b67390ac61b12968bf4650f124bdfb9083d6aab3
+Built from store commit 5101cf1fb39bdbdc89d5a7bcdcc4c2d068aeb19d
 
-Built from records commit fe88f4f7022ddb1a2dc99a3a6e87b30fc6cd0ccc
+Built from records commit b8dcf8bccd582f924426b6cabff33cea0ac8f86c
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T11:57:48-06:00: `"note that while both can run in parallel is what immapproving im not saying to do these runs that often anywyas remember how i say tjese checks need to ofcur more effectively its aprt of our larger ci plans"` — store own-724-a-qmax-test-beside-checks, step tci-11-qmax-shards
@@ -108,7 +108,7 @@ Built from records commit fe88f4f7022ddb1a2dc99a3a6e87b30fc6cd0ccc
 - record, 2026-10-27: CI cuts in steps, checks steps keep running, Windows base jobs follow scope, ruling text: `Owner, 2026-10-27 12:07 CDT (waiting page item 31, pick e), roadmap step c95: trust first, then cut CI in steps.` — ci-cut-in-steps, no step
 - record, no date: In CI, an unknown read is red, ruling text: `A lint that cannot read its input prints UNKNOWN.` — ci-unknown-is-red, no step
 - record, 2026-11-24: CI pins the newest Python that passes its checks, ruling text: `Owner, 2026-11-24 20:38 CST, typed in the consultant's chat, agreeing to the pick "CI pins the newest Python that passes its checks":` — ci-pins-newest-interpreter, no step
-- record, 2026-11-23: A CI or lane lint step stops only on a hang, ruling text: `Owner ruling R2, 2026-11-23 10:49 CST, typed in the consultant's chat, as the consultant recorded it: "no arbitrary time limits, only hangs". "In CI or lint" is…` — hang-stop, no step
+- record, 2026-11-23: A CI or lane lint step never stops on time, only on a hang or a full disk, ruling text: `Owner ruling R2, 2026-11-23 10:49 CST, typed in the consultant's chat, as the consultant recorded it: "no arbitrary time limits, only hangs". "In CI or lint" is…` — hang-stop, no step
 - record, 2026-10-27: A lane never runs a full CI job, ruling text: `Owner, 2026-10-27 (waiting page item 27, option a): a lane runs only the suites its change touches.` — lanes-run-no-full-ci-job, no step
 - record, 2026-11-23: A push to main skips its checks when a passing PR run already covered its tree, ruling text: `` Which Windows tests a ready pull request runs is decided in decision `windows-prs-run-marked-tests`, not here. `` — push-skip-on-proven-tree, no step
 - record, no date: The macOS leg may run on the owner's self-hosted Mac, as a try, ruling text: `Owner, 13:18 CST Nov 25 2026, typed in the consultant's chat.` — mac-runner-try, no step
@@ -126,5 +126,5 @@ Built from records commit fe88f4f7022ddb1a2dc99a3a6e87b30fc6cd0ccc
 - record, 2026-12-03: A container earns its pull only where it pays, ruling text: `73c was typed by the owner in the Mac lane's chat at 17:04 CST, 2026-12-03 ("agreed"), answering the Windows Sim Manager's question 73, which the Mac lane relay…` — ci-container-earns-its-pull, no step
 - record, 2026-12-01: A manual run stays off an open PR's head, ruling text: `Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a manual run when its ref's commit is the head of an open pull request (PR) that shows any run: queu…` — dispatch-not-on-pr-head, no step
 - record, no date: A session's cancel of a moving CI run is refused, ruling text: `Question: who may cancel a CI run?` — run-cancel, no step
-- record, 2026-12-12: A copied list fails the check, and what can be derived is derived, ruling text: `Dec 12, 2026, 14:12 CST: the owner bans a retyped list.` — copied-lists-fail, no step
+- record, 2026-12-12: A copied list fails the check, ruling text: `Dec 12, 2026, 14:12 CST: the owner bans a retyped list.` — copied-lists-fail, no step
 <!-- concept-rulings:end -->
