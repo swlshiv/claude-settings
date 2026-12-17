@@ -48,7 +48,7 @@ Coordinator-started lanes hand in a draft PR to the batch runner; only claude-se
 
 ## Report cap
 
-[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Put each question in your report, sent to your parent that turn; triage files it on the page under its step (`waiting-page`). Green head and branch: coordinator.
+[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". The owner never reads a lane: put each question and owner act (an override too), with its exact line, in your report, sent to your parent that turn; triage files it on the page under its step (`waiting-page`). Green head and branch: coordinator.
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
 End archive-ready (operating model, Lane bullet).
@@ -59,3 +59,6 @@ A spawn brief's first line holds a marker alone.
 Markers: `Fix check`, `Round 2 of 3`, `Round 3 of 3` and `Audit:`.
 
 None for product code or docs.
+
+An `Audit:` Explore sets `model` from the `Explore that audits or judges meaning` row of `agent-model-cap`.
+Each spawn but a reader's (such as Explore, reviewer, refuter, design-reviewer) or one the owner asked to be blind needs a `Prior work:` line, backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.
