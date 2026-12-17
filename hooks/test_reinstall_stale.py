@@ -86,6 +86,13 @@ OUT_CAUSE = "the pinned checkout is not detached at main"
 ERR_CAUSE = "the install target is read-only"
 DECOY_CAUSE = "an early error that a later one supersedes"
 FINAL_CAUSE = "the last error, the one a user must read"
+EARLIER_WARN = "an earlier warning that a later one supersedes"
+WARNING_CAUSE = "the last warning, the one a user must read"
+# The text of the ERROR line a tool prints with no script prefix: it carries a credential, so no failure line may name it.
+UNPREFIXED_ERROR = "ERROR: Could not fetch https://user:tok123@host/x.whl"
+# The length a failure line's cause is cut to. The cap is CAUSE_MAX in hooks/stale_install.py: a change to that cap changes
+# this one too, since the case pins the cut.
+CAUSE_CUT = 300
 # A timeout case waits out the installer bound the hook has on the code under test (100 s), so its guard sits above.
 TIMEOUT_GUARD = 130
 GIT_LOCATORS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
@@ -179,6 +186,22 @@ git checkout -q --detach "$1" || exit 1
 # Stands in for a pin refresh that fails. It counts the run, then checks out the head it is given. A checkout that
 # tracked changes block exits 1 before the move; a checkout that gets past the move exits 1 after it.
 REFRESH_FAIL_STUB = REFRESH_MOVE_STUB + "exit 1\n"
+# Stands in for a pin refresh that fails after two cause lines on its stderr, as install_from_main.sh writes them: a WARN
+# an earlier run would leave, then the WARN that stopped it. The hook names the last one.
+REFRESH_WARN_FAIL_STUB = r'''#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_REFRESH_COUNTER"
+echo "install_from_main.sh: WARN: @EARLIER@" >&2
+echo "install_from_main.sh: WARN: could not fetch origin main; installing local main as it is" >&2
+exit 1
+'''.replace("@EARLIER@", EARLIER_WARN)
+# Stands in for a pin refresh that fails through its fail() line, as install_from_main.sh writes it: an earlier WARN, then
+# `install not run:` with the reason.
+REFRESH_FAIL_LINE_STUB = r'''#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_REFRESH_COUNTER"
+echo "install_from_main.sh: WARN: @EARLIER@" >&2
+echo "install not run: no git clone found here; run merge/install_from_main.sh from inside the clone" >&2
+exit 1
+'''.replace("@EARLIER@", EARLIER_WARN)
 
 # The holder a lock written for another install carries: its first line, which the hook matches against its own pid.
 # Pid 1 is no installer's, so no run in these cases is the holder.
@@ -388,7 +411,7 @@ class Fixture:
         return env
 
     def hook_env(self, cloud=True, ls_remote=None, timeout=None, diff=None, stub_exit=None, settings_ref=None,
-                 record_sha=None, reinstall_timeout=None, revlist=None, stub_out=None, stub_err=None):
+                 record_sha=None, reinstall_timeout=None, revlist=None, stub_out=None, stub_err=None, extra_env=None):
         env = dict(os.environ)
         for key in HOOK_ENV_DROP:
             env.pop(key, None)
@@ -421,6 +444,8 @@ class Fixture:
             env["STUB_OUT_FILE"] = stub_out
         if stub_err:
             env["STUB_ERR_FILE"] = stub_err
+        if extra_env:
+            env.update(extra_env)
         return env
 
     def sha(self, repo, rev):
@@ -1017,9 +1042,9 @@ class StaleInstall(unittest.TestCase):
         out = fx.installer_text("installer-out.txt", text)
         run = fx.run_hook(stub_exit="1", stub_out=out)
         self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
-        self.assertTrue(any(OUT_CAUSE in line for line in run.lines),
-                        "the failure line does not name the installer's stdout ERROR %r: %r; stderr: %s"
-                        % (OUT_CAUSE, run.lines, run.tail()))
+        want = PREFIX + "reinstall failed (exit 1): ERROR: " + OUT_CAUSE + "; fix that and run it again."
+        self.assertEqual(run.lines, [want], "the failure line does not name the installer's stdout ERROR; stderr: %s"
+                         % run.tail())
 
     def test_installer_error_on_stderr_is_named_in_the_failure_line(self):
         fx, old, new = behind(self._testMethodName)
@@ -1028,9 +1053,9 @@ class StaleInstall(unittest.TestCase):
         err = fx.installer_text("installer-err.txt", text)
         run = fx.run_hook(stub_exit="1", stub_err=err)
         self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
-        self.assertTrue(any(ERR_CAUSE in line for line in run.lines),
-                        "the failure line does not name the installer's stderr ERROR %r: %r; stderr: %s"
-                        % (ERR_CAUSE, run.lines, run.tail()))
+        want = PREFIX + "reinstall failed (exit 1): ERROR: " + ERR_CAUSE + "; fix that and run it again."
+        self.assertEqual(run.lines, [want], "the failure line does not name the installer's stderr ERROR; stderr: %s"
+                         % run.tail())
 
     def test_installer_flood_names_the_last_error(self):
         fx, old, new = behind(self._testMethodName)
@@ -1044,10 +1069,55 @@ class StaleInstall(unittest.TestCase):
         self.assertEqual(run.rc, 0, "the hook did not finish (rc %r): %s" % (run.rc, run.tail()))
         self.assertFalse(any("timed out" in line for line in run.lines),
                          "the installer output held the reinstall until its timeout: %r" % run.lines)
-        self.assertTrue(any(FINAL_CAUSE in line for line in run.lines),
-                        "the failure line does not name the last ERROR %r: %r" % (FINAL_CAUSE, run.lines))
-        self.assertFalse(any(DECOY_CAUSE in line for line in run.lines),
-                         "the failure line names an earlier ERROR %r, not the last: %r" % (DECOY_CAUSE, run.lines))
+        self.assertEqual(run.lines, [PREFIX + "reinstall failed (exit 1): ERROR: " + FINAL_CAUSE],
+                         "the failure line does not name the last ERROR, not an earlier one: %r" % run.lines)
+
+    def test_installer_cause_over_400_characters_is_cut_at_the_cap(self):
+        fx, old, new = behind(self._testMethodName)
+        self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
+        cause = "ERROR: the start of a long cause " + "x" * 400 + " and the tail a user must not read"
+        self.assertGreater(len(cause), 400, "scope: the cause is not over 400 characters")
+        out = fx.installer_text("installer-out.txt", "claude-settings: %s\n" % cause)
+        run = fx.run_hook(stub_exit="1", stub_out=out)
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
+        self.assertEqual(run.lines, [PREFIX + "reinstall failed (exit 1): " + cause[:CAUSE_CUT]],
+                         "the failure line does not cut the cause to %d characters; stderr: %s" % (CAUSE_CUT, run.tail()))
+
+    def test_installer_cp1252_stdout_still_prints_the_failure_line(self):
+        fx, old, new = behind(self._testMethodName)
+        self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
+        text = "claude-settings: ERROR: the target folder 中文 is not writable; fix that and run it again.\n"
+        out = fx.installer_text("installer-out.txt", text)
+        # A narrow code page cannot encode the CJK text, so a print of the cause raises unless the hook escapes it.
+        run = fx.run_hook(stub_exit="1", stub_out=out, extra_env={"PYTHONIOENCODING": "cp1252"})
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
+        self.assertEqual(run.rc, 0, "the hook ended with exit %r; stderr: %s" % (run.rc, run.tail()))
+        self.assertNotIn("hook error", run.out, "the cause did not print under cp1252, so the hook printed its error "
+                         "line, not the failure line: %r" % run.out)
+        named = [line for line in run.lines if line.startswith(PREFIX + "reinstall failed (exit 1): ERROR: the target")]
+        self.assertEqual(len(named), 1, "the failure line is missing or repeated: %r" % run.lines)
+        self.assertIn("is not writable", named[0], "the failure line lost the end of the cause: %r" % named[0])
+
+    def test_installer_warning_line_is_named_over_an_earlier_warn(self):
+        fx, old, new = behind(self._testMethodName)
+        self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
+        text = "claude-settings: WARN: %s\nclaude-settings: WARNING: %s\n" % (EARLIER_WARN, WARNING_CAUSE)
+        out = fx.installer_text("installer-out.txt", text)
+        run = fx.run_hook(stub_exit="1", stub_out=out)
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
+        self.assertEqual(run.lines, [PREFIX + "reinstall failed (exit 1): WARNING: " + WARNING_CAUSE],
+                         "the failure line does not name the last WARNING line, not an earlier WARN; stderr: %s"
+                         % run.tail())
+
+    def test_unprefixed_error_line_with_a_credential_is_not_named(self):
+        fx, old, new = behind(self._testMethodName)
+        self.assertNotEqual(fx.origin_tip("main"), fx.record_sha(), "scope: origin is not ahead of the record")
+        out = fx.installer_text("installer-out.txt", UNPREFIXED_ERROR + "\n")
+        run = fx.run_hook(stub_exit="1", stub_out=out)
+        self.assertEqual(fx.installer_runs(), ["--cloud"], "scope: the installer did not run once with --cloud")
+        self.assertEqual(run.lines, [PREFIX + "reinstall failed (exit 1)"],
+                         "a line with no script prefix was named in the failure line; stderr: %s" % run.tail())
+        self.assertNotIn("tok123", run.out, "the failure line carries the credential from the unprefixed line")
 
     # A failed reinstall is not retried for the same head, and a later prompt on that head still reports the install as
     # stale. A fixture installer that exits 1 stands in for a reinstall that cannot run (a held lock, a mirror that
@@ -1477,6 +1547,31 @@ class LocalSession(unittest.TestCase):
                          % refresh_runs(fx))
         self.assertTrue(later.lines and later.lines[0].startswith(PREFIX + "install still stale"),
                         "the later prompt printed %r, want the stale line" % later.lines)
+
+    def test_local_failed_pin_refresh_names_its_last_warn_line(self):
+        fx, old = detached(self._testMethodName, behind_by=1)
+        install_refresh(fx, REFRESH_WARN_FAIL_STUB)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        run = fx.run_hook(cloud=False)
+        self.assertEqual(refresh_runs(fx), [new], "scope: the pin refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        self.assertEqual(run.lines, [PREFIX + "pin refresh failed (exit 1): WARN: could not fetch origin main; "
+                                     "installing local main as it is"],
+                         "the failure line does not name the pin refresh's last WARN; stderr: %s" % run.tail())
+
+    def test_local_failed_pin_refresh_names_its_install_not_run_reason(self):
+        fx, old = detached(self._testMethodName, behind_by=1)
+        install_refresh(fx, REFRESH_FAIL_LINE_STUB)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        run = fx.run_hook(cloud=False)
+        self.assertEqual(refresh_runs(fx), [new], "scope: the pin refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        self.assertEqual(run.lines, [PREFIX + "pin refresh failed (exit 1): no git clone found here; run "
+                                     "merge/install_from_main.sh from inside the clone"],
+                         "the failure line does not name the pin refresh's install not run reason; stderr: %s"
+                         % run.tail())
 
     def test_local_unknown_ref_reads_unknown_with_no_read_of_origin(self):
         fx, old, new = behind(self._testMethodName, ref="nope")
