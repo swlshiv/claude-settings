@@ -92,13 +92,15 @@ text, and a follow-up, are never named.
   receipt with `read`, and delete `answers/<id>` (pinned). Put all three in one `batch` call.
 
 `stale_pages.py` reads the same test (`asks_back`) for `--unread` (`answer-needs-reply`) and for
-`--close-batch`. The close does not use that test: it refuses a pick's comment (an answer that holds a note, not the legacy note, not a
-park, not a close, on a pick, a done task or a comment with no pick). The writer answers it with `--reply-batch`; only the owner's
-That answers it closes the item (owner, 22:05 CST Dec 13, "keep that press"). A decision's plain "None of these" with a note
-(no follow-up, no comment-only mark, no uncovered message) is no comment on a pick: it closes with `--reply`, as decision
-`rework-leaves-page` rules (owner, 2026-11-01 17:44 CST). An item a chat answer already closed is not refused. A close is also refused while a message in the
-answer has no reply at or after it, whether or not `--reply` is passed: a reply never closes a question (owner, 22:05 CST Dec 13). A reply already on the item does not stand in for the
-note's reply, since a wait that ends moves `replied`. A follow-up whose note box was cleared on Change still asks while it
+`--close-batch`. The close does not use that test. It refuses an answer that carries a note (not the legacy note, not a park, not a
+close) when the answer asks something back: a follow-up, a task, or a comment-only mark. The writer answers it with `--reply-batch`; only the
+owner's That answers it closes the item (owner, 22:05 CST Dec 13, "keep that press"). A decision's plain pick or "None of these" with a note,
+and no follow-up, no comment-only mark and no uncovered message, still closes with a written `--reply`, as decision `rework-leaves-page` rules
+(owner, 2026-11-01 17:44 CST). A pick saved before the follow-up mark reads this way too. An item a chat answer already closed is not refused.
+A close of a live item is also refused for a message in the answer, with or without `--reply`, in two cases. A follow-up's message is never
+answered by a close, even with a reply at or after it: a reply never closes a follow-up (owner, 20:18 CST Dec 16, `fb-2018-1`). Another
+answer's message is refused until the item's reply is at or after it. A reply already on the item does not stand in for the note's reply,
+since a wait that ends moves `replied`. A follow-up whose note box was cleared on Change still asks while it
 holds a message. Owner, 13:09 CST Dec 13: "My problem was that on questions I'd pick an answer and answer the question but in the comments
 area i'd have a follow up comment/question id want answered to and we'd end up losing it, that's the
 whole gripe".
