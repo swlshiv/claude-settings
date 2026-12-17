@@ -969,7 +969,8 @@ def _run_model(prompt, model, timeout, shape, effort):
     text_of = lambda raw: raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw or ""
     stdout, stderr = text_of(run.stdout), text_of(run.stderr)
     if run.returncode != 0:
-        cause = " ".join(scrub(stderr).split())[:200] or _envelope_cause(stdout, scrub, only_errors=True)
+        # stderr stays as the child wrote it: a caller reads its first line (lint/prove_route_judge.py). The envelope speaks only when stderr is empty.
+        cause = scrub(stderr)[:200] if stderr.strip() else _envelope_cause(stdout, scrub, only_errors=True)
         return None, "model exited %s: %s" % (run.returncode, cause)
     cause = _envelope_cause(stdout, scrub, only_errors=True)
     if cause:  # an error envelope at exit 0 is a failed call: its result text is no verdict
