@@ -381,6 +381,15 @@ take_install_lock() {
   trap finish_install EXIT
   install_log_line start
 }
+
+# Cloud: sweep what a killed run left behind: its temp clone, or its old copy when the kill came between the swap moves of
+# clone_mirror. Older than 5 minutes is past the hook's 60 s cap, so no run still owns it; a newer one may belong to a
+# run in parallel. It runs before the lock, because a killed run also leaves its lock, and a run that waits on that lock
+# would otherwise never sweep.
+if [ "$CLOUD" = 1 ]; then
+  find "$HOME" -maxdepth 1 \( -name 'claude-settings.clone.*' -o -name 'claude-settings.old.*' -o -name 'claude-settings-main.old.*' \) \
+    -mmin +5 -exec rm -rf {} + 2>/dev/null
+fi
 take_install_lock
 
 # Local install from a clone that has a branch named main: the links point at the pinned
@@ -521,15 +530,12 @@ fall_back_to_main() {
 
 # clone_mirror DEST: clone $REF depth 1 into a sibling folder, then swap it in at DEST, so a failed clone leaves the old
 # copy. Marks DEST as a mirror this script made. Returns 1 and leaves DEST as it was on any failure, with the reason in
-# CLONE_MIRROR_WHY. The temp name is the same for every DEST, so one find sweeps a killed run's leftovers: the temp
-# clone, and the old copy a run killed between the two swap moves leaves (<DEST>.old.<pid>, for each DEST of this script).
+# CLONE_MIRROR_WHY. The temp name is the same for every DEST, so one find (before the install lock, above) sweeps a
+# killed run's leftovers: the temp clone, and the old copy a run killed between the two swap moves leaves (<DEST>.old.<pid>,
+# for each DEST of this script).
 clone_mirror() {
   cm_dest="$1"
   clone_tmp="$HOME/claude-settings.clone.$$"
-  # A killed run leaves its temp clone behind, or its old copy when the kill came between the swap moves. Older than
-  # 5 minutes is past the hook's 60 s cap, so no run still owns it; a newer one may belong to a run in parallel.
-  find "$HOME" -maxdepth 1 \( -name 'claude-settings.clone.*' -o -name 'claude-settings.old.*' -o -name 'claude-settings-main.old.*' \) \
-    -mmin +5 -exec rm -rf {} + 2>/dev/null
   rm -rf "$clone_tmp"
   # An origin with no stable branch is cloned at main, and the rest of the run follows main (fall_back_to_main).
   if { cloud_git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$clone_tmp" \
