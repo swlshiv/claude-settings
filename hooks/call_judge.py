@@ -601,10 +601,14 @@ def refuse(payload, tool, args, rule, reason, verdict=None):
         guard_core.refuse(tool, "deny", rule, text, matched)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                             "permissionDecision": "deny",
-                                             "permissionDecisionReason": rule + ": " + text}}))
-    PRINTED.append(True)  # main() adds the judge alert only to a call that printed nothing; guard_core.refuse carries it into its own object
+    out = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                  "permissionDecision": "deny",
+                                  "permissionDecisionReason": rule + ": " + text}}
+    home = sys.modules.get("decision_watch")  # guard_core is missing here, so its merge (guard_core.with_judge_alert) cannot run
+    if home:
+        out = home.with_judge_alert(out)
+    print(json.dumps(out))
+    PRINTED.append(True)  # hook_main() adds the alert only to a call that printed nothing; this object carries its own
     return 0
 
 

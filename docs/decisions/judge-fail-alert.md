@@ -18,9 +18,9 @@ Owner, 2026-12-16 23:32 CST, typed in the lane's chat, three answers:
 
 - One home: `hooks/decision_watch.py`. The judge model call records one failure code (timeout or error). One shared function adds the alert to the hook's single stdout JSON as `systemMessage`, after any `systemMessage` the hook already prints.
 - Every judge hook routes its final output through that function. No hook writes its own alert text.
-- A coverage test reads every hook and lint module with `ast` and fails on any module that calls the judge model entry and is not in the shared contract test's table. The table also holds `hooks/guard_handoff.py`, which the coverage test found. A module outside the table is allowed only on the test's named exemption list, with its reason on the entry: the `hooks/local_time.py` asks (below) and `lint/prove_route_judge.py`, an on-demand script that is not a hook and prints its failure to its own reader.
+- A coverage test reads every hook and lint module with `ast` and fails on any module that calls the judge model entry and is not in the shared contract test's table. The table also holds `hooks/guard_handoff.py`, which the coverage test found. A module outside the table is allowed only on the test's named exemption list, with its reason on the entry: `hooks/override.py`, whose asks `hooks/local_time.py` reaches (below) and `lint/prove_route_judge.py`, an on-demand script that is not a hook and prints its failure to its own reader.
 - The alert runs only in the hook process that already runs, on the failure. It adds no process, timer, log or time limit (rule `outcomes-mechanize-rules`; decision `time-limits-end-hangs-only`).
-- The `_run_model` call stops the call's whole child tree on its own time limit, so the hook ends and the alert can print before the app's own kill.
+- The `_run_model` call passes `tree=True` to `_nowindow.run`. `_nowindow.run` applies it on Windows only (`os.name == "nt"`, `hooks/_nowindow.py` `run`): there the whole child tree ends on the call's time limit. On macOS and Linux the call kills the child alone, as before, and an orphaned grandchild that holds the pipe may delay the hook past that limit. A POSIX tree kill is not built here.
 
 ## Left out
 
