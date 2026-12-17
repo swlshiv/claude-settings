@@ -1137,6 +1137,11 @@ CB_YES_NO = [{"label": "Yes (Recommended)", "description": "Gain: the change lan
 CB_YES_PATH_BRIEF = "Refute the change to the guard file: check the yes path and the no rollback. Give one verdict first."
 CB_YES_OR_NO_BRIEF = ("Refute the change to the guard file before the owner sees it, and say which option holds: Yes or No. "
                       "Give one verdict first.")
+# Two briefs that list the options as a lettered list and as a numbered list. Each option label is set off by its marker.
+CB_LETTER_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which option holds: "
+                   "a) Ship it, b) Hold it. Give one verdict first.")
+CB_NUMBER_BRIEF = ("Refute the plan for the change to the guard file before the owner sees it, and say which option holds: "
+                   "1. Ship it, 2. Hold it. Give one verdict first.")
 
 
 def cb_refuter_call(tool_id, prompt):
@@ -1232,6 +1237,10 @@ def case_question_box_consult_before_ask():
         ("a Yes/No box, and a finished refuter whose brief reads Yes or No", "allowed",
          good_box(options=CB_YES_NO), pw_transcript("cb-yes-or-no", pw,
                                                     before=cb_refuter_run("cb-r-yesno", CB_RUN, CB_REPORT, CB_YES_OR_NO_BRIEF)), PAGE_REPO),
+        ("no id cited, and a finished refuter's brief lists the options a) Ship it and b) Hold it", "allowed", good_box(),
+         pw_transcript("cb-letter", pw, before=cb_refuter_run("cb-r-letter", CB_RUN, CB_REPORT, CB_LETTER_BRIEF)), PAGE_REPO),
+        ("no id cited, and a finished refuter's brief lists the options 1. Ship it and 2. Hold it", "allowed", good_box(),
+         pw_transcript("cb-number", pw, before=cb_refuter_run("cb-r-number", CB_RUN, CB_REPORT, CB_NUMBER_BRIEF)), PAGE_REPO),
         ("a delivered send to the consultant", "allowed", good_box(),
          pw_transcript("cb-consultant", pw, before=cb_consultant_sent()), cb_consult_repo()),
         ("a box with one option", "allowed", good_box(options=good_options()[:1]), pw_transcript("cb-one", pw), PAGE_REPO),
