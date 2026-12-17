@@ -108,7 +108,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 863209a54fb3ed628df6924026624e6d1768e928
+Built from store commit b67390ac61b12968bf4650f124bdfb9083d6aab3
 
 Built from records commit 7133f6b946d8ebd11cc24736db2f54bd4bd07a06
 
