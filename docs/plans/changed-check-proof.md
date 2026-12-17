@@ -13,7 +13,7 @@ Option a, as the page words it: require a red fixture or a killed mutant for any
 | 3 | "The merge refuses without it" can live in lane lint | item 1004 | Fails if lane lint is the only home: a green `all-jobs-passed` rollup skips lane lint (merge.py:42-46). A step in CI job `checks` meets both proofs. |
 | 4 | How many checks have no fixture is uncounted | item 1004 lose line | Counted below, in three tiers. |
 | 5 | Mutation testing of changed lines only reports | audit read, Dec 5 | Holds. `--changed` exits 0 whatever the share (hooks/mutate_guard.py:44-47); it runs only on `batch-` PRs (checks.yml:3026-3034). |
-| 6 | The guard needs an incident | rule `building-guard-needs-incident` | Unknown. Holds unless the owner's words on item 1004 ("isn't A the only correct answer") count as his own ask. No incident found; none searched for. |
+| 6 | The guard needs an incident | rule `building-guard-needs-mistake-or-grant` | Unknown. Holds unless the owner's words on item 1004 ("isn't A the only correct answer") count as his own ask. No incident found; none searched for. |
 | 7 | A simpler route exists | repo read | Holds. `lint/check_red_run.py` already requires a `Red-run:` trailer on commits that add test lines (checks.yml:270-274). Self-reported, not re-run. |
 
 ## Goal
