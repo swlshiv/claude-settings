@@ -2,7 +2,7 @@
 # Cases for merge/install_from_main.sh, the afterMerge helper (record
 # merge-reinstalls-from-main): the links in ~/.claude point at one pinned checkout,
 # a worktree of the clone on a detached HEAD at main's commit, at the sibling path <clone>-live.
-# The helper moves that checkout to main, then runs its install from there (Windows: install.ps1).
+# The helper moves that checkout to main, then runs its install.sh from there on every platform.
 # Shell script, following the layout of hooks/test_install_src.sh: named cases, each isolated, a
 # pass/fail line per case, a SKIP line for a case this host cannot run, and a summary exit code.
 #
@@ -105,7 +105,8 @@ payload_files() {
 
 # Fake clone at $1 on branch main, with one commit. $2 is stub (marker installers), link (marker installers that
 # also link the config dir's settings.json, cases 68 to 70), file (a marker installer that writes the config dir's
-# settings.json in place, a regular file, case 68) or payload (the real install.sh and its manifest).
+# settings.json in place, a regular file, case 68), peek (a marker installer that records the lock while the helper holds
+# it, case 83) or payload (the real install.sh and its manifest).
 # autocrlf is off: this host sets it on, and that would turn the scripts into CRLF.
 live_clone() {
   mkdir -p "$1"
@@ -123,6 +124,9 @@ live_clone() {
   elif [ "$2" = file ]; then
     file_installer "$1"
     printf '{"clone": "%s"}\n' "$(basename "$1")" > "$1/settings.json"
+  elif [ "$2" = peek ]; then
+    stub_installers "$1"
+    peek_installer "$1"
   else
     stub_installers "$1"
   fi
@@ -152,6 +156,19 @@ printf ran > "$here/ran-sh.txt"
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 mkdir -p "$cfg"
 cat "$here/settings.json" > "$cfg/settings.json"
+EOF
+}
+
+# The marker installer for peek: it records the lock file's first line and the token the helper passed it, while the
+# helper holds the lock (the helper runs its installer under its own lock). The two values go to $HOME, outside the
+# pinned checkout, so the helper's checkout move cannot touch them.
+peek_installer() {
+  cat > "$1/install.sh" <<'EOF'
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+printf ran > "$here/ran-sh.txt"
+head -n 1 "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.claude-settings-install.lock" > "$HOME/peek-lock.txt" 2>/dev/null
+printf '%s\n' "${CLAUDE_SETTINGS_LOCK_TOKEN:-}" > "$HOME/peek-token.txt"
 EOF
 }
 
@@ -479,27 +496,22 @@ case10() {
   fi
 }
 
-# ---- Case 11: Windows -> the after-merge step runs install.ps1, not the pointer ----------
-# No pinned checkout exists. The helper runs install.ps1, which makes the pinned checkout. A stub
-# cannot make it, so this case checks only that install.ps1 ran, from the clone or the pinned
-# checkout. install.test.ps1 (pinnedps1) checks that the real install.ps1 makes it.
+# ---- Case 11: a Windows uname -> the after-merge step runs install.sh from the pinned checkout, never install.ps1 ----------
+# install.sh is the one installer on every platform (decision install-sh-stays-off-windows, migration step 4b). The uname
+# is faked, so this runs on any host. A powershell.exe call from the helper leaves ran-ps1.txt in $HOME.
 case11() {
-  name="case11: on Windows the after-merge step runs install.ps1, not the pointer"
-  case "$(uname)" in
-    MINGW*|MSYS*|CYGWIN*) ;;
-    *) skip "$name" "not Windows"; return ;;
-  esac
-  d="$work/case11"; h="$d/home"; mkdir -p "$h"; SHIM=""
+  name="case11: on Windows (faked MINGW uname) the after-merge step runs install.sh from the pinned checkout, never install.ps1"
+  d="$work/case11"; h="$d/home"; mkdir -p "$h" "$d/shim"; SHIM="$d/shim"; make_mingw_shim "$SHIM"
   live_clone "$d/clone" stub
   git -C "$d/clone" worktree add -q -b caller "$d/linked"
   run_live "$d/linked"
 
   if [ "$rc" -ne 0 ]; then
     bad "$name" "script exited $rc: $out"
-  elif printf '%s\n' "$out" | grep -q 'by hand'; then
-    bad "$name" "printed the pointer instead of running install.ps1: $out"
-  elif [ ! -f "$d/clone-live/ran-ps1.txt" ] && [ ! -f "$d/clone/ran-ps1.txt" ]; then
-    bad "$name" "install.ps1 did not run: $out"
+  elif [ -e "$h/ran-ps1.txt" ]; then
+    bad "$name" "install.ps1 ran: the helper dispatched to PowerShell"
+  elif [ ! -f "$d/clone-live/ran-sh.txt" ]; then
+    bad "$name" "install.sh did not run from the pinned checkout: $out"
   else
     ok "$name"
   fi
@@ -1169,8 +1181,9 @@ case24() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# A Windows uname, and stubs for the two tools the helper's MINGW branch calls: powershell.exe
-# records the commit of the install.ps1 it was given, and cygpath -w echoes the path it is given.
+# A Windows uname, and stubs for the two tools the helper's MINGW branch may call: powershell.exe
+# appends the commit of the folder it was given to $HOME/ran-ps1.txt, so a call to it leaves a line there,
+# and cygpath -w echoes the path it is given.
 make_mingw_shim() {
   printf '#!/bin/sh\necho MINGW64_NT-10.0-26200\n' > "$1/uname"
   cat > "$1/powershell.exe" <<'EOF'
@@ -1205,9 +1218,9 @@ case25() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# ---- Case 26: Windows uname -> the hook moves the clone and the pin to origin/main, then install.ps1 runs from the pin ----
+# ---- Case 26: Windows uname -> the hook moves the clone and the pin to origin/main, then install.sh runs from the pin ----
 case26() {
-  name="case26: SessionStart hook under a Windows uname moves the clone to origin/main and the pin to origin/stable, then runs install.ps1 from the pin"
+  name="case26: SessionStart hook under a Windows uname moves the clone to origin/main and the pin to origin/stable, then runs install.sh from the pin, never install.ps1"
   d="$work/case26"; hook_fixture "$d" main
   make_mingw_shim "$d/shim"
   run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
@@ -1217,8 +1230,9 @@ case26() {
     || why="$why; the clone's checkout is at $(git -C "$d/clone" rev-parse HEAD), want origin/main $m1"
   [ "$(git -C "$d/clone-live" rev-parse HEAD)" = "$c1" ] \
     || why="$why; the pinned checkout is at $(git -C "$d/clone-live" rev-parse HEAD), want origin/stable $c1"
-  [ "$(tail -n 1 "$d/home/ran-ps1.txt" 2>/dev/null)" = "$c1" ] \
-    || why="$why; install.ps1 did not run from the pin at $c1: [$(cat "$d/home/ran-ps1.txt" 2>/dev/null)]"
+  [ "$(tail -n 1 "$d/home/ran-install.txt" 2>/dev/null)" = "$c1" ] \
+    || why="$why; install.sh did not run from the pin at $c1: [$(cat "$d/home/ran-install.txt" 2>/dev/null)]"
+  [ ! -e "$d/home/ran-ps1.txt" ] || why="$why; install.ps1 ran"
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
@@ -2677,7 +2691,101 @@ case81() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81"
+# ---- Case 82: a stale install lock that the helper's rm and mv both refuse -> the wait still ends, exit 1, one line ----
+# take_lock breaks a lock older than ten minutes by renaming it, and each try counts toward the wait. When that rename is
+# refused, the try must still count, so the wait ends. The shims refuse every rm or mv whose argument is the lock path and
+# log each refusal. The fresh-lock run is the control: a live run's lock ends the wait at once, as it does today. The shims
+# copy hooks/test_install_src.sh's lockrm1 shims, because the two suites share no sourced helper file and each keeps its own
+# copy (stamp_problems says the same of its step).
+# lock_wait_run AGE: one helper run from the clone against the lock, aged AGE (fresh or old), with the shims on PATH. Sets
+# lw_ended (yes, or no when the helper was still alive at the cap and was killed), lw_rc and lw_out. The run is in the
+# background with a 20 s cap, so a helper that spins fails the case instead of hanging the suite.
+lock_wait_run() {
+  printf '19990101000000777\n' > "$lock"
+  if [ "$1" = old ]; then touch -t 202001010000 "$lock"; fi
+  ( cd "$d/clone" && exec env HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" CLAUDE_SETTINGS_LOCK_WAIT=1 MSYS=winsymlinks:nativestrict \
+      PATH="$SHIM:$PATH" bash "$SCRIPT" ) > "$work/case82-run" 2>&1 &
+  lw_pid=$!
+  lw_n=0
+  while kill -0 "$lw_pid" 2>/dev/null && [ "$lw_n" -lt 400 ]; do lw_n=$((lw_n + 1)); sleep 0.05; done
+  lw_ended=yes
+  if kill -0 "$lw_pid" 2>/dev/null; then lw_ended=no; kill "$lw_pid" 2>/dev/null; fi
+  wait "$lw_pid" 2>/dev/null; lw_rc=$?
+  lw_out=$(cat "$work/case82-run")
+}
+
+case82() {
+  name="case82: a stale install lock that the helper's rm and mv both refuse ends the wait within 20 s, exits 1, and prints one line naming the lock"
+  d="$work/case82"; h="$d/home"; mkdir -p "$h/.claude-cfg"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clone" stub
+  lock="$h/.claude-cfg/.claude-settings-install.lock"; ev="$d/refusals"; : > "$ev"
+  for tool in rm mv; do
+    real=$(command -v "$tool")
+    cat > "$SHIM/$tool" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  if [ "\$a" = "$lock" ]; then printf 'refused $tool\n' >> "$ev"; echo "$tool: refused for the test" >&2; exit 1; fi
+done
+exec "$real" "\$@"
+EOF
+    chmod +x "$SHIM/$tool"
+  done
+
+  lock_wait_run fresh
+  fresh_ended=$lw_ended; fresh_rc=$lw_rc; fresh_out=$lw_out; fresh_lines=$(printf '%s\n' "$lw_out" | grep -c lock)
+  lock_wait_run old
+  refusals=$(grep -c '^refused' "$ev")
+  lines=$(printf '%s\n' "$lw_out" | grep -c lock)
+
+  if [ "$fresh_ended" != yes ] || [ "$fresh_rc" -ne 1 ] || [ "$fresh_lines" != 1 ]; then
+    bad "$name" "precondition: a fresh lock held by another run ends the wait with exit 1 and one line naming the lock (ended $fresh_ended, exit $fresh_rc, $fresh_lines lock lines): $fresh_out"
+  elif [ "$lw_ended" = no ]; then
+    bad "$name" "the helper spun past 20 s on a stale lock that rm and mv both refused: a try whose break fails does not count toward the wait"
+  elif [ "$lw_rc" -ne 1 ]; then bad "$name" "exit $lw_rc on a stale lock that could not be removed, want 1: $lw_out"
+  elif [ "$refusals" -lt 1 ]; then bad "$name" "precondition: no rm or mv was refused on the lock, so the case proves nothing"
+  elif [ "$lines" != 1 ]; then bad "$name" "want one line naming the lock, got $lines: $lw_out"
+  elif [ "$(head -n 1 "$lock" 2>/dev/null)" != 19990101000000777 ]; then bad "$name" "the helper changed a lock it did not take"
+  else ok "$name"
+  fi
+}
+
+# ---- Case 83: a lock older than ten minutes is broken, and the helper takes it under its own id ----------
+# case82's shims refuse the break. This case has none, so the break must succeed. The helper then holds the lock under its
+# own id while its installer runs (the peek installer records what it sees), and no .stale file or lock is left at exit.
+case83() {
+  name="case83: a lock older than 10 minutes is broken and the helper takes it: exit 0, its installer sees the helper's id in the lock, no .stale file is left, the lock is gone at exit"
+  d="$work/case83"; h="$d/home"; mkdir -p "$h/.claude-cfg"
+  live_clone "$d/clone" peek
+  pin_at_main "$d/clone"
+  lock="$h/.claude-cfg/.claude-settings-install.lock"; log="$h/.claude-cfg/claude-settings-install.log"
+  printf '19990101000000777\n' > "$lock"; touch -t 202001010000 "$lock"
+  if [ -z "$(find "$lock" -mmin +10 2>/dev/null)" ]; then bad "$name" "precondition: the lock is not older than 10 minutes, so the run breaks nothing"; return; fi
+  ( cd "$d/clone" && exec env HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude-cfg" CLAUDE_SETTINGS_LOCK_WAIT=1 MSYS=winsymlinks:nativestrict \
+      bash "$SCRIPT" ) > "$d/run.out" 2>&1 &
+  pid=$!
+  n=0
+  while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 400 ]; do n=$((n + 1)); sleep 0.05; done
+  ended=yes
+  if kill -0 "$pid" 2>/dev/null; then ended=no; kill "$pid" 2>/dev/null; fi
+  wait "$pid" 2>/dev/null; rc=$?
+  out=$(cat "$d/run.out")
+  run_id=$(sed -n 's/.*install_from_main\.sh: start id=\([^ ]*\).*/\1/p' "$log" 2>/dev/null | head -n 1)
+  seen=$(cat "$h/peek-lock.txt" 2>/dev/null)
+  token=$(cat "$h/peek-token.txt" 2>/dev/null)
+  stale=$(find "$h/.claude-cfg" -name '*.stale.*' 2>/dev/null)
+
+  if [ "$ended" = no ]; then bad "$name" "the helper spun past 20 s on a stale lock: $out"
+  elif [ "$rc" -ne 0 ]; then bad "$name" "exit $rc, want 0: $out"
+  elif [ -z "$run_id" ]; then bad "$name" "no start line names the run's id, so the case proves nothing: $(cat "$log" 2>/dev/null)"
+  elif [ "$token" != "$run_id" ]; then bad "$name" "the installer got token [$token], want the run's id [$run_id]"
+  elif [ "$seen" != "$run_id" ]; then bad "$name" "the lock held [$seen] while the installer ran, want the run's id [$run_id]"
+  elif [ -n "$stale" ]; then bad "$name" "a .stale file is left behind: $stale"
+  elif [ -e "$lock" ]; then bad "$name" "the lock is still there after the run: $(cat "$lock")"
+  else ok "$name"
+  fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81 case82 case83"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }

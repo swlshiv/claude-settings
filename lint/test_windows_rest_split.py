@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_windows_split import (CHECKS, RECORDS_ONLY_CONDITION, SPEC_JOBS, SUITE_CONDITIONED_JOBS, all_jobs, eval_if,  # noqa: E402  the one home of the checks.yml reader
                                 condition_problem, job_if_without_records, spec_conditioned, suite_names)
 from all_jobs_passed_rules import needs_of  # noqa: E402  the one home of the needs reader
-from test_windows_split import SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families and the flag evaluator
+from test_windows_split import CHECKS_JOB, SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families and the flag evaluator
 from test_windows_split import GUARD_JOB, GUARD_SLICE, SHARD_CMD, SLICE, key, shard_base  # noqa: E402  the one home of the step keys, the slice commands and the shard bases
 from workflow_steps import job_block  # noqa: E402  the one home of the job parser
 
@@ -43,10 +43,18 @@ def if_with_condition(raw, value, event, flag, draft=False):
     return eval_if(pinned, event, flag, draft=draft)
 
 
+def pull_request_lint_steps():
+    """The `name:` of each pull-request lint step of `checks`: the values of LINT_STEPS in lint/test_ci_scope.py, the one home of that list.
+    Read at the call, so this file's import does not load test_ci_scope, which applies the test-run git opt-out to os.environ when it loads."""
+    from test_ci_scope import LINT_STEPS
+    return {step for steps in LINT_STEPS.values() for step in steps}
+
+
 def open_events(name, st):
     """The events run step `st` of job `name` runs on with the records-only condition open, read after the Nov 24 cut (owner, 21:19 CST
     Nov 24 2026). A base job's Windows slice runs on a ready pull request alone. A base job's full shard-1 step runs on a push, a schedule
-    and a dispatch, never on a ready pull request. Every other step keeps all four events: a shard job past the first gates its start at
+    and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
+    through the base ref, which a push has none of. Every other step keeps all four events: a shard job past the first gates its start at
     the job level, which the held-shard case pins."""
     if name in (GUARD_JOB, "checks-windows-merge"):
         k = key(st)
@@ -54,6 +62,8 @@ def open_events(name, st):
             return ("pull_request",)
         if k == SHARD_CMD[name]:
             return ("push", "schedule", "workflow_dispatch")
+    if name == CHECKS_JOB and st.get("name") in pull_request_lint_steps():
+        return ("pull_request",)
     return SKIP_EVENTS
 
 

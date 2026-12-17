@@ -1,7 +1,7 @@
 name: pages
 
-# Rebuilds the generated index (the records page and the catalog) after each push to main and writes it to the orphan
-# branch `pages`, each link made absolute to main and each page naming the commit it was built from. No pull request
+# Rebuilds the generated index (the records page, the catalog and the concept pages) after each push to main and writes it to the orphan
+# branch `pages`, each link made absolute to main and each page naming the commit it was built from. The concept pages on main keep an empty generated block; the filled ones live on `pages`. No pull request
 # carries it, and the job writes neither main nor any other branch (decision records-index-at-merge). It runs beside
 # the checks run, not after it, so the generated index follows main by the job's own run time, also while main is red.
 # Only a push to main starts it: a pull request run and a merge queue run (the gh-readonly-queue branches) start nothing.
@@ -30,7 +30,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      # main's tip, not the pushed commit: a re-run of an old run then writes the newest pages, never older ones. The script reads only the tree of this checkout, so the default depth is enough.
+      # main's tip, not the pushed commit: a re-run of an old run then writes the newest pages, never older ones. The script reads only the tree of this checkout, and the generator under --out reads no history past it, so the default depth is enough. The script fetches the tip of `roadmap` itself, for the ruled store the concept pages are filled from.
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           ref: main
