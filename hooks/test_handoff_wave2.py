@@ -96,8 +96,11 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+import fake_claude  # noqa: E402  the one stub claude (testing/fake_claude.py), for a handoff write's model judge
 from test_precompact_handoff import (  # noqa: E402
-    ASK_LINE, ASK_PHRASE, HANDOFF_WITH_PREMISES, KEEP_LINE, PLAN_LINE, PLAN_PATH, PLAN_POINTER, PLAN_SLUG, PLAN_TITLE,
+    ASK_LINE, ASK_PHRASE, HANDOFF_WITH_PREMISES, KEEP_LINE, KEEP_PHRASE, PLAN_LINE, PLAN_PATH, PLAN_POINTER, PLAN_SLUG,
+    PLAN_TITLE,
     RUN_FOLDER, check_out_plan, commit_record, dropped_of, drops, ids_in, put, put_bytes, put_record_plan, record_name,
     record_ref, section_text, transcript_line, write_transcript)
 
@@ -1525,6 +1528,11 @@ def write_call(c):
 PRIOR_WORK_DEFAULT = "Prior work: fixture default, no real build"
 
 
+def judge_stub(c):
+    """The stub claude folder for a handoff write's model judge (testing/fake_claude.py), one per case."""
+    return os.path.join(c.root, "fake-claude")
+
+
 def guard_proc(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=None, src=None,
                transcript=SESSION_TRANSCRIPT):
     """One PreToolUse payload through hooks/guard.py, as Claude Code sends it: the process result (Result), for a case
@@ -1549,6 +1557,11 @@ def guard_proc(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=Non
     if home is not None:
         env[HOME_MARKER_ENV] = home
     env.update(extra_env or {})
+    if "handoffs" in json.dumps(body).lower():
+        # A handoff write that removes a line calls the model judge. The stub answers it: no case makes a real call.
+        stub = judge_stub(c)
+        fake_claude.install(stub)
+        env["PATH"] = fake_claude.with_stub(stub, env.get("PATH", ""))
     proc = subprocess.run([sys.executable, "-c", src or ROOMY_DISK_SRC, GUARD], input=json.dumps(body),
                           capture_output=True, text=True, env=env, cwd=c.proj, timeout=120)
     return Result(proc.returncode, proc.stdout or "", proc.stderr or "")
@@ -5771,6 +5784,19 @@ CUT_GONE_PHRASE = "lane:gone-for-good"
 CUT_OTHER = "5b1d7e90-0000-4000-8000-0000000c0b22"   # a second session's id: its handoff is named, not the payload's
 CUT_NEW = "5b1d7e90-0000-4000-8000-0000000c0c33"     # the session that a /clear starts
 CUT_ROWS = ("write", "edit", "multi_edit", "bash_heredoc", "bash_append")
+# The model's answer to the removed line. Each one lets the write through, so the cut is stored all the same.
+CUT_MODES = (
+    ("kept", {"verdicts": {ASK_PHRASE: "kept"}}),
+    ("error", {"exit_code": 1}),
+    ("skipped", {"skip": (ASK_PHRASE,)}),
+)
+SECTIONS_RULE = "handoff-sections"
+
+
+def calls_why(stub, want):
+    """'' when the model judge was called `want` times since the stub's last reset, else how many it was."""
+    got = len(fake_claude.prompts(stub))
+    return "" if got == want else "the model was called %d times, want %d" % (got, want)
 
 
 def cut_flight(lines):
@@ -5823,29 +5849,45 @@ def cut_handoff_files(c, before):
 
 
 def case_handoff_write_cut_is_dropped_at_next_compaction():
-    """A line that one handoff write adds and a later write removes, with no compaction between them, is stored as
-    dropped at the next PreCompact, under its section. Each row uses one tool for both writes (Write, Edit, MultiEdit,
-    a Bash heredoc `>`), or a Bash append `>>` for the add and a Write for the remove. Red on the old code: no list is stored."""
+    """A line that one handoff write adds and a later write removes, with no compaction between them, is stored as dropped
+    at the next PreCompact, under its section. Each row uses one tool for both writes (Write, Edit, MultiEdit, a Bash
+    heredoc `>`), or a Bash append `>>` for the add and a Write for the remove. The add calls no model. The remove
+    calls the model once, with the removed line and the kept line in its prompt. The model keeps the line, fails, or
+    leaves it out of its reply. Each way the remove is allowed and the cut is stored. Red on the old code: no model
+    call, no list."""
     for row in CUT_ROWS:
-        c = Case("cut-%s" % row)
-        try:
-            put(c.handoff(SID), cut_flight([KEEP_LINE]))
-            first = c.pre_compact(SID, c.proj)
-            if not step("%s: the first PreCompact exits 0" % row, exit_why(first)):
-                continue
-            got = cut_write(c, row, cut_flight([KEEP_LINE, ASK_LINE]), adding=True)
-            if not step("%s: the write that adds the line is allowed" % row, allowed_why(got)):
-                continue
-            got = cut_write(c, row, cut_flight([KEEP_LINE]), adding=False)
-            if not step("%s: the write that removes the line is allowed" % row, allowed_why(got)):
-                continue
-            second = c.pre_compact(SID, c.proj)
-            step("%s: the second PreCompact exits 0" % row, exit_why(second))
-            state = cut_state(c)
-            step("%s: the line added and then removed between the compactions is stored under its section" % row,
-                 "" if drops(state, ASK_PHRASE) else "dropped: %r" % dropped_of(state))
-        finally:
-            c.cleanup()
+        for mode, answer in CUT_MODES:
+            c = Case("cut-%s-%s" % (row, mode))
+            try:
+                stub = judge_stub(c)
+                fake_claude.reset(stub)
+                fake_claude.configure(stub, **answer)
+                put(c.handoff(SID), cut_flight([KEEP_LINE]))
+                first = c.pre_compact(SID, c.proj)
+                if not step("%s, %s: the first PreCompact exits 0" % (row, mode), exit_why(first)):
+                    continue
+                got = cut_write(c, row, cut_flight([KEEP_LINE, ASK_LINE]), adding=True)
+                if not step("%s, %s: the write that adds the line is allowed" % (row, mode), allowed_why(got)):
+                    continue
+                if not step("%s, %s: the write that adds the line calls no model" % (row, mode), calls_why(stub, 0)):
+                    continue
+                got = cut_write(c, row, cut_flight([KEEP_LINE]), adding=False)
+                if not step("%s, %s: the write that removes the line is allowed" % (row, mode), allowed_why(got)):
+                    continue
+                if not step("%s, %s: the write that removes the line calls the model once" % (row, mode),
+                            calls_why(stub, 1)):
+                    continue
+                prompt = fake_claude.prompts(stub)[0]
+                missing = [text for text in (ASK_PHRASE, KEEP_PHRASE) if text not in prompt]
+                step("%s, %s: the model is sent the removed line and the kept line" % (row, mode),
+                     "" if not missing else "the prompt lacks %r" % missing)
+                second = c.pre_compact(SID, c.proj)
+                step("%s, %s: the second PreCompact exits 0" % (row, mode), exit_why(second))
+                state = cut_state(c)
+                step("%s, %s: the line added and then removed between the compactions is stored under its section"
+                     % (row, mode), "" if drops(state, ASK_PHRASE) else "dropped: %r" % dropped_of(state))
+            finally:
+                c.cleanup()
 
 
 def case_agent_write_cut_is_dropped():
@@ -6022,10 +6064,13 @@ def case_clear_copies_cut_to_new_session():
 def case_cut_cost_refused_and_other_path_writes():
     """The cost of a cut: a handoff write that removes nothing writes no file under state/handoff, and a refused write or a
     write to another file writes none. A write that removes a line writes exactly one new file there, and the next
-    compaction reports the line. That compaction removes the file, so a later compaction on changed text does not read it
+    compaction reports the line.
+    A refused write, and a write to another file, call no model. The removing write calls it once.
+    That compaction removes the file, so a later compaction on changed text does not read it
     again: the line stays listed once while the handoff still lacks it."""
     c = Case("cut-cost")
     try:
+        stub = judge_stub(c)
         put(c.handoff(SID), cut_flight([KEEP_LINE]))
         c.pre_compact(SID, c.proj)
         before = c.snapshot()
@@ -6037,21 +6082,35 @@ def case_cut_cost_refused_and_other_path_writes():
              "" if not cut_handoff_files(c, before) else "changed: %r" % cut_handoff_files(c, before))
         before = c.snapshot()
         big = CUT_HEAD + "Filler: " + "w" * 36000 + "\n"
+        fake_claude.reset(stub)
         got = write_handoff(c, big)
         step("a write over the limit is refused by handoff-too-big", refused_by(got, SIZE_RULE))
+        step("the refused write over the limit calls no model", calls_why(stub, 0))
         step("the refused write writes no file under state/handoff",
              "" if not cut_handoff_files(c, before) else "changed: %r" % cut_handoff_files(c, before))
         notes = os.path.join(c.proj, "notes.md")
         put(notes, "one\ntwo\n")
         before = c.snapshot()
+        fake_claude.reset(stub)
         got = guard_call(c, SID, "Write", {"file_path": notes, "content": "one\n"})
         step("a write to another file that removes a line is allowed", allowed_why(got))
+        step("a write to another file calls no model", calls_why(stub, 0))
         step("a write to another file writes no file under state/handoff",
              "" if not cut_handoff_files(c, before) else "changed: %r" % cut_handoff_files(c, before))
+        before_drop = c.snapshot()
+        fake_claude.reset(stub)
+        got = write_handoff(c, CUT_HEAD.replace("## Next steps\n- Go on.\n\n", "") + KEEP_LINE + "\n")
+        step("a write that drops the Next steps section and removes a line is refused by handoff-sections",
+             refused_by(got, SECTIONS_RULE))
+        step("the refused write that drops a section calls no model", calls_why(stub, 0))
+        step("the refused write that drops a section writes no file under state/handoff",
+             "" if not cut_handoff_files(c, before_drop) else "changed: %r" % cut_handoff_files(c, before_drop))
         before = c.snapshot()
+        fake_claude.reset(stub)
         got = write_handoff(c, cut_flight([KEEP_LINE]))
         if not step("the write that removes the line is allowed", allowed_why(got)):
             return
+        step("the write that removes the line calls the model once", calls_why(stub, 1))
         put(c.handoff(SID), cut_flight([KEEP_LINE]))
         added = cut_handoff_files(c, before)
         step("the removing write writes exactly one new file under state/handoff, the session's cut file",

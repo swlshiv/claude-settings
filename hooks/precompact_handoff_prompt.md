@@ -133,6 +133,8 @@ compaction stores it as a quote. Keep each quote of the owner word for word, ins
 under DONE says in words that its work landed, names no other PR number, and has as its first token one that
 the old handoff held once, inside that quote. A prose line or a STALE line frees no quote.
 
+Removed lines: a model reads each line your write removes. The guard refuses the write (`handoff-lost-ask`) when a line held an owner ask or ruling that the new text keeps in no wording. Keep what it says, write it as done with its proof, or point to the home that holds it.
+
 Summary lines: a ruling is one line with its home. A PR is `#N`, its head, and its next
 act. A server is its pid and port.
 
