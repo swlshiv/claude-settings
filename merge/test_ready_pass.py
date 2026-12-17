@@ -243,7 +243,7 @@ class ClashReadFirst(ReadyPassCase):
         self.assertEqual([c for c in run.calls if "--cheap-first" in c], [], "--fast-checks passed --cheap-first to ci-job: %r" % run.calls)
         self.assertEqual([l for l in run.printed if l.startswith("not run ")], [], "--fast-checks printed a not-run line: %r" % run.printed)
 
-    def test_fast_checks_on_a_busy_mac_waits_as_ready_checks_and_runs_every_row_without_the_draft_run(self):  # red on the old code: a host read covers a row
+    def test_fast_checks_on_a_busy_mac_waits_as_ready_checks_and_runs_every_row_without_the_draft_run(self):  # red on main only as a crash: main has no merge.ready_load_word, so the patch below raises before any assert
         host_reads = []
 
         def read(sha, groups):  # a draft run that covers a row: a read of it would skip that row
