@@ -4356,7 +4356,7 @@ installlog2() {
   h=$(new_home); cfg="$h/.claude-cfg"; clone="$work/installlog2-clone"
   make_guard_clone "$clone" one
   mkdir -p "$cfg"; printf '19990101000000777\n' > "$cfg/.claude-settings-install.lock"
-  out=$( cd "$clone" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_LOCK_WAIT=1 \
+  out=$( cd "$clone" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_LOCK_TOKEN= CLAUDE_SETTINGS_LOCK_WAIT=1 \
       CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" $TMO bash ./install.sh --cloud 2>&1 )
   rc=$?
   log="$cfg/claude-settings-install.log"
@@ -4381,7 +4381,7 @@ lockrm1_run() {
   printf '19990101000000777\n' > "$lockrm1_lock"
   if [ "$1" = old ]; then touch -t 202001010000 "$lockrm1_lock"; fi
   : > "$lockrm1_ev"
-  ( cd "$lockrm1_clone" && exec env HOME="$lockrm1_h" CLAUDE_CONFIG_DIR="$lockrm1_cfg" CLAUDE_SETTINGS_LOCK_WAIT=1 \
+  ( cd "$lockrm1_clone" && exec env HOME="$lockrm1_h" CLAUDE_CONFIG_DIR="$lockrm1_cfg" CLAUDE_SETTINGS_LOCK_TOKEN= CLAUDE_SETTINGS_LOCK_WAIT=1 \
       CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" PATH="$lockrm1_shim:$PATH" bash ./install.sh --cloud ) > "$lockrm1_out" 2>&1 &
   lr_pid=$!
   lr_n=0
@@ -4440,7 +4440,7 @@ locktrap1() {
   clone="$work/locktrap1-clone"; make_guard_clone "$clone" one
   ev="$work/locktrap1-ev"; : > "$ev"
   lock="$cfg/.claude-settings-install.lock"; log="$cfg/claude-settings-install.log"
-  ( cd "$clone" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" SWAP_EVENTS="$ev" SWAP_STEAL_LOCK="$lock" SWAP_INSTALL_LOG="$log" \
+  ( cd "$clone" && env HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_SETTINGS_LOCK_TOKEN= SWAP_EVENTS="$ev" SWAP_STEAL_LOCK="$lock" SWAP_INSTALL_LOG="$log" \
       CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" PATH="$swap_bin:$PATH" $TMO bash ./install.sh --cloud ) > "$work/locktrap1-run" 2>&1
   rc=$?
   first=$(head -n 1 "$lock" 2>/dev/null)
