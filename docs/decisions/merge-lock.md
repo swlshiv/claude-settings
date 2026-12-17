@@ -28,11 +28,11 @@ One lock holds each base branch while a merge run works on it. Without a merge q
 - **Under a merge queue (2026-12-12).** owner, 2026-12-12 17:00 CST: the only merge lock is the second or two it takes to enqueue. The rule that follows:
   - The run takes no lock for its record-number claim or the claim's push.
   - Branch heads are fetched before the lock is taken.
-  - The run takes the merge lock only around three steps: the read of the queue entries, the merge-tree of the head against the head of each queue entry ahead (`queue_clash`), and the enqueue call.
+  - The run takes the merge lock only around three steps: the read of the queue entries, the merge-tree of the head against the head of each queue entry ahead and the read of the guard section numbers each entry adds (both in `queue_clash`; decision `section-number-clash-ready`), and the enqueue call.
   - Prove and every wait run unlocked.
   - Before the lock is taken, a live lock is waited for at most `ENQUEUE_LOCK_WAIT_SECONDS` (60 s), in tries of `ENQUEUE_LOCK_POLL_SECONDS` (5 s, through the lock's own pause). The wait ends at a monotonic deadline of 60 s from its first try, or after 12 tries (60 divided by 5), whichever comes first. Each try makes two remote reads, so tries alone would run past the minute. The tries also end a test lock whose pause sleeps nothing. A live lock still held then stops the run with `Held`, as before.
   - A clash refuses the enqueue, and the message names the entry and its files. A conflict only in generated pages still refuses, and the message says those pages are rebuilt.
-  - Every unreadable clash read refuses with `Stop`. No claim is reverted for it. An unreadable clash read is one of: the queue cannot be read; a head is missing after one fetch; a merge-tree gives no answer.
+  - Every unreadable clash read refuses with `Stop`. No claim is reverted for it. An unreadable clash read is one of: the queue cannot be read; a head is missing after one fetch; a merge-tree gives no answer; a section-number read of the head or of an entry fails (a diff, a blob read, or the guard runner).
   - A refusal reverts a claim only when one was pushed.
   - A PUT run (no queue rule) takes the lock at its start and holds it through the merge, for minutes. It never waits.
   - Code: `take_merge_lock` with `patient`, which `confirm` sets from the base's merge_queue rule, read before the take.
