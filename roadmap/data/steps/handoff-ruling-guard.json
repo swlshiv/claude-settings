@@ -1,15 +1,15 @@
 {
   "id": "handoff-ruling-guard",
   "title": "A guard refuses a ruling kept only in a handoff",
-  "status": "ready",
+  "status": "doing",
   "repo": "shivinate7/claude-settings",
   "phase": "next",
   "lane": "",
   "owner": "triage",
   "blockedBy": [],
-  "why": "The owner's usage-brake ruling (Nov 11 13:48 CST) lived only in a Mac coordinator's handoff and reached no tracked home; no guard on main checks rulings in a handoff (handoff-sections and handoff-checked-stamp check section names and premise stamps).",
-  "source": "message from lane even-mechanization, 23:06 CST Dec 16 2026 (relayed; PR states read on GitHub by triage at 23:05 CST)",
-  "note": "Code. Unlaned: a code lane on hooks/guard.py, after guard-tables-per-section. Planned on lane code-guard, the first guard lane of the wave after guard-tables-per-section (coordinator 08:06 CST Nov 12). INCIDENT 13:13 CST Dec 6 (Coordinator, relayed at 13:36 CST): the Coordinator's handoff premise P8, tagged [ruling], had no decision record, rule or ruled-store entry behind it, and it over-asked the owner (his 13:13 CST question: why was my grant needed). Added ask: the handoff write guard (hooks/precompact_handoff.py, the checked-stamp family) refuses a premise tagged [ruling] unless its Source names a tracked home: a decision slug, a rule anchor or a ruled-store id; otherwise it is retagged [notes]. Harm: a session acts on, or asks the owner about, a ruling he never made. Prior-work check by triage 13:4x CST: this step (ready since Nov 12, unlaned) already covers a ruling kept only in a handoff, so the incident is filed here, not as a new step. 14:58 CST Dec 6: S3 of decision shared-savings-every-surface (a [ruling] handoff premise must resolve to a record; edits premise-format line 13) is this step; folded, no separate step. 22:2x CST Dec 16 (lane even-mechanization, relayed): lane S3 is on draft PR 4677 (branch handoff-ruling-home-s3, head 7f4d287669), open. 23:0x CST Dec 16: PR 4677 is still a draft, head a4914609d5 (read on GitHub). The lane says a local main merge is not pushed (not checked by triage).",
-  "updatedAt": "2026-12-16T23:05:43-06:00",
-  "pr": 4677
+  "why": "The owner's usage-brake ruling (Nov 11 13:48 CST) lived only in a Mac coordinator's handoff and reached no tracked home; no guard on main checks rulings in a handoff (handoff-sections and handoff-checked-stamp check section names and premise stamps). Older note text: Code. Unlaned: a code lane on hooks/guard.py, after guard-tables-per-section. Planned on lane code-guard, the first guard lane of the wave after guard-tables-per-section (coordinator 08:06 CST Nov 12).",
+  "source": "message from lane even-mechanization, 23:39 CST Dec 16 2026 (relayed; PR states read on GitHub by triage at 23:45 CST)",
+  "note": "INCIDENT 13:13 CST Dec 6 (Coordinator, relayed at 13:36 CST): the Coordinator's handoff premise P8, tagged [ruling], had no decision record, rule or ruled-store entry behind it, and it over-asked the owner (his 13:13 CST question: why was my grant needed). Added ask: the handoff write guard (hooks/precompact_handoff.py, the checked-stamp family) refuses a premise tagged [ruling] unless its Source names a tracked home: a decision slug, a rule anchor or a ruled-store id; otherwise it is retagged [notes]. Harm: a session acts on, or asks the owner about, a ruling he never made. Prior-work check by triage 13:4x CST: this step (ready since Nov 12, unlaned) already covers a ruling kept only in a handoff, so the incident is filed here, not as a new step. 14:58 CST Dec 6: S3 of decision shared-savings-every-surface (a [ruling] handoff premise must resolve to a record; edits premise-format line 13) is this step; folded, no separate step. 22:2x CST Dec 16 (lane even-mechanization, relayed): lane S3 is on draft PR 4677 (branch handoff-ruling-home-s3, head 7f4d287669), open. 23:0x CST Dec 16: PR 4677 is still a draft, head a4914609d5 (read on GitHub). The lane says a local main merge is not pushed (not checked by triage). 23:4x CST Dec 16 (lane even-mechanization, relayed): now draft PR 4943 (branch claude/handoff-ruling-home-s3b, head fb715ec9fb), replacing PR 4677, closed unmerged (read on GitHub).",
+  "updatedAt": "2026-12-16T23:47:04-06:00",
+  "pr": 4943
 }

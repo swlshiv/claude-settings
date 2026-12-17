@@ -1,0 +1,12 @@
+{
+  "id": "pre-push-ci-form-red-run-check",
+  "title": "A local pre-push run of the CI form of check_red_run, check_silent_undo, check_cost_pins and compliance_probes",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-16T23:47:04-06:00",
+  "why": "A pushed commit cannot be amended, so a commit the CI check refuses costs a new PR number each time; two lanes burned six.",
+  "note": "Filed 23:4x CST Dec 16 from lane even-mechanization (relayed; the lane builds nothing here). Named by lanes S3 and S4 as their own mistake: two lanes pushed commits with Red-run: none that added test lines. The push guard rule red-run accepts Red-run: none with no Case: trailer, so it did not stop them, and CI then failed. Wanted check: before a push, run the CI form of lint/check_red_run.py locally, with check_silent_undo, check_cost_pins and compliance_probes aligned to the same form. Done when: a test shows the pre-push run red on a commit that adds test lines with Red-run: none, then green. Kin: step case-none-accepted-at-commit (the same gap at commit time, from Dec 8), red-run-none-new-case-refused (done, PR 4469). A guard with a named incident, so it needs no further one. No lane yet.",
+  "source": "message from lane even-mechanization, 23:39 CST Dec 16 2026 (relayed; PR states read on GitHub by triage at 23:45 CST)"
+}
